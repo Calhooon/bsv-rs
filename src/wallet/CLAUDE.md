@@ -63,7 +63,7 @@ Wire protocol implementation for binary wallet communication:
 - `txid_codec.rs` - `read_txid`/`write_txid`, the one pair that converts a `Txid` to and from the 32 display-order bytes the wallet wire and the certificate binary carry (#843, W1)
 - `calls.rs` - Call frame definitions for all 28 wallet operations; an unknown code refused as `Invalid call code: N`, the reference's words (#914)
 - `transceiver.rs` - Protocol transceiver (`WalletWireTransceiver`), its key and status calls; `transceiver_actions.rs` its action and output calls, `transceiver_certificates.rs` its certificate and header calls (#1187); `linkage.rs` its two linkage calls (#406)
-- `processor.rs` - Request/response processing (`WalletWireProcessor`)
+- `processor.rs` - Request/response processing (`WalletWireProcessor`); its dispatch and call handlers in `processor/handlers.rs` (#1187)
 - `flags.rs` - The flag bytes read as the reference reads them (#1002; the table is `docs/lanes/fix-1002-wire-flags.md`)
 - See `wire/CLAUDE.md` for details
 

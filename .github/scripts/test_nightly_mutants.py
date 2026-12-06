@@ -3459,8 +3459,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `identity/config.rs` joined the identity set (26 files to 27): the two configuration
         # types moved whole from `identity/types.rs`, whose 62 listed mutants are 53 there and
         # 9 in the new file, the same texts; the set lists 1,010 before and after.
+        # `wire/processor/handlers.rs` joined the wire set (20 files to 21): the processor's
+        # dispatch and its 28 call handlers moved whole from `wire/processor.rs`, whose 41
+        # listed mutants are 12 there and 29 in the new file, the same texts; the set lists
+        # 747 before and after.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 59, "beef": 46, "merkle": 7, "wire": 20,
+                         {"script": 59, "beef": 46, "merkle": 7, "wire": 21,
                           "substrates": 23, "identity": 27})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire

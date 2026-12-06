@@ -1,1 +1,1 @@
-| `wallet_wire_processor_request_cap_505.rs` | 2 | `wallet` | `wallet` | #505: the processor bounds the complete request before decoding it or calling the wallet, as `WalletWireProcessor.ts:248-250,265-269` at `ts-stack@edf6e03` do, no error frame written |
+| `wallet_wire_processor_request_cap_505.rs` | 2 | `wallet` | `wallet` | #505: the processor bounds the complete request before decoding it or calling the wallet, as `WalletWireProcessor.ts:248-250,265-269` at `ts-stack@edf6e03` do, no error frame written. Its processor calls run in `processor/handlers.rs` (#1187). |

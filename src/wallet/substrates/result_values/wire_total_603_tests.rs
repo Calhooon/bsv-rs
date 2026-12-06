@@ -9,7 +9,7 @@
 //! past the cap, since `transceiver.rs` refuses a response over `MAX_BYTES`
 //! before decoding (`boundary.rs`, the reference's
 //! `WalletWireTransceiver.ts:108-132`); `WalletWireProcessor` reaches it with
-//! a wallet's linkage result before encoding (`processor.rs:447`, the
+//! a wallet's linkage result before encoding (`processor/handlers.rs:274`, the
 //! reference's `#invokeValidatedWallet`, `WalletWireProcessor.ts:2421-2431`).
 //! `WireResult::check` is the Rust form of the reference's
 //! exported `validateWalletResult` (`WalletResultValidation.ts:2179`), so the

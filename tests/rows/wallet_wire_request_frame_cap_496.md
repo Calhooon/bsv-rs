@@ -1,1 +1,1 @@
-| `wallet_wire_request_frame_cap_496.rs` | 2 | `wallet` | `primitives`, `wallet` | #496: the complete request frame is bounded before the transport is called; frames and the refusal recorded by #487's compact-byte recorder |
+| `wallet_wire_request_frame_cap_496.rs` | 2 | `wallet` | `primitives`, `wallet` | #496: the complete request frame is bounded before the transport is called; frames and the refusal recorded by #487's compact-byte recorder. Its processor calls run in `processor/handlers.rs` (#1187). |
