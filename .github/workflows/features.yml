@@ -73,9 +73,10 @@ jobs:
   # Each cell is the set a consumer line of docs/DEPENDENTS.md links, with default features off
   # (they add nothing to a set that names `transaction`; tests/arch_wasm32_consumer_cells.rs).
   # `storage` is the storage Worker's set; it does not take this crate's `storage` feature.
-  # Keep dead code in a diagnostic cdylib so the size is not an empty module.
-  # #96 will define the deployment artifact and its size budget. An `include` row naming a
-  # consumer the list lacks would add a cell, so each consumer's features are the step's table
+  # The sets are docs/wasm-budgets.json's, read through .github/scripts/wasm_sizes.py, which
+  # also measures each slice's release cdylib (dead code kept) and writes `wasm-sizes.json`,
+  # uploaded as `wasm-sizes-<slice>` (#96). The matrix names are held to the file's by that
+  # test; a name the file lacks fails the step that reads its features
   wasm32-slices:
     name: wasm32 (${{ matrix.consumer }})
     runs-on: ubuntu-latest
@@ -92,15 +93,7 @@ jobs:
 
       - name: Select the consumer's features
         run: |
-          case "$SLICE_NAME" in
-            watchtower) features=wallet,auth,transaction,wasm ;;
-            monitor) features=transaction,wasm ;;
-            chaintracks) features=block ;;
-            overlay) features=overlay,wasm ;;
-            relay) features=auth,socketio,wasm ;;
-            storage) features=auth,wallet,transaction,overlay,wasm ;;
-            *) echo "::error::no feature slice for consumer $SLICE_NAME"; exit 1 ;;
-          esac
+          features=$(python3 -B .github/scripts/wasm_sizes.py features "$SLICE_NAME")
           echo "SLICE_FEATURES=$features" >> "$GITHUB_ENV"
 
       - name: Put build output in runner scratch
@@ -115,12 +108,15 @@ jobs:
       - name: Build the library slice
         run: cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
 
-      - name: Measure the diagnostic wasm artifact
-        run: |
-          cargo rustc --lib --crate-type cdylib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES" -- -C link-dead-code=yes
-          artifact="$CARGO_TARGET_DIR/wasm32-unknown-unknown/debug/bsv_rs.wasm"
-          bytes=$(wc -c < "$artifact")
-          printf '%s: %s bytes (debug cdylib, dead code retained)\n' "$SLICE_NAME" "$bytes"
+      - name: Measure the release wasm artifact
+        run: python3 -B .github/scripts/wasm_sizes.py measure "$SLICE_NAME" --out wasm-sizes/wasm-sizes.json
+
+      - name: Upload the size record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wasm-sizes-${{ matrix.consumer }}
+          path: wasm-sizes/wasm-sizes.json
+          if-no-files-found: error
 
   # The unit and integration tests RUN on a 32-bit target (#96): every other test run of this
   # repository is on a 64-bit host, and a branch only a 32-bit `usize` takes (a length or a count

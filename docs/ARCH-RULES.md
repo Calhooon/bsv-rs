@@ -445,12 +445,25 @@ build step 5; the other six in `features.yml`) use `--target wasm32-unknown-unkn
 | Relay | `auth,socketio,wasm` |
 | Storage | `auth,wallet,transaction,overlay,wasm` |
 
-Every row runs `cargo build --lib` and then `cargo rustc --lib --crate-type
-cdylib` with `-C link-dead-code=yes`, printing the resulting `.wasm` byte
-count. The crate otherwise emits an `.rlib`; the extra link keeps the size
-from collapsing to an empty module with no exported application functions.
-These are unoptimized diagnostic library sizes, not deployable Worker sizes.
-[#96](https://github.com/Calhooon/bsv-rs/issues/96) owns the size budget.
+The table is data, `docs/wasm-budgets.json`, which both workflows read through
+`.github/scripts/wasm_sizes.py` (`tests/arch_wasm32_consumer_cells.rs` holds the
+file, the matrix and this table to one set of names and sets). Every row runs
+`cargo build --lib`, then the script measures the slice's release `cdylib`:
+
+```sh
+cargo rustc --release --lib --crate-type cdylib --target wasm32-unknown-unknown \
+  --no-default-features --features <slice> -- -C link-dead-code=yes -C opt-level=s
+```
+
+It prints the module's raw and `gzip -9` bytes, and in `features.yml` writes
+them with the commit and `rustc -V` to `wasm-sizes.json`, uploaded as the
+artifact `wasm-sizes-<slice>`. The figure is of this crate alone with no
+exported function, so an optimized link may drop most of the library: it is
+not a deployed Worker size, and whether it bounds what a Worker links is for
+#96's later steps to settle. The script's own tests (`test_wasm_sizes.py`, on a
+planted module of known length) run on every pull request, in the plan step of
+`ci.yml`'s `test` job. The budgets and the check against them are later steps
+of [#96](https://github.com/Calhooon/bsv-rs/issues/96).
 
 Baseline finding at `efe12e6`, fixed before this landed: with the workflow's
 `RUSTFLAGS=-Dwarnings`, the native `block`, `compat`, `primitives` and `totp`

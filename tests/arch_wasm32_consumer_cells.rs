@@ -5,7 +5,10 @@
 //! by one wasm32 build: a cell of `features.yml`'s `wasm32-slices` matrix or the combined step of
 //! `ci.yml`. These tests resolve both sides through `Cargo.toml`'s `[features]` table, as cargo
 //! does for this crate's own features, and hold them equal; they hold the workflow's cells to
-//! `CELLS`, and the two documents that list the cells to the same names and sets.
+//! `CELLS`, and the two documents that list the cells to the same names and sets. The sets
+//! themselves are data, `docs/wasm-budgets.json` (#96), which both workflows read through
+//! `.github/scripts/wasm_sizes.py`: the matrix's names and the file's slices are held to
+//! `CELLS` and `COMBINED` here.
 //!
 //! `default` adds nothing to a set that names `transaction` (`default_adds_nothing_to_a_set_that_names_transaction`):
 //! were `default` to gain a feature `transaction` does not imply, a consumer with default
@@ -126,26 +129,51 @@ fn default_errors(table: &BTreeMap<String, Vec<String>>) -> Vec<String> {
         .collect()
 }
 
-/// `features.yml`'s cells as written: the matrix list and the case table's sets.
-fn workflow_cells(workflow: &str) -> (Vec<String>, Vec<(String, String)>) {
+/// The step of `features.yml` that reads a cell's set from `docs/wasm-budgets.json`.
+const SELECT: &str =
+    "features=$(python3 -B .github/scripts/wasm_sizes.py features \"$SLICE_NAME\")";
+
+/// The line of `ci.yml`'s combined step that prints its size through the same script.
+const MEASURE_COMBINED: &str = "python3 -B .github/scripts/wasm_sizes.py measure combined\n";
+
+/// `docs/wasm-budgets.json`'s slices, `(name, features)` in file order.
+fn budget_slices(budgets: &str) -> Vec<(String, String)> {
+    let value: serde_json::Value =
+        serde_json::from_str(budgets).expect("docs/wasm-budgets.json: not JSON");
+    value["slices"]
+        .as_array()
+        .expect("docs/wasm-budgets.json: no `slices` list")
+        .iter()
+        .map(|s| {
+            let field = |k: &str| {
+                s[k].as_str()
+                    .unwrap_or_else(|| panic!("docs/wasm-budgets.json: a slice without `{k}`"))
+                    .to_string()
+            };
+            (field("name"), field("features"))
+        })
+        .collect()
+}
+
+/// `features.yml`'s cells as built: the matrix list, and each cell's set as the file gives it
+/// (the combined slice is `ci.yml`'s, not a cell). A workflow that does not read the sets from
+/// the file through the script, or that keeps a table of its own, is refused.
+fn workflow_cells(workflow: &str, budgets: &str) -> (Vec<String>, Vec<(String, String)>) {
     let matrix = workflow
         .lines()
         .find_map(|l| l.trim().strip_prefix("consumer: ["))
         .and_then(|l| l.strip_suffix(']'))
         .expect("features.yml: no `consumer: [..]` matrix line");
     let matrix = matrix.split(',').map(|s| s.trim().to_string()).collect();
-    let cases = workflow
-        .lines()
-        .filter_map(|l| {
-            let (name, rest) = l.trim().split_once(") features=")?;
-            Some((name.to_string(), rest.strip_suffix(" ;;")?.to_string()))
-        })
+    let cases = budget_slices(budgets)
+        .into_iter()
+        .filter(|(n, _)| n != "combined")
         .collect();
     (matrix, cases)
 }
 
-fn workflow_errors(workflow: &str) -> Vec<String> {
-    let (matrix, cases) = workflow_cells(workflow);
+fn workflow_errors(workflow: &str, budgets: &str) -> Vec<String> {
+    let (matrix, cases) = workflow_cells(workflow, budgets);
     let want: Vec<(String, String)> = CELLS
         .iter()
         .map(|(n, f)| (n.to_string(), f.to_string()))
@@ -157,8 +185,16 @@ fn workflow_errors(workflow: &str) -> Vec<String> {
     }
     if cases != want {
         errors.push(format!(
-            "the case table is {cases:?}, the cells are {want:?}"
+            "docs/wasm-budgets.json's cells are {cases:?}, the cells are {want:?}"
         ));
+    }
+    if !workflow.contains(SELECT) {
+        errors.push(format!(
+            "features.yml: no `{SELECT}`: the sets are not read from docs/wasm-budgets.json"
+        ));
+    }
+    if workflow.lines().any(|l| l.contains(") features=")) {
+        errors.push("features.yml: a case table of sets beside the file".to_string());
     }
     errors
 }
@@ -215,34 +251,41 @@ fn each_consumer_line_resolves_to_the_set_of_its_cell() {
 #[test]
 fn the_features_workflow_builds_exactly_the_cells() {
     assert_eq!(
-        workflow_errors(&read(".github/workflows/features.yml")),
+        workflow_errors(
+            &read(".github/workflows/features.yml"),
+            &read("docs/wasm-budgets.json")
+        ),
         Vec::<String>::new()
     );
 }
 
 #[test]
-fn a_cell_dropped_or_changed_in_the_workflow_is_refused() {
+fn a_cell_dropped_or_changed_in_the_workflow_or_the_file_is_refused() {
     let workflow = read(".github/workflows/features.yml");
+    let budgets = read("docs/wasm-budgets.json");
     let dropped = workflow.replacen(", storage]", "]", 1);
     assert_ne!(dropped, workflow);
-    assert_eq!(
-        workflow_errors(&dropped).len(),
-        1,
-        "{:?}",
-        workflow_errors(&dropped)
-    );
-    let changed = workflow.replacen(
-        "storage) features=auth,wallet,transaction,overlay,wasm ;;",
-        "storage) features=auth,wallet,transaction,overlay,socketio,wasm ;;",
+    let errors = workflow_errors(&dropped, &budgets);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let changed = budgets.replacen(
+        "\"storage\", \"features\": \"auth,wallet,transaction,overlay,wasm\"",
+        "\"storage\", \"features\": \"auth,wallet,transaction,overlay,socketio,wasm\"",
         1,
     );
-    assert_ne!(changed, workflow);
-    assert_eq!(
-        workflow_errors(&changed).len(),
+    assert_ne!(changed, budgets);
+    let errors = workflow_errors(&workflow, &changed);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let unread = workflow.replacen(SELECT, "features=block", 1);
+    assert_ne!(unread, workflow);
+    let errors = workflow_errors(&unread, &budgets);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let table = workflow.replacen(
+        SELECT,
+        "case \"$SLICE_NAME\" in\n            storage) features=auth,wallet,transaction,overlay,wasm ;;\n          esac",
         1,
-        "{:?}",
-        workflow_errors(&changed)
     );
+    let errors = workflow_errors(&table, &budgets);
+    assert_eq!(errors.len(), 2, "{errors:?}");
 }
 
 #[test]
@@ -252,6 +295,16 @@ fn the_combined_step_builds_its_set() {
         ci.contains(&format!("SLICE_FEATURES: {COMBINED}\n")),
         "ci.yml: the combined wasm32 step's set is not `{COMBINED}`"
     );
+    assert!(
+        ci.contains(MEASURE_COMBINED),
+        "ci.yml: the combined wasm32 step does not print its size through wasm_sizes.py"
+    );
+    let combined: Vec<String> = budget_slices(&read("docs/wasm-budgets.json"))
+        .into_iter()
+        .filter(|(n, _)| n == "combined")
+        .map(|(_, f)| f)
+        .collect();
+    assert_eq!(combined, vec![COMBINED.to_string()]);
 }
 
 #[test]
