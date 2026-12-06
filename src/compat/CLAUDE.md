@@ -20,9 +20,10 @@ The `compat` module provides implementations of Bitcoin compatibility standards 
 | `bip32_vector4_tests.rs` | BIP-32 test vector 4 (#1074): the master, `m/0H` (a parent key with a leading zero byte) and `m/0H/1H`; `#[path]` test child of `bip32.rs`, apart for the file-size ratchet |
 | `bip39/` | BIP-39 mnemonic submodule (see `bip39/CLAUDE.md`) |
 | `bsm.rs` | Bitcoin Signed Message (~713 lines) |
-| `ecies.rs` | ECIES encryption - Electrum + Bitcore (~1158 lines) |
+| `ecies.rs` | ECIES encryption - Electrum + Bitcore: the public doors, the AES-CBC helpers and `constant_time_eq` (~587 lines) |
 | `ecies_bounds.rs` | The reference's ECIES bounds before work (#333, #463): 16 MiB plaintext; envelopes from 52 bytes for Electrum or 97 for Bitcore through 16 MiB plus 160 bytes. Refusals use the reference's words, with `EciesDecryptionFailed` for envelopes. |
 | `ecies_envelope.rs` | The frame of an Electrum envelope read the reference's way (#109): the embedded key found by the byte after the magic and the bytes left over, the expected sender, the ciphertext's 16-byte framing |
+| `ecies_tests.rs` | The unit tests of `ecies.rs`: the old `mod tests` whole under the `#[cfg(test)]` `#[path]` child `unit_tests` (moved for the file-size ceiling, #1187); it compiles only while `ecies.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` |
 
 ## Submodules
 
