@@ -15,12 +15,12 @@ mod arch_support;
 /// `(file, door, what it reads through)`.
 const DOORS: &[(&str, &str, &str)] = &[
     (
-        "src/transaction/transaction.rs",
+        "src/transaction/transaction/reader.rs",
         "from_ef",
         "Self::read_ef(ef)",
     ),
     (
-        "src/transaction/transaction.rs",
+        "src/transaction/transaction/reader.rs",
         "from_hex_ef",
         "Self::from_ef(&bin)",
     ),

@@ -467,7 +467,7 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "untyped member: a JSON document of the caller's or the wire's, carried as given (the reference's `unknown`, `LookupResolver.ts:43`)",
     ),
     (
-        "src/transaction/transaction.rs",
+        "src/transaction/transaction/builder.rs",
         "fn Transaction::update_metadata",
         "serde_json",
         "untyped member: a JSON document of the caller's or the wire's, carried as given (the reference's `unknown`, `LookupResolver.ts:43`)",
