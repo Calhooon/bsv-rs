@@ -273,3 +273,195 @@ fn a_concurrent_shared_draw_bounds_the_pool_1244() {
         "the pool is whole once both parses return"
     );
 }
+
+/// The pre-scan counts a BUMP leaf whose offset sits at the full varint width,
+/// as the decoder reads that offset (a `u64`, `MerklePathLeaf::offset`) and the
+/// reference reads it (a JS number, `MerklePath.ts:125`), so the pre-scan's
+/// reach is the decoder's whatever the offset width and whatever the platform
+/// index. The fixture is this crate's own BUMP writer, so its bytes cannot
+/// drift from the wire form.
+#[test]
+fn the_scan_counts_a_leaf_offset_at_the_full_varint_width_1457() {
+    // An offset wider than a 32-bit platform index, within the `u64` the decoder
+    // reads and the writer writes. The width is a `const` assertion on a 32-bit
+    // build, so a target-check proves it where this host cannot run a 32-bit
+    // target.
+    const WIDE_OFFSET: u64 = 1u64 << 32;
+    #[cfg(target_pointer_width = "32")]
+    const _: () = assert!(WIDE_OFFSET > usize::MAX as u64);
+
+    let hash = MerkleHash::from_wire_bytes([0x11; 32]);
+    let path = MerklePath {
+        block_height: 800_000,
+        path: vec![vec![MerklePathLeaf::new(WIDE_OFFSET, hash)]],
+    };
+    let bytes = path.to_binary().expect("the writer writes any offset");
+    assert_eq!(
+        scan_one_bump(&mut Reader::new(&bytes)),
+        Some(1),
+        "the leaf is counted at the full varint width"
+    );
+}
+
+/// The pre-scan counts a leaf at every offset a BUMP can carry on the wire, up
+/// to the full varint width (`u64::MAX`): the count equals the leaf count the
+/// writer wrote, the oracle being the path's own length, so the pre-scan's
+/// reach is the decoder's at every offset width on any target.
+#[test]
+fn the_scan_counts_leaves_at_every_offset_width_1457() {
+    let offsets: &[u64] = &[
+        0,
+        1,
+        1u64 << 16,
+        1u64 << 31,
+        u64::from(u32::MAX),
+        1u64 << 32,
+        1u64 << 40,
+        (1u64 << 53) - 1,
+        u64::MAX,
+    ];
+    for &off in offsets {
+        let hash = MerkleHash::from_wire_bytes([0x22; 32]);
+        let path = MerklePath {
+            block_height: 1,
+            path: vec![vec![MerklePathLeaf::new(off, hash)]],
+        };
+        let bytes = path.to_binary().unwrap();
+        assert_eq!(
+            scan_one_bump(&mut Reader::new(&bytes)),
+            Some(1),
+            "offset {off} is counted at the full varint width"
+        );
+    }
+}
+
+/// A caller-set cap reaches a BUMP whose leaf offset sits at the full varint
+/// width: the standalone BUMP door charges the leaf and declines under a cap of
+/// zero, so the budget's reach is the decoder's reach whatever the offset. The
+/// decline is the pre-scan's, before the decoder runs, so the BUMP's own tree
+/// validity does not bear on the charge; the unbounded budget reads the BUMP
+/// exactly as the plain reader does.
+#[test]
+fn a_cap_reaches_a_bump_with_a_wide_leaf_offset_1457() {
+    const WIDE_OFFSET: u64 = 1u64 << 32;
+    let hash = MerkleHash::from_wire_bytes([0x44; 32]);
+    let path = MerklePath {
+        block_height: 1,
+        path: vec![vec![
+            MerklePathLeaf::new(WIDE_OFFSET, hash),
+            MerklePathLeaf::new(WIDE_OFFSET + 1, hash),
+        ]],
+    };
+    let bytes = path.to_binary().unwrap();
+
+    let capped = MerklePath::from_binary_with_parse_budget(
+        &bytes,
+        &BeefParseBudget::per_parse_bytes(Some(0)),
+    );
+    assert!(
+        matches!(capped, Err(ref e) if e.is_decline()),
+        "a zero cap declines the BUMP whatever its leaf offset width"
+    );
+
+    // Unbounded reads the BUMP exactly as the plain reader does (whatever that
+    // reader's own verdict on this BUMP is): the budget does not intercept.
+    let unbounded =
+        MerklePath::from_binary_with_parse_budget(&bytes, &BeefParseBudget::unbounded());
+    let plain = MerklePath::from_binary(&bytes);
+    assert_eq!(
+        unbounded.is_ok(),
+        plain.is_ok(),
+        "the unbounded budget is the plain reader"
+    );
+}
+
+/// The pre-scan reads every count, length, leaf count, block height and leaf
+/// offset through the full-width varint reader, never the index-narrowing one.
+/// A lexical hold over the module's own text: on a 64-bit host the two readers
+/// answer alike, so a value read through the narrowing reader would pass every
+/// other pin here while differing on a narrow index. The sibling cursor reader
+/// is held the same way (`beef_stream/cursor_ranges_tests.rs`).
+#[test]
+fn the_pre_scan_reads_every_value_at_the_full_varint_width_1457() {
+    let src = include_str!("../parse_budget.rs");
+    assert!(
+        src.contains("r.read_var_int()"),
+        "the pre-scan reads varints at the full width"
+    );
+    assert!(
+        !src.contains("read_var_int_num"),
+        "the pre-scan reads no value through the index-narrowing varint reader"
+    );
+    assert!(
+        !src.contains("read_var_bytes"),
+        "the pre-scan skips a script through read_bytes with saturating_usize, not a narrowing read"
+    );
+}
+
+/// Two parses drawing on one shared pool, sized to hold one wide-offset BUMP's
+/// reservation but not two at once: each charges the BUMP's leaves through the
+/// shared reservation, the one that would overdraw the pool is declined while
+/// both reservations are held, and the pool is whole once each parse returns.
+/// Pins the shared reservation path driven by the leaf-offset charge (the
+/// standalone and whole-frame doors release their reservation within the call,
+/// so two held at once is read through the meter, as the concurrent pin above
+/// is). Native only: the reservation uses no thread of its own and the harness
+/// never runs on wasm32.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_shared_pool_bounds_two_wide_offset_bumps_and_is_whole_after_1457() {
+    // An offset wider than a 32-bit platform index, within the `u64` the decoder
+    // reads and the writer writes (the premise a `const` assertion on a 32-bit
+    // build).
+    const WIDE_OFFSET: u64 = 1u64 << 32;
+    #[cfg(target_pointer_width = "32")]
+    const _: () = assert!(WIDE_OFFSET > usize::MAX as u64);
+
+    let hash = MerkleHash::from_wire_bytes([0x55; 32]);
+    let bytes = MerklePath {
+        block_height: 800_000,
+        path: vec![vec![
+            MerklePathLeaf::new(WIDE_OFFSET, hash),
+            MerklePathLeaf::new(WIDE_OFFSET + 1, hash),
+        ]],
+    }
+    .to_binary()
+    .expect("the writer writes any offset");
+
+    // The reservation one such BUMP's charge draws from a pool, measured while
+    // the meter still holds it.
+    let peak = {
+        let probe = BeefParseBudget::shared(u64::MAX);
+        let mut m = probe.meter();
+        charge_one_bump(&bytes, &mut m).expect("a boundless pool refuses nothing");
+        u64::MAX
+            - probe
+                .remaining()
+                .expect("a shared pool reports its remaining")
+    };
+    assert!(
+        peak > 0,
+        "a wide-offset BUMP reserves its leaves from the pool"
+    );
+
+    // A pool that holds one such reservation but not two at once.
+    let total = peak.saturating_add(peak / 2);
+    let pool = BeefParseBudget::shared(total);
+    let mut held = pool.meter();
+    let mut overdraw = pool.meter();
+    assert!(
+        charge_one_bump(&bytes, &mut held).is_ok(),
+        "one wide-offset BUMP is reserved from the pool"
+    );
+    assert!(
+        matches!(charge_one_bump(&bytes, &mut overdraw), Err(ref e) if e.is_decline()),
+        "the other wide-offset BUMP would overdraw the shared pool and is declined"
+    );
+    drop(held);
+    drop(overdraw);
+    assert_eq!(
+        pool.remaining(),
+        Some(total),
+        "the pool is whole once both parses return"
+    );
+}
