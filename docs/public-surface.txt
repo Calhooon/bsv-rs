@@ -4094,6 +4094,8 @@ wallet/review_actions.rs	struct ReviewActionsRefusal		pub review_action_results:
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub send_with_results: Vec<SendWithResult>
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub tx: Option<Vec<u8>>
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub txid: Option<Txid>
+wallet/substrates/byte_fields.rs			impl<'de> Visitor<'de> for ByteMember
+wallet/substrates/byte_fields.rs	impl<'de> Visitor<'de> for ByteMember		type Value = Option<Vec<u8>>
 wallet/substrates/http_json.rs		#[derive(Clone)]	pub struct HttpWalletJson
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn base_url(&self) -> &str
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn deadline(&self) -> Option<Duration>

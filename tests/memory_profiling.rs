@@ -1504,3 +1504,137 @@ fn a_lookup_answers_object_form_beef_reads_at_the_cost_of_its_bytes_1457() {
         body.len()
     );
 }
+
+/// The historical object form of a byte member `{"0":b0,..}` written back as
+/// `{"i":b}` text, its bytes read by the substrate's streaming reader.
+#[cfg(all(feature = "wallet", feature = "http"))]
+fn object_form(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 9 + 2);
+    text.push('{');
+    for (index, byte) in bytes.iter().enumerate() {
+        if index != 0 {
+            text.push(',');
+        }
+        text.push_str(&format!("\"{index}\":{byte}"));
+    }
+    text.push('}');
+    text
+}
+
+/// A createAction success answer whose `beef` is a large historical object
+/// form is read through the substrate at a small multiple of its text (#1457,
+/// the object-form twin of the array-form fallback above): the typed reading
+/// refuses the object form, so the answer is read again from the checked
+/// snapshot's normalized text, where the snapshot holds the member by its
+/// bytes, not a value per byte. Judge with `cargo test --test memory_profiling
+/// --all-features -- --test-threads=1`.
+#[cfg(all(feature = "wallet", feature = "http"))]
+#[test]
+fn the_success_path_reading_of_an_object_form_byte_member_costs_a_small_multiple_of_its_text_1457()
+{
+    use bsv_rs::wallet::substrates::HttpWalletJson;
+    use bsv_rs::wallet::CreateActionArgs;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _serial = serial();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let answer = http_json_answer_697::answer();
+    // `{ "txid": .., "tx": [..], "beef": {"0":b0,..} }`: a large object-form
+    // `beef` beside the array-form `tx`, so the typed reading refuses the body
+    // and it is read from the snapshot's normalized text.
+    let mut body = answer.array.clone();
+    assert_eq!(body.pop(), Some(b'}'));
+    body.extend_from_slice(br#","beef":"#);
+    body.extend_from_slice(object_form(&answer.tx).as_bytes());
+    body.push(b'}');
+
+    let peak = runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/createAction"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body.clone(), "application/json"))
+            .mount(&server)
+            .await;
+        let wallet = HttpWalletJson::new(Some("example.com".into()), Some(server.uri())).unwrap();
+        let args: CreateActionArgs =
+            serde_json::from_value(serde_json::json!({ "description": "an object-form beef" }))
+                .unwrap();
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let result = wallet.create_action(args, None).await.unwrap();
+        assert_eq!(result.tx.as_deref(), Some(&answer.tx[..]));
+        assert_eq!(result.beef.as_deref(), Some(&answer.tx[..]));
+        dhat::HeapStats::get().max_bytes as u64
+    });
+
+    println!(
+        "\n=== HttpWalletJson, an object-form beef ({} B of text): peak {peak} B ===",
+        body.len()
+    );
+    assert!(
+        peak < 5 * body.len() as u64,
+        "the object-form beef was held a value per byte: peak {peak} B for {} B of text",
+        body.len()
+    );
+}
+
+/// A wallet's code-5 answer whose byte members are in the historical object
+/// form (an action's `tx`, a double spend's `competingBeef`) is read at a
+/// small multiple of its text (#1457, the object-form twin of the array-form
+/// error path above): the projection carries each member by its bytes and the
+/// snapshot holds it by its bytes, neither a value per byte. Judge with `cargo
+/// test --test memory_profiling --all-features -- --test-threads=1`.
+#[cfg(all(feature = "wallet", feature = "http"))]
+#[test]
+fn the_error_path_reading_of_a_code_5_byte_member_object_costs_a_small_multiple_of_its_text_1457() {
+    use bsv_rs::wallet::substrates::HttpWalletJson;
+    use bsv_rs::wallet::CreateActionArgs;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _serial = serial();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let big = object_form(&http_json_answer_697::answer().tx);
+    let reviewed = "aa".repeat(32);
+    let competing = "bb".repeat(32);
+    let body = format!(
+        r#"{{"isError":true,"code":5,"message":"Undelayed createAction or signAction results require review.","sendWithResults":[],"reviewActionResults":[{{"txid":"{reviewed}","status":"doubleSpend","competingTxs":["{competing}"],"competingBeef":{big}}}],"txid":"{reviewed}","tx":{big}}}"#
+    )
+    .into_bytes();
+
+    let peak = runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/createAction"))
+            .respond_with(ResponseTemplate::new(400).set_body_raw(body.clone(), "application/json"))
+            .mount(&server)
+            .await;
+        let wallet = HttpWalletJson::new(Some("example.com".into()), Some(server.uri())).unwrap();
+        let args: CreateActionArgs =
+            serde_json::from_value(serde_json::json!({ "description": "a code-5 object answer" }))
+                .unwrap();
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let error = wallet.create_action(args, None).await.unwrap_err();
+        assert!(matches!(
+            error,
+            bsv_rs::Error::WalletReviewActions(_) | bsv_rs::Error::WalletError(_)
+        ));
+        dhat::HeapStats::get().max_bytes as u64
+    });
+
+    println!(
+        "\n=== HttpWalletJson, a code-5 object answer ({} B of text): peak {peak} B ===",
+        body.len()
+    );
+    assert!(
+        peak < 5 * body.len() as u64,
+        "the error path held a byte member a value per byte: peak {peak} B for {} B of text",
+        body.len()
+    );
+}

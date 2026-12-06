@@ -67,26 +67,37 @@ impl Shape {
     }
 }
 
+/// A `Shape::Bytes` member decoded with no value per element and carried as
+/// base64 text (#1457): the array form through `bytes::read` (the success
+/// path's reader), the historical object form through
+/// `byte_fields::read_byte_member` (what `byte_array` reads of it); a scalar
+/// `Some(Null)`, as the reference refuses a string byte member; an object that
+/// is no byte member `None`, left for the object branch to keep as the
+/// reference buffers it (`BRC100ByteEncoding.ts:52-71`).
+fn project_bytes(raw: &RawValue, text: &str) -> Option<Value> {
+    if text.starts_with('[') {
+        return Some(match super::bytes::read(Some(raw), "", "", None, None) {
+            Ok(bytes) => Value::String(crate::primitives::to_base64(&bytes)),
+            Err(_) => Value::Null,
+        });
+    }
+    if !text.starts_with('{') {
+        return Some(Value::Null);
+    }
+    byte_fields::read_byte_member(raw, byte_fields::MAX_BYTES)
+        .map(|bytes| Value::String(crate::primitives::to_base64(&bytes)))
+}
+
 fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
     if matches!(shape, Shape::Presence) {
         return Some(Value::Bool(true));
     }
     let text = raw.get();
-    // A byte member's array form is decoded straight to its bytes with no value
-    // per element and carried as base64 text (#1457, `bytes::read`, the success
-    // path's reader); a scalar is refused as the reference refuses a string byte
-    // member; the historical object form falls through to the object branch and
-    // is kept as the reference buffers it (`BRC100ByteEncoding.ts:52-71`).
     if matches!(shape, Shape::Bytes) {
-        if text.starts_with('[') {
-            return match super::bytes::read(Some(raw), "", "", None, None) {
-                Ok(bytes) => Some(Value::String(crate::primitives::to_base64(&bytes))),
-                Err(_) => Some(Value::Null),
-            };
+        if let Some(value) = project_bytes(raw, text) {
+            return Some(value);
         }
-        if !text.starts_with('{') {
-            return Some(Value::Null);
-        }
+        // An object that is no byte member falls through to the object branch.
     }
     if text.starts_with('{') {
         let object: Object<'_> = serde_json::from_str(text).ok()?;
