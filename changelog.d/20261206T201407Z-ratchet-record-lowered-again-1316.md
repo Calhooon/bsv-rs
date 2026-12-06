@@ -1,0 +1,5 @@
+### Code health: the ratchet's record lowered again to the tree as it stands (#1316)
+
+- **What was wrong.** Changes landed since the record was last written lowered four of its counters without writing it again, so code could grow back up to the older ceilings unseen, and one file the record still listed over 800 lines no longer is.
+- **What changed.** `docs/ratchets.json` is `tools/ratchet/run --record --revision origin/main` on the line's tip, the commit it names: `files_over_800`, `functions_over_60`, `duplicate_windows_40` and `pedantic_warnings` fall to the tree's counts and the oversized-file inventory drops the file that left it and holds the one file left at its present length; the census paragraph of `docs/RATCHETS.md` names the new record; the other three counters and the mutation floors are as before. No file under `src/`, no test and no workflow changes, and no answer of the crate changes.
+- **What pins it.** CI's `ratchet` step (`tools/ratchet/run --check --against` the base).
