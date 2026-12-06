@@ -139,7 +139,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`key` is a lookup's key name",
     ),
     (
-        "src/primitives/symmetric.rs",
+        "src/primitives/symmetric_tests.rs",
         "TestVector",
         "a published AES-GCM test vector's key, under cfg(test)",
     ),
