@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "slices": [
+    { "name": "combined", "features": "auth,wallet,transaction,overlay,socketio,wasm" },
+    { "name": "watchtower", "features": "wallet,auth,transaction,wasm" },
+    { "name": "monitor", "features": "transaction,wasm" },
+    { "name": "chaintracks", "features": "block" },
+    { "name": "overlay", "features": "overlay,wasm" },
+    { "name": "relay", "features": "auth,socketio,wasm" },
+    { "name": "storage", "features": "auth,wallet,transaction,overlay,wasm" }
+  ]
+}
