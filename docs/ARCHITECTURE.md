@@ -48,7 +48,9 @@ the `msrv` job of `msrv.yml`, on dispatch and before every tag (`cargo check --l
 --no-default-features --features "full,wasm"` on 1.88); only the eight
 marked are built and linked as a consumer's slice. Every network client
 lives in one of the four transport directories or the overlay facilitator
-file, and nowhere else.
+file, and nowhere else. Every path from one module into another keeps the
+root guide's order, each use against it a row with its reason
+(`tests/arch_module_graph_1331.rs`, [ARCH-RULES.md](ARCH-RULES.md) rule 10).
 
 What the crate is: a reference-parity port of `@bsv/sdk`, cross-checked
 against the Go SDK, each wire format, verdict, derivation and error text read

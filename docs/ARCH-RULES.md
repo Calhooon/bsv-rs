@@ -420,6 +420,52 @@ forms `all(test, feature = "http")`, `all(test, feature = "websocket")` and
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.
 
+## 10. The module graph keeps the root guide's order
+
+`tests/arch_module_graph_1331.rs` reads every path into the crate under
+`src/` (a `crate::` path and each head of its `{ .. }` group, `$crate::` in a
+macro, a name the crate root re-exports, read as the module it comes from,
+and a `super::` chain whose head names another top-level module, unless the
+using module declares an inner module of that name (each such name a row of
+`SHADOWS`, with its reason; a new one fails until it is a row)) with every
+feature on and `cfg(test)` items and unit-test files left out, and fails,
+naming the file and the line, on a use of a module the root guide's order
+does not put below the using one: `primitives`, then `script` and `block`,
+then `transaction`, then `wallet`, then `messages`, `auth` and `overlay`, then
+`storage`, `registry`, `kvstore` and `identity`; `compat` and `totp` on
+`primitives`; `error` and `util` open to every module. Modules of one tier do
+not use each other. The crate-private helpers (`send_rule`, the Send rule's
+witnesses, which name every module; `outward_client` and `public_address`,
+open to every module and using only `error`, `util` and each other) are
+named with their reasons, and a top-level module of
+`lib.rs` in neither the order nor the helpers fails. **Allowlist:**
+`SHADOWS`, each `(top, name, reason)`: the inner modules
+`identity::contacts::auth` and `wallet::substrates::result_values::identity`;
+and `ROWS`, each `(file, line text, ceiling, reason)`: the one `Error` enum's typed
+payloads of the modules whose refusals it unifies, the block's merkle root
+over transactions, the script flag words' chain parameters, the
+wallet-aware PushDrop template and the idle-gap exchange's `Retry-After`
+reading. A row dies with its line, as `check_sites` holds every list.
+
+## 11. A public method's prefix keeps Rust's convention
+
+`tests/arch_public_method_names_1331.rs` reads every function of an `impl`
+or a trait in `docs/public-surface.txt` named `as_`, `to_`, `into_` or `is_`
+and holds it to the Rust API guidelines' receiver and return for the prefix:
+`as_` borrows and returns a borrow or a primitive scalar; `to_` borrows (or
+takes a `Copy` receiver) and returns an owned value; `into_` takes the
+receiver by value and returns an owned value; `is_` borrows (or takes a
+`Copy` receiver) and returns `bool`. An associated function with no receiver
+fails too, since the prefix promises one; a free function is not read, and
+a block the surface writes under a `cfg` or an inline module is read as the
+block.
+Clippy's `wrong_self_convention` reads the receiver alone. **Allowlist:**
+`ROWS`, each `(file, name, reason)`: the reference's method names kept
+(`Beef`'s writers and `isValid` with `&mut self`, `BeefTx.isValid`,
+`ChainTracker.isValidRootForHeight`, BRC-100's `isAuthenticated`), each with
+the reference's file, and this crate's older associated functions and
+helpers kept so no caller breaks. A row that matches no such function fails.
+
 ## Feature and wasm builds
 
 The `features` job (`features.yml`, on dispatch and before every tag) builds cargo-hack **0.6.45** from source using its release
