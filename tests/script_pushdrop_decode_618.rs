@@ -12,6 +12,7 @@
 //! fewer than two chunks that is not a key is `Script too short for
 //! PushDrop`, and a key the reference refuses is refused in this crate's
 //! parse's words.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::to_hex;

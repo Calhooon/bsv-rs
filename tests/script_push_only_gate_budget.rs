@@ -9,6 +9,7 @@
 //! These pins check the verdict (an admitted push-only script that proceeds to
 //! execution, or a resource decline), not the live heap, so they are safe under
 //! parallel test threads (no `dhat` global allocator).
+#![cfg(feature = "script")]
 #![allow(clippy::result_large_err)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 

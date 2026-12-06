@@ -27,6 +27,7 @@
 //! answer on twenty-four shapes under Node 22 (`toHex`, `toASM`, `fromASM` of
 //! that text, `fromHex` of those bytes), written by
 //! `tests/support/script_chunk_asm_661.mjs`.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::from_hex;

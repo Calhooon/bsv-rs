@@ -41,6 +41,7 @@
 //! `million` and `xsig-144`) under each mutant moved the verdicts of 18 of
 //! the 28 (each a panic of the parser on a short size word); the other ten
 //! move a chunk, a separator removal or nothing (the four equivalents).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::bsv::sighash::{

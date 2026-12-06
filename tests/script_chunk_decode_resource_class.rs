@@ -4,6 +4,7 @@
 //! "this is not a valid token". Remove the budget (a `usize::MAX` chunk ceiling)
 //! and the decoder materialises the whole vector and returns the ordinary parse
 //! error instead; this pins the class.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::script::templates::PushDrop;

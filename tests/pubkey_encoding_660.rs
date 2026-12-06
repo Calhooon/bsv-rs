@@ -14,6 +14,7 @@
 //! default (`ts-stack@edf6e03` under Node 22), recorded by
 //! `tests/support/pubkey_encoding_660.mjs` from the cells
 //! `record_the_cells_660` writes.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::bsv::sighash::{

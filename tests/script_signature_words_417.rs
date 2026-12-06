@@ -1,6 +1,7 @@
 //! #417: version-1 signature refusals in the reference's visible words.
 //! The adjacent Node 22 recorder observes hash-type checks before low-S and
 //! records the DER-off word separately: that state has no default-mode API.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::script::{

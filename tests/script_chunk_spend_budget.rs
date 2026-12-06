@@ -4,6 +4,7 @@
 //! uncapped `Spend` does. These pins check the construction verdict (a resource
 //! decline, or an admitted script), not the live heap, so they are safe under
 //! parallel test threads (no `dhat` global allocator).
+#![cfg(feature = "script")]
 #![allow(clippy::result_large_err)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 

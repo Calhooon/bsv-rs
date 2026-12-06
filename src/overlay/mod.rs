@@ -66,7 +66,7 @@ pub mod topic_broadcaster;
 pub mod types;
 #[cfg(any(feature = "kvstore", feature = "identity", test))]
 mod wallet_retry;
-#[cfg(any(feature = "kvstore", feature = "identity", test))]
+#[cfg(any(feature = "kvstore", feature = "identity"))]
 pub(crate) use wallet_retry::with_wallet_double_spend_retry;
 
 // Re-exports from facilitators

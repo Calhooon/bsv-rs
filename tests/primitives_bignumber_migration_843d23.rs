@@ -5,6 +5,7 @@
 //! text; this test runs each Migration line of the CHANGELOG entry on both
 //! signs, zero and a 300-bit value. No reference line: neither SDK exposes
 //! a foreign number type.
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code
 
 use bsv_rs::primitives::BigNumber;

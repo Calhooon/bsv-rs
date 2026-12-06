@@ -6,6 +6,7 @@
 //! own error at both sites too (`bitcoin-sv` v1.2.3 `interpreter.cpp:1465`,
 //! `:1611`, `SCRIPT_ERR_PUBKEYTYPE`). Recorded under Node 22 by
 //! `support/pubkey_words_657.mjs`; every script rebuilt by this crate's writer.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::{from_hex, to_hex};

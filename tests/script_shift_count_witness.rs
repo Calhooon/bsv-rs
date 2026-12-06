@@ -15,6 +15,7 @@
 //! (`ts-stack@edf6e03` `Spend.ts:1058-1060`, `1084-1086`), on both shifts and
 //! under a caller's budget alike; until then the default mode shifted by any
 //! count.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};
 use bsv_rs::primitives::from_hex;

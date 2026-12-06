@@ -17,6 +17,7 @@
 //!
 //! `cargo test --test script_arithmetic_result_bound_374 -- --ignored`, or
 //! with `--features dhat-profiling` for the count.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::op::{OP_1, OP_DROP, OP_DUP, OP_INVERT, OP_MUL, OP_NUM2BIN};

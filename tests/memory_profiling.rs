@@ -14,7 +14,7 @@
 //! so the harness allocates nothing concurrently (no 60-second warning, #372); the streaming
 //! BEEF heap pin is judged under that condition, or under `--test-threads=1` with `cargo test`.
 
-#![cfg(feature = "dhat-profiling")]
+#![cfg(all(feature = "dhat-profiling", feature = "script"))]
 
 #[cfg(feature = "transaction")]
 #[path = "support/beef_chain.rs"]

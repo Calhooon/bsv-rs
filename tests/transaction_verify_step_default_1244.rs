@@ -14,6 +14,7 @@
 //! holds 12 * 2,680,000 = 32,160,000 bytes past its operands, so a `verify`
 //! under `Some(32_000_000)` declines it before the division allocates (no
 //! abort, no 32 MB held), and a do-nothing `verify` does not decline it.
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::script::{LockingScript, Script, UnlockingScript};

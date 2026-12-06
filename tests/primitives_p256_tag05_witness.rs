@@ -18,6 +18,7 @@
 //!
 //! Every fixture is built by this crate's own P-256 writer, so it cannot drift
 //! from the wire format (CLAUDE.md rule 2).
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::p256::{P256PrivateKey, P256PublicKey};

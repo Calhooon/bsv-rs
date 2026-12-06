@@ -5,6 +5,8 @@
 //! tests exercise only the public API; the helper's agreement with the live
 //! `response_bounds` reader is pinned in `src/auth/transports/http/response_bounds_tests.rs`.
 
+#![cfg(feature = "auth")]
+
 use bsv_rs::auth::transports::{headers, SimplifiedFetchTransport};
 use bsv_rs::auth::types::{AuthMessage, MessageType};
 use bsv_rs::primitives::{from_hex, to_hex, PrivateKey};

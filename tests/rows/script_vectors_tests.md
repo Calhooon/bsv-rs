@@ -1,1 +1,1 @@
-| `script_vectors_tests.rs` | 14 | default | `primitives`, `script` | Script interpreter with 1,488 vectors (458+598+432). The script writer and the truncated-push scan it reaches are in `src/script/script_bytes.rs` (#1187). |
+| `script_vectors_tests.rs` | 14 | `script` | `primitives`, `script` | Script interpreter with 1,488 vectors (458+598+432). The script writer and the truncated-push scan it reaches are in `src/script/script_bytes.rs` (#1187). |

@@ -4,6 +4,7 @@
 //! BEFORE it is allocated (the SDK's `element-size` check). A caller whose bar
 //! is the network (an overlay door) must never read the evaluator's budget as
 //! the network's verdict.
+#![cfg(feature = "script")]
 use bsv_rs::script::op::*;
 use bsv_rs::script::{
     LockingScript, Script, ScriptResource, ScriptResourceLimit, Spend, SpendParams, UnlockingScript,

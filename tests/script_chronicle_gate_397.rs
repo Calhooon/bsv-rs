@@ -15,6 +15,7 @@
 //!
 //! Each default-mode verdict below is the one the reference gives under
 //! Node 22 for the same script (`@bsv/sdk` bundled at `edf6e03`).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::{

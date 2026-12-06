@@ -15,6 +15,7 @@
 //! RED: compile-RED on the base (`add_input_from` takes `&str`, `Utxo::txid`
 //! a `String`, `get_source_txid` a `String`), the byte pin green there in its
 //! text form.
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::{sha256, to_hex, PrivateKey};

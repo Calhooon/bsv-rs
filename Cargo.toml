@@ -234,18 +234,22 @@ internal-test-doors = ["transaction"]
 [[bench]]
 name = "hash_bench"
 harness = false
+required-features = ["primitives"]
 
 [[bench]]
 name = "primitives_bench"
 harness = false
+required-features = ["primitives"]
 
 [[bench]]
 name = "memory_bench"
 harness = false
+required-features = ["primitives"]
 
 [[bench]]
 name = "script_bench"
 harness = false
+required-features = ["script"]
 
 [[bench]]
 name = "beef_stream"
@@ -295,9 +299,11 @@ required-features = ["script"]
 # bytes); `cargo build --examples --all-features` compiles every one.
 [[example]]
 name = "keys"
+required-features = ["primitives"]
 
 [[example]]
 name = "script"
+required-features = ["script"]
 
 [[example]]
 name = "transaction"

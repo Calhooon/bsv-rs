@@ -351,7 +351,7 @@ Notable multi-module test files use nested submodules:
 
 - **Cross-SDK vectors**: Add JSON to `tests/vectors/`, use `#[serde(rename_all = "camelCase")]`, include vector index in panic messages
 - **Wire protocol vectors**: Add JSON to `tests/vectors/wallet_wire/`, following `{method}-{variant}-{args|result}.json` naming convention
-- **Feature gates**: Use `#![cfg(feature = "...")]` at file top, or `#![cfg(all(feature = "...", feature = "http"))]` for HTTP tests
+- **Feature gates**: Use `#![cfg(feature = "...")]` at file top, or `#![cfg(all(feature = "...", feature = "http"))]` for HTTP tests; a test file that names a feature-gated module (`bsv_rs::script`, `bsv_rs::transaction`, ...) carries a head gate that turns it on, even under the default features, and a bench or an example carries `required-features` in `Cargo.toml` (`tests/arch_feature_gated_targets.rs` refuses one without)
 - **HTTP tests**: Use `wiremock` crate, create broadcaster/tracker with `::with_base_url(&mock_server.uri(), network)`
 - **Wire protocol**: Use loopback pattern with `WalletWireTransceiver` → `WalletWireProcessor` for method roundtrips
 - **Auth peer tests**: Use channel-based loopback transport for full BRC-31 handshake testing

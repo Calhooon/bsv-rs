@@ -18,6 +18,7 @@
 //! byte-identical). This file cannot compile on the base (it names `Txid`):
 //! its RED there is the base probe's run, `docs/lanes/fix-845.md`; the doors
 //! both trees share are `transaction_source_txid_text_doors_845.rs`.
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::script::{LockingScript, UnlockingScript};

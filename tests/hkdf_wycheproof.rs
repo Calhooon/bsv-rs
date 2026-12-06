@@ -6,6 +6,7 @@
 //! for byte under `tests/vectors/wycheproof/`; their sha256 is pinned below so
 //! an edited file fails here. Every `valid` test's OKM is checked; every
 //! `invalid` test (`SizeTooLarge`, L = 255 * HashLen + 1) must be refused.
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::hash::{hkdf_sha256, hkdf_sha512, sha256};

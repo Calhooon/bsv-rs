@@ -92,7 +92,7 @@ The executable baseline at `efe12e6` is **40 sites in 8 files**:
 | `src/primitives/p256.rs` | 3 | #78 tracks the remaining cleanup |
 | `src/primitives/symmetric.rs` | 1 | #78 tracks the remaining cleanup |
 | `src/transaction/beef_stream/decoder.rs` | 23 | #86, the shared BEEF reader (24 at `efe12e6`; one site gone, lowered by #347; in `beef_stream.rs` until its split, #1187) |
-| `src/transaction/transaction.rs` | 2 | #86, the shared BEEF reader |
+| `src/transaction/transaction/fields.rs` | 2 | #86, the shared BEEF reader (`Clone`'s two sites, #134; in `transaction.rs` until #869's fold moved them) |
 | `src/wallet/key_deriver.rs` | 1 | #78 tracks the remaining cleanup |
 
 The historical **276 in 48 files** in #78 is a different census: textual

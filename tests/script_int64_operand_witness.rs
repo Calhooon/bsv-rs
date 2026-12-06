@@ -12,6 +12,7 @@
 //! reader, `ts-stack@edf6e03` `Spend.ts:540-561`). The default-mode cells are
 //! recorded at both references in `vectors/script_splice_bounds_1079.json`
 //! (its `witness_*` cases).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};
 use bsv_rs::primitives::from_hex;

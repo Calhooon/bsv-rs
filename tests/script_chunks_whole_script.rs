@@ -10,6 +10,7 @@
 //! Every script here is built by this crate's writer or from one-byte opcodes,
 //! so a script of more chunks than any default ceiling of the chunk budget
 //! (about 1,000,000 chunks native, 2,000,000 on wasm32) stays small in bytes.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::script::op::{OP_0, OP_1, OP_CODESEPARATOR, OP_FALSE, OP_NOP, OP_RETURN};

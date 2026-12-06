@@ -5,6 +5,7 @@
 //! accessors read the whole script (no default ceiling, no shorter view): a
 //! bound is the caller's (`chunks_bounded`, `decode_within`) or the decoders'
 //! default, and it declines, never truncates.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::ec::PrivateKey;

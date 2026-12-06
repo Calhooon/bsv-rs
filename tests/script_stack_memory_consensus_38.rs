@@ -12,6 +12,7 @@
 //!
 //! The scripts are `OP_1`s on the node's count, 33 bytes each: three are 99
 //! bytes, four 132.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::{

@@ -280,6 +280,7 @@ fn every_decline_variant_answers_true_and_a_verdict_false() {
 #[test]
 fn a_transport_or_wait_failure_is_not_a_decline() {
     use bsv_rs::{TransportFault, WalletFault, WalletFaultFamily};
+    #[cfg_attr(not(feature = "auth"), allow(unused_mut))] // pushed to under `auth` alone
     let mut near = vec![
         Error::TransportFault {
             fault: TransportFault::NeverSent,

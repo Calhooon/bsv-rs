@@ -16,6 +16,7 @@
 //! answer under Node 22 (`fromHex(..).toASM()` and its read back on eight
 //! scripts, `fromASM(..)` and its `toHex`/`toASM` on ten texts), written by
 //! `tests/support/script_asm_names_723.mjs`.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::script::op::{OP_0, OP_1NEGATE};

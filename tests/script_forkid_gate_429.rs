@@ -1,5 +1,6 @@
 //! #429: the SDK default verifies a no-FORKID signature over the original
 //! digest; an explicit word retains the node's mandatory FORKID check.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::script::{LockingScript, ScriptFlags, Spend, SpendParams, UnlockingScript};

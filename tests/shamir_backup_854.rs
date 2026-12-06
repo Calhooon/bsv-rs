@@ -10,6 +10,7 @@
 //! `recover_private_key_from_legacy_backup`, on share sets the published
 //! bsv-rs 0.8.5 wrote.
 
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::bsv::polynomial::PointInFiniteField;

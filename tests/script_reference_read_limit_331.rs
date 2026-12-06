@@ -22,6 +22,7 @@
 //! The shifts' refusals allocate nothing and run with the suite.
 //!
 //! `cargo test --release --test script_reference_read_limit_331 -- --ignored --test-threads=1`
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::op::{
