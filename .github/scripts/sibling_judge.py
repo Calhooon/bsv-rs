@@ -595,6 +595,10 @@ class Judgment:
         """The run is stage R of this repository on an open pull request owed a check, or no check."""
         return identity(self.gh, self.repository, self.repository_id, run_id)
 
+    def artifact_files(self, args):
+        """The artifact of the attempt judged, read in memory (`_artifact_files`)."""
+        return _artifact_files(self, args)
+
     def header(self):
         artifact = self.artifact or {}
         return [
@@ -1167,9 +1171,6 @@ def _artifact_files(self, args):
         return read_artifact(data)
     except sh.Stop as stop:
         raise Verdict(NOT_JUDGED, "the artifact is refused", [str(stop)], act=self.rerun()) from stop
-
-
-Judgment.artifact_files = _artifact_files
 
 
 def write_outputs(check, path):

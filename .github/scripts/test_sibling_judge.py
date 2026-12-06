@@ -13,7 +13,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import struct
 import subprocess
 import sys
@@ -188,7 +187,7 @@ class World:
             "rules_pin": "0.3.33",
             "withheld": withheld,
             "corpora": {n: {"corpus_sha256": sh.sha256_file(sh.corpus_file(scratch, n)), "withheld": withheld.get(n, 0)} for n in sh.ALL},
-            "ids": {n: [json.loads(l)["id"] for l in sh.corpus_file(scratch, n).read_text().splitlines()] for n in sh.ALL},
+            "ids": {n: [json.loads(line)["id"] for line in sh.corpus_file(scratch, n).read_text().splitlines()] for n in sh.ALL},
         }
 
     def words(self, kind, overrides=None):
@@ -1208,16 +1207,6 @@ class ResolveInputs(Interleavings):
     scratch copy (`docs/lanes/fix-958-judge.md`), green on the script as it stands. Rows 12 to 15
     of the lane's table."""
 
-    test_row1_the_pull_requests_run_then_a_token_dispatch_still_running_is_waited_for_and_judged = None
-    test_row1_a_newer_run_still_running_after_the_wait_posts_nothing_and_names_it = None
-    test_row2_a_token_dispatch_then_the_pull_requests_run_judges_the_pull_requests = None
-    test_row2_the_older_runs_judge_after_the_newer_completed_judges_the_newer = None
-    test_row3_a_reruns_newer_attempt_completed_is_judged_and_running_is_waited_for = None
-    test_row4_two_pushes_inside_a_minute_the_older_heads_run_posts_nothing = None
-    test_row5_a_hand_rejudge_of_an_older_run_judges_the_newest_as_the_events_judge_does = None
-    test_row6_a_newer_run_that_is_no_stage_r_run_of_this_repository_is_not_judged_and_silences_nothing = None
-    test_the_identity_is_read_on_the_run_judged = None
-
     def test_a_newest_run_not_yet_started_is_waited_for_and_judged_once_it_completes_958(self):
         """`queued`, `waiting`, `requested`, `pending`: every status but `completed` is a run still
         to end, never a run to judge at once."""
@@ -1331,6 +1320,22 @@ class ResolveInputs(Interleavings):
         self.assertEqual(code, 0)
         self.assertEqual([(b["conclusion"], b["output"]["title"]) for _, b in gh.writes],
                          [("failure", "NOT JUDGED: stage R ended cancelled")])
+
+
+# The tests `Interleavings` defines and `ResolveInputs` does not run again: set aside on the
+# class, so that unittest finds no test of these names there.
+for _name in (
+    "test_row1_the_pull_requests_run_then_a_token_dispatch_still_running_is_waited_for_and_judged",
+    "test_row1_a_newer_run_still_running_after_the_wait_posts_nothing_and_names_it",
+    "test_row2_a_token_dispatch_then_the_pull_requests_run_judges_the_pull_requests",
+    "test_row2_the_older_runs_judge_after_the_newer_completed_judges_the_newer",
+    "test_row3_a_reruns_newer_attempt_completed_is_judged_and_running_is_waited_for",
+    "test_row4_two_pushes_inside_a_minute_the_older_heads_run_posts_nothing",
+    "test_row5_a_hand_rejudge_of_an_older_run_judges_the_newest_as_the_events_judge_does",
+    "test_row6_a_newer_run_that_is_no_stage_r_run_of_this_repository_is_not_judged_and_silences_nothing",
+    "test_the_identity_is_read_on_the_run_judged",
+):
+    setattr(ResolveInputs, _name, None)
 
 
 def outputs(check):
@@ -1871,7 +1876,7 @@ class Sweep(unittest.TestCase):
         is no stage R run; a re-judge of it is silent (its event) and a dispatch of the file is
         refused, so the act is a push of a parsing file."""
         log = self.sweep([{"runs": [{"run_id": 600, "event": "push", "conclusion": "failure"}]}])
-        line = [l for l in log.splitlines() if l.startswith("#1 ")][0]
+        line = [entry for entry in log.splitlines() if entry.startswith("#1 ")][0]
         self.assertIn("no stage R run; check absent", line)
         self.assertIn("run 600 push failure is no stage R run", line)
         self.assertIn("act: push a commit to lane/1 whose .github/workflows/sibling-run.yml parses", line)
@@ -2476,7 +2481,7 @@ class AfterTheSwitch97(Base):
         behind = w.head_on({"src/lib.rs": "//! crate, changed on beta\n"}, base=w.beta)
         check, _, _ = self.judged(head=behind, answers=self.after(behind), files=w.raw_files(head=behind))
         self.assertCheck(check, "REFUSED", "behind main by 1 commits")
-        self.assertIn(f"rebase it on main", check.text)
+        self.assertIn("rebase it on main", check.text)
         self.assertIn(f"the head does not hold main's tip {self.main_tip}", check.text)
 
     def test_after_the_switch_a_pull_request_into_beta_is_silent_97(self):
@@ -2603,7 +2608,7 @@ class AfterTheSwitch97(Base):
         head = w.head_on({".github/workflows/sibling-run.yml": "changed\n"}, base=self.main_tip)
         check, gh, log = self.judged(head=head, answers=self.after(head), files=w.raw_files(head=head))
         self.assertCheck(check, "JUDGE CHANGE (stage R ran this head's own file): ")
-        self.assertIn(f"GitHub ran that file, not main's,", check.text)
+        self.assertIn("GitHub ran that file, not main's,", check.text)
         self.assertIn("lifts sibling-judge from main's protection", check.text)
         self.assertNotIn("beta", check.text.replace(w.beta, ""))
 
