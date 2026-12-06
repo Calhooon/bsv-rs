@@ -329,7 +329,9 @@ class Verdicts(unittest.TestCase):
         fixture = Fixture(self, committed_lock=False)
         output, summary = self.files(fixture)
         code, _, err = fixture.run(Cargo(fixture, fails), "--slot", "3", "--output", str(output), "--summary", str(summary))
-        read = lambda path: path.read_text() if path.exists() else ""
+        def read(path):
+            return path.read_text() if path.exists() else ""
+
         return code, err, read(output), read(summary)
 
     def test_a_judged_consumer_writes_its_slot(self):

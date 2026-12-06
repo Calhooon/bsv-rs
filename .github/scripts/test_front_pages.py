@@ -96,7 +96,9 @@ class NewestStable(unittest.TestCase):
         # the class: no other line of the script works the newest stable version out. `max(`
         # over versions stands in `newest_stable` alone, and its two callers are named.
         text = Path(fp.__file__).read_text()
-        body = lambda name: re.search(rf"^(?:    )?def {name}\(.*?(?=^(?:    )?def |^# -----|^class )", text, re.S | re.M).group(0)
+        def body(name):
+            return re.search(rf"^(?:    )?def {name}\(.*?(?=^(?:    )?def |^# -----|^class )", text, re.S | re.M).group(0)
+
         self.assertEqual(len(re.findall(r"\bmax\(", text)), 3)  # newest_stable, the migration cut, the wait
         self.assertIn("max(stable, key=key, default=None)", body("newest_stable"))
         self.assertIn("newest_stable(", body("flags"))
@@ -584,7 +586,7 @@ class Answers(World):
             result = fp.check(source)
         self.assertEqual(len(calls), 2)
         self.assertEqual(sleep.call_count, 1)
-        self.assertEqual([l for l in result.lines if l.startswith("FAIL")], ["FAIL versions: could not read: crates.io has no crate"])
+        self.assertEqual([line for line in result.lines if line.startswith("FAIL")], ["FAIL versions: could not read: crates.io has no crate"])
 
     def test_the_live_source_says_which_404_is_an_answer_886(self):
         live = fp.Live()
@@ -609,7 +611,7 @@ class Answers(World):
 class Check(World):
     def test_the_recorded_world_is_green(self):
         lines = self.lines()
-        self.assertEqual([l.split(":")[0] for l in lines],
+        self.assertEqual([line.split(":")[0] for line in lines],
                          ["PASS versions", "PASS pages", "PASS docs.rs", "PASS readme", "PASS security", "PASS about", "PASS notices"])
 
     def test_versions_red_when_latest_is_another(self):
@@ -673,7 +675,7 @@ class Check(World):
     def test_pages_tolerate_the_five_untagged_versions_by_name_alone(self):
         self.edit("crate.json", lambda c: dict(c, versions=c["versions"] + [{"num": v, "yanked": False} for v in fp.UNTAGGED]))
         self.assertEqual(self.failing("pages"), [])
-        tolerated = [l for l in self.lines() if l.startswith("(pages tolerated by name")]
+        tolerated = [line for line in self.lines() if line.startswith("(pages tolerated by name")]
         self.assertEqual(len(tolerated), 1)
         for version, reason in fp.UNTAGGED.items():
             self.assertIn(f"{version}: {reason}", tolerated[0])
