@@ -2,10 +2,11 @@
 //! status's body by its busy word, its code-5 results (`review_actions`),
 //! a 429's wait, its class by name or code (#137) and a gateway status, in
 //! that order; a success body's value checks (`result_values`, #408),
-//! then its type, with #365's byte normalization on the fallback path.
+//! then its type, a form it refuses read again from the checked
+//! snapshot's normalized text (#365, #1305).
 
+use super::result_values;
 use super::review_actions::{self, ReviewRequest};
-use super::{byte_fields, result_values};
 use super::{wallet_busy_from_response, wallet_error_from_body};
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::{Error, TransportFault};
@@ -83,14 +84,21 @@ pub(super) async fn refusal(
 }
 
 /// A success answer's value checks, then its reading as `R`; one the typed
-/// reading refuses read again with its byte fields normalized (#339, #365).
+/// reading refuses read again from the checked snapshot's normalized text
+/// (#339, #365).
 pub(super) async fn success<R: for<'de> Deserialize<'de>>(
     response: Response,
     call: &str,
     request: &serde_json::Value,
 ) -> Result<R, Error> {
     // #408 borrows field slices and checks ordinary bytes without a Value
-    // per byte. Only #365's fallback constructs the normalized Value tree.
+    // per byte, and the checked snapshot holds a byte array by its length,
+    // not a value per byte. A form the typed reading refuses (the historical
+    // object form; a number past serde Value's range or a depth past its
+    // bound in unrelated data; #365) is read again from that snapshot's
+    // normalized text, which already carries its byte fields and token
+    // spellings normalized, so `R` is read straight from the text with no
+    // Value tree built for the body here either.
     let text =
         result_values::response_bytes(response, "HTTPWalletJSON", "failed to parse JSON response")
             .await?;
@@ -100,21 +108,8 @@ pub(super) async fn success<R: for<'de> Deserialize<'de>>(
         Err(e) => e,
     };
     let parse_error = |e| Error::WalletError(format!("failed to parse JSON response: {e}"));
-    let Ok(mut body) = serde_json::from_slice::<serde_json::Value>(&text) else {
-        // JSON.parse has neither serde Value's number range nor its depth
-        // bound. Normalize the indexed raw body when unrelated data exceeds
-        // either; R still uses serde's ordinary typed depth guard.
-        return match snapshot {
-            Some(snapshot) => serde_json::from_str(&snapshot.normalized()).map_err(parse_error),
-            None => Err(parse_error(typed)),
-        };
-    };
-    drop(snapshot);
-    drop(text);
-    byte_fields::normalize(&mut body);
-    result_values::normalize_numbers(&mut body);
-    if let Some(refusal) = byte_fields::refusal(call, &body) {
-        return Err(refusal);
+    match snapshot {
+        Some(snapshot) => serde_json::from_str(&snapshot.normalized()).map_err(parse_error),
+        None => Err(parse_error(typed)),
     }
-    serde_json::from_value(body).map_err(parse_error)
 }
