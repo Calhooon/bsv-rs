@@ -39,6 +39,8 @@
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
 #[path = "support/grown_909.rs"]
 mod grown;
 
@@ -159,8 +161,9 @@ fn read(path: &str) -> String {
     let text = fs::read_to_string(root.join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
         .replace("\r\n", "\n");
-    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
-    grown::or_grown(path, text)
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909);
+    // an action's commit id and version are the workflow's alone (`support/action_pins.rs`).
+    action_pins::masked(&grown::or_grown(path, text))
 }
 
 /// The event a run is judged for.
@@ -1359,7 +1362,7 @@ const SIBLING_JOB: &str = r##"  sibling:
       SIBLING_REPOSITORY: Calhooon/bsv-script-lean
       CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@PINNED_COMMIT
         with:
           persist-credentials: false
 
@@ -1379,7 +1382,7 @@ const SIBLING_JOB: &str = r##"  sibling:
 
       # the harness, the pins it reads and the nine corpora (`harness/run:32`), nothing else
       - name: Check out the sibling at the pin
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@PINNED_COMMIT
         with:
           repository: ${{ env.SIBLING_REPOSITORY }}
           ref: ${{ steps.pin.outputs.sibling }}
@@ -1401,12 +1404,12 @@ const SIBLING_JOB: &str = r##"  sibling:
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: 1.95.0
 
       - name: Cache the harness's build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: Swatinem/rust-cache@PINNED_COMMIT
         with:
           shared-key: sibling
           workspaces: sibling/harness -> ../../sibling-target
@@ -1905,7 +1908,7 @@ fn the_sibling_job_and_what_it_inherits_are_pinned_whole_97() {
     };
     let pin = "      SIBLING_REPOSITORY: Calhooon/bsv-script-lean\n";
     let job_env = |key: &str| format!("{pin}      {key}\n");
-    let checkout = "      - name: Check out the sibling at the pin\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n";
+    let checkout = "      - name: Check out the sibling at the pin\n        uses: actions/checkout@PINNED_COMMIT\n";
     let job_plants: Vec<(&str, &str, String)> = vec![
         ("a step before the judging one rewriting the column", judging, before("echo '{}' > tests/sibling/column.json")),
         ("a step before the judging one rewriting the judge", judging, before("echo 'print(\"GREEN\")' > .github/scripts/sibling_harness.py")),
@@ -1915,7 +1918,7 @@ fn the_sibling_job_and_what_it_inherits_are_pinned_whole_97() {
         ("a job env: PYTHONPATH", pin, job_env("PYTHONPATH: ./shadow")),
         ("a job env: RUNNER_TEMP", pin, job_env("RUNNER_TEMP: ./shadow")),
         ("a job container:", at_runs_on, job_key("    container: python:3\n")),
-        ("another action for the sibling's checkout", checkout, checkout.replace("actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "someone/checkout@v4")),
+        ("another action for the sibling's checkout", checkout, checkout.replace("actions/checkout@PINNED_COMMIT", "someone/checkout@v4")),
         ("the sibling checkout's ref changed", "          ref: ${{ steps.pin.outputs.sibling }}\n", "          ref: main\n".into()),
         ("the pin back in the job's env", pin, format!("{pin}      SIBLING_PIN: 1c051eaef1077cc95e5d1618686d5efacc4aa097\n")),
         ("the pin's file check loosened", "          [[ \"$pin\" =~ ^[0-9a-f]{40}$ ]]\n", "          [[ \"$pin\" =~ ^[0-9a-fA-F]+$ ]]\n".into()),

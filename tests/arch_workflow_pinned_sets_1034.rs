@@ -38,6 +38,8 @@
 //! network, no environment.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
 #[path = "support/workflow_style.rs"]
 mod workflow_style;
 
@@ -331,7 +333,11 @@ fn files() -> Vec<(String, String)> {
     let (files, errors) = workflow_folder();
     assert!(errors.is_empty(), "{errors:?}");
     assert!(files.len() >= 13, "{} workflows", files.len());
+    // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
     files
+        .into_iter()
+        .map(|(name, text)| (name, action_pins::masked(&text)))
+        .collect()
 }
 
 /// A copy of the workflows with `file`'s text replaced through `edit`.
@@ -1584,20 +1590,22 @@ const SECRETS: [(&str, &str, &str); 7] = [
         concat!("${{ secrets.", "SIBLING_JUDGE_KEY }}"),
     ),
 ];
-/// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
+/// Every job holding a grant or a secret the file does not bound, by a digest of its pairs (an
+/// action's commit id and version read as `support/action_pins.rs` writes them: the workflow's
+/// alone, held by `arch_ci_scanning_1342.rs`).
 const HOLDERS: [(&str, &str, &str); 20] = [
-    ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "c9abbe455c67cac1"),
-    ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
-    ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
+    ("advisories.yml", "jobs/advisories", "79b6ece481fab5dc"),
+    ("bench.yml", "jobs/benchmarks", "182f9870ad78d1c9"),
+    ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
+    ("ci.yml", "jobs/dependents-plan", "4d605c35d09229f9"),
     ("nightly.yml", "jobs/bench", "ef55e49d53dc0fcb"),
-    ("nightly.yml", "jobs/ci-full-beta", "beab2400dc740b36"),
+    ("nightly.yml", "jobs/ci-full-beta", "edcc85832333d8a3"),
     ("nightly.yml", "jobs/ci-full-main", "96f4ce78943cc3b1"),
-    ("nightly.yml", "jobs/fuzz", "1bfc16f9ba70ff9c"),
+    ("nightly.yml", "jobs/fuzz", "daf90bdcdb7f7c0f"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
-    ("sibling-judge.yml", "jobs/report", "61c52fd4349f5faf"),
-    ("sync-main-into-beta.yml", "jobs/sync", "0265d8d0c0b83384"),
+    ("sibling-judge.yml", "jobs/report", "e20a4169e1dcea32"),
+    ("sync-main-into-beta.yml", "jobs/sync", "cd82bd9944dde3ef"),
     ("weekly.yml", "jobs/bench", "dd4b4ebd56fa7f33"),
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),

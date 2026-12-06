@@ -27,6 +27,8 @@
 //! matter), and the job's run itself, which is a dispatch's.
 #![allow(clippy::expect_used, clippy::panic)]
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
 mod arch_support;
 
 use std::collections::BTreeMap;
@@ -44,12 +46,12 @@ const JOB: &str = "  doc-error-numbers:
       DOC_TOOLCHAIN: nightly-2026-10-19
       RUSTFLAGS: ''
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@PINNED_COMMIT
         with:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: ${{ env.DOC_TOOLCHAIN }}
 
@@ -179,16 +181,16 @@ fn tree() -> Vec<(String, String)> {
 #[test]
 fn a_dispatch_runs_the_doc_suite_on_the_dated_nightly_908() {
     let refusals = job_refusals(
-        &arch_support::read(DOCS_FILE),
-        &arch_support::read(NIGHTLY_FILE),
+        &action_pins::masked(&arch_support::read(DOCS_FILE)),
+        &action_pins::masked(&arch_support::read(NIGHTLY_FILE)),
     );
     assert!(refusals.is_empty(), "{}", refusals.join("\n"));
 }
 
 #[test]
 fn a_changed_doc_job_is_refused_908() {
-    let docs = arch_support::read(DOCS_FILE);
-    let nightly = arch_support::read(NIGHTLY_FILE);
+    let docs = action_pins::masked(&arch_support::read(DOCS_FILE));
+    let nightly = action_pins::masked(&arch_support::read(NIGHTLY_FILE));
     let plants: [(&str, &str, &str); 7] = [
         // The job would hold every publish on a nightly compiler.
         (

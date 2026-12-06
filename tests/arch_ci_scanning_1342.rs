@@ -13,9 +13,17 @@
 //!   refuses an advanced analysis while the default setup is on); every action it uses pinned by
 //!   a full commit id with its version.
 //!
+//! - every workflow names each action of another repository by one full commit id with its
+//!   version, the same in every file: the tests that hold a workflow's text read the id and
+//!   version from the workflow itself (`support/action_pins.rs`), so Dependabot's grouped update
+//!   lands as it is opened and the workflows are the one place the id is written.
+//!
 //! Read at the string level; no network, no environment. Each refusal is shown on a planted
 //! text.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
+
+#[path = "support/action_pins.rs"]
+mod action_pins;
 
 use std::fs;
 use std::path::Path;
@@ -237,6 +245,13 @@ fn each_change_to_the_dependabot_entry_is_refused_1342() {
 #[test]
 fn each_change_to_the_rust_analysis_is_refused_1342() {
     let text = read(CODEQL);
+    // The plants read the analysis step's pin from the text, so a new commit id moves none of
+    // them.
+    let analyze = uses(&code_lines(&text))
+        .into_iter()
+        .find(|u| u.starts_with("github/codeql-action/analyze@"))
+        .expect("the analyze step");
+    let (analyze_by_id, _) = analyze.split_once(" # ").expect("its version");
     for (planted, needle) in [
         (
             text.replace(
@@ -265,17 +280,11 @@ fn each_change_to_the_rust_analysis_is_refused_1342() {
             "the workflow's grant is",
         ),
         (
-            text.replace(
-                "analyze@915412ff23e8b7659517e607487dbeae018f2934",
-                "analyze@v4",
-            ),
+            text.replace(&analyze, "github/codeql-action/analyze@v4"),
             "is not pinned by a full commit id",
         ),
         (
-            text.replace(
-                " # v4.39.5\n        with:\n          languages",
-                "\n        with:\n          languages",
-            ),
+            text.replace(&analyze, analyze_by_id),
             "is not pinned by a full commit id",
         ),
         (
@@ -304,4 +313,88 @@ fn each_change_to_the_rust_analysis_is_refused_1342() {
         }
     }
     assert_eq!(callers(&files), vec!["release.yml".to_string()]);
+}
+
+/// The ids and versions every workflow names its actions by, with each `uses:` value that is no
+/// well-formed pin and each action named by more than one pin.
+fn pin_errors(files: &[(String, String)]) -> Vec<String> {
+    let (by_action, malformed) = action_pins::pins(files);
+    let mut errors: Vec<String> = malformed
+        .into_iter()
+        .map(|m| format!("{m} is not pinned by a full commit id with its version"))
+        .collect();
+    for (action, pins) in by_action {
+        if pins.len() > 1 {
+            errors.push(format!(
+                "`{action}` is named by {} pins, where every workflow names an action by one: \
+                 {pins:?}",
+                pins.len()
+            ));
+        }
+    }
+    errors
+}
+
+/// The tests that compare a workflow's text read it with each pin written `@PINNED_COMMIT`
+/// (`support/action_pins.rs`), so Dependabot's grouped update, which moves an action's id and
+/// version in every workflow at once, lands as it is opened. What those tests no longer read is
+/// held here: every action of another repository pinned by a full commit id with its version, and
+/// one pin for each action across every workflow.
+#[test]
+fn every_action_is_pinned_by_one_commit_id_1342() {
+    let files = workflows();
+    assert_eq!(pin_errors(&files), Vec::<String>::new());
+    let (by_action, _) = action_pins::pins(&files);
+    let (checkout, pins) = by_action
+        .iter()
+        .find(|(action, _)| action.as_str() == "actions/checkout")
+        .expect("the checkout action");
+    let pin = pins.iter().next().expect("its pin");
+    let (id, version) = pin.split_once(" # ").expect("a version");
+    let old = format!("{checkout}@{pin}");
+    let moved_id: String = id
+        .chars()
+        .map(|c| if c == '0' { '1' } else { '0' })
+        .collect();
+    let new = format!("{checkout}@{moved_id} # {version}.1");
+    // Dependabot's update: every workflow moved together; every test reads the same.
+    let bumped: Vec<(String, String)> = files
+        .iter()
+        .map(|(n, t)| (n.clone(), t.replace(&old, &new)))
+        .collect();
+    assert_ne!(bumped, files, "the bump changed nothing");
+    assert_eq!(pin_errors(&bumped), Vec::<String>::new());
+    for ((_, before), (_, after)) in files.iter().zip(&bumped) {
+        assert_eq!(action_pins::masked(before), action_pins::masked(after));
+    }
+    // One workflow moved alone: two pins for one action.
+    let mut once = files.clone();
+    let (_, text) = once
+        .iter_mut()
+        .find(|(_, t)| t.contains(&old))
+        .expect("a workflow naming the checkout");
+    *text = text.replacen(&old, &new, 1);
+    refused(&pin_errors(&once), "is named by 2 pins");
+    // A tag, a short id, an id without its version: refused, and no mark is read for them.
+    for form in [
+        format!("{checkout}@v4"),
+        format!("{checkout}@{}", &id[..7]),
+        format!("{checkout}@{id}"),
+    ] {
+        let mut copy = files.clone();
+        let (_, text) = copy
+            .iter_mut()
+            .find(|(_, t)| t.contains(&old))
+            .expect("a workflow naming the checkout");
+        *text = text.replacen(&old, &form, 1);
+        refused(
+            &pin_errors(&copy),
+            "is not pinned by a full commit id with its version",
+        );
+        assert!(!action_pins::masked(&form).contains(action_pins::PIN));
+    }
+    assert_eq!(
+        action_pins::masked(&old),
+        format!("{checkout}{}", action_pins::PIN)
+    );
 }

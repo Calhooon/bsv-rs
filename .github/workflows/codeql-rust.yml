@@ -3,8 +3,9 @@ name: CodeQL Rust
 # CodeQL's analysis of the crate's Rust sources (#1342), a measurement of two weeks: it runs
 # once a week and on demand (`gh workflow run codeql-rust.yml --ref main`), never on a pull
 # request, and no required check is one of its jobs. Its findings are read before it is kept or
-# dropped. The repository's default setup analyses the workflows and does not offer Rust, so this
-# is the advanced form, analysing the sources without a build (`build-mode: none`). Code scanning
+# dropped. The repository's default setup analyses the workflows alone (the code-scanning
+# service answers its configuration with the one language `actions`), so the Rust sources are
+# analysed here, in the advanced form, without a build (`build-mode: none`). Code scanning
 # refuses an advanced analysis while the default setup is on, so the results are not uploaded to
 # it: they are kept as the run's artifact, a SARIF file, for the reading.
 on:
@@ -15,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# a newer run on the same ref waits for the one running
+# one run at a time on a ref; a newer one waits, and replaces any run already waiting
 concurrency:
   group: codeql-rust-${{ github.ref }}
   cancel-in-progress: false

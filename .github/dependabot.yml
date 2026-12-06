@@ -1,7 +1,11 @@
 # The pinned actions' updates (#1342): Dependabot proposes a new commit id for each action a
 # workflow pins, once a week, every update of the week in one pull request. The crate's own
 # dependencies have no entry here: their moves are governed by the checks a pull request runs,
-# the dependents' builds and the daily advisories run (`advisories.yml`).
+# the dependents' builds and the daily advisories run (`advisories.yml`). A proposal lands as it
+# is opened: the tests that hold a workflow's text read each action's commit id and version from
+# the workflow itself (`tests/support/action_pins.rs`), and `tests/arch_ci_scanning_1342.rs` holds
+# that every workflow names an action by one full commit id with its version, so the group moves
+# every workflow at once and the workflows are the one place the id is written.
 version: 2
 updates:
   - package-ecosystem: github-actions

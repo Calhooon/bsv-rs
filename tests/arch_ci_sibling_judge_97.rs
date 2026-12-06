@@ -36,15 +36,20 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[path = "support/action_pins.rs"]
+mod action_pins;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 fn read(path: &str) -> String {
-    fs::read_to_string(root().join(path))
-        .unwrap_or_else(|e| panic!("{path}: {e}"))
-        .replace("\r\n", "\n")
+    // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
+    action_pins::masked(
+        &fs::read_to_string(root().join(path))
+            .unwrap_or_else(|e| panic!("{path}: {e}"))
+            .replace("\r\n", "\n"),
+    )
 }
 
 /// The pin's file: 40 lower-case hex digits and a newline, equal to the column's `sibling`.
@@ -792,7 +797,7 @@ jobs:
     steps:
       # the head itself, never the merge ref: the judge reads the head's PIN and column by its sha
       - name: Check out the head
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@PINNED_COMMIT
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: head
@@ -853,7 +858,7 @@ jobs:
 
       # the harness, the pins it reads and the nine corpora (ci.yml's `sibling` list), nothing else
       - name: Check out the sibling at the pin
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@PINNED_COMMIT
         with:
           repository: Calhooon/bsv-script-lean
           ref: ${{ steps.pin.outputs.sibling }}
@@ -875,13 +880,13 @@ jobs:
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: 1.95.0
 
       # beta's push run of ci.yml's `sibling` saves this cache; a pull request's head never does
       - name: Restore the harness's build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: Swatinem/rust-cache@PINNED_COMMIT
         with:
           shared-key: sibling
           workspaces: sibling/harness -> ../../sibling-target
@@ -913,7 +918,7 @@ jobs:
       # can be re-run, so a longer life serves no re-drive
       - name: Upload the raw output
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@PINNED_COMMIT
         with:
           name: sibling-raw
           path: ${{ runner.temp }}/sibling-raw
@@ -1015,7 +1020,7 @@ jobs:
           echo "line=$line" >> "$GITHUB_OUTPUT"
 
       - name: Check out the judge's line
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@PINNED_COMMIT
         with:
           ref: refs/heads/${{ steps.line.outputs.line }}
           path: judge
@@ -1073,7 +1078,7 @@ jobs:
           echo "line=$line" >> "$GITHUB_OUTPUT"
 
       - name: Check out the judge's line
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@PINNED_COMMIT
         with:
           ref: refs/heads/${{ steps.line.outputs.line }}
           path: judge
@@ -1101,7 +1106,7 @@ jobs:
       - name: Mint the App's token
         id: token
         if: steps.owed.outcome != 'success' || steps.owed.outputs.owed != 'no'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@PINNED_COMMIT
         with:
           app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}
           private-key: ${{ secrets.SIBLING_JUDGE_KEY }}
@@ -2052,7 +2057,7 @@ fn stage_r_holds_its_named_rules_97() {
         ("into beta alone", "    branches: [beta, main]\n", "    branches: [beta]\n".into(), "its triggers are not"),
         ("into main alone", "    branches: [beta, main]\n", "    branches: [main]\n".into(), "its triggers are not"),
         ("into a third branch", "    branches: [beta, main]\n", "    branches: [beta, main, other]\n".into(), "its triggers are not"),
-        ("a checkout of beta by name", "      # the head's pin, never the line's", "      - name: Check out beta\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          ref: refs/heads/beta\n          path: judge\n          persist-credentials: false\n\n      # the head's pin, never the line's".into(), "is not the line's checkout"),
+        ("a checkout of beta by name", "      # the head's pin, never the line's", "      - name: Check out beta\n        uses: actions/checkout@PINNED_COMMIT\n        with:\n          ref: refs/heads/beta\n          path: judge\n          persist-credentials: false\n\n      # the head's pin, never the line's".into(), "is not the line's checkout"),
         ("the tip unchecked", "          test \"$(git -C judge rev-parse HEAD)\" = \"$tip\"\n", "".into(), "is not the line's checkout"),
         ("main's history unread", "+refs/heads/main:refs/line/main", "+refs/heads/beta:refs/line/main".into(), "is not the line's checkout"),
         ("the line's witness unstated", "# The line: one line", "# The line, once: one line".into(), "the line's witness is not stated"),
