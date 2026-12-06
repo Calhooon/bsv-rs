@@ -1,4 +1,4 @@
-//! The owner of a [`Script`](super::Script)'s chunks and of the two
+//! The owner of a [`Script`]'s chunks and of the two
 //! serializations derived from them (#843d1, the IDENTITY law of #843 for
 //! scripts, `docs/design/843-identity-and-framing.md`, sections 2 and 8).
 //!

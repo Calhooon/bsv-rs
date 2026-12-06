@@ -93,7 +93,7 @@ impl Spend {
     }
 
     /// In the default mode, the reference's read limit
-    /// ([`reference_read`](super::reference_read)): a number it cannot read
+    /// ([`reference_read`]): a number it cannot read
     /// is the verdict it gives, in its words, after the minimal-encoding
     /// check it makes first (`BigNumber.fromScriptNum`, `BigNumber.ts:1681-1688`).
     fn check_reference_read(&self, bytes: &[u8]) -> Result<(), ScriptEvaluationError> {

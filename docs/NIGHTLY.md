@@ -78,7 +78,9 @@ block, #908, `tests/arch_ci_doc_error_numbers_908.rs`).
 Documentation is a step of `ci.yml`'s required `checks` job on both lines
 since the small gates were bundled (`docs/lanes/ci-speed-2.md`): it runs on
 pull requests and pushes, with `cargo doc --no-deps --all-features` under
-`RUSTDOCFLAGS: -Dwarnings`. The constants
+`RUSTDOCFLAGS: -Dwarnings`, then `cargo doc --no-deps --all-features
+--document-private-items` under `-D warnings -D rustdoc::all -A
+rustdoc::private_doc_tests` (#1337, pinned by `tests/arch_ci_lines.rs`). The constants
 in `tests/arch_ci_pr_runs_the_required_set.rs` name that intended set.
 **The pin (#629).** A run measures the commit it was dispatched on, never
 the line's tip when its pin job dequeues. The `source` job pins

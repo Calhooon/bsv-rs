@@ -1146,6 +1146,12 @@ jobs:
           python3 -B -m unittest discover -s .github/scripts -p 'test_landing_commit.py'
           python3 -B .github/scripts/landing_commit.py check --event "$GITHUB_EVENT_PATH" --event-name "$GITHUB_EVENT_NAME" --repository "$REPOSITORY"
 
+      # The public documentation with warnings denied, then every item, private ones too,
+      # under rustdoc's own lint group (#1337): a broken link, a redundant link target or an
+      # unclosed HTML tag in a private item's doc fails the step. `private_doc_tests` is
+      # allowed: the doc tests on private items are compile checks kept on purpose (the pins
+      # of src/util/non_exhaustive.rs among them). The public run stays, since a public doc
+      # that links to a private item is reported only when private items are left out.
       - name: Documentation
         id: docs
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1154,6 +1160,7 @@ jobs:
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS Documentation"; else echo "FAIL Documentation"; fi' EXIT
           cargo doc --no-deps --all-features
+          RUSTDOCFLAGS="-D warnings -D rustdoc::all -A rustdoc::private_doc_tests" cargo doc --no-deps --all-features --document-private-items
 
       # The combined library slice the Workers consume (the slice CLAUDE.md rule 6 names), on
       # every event; the other six slices are features.yml's. A step, not a matrix: one consumer

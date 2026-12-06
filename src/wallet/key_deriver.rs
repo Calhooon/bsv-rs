@@ -308,7 +308,7 @@ impl KeyDeriver {
     ///
     /// # Returns
     ///
-    /// The shared secret, a [`SharedSecret`](crate::primitives::SharedSecret):
+    /// The shared secret, a [`SharedSecret`]:
     /// its `Debug` prints no secret, and it is revealed only through
     /// `to_compressed` (the 33 bytes the reference's
     /// `revealCounterpartySecret` returns), `x` and `to_point`.

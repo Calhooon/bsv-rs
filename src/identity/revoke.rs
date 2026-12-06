@@ -8,8 +8,8 @@
 //! number, the certificate's signature, the token's signature by the
 //! wallet), a malformed or unauthenticated output skipped; then each
 //! authenticated output spent at its own index, the spend wrapped in the
-//! reference's double-spend retry ([`crate::overlay::wallet_retry`]), a failure after
-//! createAction aborting the action.
+//! reference's double-spend retry ([`with_wallet_double_spend_retry`]), a
+//! failure after createAction aborting the action.
 //!
 //! [`IdentityClient::revoke_certificate_revelation`]: super::IdentityClient::revoke_certificate_revelation
 

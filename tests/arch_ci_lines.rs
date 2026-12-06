@@ -3195,3 +3195,102 @@ fn the_tests_of_two_rules_hold_on_workflows_that_gained_what_the_rules_allow_909
         },
     );
 }
+
+/// The line of `checks`' Documentation step that builds every item, private ones too, under
+/// rustdoc's own lint group (#1337), `private_doc_tests` alone allowed.
+const PRIVATE_DOCS_1337: &str = "          RUSTDOCFLAGS=\"-D warnings -D rustdoc::all -A rustdoc::private_doc_tests\" cargo doc --no-deps --all-features --document-private-items\n";
+
+/// What is wrong with `checks`' Documentation step in `ci`: the public build with warnings
+/// denied and the private build under rustdoc's lint group, each a line of its own, neither
+/// absorbed.
+fn documentation_step_refusals_1337(ci: &str) -> Vec<String> {
+    let Some(checks) = ci.split("\n  checks:\n").nth(1) else {
+        return vec!["no `checks` job".to_string()];
+    };
+    let checks = checks
+        .split("\n  main-in-beta:\n")
+        .next()
+        .unwrap_or_default();
+    let Some(step) = checks.split("      - name: Documentation\n").nth(1) else {
+        return vec!["checks: no Documentation step".to_string()];
+    };
+    let step = step.split("\n      - ").next().unwrap_or_default();
+    let step = format!("{step}\n");
+    let mut errors = Vec::new();
+    if !step.contains("        env:\n          RUSTDOCFLAGS: -Dwarnings\n") {
+        errors.push("Documentation: the public build does not deny warnings".to_string());
+    }
+    if !step.contains("          cargo doc --no-deps --all-features\n") {
+        errors.push("Documentation: no public build".to_string());
+    }
+    if !step.contains(PRIVATE_DOCS_1337) {
+        errors.push(
+            "Documentation: no build of private items under rustdoc's lint group".to_string(),
+        );
+    }
+    for absorbing in ["continue-on-error", "|| true", "--cap-lints"] {
+        if step.contains(absorbing) {
+            errors.push(format!(
+                "Documentation: a failure is absorbed (`{absorbing}`)"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn the_documentation_step_builds_private_items_under_rustdocs_lint_group_1337() {
+    let ci = read(".github/workflows/ci.yml");
+    let errors = documentation_step_refusals_1337(&ci);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let private_line = "Documentation: no build of private items under rustdoc's lint group";
+    // the step as it stood before #1337: the public build alone
+    let old = ci.replacen(PRIVATE_DOCS_1337, "", 1);
+    assert_eq!(documentation_step_refusals_1337(&old), [private_line]);
+    for (flag, without) in [
+        (
+            "-D rustdoc::all",
+            PRIVATE_DOCS_1337.replacen(" -D rustdoc::all", "", 1),
+        ),
+        (
+            "-A rustdoc::private_doc_tests",
+            PRIVATE_DOCS_1337.replacen(" -A rustdoc::private_doc_tests", "", 1),
+        ),
+        (
+            "--document-private-items",
+            PRIVATE_DOCS_1337.replacen(" --document-private-items", "", 1),
+        ),
+        (
+            "-D warnings",
+            PRIVATE_DOCS_1337.replacen("-D warnings ", "", 1),
+        ),
+    ] {
+        let planted = ci.replacen(PRIVATE_DOCS_1337, &without, 1);
+        assert_eq!(
+            documentation_step_refusals_1337(&planted),
+            [private_line],
+            "{flag} dropped"
+        );
+    }
+    let absorbed = ci.replacen(
+        PRIVATE_DOCS_1337,
+        &PRIVATE_DOCS_1337.replacen(
+            "--document-private-items\n",
+            "--document-private-items || true\n",
+            1,
+        ),
+        1,
+    );
+    assert_eq!(
+        documentation_step_refusals_1337(&absorbed),
+        [
+            private_line.to_string(),
+            "Documentation: a failure is absorbed (`|| true`)".to_string()
+        ]
+    );
+    let public_gone = ci.replacen("          cargo doc --no-deps --all-features\n", "", 1);
+    assert_eq!(
+        documentation_step_refusals_1337(&public_gone),
+        ["Documentation: no public build"]
+    );
+}

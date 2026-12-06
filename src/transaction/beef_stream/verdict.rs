@@ -139,11 +139,11 @@ pub enum MiningCheck {
 }
 }
 
-/// What [`BeefIndex::fold_one`] came to.
+/// What [`BeefIndex::fold_one`](super::BeefIndex::fold_one) came to.
 pub(super) enum Folded {
     /// Paused before this input.
     Paused(u32),
-    /// Held until a parent is in ([`Deferred`]).
+    /// Held until a parent is in ([`Deferred`](super::deferred::Deferred)).
     Held,
     /// Folded in; `new` when its txid was not in the index before.
     In { txid: Hash32, new: bool },

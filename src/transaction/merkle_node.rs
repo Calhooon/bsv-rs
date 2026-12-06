@@ -1,7 +1,7 @@
 //! A merkle path's leaf as a value (#843): [`MerklePathLeaf`] holds an offset
 //! and one [`MerkleNode`], and a node above the transactions, the root
 //! included, is a [`MerkleHash`], a type of its own beside
-//! [`Txid`](super::Txid).
+//! [`Txid`].
 //!
 //! Until this change a leaf held `hash: Option<String>`, `txid: bool` and
 //! `duplicate: bool`, so a caller could spell states a BUMP's bytes cannot

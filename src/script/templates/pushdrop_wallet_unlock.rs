@@ -18,7 +18,7 @@
 //! Three choices of this crate's shape, stated: (a) the borrowed template is
 //! [`PushDropWalletUnlock`], whose `sign` returns a future as the reference's
 //! returns a promise (the context by value, the future `Send`),
-//! and not a [`ScriptTemplateUnlock`](crate::script::ScriptTemplateUnlock),
+//! and not a [`ScriptTemplateUnlock`],
 //! which owns what it holds: it borrows its wallet, so `Transaction::sign`
 //! does not drive it and a caller signs the input and sets its unlocking
 //! script. The owned form, [`PushDrop::unlock_with_owned_wallet`] (#816), is
