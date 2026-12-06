@@ -278,6 +278,19 @@ name = "script_spend"
 harness = false
 required-features = ["transaction"]
 
+# The number rows of #514: small and medium sizes, measured on every host.
+[[bench]]
+name = "numbers"
+harness = false
+required-features = ["script"]
+
+# The number rows of #514 at #378's sizes (1 to 16 MiB); skipped on hosted runners
+# (`--skip numbers_large`, benches/README.md).
+[[bench]]
+name = "numbers_large"
+harness = false
+required-features = ["script"]
+
 # The README's code blocks ARE these files (tests/readme_examples.rs pins the
 # bytes); `cargo build --examples --all-features` compiles every one.
 [[example]]

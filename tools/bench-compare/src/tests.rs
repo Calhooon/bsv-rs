@@ -6,7 +6,7 @@ fn percentiles_normalize_iterations_before_ranking() {
     let iters: Vec<_> = (1..=100).map(f64::from).collect();
     let times = iters.iter().map(|n| n * 7.0).collect();
     assert_eq!(
-        measure(Sample { iters, times }).unwrap(),
+        measure("sha256", Sample { iters, times }).unwrap(),
         Measurement {
             p50_ns: 7.0,
             p99_ns: 7.0,
@@ -17,7 +17,7 @@ fn percentiles_normalize_iterations_before_ranking() {
         iters: vec![1.0; 100],
         times: (1..=100).map(f64::from).collect(),
     };
-    let m = measure(sample).unwrap();
+    let m = measure("sha256", sample).unwrap();
     assert_eq!(m.p50_ns, 50.5);
     assert!((m.p99_ns - 99.01).abs() < 1e-10);
 }
@@ -42,7 +42,7 @@ fn refuses_partial_or_invalid_samples() {
             times: vec![7.0; 101],
         },
     ] {
-        assert!(measure(sample).is_err());
+        assert!(measure("sha256", sample).is_err());
     }
 }
 
@@ -143,7 +143,9 @@ fn a_skipped_bench_is_absent_from_the_comparison_and_named_in_the_summary() {
     assert!(!run.benchmarks.contains_key("script_spend/seed_block"));
     assert!(compare(&base, &run).unwrap());
     let text = summary(true, &run);
-    assert!(text.contains("8 of 9 benches measured"));
+    // The fixture is an entry recorded before the number benches (#514): neither is counted.
+    assert!(text.contains("8 of 11 benches measured"));
+    assert!(text.contains("NOT IN THE RUN numbers: recorded before the bench"));
     assert!(text.contains("SKIPPED script_spend: not measured, neither a pass nor a regression"));
     // The skip excuses only its own rows: another bench missing still fails.
     run.benchmarks.remove("merkle_path/verify_depth20_10000");

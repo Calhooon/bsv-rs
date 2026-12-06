@@ -96,7 +96,7 @@ fn a_run_whose_planted_reader_holds_every_byte_fails_the_comparison_91() {
     assert!(stdout.contains("NOT FLAT bytes/scripts: "));
     assert!(stdout.contains("FAIL (memory line): 4 rows not flat; 0 rows known not flat"));
     // Every time row is the baseline's own: the memory line alone fails the run.
-    assert!(stdout.contains("PASS (9 of 9 benches measured)"));
+    assert!(stdout.contains("PASS (9 of 11 benches measured)"));
 }
 
 #[test]

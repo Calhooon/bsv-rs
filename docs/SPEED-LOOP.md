@@ -141,6 +141,24 @@ reverses a txid's 32 bytes at one codec pair so that every wallet type holds
 one typed id. That is a chosen cost of a typed shape. Taking it back is not a
 speed change by the rule above.
 
+## Rows added for a later entry
+
+A bench added so that a later change has a row to claim is a measurement and
+no entry: it claims nothing, and its figures enter a cell only as an entry's A
+and B, measured by the rule above.
+
+`numbers` and `numbers_large` (#514;
+[benches/README.md](../benches/README.md), "The number rows") time the
+script numbers' arithmetic from 4 bytes to 16 MiB: one operation from its
+operands' bytes to its result's, a loop of opcodes through `Spend`, and a
+multiplication, a division and a remainder through `num-bigint` called
+directly (`oracle`) and through `BigNumber` (`engine`) in one run, so that a
+change of the number type is read against the same run's oracle as well as A
+against B. A change behind a feature is measured on one tree, the feature off
+as A and on as B (`--measure --extra-features <feature>`; `--ab` names the
+feature and judges the rows by the same rule). `numbers_large` is not measured
+on a hosted runner; its rows are the quiet host's.
+
 ## Measured beside an open entry
 
 Figures that bear on an open entry and are not its A against B on the quiet

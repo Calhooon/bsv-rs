@@ -139,9 +139,14 @@ pub(crate) fn benches_for(
 /// The arguments `cargo bench` is given: the benches, then Criterion's settings, then the
 /// anchored filter where the run is narrowed. A whole run's are those the tool always gave.
 pub(crate) fn bench_args(targets: &[&str], settings: &Settings, only: &[String]) -> Vec<String> {
-    let mut args: Vec<String> = ["bench", "--locked", "--features", &settings.features]
-        .map(str::to_owned)
-        .to_vec();
+    let mut args: Vec<String> = [
+        "bench",
+        "--locked",
+        "--features",
+        &settings.cargo_features(),
+    ]
+    .map(str::to_owned)
+    .to_vec();
     for bench in targets {
         args.push("--bench".into());
         args.push((*bench).into());
@@ -174,8 +179,8 @@ pub(crate) fn inventory(
     target: &Path,
     output: &Path,
     only: &[String],
+    settings: &Settings,
 ) -> Result<BTreeMap<&'static str, Vec<String>>> {
-    let settings = Settings::default();
     let mut wanted: Vec<&'static str> = Vec::new();
     for id in only {
         for bench in candidates(id) {
@@ -196,7 +201,7 @@ pub(crate) fn inventory(
                 "bench",
                 "--locked",
                 "--features",
-                &settings.features,
+                &settings.cargo_features(),
                 "--bench",
                 bench,
             ])
