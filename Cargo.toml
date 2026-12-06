@@ -48,10 +48,12 @@ primeorder = { version = "0.14", default-features = false, features = ["std"] }
 # as slow as 0.7.10 does (crypto-bigint#1376, #1377); a lock left on them keeps the slow one (#126).
 crypto-bigint = { version = "0.7.10", default-features = false }
 
-# Symmetric Encryption (for later phases)
-aes-gcm = "0.10"
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc"] }
+# Symmetric encryption (AES-256-GCM, AES-CBC for ECIES)
+# No default features: the IV is drawn from this crate's `getrandom` 0.2, and the default
+# `getrandom` feature would bring a second random source into every graph.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
 
 # Big Integers
 num-bigint = "0.4"
