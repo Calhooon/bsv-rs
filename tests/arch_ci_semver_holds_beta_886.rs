@@ -51,6 +51,9 @@
 //! `arch_ci_semver_tool_seed.rs`).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -180,7 +183,7 @@ const JOB_HEAD: &str = "  semver:
     steps:";
 /// The opening line of each of the job's steps, in order.
 const STEP_HEADS: &[&str] = &[
-    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0",
+    "      - uses: actions/checkout@PINNED_COMMIT",
     "      - name: Plan whether the change is docs only",
     "      - name: Keep build output in runner scratch",
     "      - name: Install the Rust version supported by the pinned semver tool",
@@ -191,8 +194,7 @@ const STEP_HEADS: &[&str] = &[
 ];
 /// The job's checkout, whole: `HEAD^1` is the commit the pull request is tested on only at the
 /// event's merge ref, which a checkout naming no `ref:` and no `repository:` takes.
-const CHECKOUT_STEP: &str =
-    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+const CHECKOUT_STEP: &str = "      - uses: actions/checkout@PINNED_COMMIT
         with:
           fetch-depth: 0
           persist-credentials: false";
@@ -203,9 +205,12 @@ const CHECKOUT_PINNED: &str = "the job's checkout is not CHECKOUT_STEP line for 
 
 fn ci() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/ci.yml");
-    fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        .replace("\r\n", "\n")
+    // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
+    action_pins::masked(
+        &fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .replace("\r\n", "\n"),
+    )
 }
 
 /// The byte range of a top-level job's text: from its `  <id>:` line to the next line at that
@@ -887,12 +892,12 @@ fn a_line_inserted_in_the_semver_step_is_refused_by_the_pin_886() {
     let second = plant(
         &ci,
         "      - name: Keep build output in runner scratch\n",
-        "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          ref: main\n\n      - name: Keep build output in runner scratch\n",
+        "      - uses: actions/checkout@PINNED_COMMIT\n        with:\n          ref: main\n\n      - name: Keep build output in runner scratch\n",
     );
     let found = refusals(&second);
     assert!(
         found.iter().any(|e| e.contains(STEPS_PINNED)
-            && e.contains("found `      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0`, pinned `      - name: Keep build output in runner scratch`")),
+            && e.contains("found `      - uses: actions/checkout@PINNED_COMMIT`, pinned `      - name: Keep build output in runner scratch`")),
         "{found:#?}"
     );
 }
@@ -908,8 +913,7 @@ fn the_checkout_the_steps_and_the_job_keys_are_pinned_whole_886() {
     let with = "        with:\n          fetch-depth: 0\n          persist-credentials: false\n";
     let fetch = "          fetch-depth: 0\n";
     let check = "      - name: Check the public API against the base line's baseline\n";
-    let first =
-        "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n";
+    let first = "      - uses: actions/checkout@PINNED_COMMIT\n";
     let permissions = "      pull-requests: read\n    steps:\n";
     let last = "        run: |\n          echo \"docs-only: no API to check\"\n";
     let plants: Vec<(&str, &str, String, &str, &str)> = vec![

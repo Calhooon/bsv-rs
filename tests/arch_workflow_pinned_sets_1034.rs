@@ -38,6 +38,8 @@
 //! network, no environment.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
 #[path = "support/workflow_style.rs"]
 mod workflow_style;
 
@@ -331,7 +333,11 @@ fn files() -> Vec<(String, String)> {
     let (files, errors) = workflow_folder();
     assert!(errors.is_empty(), "{errors:?}");
     assert!(files.len() >= 13, "{} workflows", files.len());
+    // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
     files
+        .into_iter()
+        .map(|(name, text)| (name, action_pins::masked(&text)))
+        .collect()
 }
 
 /// A copy of the workflows with `file`'s text replaced through `edit`.
@@ -516,13 +522,15 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 30] = [
+const GROUPS: [(&str, &str, &str); 32] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
     ("bench.yml", "concurrency/group", "bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ inputs.bench_build_only && 'build-only-' || '' }}${{ github.ref }}"),
     ("ci.yml", "concurrency/cancel-in-progress", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("ci.yml", "concurrency/group", "ci-${{ github.event_name }}-${{ github.ref }}"),
+    ("codeql-rust.yml", "concurrency/cancel-in-progress", "false"),
+    ("codeql-rust.yml", "concurrency/group", "codeql-rust-${{ github.ref }}"),
     ("docs.yml", "concurrency/cancel-in-progress", "false"),
     ("docs.yml", "concurrency/group", "docs-${{ github.event_name }}-${{ github.ref }}"),
     ("features.yml", "concurrency/cancel-in-progress", "false"),
@@ -599,7 +607,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 71] = [
+const TRIGGERS: [(&str, &str, &str); 73] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -649,6 +657,8 @@ const TRIGGERS: [(&str, &str, &str); 71] = [
         "on/workflow_call/secrets/DEPENDENTS_READ_TOKEN/required",
         "false",
     ),
+    ("codeql-rust.yml", "on", "schedule"),
+    ("codeql-rust.yml", "on", "workflow_dispatch"),
     ("docs.yml", "on", "workflow_call"),
     ("docs.yml", "on", "workflow_dispatch"),
     ("features.yml", "on", "workflow_call"),
@@ -829,7 +839,7 @@ const TRIGGERS: [(&str, &str, &str); 71] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 79] = [
+const PERMISSIONS: [(&str, &str, &str); 82] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -840,6 +850,17 @@ const PERMISSIONS: [(&str, &str, &str); 79] = [
     ("ci.yml", "jobs/test/permissions/contents", "read"),
     ("ci.yml", "jobs/test/permissions/pull-requests", "read"),
     ("ci.yml", "permissions/contents", "read"),
+    (
+        "codeql-rust.yml",
+        "jobs/analyze/permissions/contents",
+        "read",
+    ),
+    (
+        "codeql-rust.yml",
+        "jobs/analyze/permissions/security-events",
+        "write",
+    ),
+    ("codeql-rust.yml", "permissions/contents", "read"),
     ("docs.yml", "permissions/contents", "read"),
     ("features.yml", "permissions/contents", "read"),
     ("front-pages.yml", "permissions/contents", "read"),
@@ -1006,7 +1027,7 @@ const PERMISSIONS: [(&str, &str, &str); 79] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 539] = [
+static EXPRESSIONS: [(&str, &str, &str); 542] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1220,6 +1241,9 @@ static EXPRESSIONS: [(&str, &str, &str); 539] = [
     ("ci.yml", "jobs/test/steps/[9]/if", "steps.plan.outputs.lib == 'true'"),
     ("ci.yml", "jobs/test/strategy/matrix/os", "${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"ubuntu-latest\", \"macos-15-intel\", \"windows-latest\"]' || '[\"ubuntu-latest\"]') }}"),
     ("ci.yml", "jobs/test/strategy/matrix/rust", "${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"stable\", \"beta\"]' || '[\"stable\"]') }}"),
+    ("codeql-rust.yml", "concurrency/group", "${{ github.ref }}"),
+    ("codeql-rust.yml", "jobs/analyze/steps/[2]/with/output", "${{ runner.temp }}"),
+    ("codeql-rust.yml", "jobs/analyze/steps/[3]/with/path", "${{ runner.temp }}"),
     ("docs.yml", "concurrency/group", "${{ github.event_name }}"),
     ("docs.yml", "concurrency/group", "${{ github.ref }}"),
     ("docs.yml", "jobs/doc-error-numbers/if", "github.event_name == 'workflow_dispatch'"),
@@ -1592,20 +1616,22 @@ const SECRETS: [(&str, &str, &str); 7] = [
         concat!("${{ secrets.", "SIBLING_JUDGE_KEY }}"),
     ),
 ];
-/// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
+/// Every job holding a grant or a secret the file does not bound, by a digest of its pairs (an
+/// action's commit id and version read as `support/action_pins.rs` writes them: the workflow's
+/// alone, held by `arch_ci_scanning_1342.rs`).
 const HOLDERS: [(&str, &str, &str); 20] = [
-    ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "c95065bd71a130a8"),
-    ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
-    ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
+    ("advisories.yml", "jobs/advisories", "79b6ece481fab5dc"),
+    ("bench.yml", "jobs/benchmarks", "94ffb1fede3a8cf4"),
+    ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
+    ("ci.yml", "jobs/dependents-plan", "4d605c35d09229f9"),
     ("nightly.yml", "jobs/bench", "ef55e49d53dc0fcb"),
-    ("nightly.yml", "jobs/ci-full-beta", "beab2400dc740b36"),
+    ("nightly.yml", "jobs/ci-full-beta", "edcc85832333d8a3"),
     ("nightly.yml", "jobs/ci-full-main", "96f4ce78943cc3b1"),
-    ("nightly.yml", "jobs/fuzz", "1bfc16f9ba70ff9c"),
+    ("nightly.yml", "jobs/fuzz", "daf90bdcdb7f7c0f"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
-    ("sibling-judge.yml", "jobs/report", "61c52fd4349f5faf"),
-    ("sync-main-into-beta.yml", "jobs/sync", "0265d8d0c0b83384"),
+    ("sibling-judge.yml", "jobs/report", "e20a4169e1dcea32"),
+    ("sync-main-into-beta.yml", "jobs/sync", "cd82bd9944dde3ef"),
     ("weekly.yml", "jobs/bench", "dd4b4ebd56fa7f33"),
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),

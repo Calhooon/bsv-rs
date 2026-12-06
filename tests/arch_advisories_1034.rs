@@ -29,6 +29,9 @@
 //! deliberate change of the workflow moves the pin in the same commit.
 #![allow(clippy::expect_used, clippy::panic)]
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
+
 const CI: &str = ".github/workflows/ci.yml";
 const DAILY: &str = ".github/workflows/advisories.yml";
 const RELEASE: &str = ".github/workflows/release.yml";
@@ -65,19 +68,19 @@ jobs:
       matrix:
         line: [main, beta]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@PINNED_COMMIT
         with:
           ref: ${{ matrix.line }}
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: stable
 
       # the same pinned release binary as ci.yml's `deny` step and release.yml's job
       - name: Install cargo-deny 0.20.2
-        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        uses: taiki-e/install-action@PINNED_COMMIT
         with:
           tool: cargo-deny@0.20.2
 
@@ -202,17 +205,17 @@ const ADVISORIES_JOB: &str = r##"  advisories:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@PINNED_COMMIT
         with:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: stable
 
       - name: Install cargo-deny 0.20.2
-        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        uses: taiki-e/install-action@PINNED_COMMIT
         with:
           tool: cargo-deny@0.20.2
 
@@ -281,9 +284,12 @@ const GRAPHS: [(&str, &str); 3] = [
 const TOOL: &str = "          tool: cargo-deny@0.20.2\n";
 
 fn read(path: &str) -> String {
-    std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))
-        .unwrap_or_default()
-        .replace("\r\n", "\n")
+    // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
+    action_pins::masked(
+        &std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))
+            .unwrap_or_default()
+            .replace("\r\n", "\n"),
+    )
 }
 
 /// The block under a key at `depth` spaces, from its line to the next line at that depth
@@ -380,7 +386,10 @@ fn unpinned(text: &str) -> Vec<&str> {
             let sha = action
                 .split_once('@')
                 .map_or("", |(_, rest)| rest.split(' ').next().unwrap_or(""));
-            sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+            // the mark `read` writes for a full commit id with its version
+            // (`support/action_pins.rs`)
+            (sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
+                && format!("@{sha}") != action_pins::PIN
         })
         .collect()
 }

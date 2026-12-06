@@ -187,7 +187,7 @@ fn the_release_checks_cannot_sign_or_publish_99() {
         ("          cat SHA256SUMS\n", concat!("          cat SHA256SUMS\n          cargo", " publish --locked\n"), concat!("`cargo", " publish`")),
         (
             "      - name: Keep the package, the lockfile, the SBOM and their sums\n",
-            "      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2\n      - name: Keep the package, the lockfile, the SBOM and their sums\n",
+            "      - uses: actions/attest-build-provenance@PINNED_COMMIT\n      - name: Keep the package, the lockfile, the SBOM and their sums\n",
             "`attest-`",
         ),
         ("          cat SHA256SUMS\n", "          cat SHA256SUMS\n          gh release upload v1 x\n", "`gh release`"),

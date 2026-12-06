@@ -1,0 +1,56 @@
+name: CodeQL Rust
+
+# CodeQL's analysis of the crate's Rust sources (#1342), a measurement of two weeks: it runs
+# once a week and on demand (`gh workflow run codeql-rust.yml --ref main`), never on a pull
+# request, and no required check is one of its jobs. Its findings are read before it is kept or
+# dropped. The repository's default setup analyses the workflows alone (the code-scanning
+# service answers its configuration with the one language `actions`), so the Rust sources are
+# analysed here, in the advanced form, without a build (`build-mode: none`). Code scanning
+# refuses an advanced analysis while the default setup is on, so the results are not uploaded to
+# it: they are kept as the run's artifact, a SARIF file, for the reading.
+on:
+  schedule:
+    - cron: "17 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one run at a time on a ref; a newer one waits, and replaces any run already waiting
+concurrency:
+  group: codeql-rust-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    name: CodeQL (rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: rust
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:rust
+          upload: never
+          output: ${{ runner.temp }}/codeql-sarif
+
+      - name: Keep the results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codeql-rust-sarif
+          path: ${{ runner.temp }}/codeql-sarif
+          retention-days: 30
+          if-no-files-found: error

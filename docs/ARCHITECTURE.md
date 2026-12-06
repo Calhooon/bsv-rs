@@ -148,6 +148,21 @@ arm64 macOS runner is `macos-arm64.yml` (#792), started by a dispatch alone
 (`weekly.yml`'s, once a week, or by hand). It gates nothing: `release.yml` does
 not call it and no required check is one of its jobs
 (`tests/arch_ci_macos_arm64_leg_792.rs`).
+CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measurement
+started by its weekly schedule or a dispatch alone: no pull request runs it and no
+required check is one of its jobs; it analyses without a build and keeps its results as
+the run's artifact. `.github/dependabot.yml` proposes the pinned actions' updates once a
+week in one pull request, and names no other ecosystem. It leaves the node oracle
+judge's two workflows out (`exclude-paths`): a pull request changes at most one of the
+judge's files, the pin and the crate, so those two move to a new id in a pull request
+of their own, with their pin (`tests/arch_ci_sibling_judge_97.rs`). The tests read each
+action's id from the workflows (one full commit id with its version,
+`tests/support/action_pins.rs`), and the one-pin rule of
+`tests/arch_ci_scanning_1342.rs` is held within two sets, the workflows the updates
+reach (every workflow but the judge's two) and the judge's two workflows, each set
+naming an action by one id. Before an
+update is queued to land its commit is given the landing commit's form, as every
+landing's is.
 Documentation runs in `ci.yml` on every pull request and every push it runs on,
 a step of the required `checks` job since the small gates were bundled
 (`docs/lanes/ci-speed-2.md`); tag calls run it through CI too.

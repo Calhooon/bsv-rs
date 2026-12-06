@@ -81,6 +81,8 @@
 //! each is visible in its diff and is a reviewer's matter.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/action_pins.rs"]
+mod action_pins;
 mod arch_support;
 #[path = "support/grown_909.rs"]
 mod grown;
@@ -97,8 +99,9 @@ fn read(path: &str) -> String {
     let text = fs::read_to_string(root.join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
         .replace("\r\n", "\n");
-    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
-    grown::or_grown(path, text)
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909);
+    // an action's commit id and version are the workflow's alone (`support/action_pins.rs`).
+    action_pins::masked(&grown::or_grown(path, text))
 }
 
 /// The lines of the block opened by `header` at `indent` spaces: every line
@@ -128,7 +131,11 @@ fn shape(name: &str, text: &str) -> Vec<String> {
         let sha = action
             .split_once('@')
             .map(|(_, rest)| rest.split_whitespace().next().unwrap_or(""));
-        let pinned = sha.is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        // the mark `read` writes for a full commit id with its version (`support/action_pins.rs`)
+        let pinned = sha.is_some_and(|s| {
+            (s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                || format!("@{s}") == action_pins::PIN
+        });
         if !action.starts_with("./") && !pinned {
             errors.push(format!("{name}: `{}` is not pinned by sha", line.trim()));
         }
@@ -762,10 +769,11 @@ fn sync_stage_r_reads(text: &str) -> Vec<String> {
 }
 
 /// FNV-1a (`arch_support::fnv`) of `sync-main-into-beta.yml`'s whole text, line endings
-/// normalized (#97's third fold, the form #819 pins its macro file by). Whoever changes the
+/// normalized and each action's commit id and version written as `read` writes them
+/// (`support/action_pins.rs`) (#97's third fold, the form #819 pins its macro file by). Whoever changes the
 /// workflow deliberately reads the change, then sets this to the digest the failure prints, in
 /// the same diff.
-const SYNC_FILE_DIGEST: u64 = 0xa761_bf4e_7341_dcb6;
+const SYNC_FILE_DIGEST: u64 = 0x8e72_3b51_6f82_c096;
 
 /// The sync workflow's text moved from its digest.
 fn sync_digest_refusals(text: &str) -> Vec<String> {
@@ -861,7 +869,7 @@ fn the_judges_two_workflows_have_a_workflows_shape_97() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     let judge = read(".github/workflows/sibling-judge.yml");
     let unpinned = judge.replacen(
-        "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0",
+        "actions/create-github-app-token@PINNED_COMMIT",
         "actions/create-github-app-token@v3",
         1,
     );
@@ -2277,7 +2285,7 @@ fn a_bundle_with_a_gate_stopped_unreported_or_unjudged_is_refused() {
     );
     let twice = ci.replacen(
         "      - name: Cache the checks' builds\n",
-        "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n      - name: Cache the checks' builds\n",
+        "      - uses: Swatinem/rust-cache@PINNED_COMMIT\n      - name: Cache the checks' builds\n",
         1,
     );
     assert_eq!(
