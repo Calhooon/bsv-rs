@@ -402,22 +402,34 @@ fn the_vouching_badge_is_minted_at_one_guarded_place() {
         before[gate..].lines().count() <= 6,
         "the certifier anchor check must immediately gate the vouching mint"
     );
-    // The door file never mints the vouching label itself: it only calls the
-    // gated helper, so no door can re-introduce an un-anchored badge inline.
-    let client_src = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/identity/client.rs"
-    ))
-    .replace("\r\n", "\n");
-    let client_production = client_src
-        .split("#[cfg(test)]\nmod tests {")
-        .next()
-        .expect("client.rs has a test module");
-    assert_eq!(
-        client_production.matches("name: \"SocialCert\"").count(),
-        0,
-        "the door file must not mint the vouching label inline"
-    );
+    // The door files never mint the vouching label themselves: they only call
+    // the gated helper, so no door can re-introduce an un-anchored badge inline.
+    // The client's doors stand in three files (#1187).
+    for client_src in [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/identity/client.rs"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/identity/client_display.rs"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/identity/client_lookup.rs"
+        )),
+    ] {
+        let client_src = client_src.replace("\r\n", "\n");
+        let client_production = client_src
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .expect("a client file has text");
+        assert_eq!(
+            client_production.matches("name: \"SocialCert\"").count(),
+            0,
+            "a door file must not mint the vouching label inline"
+        );
+    }
 }
 
 // ---- the trust step keeps one certificate per type, serial and certifier

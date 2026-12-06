@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/identity/client.rs:447:21, 448:21 and 449:21, `protocol_id`, `key_id` and
+  # src/identity/client.rs:130:21, 131:21 and 132:21, `protocol_id`, `key_id` and
   # `counterparty` deleted from `get_identity_key`'s `GetPublicKeyArgs` (#705): each is written
   # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:52-66),
   # so the request is the same value either way. Three independent reads accept it as equivalent.
@@ -12,7 +12,7 @@ exclude_re = [
   # applies the entries to that kind itself (`stated_apart`,
   # .github/scripts/nightly_mutants.py; docs/NIGHTLY.md, "A stated field deletion is no
   # candidate"); a plain `cargo mutants` still runs them.
-  '^src/identity/client\.rs:447:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
-  '^src/identity/client\.rs:448:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
-  '^src/identity/client\.rs:449:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:130:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:131:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:132:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
 ]

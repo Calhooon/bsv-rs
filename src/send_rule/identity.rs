@@ -12,15 +12,20 @@ fn identity<V: Values, W: WalletInterface + Clone>(v: &V) {
     send(identity.publicly_reveal_attributes(v.any(), v.any()));
     send(identity.publicly_reveal_attributes_simple(v.any(), v.any()));
     send(identity.revoke_certificate_revelation(v.any()));
-    send(identity.resolve_by_identity_key(v.any(), v.any()));
-    send(identity.resolve_by_attributes(v.any::<SeededIndexMap<String, String>>(), v.any()));
-    send(identity.discover_certificates(v.any()));
-    send(identity.discover_certificates_by_type(v.any(), v.any()));
-    send(identity.query(v.any()));
     send(identity.get_contacts(v.any()));
     send(identity.get_contact(v.any()));
     send(identity.save_contact(v.any(), v.any()));
     send(identity.remove_contact(v.any()));
+}
+
+// src/identity/client_lookup.rs
+fn identity_lookup<V: Values, W: WalletInterface + Clone>(v: &V) {
+    let lookup = v.any::<&IdentityClient<W>>();
+    send(lookup.resolve_by_identity_key(v.any(), v.any()));
+    send(lookup.resolve_by_attributes(v.any::<SeededIndexMap<String, String>>(), v.any()));
+    send(lookup.discover_certificates(v.any()));
+    send(lookup.discover_certificates_by_type(v.any(), v.any()));
+    send(lookup.query(v.any()));
 }
 
 // src/identity/contacts.rs
