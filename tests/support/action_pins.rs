@@ -6,9 +6,10 @@
 //! compares a workflow's text reads it through [`masked`]: every well-formed pin becomes
 //! [`PIN`], and the test's own text writes `owner/repo@PINNED_COMMIT`. The mark stands for "a
 //! full commit id with its version" and for nothing less: a tag, a short id or a pin without its
-//! version is left as written, so a test that asks for the mark still refuses it. Which id, and
-//! that every workflow names an action by one id, is held by
-//! `tests/arch_ci_scanning_1342.rs` (`every_action_is_pinned_by_one_commit_id_1342`).
+//! version is left as written, so a test that asks for the mark still refuses it. That every
+//! workflow names an action by one well-formed id is held by `tests/arch_ci_scanning_1342.rs`
+//! (`every_action_is_pinned_by_one_commit_id_1342`); which id it is (the release's two
+//! attestation actions' among them) no test holds: it is read in the workflow's diff.
 #![allow(dead_code)] // Each test that includes this file uses a part of it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,7 +73,9 @@ pub fn external_uses(text: &str) -> Vec<String> {
 }
 
 /// For each action the workflows name, every pin (`<id> # <version>`) they name it by, and
-/// each `uses:` value that is no well-formed pin, with its file.
+/// each `uses:` value that is no well-formed pin, with its file. An action is its repository
+/// (`owner/repo`, the part before a third `/`): two steps of one repository
+/// (`github/codeql-action/init` and `github/codeql-action/analyze`) are one action.
 pub fn pins(files: &[(String, String)]) -> (BTreeMap<String, BTreeSet<String>>, Vec<String>) {
     let mut by_action: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut malformed = Vec::new();
@@ -83,8 +86,9 @@ pub fn pins(files: &[(String, String)]) -> (BTreeMap<String, BTreeSet<String>>, 
                 .filter(|(_, rest)| pin_at(rest, 0) == Some(rest.len()));
             match pinned {
                 Some((action, pin)) => {
+                    let repository = action.splitn(3, '/').take(2).collect::<Vec<_>>().join("/");
                     by_action
-                        .entry(action.to_string())
+                        .entry(repository)
                         .or_default()
                         .insert(pin.to_string());
                 }

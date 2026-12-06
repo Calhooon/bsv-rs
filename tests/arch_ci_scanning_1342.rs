@@ -16,7 +16,9 @@
 //! - every workflow names each action of another repository by one full commit id with its
 //!   version, the same in every file: the tests that hold a workflow's text read the id and
 //!   version from the workflow itself (`support/action_pins.rs`), so Dependabot's grouped update
-//!   lands as it is opened and the workflows are the one place the id is written.
+//!   passes the tests as it is opened and the workflows are the one place the id is written. An
+//!   action is its repository: two steps of one repository (`github/codeql-action/init` and
+//!   `/analyze`) name one pin.
 //!
 //! Read at the string level; no network, no environment. Each refusal is shown on a planted
 //! text.
@@ -337,9 +339,9 @@ fn pin_errors(files: &[(String, String)]) -> Vec<String> {
 
 /// The tests that compare a workflow's text read it with each pin written `@PINNED_COMMIT`
 /// (`support/action_pins.rs`), so Dependabot's grouped update, which moves an action's id and
-/// version in every workflow at once, lands as it is opened. What those tests no longer read is
-/// held here: every action of another repository pinned by a full commit id with its version, and
-/// one pin for each action across every workflow.
+/// version in every workflow at once, passes them as it is opened. What those tests no longer read
+/// is held here: every action of another repository pinned by a full commit id with its version,
+/// and one pin for each action (its repository, `owner/repo`) across every workflow.
 #[test]
 fn every_action_is_pinned_by_one_commit_id_1342() {
     let files = workflows();
@@ -375,6 +377,23 @@ fn every_action_is_pinned_by_one_commit_id_1342() {
         .expect("a workflow naming the checkout");
     *text = text.replacen(&old, &new, 1);
     refused(&pin_errors(&once), "is named by 2 pins");
+    // Two steps of one action (its repository) moved apart: two pins for one action.
+    let mut split = files.clone();
+    let (_, text) = split
+        .iter_mut()
+        .find(|(_, t)| t.contains("github/codeql-action/init@"))
+        .expect("a workflow naming the analysis");
+    let at = text
+        .find("github/codeql-action/init@")
+        .expect("the init step")
+        + "github/codeql-action/init@".len();
+    let init_id = text[at..at + 40].to_string();
+    let moved_init: String = init_id
+        .chars()
+        .map(|c| if c == '0' { '1' } else { '0' })
+        .collect();
+    text.replace_range(at..at + 40, &moved_init);
+    refused(&pin_errors(&split), "is named by 2 pins");
     // A tag, a short id, an id without its version: refused, and no mark is read for them.
     for form in [
         format!("{checkout}@v4"),

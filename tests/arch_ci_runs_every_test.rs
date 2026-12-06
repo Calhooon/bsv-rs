@@ -1468,7 +1468,7 @@ fn the_dependencies_level_is_written_before_the_cache_and_every_build() {
     steps:
       - name: Optimize the dependencies in the test profile
         run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@PINNED_COMMIT
       - run: cargo nextest run --lib --all-features
 "#;
     assert!(dependency_profile_refusals(ci).is_empty());

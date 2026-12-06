@@ -152,10 +152,11 @@ CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measuremen
 started by its weekly schedule or a dispatch alone: no pull request runs it and no
 required check is one of its jobs; it analyses without a build and keeps its results as
 the run's artifact. `.github/dependabot.yml` proposes the pinned actions' updates once a
-week in one pull request, and names no other ecosystem; every workflow names an
-action by one full commit id with its version, and the tests that hold a workflow's
-text read the id from the workflow (`tests/support/action_pins.rs`), so that pull
-request lands as it is opened (`tests/arch_ci_scanning_1342.rs`).
+week in one pull request, and names no other ecosystem. That pull request passes the
+tests as it is opened, since the workflows are the one place that holds each action's
+id (one full commit id with its version, read by the tests from the workflow,
+`tests/support/action_pins.rs`; `tests/arch_ci_scanning_1342.rs`), and before it is
+queued to land its commit is given the landing commit's form, as every landing's is.
 Documentation runs in `ci.yml` on every pull request and every push it runs on,
 a step of the required `checks` job since the small gates were bundled
 (`docs/lanes/ci-speed-2.md`); tag calls run it through CI too.
