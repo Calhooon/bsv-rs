@@ -535,9 +535,9 @@ jobs:
           # plan of their job, proof.yml) on their planted faults and honest changes; nothing
           # built
           python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
-          # every file, item and line count a module guide (`CLAUDE.md`) names is in the tree
-          # (#1329), and the check's own tests on their planted faults; here, a guide being
-          # docs only, before that exit
+          # every file and item a module guide (`CLAUDE.md`) names is in the tree, and no
+          # guide states a line count (#1329), and the check's own tests on their planted
+          # faults; here, a guide being docs only, before that exit
           python3 -B .github/scripts/guides_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
           plan="$RUNNER_TEMP/affected.json"

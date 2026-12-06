@@ -557,7 +557,7 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
         ),
         (
             "python3 -B .github/scripts/guides_check.py --check",
-            "every file, item and line count a module guide names is in the tree, #1329",
+            "every file and item a module guide names is in the tree, no line count stated, #1329",
         ),
         (
             "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every file, item and line count a guide names is in the tree (#1329).
+"""Every file and item a guide names is in the tree, and no guide states a line count (#1329).
 
 A guide is a `CLAUDE.md` anywhere in the repository. Its prose is for a person to read; three
 kinds of fact in it can be checked by a machine, and this script checks them:
@@ -20,19 +20,18 @@ kinds of fact in it can be checked by a machine, and this script checks them:
    lower-camel name (`readVarIntNum`) is the reference's spelling and is not read, nor is a
    single lower-case word with no `_` (a feature, a value) or a fragment (`_with_budget`).
    Another SDK's name, or a name a guide records as removed, is listed in `ELSEWHERE`.
-3. A line count. A table whose header has a `Lines` column states, for the files its row's
-   file cell names, their line counts as `wc -l` gives them: one number per file, `, `
-   between two (`394, 345`), a folder's the sum over the `.rs` files under it, written in
-   full (`1,348`, never `~1350` or `<500`). A bare name after a path in one cell is that
-   path's sibling. A cell of `-` or of words alone states nothing.
+3. No line count. A guide names files and items, never their size: a table whose header has
+   a `Lines` column is refused, and so is a cell that states a count of lines (`(357 lines)`,
+   `~600 lines`) in a row that names a file. A file's size is bounded by the ratchet's
+   ceiling (`docs/RATCHETS.md`), and a count a guide stated would move with every change to
+   the file it names.
 
 `ELSEWHERE` is held too: an entry no guide names any more is a fault, so the list only
 holds what a guide still says.
 
-`--check` prints every fact the tree does not hold and exits 1 if there is one; with no flag
-the script first writes the tree's counts into the `Lines` cells whose files it finds (the
-names and paths are a person's to fix), then checks as `--check` does. `test_guides_check.py` holds each check
-red on a planted fault and the tree green; CI runs both in the Test Suite's plan step.
+The script writes nothing: it prints every fault it finds and exits 1 if there is one
+(`--check`, the form CI runs, reads the same). `test_guides_check.py` holds each check red on
+a planted fault and the tree green; CI runs both in the Test Suite's plan step.
 """
 
 import argparse
@@ -145,7 +144,7 @@ ELSEWHERE = {
     "proto/h1/role.rs": "hyper's",
     "src/point.rs": "the sec1 crate's",
     "src/sync/broadcast.rs": "tokio's",
-    "src/consensus.rs": "chaintracks-cloudflare's, where the difficulty rule came from",
+    "src/consensus.rs": "a dependent's (docs/DEPENDENTS.md), where the difficulty rule came from",
     "src/storage/sqlx/beef_verification/live_word.rs": "a dependent's (docs/DEPENDENTS.md)",
     "crates/overlay-engine/src/script_door.rs": "a dependent's (docs/DEPENDENTS.md)",
     "test_JP_BIP39.json": "bip32JP's, the source of the Japanese vectors",
@@ -166,7 +165,9 @@ LOWER_CAMEL = re.compile(r"^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$")
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PATHLIKE = re.compile(r"^[A-Za-z0-9_.\-/]+$")
 LINE_REF = re.compile(r"(?::\d[\d,\-]*)+$")
-NUMBER = re.compile(r"^\d{1,3}(?:,\d{3})+$|^\d+$")
+# A count of lines a cell states: `357 lines`, `(~133 lines)`, `1,348 lines`.
+LINE_COUNT = re.compile(r"(?<![\w.,])[~<]?\d[\d,]*\s+lines\b")
+SIZE = "a guide names files and items, never their size"
 
 
 def walk(root):
@@ -198,10 +199,12 @@ class Tree:
         self.file_set = {f.as_posix() for f in self.files}
         self.dir_set = {p.as_posix() for f in self.files for p in f.parents if str(p) != "."}
         # A test binary or a module is named by its file's stem (`tests/CLAUDE.md`'s rows).
-        self.words = {f.stem for f in self.files if f.suffix in CODE_EXTS}
-        for f in self.files:
-            if f.suffix in CODE_EXTS:
-                self.words.update(WORD.findall((self.root / f).read_text(errors="replace")))
+        # The check's own tests plant names no guide may lean on, so their words are not the
+        # tree's.
+        code = [f for f in self.files if f.suffix in CODE_EXTS and f.name != "test_guides_check.py"]
+        self.words = {f.stem for f in code}
+        for f in code:
+            self.words.update(WORD.findall((self.root / f).read_text(errors="replace")))
 
     def has_word(self, word):
         """A word of the code, or the shared tail of a reader and writer pair a guide writes
@@ -210,14 +213,6 @@ class Tree:
 
     def guides(self):
         return [f for f in self.files if f.name == GUIDE]
-
-    def lines(self, rel):
-        """A file's line count as `wc -l` gives it, or a folder's: the sum over its `.rs`."""
-        if rel in self.file_set:
-            return (self.root / rel).read_bytes().count(b"\n")
-        prefix = rel.rstrip("/") + "/"
-        return sum((self.root / f).read_bytes().count(b"\n")
-                   for f in sorted(self.file_set) if f.startswith(prefix) and f.endswith(".rs"))
 
     def resolve(self, guide, section, span):
         """The tree's file or folder a path span names from `guide` under `section` (a folder
@@ -295,40 +290,24 @@ def spans(line):
     return [m.group(2).strip() for m in SPAN.finditer(line)]
 
 
-def lines_cell(cell):
-    """The counts a `Lines` cell states: a list of ints, [] for none stated (`-`, words), or
-    None for a cell that states a count in a form this check refuses (`~45`, `50 / 177`)."""
-    text = cell.strip()
-    if not text or not any(c.isdigit() for c in text):
-        return []
-    parts = [p.strip() for p in re.split(r",\s+", text)]
-    if all(NUMBER.match(p) for p in parts):
-        return [int(p.replace(",", "")) for p in parts]
-    return None
-
-
 def file_spans(cell):
     return [s for s in spans(cell) if is_path(LINE_REF.sub("", s))]
 
 
 def check_guide(tree, guide, used, elsewhere, text=None):
-    """The faults of one guide as `(line number, message)` and its text with every `Lines`
-    cell whose files it finds set to the tree's counts (the writer's text). `text` is read as
-    the guide's in place of its file (the tests' planted faults on a real guide)."""
+    """The faults of one guide as `(line number, message)`. `text` is read as the guide's in
+    place of its file (the tests' planted faults on a real guide)."""
     faults = []
     if text is None:
         text = (tree.root / guide).read_text()
-    out = []
     fenced = False
     section = None
-    header = None  # the column index of `Lines` and of the file cell, while in a table
+    in_table = False
     for number, line in enumerate(text.split("\n"), 1):
         if FENCE.match(line):
             fenced = not fenced
-            out.append(line)
             continue
         if fenced:
-            out.append(line)
             continue
         heading = HEADING.match(line)
         if heading:
@@ -336,40 +315,17 @@ def check_guide(tree, guide, used, elsewhere, text=None):
         stripped = line.strip()
         if stripped.startswith("|"):
             cells = [line[a:b].strip() for a, b in cell_spans(line)]
-            if header is None:
-                names = [c.strip("* ").lower() for c in cells]
-                header = (names.index("lines"), names.index("file") if "file" in names else 0) \
-                    if "lines" in names else (None, None)
-            elif header[0] is not None and not set(stripped) <= set("|-: ") and header[0] < len(cells):
-                li, fi = header
-                files = file_spans(cells[fi]) if fi < len(cells) else []
-                counts = lines_cell(cells[li])
-                # A bare name after a path in one cell is that path's sibling
-                # (`result_values/actions.rs`, `beef.rs`).
-                resolved, folder = [], section
-                for f in files:
-                    hit = tree.resolve(guide, folder, LINE_REF.sub("", f))
-                    resolved.append(hit)
-                    if hit is not None:
-                        folder = Path(hit.rstrip("/")).parent if not hit.endswith("/") else Path(hit.rstrip("/"))
-                actual = [tree.lines(r) for r in resolved if r is not None]
-                if counts is None:
-                    faults.append((number, f"Lines cell `{cells[li]}` is no count: write each "
-                                           f"file's count in full, `, ` between two"))
-                elif counts and len(files) != len(counts):
-                    faults.append((number, f"Lines cell `{cells[li]}` states {len(counts)} "
-                                           f"count(s) for {len(files)} file(s)"))
-                elif counts and len(actual) == len(counts) and actual != counts:
-                    faults.append((number, "Lines " + ", ".join(
-                        f"`{f}` states {c:,}, the tree has {a:,}"
-                        for f, c, a in zip(files, counts, actual) if c != a)))
-                if (counts is None or counts) and len(actual) == len(files) and files:
-                    a, b = cell_spans(line)[li]
-                    lead = " " if line[a:b].startswith(" ") else ""
-                    trail = " " if line[a:b].endswith(" ") else ""
-                    line = line[:a] + lead + ", ".join(f"{n:,}" for n in actual) + trail + line[b:]
+            if not in_table:
+                in_table = True
+                if "lines" in (c.strip("* ").lower() for c in cells):
+                    faults.append((number, f"a `Lines` column: {SIZE}; drop the column"))
+            elif not set(stripped) <= set("|-: ") and any(file_spans(c) for c in cells):
+                for cell in cells:
+                    for count in LINE_COUNT.finditer(cell):
+                        faults.append((number, f"`{count.group(0)}` beside a file: {SIZE}; "
+                                               f"drop the count"))
         else:
-            header = None
+            in_table = False
         for span in spans(line):
             bare = LINE_REF.sub("", span)
             if span in elsewhere or bare in elsewhere:
@@ -383,40 +339,36 @@ def check_guide(tree, guide, used, elsewhere, text=None):
             if missing:
                 faults.append((number, f"`{span}`: no item named "
                                        + ", ".join(f"`{w}`" for w in missing) + " in the code"))
-        out.append(line)
-    return faults, "\n".join(out)
+    return faults
 
 
-def run(root, write=False, elsewhere=None):
+def run(root, elsewhere=None):
     """Every fault of every guide under `root`, as `path:line: message`; `elsewhere` the
     spans no guide's fact is (`ELSEWHERE` by default), each of which a guide must still name."""
     elsewhere = ELSEWHERE if elsewhere is None else elsewhere
     tree = Tree(root)
-    faults, used, wrote = [], set(), False
+    faults, used = [], set()
     for guide in tree.guides():
-        found, written = check_guide(tree, guide, used, elsewhere)
-        if write and written != (tree.root / guide).read_text():
-            (tree.root / guide).write_text(written)
-            wrote = True
+        found = check_guide(tree, guide, used, elsewhere)
         faults.extend(f"{guide.as_posix()}:{number}: {message}" for number, message in found)
     for span in sorted(set(elsewhere) - used):
         faults.append(f"guides_check.py: ELSEWHERE lists `{span}`, which no guide names: remove it")
-    # What a written count leaves is read again from the files as they now stand.
-    return run(root, elsewhere=elsewhere) if wrote else faults
+    return faults
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--check", action="store_true", help="write nothing; exit 1 on a fault")
+    parser.add_argument("--check", action="store_true",
+                        help="exit 1 on a fault (the script writes nothing in either form)")
     parser.add_argument("--root", default=str(ROOT), help="the tree to read (the repository)")
     args = parser.parse_args(argv)
-    faults = run(Path(args.root), write=not args.check)
+    faults = run(Path(args.root))
     for fault in faults:
         print(fault)
     if faults:
         print(f"{len(faults)} fact(s) a guide states that the tree does not hold", file=sys.stderr)
         return 1
-    print("every file, item and line count the guides name is in the tree")
+    print("every file and item the guides name is in the tree, and no guide states a line count")
     return 0
 
 

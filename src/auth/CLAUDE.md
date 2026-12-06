@@ -7,26 +7,26 @@ This module provides peer-to-peer authentication using the BRC-31 (Authrite) pro
 
 ## Files
 
-| File | Purpose | Lines |
-|------|---------|-------|
-| `clients/` | #423 AuthFetch, owned Response, request/response framing, certificate queue and BRC-105 payments; core `auth`, native transport `http` | see below |
-| `mod.rs` | Module root with re-exports (incl. WebSocket gated exports) | 97 |
-| `types.rs` | Core types (AuthMessage with its signed texts and hand-written serde, PeerSession, MessageType, RequestedCertificateSet with its ordered types) | 717 |
-| `header_debug.rs` | The secret Debug fold (2026-11-10): the redacting `Debug` of `transports::http::HttpRequest` and `HttpResponse`, `AuthFetchOptions` and `clients::Response`, every field as the derive printed it, every header name, every header value `<redacted>` save `crate::util::debug_redact::PUBLIC_HEADERS` (any case; `authorization` alone until the second fold), `HttpRequest`'s `search` `<redacted>` when not empty; pinned by `tests/secret_debug.rs` | 73 |
-| `requested_certificates_json.rs` | #426/#400: parsed certificate member preimages; ordered maps, JavaScript integer keys, UTF-16 escapes and ECMAScript numbers; no recursive parser stack | 258 |
-| `session_manager.rs` | Session management with dual indexing and nonce-claim API | 452 |
-| `session_handle.rs` | #843dforeign: `SessionManagerHandle`, the type `Peer::session_manager` hands out (a `tokio` lock in the signature until then): `Clone`, the lock private inside, `read().await` and `write().await` answering `SessionManagerReadGuard` and `SessionManagerWriteGuard`, which dereference to the `SessionManager` (the write guard mutably); `new` is `pub(crate)`, the door of `Peer` and of `AuthFetch`, which shares one store across its per-origin peers (`Peer::share_session_manager`); `Debug` of the three prints no session; pinned by `tests/auth_session_handle_843dforeign.rs` | 121 |
-| `session_nonces.rs` | #362: atomic signed claims (100,000 per session), initial-request window (100,000 total / 256 per identity / 30 minutes), expiry and removal | 157 |
-| `session_nonces_tests.rs` | Four #362 store-capacity, eviction and lifetime witnesses against the Node recorder | 116 |
-| `peer.rs` | Peer API, `PeerOptions` (`#[non_exhaustive]`, `new` and its setters, #843d8a), transport ownership, handshake initiation and signatures; incoming handlers split for #362-364 | 779 |
-| `peer_incoming.rs` | #362-364: signed nonce claims and authentication; certificate yourNonce, exact session and identity checks; listener errors; ready flag on the response session; since #445 a nonempty certificate response matched to its configured policy (none means empty), then the shared concurrent validator | 233 |
-| `peer_initial.rs` | #362-364 fold: responder policy and matching proofs in the initial response; initiator validation, exact-session readiness, listeners and automatic answer (`Peer.ts:832-874,957-1035`); the signer decodes both nonces with `?` (#445) | 187 |
-| `peer_certificates.rs` | #445: shared concurrent validator, subject then signature/policy then decryption; runtime-independent continuation turns preserve the Node 22 measured rejection order. `require_requested_certificates` matches the configured policy, including the empty default, before validation; empty and unrequested keyrings refused, nonempty subsets accepted | 138 |
-| `peer_certificate_wait.rs` | #364: shared per-session certificate wait and 30-second deadline, resolved after validation | 83 |
-| `peer_tests.rs` | `Peer`'s unit tests (`#[path]` from `peer.rs`, moved out with #294 to keep `peer.rs` under its ratchet bound); the shared validator's empty and 101 refusals before any signature (#445) | 81 |
-| `certificates/` | Certificate submodule | - |
-| `transports/` | Transport layer implementations (HTTP, WebSocket, Mock) | - |
-| `utils/` | Utility functions | - |
+| File | Purpose |
+|------|---------|
+| `clients/` | #423 AuthFetch, owned Response, request/response framing, certificate queue and BRC-105 payments; core `auth`, native transport `http` |
+| `mod.rs` | Module root with re-exports (incl. WebSocket gated exports) |
+| `types.rs` | Core types (AuthMessage with its signed texts and hand-written serde, PeerSession, MessageType, RequestedCertificateSet with its ordered types) |
+| `header_debug.rs` | The secret Debug fold (2026-11-10): the redacting `Debug` of `transports::http::HttpRequest` and `HttpResponse`, `AuthFetchOptions` and `clients::Response`, every field as the derive printed it, every header name, every header value `<redacted>` save `crate::util::debug_redact::PUBLIC_HEADERS` (any case; `authorization` alone until the second fold), `HttpRequest`'s `search` `<redacted>` when not empty; pinned by `tests/secret_debug.rs` |
+| `requested_certificates_json.rs` | #426/#400: parsed certificate member preimages; ordered maps, JavaScript integer keys, UTF-16 escapes and ECMAScript numbers; no recursive parser stack |
+| `session_manager.rs` | Session management with dual indexing and nonce-claim API |
+| `session_handle.rs` | #843dforeign: `SessionManagerHandle`, the type `Peer::session_manager` hands out (a `tokio` lock in the signature until then): `Clone`, the lock private inside, `read().await` and `write().await` answering `SessionManagerReadGuard` and `SessionManagerWriteGuard`, which dereference to the `SessionManager` (the write guard mutably); `new` is `pub(crate)`, the door of `Peer` and of `AuthFetch`, which shares one store across its per-origin peers (`Peer::share_session_manager`); `Debug` of the three prints no session; pinned by `tests/auth_session_handle_843dforeign.rs` |
+| `session_nonces.rs` | #362: atomic signed claims (100,000 per session), initial-request window (100,000 total / 256 per identity / 30 minutes), expiry and removal |
+| `session_nonces_tests.rs` | Four #362 store-capacity, eviction and lifetime witnesses against the Node recorder |
+| `peer.rs` | Peer API, `PeerOptions` (`#[non_exhaustive]`, `new` and its setters, #843d8a), transport ownership, handshake initiation and signatures; incoming handlers split for #362-364 |
+| `peer_incoming.rs` | #362-364: signed nonce claims and authentication; certificate yourNonce, exact session and identity checks; listener errors; ready flag on the response session; since #445 a nonempty certificate response matched to its configured policy (none means empty), then the shared concurrent validator |
+| `peer_initial.rs` | #362-364 fold: responder policy and matching proofs in the initial response; initiator validation, exact-session readiness, listeners and automatic answer (`Peer.ts:832-874,957-1035`); the signer decodes both nonces with `?` (#445) |
+| `peer_certificates.rs` | #445: shared concurrent validator, subject then signature/policy then decryption; runtime-independent continuation turns preserve the Node 22 measured rejection order. `require_requested_certificates` matches the configured policy, including the empty default, before validation; empty and unrequested keyrings refused, nonempty subsets accepted |
+| `peer_certificate_wait.rs` | #364: shared per-session certificate wait and 30-second deadline, resolved after validation |
+| `peer_tests.rs` | `Peer`'s unit tests (`#[path]` from `peer.rs`, moved out with #294 to keep `peer.rs` under its ratchet bound); the shared validator's empty and 101 refusals before any signature (#445) |
+| `certificates/` | Certificate submodule |
+| `transports/` | Transport layer implementations (HTTP, WebSocket, Mock) |
+| `utils/` | Utility functions |
 
 ## Client files (#423)
 
