@@ -3,8 +3,10 @@
 //! per-element struct overhead over its own wire bytes of every kind of element
 //! at its worst valid shape, computed from the types' own sizes on the build the
 //! test runs on, each figure held by the door itself (admitted at its ceiling,
-//! refused one under it), and the 64-bit figures the rustdoc of
-//! [`BeefParseBudget::per_element_overhead_multiple`] states pinned.
+//! refused one under it, the refusal naming the element's own wire span and
+//! overhead), and the figures the rustdoc of
+//! [`BeefParseBudget::per_element_overhead_multiple`] states pinned for each
+//! target a workflow tests on (64-bit, 32-bit x86) or builds for (wasm32).
 //!
 //! A valid element here is one an honest writer emits: a transaction with at
 //! least one input and one output (the node's rule), a txid-only BEEF entry, and
@@ -29,6 +31,14 @@ fn ceiling(overhead: u64, wire: u64) -> u64 {
 
 fn parse_limit<T>(r: &Result<T>) -> bool {
     matches!(r, Err(crate::Error::BeefElementResourceLimit(_)))
+}
+
+/// Whether `r` is the proportional refusal of one element of `wire` wire bytes
+/// and `overhead` bytes of overhead: the span the charge judged is the
+/// element's own, to the byte.
+fn refused_naming<T>(r: &Result<T>, wire: u64, overhead: u64) -> bool {
+    let want = format!("one element of {wire} wire bytes would retain {overhead} bytes");
+    matches!(r, Err(crate::Error::BeefElementResourceLimit(m)) if m.contains(&want))
 }
 
 /// A transaction of `n_in` inputs and `n_out` outputs, every script empty: the
@@ -87,7 +97,11 @@ fn tx_figure(bytes: &[u8]) -> u64 {
         bytes,
         &BeefParseBudget::per_element_overhead_multiple(k - 1),
     );
-    assert!(parse_limit(&under), "and refused one under it");
+    let wire = bytes.len() as u64;
+    assert!(
+        refused_naming(&under, wire, overhead),
+        "refused one under it"
+    );
     k
 }
 
@@ -95,7 +109,8 @@ fn tx_figure(bytes: &[u8]) -> u64 {
 fn bump_figure(bytes: &[u8]) -> u64 {
     let mut r = crate::primitives::Reader::new(bytes);
     let leaves = scan_one_bump(&mut r).unwrap();
-    let k = ceiling(leaves * peak_heap_per_leaf(), bytes.len() as u64);
+    let overhead = leaves * peak_heap_per_leaf();
+    let k = ceiling(overhead, bytes.len() as u64);
     let at = MerklePath::from_binary_with_parse_budget(
         bytes,
         &BeefParseBudget::per_element_overhead_multiple(k),
@@ -105,7 +120,11 @@ fn bump_figure(bytes: &[u8]) -> u64 {
         bytes,
         &BeefParseBudget::per_element_overhead_multiple(k - 1),
     );
-    assert!(parse_limit(&under), "and refused one under it");
+    let wire = bytes.len() as u64;
+    assert!(
+        refused_naming(&under, wire, overhead),
+        "refused one under it"
+    );
     k
 }
 
@@ -128,7 +147,8 @@ fn txid_only_figure() -> u64 {
         &bytes,
         &BeefParseBudget::per_element_overhead_multiple(k - 1),
     );
-    assert!(parse_limit(&under), "and refused one under it");
+    let overhead = tx_entry_heap(0, 0);
+    assert!(refused_naming(&under, 33, overhead), "refused one under it");
     k
 }
 
@@ -159,9 +179,21 @@ impl Sizes {
         }
     }
 
-    /// The sizes on `wasm32-unknown-unknown` (32-bit pointers), read from that
-    /// target's compiler at the tree this test lands with; no 32-bit target runs
-    /// the test on this crate's hosts, so its figures are computed from these.
+    /// The sizes on a 64-bit target (`x86_64` and `aarch64`, Linux, macOS and
+    /// Windows alike), read from that target's compiler at the tree this test
+    /// lands with.
+    const SIXTY_FOUR: Sizes = Sizes {
+        transaction: 248,
+        input: 288,
+        output: 120,
+        stream_leaf: 56,
+        path_leaf: 48,
+        hash: 32,
+    };
+
+    /// The sizes on `wasm32-unknown-unknown` (4-byte pointers, a `u64` aligned
+    /// to 8), read from that target's compiler at the same tree; no test runs
+    /// on wasm32, so its figures are computed from these.
     const WASM32: Sizes = Sizes {
         transaction: 160,
         input: 176,
@@ -170,6 +202,40 @@ impl Sizes {
         path_leaf: 48,
         hash: 32,
     };
+
+    /// The sizes on `i686-unknown-linux-gnu` (4-byte pointers, a `u64` aligned
+    /// to 4, so a struct holding one packs tighter than on wasm32), read from
+    /// that target's compiler at the same tree.
+    const X86_32: Sizes = Sizes {
+        transaction: 152,
+        input: 168,
+        output: 64,
+        stream_leaf: 52,
+        path_leaf: 44,
+        hash: 32,
+    };
+
+    /// The table this build is, by its target exactly, with the `u64`
+    /// alignment that tells wasm32 from 32-bit x86; `None` on a target no
+    /// workflow tests on.
+    fn this_target() -> Option<Sizes> {
+        let align = core::mem::align_of::<u64>();
+        if cfg!(all(
+            target_pointer_width = "64",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )) {
+            assert_eq!(align, 8, "a u64 aligns to 8 on a 64-bit target");
+            Some(Self::SIXTY_FOUR)
+        } else if cfg!(all(target_arch = "x86", target_pointer_width = "32")) {
+            assert_eq!(align, 4, "a u64 aligns to 4 on 32-bit x86");
+            Some(Self::X86_32)
+        } else if cfg!(target_arch = "wasm32") {
+            assert_eq!(align, 8, "a u64 aligns to 8 on wasm32");
+            Some(Self::WASM32)
+        } else {
+            None
+        }
+    }
 
     fn tx(&self, n_in: u64, n_out: u64) -> u64 {
         self.transaction + n_in * self.input + n_out * self.output
@@ -241,10 +307,11 @@ fn figures(sizes: Sizes, shapes: &Shapes) -> Figures {
 }
 
 /// The figures on the build this test runs on, held by the doors, and the
-/// figures the rustdoc of `per_element_overhead_multiple` states pinned (the
-/// 64-bit ones where the test runs on a 64-bit target; the 32-bit ones computed
-/// from `Sizes::WASM32`): a change of a struct's size moves a figure and fails
-/// here, so the rustdoc is written again from the new figures.
+/// figures the rustdoc of `per_element_overhead_multiple` states, by target:
+/// each table's figures are computed from its sizes (the same on every host),
+/// and the build's own are the table of its target. A change of a struct's size
+/// moves a figure and fails here, so the rustdoc is written again from the new
+/// figures.
 #[test]
 fn every_element_kind_has_its_measured_figure_1293() {
     let shapes = shapes();
@@ -254,40 +321,71 @@ fn every_element_kind_has_its_measured_figure_1293() {
     for (h, k) in native.bump_by_levels.iter().enumerate() {
         assert_eq!(*k, bump_figure(&right_edge_bump(h as u32 + 1)));
     }
+    let sixty_four = figures(Sizes::SIXTY_FOUR, &shapes);
     let wasm32 = figures(Sizes::WASM32, &shapes);
+    let x86_32 = figures(Sizes::X86_32, &shapes);
     eprintln!(
-        "sizes {:?}\nnative {native:?}\nwasm32 {wasm32:?}",
+        "sizes {:?}\nnative {native:?}\n64-bit {sixty_four:?}\nwasm32 {wasm32:?}\n32-bit x86 {x86_32:?}",
         Sizes::native()
     );
+    if let Some(table) = Sizes::this_target() {
+        assert_eq!(native, figures(table, &shapes), "this target's figures");
+    }
     let worst = |f: &Figures| *f.bump_by_levels.iter().max().unwrap();
-    #[cfg(target_pointer_width = "64")]
-    {
-        assert_eq!(native.txid_only, 8, "a txid-only entry, 64-bit");
-        assert_eq!(native.transaction, 14, "a transaction, 64-bit");
-        assert_eq!(native.bump_by_levels[19], 18, "a BUMP of 20 levels, 64-bit");
-        assert_eq!(worst(&native), 19, "the deepest-ratio BUMP, 64-bit");
-    }
-    // The deepest ratio of a BUMP is reached at 30 to 32 levels on both targets
-    // (a leaf's three structs have one size on both), and a BUMP of 64 levels
-    // is 15: the varints of its larger offsets carry more wire bytes.
-    for f in [&native, &wasm32] {
-        let at_worst: Vec<usize> = (1..=DEEPEST as usize)
-            .filter(|h| f.bump_by_levels[h - 1] == worst(f))
-            .collect();
+    let levels_where = |f: &Figures, at: &dyn Fn(u64) -> bool| -> Vec<usize> {
+        (1..=DEEPEST as usize)
+            .filter(|h| at(f.bump_by_levels[h - 1]))
+            .collect()
+    };
+    // 64-bit and wasm32: a leaf's three structs are 136 bytes on both.
+    for (f, name) in [(&sixty_four, "64-bit"), (&wasm32, "wasm32")] {
+        assert_eq!(worst(f), 19, "the deepest-ratio BUMP, {name}");
+        let w = worst(f);
+        assert_eq!(levels_where(f, &|k| k == w), vec![30, 31, 32], "{name}");
         assert_eq!(
-            at_worst,
-            vec![30, 31, 32],
-            "the levels of the deepest ratio"
+            levels_where(f, &|k| k >= 18),
+            (16..=35).collect::<Vec<_>>(),
+            "18 or more, {name}"
         );
-        assert_eq!(f.bump_by_levels[DEEPEST as usize - 1], 15, "64 levels");
-        let at_18_or_more: Vec<usize> = (1..=DEEPEST as usize)
-            .filter(|h| f.bump_by_levels[h - 1] >= 18)
-            .collect();
-        assert_eq!(at_18_or_more, (16..=35).collect::<Vec<_>>(), "18 or more");
-        assert_eq!(f.bump_by_levels[0], 4, "one level");
+        assert_eq!(f.bump_by_levels[19], 18, "a BUMP of 20 levels, {name}");
+        assert_eq!(
+            f.bump_by_levels[DEEPEST as usize - 1],
+            15,
+            "64 levels, {name}"
+        );
+        assert_eq!(f.bump_by_levels[0], 4, "one level, {name}");
     }
-    assert_eq!(wasm32.txid_only, 5, "a txid-only entry, 32-bit");
-    assert_eq!(wasm32.transaction, 8, "a transaction, 32-bit");
-    assert_eq!(wasm32.bump_by_levels[19], 18, "a BUMP of 20 levels, 32-bit");
-    assert_eq!(worst(&wasm32), 19, "the deepest-ratio BUMP, 32-bit");
+    assert_eq!(sixty_four.txid_only, 8, "a txid-only entry, 64-bit");
+    assert_eq!(sixty_four.transaction, 14, "a transaction, 64-bit");
+    assert_eq!(wasm32.txid_only, 5, "a txid-only entry, wasm32");
+    assert_eq!(wasm32.transaction, 8, "a transaction, wasm32");
+    // 32-bit x86: a leaf's three structs are 128 bytes, so a BUMP's figures
+    // are lower and its deepest ratio is reached at 32 levels alone.
+    let f = &x86_32;
+    assert_eq!(worst(f), 18, "the deepest-ratio BUMP, 32-bit x86");
+    assert_eq!(levels_where(f, &|k| k == 18), vec![32], "32-bit x86");
+    assert_eq!(
+        levels_where(f, &|k| k >= 17),
+        (16..=35).collect::<Vec<_>>(),
+        "17 or more, 32-bit x86"
+    );
+    assert_eq!(f.bump_by_levels[19], 17, "a BUMP of 20 levels, 32-bit x86");
+    assert_eq!(
+        f.bump_by_levels[DEEPEST as usize - 1],
+        14,
+        "64 levels, 32-bit x86"
+    );
+    assert_eq!(f.bump_by_levels[0], 4, "one level, 32-bit x86");
+    assert_eq!(f.txid_only, 5, "a txid-only entry, 32-bit x86");
+    assert_eq!(f.transaction, 8, "a transaction, 32-bit x86");
+    // The multiple a caller plans by is the greatest over the targets.
+    let most = [&sixty_four, &wasm32, &x86_32]
+        .iter()
+        .map(|f| worst(f).max(f.transaction).max(f.txid_only))
+        .max()
+        .unwrap();
+    assert_eq!(
+        most, 19,
+        "the multiple that admits every kind on every target"
+    );
 }
