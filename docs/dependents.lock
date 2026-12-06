@@ -1,6 +1,8 @@
-# Remote default-branch snapshots: every row read at its branch tip on 2026-11-28 (twelve rows of
+# Remote branch snapshots (each row's `branch`, its default branch for every row but the toolbox's): every row read at its branch tip on 2026-11-28 (twelve rows of
 # nine repositories moved that day; the chaintracks and template rows were already at their tips),
 # docs/DEPENDENTS.md, "The lock at the dependents' lines of 2026-11-28". Pin-move PRs refresh these records.
+# The toolbox's row moved to the tip of its `beta` line on 2026-12-05, its port to 0.9 (docs/DEPENDENTS.md,
+# "The toolbox's row at its 0.9 line").
 # Three rows' revisions commit no Cargo.lock (the toolbox, bsv-middleware-rs, bsv-middleware-cloudflare):
 # the job resolves their graphs afresh on every run.
 # Version requirements belong to the consumers; this lock never widens one.
@@ -29,10 +31,10 @@ test_args = ["--workspace", "--tests"]
 [[consumer]]
 id = "bsv-wallet-toolbox-rs"
 repository = "Calhooon/bsv-wallet-toolbox-rs"
-branch = "main"
-rev = "baaf7c90cb4ea974f7695f481a28b5e44362b171"
+branch = "beta"
+rev = "a73a1a6b248f1e1037947e38432481a4084e8ab8"
 private = false
-requirement = "0.8.13"
+requirement = "0.9"
 sdk_features = ["full", "http"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
