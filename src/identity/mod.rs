@@ -80,6 +80,7 @@
 mod badge;
 pub mod client;
 mod client_attributes;
+mod config;
 pub mod contacts;
 mod display_validation;
 mod evidence;

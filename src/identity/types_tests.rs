@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use super::*;
+use crate::overlay::NetworkPreset;
 use indexmap::IndexMap;
 
 #[test]
