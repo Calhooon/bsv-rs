@@ -508,12 +508,14 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("wallet/validation.rs validate_description_5_50", |s| {
             wallet::validation::validate_description_5_50(s, "d")
         }),
-        door!("wallet/validation.rs validate_query_mode", |s| {
-            wallet::validation::validate_query_mode(Some(s), "q")
-        }),
-        door!("wallet/validation.rs validate_keyring_revealer", |s| {
-            wallet::validation::validate_keyring_revealer(s, "k")
-        }),
+        door!(
+            "wallet/validation/action_args.rs validate_query_mode",
+            |s| { wallet::validation::validate_query_mode(Some(s), "q") }
+        ),
+        door!(
+            "wallet/validation/action_args.rs validate_keyring_revealer",
+            |s| { wallet::validation::validate_keyring_revealer(s, "k") }
+        ),
         door!("wallet/validation/originator.rs validate_originator", |s| {
             wallet::validation::validate_originator(Some(s))
         }),
@@ -568,9 +570,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("wallet/validation.rs validate_optional_basket", |s| {
             wallet::validation::validate_optional_basket(Some(s))
         }),
-        door!("wallet/validation.rs validate_protocol_tuple", |s| {
-            wallet::validation::validate_protocol_tuple((1, s))
-        }),
+        door!(
+            "wallet/validation/action_args.rs validate_protocol_tuple",
+            |s| { wallet::validation::validate_protocol_tuple((1, s)) }
+        ),
         door!("wallet/types/basic.rs from_tuple", |s| {
             wallet::Protocol::from_tuple((1, s))
         }),

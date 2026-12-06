@@ -545,7 +545,7 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "ordered record: the attributes in insertion order, the reference's `Record` (`IdentityClient.ts:667`, #394), the order the lookup body is written in",
     ),
     (
-        "src/wallet/validation.rs",
+        "src/wallet/validation/action_args.rs",
         "fn validate_certificate_fields",
         "indexmap",
         "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
