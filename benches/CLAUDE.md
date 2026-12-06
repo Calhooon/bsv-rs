@@ -20,8 +20,11 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `transaction_sign_verify.rs` | Sign and verify a transaction with 100 P2PKH inputs |
 | `wire_codec.rs` | Four field codec operations for each of the 28 wallet calls, on #76's recorded frames (`tests/fixtures/wire/`); the layouts in `wire_codec/support.rs`, pinned by `tests/wire_codec_bench_bytes.rs` (#138) |
 | `script_spend.rs` | External seed corpus through Spend under the block word |
+| `numbers.rs` | The script numbers' arithmetic at small and medium sizes (#514): one operation from bytes to bytes, a loop of 1,000 opcodes through `Spend`, and multiplication, division and remainder at 1 KiB to 256 KiB through `num-bigint` (`oracle`) and `BigNumber` (`engine`) side by side; claims no speed (`README.md`, "The number rows") |
+| `numbers_large.rs` | The same operations at 1 to 16 MiB and #378's 16 MiB `OP_MUL` through `Spend`, ten samples a row set in the bench; not measured on a hosted runner (`--skip numbers_large` in `bench.yml`) |
+| `support/number_operands.rs` | The two number benches' operands: fixed seeds, xorshift, a positive number of exactly its length |
 
-All nine timed benches and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
+All eleven timed benches and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
 
 ## Benchmark Groups
 
@@ -178,7 +181,7 @@ cargo bench -- --baseline main
 
 ## CI Benchmark Regression Detection
 
-`tools/bench-compare` runs all nine benches with `--locked --features wallet`
+`tools/bench-compare` runs all eleven benches with `--locked --features wallet`
 and reads Criterion samples; with `beef_stream` it runs `beef_stream_memory`
 and judges the rows it prints (#91): a `bytes` row that is not flat, or an
 entry's cost in the `count` family over its pin, fails the run (exit 1) in
@@ -211,9 +214,13 @@ missing samples, missing corpus input, changed workload inventory and
 different hardware.
 `--record` is an explicit baseline update for a run that requests it (a dispatch of `bench.yml` with `bench_baseline_record`; the job runs on no pull request and no push, only on a dispatch and before every tag, 2026-10-27).
 `--measure --only <id>` (repeatable, #1183) measures the named rows alone by one anchored Criterion filter, refuses an id no bench of the tree lists, writes no `baseline.json`, and `--ab` judges such a run only against runs narrowed to the same ids; `--from-run` and `--record` refuse it (`benches/README.md`).
-`--skip <bench>` leaves one of the five added benches unmeasured and reports
+`--skip <bench>` leaves one of the seven added benches unmeasured and reports
 it as skipped, never as a pass or a regression; the job uses it for
-`script_spend`, with a warning, when `BSV_SCRIPT_CORPUS_TOKEN` is absent.
+`script_spend`, with a warning, when `BSV_SCRIPT_CORPUS_TOKEN` is absent, and
+always for `numbers_large`, whose operands run to 16 MiB;
+`--record` takes that one skip and no other. `--measure --extra-features <f>`
+builds the benches with one more feature and records it, so `--ab` can judge
+a feature off against on in one tree; such a run enters no record (#514).
 A runner whose platform/CPU/cores key has no baseline entry exits 3 against
 the record: nothing was compared, so the `baseline` job is skipped, its name
 carrying the key, never green (#1107); the A/B gate does not depend on it.
@@ -223,10 +230,11 @@ A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it 
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is
 recorded whole, in one run, by the captain) and what the tests hold of the
-entries (each entry read as a saved run, no number of any), and the three
+entries (each entry read as a saved run, no number of any), and the two
 entries: CI's Linux one is the record a dispatch of `bench.yml` compares
-with, the Apple M1 one is the quiet local measure, the M1 Max one a
-reference kept as recorded.
+with, the Apple M1 one is the quiet local measure (the M1 Max reference was
+removed by the number benches' inventory change, as its row said it would be;
+both entries hold no number row until each is recorded again).
 The `benchmarks` CI job replaces the old `critcmp` comparison.
 
 ## Output

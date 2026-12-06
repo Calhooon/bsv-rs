@@ -1,6 +1,6 @@
 # Benchmark measurements and gate
 
-The five added benches use Criterion, as do the four existing ones. None judges
+The seven added benches use Criterion, as do the four existing ones. None judges
 an interpreter verdict. A refusal is timed and black-boxed; conformance belongs
 to the sibling evaluator and this crate's witness tests.
 
@@ -13,6 +13,8 @@ A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
+| `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a division and a remainder of operands of 1 KiB to 256 KiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
+| `numbers_large` | The same three operations at 1 to 16 MiB, and one 16 MiB `OP_MUL` through `Spend::validate`; not measured on a hosted runner ("The number rows" below) |
 
 A tenth bench, `beef_stream_memory`, times nothing: it prints the streaming
 BEEF reader's memory line, an allocator's peak for three families of BEEF at
@@ -41,7 +43,8 @@ without measuring or recording. It uses the saved platform and hardware.
 ## Percentiles
 
 The tool uses 100 Criterion samples, a 1-second warm-up and a 3-second requested
-measurement interval per benchmark, with `--features wallet`. Slow workloads
+measurement interval per benchmark, with `--features wallet`. The rows of
+`numbers_large` take ten samples, set in that bench ("The number rows" below). Slow workloads
 can exceed that requested interval to obtain all samples. For each sample it
 divides `times` (nanoseconds) by `iters`, sorts those normalized times and takes
 the linearly interpolated 50th and 99th percentiles. These are **percentiles of
@@ -65,7 +68,7 @@ cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --ab <dir>/
 `run.json`; it compares nothing. The head is held to the whole inventory; a
 base tree to sound rows alone, so a row the base lacks is printed `NEW` and not
 compared, and a row the head lacks `GONE`. A base tree that has no file
-`benches/<name>.rs` for one of the nine benches is measured without it: the
+`benches/<name>.rs` for one of the eleven benches is measured without it: the
 bench is printed `ABSENT` and not handed to `cargo bench`, which refuses a
 target its manifest does not declare, and the head's rows of it are `NEW`.
 A bench the head skips (`--skip`) is named `SKIPPED` after the verdict.
@@ -337,16 +340,80 @@ public curve points.
 it and fails closed unless given `--skip script_spend`, or unless the run is
 narrowed by `--only` to ids of no `script_spend` row. `--skip <bench>`
 (repeatable; one of `beef_stream`, `merkle_path`, `transaction_sign_verify`,
-`wire_codec`, `script_spend`, whose ids carry the bench's name) does not run
+`wire_codec`, `script_spend`, `numbers`, `numbers_large`, whose ids carry the bench's name) does not run
 that bench, records it as `skipped` in `run.json`, leaves its rows out of the
 table and names it in the summary as `SKIPPED`: not measured, never a pass
-and never a regression. `--record` refuses `--skip`. Bad paths and malformed/empty input fail. The adapter
+and never a regression. `--record` refuses every skip but `--skip numbers_large` (below). Bad paths and malformed/empty input fail. The adapter
 follows `harness/src/engine.rs` at sibling commit
 `8840488cc7922fa908ebcaa6333e885a49c6ca7c`: each input's spend height chooses
 the block word, and the UTXO height chooses its Chronicle marker. The
 transaction's own version is retained. Parsing/preparing the corpus is outside
 timing; constructing `Spend` and executing every input is inside. The run
 records the source bytes' SHA256, row count, input count and block words.
+
+## The number rows (#514)
+
+`numbers` and `numbers_large` measure the script numbers' arithmetic, so that
+a later change to the number type has rows to stand on. They claim no speed:
+a speed change is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md) and
+decided there, A against B on the quiet host.
+
+| rows | one timed operation |
+|---|---|
+| `numbers/small/{add,mul,div,numequal}/{4,8,9,16}` | `ScriptNum::from_bytes` of both operands, the `BigNumber` operation, `ScriptNum::to_bytes` of the result; operands of 4, 8, 9 and 16 bytes |
+| `numbers/spend_loop/{OP_ADD,OP_MUL,OP_DIV}/{8,9}` | One `Spend::validate` in the default mode at version 2 of `<a> <b>`, then `OP_2DUP <op> OP_DROP` 1,000 times, then `OP_2DROP OP_1`; the `Spend` is built outside the timing. Three opcodes by choice: `OP_SUB` and `OP_MOD` share `OP_ADD`'s and `OP_DIV`'s path |
+| `numbers/mul/{oracle,engine}/{1024,16384,262144}` | `a * b`, `n` by `n` bytes |
+| `numbers/divrem/{oracle,engine}/{1024,16384,262144}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone |
+| `numbers/mod/{oracle,engine}/16384` | The truncated remainder of `2n` by `n` bytes (`BigNumber::mod_floor`, the `OP_MOD` rule) |
+| `numbers_large/mul/{oracle,engine}/{1048576,4194304,16777216}` | `a * b` at 1, 4 and 16 MiB |
+| `numbers_large/divrem/{oracle,engine}/{1048576,4194304,8388608}` | The quotient of `2n` by `n` bytes, `n` of 1, 4 and 8 MiB |
+| `numbers_large/mod/{oracle,engine}/{1048576,8388608}` | The truncated remainder of `2n` by `n` bytes, `n` of 1 and 8 MiB |
+| `numbers_large/op_mul_step/16777216` | One `Spend::validate` in the default mode with no memory limit of #378's witness, `OP_1 <16777216> OP_NUM2BIN OP_INVERT OP_DUP OP_MUL OP_DROP OP_1` |
+
+Each operand is built outside the timing from a fixed seed
+(`0x9e3779b97f4a7c15` for the left, `0xdeadbeefcafef00d` for the right) by
+xorshift, its most significant byte's `0x40` set and `0x80` clear: a positive
+number of exactly its length, minimally encoded as a script number
+(`support/number_operands.rs`), so a run is the same run every time. Every
+result is black-boxed. A pair's `oracle` row calls `num-bigint` directly and
+its `engine` row goes through `BigNumber`: the one run holds both, and in the
+default build their difference is the wrapper's cost alone. The interpreter's
+arithmetic opcodes take their operands out of `BigNumber` and compute with
+`num-bigint` directly (`src/script/spend/arithmetic.rs`), so the `engine` rows
+time `BigNumber`'s own methods; the interpreter's arithmetic is timed by the
+`spend_loop` and `op_mul_step` rows.
+
+The rows of 1 KiB and more sample flat (one or more iterations a sample, each
+timed alone). The `numbers` rows keep the tool's settings. The `numbers_large`
+rows take ten samples of one iteration each, set in the bench's groups (a
+group's setting takes precedence over the command line's); the tool holds
+those rows to ten samples and every other row to a hundred. The `numbers_large` operands run
+to 16 MiB: `bench.yml` does not measure that bench
+(`--skip numbers_large` in both A/B attempts and in its record), and a
+machine's entry may leave it out by name, the one skip `--record` takes. A
+comparison with such an entry compares the rows both runs measured.
+
+A run holds every row of a number bench or none: a run with some of them is
+refused, and a fresh run of this tree that reports none of a bench it did not
+skip is a setup error. An entry recorded before the benches holds none of
+their rows and names them `NOT IN THE RUN` (the entries above).
+
+A feature's A/B on one tree. `--measure --extra-features <name>` builds the
+benches with that feature beside `wallet` and records it in `run.json`'s
+`settings` (`extra_features`, absent when not given, so a run without it is
+written as before). `--ab` takes two runs whose settings differ in that field
+alone, names it (`FEATURES DIFFER ...`) and judges the rows by its usual
+rule: one tree measured with the feature off as A and on as B, interleaved as
+the speed loop's rule asks. Such a run enters no record and no p99
+comparison.
+
+```sh
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --only 'numbers/mul/engine/16384' --output <dir>/a1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --only 'numbers/mul/engine/16384' --extra-features <feature> --output <dir>/b1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --only 'numbers/mul/engine/16384' --extra-features <feature> --output <dir>/b2
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --only 'numbers/mul/engine/16384' --output <dir>/a2
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --ab <dir>/a1/run.json <dir>/b1/run.json --ab <dir>/a2/run.json <dir>/b2/run.json
+```
 
 ## Recording and CI
 
@@ -469,16 +536,29 @@ run's URL in the landing report. If three Linux repeats demonstrate noise
 above 5%, report their numbers before proposing a wider threshold. The tool
 has no option to silently widen it.
 
-## The three entries and the quiet local host
+## The entries and the quiet local host
 
-`benches/baseline.json` holds three entries, each read only by a run on its
+`benches/baseline.json` holds two entries, each read only by a run on its
 own platform, CPU model and core count:
 
 | entry | what it is for |
 |---|---|
 | `linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores` | CI's record: a dispatch of `bench.yml` on a runner of that CPU model compares with it (one hosted CPU model of several; a run that draws another answers exit 3); no pull request or push runs it |
 | `macos-aarch64 / Apple M1 / 8 cores` | The trusted local measure: a quiet local host (an Apple M1, 8 cores, 8 GB, macOS 26.6.2) that runs nothing else, where a change's before and after are measured |
-| `macos-aarch64 / Apple M1 Max / 10 cores` | Kept as recorded, a reference and no verdict: a busy development host, recorded row by row (#993), whose three quiet samples differed by more than the 5% tolerance in p99 on 5 to 12 percent of their rows (#245). The next change of the benchmark inventory removes it instead of recording it again |
+
+A third, `macos-aarch64 / Apple M1 Max / 10 cores`, was a reference and no
+verdict: a busy development host, recorded row by row (#993), whose three
+quiet samples differed by more than the 5% tolerance in p99 on 5 to 12
+percent of their rows (#245). It was to be removed by the next change of the
+benchmark inventory instead of being recorded again, and the number benches
+(#514) are that change: it is gone.
+
+Both entries were recorded before the number benches and hold none of their
+rows. Read as a saved run, each answers `PASS (9 of 11 benches measured)` and
+names the two as `NOT IN THE RUN`, neither a pass nor a regression; a fresh
+run of this tree compared with either answers exit 2,
+`benchmark inventory changed`, until that machine's entry is recorded again
+whole (below for the quiet host, "Recording and CI" for Linux).
 
 The Apple M1 entry was recorded again on 2026-12-03 at `v0.9.0-beta.13`
 (`d3aec0f0`), `rustc 1.100.1`, the lockfile resolved once for that tree by
@@ -539,18 +619,24 @@ with every release and is no dependency: the `sed` line sets it to the commit's 
 `version` of the commit's `Cargo.toml`, in place of `<commit version>`), or
 every commit of another version reads as a graph that no longer fits.
 
-Each run takes about seventeen minutes; start it only when the one-minute
+Each run took about seventeen minutes before the number benches, which add
+to it. Start it only when the one-minute
 load reads under 2 and no other build runs. To record the entry again (the
 inventory changed, or the toolchain), the same lines with
 `cargo generate-lockfile` in place of the copy, three runs, the third with
 `--record --output <fresh name>`; then place that run's `run.json`, indented,
 as the entry's text, leaving the other entries' bytes as they are (the
-paragraph above on `--record` printing them again).
+paragraph above on `--record` printing them again). The quiet host's entry
+records both number benches, so its `--record` takes no `--skip`.
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has fifty-one tests, run by `bench.yml` and, since
-#1247, by the `lint` job of `ci.yml` on every pull request. Seven
+`tools/bench-compare` has eighty-three tests, run by `bench.yml` and, since
+#1247, by the `lint` job of `ci.yml` on every pull request. Four
+(`src/numbers_tests.rs`) hold the number benches (#514): their rows by name,
+a run holding every row of a bench or none, a large row's ten samples, the
+one skip an entry may carry and an extra feature on one side of an A/B and
+never in a record. Seven
 (`src/memory_tests.rs`) and five (`tests/memory_line.rs`) hold the memory
 line (#91) on the two recordings named under "The memory line": the tree's
 rows pass with `bytes/scripts` named as known, the planted rows fail, the
@@ -596,11 +682,15 @@ of every other (today the Linux one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
 baseline holding that entry alone. The third,
 `every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911`,
-reads every entry (#911): the file's keys are the three it lists, each entry is
+reads every entry (#911): the file's keys are the two it lists, each entry is
 filed under its own platform, CPU model and core count, every entry holds the
-same benchmark rows, and each entry, given to the binary as a saved run
-against the committed file whole, answers `PASS (9 of 9 benches measured)`,
-exit 0. So a hand edit to any entry that deletes a row, puts a p99 under its
+same benchmark rows but those of a bench an entry leaves out by name
+(`numbers_large`, the one skip `--record` takes; a test builds such an entry
+beside a whole one, `an_entry_recorded_with_the_hosted_skip_holds_the_same_rows_514`),
+and each entry, given to the binary as a saved run
+against the committed file whole, answers `PASS (9 of 11 benches measured)`
+with the two number benches named `NOT IN THE RUN`, exit 0 (both entries were
+recorded before them; the count moves with the recording that holds them). So a hand edit to any entry that deletes a row, puts a p99 under its
 p50, adds an unknown member (the tool would refuse the whole file), files it
 under another machine's key or deletes the entry fails that test; each was run
 on a scratch copy with a hand edit to the M1 Max entry, and the other two
@@ -614,7 +704,7 @@ words, and with one it compares every row of the entry.
 What they do not hold:
 
 - Any number of an entry that keeps p50 at or under p99. With a p99 of the
-  M1 Max entry multiplied by ten, all eleven pass, and the gate passes a run
+  M1 entry multiplied by ten, all of them pass, and the gate passes a run
   that much slower on that machine.
 - That an entry is the measurement of a run. Nothing compares an entry with
   its run's evidence; the review of a record's pull request does (the

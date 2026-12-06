@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-const BENCHES: [&str; 9] = [
+const BENCHES: [&str; 11] = [
     "hash_bench",
     "primitives_bench",
     "script_bench",
@@ -24,16 +24,27 @@ const BENCHES: [&str; 9] = [
     "transaction_sign_verify",
     "wire_codec",
     "script_spend",
+    "numbers",
+    "numbers_large",
 ];
 /// The benches `--skip` may name: each one's ids carry its name as their
 /// prefix, so the comparison can drop exactly that bench's rows.
-const SKIPPABLE: [&str; 5] = [
+const SKIPPABLE: [&str; 7] = [
     "beef_stream",
     "merkle_path",
     "transaction_sign_verify",
     "wire_codec",
     "script_spend",
+    "numbers",
+    "numbers_large",
 ];
+/// The bench a hosted runner does not measure (#514): its operands run to 16 MiB. A
+/// machine's entry may leave it out by name (`--record --skip numbers_large`), the one skip an
+/// entry may carry; a comparison with such an entry compares the rows both runs measured.
+const HOSTED_SKIP: &str = "numbers_large";
+/// The fewest samples a row of [`HOSTED_SKIP`] holds: its group sets ten, one iteration each,
+/// which takes precedence over the tool's `--sample-size` (#514).
+const LARGE_SAMPLES: usize = 10;
 const MARGIN: f64 = 0.05;
 /// The A/B's floor of absolute change (#1107): a row fails only when its median is over
 /// `+MARGIN` and over this many nanoseconds in both attempts. Two builds of one source moved a
@@ -79,6 +90,71 @@ const CALLS: [&str; 28] = [
     "getNetwork",
     "getVersion",
 ];
+
+/// The rows of the two number benches (#514), as each names them: a run that holds a row of
+/// one holds every row of it ([`validate_run`]), and a whole fresh run of this tree holds both
+/// but where skipped ([`require_number_rows`]). An entry recorded before the benches holds none.
+fn number_ids(bench: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    if bench == "numbers" {
+        for op in ["add", "mul", "div", "numequal"] {
+            for n in [4, 8, 9, 16] {
+                ids.push(format!("numbers/small/{op}/{n}"));
+            }
+        }
+        for op in ["OP_ADD", "OP_MUL", "OP_DIV"] {
+            for n in [8, 9] {
+                ids.push(format!("numbers/spend_loop/{op}/{n}"));
+            }
+        }
+        for side in ["oracle", "engine"] {
+            for n in [1024, 16_384, 262_144] {
+                ids.push(format!("numbers/mul/{side}/{n}"));
+                ids.push(format!("numbers/divrem/{side}/{n}"));
+            }
+            ids.push(format!("numbers/mod/{side}/16384"));
+        }
+    } else if bench == HOSTED_SKIP {
+        const MIB: usize = 1 << 20;
+        for side in ["oracle", "engine"] {
+            for n in [MIB, 4 * MIB, 16 * MIB] {
+                ids.push(format!("numbers_large/mul/{side}/{n}"));
+            }
+            for n in [MIB, 4 * MIB, 8 * MIB] {
+                ids.push(format!("numbers_large/divrem/{side}/{n}"));
+            }
+            for n in [MIB, 8 * MIB] {
+                ids.push(format!("numbers_large/mod/{side}/{n}"));
+            }
+        }
+        ids.push(format!("numbers_large/op_mul_step/{}", 16 * MIB));
+    }
+    ids
+}
+
+/// The two number benches.
+const NUMBER_BENCHES: [&str; 2] = ["numbers", HOSTED_SKIP];
+
+fn of_bench(id: &str, bench: &str) -> bool {
+    id.strip_prefix(bench).is_some_and(|r| r.starts_with('/'))
+}
+
+/// The number benches a run neither skipped nor measured: an entry recorded before them.
+fn absent_benches(run: &Run) -> Vec<&'static str> {
+    NUMBER_BENCHES
+        .into_iter()
+        .filter(|b| !run.skips(b) && !run.benchmarks.keys().any(|id| of_bench(id, b)))
+        .collect()
+}
+
+/// The fewest samples a row must hold.
+fn min_samples(id: &str) -> usize {
+    if of_bench(id, HOSTED_SKIP) {
+        LARGE_SAMPLES
+    } else {
+        SAMPLES
+    }
+}
 
 fn required_ids() -> Vec<String> {
     let mut ids: Vec<String> = [
@@ -169,13 +245,47 @@ struct Settings {
     measurement_seconds: u32,
     features: String,
     percentile: String,
+    /// `--extra-features F` (#514): one more feature the benches were built with, beside
+    /// `features`; empty (and absent from `run.json`) for every run without it. Such a run
+    /// enters no record and no p99 comparison; an A/B may set it on one side alone.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    extra_features: String,
+}
+
+impl Settings {
+    /// The `--features` text cargo is given.
+    fn cargo_features(&self) -> String {
+        if self.extra_features.is_empty() {
+            self.features.clone()
+        } else {
+            format!("{},{}", self.features, self.extra_features)
+        }
+    }
+
+    /// These settings less the extra feature: the tool's own, for every sound run.
+    fn without_extra(&self) -> Self {
+        Self {
+            extra_features: String::new(),
+            ..self.clone()
+        }
+    }
+}
+
+/// A feature name `--extra-features` takes: lower-case letters, digits and `-`, not `wallet`.
+fn valid_feature(name: &str) -> bool {
+    !name.is_empty()
+        && name != "wallet"
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self { sample_size: SAMPLES, warm_up_seconds: 1, measurement_seconds: 3,
             features: "wallet".into(),
-            percentile: "linear interpolation of sorted sample time_ns / iterations; batch benches stay per batch".into() }
+            percentile: "linear interpolation of sorted sample time_ns / iterations; batch benches stay per batch".into(),
+            extra_features: String::new() }
     }
 }
 
@@ -211,6 +321,8 @@ struct Options {
     ab: Vec<(PathBuf, PathBuf)>,
     /// `--only ID`, repeatable, with `--measure`: the rows measured, sorted (#1183).
     only: Vec<String>,
+    /// `--extra-features F`, with `--measure`: one more feature the benches are built with.
+    extra_features: Option<String>,
 }
 
 fn repository() -> Result<PathBuf> {
@@ -235,6 +347,7 @@ fn options(repo: &Path) -> Result<Options> {
     let mut bench_repo = None;
     let mut ab = Vec::new();
     let mut only = Vec::new();
+    let mut extra_features = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -262,6 +375,17 @@ fn options(repo: &Path) -> Result<Options> {
                 ab.push((PathBuf::from(base), PathBuf::from(head)));
             }
             "--only" => only.push(args.next().ok_or("--only needs a row id")?),
+            "--extra-features" => {
+                let name = args.next().ok_or("--extra-features needs a feature name")?;
+                if !valid_feature(&name) {
+                    return Err(
+                        format!("--extra-features takes one feature name, not {name:?}").into(),
+                    );
+                }
+                if extra_features.replace(name).is_some() {
+                    return Err("--extra-features is given once".into());
+                }
+            }
             "--skip" => {
                 let bench = args.next().ok_or("--skip needs a bench name")?;
                 if !SKIPPABLE.contains(&bench.as_str()) {
@@ -273,10 +397,10 @@ fn options(repo: &Path) -> Result<Options> {
             }
             "--help" | "-h" => {
                 println!("bench-compare [--record] [--baseline FILE] [--output DIR] [--from-run RUN.json] [--skip BENCH]...\n\
-                    bench-compare --measure [--repo DIR] [--output DIR] [--skip BENCH]...\n\
-                    bench-compare --measure --only ID [--only ID]... [--repo DIR] [--output DIR]\n\
+                    bench-compare --measure [--repo DIR] [--output DIR] [--extra-features F] [--skip BENCH]...\n\
+                    bench-compare --measure --only ID [--only ID]... [--repo DIR] [--output DIR] [--extra-features F]\n\
                     bench-compare --ab BASE.json HEAD.json [--ab BASE2.json HEAD2.json]\n\
-                    Default: run all nine benches and fail any p99 increase over 5% against the baseline entry.\n\
+                    Default: run all eleven benches and fail any p99 increase over 5% against the baseline entry.\n\
                     Every mode but --measure also judges the run's memory line (beef_stream_memory, run with\n\
                     beef_stream): a row of the bytes family that is not flat, or an entry's cost in the count\n\
                     family over its pin or dearer at 100 MB than at 10 MB, exits 1.\n\
@@ -289,6 +413,9 @@ fn options(repo: &Path) -> Result<Options> {
                     --record replaces only this platform's baseline; use in a PR explicitly requesting a baseline update.\n\
                     --from-run compares saved evidence without rerunning; cannot be used with --record.\n\
                     --skip BENCH (repeatable) does not run BENCH; it is reported as skipped, never as a pass or a regression.\n\
+                    --record takes one skip, --skip numbers_large, the bench a hosted runner does not measure.\n\
+                    --extra-features F (with --measure) builds the benches with feature F beside wallet; the run records it,\n\
+                    enters no record and no p99 comparison, and --ab judges it against a run of the same rows without it.\n\
                     --only ID (repeatable, with --measure) measures the named rows alone, by an anchored filter;\n\
                     an id no bench of the tree lists is refused with the ids near it. --ab judges such runs only\n\
                     against runs narrowed to the same rows, and a narrowed run never enters the record.\n\
@@ -304,8 +431,13 @@ fn options(repo: &Path) -> Result<Options> {
     if record && from_run.is_some() {
         return Err("--record requires a fresh measurement; cannot use --from-run".into());
     }
-    if record && !skip.is_empty() {
-        return Err("--record needs every bench; cannot use --skip".into());
+    if record && skip.iter().any(|b| b != HOSTED_SKIP) {
+        return Err(
+            format!("--record needs every bench; its one skip is --skip {HOSTED_SKIP}").into(),
+        );
+    }
+    if extra_features.is_some() && !measure {
+        return Err("--extra-features builds a --measure run".into());
     }
     let modes = [record, from_run.is_some(), measure, !ab.is_empty()];
     if modes.iter().filter(|m| **m).count() > 1 {
@@ -354,6 +486,7 @@ fn options(repo: &Path) -> Result<Options> {
         bench_repo,
         ab,
         only,
+        extra_features,
     })
 }
 
@@ -394,9 +527,10 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[low] + (sorted[high] - sorted[low]) * (position - low as f64)
 }
 
-fn measure(sample: Sample) -> Result<Measurement> {
-    if sample.iters.len() != sample.times.len() || sample.times.len() < SAMPLES {
-        return Err(format!("need at least {SAMPLES} paired Criterion samples").into());
+fn measure(id: &str, sample: Sample) -> Result<Measurement> {
+    let least = min_samples(id);
+    if sample.iters.len() != sample.times.len() || sample.times.len() < least {
+        return Err(format!("need at least {least} paired Criterion samples: {id}").into());
     }
     let mut values = Vec::with_capacity(sample.times.len());
     for (iters, time) in sample.iters.iter().zip(&sample.times) {
@@ -432,7 +566,8 @@ fn measurements(root: &Path, result: &mut BTreeMap<String, Measurement>) -> Resu
         {
             let id: BenchmarkId = serde_json::from_slice(&fs::read(path.join("benchmark.json"))?)?;
             let sample: Sample = serde_json::from_slice(&fs::read(path.join("sample.json"))?)?;
-            if result.insert(id.full_id, measure(sample)?).is_some() {
+            let measured = measure(&id.full_id, sample)?;
+            if result.insert(id.full_id, measured).is_some() {
                 return Err("duplicate Criterion benchmark id".into());
             }
         } else {
@@ -450,7 +585,8 @@ fn validate_measured(run: &Run) -> Result<()> {
     if run.platform.is_empty()
         || run.machine.model.is_empty()
         || run.machine.cores == 0
-        || run.settings != Settings::default()
+        || run.settings.without_extra() != Settings::default()
+        || !(run.settings.extra_features.is_empty() || valid_feature(&run.settings.extra_features))
     {
         return Err("missing machine or incompatible benchmark settings".into());
     }
@@ -459,7 +595,7 @@ fn validate_measured(run: &Run) -> Result<()> {
     }
     for (id, m) in &run.benchmarks {
         if id.is_empty()
-            || m.samples < SAMPLES
+            || m.samples < min_samples(id)
             || !m.p50_ns.is_finite()
             || !m.p99_ns.is_finite()
             || m.p50_ns <= 0.0
@@ -493,6 +629,23 @@ fn validate_run(run: &Run) -> Result<()> {
     for id in required_ids() {
         if !run.skips_id(&id) && !run.benchmarks.contains_key(&id) {
             return Err(format!("missing benchmark: {id}").into());
+        }
+    }
+    // A number bench is all or nothing: an entry recorded before it holds none of its rows.
+    for bench in NUMBER_BENCHES {
+        let held = run
+            .benchmarks
+            .keys()
+            .filter(|id| of_bench(id, bench))
+            .count();
+        if held != 0
+            && !number_ids(bench)
+                .iter()
+                .all(|id| run.benchmarks.contains_key(id))
+        {
+            return Err(
+                format!("missing a row of {bench}: a run holds all of its rows or none").into(),
+            );
         }
     }
     let wire = run
@@ -594,6 +747,20 @@ fn bench_targets(repo: &Path, skip: &[String], full: bool) -> Result<Vec<&'stati
     Ok(targets)
 }
 
+/// A whole fresh run of this tree holds every row of both number benches but where it skipped
+/// one (#514): a bench that printed nothing is refused, never read as an older entry.
+fn require_number_rows(run: &Run) -> Result<()> {
+    for bench in NUMBER_BENCHES.into_iter().filter(|b| !run.skips(b)) {
+        if let Some(id) = number_ids(bench)
+            .into_iter()
+            .find(|id| !run.benchmarks.contains_key(id))
+        {
+            return Err(format!("{bench} did not report {id}").into());
+        }
+    }
+    Ok(())
+}
+
 /// A whole run that measured `beef_stream` holds the memory line's rows (#91): a bench that
 /// printed none is refused, never read as a run recorded before the families.
 fn require_memory_rows(run: &Run) -> Result<()> {
@@ -609,6 +776,7 @@ fn fresh_run(
     skip: &[String],
     full: bool,
     only: &[String],
+    extra_features: Option<&str>,
 ) -> Result<Run> {
     let corpus_named = only.iter().any(|id| only::candidates(id) == [CORPUS_BENCH]);
     if std::env::var_os("BSV_SCRIPT_CORPUS").is_none()
@@ -639,11 +807,14 @@ fn fresh_run(
     if output.starts_with(repo) {
         return Err("benchmark output must be outside the checkout".into());
     }
-    let settings = Settings::default();
+    let settings = Settings {
+        extra_features: extra_features.unwrap_or_default().to_owned(),
+        ..Settings::default()
+    };
     let targets = if only.is_empty() {
         bench_targets(repo, skip, full)?
     } else {
-        let inventory = only::inventory(repo, &target, &output, only)?;
+        let inventory = only::inventory(repo, &target, &output, only, &settings)?;
         let benches = only::benches_for(only, &inventory)?;
         println!(
             "ONLY {} rows (--only) from {}: {}",
@@ -714,6 +885,7 @@ fn fresh_run(
     } else if full {
         validate_run(&run)?;
         require_memory_rows(&run)?;
+        require_number_rows(&run)?;
     } else {
         validate_measured(&run)?;
     }
@@ -740,8 +912,8 @@ fn fresh_run(
 fn compare(base: &Run, run: &Run) -> Result<bool> {
     validate_run(base)?;
     validate_run(run)?;
-    if !base.skipped.is_empty() {
-        return Err("a baseline entry must measure every bench".into());
+    if base.skipped.iter().any(|b| b != HOSTED_SKIP) {
+        return Err(format!("a baseline entry must measure every bench but {HOSTED_SKIP}").into());
     }
     if base.platform != run.platform || base.machine != run.machine {
         return Err("CPU model/core count differs from baseline; record on matching hardware in a baseline PR".into());
@@ -750,12 +922,13 @@ fn compare(base: &Run, run: &Run) -> Result<bool> {
         return Err("benchmark settings or script corpus differ from baseline".into());
     }
     let expected = base.benchmarks.keys().filter(|id| !run.skips_id(id));
-    if !expected.eq(run.benchmarks.keys()) {
+    let actual = run.benchmarks.keys().filter(|id| !base.skips_id(id));
+    if !expected.eq(actual) {
         return Err("benchmark inventory changed; baseline update needs a PR that says so".into());
     }
     println!("| benchmark | p50 ns | baseline p99 ns | p99 ns | change | status |\n|---|---:|---:|---:|---:|---|");
     let mut passed = true;
-    for (id, actual) in &run.benchmarks {
+    for (id, actual) in run.benchmarks.iter().filter(|(id, _)| !base.skips_id(id)) {
         let expected = &base.benchmarks[id];
         let delta = actual.p99_ns / expected.p99_ns - 1.0;
         let ok = actual.p99_ns <= expected.p99_ns * (1.0 + MARGIN);
@@ -775,13 +948,19 @@ fn compare(base: &Run, run: &Run) -> Result<bool> {
 /// The verdict's last lines: the measured benches' pass or fail, then each
 /// skipped bench by name, which is neither.
 fn summary(passed: bool, run: &Run) -> String {
+    let absent = absent_benches(run);
     let mut text = format!(
         "{} ({} of {} benches measured): p99 threshold is +{:.0}%",
         if passed { "PASS" } else { "FAIL" },
-        BENCHES.len() - run.skipped.len(),
+        BENCHES.len() - run.skipped.len() - absent.len(),
         BENCHES.len(),
         MARGIN * 100.0
     );
+    for bench in absent {
+        text.push_str(&format!(
+            "\nNOT IN THE RUN {bench}: recorded before the bench, its rows neither a pass nor a regression"
+        ));
+    }
     for bench in &run.skipped {
         text.push_str(&format!(
             "\nSKIPPED {bench}: not measured, neither a pass nor a regression"
@@ -856,8 +1035,22 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
     if base.platform != head.platform || base.machine != head.machine {
         return Err("an A/B's base and head must be measured on one runner".into());
     }
-    if base.settings != head.settings {
+    if base.settings.without_extra() != head.settings.without_extra() {
         return Err("an A/B's base and head were measured with other settings".into());
+    }
+    if base.settings.extra_features != head.settings.extra_features {
+        let name = |s: &Settings| {
+            if s.extra_features.is_empty() {
+                "no extra feature".to_owned()
+            } else {
+                format!("--extra-features {}", s.extra_features)
+            }
+        };
+        println!(
+            "FEATURES DIFFER in attempt {attempt}: the base built with {}, the head with {}; the A/B judges that feature",
+            name(&base.settings),
+            name(&head.settings)
+        );
     }
     let apart = input_differs(base, head);
     if !head
@@ -1159,15 +1352,21 @@ fn run() -> Result<Outcome> {
             &opts.skip,
             opts.bench_repo.is_none(),
             &opts.only,
+            opts.extra_features.as_deref(),
         )?;
         return Ok(Outcome::Pass);
     }
     let measured: Run = if let Some(path) = &opts.from_run {
         read_run(path)?
     } else {
-        fresh_run(&repo, &opts.output, &opts.skip, true, &[])?
+        fresh_run(&repo, &opts.output, &opts.skip, true, &[], None)?
     };
     validate_run(&measured)?;
+    if !measured.settings.extra_features.is_empty() {
+        return Err(
+            "a run built with --extra-features enters no record and no p99 comparison".into(),
+        );
+    }
     let platform = machine_key(&measured);
     let mut baseline: Baseline = if opts.baseline.is_file() {
         serde_json::from_slice(&fs::read(&opts.baseline)?)?
@@ -1235,6 +1434,8 @@ fn main() {
 }
 
 mod memory;
+#[cfg(test)]
+mod numbers_tests;
 mod only;
 #[cfg(test)]
 mod only_tests;
