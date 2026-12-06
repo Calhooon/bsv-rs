@@ -252,7 +252,7 @@ fn the_two_defaults_are_unchanged_by_value_843d8b() {
 fn every_setter_of_the_two_overlay_configs_is_must_use_815() {
     let sources = [
         (
-            include_str!("../src/overlay/lookup_resolver.rs"),
+            include_str!("../src/overlay/lookup_resolver/config.rs"),
             vec![
                 "network_preset",
                 "facilitator",

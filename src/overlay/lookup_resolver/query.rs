@@ -1,6 +1,6 @@
 //! `LookupResolver::query`, moved here from `lookup_resolver.rs` with the
-//! ordered lookup beside it (#394): the parent file is over the ratchet's
-//! 800-line bound and may not grow.
+//! ordered lookup beside it (#394): the parent file was over the ratchet's
+//! 800-line bound and could not grow.
 
 use super::{now_ms, LookupResolver};
 use crate::overlay::lookup_limits::{

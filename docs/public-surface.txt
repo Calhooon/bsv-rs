@@ -1300,32 +1300,33 @@ overlay/lookup_limits.rs	struct LookupRequestOptions		pub max_outputs: usize
 overlay/lookup_limits.rs	struct LookupRequestOptions		pub max_response_bytes: usize
 overlay/lookup_limits.rs	struct LookupRequestOptions		pub whole_beef: bool
 overlay/lookup_resolver.rs			impl Default for LookupResolver
-overlay/lookup_resolver.rs			impl Default for LookupResolverConfig
 overlay/lookup_resolver.rs			pub struct LookupResolver
-overlay/lookup_resolver.rs		#[derive(Clone)] #[non_exhaustive]	pub struct LookupResolverConfig
+overlay/lookup_resolver.rs			pub use config::LookupResolverConfig
 overlay/lookup_resolver.rs	impl LookupResolver		pub async fn prune_tx_memo_cache(&self) -> usize
 overlay/lookup_resolver.rs	impl LookupResolver		pub async fn tx_memo_cache_size(&self) -> usize
 overlay/lookup_resolver.rs	impl LookupResolver		pub fn new(config: LookupResolverConfig) -> Result<Self>
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_additional_hosts(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_facilitator(mut self, value: Option<Arc<dyn OverlayLookupFacilitator>>) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_host_overrides(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_hosts_cache_max_entries(mut self, value: usize) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_hosts_cache_ttl_ms(mut self, value: u64) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_limits(mut self, value: LookupLimits) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_network_preset(mut self, value: NetworkPreset) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_slap_trackers(mut self, value: Option<Vec<String>>) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_tx_memo_max_entries(mut self, value: usize) -> Self
-overlay/lookup_resolver.rs	impl LookupResolverConfig		pub fn with_tx_memo_ttl_ms(mut self, value: u64) -> Self
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub additional_hosts: Option<SeededHashMap<String, Vec<String>>>
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub facilitator: Option<Arc<dyn OverlayLookupFacilitator>>
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub host_overrides: Option<SeededHashMap<String, Vec<String>>>
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub hosts_cache_max_entries: usize
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub hosts_cache_ttl_ms: u64
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub limits: LookupLimits
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub network_preset: NetworkPreset
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub slap_trackers: Option<Vec<String>>
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub tx_memo_max_entries: usize
-overlay/lookup_resolver.rs	struct LookupResolverConfig		pub tx_memo_ttl_ms: u64
+overlay/lookup_resolver/config.rs			impl Default for LookupResolverConfig
+overlay/lookup_resolver/config.rs		#[derive(Clone)] #[non_exhaustive]	pub struct LookupResolverConfig
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_additional_hosts(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_facilitator(mut self, value: Option<Arc<dyn OverlayLookupFacilitator>>) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_host_overrides(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_hosts_cache_max_entries(mut self, value: usize) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_hosts_cache_ttl_ms(mut self, value: u64) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_limits(mut self, value: LookupLimits) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_network_preset(mut self, value: NetworkPreset) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_slap_trackers(mut self, value: Option<Vec<String>>) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_tx_memo_max_entries(mut self, value: usize) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_tx_memo_ttl_ms(mut self, value: u64) -> Self
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub additional_hosts: Option<SeededHashMap<String, Vec<String>>>
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub facilitator: Option<Arc<dyn OverlayLookupFacilitator>>
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub host_overrides: Option<SeededHashMap<String, Vec<String>>>
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub hosts_cache_max_entries: usize
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub hosts_cache_ttl_ms: u64
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub limits: LookupLimits
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub network_preset: NetworkPreset
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub slap_trackers: Option<Vec<String>>
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub tx_memo_max_entries: usize
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub tx_memo_ttl_ms: u64
 overlay/lookup_resolver/discovery.rs	impl LookupResolver		pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>>
 overlay/lookup_resolver/query.rs	impl LookupResolver		pub async fn query(&self, question: &LookupQuestion, timeout_ms: Option<u64>) -> Result<LookupAnswer>
 overlay/lookup_resolver/query.rs	impl LookupResolver		pub async fn query_with_options(&self, question: &LookupQuestion, timeout_ms: Option<u64>, options: &LookupQueryOptions) -> Result<LookupAnswer>
