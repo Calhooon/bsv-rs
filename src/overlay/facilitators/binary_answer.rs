@@ -88,19 +88,18 @@ fn atomic_outputs_within(
     let mut extracted = 0usize;
     let mut outputs = Vec::with_capacity(outpoints.len());
     for (txid, output_index, context) in outpoints {
-        let atomic = match by_txid.get(&txid) {
-            Some(atomic) => atomic.clone(),
-            None => {
-                let atomic = batch.to_binary_atomic(txid).map_err(extract)?;
-                generated = generated.saturating_add(atomic.len());
-                if generated > max_generated {
-                    return Err(Error::OverlayError(
-                        "Aggregated overlay BEEF exceeds the maximum permitted size.".into(),
-                    ));
-                }
-                by_txid.insert(txid, atomic.clone());
-                atomic
+        let atomic = if let Some(atomic) = by_txid.get(&txid) {
+            atomic.clone()
+        } else {
+            let atomic = batch.to_binary_atomic(txid).map_err(extract)?;
+            generated = generated.saturating_add(atomic.len());
+            if generated > max_generated {
+                return Err(Error::OverlayError(
+                    "Aggregated overlay BEEF exceeds the maximum permitted size.".into(),
+                ));
             }
+            by_txid.insert(txid, atomic.clone());
+            atomic
         };
         // `extractedBytes += beefBytes.length + (x.context?.length ?? 0)`,
         // the neutral class (`:929-932`, #775)

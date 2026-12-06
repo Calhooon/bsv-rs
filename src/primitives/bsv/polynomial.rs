@@ -151,7 +151,7 @@ impl PointInFiniteField {
             to_base58(&y_bytes)
         };
 
-        format!("{}.{}", x_str, y_str)
+        format!("{x_str}.{y_str}")
     }
 }
 

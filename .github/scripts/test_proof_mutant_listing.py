@@ -137,5 +137,24 @@ class Reading(unittest.TestCase):
                 self.assertEqual(p3.main([base, base, "--declare", "no-such-kind"]), 1)
 
 
+class TheWorkflowsListings(unittest.TestCase):
+    """The hosted job writes the two listings this check reads: a listing carrying colour codes
+    names no file the pull request touches, so the job turns colour off for every command it runs."""
+
+    WORKFLOW = os.path.join(os.path.dirname(__file__), "..", "workflows", "proof.yml")
+
+    def test_the_proof_job_lists_mutants_with_colour_off(self):
+        with open(self.WORKFLOW, encoding="utf-8") as handle:
+            text = handle.read()
+        job = text.split("\n  proof:\n", 1)[1]
+        env = job.split("\n    steps:\n", 1)[0]
+        self.assertIn("\n      CARGO_TERM_COLOR: never", env + "\n")
+        for line in text.splitlines():
+            if "CARGO_TERM_COLOR" in line:
+                self.assertTrue(line.strip().endswith("never"), line)
+            self.assertNotIn("--colors=always", line)
+            self.assertNotIn("--colors always", line)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -71,8 +71,7 @@ impl Transaction {
         // Verify it's a P2PKH address (version 0x00 for mainnet)
         if version.len() != 1 || (version[0] != 0x00 && version[0] != 0x6f) {
             return Err(crate::Error::TransactionError(format!(
-                "Invalid P2PKH address version: {:?}",
-                version
+                "Invalid P2PKH address version: {version:?}"
             )));
         }
 

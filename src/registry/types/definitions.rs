@@ -118,19 +118,19 @@ impl BasketDefinitionData {
         }
 
         let basket_id = String::from_utf8(fields[0].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid basketID: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid basketID: {e}")))?;
         let name = String::from_utf8(fields[1].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {e}")))?;
         let icon_url = String::from_utf8(fields[2].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {e}")))?;
         let description = String::from_utf8(fields[3].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid description: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid description: {e}"))
         })?;
         let documentation_url = String::from_utf8(fields[4].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {e}"))
         })?;
         let registry_operator = String::from_utf8(fields[5].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {e}"))
         })?;
 
         Ok(Self {
@@ -267,22 +267,22 @@ impl ProtocolDefinitionData {
         }
 
         let protocol_json = String::from_utf8(fields[0].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid protocolID JSON: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid protocolID JSON: {e}"))
         })?;
         let protocol_id = deserialize_wallet_protocol(&protocol_json)?;
 
         let name = String::from_utf8(fields[1].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {e}")))?;
         let icon_url = String::from_utf8(fields[2].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {e}")))?;
         let description = String::from_utf8(fields[3].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid description: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid description: {e}"))
         })?;
         let documentation_url = String::from_utf8(fields[4].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {e}"))
         })?;
         let registry_operator = String::from_utf8(fields[5].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {e}"))
         })?;
 
         Ok(Self {
@@ -301,7 +301,7 @@ impl ProtocolDefinitionData {
 /// Format: [securityLevel, "protocolName"]
 pub fn deserialize_wallet_protocol(s: &str) -> crate::Result<WalletProtocol> {
     let arr: Vec<serde_json::Value> = serde_json::from_str(s).map_err(|e| {
-        crate::Error::InvalidDefinitionData(format!("Invalid wallet protocol format: {}", e))
+        crate::Error::InvalidDefinitionData(format!("Invalid wallet protocol format: {e}"))
     })?;
 
     if arr.len() != 2 {
@@ -509,9 +509,8 @@ impl CertificateDefinitionData {
     /// Builds PushDrop fields for this definition.
     pub fn to_pushdrop_fields(&self, registry_operator: &str) -> crate::Result<Vec<Vec<u8>>> {
         // Serialize fields map as JSON
-        let fields_json = serde_json::to_string(&self.fields).map_err(|e| {
-            crate::Error::RegistryError(format!("Failed to serialize fields: {}", e))
-        })?;
+        let fields_json = serde_json::to_string(&self.fields)
+            .map_err(|e| crate::Error::RegistryError(format!("Failed to serialize fields: {e}")))?;
 
         Ok(vec![
             self.cert_type.as_bytes().to_vec(),
@@ -534,26 +533,26 @@ impl CertificateDefinitionData {
         }
 
         let cert_type = String::from_utf8(fields[0].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid type: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid type: {e}")))?;
         let name = String::from_utf8(fields[1].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {e}")))?;
         let icon_url = String::from_utf8(fields[2].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {}", e)))?;
+            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {e}")))?;
         let description = String::from_utf8(fields[3].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid description: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid description: {e}"))
         })?;
         let documentation_url = String::from_utf8(fields[4].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {e}"))
         })?;
 
         let fields_json = String::from_utf8(fields[5].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid fields JSON: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid fields JSON: {e}"))
         })?;
         let cert_fields: SeededHashMap<String, CertificateFieldDescriptor> =
             serde_json::from_str(&fields_json).unwrap_or_default();
 
         let registry_operator = String::from_utf8(fields[6].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {}", e))
+            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {e}"))
         })?;
 
         Ok(Self {

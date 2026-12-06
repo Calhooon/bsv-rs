@@ -94,7 +94,7 @@ fn base64_shape(text: &str) -> bool {
 pub(super) fn signed_headers(map: &HeaderMap) -> Result<Vec<(String, String)>> {
     let mut names: Vec<_> = map
         .keys()
-        .map(|name| name.as_str())
+        .map(hyper::http::HeaderName::as_str)
         .filter(|name| {
             (name.starts_with("x-bsv-") || *name == "authorization")
                 && !name.starts_with("x-bsv-auth")

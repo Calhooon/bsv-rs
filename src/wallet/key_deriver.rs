@@ -364,7 +364,7 @@ impl KeyDeriver {
         // Validate and normalize protocol name
         let protocol_name = validate_protocol_name(&protocol.protocol_name)?;
 
-        Ok(format!("{}-{}-{}", level, protocol_name, key_id))
+        Ok(format!("{level}-{protocol_name}-{key_id}"))
     }
 }
 

@@ -1,0 +1,195 @@
+//! The library denies twelve pedantic style lints, each with a rewrite Clippy applies itself
+//! (#1359). `src/lib.rs` carries one `#![cfg_attr(not(test), deny(..))]` naming the twelve, and
+//! the Clippy step of `ci.yml` runs with `-D warnings`, so a new site in the library fails the
+//! build.
+//!
+//! This file holds what that rests on and nothing the compiler holds: the denial in
+//! `src/lib.rs`, its level and its list of names, and that no file under `src/` lowers it, by an
+//! `allow(..)` or an `expect(..)` naming one of the twelve or the group `clippy::pedantic` that
+//! holds them, written plainly or inside a `cfg_attr`, outer or inner, over one line or several.
+//! The unit tests' own code (`cfg(test)`) is outside the denial and needs no allowance, so the
+//! refusal holds there too. Read at the string level.
+#![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The twelve lints the library denies, in the order `src/lib.rs` names them.
+const DENIED: [&str; 12] = [
+    "uninlined_format_args",
+    "cast_lossless",
+    "redundant_closure_for_method_calls",
+    "map_unwrap_or",
+    "single_match_else",
+    "explicit_iter_loop",
+    "if_not_else",
+    "semicolon_if_nothing_returned",
+    "implicit_clone",
+    "elidable_lifetime_names",
+    "redundant_else",
+    "unnested_or_patterns",
+];
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("a source directory") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Every attribute of a text, whitespace collapsed, with its line: a line opening `#[` or `#![`
+/// gathered to the line where its brackets close, each line read up to its line comment.
+fn attributes(text: &str) -> Vec<(usize, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if !(trimmed.starts_with("#[") || trimmed.starts_with("#![")) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut body = String::new();
+        let mut depth: i64 = 0;
+        loop {
+            let code = lines[i].split("//").next().unwrap_or("");
+            depth += code.matches('[').count() as i64 - code.matches(']').count() as i64;
+            body.push_str(code.trim());
+            body.push(' ');
+            if depth <= 0 || i + 1 >= lines.len() {
+                break;
+            }
+            i += 1;
+        }
+        i += 1;
+        let body: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        out.push((start + 1, body));
+    }
+    out
+}
+
+/// The library's denial attributes: those holding `deny(` and naming one of the twelve.
+fn denials(text: &str) -> Vec<String> {
+    attributes(text)
+        .into_iter()
+        .map(|(_, body)| body)
+        .filter(|body| body.contains("deny(") && DENIED.iter().any(|lint| names(body, lint)))
+        .collect()
+}
+
+/// Whether an attribute's text names `clippy::<lint>` as a whole name.
+fn names(body: &str, lint: &str) -> bool {
+    let needle = format!("clippy::{lint}");
+    body.match_indices(&needle).any(|(at, _)| {
+        body[at + needle.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+    })
+}
+
+/// The allowances in a text that lower the denial: an `allow(` or `expect(` naming one of the
+/// twelve or `clippy::pedantic`, with its line.
+fn lowerings(text: &str) -> Vec<(usize, String)> {
+    attributes(text)
+        .into_iter()
+        .filter(|(_, body)| {
+            (body.contains("allow(") || body.contains("expect("))
+                && (names(body, "pedantic") || DENIED.iter().any(|lint| names(body, lint)))
+        })
+        .collect()
+}
+
+/// The lint names a denial attribute lists, sorted.
+fn listed(denial: &str) -> Vec<String> {
+    let open = denial.find("deny(").expect("a deny") + "deny(".len();
+    let close = denial[open..].find(')').expect("a closing parenthesis") + open;
+    let mut names: Vec<String> = denial[open..close]
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.strip_prefix("clippy::").unwrap_or(name).to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_library_denies_the_twelve_style_lints_once_1359() {
+    let lib = fs::read_to_string("src/lib.rs").expect("src/lib.rs");
+    let found = denials(&lib);
+    assert_eq!(
+        found.len(),
+        1,
+        "src/lib.rs carries one denial of the twelve style lints, found {found:?}"
+    );
+    let denial = &found[0];
+    assert!(
+        denial.starts_with("#![cfg_attr( not(test), deny(")
+            || denial.starts_with("#![cfg_attr(not(test), deny("),
+        "the denial is the library's outside the unit tests, an inner attribute: {denial}"
+    );
+    let mut expected: Vec<String> = DENIED.iter().map(|s| (*s).to_string()).collect();
+    expected.sort();
+    assert_eq!(
+        listed(denial),
+        expected,
+        "the denial names the twelve lints and no other"
+    );
+}
+
+#[test]
+fn no_allowance_lowers_a_denied_style_lint_1359() {
+    let mut files = Vec::new();
+    rust_files(Path::new("src"), &mut files);
+    files.sort();
+    let mut errors = Vec::new();
+    for path in &files {
+        let text = fs::read_to_string(path).expect("a source file");
+        for (line, body) in lowerings(&text) {
+            errors.push(format!("{}:{line}: {body}", path.display()));
+        }
+    }
+    assert!(
+        errors.is_empty(),
+        "an allowance lowers a style lint src/lib.rs denies (#1359):\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
+fn the_scanner_finds_each_form_of_a_lowering_1359() {
+    let refused = [
+        "#[allow(clippy::if_not_else)]\nfn f() {}",
+        "#[allow(\n    clippy::cast_lossless,\n    reason = \"a widening\"\n)]\nfn f() {}",
+        "#![allow(clippy::uninlined_format_args)]",
+        "#[expect(clippy::map_unwrap_or)]\nfn f() {}",
+        "#[cfg_attr(all(), allow(clippy::redundant_else))]\nfn f() {}",
+        "#![allow(clippy::pedantic)]",
+        "fn f() {\n    #[allow(clippy::semicolon_if_nothing_returned)]\n    let x = 1;\n}",
+        "#[allow(\n    clippy::cast_possible_truncation, // see [the guard]\n    clippy::if_not_else\n)]\nfn f() {}",
+    ];
+    for text in refused {
+        assert_eq!(lowerings(text).len(), 1, "a lowering not found in {text:?}");
+    }
+    let passed = [
+        "// #[allow(clippy::if_not_else)]\nfn f() {}",
+        "#[allow(clippy::cast_lossless_other)]\nfn f() {}",
+        "#![cfg_attr(not(test), deny(clippy::if_not_else))]",
+        "#[allow(clippy::cast_possible_truncation, reason = \"bounded\")]\nfn f() {}",
+    ];
+    for text in passed {
+        assert!(lowerings(text).is_empty(), "a lowering read in {text:?}");
+    }
+    let one_taken_out = "#![cfg_attr(\n    not(test),\n    deny(\n        clippy::if_not_else,\n        clippy::cast_lossless\n    )\n)]";
+    assert_eq!(denials(one_taken_out).len(), 1);
+    assert_eq!(
+        listed(&denials(one_taken_out)[0]),
+        ["cast_lossless", "if_not_else"]
+    );
+}

@@ -73,5 +73,9 @@ fn reduce(mut level: Vec<Hash32>) -> MerkleRoot {
 /// ```
 #[cfg(feature = "transaction")]
 pub fn block_merkle_root(txs: &[crate::transaction::Transaction]) -> MerkleRoot {
-    reduce(txs.iter().map(|tx| tx.hash()).collect())
+    reduce(
+        txs.iter()
+            .map(crate::transaction::Transaction::hash)
+            .collect(),
+    )
 }

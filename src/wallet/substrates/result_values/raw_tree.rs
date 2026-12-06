@@ -308,7 +308,7 @@ impl<'a> Snapshot<'a> {
                 Part::Key(key) => output.push_str(&serde_json::to_string(key).unwrap_or_default()),
                 Part::Raw(text) => self.write_raw(text, &reference, &mut output),
                 Part::Node(index, historical) => {
-                    self.enqueue(index, historical, &mut pending, &mut output)
+                    self.enqueue(index, historical, &mut pending, &mut output);
                 }
             }
         }

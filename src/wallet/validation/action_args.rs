@@ -269,8 +269,7 @@ pub fn validate_query_mode(mode: Option<&str>, name: &str) -> Result<QueryMode> 
         None | Some("any") => Ok(QueryMode::Any),
         Some("all") => Ok(QueryMode::All),
         Some(other) => Err(Error::WalletError(format!(
-            "Invalid {}: must be 'any' or 'all', got '{}'",
-            name, other
+            "Invalid {name}: must be 'any' or 'all', got '{other}'"
         ))),
     }
 }

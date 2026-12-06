@@ -114,7 +114,7 @@ impl From<ChainTrackerError> for crate::Error {
                 status,
                 detail,
             },
-            other => crate::Error::TransactionError(format!("Chain tracker error: {}", other)),
+            other => crate::Error::TransactionError(format!("Chain tracker error: {other}")),
         }
     }
 }
@@ -273,7 +273,7 @@ impl ChainTracker for MockChainTracker {
         root: &str,
         height: u32,
     ) -> Result<bool, ChainTrackerError> {
-        Ok(self.roots.get(&height).map(|r| r == root).unwrap_or(false))
+        Ok(self.roots.get(&height).is_some_and(|r| r == root))
     }
 
     async fn current_height(&self) -> Result<u32, ChainTrackerError> {

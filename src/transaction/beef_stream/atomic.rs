@@ -27,7 +27,7 @@ pub(crate) fn atomic_unreached<T: AtomicNode>(
     subject: &Hash32,
     table: &mut SeededHashMap<Hash32, T>,
 ) -> Result<Option<Hash32>, Kind> {
-    if !table.get(subject).is_some_and(|e| e.raw()) {
+    if !table.get(subject).is_some_and(AtomicNode::raw) {
         return Err(Kind::SubjectMissing);
     }
     // The Lean's `walk`: a txid the table carries and the walk has not

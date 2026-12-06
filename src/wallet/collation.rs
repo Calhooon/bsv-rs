@@ -205,7 +205,7 @@ struct SortKey {
 impl SortKey {
     fn push(&mut self, (p, s, t): Element) {
         if p != 0 {
-            self.primary.push(p as u32);
+            self.primary.push(u32::from(p));
         }
         if s != 0 {
             self.secondary.push(s);
@@ -243,14 +243,15 @@ fn sort_key(name: &str) -> SortKey {
             elements.iter().for_each(|&e| key.push(e));
             continue;
         }
-        match TABLE.rows.get(c as usize) {
-            Some(elements) => elements.iter().for_each(|&e| key.push(e)),
-            // The residual: past the table, in code point order.
-            None => {
-                key.primary.push(TABLE.max_primary as u32 + c as u32);
-                key.secondary.push(1);
-                key.tertiary.push(1);
+        if let Some(elements) = TABLE.rows.get(c as usize) {
+            for &e in elements {
+                key.push(e);
             }
+        } else {
+            // The residual: past the table, in code point order.
+            key.primary.push(u32::from(TABLE.max_primary) + c as u32);
+            key.secondary.push(1);
+            key.tertiary.push(1);
         }
     }
     key

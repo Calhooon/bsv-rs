@@ -393,7 +393,7 @@ fn carried_array(data: Option<Value>, kind: &str) -> Result<Vec<Value>, CodecErr
 pub fn decode_event_args_text(raw: &str) -> Result<Vec<Box<RawValue>>, CodecError> {
     match raw.as_bytes().first() {
         None => return Err(CodecError::EmptyPacket),
-        Some(b'2') | Some(b'3') => {}
+        Some(b'2' | b'3') => {}
         Some(_) => {
             return Err(CodecError::Malformed(
                 "socket.io packet carries no event arguments".into(),

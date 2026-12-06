@@ -215,7 +215,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             let cache_read = cache.read().await;
             if let Some(cached) = cache_read.get(&cache_key) {
                 if self.debug {
-                    eprintln!("[Historian] Cache hit: {}", cache_key);
+                    eprintln!("[Historian] Cache hit: {cache_key}");
                 }
                 return Ok(cached.clone());
             }
@@ -235,7 +235,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             let mut cache_write = cache.write().await;
             cache_write.insert(cache_key.clone(), results.clone());
             if self.debug {
-                eprintln!("[Historian] Cached: {}", cache_key);
+                eprintln!("[Historian] Cached: {cache_key}");
             }
         }
 
@@ -292,14 +292,14 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             // Prevent cycles
             if visited.contains(&txid) {
                 if self.debug {
-                    eprintln!("[Historian] Skipping visited: {}", txid);
+                    eprintln!("[Historian] Skipping visited: {txid}");
                 }
                 continue;
             }
             visited.insert(txid.clone());
 
             if self.debug {
-                eprintln!("[Historian] Processing: {}", txid);
+                eprintln!("[Historian] Processing: {txid}");
             }
 
             // Interpret each output
@@ -307,7 +307,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
                 if let Some(value) = (self.interpreter)(tx, idx as u32, context).await {
                     results.push(value);
                     if self.debug {
-                        eprintln!("[Historian] Found value at output {}", idx);
+                        eprintln!("[Historian] Found value at output {idx}");
                     }
                 }
             }
@@ -453,7 +453,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
             visited.insert(txid.clone());
 
             if self.debug {
-                eprintln!("[SyncHistorian] Processing: {}", txid);
+                eprintln!("[SyncHistorian] Processing: {txid}");
             }
 
             // Interpret each output

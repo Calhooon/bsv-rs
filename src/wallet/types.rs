@@ -243,8 +243,7 @@ impl Outpoint {
         let parts: Vec<&str> = s.split('.').collect();
         if parts.len() != 2 {
             return Err(crate::Error::WalletError(format!(
-                "Invalid outpoint format: expected 'txid.vout', got '{}'",
-                s
+                "Invalid outpoint format: expected 'txid.vout', got '{s}'"
             )));
         }
 

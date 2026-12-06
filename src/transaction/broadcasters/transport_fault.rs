@@ -61,7 +61,8 @@ pub(crate) fn error_fault(e: &reqwest::Error) -> Option<TransportFault> {
 /// source is a `serde_json::Error` is the parse failure it is.
 fn body_cut(e: &reqwest::Error) -> bool {
     e.is_decode()
-        && !std::error::Error::source(e).is_some_and(|source| source.is::<serde_json::Error>())
+        && !std::error::Error::source(e)
+            .is_some_and(<dyn std::error::Error + 'static>::is::<serde_json::Error>)
 }
 
 /// The fault an answer's status reports, read before its body; `None` when
@@ -103,7 +104,7 @@ pub(crate) fn fault_or(
 /// [`crate::Error::AuthError`], both `"{context}: {e}"`.
 #[cfg(feature = "auth")]
 pub(crate) fn auth_error(e: &reqwest::Error, context: &str) -> crate::Error {
-    let detail = format!("{}: {}", context, e);
+    let detail = format!("{context}: {e}");
     fault_or(error_fault(e), None, detail, crate::Error::AuthError)
 }
 
@@ -127,7 +128,7 @@ pub(crate) fn wallet_error(e: &reqwest::Error, detail: String) -> crate::Error {
 /// facilitators wrote before.
 #[cfg(feature = "overlay")]
 pub(crate) fn overlay_error(e: &reqwest::Error, context: &str) -> crate::Error {
-    let detail = format!("{}: {}", context, e);
+    let detail = format!("{context}: {e}");
     fault_or(error_fault(e), None, detail, crate::Error::OverlayError)
 }
 
@@ -168,7 +169,7 @@ fn broadcast_fault(
 
 /// A broadcaster's failure to send: `NEVER_SENT` or `MAY_HAVE_BEEN_RECEIVED`.
 pub(crate) fn send_failure(e: &reqwest::Error, txid: Txid) -> BroadcastFailure {
-    broadcast_fault(delivery(e), txid, format!("Network error: {}", e), None)
+    broadcast_fault(delivery(e), txid, format!("Network error: {e}"), None)
 }
 
 /// A broadcaster's refusal of an answer body past its response-size cap, read
@@ -198,7 +199,7 @@ pub(crate) fn broadcast_parse_error(txid: Txid, context: &str, detail: &str) -> 
 /// A broadcaster's failure to read the answer's body: the fault when the
 /// way failed, else `PARSE_ERROR` with `context`.
 pub(crate) fn body_failure(e: &reqwest::Error, txid: Txid, context: &str) -> BroadcastFailure {
-    let description = format!("{}: {}", context, e);
+    let description = format!("{context}: {e}");
     match error_fault(e) {
         Some(fault) => broadcast_fault(fault, txid, description, None),
         None => BroadcastFailure {
@@ -240,7 +241,7 @@ pub(crate) async fn answered(
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default();
     let description = if body.is_empty() {
-        format!("HTTP {}", status)
+        format!("HTTP {status}")
     } else {
         body
     };
@@ -292,7 +293,7 @@ pub(crate) fn tracker_parse_error(detail: String) -> ChainTrackerError {
 /// fault, else `InvalidResponse`, both `"HTTP {status}"`.
 pub(crate) fn tracker_status_error(response: &Response) -> ChainTrackerError {
     let status = response.status();
-    let detail = format!("HTTP {}", status);
+    let detail = format!("HTTP {status}");
     match status_fault(status, response.headers()) {
         Some(fault) => tracker_fault(fault, Some(status.as_u16()), detail),
         None => ChainTrackerError::InvalidResponse(detail),

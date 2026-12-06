@@ -192,8 +192,7 @@ pub fn recover_public_key_from_signature(
     // Validate recovery flag range (27-34)
     if !(27..=34).contains(&recovery_flag) {
         return Err(Error::InvalidSignature(format!(
-            "Invalid recovery flag: {}, expected 27-34",
-            recovery_flag
+            "Invalid recovery flag: {recovery_flag}, expected 27-34"
         )));
     }
 

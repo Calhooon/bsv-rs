@@ -641,10 +641,10 @@ impl fmt::Display for ScriptFlagsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ScriptFlagsError::UnknownBits(bits) => {
-                write!(f, "unknown script verification flag bits {:#x}", bits)
+                write!(f, "unknown script verification flag bits {bits:#x}")
             }
             ScriptFlagsError::UnknownName(name) => {
-                write!(f, "unknown script verification flag name '{}'", name)
+                write!(f, "unknown script verification flag name '{name}'")
             }
             ScriptFlagsError::NotApplicable(why) => f.write_str(why),
         }

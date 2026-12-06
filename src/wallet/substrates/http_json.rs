@@ -929,12 +929,12 @@ fn counterparty_to_string(counterparty: &Counterparty) -> String {
 /// built, a redirect refused and a success body that is not the expected
 /// JSON stay [`Error::WalletError`].
 pub(super) fn request_error(e: reqwest::Error, context: &str) -> Error {
-    fault::wallet_error(&e, format!("{}: {}", context, e))
+    fault::wallet_error(&e, format!("{context}: {e}"))
 }
 
 /// Creates a wallet error from an error code.
 fn wallet_error_from_code(code: u8, description: &str) -> Error {
-    Error::WalletError(format!("wallet error (code {}): {}", code, description))
+    Error::WalletError(format!("wallet error (code {code}): {description}"))
 }
 
 /// Creates the error a wallet's error body names (#137): an

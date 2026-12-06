@@ -57,8 +57,7 @@ pub fn validate_protocol_name(name: &str) -> crate::Result<String> {
 
     if protocol_name.len() > max_len {
         return Err(crate::Error::ProtocolValidationError(format!(
-            "protocol name must be {} characters or less",
-            max_len
+            "protocol name must be {max_len} characters or less"
         )));
     }
     if protocol_name.len() < 5 {

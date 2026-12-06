@@ -72,7 +72,7 @@ pub fn sign_with(
 ) -> Result<Vec<u8>> {
     // Create invoice number for BRC-42 key derivation
     let key_id_base64 = to_base64(&key_id);
-    let invoice_number = format!("2-message signing-{}", key_id_base64);
+    let invoice_number = format!("2-message signing-{key_id_base64}");
 
     // Determine the verifier public key (anyone key if not specified)
     let (_, anyone_pubkey) = KeyDeriver::anyone_key();
@@ -235,7 +235,7 @@ pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Res
 
     // Recreate invoice number and derive signing key
     let key_id_base64 = to_base64(key_id);
-    let invoice_number = format!("2-message signing-{}", key_id_base64);
+    let invoice_number = format!("2-message signing-{key_id_base64}");
 
     // Derive the expected signing public key
     let signing_pubkey = sender_pubkey.derive_child(&verifier_privkey, &invoice_number)?;

@@ -50,14 +50,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                     writer.write_bytes(unlocking_script);
                 } else {
                     writer.write_var_int(u64::MAX);
-                    writer.write_var_int(input.unlocking_script_length.unwrap_or(0) as u64);
+                    writer.write_var_int(u64::from(input.unlocking_script_length.unwrap_or(0)));
                 }
 
                 // Input description
                 writer.write_string(&input.input_description);
 
                 // Sequence number
-                writer.write_optional_var_int(input.sequence_number.map(|v| v as u64));
+                writer.write_optional_var_int(input.sequence_number.map(u64::from));
             }
         } else {
             writer.write_var_int(u64::MAX);
@@ -91,10 +91,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         }
 
         // Lock time
-        writer.write_optional_var_int(args.lock_time.map(|v| v as u64));
+        writer.write_optional_var_int(args.lock_time.map(u64::from));
 
         // Version
-        writer.write_optional_var_int(args.version.map(|v| v as u64));
+        writer.write_optional_var_int(args.version.map(u64::from));
 
         // Labels
         writer.write_optional_string_array(args.labels.as_deref());
@@ -164,7 +164,9 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         // Parse no_send_change (Go uses VarInt(MaxUint64) for nil)
         let no_send_change_len =
             reader.read_response_count("createAction noSendChange", 100_000, 33)?;
-        let no_send_change = if no_send_change_len != u64::MAX {
+        let no_send_change = if no_send_change_len == u64::MAX {
+            None
+        } else {
             let mut outpoints = Vec::with_capacity(bounded_capacity(
                 crate::primitives::saturating_usize(no_send_change_len),
                 reader.remaining(),
@@ -174,8 +176,6 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                 outpoints.push(reader.read_outpoint()?);
             }
             Some(outpoints)
-        } else {
-            None
         };
 
         // Parse send_with_results
@@ -223,7 +223,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Reference (base64 string -> bytes)
         let reference_bytes = from_base64(&args.reference)
-            .map_err(|e| Error::WalletError(format!("invalid reference base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid reference base64: {e}")))?;
         writer.write_var_int(reference_bytes.len() as u64);
         writer.write_bytes(&reference_bytes);
 
@@ -273,7 +273,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         originator: Option<&str>,
     ) -> Result<AbortActionResult, Error> {
         let reference_bytes = from_base64(&args.reference)
-            .map_err(|e| Error::WalletError(format!("invalid reference base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid reference base64: {e}")))?;
 
         // Nothing after the error byte for an abort; code 8 (`abortRefused`)
         // is the wallet's refusal, `aborted: false`, and every other error
@@ -315,8 +315,8 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_optional_bool(args.include_output_locking_scripts);
 
         // Limit and offset
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
+        writer.write_optional_var_int(args.limit.map(u64::from));
+        writer.write_optional_var_int(args.offset.map(u64::from));
 
         // Seek permission
         writer.write_optional_bool(args.seek_permission);
@@ -346,7 +346,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_var_int(args.outputs.len() as u64);
         // Validation above guarantees exactly the protocol's remittance (#393).
         for output in &args.outputs {
-            writer.write_var_int(output.output_index as u64);
+            writer.write_var_int(u64::from(output.output_index));
 
             if output.protocol == "wallet payment" {
                 writer.write_u8(1);
@@ -354,12 +354,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                     let sender_key_bytes = from_hex(&payment.sender_identity_key)?;
                     writer.write_bytes(&sender_key_bytes);
                     let prefix_bytes = from_base64(&payment.derivation_prefix).map_err(|e| {
-                        Error::WalletError(format!("invalid derivation_prefix: {}", e))
+                        Error::WalletError(format!("invalid derivation_prefix: {e}"))
                     })?;
                     writer.write_var_int(prefix_bytes.len() as u64);
                     writer.write_bytes(&prefix_bytes);
                     let suffix_bytes = from_base64(&payment.derivation_suffix).map_err(|e| {
-                        Error::WalletError(format!("invalid derivation_suffix: {}", e))
+                        Error::WalletError(format!("invalid derivation_suffix: {e}"))
                     })?;
                     writer.write_var_int(suffix_bytes.len() as u64);
                     writer.write_bytes(&suffix_bytes);
@@ -433,7 +433,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_optional_bool(args.include_tags);
         writer.write_optional_bool(args.include_labels);
 
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
+        writer.write_optional_var_int(args.limit.map(u64::from));
         writer.write_signed_var_int("offset", args.offset.map_or(-1, i64::from))?;
         writer.write_optional_bool(args.seek_permission);
 

@@ -498,10 +498,7 @@ fn get_iso_timestamp() -> String {
     // Simple date calculation (approximate, but good enough for timestamps)
     let (year, month, day) = days_to_ymd(days);
 
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        year, month, day, hours, mins, secs, millis
-    )
+    format!("{year:04}-{month:02}-{day:02}T{hours:02}:{mins:02}:{secs:02}.{millis:03}Z")
 }
 
 /// Converts days since Unix epoch to year, month, day.
@@ -528,7 +525,7 @@ fn days_to_ymd(days: u64) -> (u64, u64, u64) {
     };
 
     let mut month = 1;
-    for days_in_month in month_days.iter() {
+    for days_in_month in &month_days {
         if remaining_days < *days_in_month {
             break;
         }

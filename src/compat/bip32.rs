@@ -465,9 +465,9 @@ impl ExtendedKey {
                 (component, false)
             };
 
-            let index: u32 = index_str.parse().map_err(|_| {
-                Error::InvalidDerivationPath(format!("Invalid index: {}", index_str))
-            })?;
+            let index: u32 = index_str
+                .parse()
+                .map_err(|_| Error::InvalidDerivationPath(format!("Invalid index: {index_str}")))?;
 
             let child_index = if hardened {
                 index

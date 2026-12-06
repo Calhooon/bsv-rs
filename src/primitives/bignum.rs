@@ -139,7 +139,7 @@ impl BigNumber {
 
         // Parse as unsigned hex
         let uint = BigUint::parse_bytes(s.as_bytes(), 16)
-            .ok_or_else(|| Error::InvalidHex(format!("Invalid hex string: {}", s)))?;
+            .ok_or_else(|| Error::InvalidHex(format!("Invalid hex string: {s}")))?;
 
         let mut bigint = BigInt::from(uint);
         if is_negative {
@@ -168,7 +168,7 @@ impl BigNumber {
 
         let bigint = s
             .parse::<BigInt>()
-            .map_err(|e| Error::InvalidHex(format!("Invalid decimal string: {}", e)))?;
+            .map_err(|e| Error::InvalidHex(format!("Invalid decimal string: {e}")))?;
 
         Ok(Self { inner: bigint })
     }
@@ -246,9 +246,9 @@ impl BigNumber {
 
         let prefix = if self.is_negative() { "-" } else { "" };
         let abs = self.inner.magnitude();
-        let hex = format!("{:x}", abs);
+        let hex = format!("{abs:x}");
 
-        format!("{}{}", prefix, hex)
+        format!("{prefix}{hex}")
     }
 
     /// Converts to big-endian bytes, padded to the specified length.
@@ -276,10 +276,7 @@ impl BigNumber {
         }
 
         if byte_len > len {
-            panic!(
-                "BigNumber requires {} bytes, but only {} requested",
-                byte_len, len
-            );
+            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
         }
 
         let mut result = vec![0u8; len];
@@ -313,10 +310,7 @@ impl BigNumber {
         }
 
         if byte_len > len {
-            panic!(
-                "BigNumber requires {} bytes, but only {} requested",
-                byte_len, len
-            );
+            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
         }
 
         let mut result = vec![0u8; len];
@@ -395,13 +389,13 @@ impl From<u64> for BigNumber {
 
 impl From<i32> for BigNumber {
     fn from(val: i32) -> Self {
-        Self::from_i64(val as i64)
+        Self::from_i64(i64::from(val))
     }
 }
 
 impl From<u32> for BigNumber {
     fn from(val: u32) -> Self {
-        Self::from_u64(val as u64)
+        Self::from_u64(u64::from(val))
     }
 }
 
@@ -437,7 +431,7 @@ impl Ord for BigNumber {
 
 impl std::hash::Hash for BigNumber {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.inner.hash(state)
+        self.inner.hash(state);
     }
 }
 

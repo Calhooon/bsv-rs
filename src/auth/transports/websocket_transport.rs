@@ -359,7 +359,7 @@ async fn receive_loop(
             Some(Ok(msg)) => {
                 let text = match msg {
                     Message::Text(t) => t,
-                    Message::Binary(b) => match String::from_utf8(b.to_vec()) {
+                    Message::Binary(b) => match String::from_utf8(b.clone()) {
                         Ok(s) => s,
                         Err(_) => continue,
                     },
