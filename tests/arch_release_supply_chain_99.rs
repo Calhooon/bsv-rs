@@ -42,12 +42,15 @@
 
 use std::fs;
 use std::path::Path;
+#[path = "support/action_pins.rs"]
+mod action_pins;
 
 fn workflow(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(".github/workflows")
         .join(name);
-    fs::read_to_string(path).expect(name)
+    // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
+    action_pins::masked(&fs::read_to_string(path).expect(name))
 }
 
 fn release() -> String {
@@ -517,13 +520,9 @@ fn attest_errors(text: &str) -> Vec<String> {
             "release.yml attest: its permissions are {permissions:?}, not `contents: read`, `id-token: write` and `attestations: write` alone"
         ));
     }
-    if !has(
-        job,
-        "uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2",
-    ) || !has(
-        job,
-        "uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0",
-    ) {
+    if !has(job, "uses: actions/attest-build-provenance@PINNED_COMMIT")
+        || !has(job, "uses: actions/attest-sbom@PINNED_COMMIT")
+    {
         errors.push(
             "release.yml attest: the provenance and SBOM attestations are not the pinned actions"
                 .to_owned(),
@@ -800,7 +799,7 @@ fn the_package_and_its_sbom_are_signed_before_the_publish_99() {
             "every job that holds the publish",
         ),
         (
-            "uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0",
+            "uses: actions/attest-sbom@PINNED_COMMIT",
             "uses: actions/attest-sbom@v4",
             "pinned actions",
         ),
