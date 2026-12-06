@@ -2,10 +2,10 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/wallet/substrates/byte_fields.rs:28:32, the guard `items.len() <= MAX_BYTES` of
+  # src/wallet/substrates/byte_fields.rs:47:32, the guard `items.len() <= MAX_BYTES` of
   # `byte_array` replaced by `true`. The function's last line asks the same bound of the bytes
   # read (`(bytes.len() <= MAX_BYTES).then_some(bytes)`), one byte an entry, so an array past
   # the bound answers `None` either way; the guard only spares reading its entries. Three
   # independent reads accept it as equivalent.
-  '^src/wallet/substrates/byte_fields\.rs:28:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
+  '^src/wallet/substrates/byte_fields\.rs:47:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
 ]

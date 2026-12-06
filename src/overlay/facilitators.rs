@@ -3,11 +3,9 @@
 //! Provides traits and implementations for communicating with overlay services
 //! over HTTP(S).
 
+#[cfg(feature = "http")]
+use crate::overlay::lookup_limits::resource_limit;
 use crate::overlay::lookup_limits::LookupRequestOptions;
-#[cfg(feature = "http")]
-use crate::overlay::lookup_limits::{normalized_output_count, resource_limit};
-#[cfg(feature = "http")]
-use crate::overlay::types::OutputListItem;
 use crate::overlay::types::{LookupAnswer, LookupQuestion, Steak, TaggedBEEF};
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
@@ -19,6 +17,8 @@ use serde_json::value::RawValue;
 mod answer_body; // the body read as the reference reads it: type, length, BOM, count (#815)
 #[cfg(feature = "http")]
 mod binary_answer;
+#[cfg(feature = "http")]
+mod lookup_answer; // a JSON lookup answer read from its text, the byte members streamed (#1457)
 #[cfg(feature = "http")]
 pub(crate) mod steak_body; // a `/submit` answer read as the reference reads it: size, UTF-8, JSON, `validateSTEAK` (#815's fold)
 
@@ -493,155 +493,6 @@ const MAX_LOOKUP_CONTEXT_BYTES: usize = 1024 * 1024;
 #[cfg(feature = "http")]
 fn malformed(what: std::fmt::Arguments<'_>) -> Error {
     Error::OverlayError(format!("Malformed lookup response: {what}"))
-}
-
-/// Parse a JSON lookup answer as the reference's normalizer reads it
-/// (`ts-stack@edf6e03` `LookupResolver.ts:389-448`, `normalizeLookupAnswer`,
-/// run by its HTTPS facilitator, which throws `Malformed lookup response` on
-/// what it refuses, `:865-866`; #768). Refused, each an `Err` the resolver
-/// records as the host's failure: a body that is not a JSON object (`[]`,
-/// `"x"`, `null`, `5`; `dataRecord`, `:305-307`), a missing or non-string
-/// `type`, an `output-list` answer whose `outputs` is missing or not an array
-/// (`:390-397`), and any item the normalizer refuses, the whole answer with
-/// it, where until #768 a missing `type` read as `output-list`, a missing
-/// `outputs` as empty and a malformed item was dropped. An item
-/// (`normalizeLookupOutput`, `:327-357`) is an object whose `beef` is an array
-/// of 1 to 32 MiB bytes, `outputIndex` an integer from 0 to 4294967295, an
-/// optional `context` an array of at most 1 MiB bytes and an optional `txid`
-/// 64 hex digits; `beef` and `context` may be the historical object form
-/// `{"0": 1, ..}` and `context` `{}`, as `normalizeBRC100ByteFields` repairs
-/// them first (`:858-863`), and a hex or base64 text is no byte array. A
-/// well-formed empty list is an answer. An unknown string `type` stays this
-/// crate's `Unknown answer type`.
-#[cfg(feature = "http")]
-fn parse_json_lookup_answer(json: serde_json::Value, max_outputs: usize) -> Result<LookupAnswer> {
-    let json = json
-        .as_object()
-        .ok_or_else(|| malformed(format_args!("the answer is not a JSON object")))?;
-    let answer_type = json
-        .get("type")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| malformed(format_args!("the answer has no string type member")))?;
-
-    match answer_type {
-        "output-list" => {
-            let items = json
-                .get("outputs")
-                .and_then(|v| v.as_array())
-                .ok_or_else(|| {
-                    malformed(format_args!(
-                        "an output-list answer without an outputs array"
-                    ))
-                })?;
-            // The facilitator's count check, before any item is read
-            // (`LookupResolver.ts:859-860`, #775).
-            if items.len() > max_outputs {
-                return Err(resource_limit("maxOutputs"));
-            }
-            // Then the normalizer's constant (`:395`, `:865-866`): past 4096
-            // `Malformed lookup response` whatever `max_outputs` is (#775's
-            // fold)
-            normalized_output_count(items.len())?;
-            let outputs = items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| parse_lookup_output(index, item))
-                .collect::<Result<_>>()?;
-            Ok(LookupAnswer::OutputList { outputs })
-        }
-        // Presence, not non-null: `"result": null` is an answer, a missing
-        // member the reference's normalizer's refusal (`ts-stack@edf6e03`
-        // `LookupResolver.ts:430-433`, `Object.hasOwn`; #762).
-        "freeform" => match json.get("result") {
-            Some(result) => Ok(LookupAnswer::Freeform {
-                result: result.clone(),
-            }),
-            None => Err(Error::OverlayError(
-                "Malformed lookup response: a freeform answer without a result member".into(),
-            )),
-        },
-        "formula" => {
-            let formulas = json
-                .get("formulas")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
-            Ok(LookupAnswer::Formula { formulas })
-        }
-        _ => Err(Error::OverlayError(format!(
-            "Unknown answer type: {answer_type}"
-        ))),
-    }
-}
-
-/// One output-list item as `normalizeLookupOutput` reads it
-/// (`LookupResolver.ts:327-357`), after `normalizeBRC100ByteFields` repaired
-/// its `beef` and `context` (`:858-863`).
-#[cfg(feature = "http")]
-fn parse_lookup_output(index: usize, item: &serde_json::Value) -> Result<OutputListItem> {
-    let item = item
-        .as_object()
-        .ok_or_else(|| malformed(format_args!("output {index} is not a JSON object")))?;
-    let beef = item
-        .get("beef")
-        .and_then(lookup_byte_field)
-        .filter(|beef| !beef.is_empty() && beef.len() <= MAX_LOOKUP_BEEF_BYTES)
-        .ok_or_else(|| {
-            malformed(format_args!(
-                "output {index} beef is not an array of 1 to {MAX_LOOKUP_BEEF_BYTES} bytes"
-            ))
-        })?;
-    let output_index = item
-        .get("outputIndex")
-        .and_then(lookup_output_index)
-        .ok_or_else(|| {
-            malformed(format_args!(
-                "output {index} outputIndex is not an integer from 0 to 4294967295"
-            ))
-        })?;
-    let context = match item.get("context") {
-        None => None,
-        Some(value) => Some(
-            lookup_byte_field(value)
-                .filter(|context| context.len() <= MAX_LOOKUP_CONTEXT_BYTES)
-                .ok_or_else(|| {
-                    malformed(format_args!(
-                        "output {index} context is not an array of at most \
-                         {MAX_LOOKUP_CONTEXT_BYTES} bytes"
-                    ))
-                })?,
-        ),
-    };
-    // A present `txid` kept as given (`:356`, #735); not 64 hex digits, the
-    // whole answer refused, as `normalizeLookupOutput` refuses it (`:347-350`)
-    let txid_ok = |t: &str| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit());
-    let txid = match item.get("txid") {
-        None => None,
-        Some(value) => Some(
-            value
-                .as_str()
-                .filter(|t| txid_ok(t))
-                .ok_or_else(|| malformed(format_args!("output {index} txid is not 64 hex digits")))?
-                .to_string(),
-        ),
-    };
-    Ok(OutputListItem {
-        beef,
-        output_index,
-        context,
-        txid,
-    })
-}
-
-/// A schema-owned byte field (`normalizeBRC100ByteFields`,
-/// `BRC100ByteEncoding.ts:126-146`): `{}` the empty array, else
-/// `normalizeBRC100ByteArray`'s reading, an array of bytes or the historical
-/// object form.
-#[cfg(feature = "http")]
-fn lookup_byte_field(value: &serde_json::Value) -> Option<Vec<u8>> {
-    match value.as_object() {
-        Some(object) if object.is_empty() => Some(Vec::new()),
-        _ => crate::wallet::substrates::byte_fields::byte_array(value),
-    }
 }
 
 /// `Number.isInteger` from 0 to `0xffffffff` (`LookupResolver.ts:336-340`):

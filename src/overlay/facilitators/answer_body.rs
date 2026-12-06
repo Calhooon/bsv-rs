@@ -28,7 +28,7 @@
 //!
 //! Header bytes are read as `fetch` reads them, one character per byte.
 
-use super::parse_json_lookup_answer;
+use super::lookup_answer::parse_answer_streaming;
 use crate::overlay::lookup_limits::{
     normalized_output_count, resource_limit, LookupRequestOptions,
 };
@@ -150,13 +150,19 @@ pub(super) fn read_json_answer(payload: &[u8], max_outputs: usize) -> Result<Loo
     tree_path(text, max_outputs)
 }
 
-/// The tree path: the whole body a `Value`, then `parse_json_lookup_answer`.
+/// The tree path (#1457): the whole body validated as the old
+/// `from_str::<Value>` validated it (a non-finite number, a lone surrogate, a
+/// nesting past serde's limit refused in the parse's words), holding no value;
+/// then `parse_answer_streaming` reads the structure and the byte members from
+/// the text with no value per byte. `Checked`'s `deserialize_any` visits every
+/// value, so serde rejects what a `Value` tree would (the old reader), and the
+/// one extra pass holds nothing.
 fn tree_path(text: &str, max_outputs: usize) -> Result<LookupAnswer> {
     #[cfg(test)]
     TREE_BUILDS.with(|n| n.set(n.get() + 1));
-    let json: serde_json::Value = serde_json::from_str(text)
+    serde_json::from_str::<Checked>(text)
         .map_err(|e| Error::OverlayError(format!("Failed to parse JSON: {e}")))?;
-    parse_json_lookup_answer(json, max_outputs)
+    parse_answer_streaming(text, max_outputs)
 }
 
 #[cfg(test)]
