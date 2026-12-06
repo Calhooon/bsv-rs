@@ -29,9 +29,11 @@ use crate::{Error, WalletRefusalClass};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 mod answer;
 use super::byte_fields;
+use super::origin::CallClient;
 mod key_requests;
 use super::result_values;
 mod review_actions;
@@ -87,9 +89,10 @@ use review_actions::ReviewRequest;
 /// ```
 #[derive(Clone)]
 pub struct HttpWalletJson {
-    client: Client,
+    client: CallClient,
     base_url: String,
     originator: Option<String>,
+    deadline: Option<Duration>,
 }
 
 /// The reference's `MAX_WALLET_JSON_REQUEST_BYTES` (`HTTPWalletJSON.ts:60`),
@@ -101,11 +104,14 @@ impl HttpWalletJson {
     /// Creates a client of the wallet at `base_url` (default
     /// `http://localhost:3321`) on a client that follows no redirect.
     ///
+    /// A substrate built by `new` keeps no client of its own: the client is
+    /// built lazily per tokio runtime, when a call runs, not here (#1388).
+    ///
     /// # Errors
     ///
     /// The base URL and the originator refused as the type's doc says.
     pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error> {
-        Self::with_client(super::origin::default_client()?, originator, base_url)
+        Self::on(CallClient::OfTheRuntime, originator, base_url)
     }
 
     /// Creates a client on `client`, used as given (its redirect policy too).
@@ -118,11 +124,23 @@ impl HttpWalletJson {
         originator: Option<String>,
         base_url: Option<String>,
     ) -> Result<Self, Error> {
+        Self::on(CallClient::Given(client), originator, base_url)
+    }
+
+    /// The substrate on `client`, the base URL normalized and then the
+    /// originator validated, with no deadline (a wallet call waits on its
+    /// user by default).
+    fn on(
+        client: CallClient,
+        originator: Option<String>,
+        base_url: Option<String>,
+    ) -> Result<Self, Error> {
         let base_url = base_url.as_deref().unwrap_or(super::DEFAULT_JSON_URL);
         Ok(Self {
             client,
             base_url: super::origin::normalize_wallet_http_base_url(base_url)?,
             originator: validate_originator(originator.as_deref())?,
+            deadline: None,
         })
     }
 
@@ -165,25 +183,32 @@ impl HttpWalletJson {
         if body.len() > MAX_WALLET_JSON_REQUEST_BYTES {
             return Err(Error::WalletError(REQUEST_TOO_LARGE.to_string()));
         }
-        let request = (self.client.post(format!("{}/{}", self.base_url, method)))
-            .header("Accept", "application/json")
-            .header("Content-Type", "application/json")
-            .header("Origin", &origin)
-            .header("Originator", &origin)
-            .body(body);
+        let request = (self
+            .client
+            .for_call()?
+            .post(format!("{}/{}", self.base_url, method)))
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/json")
+        .header("Origin", &origin)
+        .header("Originator", &origin)
+        .body(body);
 
-        let response = request
-            .send()
-            .await
-            .map_err(|e| request_error(e, "HTTP request failed"))?;
-
-        if response.status().is_redirection() {
-            return Err(super::origin::redirect_refused(response.status(), method));
-        }
-        if !response.status().is_success() {
-            return Err(answer::refusal(response, method, review, &binding).await);
-        }
-        answer::success(response, method, &binding).await
+        // The caller's deadline, when set, bounds the whole call (send and
+        // answer); off by default (a wallet call waits on its user).
+        super::origin::within_deadline(self.deadline, method, async {
+            let response = request
+                .send()
+                .await
+                .map_err(|e| request_error(e, "HTTP request failed"))?;
+            if response.status().is_redirection() {
+                return Err(super::origin::redirect_refused(response.status(), method));
+            }
+            if !response.status().is_success() {
+                return Err(answer::refusal(response, method, review, &binding).await);
+            }
+            answer::success(response, method, &binding).await
+        })
+        .await
     }
 
     // =========================================================================
@@ -999,85 +1024,33 @@ fn parse_retry_after_ms(value: &str) -> Option<u64> {
     delta_seconds_ms(value)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_protocol_to_json() {
-        use crate::wallet::SecurityLevel;
-
-        let protocol = Protocol::new(SecurityLevel::App, "my test protocol");
-        let json = protocol_to_json(&protocol);
-        assert_eq!(json, (1, "my test protocol".to_string()));
+/// The caller deadline (#1388), its own `impl` block so the knob sits apart
+/// from the shared accessors.
+impl HttpWalletJson {
+    /// Sets a deadline on every call this substrate makes: a call that is not
+    /// answered within `deadline` is cut and answers
+    /// [`Error::WalletDeadlineExceeded`], whose outcome is unknown (the wallet
+    /// may still carry out the call). Off by default; the crate does not
+    /// repeat a cut call. A caller that repeats it may act twice. The deadline
+    /// bounds the whole call (send and answer); the connect bound and the
+    /// no-total-bound default are unchanged. The deadline uses the running
+    /// runtime's timer, so set it on a runtime built with time enabled
+    /// (`enable_time` or `enable_all`), as the default multi-thread,
+    /// `#[tokio::main]` and `#[tokio::test]` runtimes are.
+    #[must_use]
+    pub fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = Some(deadline);
+        self
     }
 
-    #[test]
-    fn test_counterparty_to_string() {
-        assert_eq!(counterparty_to_string(&Counterparty::Self_), "self");
-        assert_eq!(counterparty_to_string(&Counterparty::Anyone), "anyone");
-    }
-
-    #[test]
-    fn test_default_url() {
-        let client = HttpWalletJson::new(None, None).unwrap();
-        assert_eq!(client.base_url(), "http://localhost:3321");
-    }
-
-    #[test]
-    fn retry_after_delta_seconds_reads_as_milliseconds() {
-        assert_eq!(parse_retry_after_ms("2"), Some(2000));
-        assert_eq!(parse_retry_after_ms(" 0 "), Some(0));
-        assert_eq!(parse_retry_after_ms("99999999999999999999"), Some(u64::MAX));
-    }
-
-    #[test]
-    fn retry_after_http_date_or_junk_reads_as_none() {
-        assert_eq!(parse_retry_after_ms("Wed, 21 Oct 2026 07:28:00 GMT"), None);
-        assert_eq!(parse_retry_after_ms(""), None);
-        assert_eq!(parse_retry_after_ms("-1"), None);
-        assert_eq!(parse_retry_after_ms("1.5"), None);
-    }
-
-    #[test]
-    fn a_busy_code_without_message_or_description_is_its_own_detail() {
-        assert_eq!(
-            wallet_busy_from_response(r#"{"code":"STORE_BUSY"}"#, None),
-            Some(Error::WalletBusy {
-                detail: "STORE_BUSY".into(),
-                retry_after_ms: None,
-            })
-        );
-        assert_eq!(
-            wallet_busy_from_response(r#"{"code":"STORE_BUSY","message":""}"#, Some("3")),
-            Some(Error::WalletBusy {
-                detail: "STORE_BUSY".into(),
-                retry_after_ms: Some(3000),
-            })
-        );
-    }
-
-    #[test]
-    fn a_body_without_a_busy_code_is_not_busy() {
-        assert_eq!(wallet_busy_from_response("store contended", None), None);
-        assert_eq!(wallet_busy_from_response("", Some("1")), None);
-        assert_eq!(
-            wallet_busy_from_response(r#"{"message":"busy"}"#, None),
-            None
-        );
-        assert_eq!(
-            wallet_busy_from_response(r#"{"code":1,"description":"writer held"}"#, None),
-            None
-        );
-        assert_eq!(
-            wallet_busy_from_response(r#"{"code":"INSUFFICIENT_FUNDS","message":"x"}"#, None),
-            None
-        );
-    }
-
-    #[test]
-    fn test_custom_url() {
-        let client = HttpWalletJson::new(None, Some("https://wallet.example.com".into())).unwrap();
-        assert_eq!(client.base_url(), "https://wallet.example.com");
+    /// Returns the deadline set with [`Self::with_deadline`], or `None` when
+    /// none is set (the default).
+    #[must_use]
+    pub fn deadline(&self) -> Option<Duration> {
+        self.deadline
     }
 }
+
+#[cfg(test)]
+#[path = "http_json/tests.rs"]
+mod tests;

@@ -102,7 +102,7 @@ url = { version = "2.5", optional = true }
 indexmap = { version = "2", features = ["serde"], optional = true }
 
 # HTTP client (optional, for broadcasters and chain trackers)
-reqwest = { version = "0.12", features = ["json"], optional = true }
+reqwest = { version = "0.12.23", features = ["json"], optional = true }
 # The status line's own reason phrase, which reqwest keeps in its answer's
 # extensions as hyper's `ext::ReasonPhrase` when it is not the canonical one
 # (bsv-rs#354); the hyper reqwest already builds on, no new crate in the tree.
@@ -113,8 +113,11 @@ hyper = { version = "1.1", default-features = false, features = ["http1"], optio
 # reqwest, no new crate.
 http-body-util = { version = "0.1", optional = true }
 
-# Async runtime (optional, for auth module)
-tokio = { version = "1", features = ["sync", "time", "rt"], optional = true }
+# Async runtime (optional, for the auth and overlay modules, and for `http`:
+# the wallet substrates read the runtime a call runs on, `Handle::id()`, a
+# stable API since tokio 1.49.0, which is the floor (#1388). Already in every
+# native `http` graph through reqwest and hyper-util, no new crate.
+tokio = { version = "1.49", features = ["sync", "time", "rt"], optional = true }
 
 # WebSocket client (optional, for websocket transport)
 tokio-tungstenite = { version = "0.24", features = ["native-tls"], optional = true }
@@ -163,7 +166,7 @@ disallowed_types = "allow"
 
 [dev-dependencies]
 criterion = "0.5"
-tokio = { version = "1", features = ["rt", "macros", "net", "test-util"] }
+tokio = { version = "1.49", features = ["rt", "rt-multi-thread", "macros", "net", "test-util"] }
 memory-stats = "1.2"
 wiremock = "=0.6.2"
 # `tests/script_budget_before_allocation_348.rs` counts the interpreter's heap
@@ -203,7 +206,7 @@ full = ["primitives", "block", "script", "transaction", "wallet", "messages", "c
 # Native-only (#152): reqwest's futures are not `Send` on wasm32 and its wasm
 # backend has no `ClientBuilder::timeout`, so `build.rs` refuses `http` on a
 # wasm32 target with one message. No Worker asks for it (docs/DEPENDENTS.md).
-http = ["dep:reqwest", "dep:hyper", "dep:http-body-util", "dep:regex", "dep:unicode-normalization"]
+http = ["dep:reqwest", "dep:hyper", "dep:http-body-util", "dep:regex", "dep:unicode-normalization", "dep:tokio"]
 websocket = ["auth", "dep:tokio-tungstenite", "dep:futures-util"]
 # Socket.IO 5 / Engine.IO 4 + BRC-103 transport. Substrate-agnostic:
 # pulls in no new dependency (uses serde_json + async-trait + futures,

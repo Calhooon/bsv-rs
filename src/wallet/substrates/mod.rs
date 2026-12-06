@@ -48,6 +48,9 @@ mod http_wire;
 #[cfg(feature = "http")]
 mod origin;
 
+#[cfg(all(test, feature = "http"))]
+mod deadline_tests;
+
 #[cfg(feature = "http")]
 pub use http_json::HttpWalletJson;
 #[cfg(feature = "http")]

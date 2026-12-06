@@ -759,6 +759,7 @@ error.rs	enum Error	#[cfg(feature = "wallet")]	InvalidCounterparty(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	KeyDerivationError(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	ProtocolValidationError(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletBusy { detail: String, retry_after_ms: Option<u64>}
+error.rs	enum Error	#[cfg(feature = "wallet")]	WalletDeadlineExceeded { call: String, deadline_ms: u64}
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletError(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletFault(WalletFault)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletRefusal { class: WalletRefusalClass, message: String}
@@ -4129,17 +4130,21 @@ wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn verify_hmac(&se
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn verify_signature(&self, args: VerifySignatureArgs, originator: Option<&str>) -> Result<VerifySignatureResult, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn base_url(&self) -> &str
+wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn deadline(&self) -> Option<Duration>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn originator(&self) -> Option<&str>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn with_client(client: Client, originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
+wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn with_deadline(mut self, deadline: Duration) -> Self
 wallet/substrates/http_json/key_requests.rs			macro_rules! key_params { ($args:expr) => { JsonKeyParams { protocol_id: protocol_to_json(&$args.protocol_id), key_id: $args.key_id, counterparty: $args.counterparty.as_ref().map(counterparty_to_string)} }; }
 wallet/substrates/http_json/key_requests.rs			macro_rules! permission { ($args:expr) => { JsonPermission { privileged: $args.privileged, privileged_reason: $args.privileged_reason, seek_permission: $args.seek_permission} }; }
 wallet/substrates/http_wire.rs			pub struct HttpWalletWire
 wallet/substrates/http_wire.rs		#[async_trait::async_trait]	impl WalletWire for HttpWalletWire
 wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn base_url(&self) -> &str
+wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn deadline(&self) -> Option<Duration>
 wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
 wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn originator(&self) -> Option<&str>
 wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn with_client(client: Client, originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
+wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn with_deadline(mut self, deadline: Duration) -> Self
 wallet/substrates/mod.rs			pub const DEFAULT_JSON_PORT: u16
 wallet/substrates/mod.rs			pub const DEFAULT_JSON_URL: &str
 wallet/substrates/mod.rs			pub const DEFAULT_WIRE_PORT: u16

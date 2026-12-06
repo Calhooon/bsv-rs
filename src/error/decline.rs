@@ -59,8 +59,8 @@ impl Error {
                 | FeeModelError | TransportFault;
             #[cfg(feature = "wallet")] false: WalletError | WalletFault | AbortAccepted
                 | WalletRefusal | WalletReviewActions | WalletBusy | WalletTransport
-                | HmacLegacyKey | KeyDerivationError | ProtocolValidationError
-                | InvalidCounterparty;
+                | WalletDeadlineExceeded | HmacLegacyKey | KeyDerivationError
+                | ProtocolValidationError | InvalidCounterparty;
             #[cfg(feature = "messages")] false: MessageVersionMismatch | MessageError
                 | MessageRecipientMismatch;
             #[cfg(feature = "compat")] false: InvalidMnemonic | InvalidEntropyLength
