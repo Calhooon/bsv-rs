@@ -161,7 +161,7 @@ class TheReading(unittest.TestCase):
             '#[cfg(feature = "http")]\nimpl Door {\n    #[cfg(target_arch = "wasm32")]\n    pub fn web(&self) {}\n}\n'
             "pub struct Door;\n"
         )
-        line = [l for l in lines(text) if l.endswith("pub fn web(&self)")][0].split("\t")
+        line = [entry for entry in lines(text) if entry.endswith("pub fn web(&self)")][0].split("\t")
         self.assertEqual(line[1], '#[cfg(feature = "http")] :: impl Door')
         self.assertEqual(line[2], '#[cfg(target_arch = "wasm32")]')
 
@@ -181,7 +181,7 @@ class TheReading(unittest.TestCase):
             },
         )
         self.assertEqual(
-            sorted((l.split("\t")[0], l.split("\t")[3]) for l in found),
+            sorted((line.split("\t")[0], line.split("\t")[3]) for line in found),
             [("a/deep.rs", "pub fn deep()"), ("a/mod.rs", "pub fn a()"), ("a/mod.rs", "pub mod deep"),
              ("b.rs", "pub fn b()"), ("lib.rs", "pub mod a"), ("odd/place.rs", "pub fn c()")],
         )

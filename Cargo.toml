@@ -15,7 +15,7 @@ categories = ["cryptography::cryptocurrencies", "cryptography", "encoding", "par
 # the workflows and the repository process files are not part of the crate (`HANDOFF.md` a
 # session record, never a user's). No `homepage`: it repeated `repository` (cargo warns), and
 # the About rule reads `documentation` (front_pages.py's `about`)
-exclude = ["/.github/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore", "/HANDOFF.md"]
+exclude = ["/.github/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore", "/HANDOFF.md", "/ruff.toml"]
 
 # docs.rs builds every module, each item labelled with the feature that enables it
 # (`doc_cfg` under `--cfg docsrs`, src/lib.rs); the default features alone showed three modules
