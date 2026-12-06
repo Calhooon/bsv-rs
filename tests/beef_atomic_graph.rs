@@ -7,9 +7,7 @@
 //! proven transaction first in encounter order and the unproven ones after,
 //! in dependency order, so a raw unproven ancestor can follow its proven
 //! descendant; the Go writer puts dependencies first and the subject last.
-//! Until 0.8.0 both readers of this crate marked a parent only when it was
-//! read before its child and refused the TypeScript shape (the bsv-dd x402
-//! refund, P0-65). Here one atomic BEEF is written in every order the BRC-62
+//! Here one atomic BEEF is written in every order the BRC-62
 //! clause allows (an unproven transaction after the transactions it spends)
 //! and both readers, the streaming one with and without its spend checks and
 //! the whole one, give one verdict on each.
@@ -76,7 +74,7 @@ fn internal(txid: &str) -> Hash32 {
 /// ```
 ///
 /// `A` is a raw unproven ancestor of the proven `P`, and nothing else
-/// spends it (the bsv-dd shape); `V` and `W` are a proven parent and a
+/// spends it; `V` and `W` are a proven parent and a
 /// proven child; `Z`, `V` and `A` are spent by no input of `S`, so they may
 /// sit after it.
 struct Graph {
@@ -307,8 +305,8 @@ fn an_atomic_beef_is_accepted_by_both_readers_in_every_order_its_dependencies_al
 
 #[test]
 fn a_raw_unproven_ancestor_after_its_proven_descendant_is_accepted() {
-    // The bsv-dd x402 refund's shape (P0-65), alone: the TypeScript writer's
-    // order, refused `UnrelatedTransaction` by both readers until 0.8.0.
+    // The TypeScript writer's order, alone: a raw unproven ancestor written
+    // after its proven descendant, read on the subject's graph.
     let graph = Graph::build();
     let order: Vec<&Node> = ["Z", "V", "P", "W", "A", "C", "S"]
         .iter()

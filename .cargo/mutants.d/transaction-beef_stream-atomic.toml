@@ -18,5 +18,5 @@ exclude_re = [
   # (#1033): the comparison walks the unreached txids in a `BTreeSet`, still one per map key, so
   # the reason stands. In beef_stream/atomic.rs since the file's split (#1187), the function
   # moved as it stood.
-  '^src/transaction/beef_stream/atomic\.rs:54:55: replace < with <= in atomic_unreached$',
+  '^src/transaction/beef_stream/atomic\.rs:53:55: replace < with <= in atomic_unreached$',
 ]

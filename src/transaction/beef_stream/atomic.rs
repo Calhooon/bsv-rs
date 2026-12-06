@@ -18,8 +18,7 @@ use super::{Hash32, Kind, TxEntry};
 /// Position is not judged: BRC-95 (`BRCs transactions/0095.md`) defines the
 /// rule on the graph, the TypeScript writer puts the proven transactions
 /// first (a raw unproven ancestor can follow its proven descendant), the Go
-/// writer the subject last; until 0.8.0 both readers counted a spend only
-/// after its parent and refused the former (the bsv-dd x402 refund, P0-65).
+/// writer the subject last.
 /// The graph follows the inputs of every raw entry, proven or not (the
 /// owner's ruling, 2026-10-22); `@bsv/sdk` 3 cuts it at each proven
 /// transaction (`Beef.ts:420-434`) and refuses a raw ancestor behind a proof,
