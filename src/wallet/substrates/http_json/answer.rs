@@ -51,7 +51,7 @@ pub(super) async fn refusal(
             return review_actions::read(&body, method, review, binding);
         }
     }
-    let detail = format!("HTTP {} for {}: {}", status, method, text);
+    let detail = format!("HTTP {status} for {method}: {text}");
 
     // A 429, whatever the body, is a rate limit with its wait
     if let (Some(fault @ TransportFault::RateLimited { .. }), StatusCode::TOO_MANY_REQUESTS) =

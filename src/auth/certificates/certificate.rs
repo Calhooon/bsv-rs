@@ -368,7 +368,7 @@ impl Certificate {
         // If no outpoint, use all-zeros TXID and index 0 as sentinel
         if let Some(ref outpoint) = self.revocation_outpoint {
             buf.extend_from_slice(&write_txid(&outpoint.txid));
-            write_varint(&mut buf, outpoint.vout as u64);
+            write_varint(&mut buf, u64::from(outpoint.vout));
         } else {
             // Sentinel value for "no outpoint": all zeros
             buf.extend_from_slice(&[0u8; 32]);
@@ -588,7 +588,7 @@ impl Certificate {
         serial_number: &[u8; 32],
     ) -> String {
         let serial_b64 = crate::primitives::to_base64(serial_number);
-        format!("{} {}", serial_b64, field_name)
+        format!("{serial_b64} {field_name}")
     }
 
     /// Sets a field value: its base64 text, any string, as the reference takes it (#261).

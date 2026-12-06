@@ -127,34 +127,31 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     ) -> Result<T, Error> {
         #[cfg(not(feature = "tracing"))]
         let _ = call;
-        operation
-            .await
-            .map_err(|error| match explicit_wallet_code(&error) {
-                Some(_) => {
-                    #[cfg(feature = "tracing")]
-                    if let Some(class) = match &error {
-                        Error::WalletRefusal { class, .. } => Some(class),
-                        Error::AbortAccepted(a) => Some(&a.class),
-                        _ => None,
-                    } {
-                        diagnostics::kept(call, *class);
-                    }
-                    error
+        operation.await.map_err(|error| {
+            if explicit_wallet_code(&error).is_some() {
+                #[cfg(feature = "tracing")]
+                if let Some(class) = match &error {
+                    Error::WalletRefusal { class, .. } => Some(class),
+                    Error::AbortAccepted(a) => Some(&a.class),
+                    _ => None,
+                } {
+                    diagnostics::kept(call, *class);
                 }
-                None => {
-                    #[cfg(feature = "tracing")]
-                    match &error {
-                        Error::WalletRefusal { class, message } => {
-                            diagnostics::replaced(call, Some(class), message);
-                        }
-                        Error::AbortAccepted(a) => {
-                            diagnostics::replaced(call, Some(&a.class), &a.message);
-                        }
-                        _ => diagnostics::replaced(call, None, &error),
+                error
+            } else {
+                #[cfg(feature = "tracing")]
+                match &error {
+                    Error::WalletRefusal { class, message } => {
+                        diagnostics::replaced(call, Some(class), message);
                     }
-                    Error::WalletError(WALLET_OPERATION_FAILED.to_string())
+                    Error::AbortAccepted(a) => {
+                        diagnostics::replaced(call, Some(&a.class), &a.message);
+                    }
+                    _ => diagnostics::replaced(call, None, &error),
                 }
-            })
+                Error::WalletError(WALLET_OPERATION_FAILED.to_string())
+            }
+        })
     }
 
     /// Encodes a response (success or error) into wire format.

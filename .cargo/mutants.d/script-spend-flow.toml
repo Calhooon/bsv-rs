@@ -2,11 +2,11 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/flow.rs:209:37, `>` to `>=` in `Spend::op_return` (#705, the same run). The
+  # src/script/spend/flow.rs:200:37, `>` to `>=` in `Spend::op_return` (#705, the same run). The
   # counter was set on the line above to the executing script's chunk count, and `OP_RETURN` is
   # itself a chunk of that script (`step` fetched it from the list, mod.rs; one call site,
   # dispatch.rs), so the count is 1 at least and both comparisons are true; a `Bytes` program
   # (the unstable `a8-read-in-place`) returns before the line. Three independent reads accept it
   # as equivalent.
-  '^src/script/spend/flow\.rs:202:37: replace > with >= in Spend::op_return$',
+  '^src/script/spend/flow\.rs:200:37: replace > with >= in Spend::op_return$',
 ]

@@ -45,6 +45,33 @@
 // with a reason, guarded by `tests/arch_narrowing_guard_1197.rs`. The unit
 // tests' own casts (`cfg(test)`) are outside the guard.
 #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]
+// Twelve pedantic style lints, each with a rewrite Clippy applies itself and none of which
+// moves a value or a verdict, are denied in the library (#1359): the format arguments
+// inlined, a lossless widening through `From`, a method path for a closure that only calls it,
+// `map_or` for `map(..).unwrap_or(..)`, `if let` for a two-arm `match`, a loop over the
+// collection itself, the positive branch of an `if` ahead of the negative, a statement's
+// semicolon, `clone` for an implicit clone, elided lifetime names, no `else` after a diverging
+// branch and nested or-patterns. The unit tests' own code (`cfg(test)`) is outside the
+// denial. The denial and its twelve names are held by
+// `tests/arch_pedantic_style_denied_1359.rs`, which also refuses an allowance of any of them,
+// or of `clippy::pedantic`, under `src/`.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::uninlined_format_args,
+        clippy::cast_lossless,
+        clippy::redundant_closure_for_method_calls,
+        clippy::map_unwrap_or,
+        clippy::single_match_else,
+        clippy::explicit_iter_loop,
+        clippy::if_not_else,
+        clippy::semicolon_if_nothing_returned,
+        clippy::implicit_clone,
+        clippy::elidable_lifetime_names,
+        clippy::redundant_else,
+        clippy::unnested_or_patterns
+    )
+)]
 
 // Error types (shared across modules)
 pub mod error;

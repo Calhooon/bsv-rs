@@ -40,7 +40,7 @@ pub(super) async fn token_spends<W: WalletInterface + ?Sized>(
             Error::RegistryError("Signable transaction does not spend the registry token".into())
         })?;
     let locking_script = from_hex(&record.token.locking_script)
-        .map_err(|e| Error::RegistryError(format!("Invalid lockingScript: {}", e)))?;
+        .map_err(|e| Error::RegistryError(format!("Invalid lockingScript: {e}")))?;
     let parsed = parse_transaction(&tx.to_binary())?;
     let (_, name) = record.get_definition_type().wallet_protocol();
     let unlocking_script = crate::wallet::pushdrop::sign(

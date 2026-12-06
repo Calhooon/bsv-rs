@@ -260,9 +260,9 @@ impl<'a> Reader<'a> {
     pub fn read_var_int_lenient(&mut self) -> Result<u64> {
         let prefix = self.read_u8()?;
         match prefix {
-            0x00..=0xFC => Ok(prefix as u64),
-            0xFD => Ok(self.read_u16_le()? as u64),
-            0xFE => Ok(self.read_u32_le()? as u64),
+            0x00..=0xFC => Ok(u64::from(prefix)),
+            0xFD => Ok(u64::from(self.read_u16_le()?)),
+            0xFE => Ok(u64::from(self.read_u32_le()?)),
             0xFF => self.read_u64_le(),
         }
     }
@@ -289,7 +289,7 @@ impl<'a> Reader<'a> {
     pub fn read_var_int_num(&mut self) -> Result<usize> {
         let val = self.read_var_int()?;
         usize::try_from(val)
-            .map_err(|_| Error::CryptoError(format!("varint value {} exceeds maximum usize", val)))
+            .map_err(|_| Error::CryptoError(format!("varint value {val} exceeds maximum usize")))
     }
 
     // ------------------------------------------------------------------------

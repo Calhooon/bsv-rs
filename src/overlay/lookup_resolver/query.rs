@@ -250,7 +250,7 @@ impl LookupResolver {
                     // recorded (`edf6e03` `:2399-2402`); any other a failure.
                     match &answer {
                         LookupAnswer::OutputList { .. } => {
-                            self.reputation_tracker.record_success(&host, elapsed)
+                            self.reputation_tracker.record_success(&host, elapsed);
                         }
                         LookupAnswer::Freeform { .. } => {}
                         LookupAnswer::Formula { .. } => self

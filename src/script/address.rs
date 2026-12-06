@@ -77,8 +77,7 @@ impl Address {
 
         if version.len() != 1 {
             return Err(Error::InvalidAddress(format!(
-                "invalid address version length for '{}'",
-                address
+                "invalid address version length for '{address}'"
             )));
         }
 

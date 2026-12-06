@@ -85,9 +85,8 @@ impl Transaction {
     /// ```
     pub fn to_json(&self) -> Result<String> {
         let tx_json = self.to_tx_json();
-        serde_json::to_string(&tx_json).map_err(|e| {
-            crate::Error::TransactionError(format!("JSON serialization failed: {}", e))
-        })
+        serde_json::to_string(&tx_json)
+            .map_err(|e| crate::Error::TransactionError(format!("JSON serialization failed: {e}")))
     }
 
     /// Serializes this transaction to a pretty-printed JSON string.
@@ -95,9 +94,8 @@ impl Transaction {
     /// Same as `to_json()` but with indented formatting for readability.
     pub fn to_json_pretty(&self) -> Result<String> {
         let tx_json = self.to_tx_json();
-        serde_json::to_string_pretty(&tx_json).map_err(|e| {
-            crate::Error::TransactionError(format!("JSON serialization failed: {}", e))
-        })
+        serde_json::to_string_pretty(&tx_json)
+            .map_err(|e| crate::Error::TransactionError(format!("JSON serialization failed: {e}")))
     }
 
     /// Deserializes a transaction from a JSON string.
@@ -122,7 +120,7 @@ impl Transaction {
     /// ```
     pub fn from_json(json: &str) -> Result<Transaction> {
         let parsed: TxJsonOptional = serde_json::from_str(json).map_err(|e| {
-            crate::Error::TransactionError(format!("JSON deserialization failed: {}", e))
+            crate::Error::TransactionError(format!("JSON deserialization failed: {e}"))
         })?;
 
         // If hex is present, reconstruct from hex (matching Go SDK behavior)
@@ -176,7 +174,7 @@ impl Transaction {
                 let unlocking_script = input
                     .unlocking_script
                     .as_ref()
-                    .map(|s| s.to_hex())
+                    .map(crate::script::UnlockingScript::to_hex)
                     .unwrap_or_default();
                 InputJson {
                     unlocking_script,

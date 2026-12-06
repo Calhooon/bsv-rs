@@ -164,7 +164,7 @@ impl Mnemonic {
         let entropy_len = word_count.entropy_bytes();
         let mut entropy = vec![0u8; entropy_len];
         getrandom::getrandom(&mut entropy)
-            .map_err(|e| Error::CryptoError(format!("failed to generate entropy: {}", e)))?;
+            .map_err(|e| Error::CryptoError(format!("failed to generate entropy: {e}")))?;
         Self::from_entropy(&entropy)
     }
 
@@ -291,7 +291,7 @@ impl Mnemonic {
         let words: Vec<String> = phrase
             .nfkd_normalize()
             .split_whitespace()
-            .map(|s| s.to_lowercase())
+            .map(str::to_lowercase)
             .collect();
 
         // Validate word count
@@ -303,8 +303,7 @@ impl Mnemonic {
             && word_count != 24
         {
             return Err(Error::InvalidMnemonic(format!(
-                "invalid word count: {}, expected 12, 15, 18, 21, or 24",
-                word_count
+                "invalid word count: {word_count}, expected 12, 15, 18, 21, or 24"
             )));
         }
 
@@ -423,7 +422,7 @@ impl Mnemonic {
         let passphrase_normalized = passphrase.nfkd_normalize();
 
         // Salt is "mnemonic" + passphrase
-        let salt = format!("mnemonic{}", passphrase_normalized);
+        let salt = format!("mnemonic{passphrase_normalized}");
 
         // PBKDF2-HMAC-SHA512 with 2048 iterations
         let seed_vec = pbkdf2_sha512(mnemonic_normalized.as_bytes(), salt.as_bytes(), 2048, 64);
@@ -609,7 +608,7 @@ impl Mnemonic {
     /// ```
     pub fn from_binary(data: &[u8]) -> Result<Self> {
         let phrase = std::str::from_utf8(data)
-            .map_err(|e| Error::InvalidMnemonic(format!("invalid UTF-8: {}", e)))?;
+            .map_err(|e| Error::InvalidMnemonic(format!("invalid UTF-8: {e}")))?;
         Self::from_phrase(phrase)
     }
 }

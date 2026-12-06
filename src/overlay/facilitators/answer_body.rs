@@ -155,7 +155,7 @@ fn tree_path(text: &str, max_outputs: usize) -> Result<LookupAnswer> {
     #[cfg(test)]
     TREE_BUILDS.with(|n| n.set(n.get() + 1));
     let json: serde_json::Value = serde_json::from_str(text)
-        .map_err(|e| Error::OverlayError(format!("Failed to parse JSON: {}", e)))?;
+        .map_err(|e| Error::OverlayError(format!("Failed to parse JSON: {e}")))?;
     parse_json_lookup_answer(json, max_outputs)
 }
 

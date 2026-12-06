@@ -115,7 +115,7 @@ impl P256PrivateKey {
         }
 
         let secret_key = SecretKey::from_slice(bytes)
-            .map_err(|e| Error::InvalidPrivateKey(format!("invalid P-256 private key: {}", e)))?;
+            .map_err(|e| Error::InvalidPrivateKey(format!("invalid P-256 private key: {e}")))?;
 
         Ok(Self {
             inner: SigningKey::from(secret_key),
@@ -278,7 +278,7 @@ impl P256PublicKey {
             ));
         }
         let encoded = p256::Sec1Point::from_bytes(bytes)
-            .map_err(|e| Error::InvalidPublicKey(format!("invalid encoded point: {}", e)))?;
+            .map_err(|e| Error::InvalidPublicKey(format!("invalid encoded point: {e}")))?;
         let public_key = P256InternalPublicKey::from_sec1_point(&encoded);
         if public_key.is_none().into() {
             return Err(Error::InvalidPublicKey(
@@ -439,7 +439,7 @@ impl P256Signature {
         bytes[32..].copy_from_slice(&s);
 
         let sig = P256EcdsaSignature::from_slice(&bytes)
-            .map_err(|e| Error::InvalidSignature(format!("invalid P-256 signature: {}", e)))?;
+            .map_err(|e| Error::InvalidSignature(format!("invalid P-256 signature: {e}")))?;
 
         Ok(Self { inner: sig })
     }
@@ -453,7 +453,7 @@ impl P256Signature {
     /// * `der` - The DER-encoded signature bytes
     pub fn from_der(der: &[u8]) -> Result<Self> {
         let sig = P256EcdsaSignature::from_der(der)
-            .map_err(|e| Error::InvalidSignature(format!("invalid DER signature: {}", e)))?;
+            .map_err(|e| Error::InvalidSignature(format!("invalid DER signature: {e}")))?;
 
         Ok(Self { inner: sig })
     }
@@ -465,7 +465,7 @@ impl P256Signature {
     /// * `data` - The 64-byte compact signature
     pub fn from_compact(data: &[u8; 64]) -> Result<Self> {
         let sig = P256EcdsaSignature::from_slice(data)
-            .map_err(|e| Error::InvalidSignature(format!("invalid compact signature: {}", e)))?;
+            .map_err(|e| Error::InvalidSignature(format!("invalid compact signature: {e}")))?;
 
         Ok(Self { inner: sig })
     }
@@ -563,7 +563,7 @@ fn subtract_mod_n(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
     let mut borrow: i16 = 0;
 
     for i in (0..32).rev() {
-        let diff = (a[i] as i16) - (b[i] as i16) - borrow;
+        let diff = i16::from(a[i]) - i16::from(b[i]) - borrow;
         if diff < 0 {
             result[i] = u8::try_from(diff + 256).unwrap_or(u8::MAX);
             borrow = 1;

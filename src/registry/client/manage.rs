@@ -142,10 +142,10 @@ impl<W: WalletInterface> RegistryClient<W> {
             DefinitionData::Basket(d) => d.basket_id.clone(),
             DefinitionData::Protocol(d) => d.name.clone(),
             DefinitionData::Certificate(d) => {
-                if !d.name.is_empty() {
-                    d.name.clone()
-                } else {
+                if d.name.is_empty() {
                     d.cert_type.clone()
+                } else {
+                    d.name.clone()
                 }
             }
         };
@@ -304,10 +304,10 @@ impl<W: WalletInterface> RegistryClient<W> {
             DefinitionData::Basket(d) => d.basket_id.clone(),
             DefinitionData::Protocol(d) => d.name.clone(),
             DefinitionData::Certificate(d) => {
-                if !d.name.is_empty() {
-                    d.name.clone()
-                } else {
+                if d.name.is_empty() {
                     d.cert_type.clone()
+                } else {
+                    d.name.clone()
                 }
             }
         };

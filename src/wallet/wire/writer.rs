@@ -114,8 +114,7 @@ impl WireWriter {
     pub fn write_signed_var_int(&mut self, field: &str, val: i64) -> Result<&mut Self, Error> {
         if val < -1 {
             return Err(Error::WalletError(format!(
-                "invalid {}: expected at least -1, got {}",
-                field, val
+                "invalid {field}: expected at least -1, got {val}"
             )));
         }
         Ok(self.write_var_int(u64::try_from(val).unwrap_or(u64::MAX)))
@@ -193,7 +192,7 @@ impl WireWriter {
     /// Writes an outpoint (32-byte txid + varint index).
     pub fn write_outpoint(&mut self, outpoint: &Outpoint) -> &mut Self {
         self.write_txid(&outpoint.txid);
-        self.write_var_int(outpoint.vout as u64)
+        self.write_var_int(u64::from(outpoint.vout))
     }
 
     /// Writes an outpoint from a string (txid.vout format).
@@ -228,12 +227,11 @@ impl WireWriter {
     ///
     /// If None, writes a security level of 255 to indicate undefined.
     pub fn write_optional_protocol_id(&mut self, protocol: Option<&Protocol>) -> &mut Self {
-        match protocol {
-            Some(p) => self.write_protocol_id(p),
-            None => {
-                self.write_u8(255); // Sentinel for undefined
-                self.write_string("")
-            }
+        if let Some(p) = protocol {
+            self.write_protocol_id(p)
+        } else {
+            self.write_u8(255); // Sentinel for undefined
+            self.write_string("")
         }
     }
 
@@ -340,7 +338,7 @@ impl WireWriter {
     pub fn write_sign_action_spend(&mut self, spend: &SignActionSpend) -> &mut Self {
         self.write_var_int(spend.unlocking_script.len() as u64);
         self.write_bytes(&spend.unlocking_script);
-        self.write_optional_var_int(spend.sequence_number.map(|v| v as u64))
+        self.write_optional_var_int(spend.sequence_number.map(u64::from))
     }
 
     /// Writes a map of u32 to SignActionSpend (Go-compatible: VarInt count).
@@ -354,7 +352,7 @@ impl WireWriter {
     ) -> &mut Self {
         self.write_var_int(spends.len() as u64);
         for (index, spend) in spends {
-            self.write_var_int(*index as u64);
+            self.write_var_int(u64::from(*index));
             self.write_sign_action_spend(spend);
         }
         self
@@ -430,7 +428,7 @@ impl WireWriter {
         self.write_var_int(keyring.len() as u64);
         for (key, value) in keyring {
             let value = from_base64(value)
-                .map_err(|e| Error::WalletError(format!("invalid keyring value base64: {}", e)))?;
+                .map_err(|e| Error::WalletError(format!("invalid keyring value base64: {e}")))?;
             self.write_string(key);
             self.write_var_int(value.len() as u64);
             self.write_bytes(&value);
@@ -481,7 +479,7 @@ impl WireWriter {
 
     /// Writes an InternalizeOutput.
     pub fn write_internalize_output(&mut self, output: &InternalizeOutput) -> &mut Self {
-        self.write_var_int(output.output_index as u64);
+        self.write_var_int(u64::from(output.output_index));
         self.write_string(&output.protocol);
         self.write_optional_wallet_payment(output.payment_remittance.as_ref());
         self.write_optional_basket_insertion(output.insertion_remittance.as_ref())
@@ -495,7 +493,7 @@ impl WireWriter {
         self.write_optional_bytes(input.unlocking_script.as_deref());
         self.write_string(&input.input_description);
         // Go uses VarInt for sequence_number (not u32_le)
-        self.write_var_int(input.sequence_number as u64)
+        self.write_var_int(u64::from(input.sequence_number))
     }
 
     /// Writes a WalletActionOutput (Go-compatible field order).
@@ -503,7 +501,7 @@ impl WireWriter {
     /// Go order: OutputIndex → Satoshis → LockingScript → Spendable
     ///          → OutputDescription → Basket → Tags → CustomInstructions
     pub fn write_wallet_action_output(&mut self, output: &WalletActionOutput) -> &mut Self {
-        self.write_var_int(output.output_index as u64);
+        self.write_var_int(u64::from(output.output_index));
         self.write_var_int(output.satoshis);
         self.write_optional_bytes(output.locking_script.as_deref());
         self.write_optional_bool(Some(output.spendable));
@@ -527,8 +525,8 @@ impl WireWriter {
         self.write_string(&action.description);
         self.write_optional_string_array(action.labels.as_deref());
         // Go uses VarInt for version/lockTime (not u32_le)
-        self.write_var_int(action.version as u64);
-        self.write_var_int(action.lock_time as u64);
+        self.write_var_int(u64::from(action.version));
+        self.write_var_int(u64::from(action.lock_time));
 
         // Write optional inputs array (Go uses VarInt(MaxUint64) for nil)
         match &action.inputs {
@@ -638,8 +636,8 @@ fn certificate_bytes(cert: &WalletCertificate) -> Result<Vec<u8>, Error> {
 /// A certificate type or serial number: base64 text decoding to 32 bytes,
 /// refused in the words the writer always used.
 fn decoded_32_bytes(text: &str, what: &str) -> Result<Vec<u8>, Error> {
-    let bytes = from_base64(text)
-        .map_err(|e| Error::WalletError(format!("invalid {what} base64: {}", e)))?;
+    let bytes =
+        from_base64(text).map_err(|e| Error::WalletError(format!("invalid {what} base64: {e}")))?;
     if bytes.len() != 32 {
         return Err(Error::WalletError(format!(
             "{what} must be 32 bytes, got {}",

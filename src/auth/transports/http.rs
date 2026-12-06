@@ -362,10 +362,10 @@ impl Transport for MockTransport {
         // If there's a queued response, invoke callback
         let response = {
             let mut queue = self.response_queue.write().await;
-            if !queue.is_empty() {
-                Some(queue.remove(0))
-            } else {
+            if queue.is_empty() {
                 None
+            } else {
+                Some(queue.remove(0))
             }
         };
 

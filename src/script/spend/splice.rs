@@ -48,8 +48,7 @@ impl Spend {
         // (`src/consensus/consensus.h:81-82`), which the push charges.
         if self.flags.is_none() && result.len() > MAX_SCRIPT_ELEMENT_SIZE {
             return Err(self.error(&format!(
-                "It's not currently possible to push data larger than {} bytes.",
-                MAX_SCRIPT_ELEMENT_SIZE
+                "It's not currently possible to push data larger than {MAX_SCRIPT_ELEMENT_SIZE} bytes."
             )));
         }
         self.push_stack(result)?;
@@ -162,8 +161,7 @@ impl Spend {
             // reference does not make (its `Array.from` of the size aborts)
             if size > MAX_SCRIPT_ELEMENT_SIZE {
                 return Err(self.error(&format!(
-                    "It's not currently possible to push data larger than {} bytes or negative size.",
-                    MAX_SCRIPT_ELEMENT_SIZE
+                    "It's not currently possible to push data larger than {MAX_SCRIPT_ELEMENT_SIZE} bytes or negative size."
                 )));
             }
             Ok(size)
@@ -318,7 +316,7 @@ impl Spend {
                         )));
                     }
                 }
-                let n = n_bn.to_i64().map(|v| v as u64).unwrap_or(u64::MAX);
+                let n = n_bn.to_i64().map_or(u64::MAX, |v| v as u64);
                 let out = if opcode == OP_NOP7 {
                     if x.is_zero() {
                         x
@@ -362,8 +360,7 @@ impl Spend {
                         // element bound's guard should either figure move.
                         if bits / 8 + 1 > MAX_SCRIPT_ELEMENT_SIZE as u64 {
                             return Err(self.error(&format!(
-                                "It's not currently possible to push data larger than {} bytes.",
-                                MAX_SCRIPT_ELEMENT_SIZE
+                                "It's not currently possible to push data larger than {MAX_SCRIPT_ELEMENT_SIZE} bytes."
                             )));
                         }
                         // the reference's `new BigNumber(value << bits)`

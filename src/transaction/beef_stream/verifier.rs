@@ -268,24 +268,23 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                 },
             );
         }
-        let (element, from) = match self.held.take() {
-            Some(held) => held,
-            None => {
-                let element = match self.source.next_element_raw() {
-                    Err(StreamError::Io(e)) => return Err(e),
-                    Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
-                    Ok(element) => element,
-                };
-                if let Err(r) = self.judge.check_named_subject(&self.source.decoder) {
-                    return Ok(self.latch(r.into()));
-                }
-                let Some(element) = element else {
-                    let verdict = self.judge.conclude(&self.source.decoder);
-                    return Ok(self.latch(verdict));
-                };
-                let from = self.judge.start_of(&element);
-                (element, from)
+        let (element, from) = if let Some(held) = self.held.take() {
+            held
+        } else {
+            let element = match self.source.next_element_raw() {
+                Err(StreamError::Io(e)) => return Err(e),
+                Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
+                Ok(element) => element,
+            };
+            if let Err(r) = self.judge.check_named_subject(&self.source.decoder) {
+                return Ok(self.latch(r.into()));
             }
+            let Some(element) = element else {
+                let verdict = self.judge.conclude(&self.source.decoder);
+                return Ok(self.latch(verdict));
+            };
+            let from = self.judge.start_of(&element);
+            (element, from)
         };
         // Peek the earliest held entry spending this transaction BEFORE the
         // fold wakes its waiters (bsv-rs#1296): the last raw transaction is

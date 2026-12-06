@@ -424,7 +424,7 @@ fn sign_with_k(
 
     // Create signature
     let k256_sig = K256Signature::from_scalars(r_nz, s_nz)
-        .map_err(|e| Error::CryptoError(format!("Failed to create signature: {}", e)))?;
+        .map_err(|e| Error::CryptoError(format!("Failed to create signature: {e}")))?;
 
     // Convert to our Signature type
     let r_bytes = k256_sig.r().to_bytes();

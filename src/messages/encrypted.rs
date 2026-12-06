@@ -39,7 +39,7 @@ pub fn encrypt(message: &[u8], sender: &PrivateKey, recipient: &PublicKey) -> Re
     let key_id: [u8; 32] = rand::random();
     let mut iv = [0u8; 32];
     getrandom::getrandom(&mut iv)
-        .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {}", e)))?;
+        .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {e}")))?;
     encrypt_with(message, sender, recipient, key_id, iv)
 }
 
@@ -79,7 +79,7 @@ pub fn encrypt_with(
 ) -> Result<Vec<u8>> {
     // Create invoice number for BRC-42 key derivation
     let key_id_base64 = to_base64(&key_id);
-    let invoice_number = format!("2-message encryption-{}", key_id_base64);
+    let invoice_number = format!("2-message encryption-{key_id_base64}");
 
     // Derive sender's private key using BRC-42
     let signing_priv = sender.derive_child(recipient, &invoice_number)?;
@@ -202,7 +202,7 @@ pub fn decrypt(ciphertext: &[u8], recipient: &PrivateKey) -> Result<Vec<u8>> {
 
     // Recreate invoice number and derive keys
     let key_id_base64 = to_base64(key_id);
-    let invoice_number = format!("2-message encryption-{}", key_id_base64);
+    let invoice_number = format!("2-message encryption-{key_id_base64}");
 
     // Derive sender's public key using BRC-42 (mirror of encrypt)
     let signing_pub = sender_pubkey.derive_child(recipient, &invoice_number)?;

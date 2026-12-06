@@ -37,7 +37,7 @@ macro_rules! write_key_related {
 pub(super) fn frame_error(code: u8, message: String) -> Error {
     match WalletRefusalClass::from_code(code) {
         Some(class) => Error::WalletRefusal { class, message },
-        None => Error::WalletError(format!("wallet error (code {}): {}", code, message)),
+        None => Error::WalletError(format!("wallet error (code {code}): {message}")),
     }
 }
 
@@ -436,7 +436,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Go returns raw bytes, no length prefix
         String::from_utf8(response)
-            .map_err(|e| Error::WalletError(format!("invalid version UTF-8: {}", e)))
+            .map_err(|e| Error::WalletError(format!("invalid version UTF-8: {e}")))
     }
 }
 

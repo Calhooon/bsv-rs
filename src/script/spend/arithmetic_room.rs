@@ -82,7 +82,7 @@ impl Spend {
         // Unary and binary handlers know their operand count. Keep the
         // guard's metadata on the stack, and only scan magnitudes when a
         // product's lower bound is needed (#378).
-        let lens = operands.map(|o| o.len());
+        let lens = operands.map(<[u8]>::len);
         if self.flags.is_none() && opcode == OP_MUL {
             let bits = operands.map(magnitude_bits);
             let least = encoded_len(least_result_bits(opcode, &bits));
@@ -261,12 +261,11 @@ impl Spend {
 
 /// `operands of A and B bytes`, or `an operand of A bytes`.
 fn describe(operands: &[usize]) -> String {
-    match operands {
-        [one] => format!("an operand of {one} bytes"),
-        _ => {
-            let lens: Vec<String> = operands.iter().map(usize::to_string).collect();
-            format!("operands of {} bytes", lens.join(" and "))
-        }
+    if let [one] = operands {
+        format!("an operand of {one} bytes")
+    } else {
+        let lens: Vec<String> = operands.iter().map(usize::to_string).collect();
+        format!("operands of {} bytes", lens.join(" and "))
     }
 }
 

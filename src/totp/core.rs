@@ -182,7 +182,7 @@ impl Totp {
         let mut counters_to_check = Vec::with_capacity(1 + 2 * options.skew as usize);
         counters_to_check.push(counter);
 
-        for i in 1..=options.skew as u64 {
+        for i in 1..=u64::from(options.skew) {
             if let Some(next) = counter.checked_add(i) {
                 counters_to_check.push(next);
             }

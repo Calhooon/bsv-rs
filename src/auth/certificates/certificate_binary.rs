@@ -70,8 +70,7 @@ pub(super) fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
         bounds::require_safe_field_name(&name)?;
         if fields.contains_key(&name) {
             return Err(Error::CertificateValidationError(format!(
-                "Duplicate certificate field name: {}",
-                name
+                "Duplicate certificate field name: {name}"
             )));
         }
         let value_len = reader.read_varint()?;
@@ -182,14 +181,16 @@ impl<'a> BinaryReader<'a> {
     fn read_varint(&mut self) -> Result<u64> {
         let first = self.read_u8()?;
         match first {
-            0..=0xfc => Ok(first as u64),
+            0..=0xfc => Ok(u64::from(first)),
             0xfd => {
                 let bytes = self.read_bytes(2)?;
-                Ok(u16::from_le_bytes([bytes[0], bytes[1]]) as u64)
+                Ok(u64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
             }
             0xfe => {
                 let bytes = self.read_bytes(4)?;
-                Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64)
+                Ok(u64::from(u32::from_le_bytes([
+                    bytes[0], bytes[1], bytes[2], bytes[3],
+                ])))
             }
             0xff => {
                 let bytes = self.read_bytes(8)?;

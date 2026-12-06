@@ -73,7 +73,7 @@ impl Spend {
     pub(super) fn non_minimal(&self, e: crate::Error) -> ScriptEvaluationError {
         match self.flags {
             None => self.error("non-minimally encoded script number"),
-            Some(_) => self.error(&format!("Invalid script number: {}", e)),
+            Some(_) => self.error(&format!("Invalid script number: {e}")),
         }
     }
 

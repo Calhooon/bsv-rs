@@ -76,13 +76,12 @@ impl ContactsCache {
     /// `saveContact`'s write (`:532-534`): the first entry of the key
     /// replaced in place, else the contact appended.
     fn save(&mut self, contact: Contact) {
-        match self.index.get(&contact.identity_key) {
-            Some(&at) => self.contacts[at] = contact,
-            None => {
-                self.index
-                    .insert(contact.identity_key.clone(), self.contacts.len());
-                self.contacts.push(contact);
-            }
+        if let Some(&at) = self.index.get(&contact.identity_key) {
+            self.contacts[at] = contact;
+        } else {
+            self.index
+                .insert(contact.identity_key.clone(), self.contacts.len());
+            self.contacts.push(contact);
         }
     }
 
@@ -211,23 +210,13 @@ impl<W: WalletInterface> ContactsManager<W> {
             .as_ref()
             .map_or_else(|| self.generate_key_id(), |(_, key_id)| key_id.clone());
         let lock = self.contact_lock(&record, &key_id).await?;
-        match found {
-            Some(found) => {
-                self.update_contact_on_chain(
-                    &existing,
-                    found,
-                    &contact,
-                    &lock,
-                    &tag,
-                    self.protocol()?,
-                )
-                .await?
-            }
-            None => {
-                let instructions = serde_json::json!({ "keyID": key_id }).to_string();
-                self.create_contact(&contact, &lock, &tag, &instructions)
-                    .await?
-            }
+        if let Some(found) = found {
+            self.update_contact_on_chain(&existing, found, &contact, &lock, &tag, self.protocol()?)
+                .await?;
+        } else {
+            let instructions = serde_json::json!({ "keyID": key_id }).to_string();
+            self.create_contact(&contact, &lock, &tag, &instructions)
+                .await?;
         }
         let cached = record::contact_of(record, contact.added_at);
         self.cache.write().await.save(cached);

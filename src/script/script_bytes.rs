@@ -13,7 +13,7 @@ pub(super) fn serialize_chunks(chunks: &[ScriptChunk]) -> Vec<u8> {
     let total_length = Script::compute_serialized_length(chunks);
     let mut bytes = Vec::with_capacity(total_length);
 
-    for chunk in chunks.iter() {
+    for chunk in chunks {
         bytes.push(chunk.op);
 
         if let Some(ref data) = chunk.data {

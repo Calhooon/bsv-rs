@@ -295,8 +295,7 @@ pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certifica
         }
         if field_name.len() > 50 {
             return Err(Error::CertificateValidationError(format!(
-                "Field name '{}' exceeds 50 bytes",
-                field_name
+                "Field name '{field_name}' exceeds 50 bytes"
             )));
         }
     }
@@ -376,8 +375,7 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
         let trimmed = certifier_hex.trim();
         if trimmed.is_empty() {
             return Err(Error::CertificateValidationError(format!(
-                "Certifier at index {} is empty",
-                i
+                "Certifier at index {i} is empty"
             )));
         }
 
@@ -392,13 +390,12 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
 
         // Try to parse as a public key.
         let bytes = crate::primitives::from_hex(trimmed).map_err(|_| {
-            Error::CertificateValidationError(format!("Certifier '{}' is not valid hex", trimmed))
+            Error::CertificateValidationError(format!("Certifier '{trimmed}' is not valid hex"))
         })?;
 
         PublicKey::from_bytes(&bytes).map_err(|_| {
             Error::CertificateValidationError(format!(
-                "Certifier '{}' is not a valid public key",
-                trimmed
+                "Certifier '{trimmed}' is not a valid public key"
             ))
         })?;
     }
@@ -415,8 +412,7 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
         // Type ID should be valid base64 decoding to 32 bytes.
         let decoded = crate::primitives::from_base64(trimmed).map_err(|_| {
             Error::CertificateValidationError(format!(
-                "Certificate type '{}' is not valid base64",
-                trimmed
+                "Certificate type '{trimmed}' is not valid base64"
             ))
         })?;
 
@@ -432,14 +428,12 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
         for field_name in fields {
             if field_name.is_empty() {
                 return Err(Error::CertificateValidationError(format!(
-                    "Field name in type '{}' cannot be empty",
-                    trimmed
+                    "Field name in type '{trimmed}' cannot be empty"
                 )));
             }
             if field_name.len() > 50 {
                 return Err(Error::CertificateValidationError(format!(
-                    "Field name '{}' in type '{}' exceeds 50 bytes",
-                    field_name, trimmed
+                    "Field name '{field_name}' in type '{trimmed}' exceeds 50 bytes"
                 )));
             }
         }

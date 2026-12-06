@@ -144,8 +144,7 @@ impl<W: WalletInterface> ContactsManager<W> {
                         .any(|t| t.to_lowercase().contains(&query_lower))
                     || c.notes
                         .as_ref()
-                        .map(|n| n.to_lowercase().contains(&query_lower))
-                        .unwrap_or(false)
+                        .is_some_and(|n| n.to_lowercase().contains(&query_lower))
             })
             .cloned()
             .collect();

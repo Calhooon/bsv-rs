@@ -311,7 +311,7 @@ impl Broadcaster for TeranodeBroadcaster {
             status: BroadcastStatus::Error,
             code: "EF_SERIALIZATION_ERROR".to_string(),
             txid: Some(txid),
-            description: format!("Failed to serialize transaction to EF format: {}", e),
+            description: format!("Failed to serialize transaction to EF format: {e}"),
             more: None,
         })?;
 
@@ -324,7 +324,7 @@ impl Broadcaster for TeranodeBroadcaster {
             .body(ef_bytes);
 
         if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", format!("Bearer {}", api_key));
+            request = request.header("Authorization", format!("Bearer {api_key}"));
         }
 
         let response = request
@@ -383,7 +383,7 @@ impl Broadcaster for TeranodeBroadcaster {
                 code: status_code.as_u16().to_string(),
                 txid: Some(txid),
                 description: if body.is_empty() {
-                    format!("HTTP {}", status_code)
+                    format!("HTTP {status_code}")
                 } else {
                     body
                 },

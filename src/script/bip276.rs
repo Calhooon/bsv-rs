@@ -78,7 +78,7 @@ pub fn encode_bip276(network: u8, script_type: u8, script: &[u8]) -> String {
     );
     let checksum = sha256d(payload.as_bytes());
     let checksum_hex = to_hex(&checksum[..4]);
-    format!("{}{}", payload, checksum_hex)
+    format!("{payload}{checksum_hex}")
 }
 
 /// Decode a BIP-276 encoded string.
@@ -116,11 +116,10 @@ pub fn encode_bip276(network: u8, script_type: u8, script: &[u8]) -> String {
 /// ```
 pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
     // Check for the prefix followed by ':'
-    let prefix_with_colon = format!("{}:", BIP276_PREFIX);
+    let prefix_with_colon = format!("{BIP276_PREFIX}:");
     if !encoded.starts_with(&prefix_with_colon) {
         return Err(Error::Bip276Error(format!(
-            "invalid prefix: expected '{}'",
-            BIP276_PREFIX
+            "invalid prefix: expected '{BIP276_PREFIX}'"
         )));
     }
 
@@ -136,14 +135,13 @@ pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
     // Parse network byte (first 2 hex chars after prefix)
     let network_hex = after_prefix.get(..2).ok_or_else(not_ascii)?;
     let network_bytes = from_hex(network_hex)
-        .map_err(|_| Error::Bip276Error(format!("invalid network hex: '{}'", network_hex)))?;
+        .map_err(|_| Error::Bip276Error(format!("invalid network hex: '{network_hex}'")))?;
     let network = network_bytes[0];
 
     // Parse script_type byte (next 2 hex chars)
     let script_type_hex = after_prefix.get(2..4).ok_or_else(not_ascii)?;
-    let script_type_bytes = from_hex(script_type_hex).map_err(|_| {
-        Error::Bip276Error(format!("invalid script type hex: '{}'", script_type_hex))
-    })?;
+    let script_type_bytes = from_hex(script_type_hex)
+        .map_err(|_| Error::Bip276Error(format!("invalid script type hex: '{script_type_hex}'")))?;
     let script_type = script_type_bytes[0];
 
     // The remaining data is script_hex + 8-char checksum
@@ -160,7 +158,7 @@ pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
 
     // Decode script data
     let script_data = from_hex(script_hex)
-        .map_err(|_| Error::Bip276Error(format!("invalid script hex: '{}'", script_hex)))?;
+        .map_err(|_| Error::Bip276Error(format!("invalid script hex: '{script_hex}'")))?;
 
     // Compute expected checksum: SHA256d of the payload (everything before the checksum)
     let payload = encoded.get(..encoded.len() - 8).ok_or_else(not_ascii)?;

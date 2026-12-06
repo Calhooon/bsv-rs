@@ -109,7 +109,11 @@ impl Activity {
     /// allowance for the rest of the exchange.
     pub(crate) fn touch(&self) {
         let ended_allowance = {
-            let mut state = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self
+                .0
+                 .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let draining = !state.allowance.is_zero();
             *state = State {
                 at: Instant::now(),
@@ -126,7 +130,11 @@ impl Activity {
     /// A chunk of the body before its last was taken now: the plain gap from
     /// now.
     fn chunk_taken(&self) {
-        let mut state = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .0
+             .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         (state.at, state.allowance) = (Instant::now(), Duration::ZERO);
     }
 
@@ -135,7 +143,11 @@ impl Activity {
     /// of the answer has come already (a host that answers before the
     /// connection takes the last chunk), the plain gap from now.
     fn body_taken(&self, length: usize) {
-        let mut state = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .0
+             .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let allowance = if state.answered {
             Duration::ZERO
         } else {
@@ -145,7 +157,11 @@ impl Activity {
     }
 
     fn last(&self) -> State {
-        *self.0 .0.lock().unwrap_or_else(|e| e.into_inner())
+        *self
+            .0
+             .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

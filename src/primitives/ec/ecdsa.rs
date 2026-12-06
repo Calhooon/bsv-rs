@@ -138,8 +138,7 @@ pub fn recover_public_key(
 ) -> Result<PublicKey> {
     if recovery_id > 1 {
         return Err(Error::InvalidSignature(format!(
-            "Recovery ID must be 0 or 1, got {}",
-            recovery_id
+            "Recovery ID must be 0 or 1, got {recovery_id}"
         )));
     }
 
@@ -149,14 +148,14 @@ pub fn recover_public_key(
     sig_bytes[32..].copy_from_slice(signature.s());
 
     let k256_sig = k256::ecdsa::Signature::from_slice(&sig_bytes)
-        .map_err(|e| Error::InvalidSignature(format!("Invalid signature format: {}", e)))?;
+        .map_err(|e| Error::InvalidSignature(format!("Invalid signature format: {e}")))?;
 
     let recid = RecoveryId::from_byte(recovery_id)
         .ok_or_else(|| Error::InvalidSignature("Invalid recovery ID".to_string()))?;
 
     // Recover the verifying key
     let verifying_key = VerifyingKey::recover_from_prehash(msg_hash, &k256_sig, recid)
-        .map_err(|e| Error::CryptoError(format!("Public key recovery failed: {}", e)))?;
+        .map_err(|e| Error::CryptoError(format!("Public key recovery failed: {e}")))?;
 
     // Convert to our PublicKey type
     let encoded = verifying_key.to_sec1_point(true);

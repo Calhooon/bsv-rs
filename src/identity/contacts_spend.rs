@@ -160,7 +160,11 @@ pub(super) fn check_signed(
         return Err(refused(words.moved));
     }
     let script = signed.inputs()[input_index].unlocking_script.as_ref();
-    if script.map(|s| s.to_binary()).as_deref() != Some(unlocking_script) {
+    if script
+        .map(crate::script::UnlockingScript::to_binary)
+        .as_deref()
+        != Some(unlocking_script)
+    {
         return Err(refused(words.substituted));
     }
     if let Some(lock) = lock {

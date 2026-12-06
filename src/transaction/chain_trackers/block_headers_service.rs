@@ -251,7 +251,7 @@ impl ChainTracker for BlockHeadersServiceTracker {
         let mut request = self.client.get(&url);
 
         if let Some(ref token) = self.config.auth_token {
-            request = request.header("Authorization", format!("Bearer {}", token));
+            request = request.header("Authorization", format!("Bearer {token}"));
         }
 
         let response = request
@@ -320,7 +320,7 @@ impl ChainTracker for BlockHeadersServiceTracker {
         let mut request = self.client.get(&url);
 
         if let Some(ref token) = self.config.auth_token {
-            request = request.header("Authorization", format!("Bearer {}", token));
+            request = request.header("Authorization", format!("Bearer {token}"));
         }
 
         let response = request

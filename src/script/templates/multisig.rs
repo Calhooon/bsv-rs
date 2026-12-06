@@ -60,8 +60,7 @@ fn small_int_to_opcode(n: u8) -> Result<u8> {
         Ok(OP_1 + n - 1)
     } else {
         Err(Error::CryptoError(format!(
-            "Value {} out of range for small int opcode (1-16)",
-            n
+            "Value {n} out of range for small int opcode (1-16)"
         )))
     }
 }
@@ -111,20 +110,17 @@ impl Multisig {
 
         if m == 0 || m > 16 {
             return Err(Error::CryptoError(format!(
-                "Threshold must be 1-16, got {}",
-                m
+                "Threshold must be 1-16, got {m}"
             )));
         }
         if n == 0 || n > 16 {
             return Err(Error::CryptoError(format!(
-                "Number of keys must be 1-16, got {}",
-                n
+                "Number of keys must be 1-16, got {n}"
             )));
         }
         if (m as usize) > n {
             return Err(Error::CryptoError(format!(
-                "Threshold {} exceeds number of keys {}",
-                m, n
+                "Threshold {m} exceeds number of keys {n}"
             )));
         }
 
@@ -244,7 +240,7 @@ impl ScriptTemplate for Multisig {
 
         let n = params.len() / 33;
         if n > 16 {
-            return Err(Error::CryptoError(format!("Too many keys: {} (max 16)", n)));
+            return Err(Error::CryptoError(format!("Too many keys: {n} (max 16)")));
         }
         if (self.threshold as usize) > n {
             return Err(Error::CryptoError(format!(

@@ -46,15 +46,13 @@ impl Spend {
     // (`#skipUnavailablePreChronicleOpcode`, Spend.ts:827-828); under a word,
     // the word's UTXO_AFTER_CHRONICLE.
     pub(super) fn op_nop4_to_nop8(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
-        if !self.chronicle_opcodes {
-            if self.discourage_upgradable_nops {
-                return Err(self.error(&format!(
-                    "{} is discouraged by verification flags.",
-                    opcode_to_name(opcode).unwrap_or("OP_NOP")
-                )));
-            }
-        } else {
+        if self.chronicle_opcodes {
             self.op_chronicle_splice(opcode)?;
+        } else if self.discourage_upgradable_nops {
+            return Err(self.error(&format!(
+                "{} is discouraged by verification flags.",
+                opcode_to_name(opcode).unwrap_or("OP_NOP")
+            )));
         }
         Ok(())
     }
