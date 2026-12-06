@@ -99,29 +99,42 @@ counter cannot read 0 once a lint is declined) are in
 
 ## The proofs for a lint slice or a function cut (#1187)
 
-Each is a script under `.github/scripts` with its tests (`test_proof_*.py`:
-planted faults it must refuse, honest changes it must pass), run on every pull
-request by the Test Suite's plan step; the `proof` job of
-[proof.yml](../.github/workflows/proof.yml) runs them on a pull request whose
-labels ask (`lint`: P2 and P3; `cut`: P3 alone, with the cut's two kinds
-`moved-to-helper` and `new-function`), reads the body's `Proof-lints:` and
-`Proof-mutant-kinds:` lines, prints which ran and is green when no label asks.
-No branch protection requires it, and the two labels must exist on the
-repository before the job is used. A check that a function cut keeps the order
-of its old statements is not part of these tools: it is a later change, and
-under `cut` the job says so. By hand:
+P2 and P3 are scripts under `.github/scripts` with their tests
+(`test_proof_*.py`: planted faults they must refuse, honest changes they must
+pass), run on every pull request by the Test Suite's plan step; the extraction
+check is the tool `tools/extract-check` (#1317), its own crate and lockfile,
+whose format, lints and tests the lint job's ratchet step runs. The `proof` job
+of [proof.yml](../.github/workflows/proof.yml) runs them on a pull request
+whose labels ask (`lint`: P2 and P3; `cut`: P3, with the cut's two kinds
+`moved-to-helper` and `new-function`, and the extraction check), reads the
+body's `Proof-lints:` and `Proof-mutant-kinds:` lines, prints which ran and is
+green when no label asks. No branch protection requires it, and the two labels
+must exist on the repository before the job is used. By hand:
 
 ```sh
 tools/ratchet/run --revision BASE --details "$D/base"; tools/ratchet/run --details "$D/head"
 python3 -B .github/scripts/proof_lint_cells.py "$D/base" "$D/head" --declare LINT,LINT     # P2
 (cd BASE_WORKTREE && cargo mutants --list) > "$D/m-base"; cargo mutants --list > "$D/m-head"
 python3 -B .github/scripts/proof_mutant_listing.py "$D/m-base" "$D/m-head" --declare KIND --files $(git diff --name-only BASE)  # P3
+cargo run --locked --manifest-path tools/extract-check/Cargo.toml -- --base BASE --head HEAD   # the extraction check
 ```
 
 What each does not prove is in its header: P2 no behaviour and no site's
 line; P3 no expression's meaning (two rewrites with one listing) and no kill,
-and it has no kind for a function moved to another file. Neither says that a
-cut keeps the order of its refusals.
+and it has no kind for a function moved to another file.
+
+The extraction check, by hand (ten lines):
+
+1. `--base` and `--head` are commits; `--file PATH` judges one file; `--guard NAME` adds a guard type or method.
+2. For every function whose body differs, it puts each function the head adds back at its call and compares the result with the base's body as token trees (comments and layout aside).
+3. It puts a call back only in a shape that is the same program by construction (its header, `tools/extract-check/src/lib.rs`, lists them): plain arguments bound to parameters of their own names, a whole statement, one `let` or the tail, `?` only through the caller's own `Result` type.
+4. Each function prints `PASS (locals whose drop moved: ...)` or `REFUSED (<place>: <reason>)`; any refusal, or nothing judged, exits 1. A refused cut is read by a person.
+5. A PASS says the cut function evaluates the old statements in the old order, so the order of its refusals is the old order.
+6. It does not say when a local that now lives in an added function is dropped: each PASS lists those locals, and a reader checks any that holds a guard, a lock or a file the guard list does not name.
+7. It does not compare a parameter's type with its argument's: a value passed by reference where the base used it in place is listed with the PASS.
+8. Macros are compared as written, not as expanded; a generic or `impl Trait` added function is refused.
+9. It reads one file at a time: an added name that a glob import in another file now resolves to is not searched.
+10. Its tests are the red corpus (`tests/corpus.rs`) and a property test against a plain expansion of generated cuts (`tests/property.rs`).
 
 ## Mutation floors (#602)
 

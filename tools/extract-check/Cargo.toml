@@ -1,0 +1,31 @@
+[package]
+name = "bsv-rs-extract-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+rust-version = "1.95"
+
+# A proof tool for function cuts (#1317), independent of the library manifest, as the
+# ratchet is: its own workspace and its own lockfile.
+[workspace]
+
+[lib]
+name = "extract_check"
+path = "src/lib.rs"
+
+[[bin]]
+name = "extract-check"
+path = "src/main.rs"
+
+[dependencies]
+proc-macro2 = { version = "=1.0.106", features = ["span-locations"] }
+quote = "=1.0.47"
+syn = { version = "=2.0.118", features = ["full", "visit", "visit-mut"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
