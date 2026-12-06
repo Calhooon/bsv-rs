@@ -274,9 +274,9 @@ mod http_json {
 
     /// #705: the fallback reading keeps an integer balance whole. A member
     /// written twice fails the typed reading (`serde` refuses a duplicate
-    /// field), so the answer is read again through `normalize_numbers`, whose
-    /// `is_f64` guard keeps an integer past 2^53 out of `f64`, where 2^53 + 1
-    /// would be read as 2^53.
+    /// field), so the answer is read again from the checked snapshot's
+    /// normalized text, where `raw_tree::integer_token` leaves a plain integer
+    /// token whole so a balance past 2^53 is read exactly.
     #[tokio::test]
     async fn a_balance_past_two_to_the_53_is_read_whole_by_the_fallback_reading_705() {
         let total = TWO_53 + 1;

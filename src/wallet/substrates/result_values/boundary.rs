@@ -2,8 +2,6 @@
 
 use super::{record, Result};
 use crate::Error;
-#[cfg(feature = "http")]
-use num_traits::ToPrimitive;
 use serde_json::{value::RawValue, Value};
 
 pub(super) use crate::wallet::substrates::byte_fields::MAX_BYTES;
@@ -167,43 +165,6 @@ fn too_large(substrate: &str) -> Error {
     Error::WalletError(format!(
         "{substrate} response exceeds the maximum permitted size"
     ))
-}
-
-/// The checked JSON integer `1.0` (and `-0`) must also decode into integer Rust fields.
-#[cfg(feature = "http")]
-pub(in crate::wallet::substrates) fn normalize_numbers(value: &mut Value) {
-    // base64() checks the reference's grammar, which permits nonzero unused
-    // pad bits. The public reference is bytes, so decode those bits here.
-    use base64::{engine::general_purpose, Engine};
-    if let Some(reference) = value
-        .get_mut("signableTransaction")
-        .and_then(|s| s.get_mut("reference"))
-    {
-        let engine = general_purpose::GeneralPurpose::new(
-            &base64::alphabet::STANDARD,
-            general_purpose::GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
-        );
-        if let Some(bytes) = reference.as_str().and_then(|s| engine.decode(s).ok()) {
-            *reference = Value::String(general_purpose::STANDARD.encode(bytes));
-        }
-    }
-    let mut pending = vec![value];
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::Number(n) if n.is_f64() => {
-                if let Some(x) = n.as_f64().filter(|x| x.fract() == 0.0) {
-                    if let Some(n) = x.to_i64() {
-                        *value = Value::from(n);
-                    } else if let Some(n) = x.to_u64() {
-                        *value = Value::from(n);
-                    }
-                }
-            }
-            Value::Array(a) => pending.extend(a),
-            Value::Object(o) => pending.extend(o.values_mut()),
-            _ => {}
-        }
-    }
 }
 
 /// `WalletWireTransceiver.ts:104-107` at `ts-stack@edf6e03`.

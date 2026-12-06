@@ -804,7 +804,7 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
 /// The typed reading of a createAction answer costs under four times its text
 /// (#339), measured on the body in memory with no server and no client in the
 /// window (#697): the substrate reads a 200 answer's bytes with
-/// `serde_json::from_slice::<R>` (`src/wallet/substrates/http_json/answer.rs:89`,
+/// `serde_json::from_slice::<R>` (`src/wallet/substrates/http_json/answer.rs:106`,
 /// `R` the public `CreateActionResult` for createAction; the reader itself,
 /// `answer::success`, is `pub(super)`), the same reading here, so the peak is
 /// the reading's alone and the same on every run. Crate-contract pin, stated:
@@ -845,13 +845,14 @@ fn the_typed_reading_of_a_create_action_answer_costs_under_four_times_its_text_a
 }
 
 /// `HttpWalletJson` reads a createAction answer's `tx` in the array form at
-/// the cost of the typed reading (#339), end to end through a wiremock server:
-/// the byte reader's `Value` tree (about 32 bytes a byte, 48 MB at its peak
-/// for a 1 MiB `tx`, the second fold's) is built only for an answer the typed
-/// reading refuses (the historical object form, a byte written `1.0`). The
-/// peak counts the mock's copy of the body and the client's beside the typed
-/// reading's, so it is the transport's too: the typed reading's own bound is
-/// the test above (#697).
+/// the cost of the typed reading (#339), end to end through a wiremock server.
+/// The array form is read straight into `R` by the typed reading; a form the
+/// typed reading refuses (the historical object form, a byte written `1.0`) is
+/// read again from the checked snapshot's normalized text, with no `Value` tree
+/// for the body. The peak counts the mock's copy of the body and the client's
+/// beside the reading's, so it is the transport's too: the typed reading's own
+/// bound is the test above (#697), and the snapshot-read fallback of a byte
+/// array member is the test below.
 #[cfg(all(feature = "wallet", feature = "http"))]
 #[test]
 fn test_http_json_success_tx_in_the_array_form_costs_the_typed_reading() {
@@ -907,14 +908,68 @@ fn test_http_json_success_tx_in_the_array_form_costs_the_typed_reading() {
     // loaded runner one more body's worth may be alive at the peak (the
     // mock's write buffer and the client's accumulator growing chunk by
     // chunk, as the scheduling falls), 2,218,461 B for 468,692 B of text
-    // (4.73 times) on PR #691's and #694's runs. A `Value` reading stays
-    // far past it (9,345,126 B, 19.9 times, with the `tx` read through a
-    // `Value` in #697's RED), so the substrate's order (the typed reading
-    // first) is still pinned here.
+    // (4.73 times) on PR #691's and #694's runs, so the array form's direct
+    // typed reading is pinned here.
     assert!(
         array_peak < 5 * answer.array.len() as u64,
         "array form: peak {array_peak} B for {} B of text",
         answer.array.len()
+    );
+}
+
+/// A createAction answer carrying a form the typed reading refuses (a byte
+/// member in the historical object form) is read end to end through a
+/// wiremock server from the checked snapshot's normalized text (#1305). The
+/// body keeps `tx` in the array form and adds a `beef` member in the object
+/// form, so the typed reading refuses it and the answer is read again from
+/// the snapshot's normalized text; both members decode to their bytes.
+#[cfg(all(feature = "wallet", feature = "http"))]
+#[test]
+fn the_fallback_reads_a_create_action_answer_through_the_snapshot_1305() {
+    use bsv_rs::wallet::substrates::HttpWalletJson;
+    use bsv_rs::wallet::CreateActionArgs;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _serial = serial();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let answer = http_json_answer_697::answer();
+    // `{ "txid": .., "tx": [..], "beef": { "0": 1 } }`: the object-form `beef`
+    // is a form the typed reading refuses, so the answer is read again from
+    // the snapshot, with `tx` still a byte array.
+    let mut body = answer.array.clone();
+    assert_eq!(body.pop(), Some(b'}'));
+    body.extend_from_slice(br#","beef":{"0":1}}"#);
+
+    let peak = runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/createAction"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body.clone(), "application/json"))
+            .mount(&server)
+            .await;
+        let wallet = HttpWalletJson::new(Some("example.com".into()), Some(server.uri())).unwrap();
+        let args: CreateActionArgs =
+            serde_json::from_value(serde_json::json!({ "description": "a byte member reread" }))
+                .unwrap();
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let result = wallet.create_action(args, None).await.unwrap();
+        assert_eq!(result.tx.as_deref(), Some(&answer.tx[..]));
+        assert_eq!(result.beef.as_deref(), Some(&[1u8][..]));
+        dhat::HeapStats::get().max_bytes as u64
+    });
+
+    println!(
+        "\n=== HttpWalletJson, a reread createAction answer ({} B of text): peak {peak} B ===",
+        body.len()
+    );
+    assert!(
+        peak < 8 * body.len() as u64,
+        "the reread held the body {peak} B for {} B of text",
+        body.len()
     );
 }
 
