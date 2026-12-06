@@ -89,7 +89,7 @@ pub(crate) enum RequiredHeaders {
 }
 
 /// A header name as a hash map's key. Under `cfg(test)` each hash and each
-/// comparison is counted ([`work`]), so a test can hold the reader's and the
+/// comparison is counted (`work`), so a test can hold the reader's and the
 /// validator's work to a linear count.
 #[derive(Clone)]
 struct Name(String);

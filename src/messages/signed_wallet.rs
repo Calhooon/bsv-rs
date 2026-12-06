@@ -29,7 +29,7 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// `[2, "message signing"]`, the key ID the base64 of a random 32 bytes, the
 /// counterparty the verifier or `anyone`), each call carrying `originator`.
 /// The wallet derives the key [`sign`](super::sign) derives, so the result
-/// reads with [`verify`](super::verify) as a key-signed message does.
+/// reads with [`verify`] as a key-signed message does.
 ///
 /// A message past 16 MiB is refused before the wallet is asked. A wallet error
 /// is returned as it came, and a refused identity key leaves no signature

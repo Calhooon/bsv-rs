@@ -8,8 +8,9 @@
 //! uploader carries on Node, a socket-inactivity timeout (`request.setTimeout`,
 //! `ts-stack@39c431636` `packages/sdk/src/storage/PublicHTTPSFetch.ts:47,361`).
 //! Here the request body is handed to the connection in chunks through
-//! [`request_body`], each chunk the connection takes moving the clock, the
-//! answer's body is read in chunks that move it too, and [`within_idle_gap`]
+//! [`request_body`](crate::util::idle_gap::request_body), each chunk the
+//! connection takes moving the clock, the answer's body is read in chunks that
+//! move it too, and [`within_idle_gap`](crate::util::idle_gap::within_idle_gap)
 //! ends the exchange when the clock has stood still for the bound.
 //!
 //! The clock moves when the connection takes the next chunk of the body

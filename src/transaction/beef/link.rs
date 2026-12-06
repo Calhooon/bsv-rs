@@ -7,7 +7,7 @@
 //! #749 fold): a transaction's `to_binary` leaves the attached path out, so a
 //! BEEF of K parents sharing one K-leaf BUMP would otherwise hold ~2K deep
 //! copies of that O(K) path, uncounted — the DoS sibling of the shared-parent
-//! output amplification. See [`bump_bytes`].
+//! output amplification. See [`bump_heap`].
 
 use std::borrow::Cow;
 use std::ops::Deref;

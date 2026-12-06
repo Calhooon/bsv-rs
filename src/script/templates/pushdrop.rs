@@ -293,7 +293,7 @@ impl PushDrop {
     }
 
     /// Decodes a lock-before pattern script.
-    /// Pattern: <pubkey> OP_CHECKSIG <fields...> OP_2DROP... OP_DROP
+    /// Pattern: `<pubkey> OP_CHECKSIG <fields...> OP_2DROP... OP_DROP`
     pub(crate) fn decode_lock_before(chunks: &[ScriptChunk]) -> Result<Self> {
         // First chunk must be pubkey data
         let pubkey_data = chunks[0]
@@ -317,7 +317,7 @@ impl PushDrop {
     }
 
     /// Decodes a lock-after pattern script.
-    /// Pattern: <fields...> OP_2DROP... OP_DROP <pubkey> OP_CHECKSIG
+    /// Pattern: `<fields...> OP_2DROP... OP_DROP <pubkey> OP_CHECKSIG`
     pub(crate) fn decode_lock_after(chunks: &[ScriptChunk]) -> Result<Self> {
         if chunks.len() < 2 {
             return Err(Error::ScriptParseError("Script too short".into()));

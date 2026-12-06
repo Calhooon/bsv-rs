@@ -1,8 +1,8 @@
 //! The streaming reader's rules on the in-memory forms (bsv-rs#86): a
 //! [`MerklePath`] walked by the stream's [`bump_root`], a [`BeefTx`] judged
-//! by the stream's [`check_transaction`], the entries of a [`Beef`] as the
+//! by the stream's [`check_transaction`], the entries of a [`Beef`](super::Beef) as the
 //! atomic walk reads them, and the in-memory form of a streamed [`Bump`].
-//! [`Beef::verify_structure`] answers with these what the stream answers on
+//! [`Beef::verify_structure`](super::Beef::verify_structure) answers with these what the stream answers on
 //! the same bytes; a refusal names the kind, its offset being the stream's
 //! alone.
 

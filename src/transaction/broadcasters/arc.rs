@@ -36,7 +36,7 @@
 //!   (a success with no `txid` answers the submitted id);
 //! - `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`,
 //!   `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED` and
-//!   `IMMUTABLE` are a [`BroadcastResponse`] whose `message` is the status word
+//!   `IMMUTABLE` are a [`BroadcastResponse`](crate::transaction::BroadcastResponse) whose `message` is the status word
 //!   and whose `competing_txs` are ARC's, normalized to lower case.
 //!
 //! Before 0.3.34 every 2xx was a success with the status word as its message,

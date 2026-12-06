@@ -302,7 +302,7 @@ impl ProtoWallet {
     ///
     /// # Errors
     ///
-    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// [`Error::WalletRefusal`] of class
     /// `InvalidParameter` for a key or argument the reference's validator
     /// refuses, `privileged: Some(true)` without `privileged_reason` and a
     /// reason outside 5 to 50 bytes among them; a privileged request is
@@ -395,7 +395,7 @@ impl ProtoWallet {
     ///
     /// # Errors
     ///
-    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// [`Error::WalletRefusal`] of class
     /// `InvalidParameter` for a key or argument the reference's validator
     /// refuses, `privileged: Some(true)` without `privileged_reason` and a
     /// reason outside 5 to 50 bytes among them; a privileged request is

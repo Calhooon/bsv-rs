@@ -237,7 +237,8 @@ other wasm32 slices, the tests on a 32-bit target and the tests with the unstabl
 `a8-read-in-place` on), [machete.yml](.github/workflows/machete.yml) (unused
 dependencies) and [docs.yml](.github/workflows/docs.yml) (workflow lint).
 The `checks` job's Documentation step runs `cargo doc --no-deps --all-features`
-with warnings denied (#515).
+with warnings denied (#515), then every item, private ones too, under
+rustdoc's own lint group (#1337).
 The CI badge reads `ci.yml` on `main`; a run cancelled because
 a newer push superseded it is never a red.
 `ci.yml` checks out the pinned external conformance corpus for the `checks` job's vectors step;
