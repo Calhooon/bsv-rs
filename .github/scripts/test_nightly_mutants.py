@@ -3664,8 +3664,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `script/spend/step.rs` joined the script set (59 files to 60): `Spend::step` moved
         # whole from `spend/mod.rs`, whose 52 listed mutants are 24 there and 28 in the new
         # file, the same texts; the set's figure unmoved.
+        # `wire/encoding_records.rs` joined the wire set (21 files to 22): `WireReader`'s
+        # record reads moved whole from `wire/encoding.rs`, whose listed mutants are the
+        # same texts over the two files before and after.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 60, "beef": 46, "merkle": 7, "wire": 21,
+                         {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
                           "substrates": 23, "identity": 27})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire

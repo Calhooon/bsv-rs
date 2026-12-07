@@ -50,7 +50,7 @@ fn widen_past_u32(frame: &[u8]) -> Vec<u8> {
 }
 
 // ============================================================================
-// encoding.rs: sequenceNumber (two), version, lockTime
+// encoding.rs and encoding_records.rs: sequenceNumber (two), version, lockTime
 // ============================================================================
 
 /// signAction's spend: `sequenceNumber`, VarInt, `-1` for absent
