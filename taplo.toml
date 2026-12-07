@@ -1,0 +1,30 @@
+# The TOML layout check (#1341): taplo, at the version `.github/taplo-requirements.txt` pins,
+# runs `taplo lint --no-schema` (every file parses, no key written twice) and
+# `taplo fmt --check` (every file in the layout below) over the tracked TOML files, in the
+# Test Suite's plan step of `ci.yml`. Each choice keeps the layout the files are written in,
+# where every comment explains the row under it or beside it.
+
+# The fixtures copy files as a release wrote them; a fixture keeps its bytes.
+exclude = [".github/scripts/fixtures/**"]
+
+[formatting]
+# A table's keys stay in the order written: the features run in dependency order, and a
+# comment explains the key below it.
+reorder_keys = false
+# An array's items stay in the order written: a lint group, an allow list and a feature's
+# dependencies are each read in that order.
+reorder_arrays = false
+# An array stays on one line or on many as written: a long line is wrapped by its author, so
+# no item is moved away from a comment that explains it.
+array_auto_expand = false
+array_auto_collapse = false
+# No column is padded: an entry and a trailing comment are written with one space.
+align_entries = false
+align_comments = false
+
+# `clippy.toml` and `deny.toml` indent an array's items by four spaces.
+[[rule]]
+include = ["clippy.toml", "deny.toml"]
+
+[rule.formatting]
+indent_string = "    "

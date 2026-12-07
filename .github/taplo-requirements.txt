@@ -1,0 +1,8 @@
+# The TOML check for `ci.yml`'s Test Suite plan step (#1341): taplo at an exact version with
+# the SHA-256 of the Linux x86-64 wheel PyPI serves (the wheel carries the tool's binary and no
+# Python code, so it installs under any CPython 3), so a release of the tool changes nothing until
+# this file does. Installed by
+# `python3 -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt`
+# into a virtual environment; the layout it holds is `taplo.toml`'s.
+taplo==0.9.3 \
+    --hash=sha256:33f12648f273478d7330cb3529c82f48f388501e1122e0bea78bce5ff5972b8b
