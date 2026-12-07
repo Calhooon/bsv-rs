@@ -101,21 +101,30 @@ fn a_matching_entry_passes_and_a_skipped_bench_is_named_not_passed() {
 const HOSTED_SKIP: &str = "numbers_large";
 
 /// Every entry holds the rows the entry that sorts ahead holds, less the rows of
-/// [`HOSTED_SKIP`] where either of the two skipped it by name. An entry that lacks a row for any
-/// other reason, or that names another skip, is refused.
+/// [`HOSTED_SKIP`] where either of the two skipped it by name, and less the rows of a number
+/// bench that either of the two holds none of (an entry recorded before the number benches,
+/// which the tool reads as `NOT IN THE RUN`). An entry that lacks a row for any other reason,
+/// or that names another skip, is refused.
 fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
     let skips_large = |run: &Value| {
         run["skipped"]
             .as_array()
             .is_some_and(|a| a.iter().any(|b| b == HOSTED_SKIP))
     };
-    let large = format!("{HOSTED_SKIP}/");
-    let inventory = |run: &Value, drop_large: bool| -> Vec<String> {
+    let holds_none = |run: &Value, bench: &str| {
+        let prefix = format!("{bench}/");
+        !run["benchmarks"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .any(|id| id.starts_with(&prefix))
+    };
+    let inventory = |run: &Value, dropped: &[String]| -> Vec<String> {
         run["benchmarks"]
             .as_object()
             .unwrap()
             .keys()
-            .filter(|id| !(drop_large && id.starts_with(&large)))
+            .filter(|id| !dropped.iter().any(|prefix| id.starts_with(prefix)))
             .cloned()
             .collect()
     };
@@ -127,8 +136,16 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
         if skipped.iter().any(|b| b != HOSTED_SKIP) {
             return Err(format!("{key}: an entry leaves out {HOSTED_SKIP} alone"));
         }
-        let drop_large = skips_large(run) || skips_large(first);
-        if inventory(run, drop_large) != inventory(first, drop_large) {
+        let mut dropped = Vec::new();
+        if skips_large(run) || skips_large(first) {
+            dropped.push(format!("{HOSTED_SKIP}/"));
+        }
+        for bench in ["numbers", HOSTED_SKIP] {
+            if holds_none(run, bench) || holds_none(first, bench) {
+                dropped.push(format!("{bench}/"));
+            }
+        }
+        if inventory(run, &dropped) != inventory(first, &dropped) {
             return Err(format!(
                 "{key}: the same benchmark rows as every entry, less {HOSTED_SKIP} where skipped"
             ));
@@ -143,6 +160,40 @@ const RECORDED_KEYS: [&str; 2] = [
     "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
     "macos-aarch64 / Apple M1 / 8 cores",
 ];
+
+/// The number benches each committed entry holds, by key: the Linux entry was recorded before
+/// them, the Apple M1 entry with both (#1347). A number bench an entry holds, it holds whole
+/// (every row `number_rows` names). Recording an entry again moves its row here.
+const NUMBER_BENCHES_HELD: [(&str, &[&str]); 2] = [
+    (
+        "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
+        &[],
+    ),
+    (
+        "macos-aarch64 / Apple M1 / 8 cores",
+        &["numbers", "numbers_large"],
+    ),
+];
+
+/// The number benches `run` holds any row of, and an error naming the first row a held bench
+/// lacks.
+fn number_benches_held(run: &Value) -> Result<Vec<&'static str>, String> {
+    let rows = run["benchmarks"].as_object().unwrap();
+    let mut held = Vec::new();
+    for bench in ["numbers", "numbers_large"] {
+        let prefix = format!("{bench}/");
+        if rows.keys().any(|id| id.starts_with(&prefix)) {
+            if let Some(id) = number_rows(bench)
+                .into_iter()
+                .find(|id| !rows.contains_key(id))
+            {
+                return Err(format!("{bench} lacks {id}"));
+            }
+            held.push(bench);
+        }
+    }
+    Ok(held)
+}
 
 /// Every entry of `benches/baseline.json`, not only the one whose key sorts
 /// ahead (#911): each is a saved run the binary reads and judges against the
@@ -165,6 +216,16 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
             run["machine"]["cores"]
         );
         assert_eq!(&own, key, "an entry is filed under its own machine's key");
+        let pinned = NUMBER_BENCHES_HELD
+            .iter()
+            .find(|(k, _)| k == key)
+            .unwrap()
+            .1;
+        assert_eq!(
+            number_benches_held(run),
+            Ok(pinned.to_vec()),
+            "{key}: the number benches this entry holds"
+        );
 
         let dir = scratch(&format!("entry-{}", run["platform"].as_str().unwrap()));
         let run_path = dir.join("run.json");
@@ -182,20 +243,37 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
         let stdout = String::from_utf8(out.stdout).unwrap();
         let stderr = String::from_utf8(out.stderr).unwrap();
         assert_eq!(out.status.code(), Some(0), "{key}: {stderr}{stdout}");
-        // Both entries were recorded before the number benches (#514): neither is counted, and
-        // each is named, until the recording that follows the inventory change.
+        // An entry recorded before the number benches (#514) holds none of their rows: they are
+        // not counted, and each is named, until that machine's entry is recorded again. An entry
+        // recorded with them counts each it holds or skipped by name.
+        let held = |bench: &str| {
+            let prefix = format!("{bench}/");
+            run["benchmarks"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|id| id.starts_with(&prefix))
+        };
+        let skipped = |bench: &str| {
+            run["skipped"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|b| b == bench))
+        };
+        let mut measured = 11;
+        for bench in ["numbers", "numbers_large"] {
+            let named = format!("NOT IN THE RUN {bench}: recorded before the bench");
+            if held(bench) || skipped(bench) {
+                assert!(!stdout.contains(&named), "{key}: {stdout}");
+                measured -= usize::from(skipped(bench));
+            } else {
+                assert!(stdout.contains(&named), "{key}: {stdout}");
+                measured -= 1;
+            }
+        }
         assert!(
-            stdout.contains("PASS (9 of 11 benches measured)"),
+            stdout.contains(&format!("PASS ({measured} of 11 benches measured)")),
             "{key}: {stdout}"
         );
-        for bench in ["numbers", "numbers_large"] {
-            assert!(
-                stdout.contains(&format!(
-                    "NOT IN THE RUN {bench}: recorded before the bench"
-                )),
-                "{key}: {stdout}"
-            );
-        }
     }
 }
 
@@ -302,6 +380,72 @@ fn an_entry_recorded_with_the_hosted_skip_holds_the_same_rows_514() {
     other_skip["skipped"] = json!(["numbers_large", "script_spend"]);
     let refused = json!({ key_of(&whole): whole, key_of(&other_skip): other_skip });
     assert!(same_rows(refused.as_object().unwrap()).is_err());
+}
+
+/// An entry recorded before the number benches beside one recorded with both (#1347, the quiet
+/// host's entry recorded again while the hosted one waits for its dispatch): the same rows, less
+/// the number benches' that the older entry holds none of. An entry that holds some of a number
+/// bench's rows and not all of them is still refused.
+#[test]
+fn an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347() {
+    let base = recorded();
+    let row = base["benchmarks"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let mut before = base.clone();
+    before["benchmarks"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|id, _| !id.starts_with("numbers/") && !id.starts_with("numbers_large/"));
+    let mut whole = base.clone();
+    for bench in ["numbers", "numbers_large"] {
+        for id in number_rows(bench) {
+            whole["benchmarks"][id] = row.clone();
+        }
+    }
+    whole["machine"]["cores"] = json!(base["machine"]["cores"].as_u64().unwrap() + 1);
+    let platforms = json!({ key_of(&before): before.clone(), key_of(&whole): whole.clone() });
+    same_rows(platforms.as_object().unwrap()).unwrap();
+
+    let mut partial = before.clone();
+    partial["benchmarks"]["numbers/small/add/4"] = row;
+    let refused = json!({ key_of(&partial): partial, key_of(&whole): whole });
+    assert!(same_rows(refused.as_object().unwrap()).is_err());
+}
+
+/// The pin of [`NUMBER_BENCHES_HELD`] on the committed Apple M1 entry (#1347): that entry with
+/// every row of one number bench deleted holds another set of number benches, and with one row
+/// of it deleted is refused, so neither hand edit passes the file's test.
+#[test]
+fn an_entry_that_loses_a_number_benchs_rows_no_longer_matches_its_pin_1347() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/baseline.json");
+    let baseline: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let key = "macos-aarch64 / Apple M1 / 8 cores";
+    let entry = &baseline["platforms"][key];
+    let pinned = NUMBER_BENCHES_HELD
+        .iter()
+        .find(|(k, _)| *k == key)
+        .unwrap()
+        .1;
+    assert_eq!(number_benches_held(entry), Ok(pinned.to_vec()));
+    for bench in ["numbers", "numbers_large"] {
+        let prefix = format!("{bench}/");
+        let mut gone = entry.clone();
+        gone["benchmarks"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|id, _| !id.starts_with(&prefix));
+        assert_ne!(number_benches_held(&gone), Ok(pinned.to_vec()), "{bench}");
+
+        let mut cut = entry.clone();
+        let one = number_rows(bench).pop().unwrap();
+        cut["benchmarks"].as_object_mut().unwrap().remove(&one);
+        assert!(number_benches_held(&cut).is_err(), "{bench}");
+    }
 }
 
 /// The baseline job of `bench.yml` runs on a hosted Linux runner where neither
