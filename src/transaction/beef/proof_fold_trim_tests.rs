@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use rand::rngs::StdRng;
-use rand::Rng;
+use rand::RngExt;
 
 use super::super::beef_tx::{BeefTx, BEEF_V2};
 use super::iterative_equivalence_tests::legacy_to_beef;
@@ -29,7 +29,7 @@ impl Block {
     /// root. Left as it is where no sibling above level 0 has a complete
     /// subtree in the block.
     pub(super) fn or_expanded(&self, rng: &mut StdRng, path: MerklePath, o: u64) -> MerklePath {
-        if !rng.gen_bool(0.15) {
+        if !rng.random_bool(0.15) {
             return path;
         }
         let leaves = self.levels[0].len() as u64;

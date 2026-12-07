@@ -36,9 +36,8 @@ hmac = "0.13"
 pbkdf2 = { version = "0.13", features = ["hmac"] }
 
 # Elliptic Curves (for later phases)
-# 0.14 for RUSTSEC-2026-0387 (crypto-bigint 0.7). No default features: their `std` turns on
-# `getrandom` 0.4, which has no wasm32-unknown-unknown backend without its own `wasm_js`;
-# keys are drawn from this crate's `getrandom` 0.2 instead (`PrivateKey::random`).
+# 0.14 for RUSTSEC-2026-0387 (crypto-bigint 0.7). No default features: keys are drawn from
+# this crate's one random source (`primitives::random`, `PrivateKey::random`), never the curves'.
 k256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "sha256", "precomputed-tables"] }
 p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "precomputed-tables"] }
 # Named only for its `std` feature: the curves' `precomputed-tables` (the basepoint table) need
@@ -49,8 +48,8 @@ primeorder = { version = "0.14", default-features = false, features = ["std"] }
 crypto-bigint = { version = "0.7.10", default-features = false }
 
 # Symmetric encryption (AES-256-GCM, AES-CBC for ECIES)
-# No default features: the IV is drawn from this crate's `getrandom` 0.2, and the default
-# `getrandom` feature would bring a second random source into every graph.
+# No default features: the IV is drawn from this crate's one random source (`primitives::random`),
+# and the default `getrandom` feature would bring a second path to the source into every graph.
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
@@ -60,9 +59,11 @@ num-bigint = "0.4"
 num-traits = "0.2"
 num-integer = "0.1"
 
-# Randomness
-rand = "0.8"
-getrandom = { version = "0.2", features = ["js"] }
+# Randomness: read by `src/primitives/random.rs` alone (`tests/arch_one_random_source.rs`).
+# `wasm_js` on every build, so a wasm32-unknown-unknown build compiles with or without this
+# crate's `wasm` feature (getrandom 0.4 has no backend there without it); on that target the
+# host must provide `globalThis.crypto.getRandomValues`.
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 # Constant-time operations
 subtle = "2.5"
@@ -165,6 +166,7 @@ dbg_macro = "deny"
 disallowed_types = "allow"
 
 [dev-dependencies]
+rand = "0.10"
 criterion = "0.5"
 tokio = { version = "1.49", features = ["rt", "rt-multi-thread", "macros", "net", "test-util"] }
 memory-stats = "1.2"
@@ -201,7 +203,7 @@ identity = ["auth", "overlay"]
 # wasm `wait_with_timeout` (Peer handshake timeout) polls it: hanging/aborting
 # `Peer::to_peer` in Cloudflare Workers / browser executors. The feature flips
 # `futures-timer` to its `gloo-timers`/`setTimeout` backend, which works there.
-wasm = ["getrandom/js", "dep:futures-timer", "futures-timer/wasm-bindgen", "dep:js-sys"]
+wasm = ["getrandom/wasm_js", "dep:futures-timer", "futures-timer/wasm-bindgen", "dep:js-sys"]
 full = ["primitives", "block", "script", "transaction", "wallet", "messages", "compat", "totp", "auth", "overlay", "storage", "registry", "kvstore", "identity", "socketio"]
 # Native-only (#152): reqwest's futures are not `Send` on wasm32 and its wasm
 # backend has no `ClientBuilder::timeout`, so `build.rs` refuses `http` on a

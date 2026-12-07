@@ -13,8 +13,8 @@
 use std::collections::HashSet;
 
 use rand::rngs::StdRng;
-use rand::seq::SliceRandom;
-use rand::{Rng, SeedableRng};
+use rand::seq::IndexedRandom;
+use rand::{RngExt, SeedableRng};
 
 use super::super::beef_tx::{BeefTx, BEEF_V1, BEEF_V2};
 use super::iterative_equivalence_tests::legacy_to_beef;
@@ -110,12 +110,12 @@ impl Block {
 /// a 32-bit target and 64 on a 64-bit one, so the generated corpus would
 /// differ by width (#96). On a 64-bit target the draw is the `usize` one.
 pub(super) fn index(rng: &mut StdRng, len: usize) -> usize {
-    usize::try_from(rng.gen_range(0..len as u64)).unwrap()
+    usize::try_from(rng.random_range(0..len as u64)).unwrap()
 }
 
 /// A random filler leaf.
 fn filler(rng: &mut StdRng) -> String {
-    to_hex(&rng.gen::<[u8; 32]>())
+    to_hex(&rng.random::<[u8; 32]>())
 }
 
 /// A leaf's hash set to `hash`, its txid flag kept (a duplicate becomes a
@@ -132,16 +132,16 @@ fn set_hash(leaf: &mut MerklePathLeaf, hash: MerkleHash) {
 /// transaction or a filler; a pool transaction is mostly in one block, now
 /// and then in two (the corner).
 fn blocks(rng: &mut StdRng, pool: &[Transaction]) -> Vec<Block> {
-    let count = rng.gen_range(1..=3);
+    let count = rng.random_range(1..=3);
     let mut used: HashSet<usize> = HashSet::new();
     (0..count)
         .map(|b| {
-            let n = rng.gen_range(1..=7);
+            let n = rng.random_range(1..=7);
             let leaves = (0..n)
                 .map(|_| {
                     let i = index(rng, pool.len());
                     let again = used.contains(&i);
-                    if rng.gen_bool(0.6) && (!again || rng.gen_bool(0.15)) {
+                    if rng.random_bool(0.6) && (!again || rng.random_bool(0.15)) {
                         used.insert(i);
                         pool[i].id()
                     } else {
@@ -161,7 +161,7 @@ fn blocks(rng: &mut StdRng, pool: &[Transaction]) -> Vec<Block> {
                     }
                 })
                 .collect();
-            Block::new(800_000 + b as u32 * (1 + rng.gen_range(0..2)), leaves)
+            Block::new(800_000 + b as u32 * (1 + rng.random_range(0..2)), leaves)
         })
         .collect()
 }
@@ -173,23 +173,23 @@ fn blocks(rng: &mut StdRng, pool: &[Transaction]) -> Vec<Block> {
 /// txid alone), V2, or now and then V1 with a txid alone, which the writers
 /// refuse (`merge_beef`'s verdict).
 fn source(rng: &mut StdRng, pool: &[Transaction], blocks: &[Block]) -> Beef {
-    let v1 = rng.gen_bool(0.08);
+    let v1 = rng.random_bool(0.08);
     let mut beef = if v1 {
         Beef::with_version(BEEF_V1)
     } else {
         Beef::new()
     };
-    for _ in 0..rng.gen_range(0..3) {
+    for _ in 0..rng.random_range(0..3) {
         let block = blocks.choose(rng).unwrap();
         let o = index(rng, block.levels[0].len()) as u64;
-        let path = block.path(o, rng.gen_bool(0.7), rng.gen_bool(0.2));
+        let path = block.path(o, rng.random_bool(0.7), rng.random_bool(0.2));
         beef.merge_bump(block.or_expanded(rng, path, o));
     }
-    for _ in 0..rng.gen_range(0..4) {
+    for _ in 0..rng.random_range(0..4) {
         let t = pool.choose(rng).unwrap();
         let id = t.id();
-        match rng.gen_range(0..10) {
-            0 if !v1 || rng.gen_bool(0.5) => {
+        match rng.random_range(0..10) {
+            0 if !v1 || rng.random_bool(0.5) => {
                 beef.merge_txid_only(t.txid());
             }
             1..=5 => {
@@ -199,7 +199,7 @@ fn source(rng: &mut StdRng, pool: &[Transaction], blocks: &[Block]) -> Beef {
                     .collect();
                 if let Some(block) = holding.choose(rng) {
                     let o = block.offset_of(&id).unwrap();
-                    let path = block.path(o, true, rng.gen_bool(0.2));
+                    let path = block.path(o, true, rng.random_bool(0.2));
                     let bi = beef.merge_bump(block.or_expanded(rng, path, o));
                     beef.merge_raw_tx(t.to_binary(), Some(bi)).unwrap();
                 } else {
@@ -260,13 +260,13 @@ fn merge_beefs_answers_as_the_merge_beef_loop_on_generated_bundles() {
     let mut rng = StdRng::seed_from_u64(1165);
     let (mut one_pass, mut by_loop, mut refused, mut by_trim) = (0, 0, 0, 0);
     for case in 0..600 {
-        let pool: Vec<Transaction> = (0..rng.gen_range(2..9)).map(|n| tx(0x51, n)).collect();
+        let pool: Vec<Transaction> = (0..rng.random_range(2..9)).map(|n| tx(0x51, n)).collect();
         let blocks = blocks(&mut rng, &pool);
-        let sources: Vec<Beef> = (0..rng.gen_range(1..5))
+        let sources: Vec<Beef> = (0..rng.random_range(1..5))
             .map(|_| source(&mut rng, &pool, &blocks))
             .collect();
         let mut target = Beef::new();
-        if rng.gen_bool(0.1) {
+        if rng.random_bool(0.1) {
             let held = source(&mut rng, &pool, &blocks);
             let _ = target.merge_beef(&held);
         }
@@ -368,7 +368,7 @@ fn to_beef_writes_the_recursive_walks_bytes_on_generated_graphs() {
     let mut rng = StdRng::seed_from_u64(11650);
     let (mut one_pass, mut by_trim) = (0, 0);
     for case in 0..600 {
-        let pool: Vec<Transaction> = (0..rng.gen_range(2..8)).map(|n| tx(0x81, n)).collect();
+        let pool: Vec<Transaction> = (0..rng.random_range(2..8)).map(|n| tx(0x81, n)).collect();
         let blocks = blocks(&mut rng, &pool);
         let mut subject = Transaction::new();
         let mut proofs = Vec::new();
@@ -381,9 +381,9 @@ fn to_beef_writes_the_recursive_walks_bytes_on_generated_graphs() {
                 .collect();
             if let Some(block) = holding.choose(&mut rng) {
                 let o = block.offset_of(&id).unwrap();
-                let path = block.path(o, rng.gen_bool(0.6), rng.gen_bool(0.2));
+                let path = block.path(o, rng.random_bool(0.6), rng.random_bool(0.2));
                 let mut path = block.or_expanded(&mut rng, path, o);
-                match rng.gen_range(0..12) {
+                match rng.random_range(0..12) {
                     // Not this transaction's leaf.
                     0 => set_hash(&mut path.path[0][0], filler(&mut rng).parse().unwrap()),
                     // A sibling that is wrong.
@@ -568,9 +568,9 @@ fn the_resolved_map_names_the_last_bump_and_its_first_leaf_of_a_hash() {
 fn merge_beefs_into_a_held_target_answers_as_the_loop() {
     let mut rng = StdRng::seed_from_u64(11651);
     for case in 0..2200 {
-        let pool: Vec<Transaction> = (0..rng.gen_range(2..9)).map(|n| tx(0x51, n)).collect();
+        let pool: Vec<Transaction> = (0..rng.random_range(2..9)).map(|n| tx(0x51, n)).collect();
         let blocks = blocks(&mut rng, &pool);
-        let sources: Vec<Beef> = (0..rng.gen_range(1..5))
+        let sources: Vec<Beef> = (0..rng.random_range(1..5))
             .map(|_| source(&mut rng, &pool, &blocks))
             .collect();
         let mut target = Beef::new();

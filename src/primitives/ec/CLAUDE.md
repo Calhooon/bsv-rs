@@ -28,7 +28,7 @@ A 32-byte secp256k1 scalar in range [1, n-1]. Automatically zeros memory on drop
 ```rust
 pub struct PrivateKey {
     // Construction
-    pub fn random() -> Self                           // CSPRNG via OsRng
+    pub fn random() -> Self                           // OS source via primitives::random
     pub fn from_bytes(bytes: &[u8]) -> Result<Self>   // 32 bytes exactly
     pub fn from_hex(hex: &str) -> Result<Self>        // 64 hex chars
     pub fn from_wif(wif: &str) -> Result<Self>        // Base58Check (0x80 or 0xef prefix)

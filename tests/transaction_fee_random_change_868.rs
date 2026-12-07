@@ -234,3 +234,31 @@ fn get_fee_refuses_a_total_past_u64_and_the_output_sum_saturates_868() {
     );
     assert_eq!(tx.total_output_satoshis(), u64::MAX);
 }
+
+/// The digits are drawn from the platform's source (#1338): four change outputs sum to the
+/// change on every run, and the distributions differ over 64 runs.
+#[tokio::test]
+async fn the_random_change_digits_are_drawn_and_the_change_sums_868_1338() {
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..64 {
+        let mut source = Transaction::new();
+        source
+            .add_output(TransactionOutput::new(1_000_000, script()))
+            .unwrap();
+        let mut tx = Transaction::new();
+        tx.add_input(TransactionInput::with_source_transaction(source, 0))
+            .unwrap();
+        for _ in 0..4 {
+            tx.add_output(TransactionOutput::new_change(script()))
+                .unwrap();
+        }
+        tx.fee(Some(100), ChangeDistribution::Random).await.unwrap();
+        let amounts: Vec<u64> = tx.outputs().iter().map(|o| o.satoshis.unwrap()).collect();
+        assert_eq!(amounts.iter().sum::<u64>(), 1_000_000 - 100);
+        seen.insert(amounts);
+    }
+    assert!(
+        seen.len() > 1,
+        "the digits are drawn: the distributions differ"
+    );
+}

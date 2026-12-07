@@ -2,8 +2,8 @@
 
 use super::{
     assert_requested_certificate_set, to_base64, AuthMessage, Error, MessageType, Ordering, Peer,
-    PublicKey, RequestedCertificateSet, Result, RngCore, Transport, VerifiableCertificate,
-    WalletInterface, MAX_CERTIFICATES,
+    PublicKey, RequestedCertificateSet, Result, Transport, VerifiableCertificate, WalletInterface,
+    MAX_CERTIFICATES,
 };
 
 impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
@@ -28,9 +28,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         let mut msg = AuthMessage::new(MessageType::CertificateRequest, my_identity);
 
         // Use simple random bytes for message nonce
-        let mut random_bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut random_bytes);
-        msg.nonce = Some(to_base64(&random_bytes));
+        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
 
         msg.your_nonce = session.peer_nonce.clone();
         msg.initial_nonce = session.session_nonce.clone();
@@ -66,9 +64,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         let mut msg = AuthMessage::new(MessageType::CertificateResponse, my_identity);
 
         // Use simple random bytes for message nonce
-        let mut random_bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut random_bytes);
-        msg.nonce = Some(to_base64(&random_bytes));
+        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
 
         msg.your_nonce = session.peer_nonce.clone();
         msg.initial_nonce = session.session_nonce.clone();

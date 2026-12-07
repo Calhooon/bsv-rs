@@ -94,6 +94,12 @@ impl Schnorr {
     /// # Returns
     ///
     /// A Schnorr proof that can be verified without revealing the private key
+    ///
+    /// # Errors
+    ///
+    /// `CryptoError` where the platform's random source refuses the nonce's
+    /// draw (`the platform random source failed: ...`), or where `B` cannot be
+    /// multiplied by the nonce.
     pub fn generate_proof(
         a: &PrivateKey,
         big_a: &PublicKey,
@@ -101,7 +107,9 @@ impl Schnorr {
         big_s: &PublicKey,
     ) -> Result<SchnorrProof> {
         // Generate random nonce r
-        let r = PrivateKey::random();
+        let r = crate::primitives::random::try_key_by_rejection(|bytes| {
+            PrivateKey::from_bytes(bytes).ok()
+        })?;
 
         // R = r*G (public key from nonce)
         let big_r = r.public_key();

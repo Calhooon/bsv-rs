@@ -209,8 +209,8 @@ from the resolved lockfile (the three above and `full,http,websocket`) and
 fails on a crate held in two versions that
 [duplicate-versions.txt](duplicate-versions.txt) does not hold, on a row
 whose semver lines moved and on a row whose pair ended; the list is one row
-a crate with its graphs, lines and reason, its totals (11 rows; 11, 11, 2
-and 3 a graph; 22 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
+a crate with its graphs, lines and reason, its totals (12 rows; 12, 12, 1
+and 2 a graph; 24 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
 added or widened is a change of that test in the same diff. The table below is the
 census the list was written from, the same eleven on 2026-11-14 at
 `80532565`.
@@ -234,6 +234,10 @@ the wasm32 slice, five in the defaults; the census in
 Since the census the cipher crates are on aes-gcm 0.11 (no default features), aes 0.9
 and cbc 0.2, which share `crypto-common` and `cpufeatures` with the curves and hashes: the
 two pairs are left in `all` and `native` alone, through sha1 0.10 under tungstenite 0.24.
+The library then draws through `getrandom` 0.4 alone (`wasm_js` on every build, read by the one
+crate-private module `primitives::random`), with `rand` 0.10 a development dependency: the
+`rand_core` pair leaves the wasm32 slice and the defaults, and the `getrandom`, `rand_core` and
+`rand` pairs are left in `all` and `native` alone, through rand 0.8 under tungstenite 0.24.
 
 **Semver.** `cargo-semver-checks` on every pull request that changes code,
 one step for both lines, its rule chosen by the pull request's base

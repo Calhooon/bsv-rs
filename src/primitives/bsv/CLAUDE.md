@@ -485,7 +485,7 @@ A share whose tag is 4 base58 characters (`...2.GuMr`) was written by bsv-rs 0.8
 ### Shamir Secret Sharing
 - Threshold must be >= 2 and <= 255 (1-of-N is just copying)
 - All arithmetic is modulo the secp256k1 field prime
-- Polynomial coefficients generated from `PrivateKey::random()`, the coordinates' seed and draws from `OsRng`
+- Polynomial coefficients, the coordinates' seed and their draws from the crate's one random source (`primitives::random`; the coefficients by its fallible key rejection loop), a failed draw the source's error
 - Store shares in separate secure locations
 - Never store more than (threshold - 1) shares together
 - No share is printed by `Debug` (`KeyShares`, `PointInFiniteField`, `Polynomial`; `tests/secret_debug.rs`, the secret Debug lane of 2026-11-10); `to_backup_format` and `Display` are the explicit conversions

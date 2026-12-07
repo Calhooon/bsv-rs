@@ -84,10 +84,15 @@ impl SymmetricKey {
     ///
     /// let key = SymmetricKey::random();
     /// ```
-    #[allow(clippy::expect_used)] // #134: an infallible public signature; a Result here is a breaking change
+    ///
+    /// # Panics
+    ///
+    /// Where the platform's random source refuses the draw, with the message
+    /// `Failed to generate random bytes: <reason>` (an infallible public
+    /// signature, #134; the key is never drawn from another source).
     pub fn random() -> Self {
         let mut key = [0u8; KEY_SIZE];
-        getrandom::getrandom(&mut key).expect("Failed to generate random bytes");
+        crate::primitives::random::fill_or_panic(&mut key, "Failed to generate random bytes");
         Self { key }
     }
 
@@ -190,8 +195,7 @@ impl SymmetricKey {
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         // Generate random 32-byte IV
         let mut iv = [0u8; IV_SIZE];
-        getrandom::getrandom(&mut iv)
-            .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {e}")))?;
+        crate::primitives::random::try_fill_worded(&mut iv, "Failed to generate IV")?;
 
         // The same cipher and output layout, with the IV drawn above
         self.encrypt_with_iv(&iv, plaintext)

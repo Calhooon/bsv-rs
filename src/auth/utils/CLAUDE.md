@@ -522,7 +522,7 @@ cargo test --features auth validation
 - `crate::wallet` - `WalletInterface`, HMAC operations, certificate queries
 - `crate::auth::certificates` - `VerifiableCertificate`, `Certificate`
 - `crate::auth::types` - `AuthMessage`, `RequestedCertificateSet`
-- `rand` - Secure random generation
+- `primitives::random` - the crate's one random source
 
 ## Related Documentation
 

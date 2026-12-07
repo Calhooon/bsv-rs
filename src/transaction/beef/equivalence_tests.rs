@@ -19,7 +19,7 @@ pub(super) mod iterative_equivalence_tests {
     use crate::transaction::{TransactionInput, TransactionOutput};
     use rand::rngs::StdRng;
     use rand::seq::SliceRandom;
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     // ---- the 0.3.34 forms, verbatim but for being free functions ----
 
@@ -280,7 +280,7 @@ pub(super) mod iterative_equivalence_tests {
     // ---- the random BEEFs ----
 
     fn random_txid(rng: &mut StdRng) -> String {
-        let bytes: [u8; 32] = rng.gen();
+        let bytes: [u8; 32] = rng.random();
         to_hex(&bytes)
     }
 
@@ -294,30 +294,30 @@ pub(super) mod iterative_equivalence_tests {
         let mut made: Vec<(String, u32)> = Vec::new();
         for _ in 0..n {
             let mut tx = Transaction::new();
-            let inputs = rng.gen_range(1..=3);
+            let inputs = rng.random_range(1..=3);
             for _ in 0..inputs {
-                let (txid, vout) = if made.is_empty() || rng.gen_bool(0.1) {
+                let (txid, vout) = if made.is_empty() || rng.random_bool(0.1) {
                     (random_txid(rng), 0)
                 } else {
-                    let (txid, outputs) = &made[rng.gen_range(0..made.len())];
-                    (txid.clone(), rng.gen_range(0..*outputs))
+                    let (txid, outputs) = &made[rng.random_range(0..made.len())];
+                    (txid.clone(), rng.random_range(0..*outputs))
                 };
                 let mut input = TransactionInput::new(txid.parse().unwrap(), vout);
                 input.unlocking_script = Some(UnlockingScript::new());
                 tx.inputs_mut().push(input);
             }
-            let outputs = rng.gen_range(1..=3);
+            let outputs = rng.random_range(1..=3);
             for _ in 0..outputs {
                 tx.outputs_mut().push(TransactionOutput::new(
-                    rng.gen_range(1..10_000),
+                    rng.random_range(1..10_000),
                     lock.clone(),
                 ));
             }
             let txid = tx.id();
-            if rng.gen_bool(0.05) {
+            if rng.random_bool(0.05) {
                 beef.merge_txid_only(txid.parse().unwrap());
-            } else if rng.gen_bool(0.2) {
-                let height = rng.gen_range(800_000..800_003);
+            } else if rng.random_bool(0.2) {
+                let height = rng.random_range(800_000..800_003);
                 let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
                     txid.parse().unwrap(),
                     height,
@@ -330,8 +330,8 @@ pub(super) mod iterative_equivalence_tests {
             }
             made.push((txid, outputs as u32));
         }
-        for _ in 0..rng.gen_range(0..3) {
-            let repeat = beef.txs()[rng.gen_range(0..beef.txs().len())].clone();
+        for _ in 0..rng.random_range(0..3) {
+            let repeat = beef.txs()[rng.random_range(0..beef.txs().len())].clone();
             beef.rows_mut().0.push(repeat);
         }
         beef.rows_mut().0.shuffle(rng);
@@ -386,7 +386,7 @@ pub(super) mod iterative_equivalence_tests {
     fn the_iterative_sort_orders_exactly_as_the_rescan_did() {
         let mut rng = StdRng::seed_from_u64(57);
         for round in 0..300 {
-            let n = rng.gen_range(1..40);
+            let n = rng.random_range(1..40);
             let beef = random_beef(&mut rng, n);
             let mut new = beef.clone();
             let mut old = beef.clone();
@@ -410,9 +410,9 @@ pub(super) mod iterative_equivalence_tests {
         let mut rng = StdRng::seed_from_u64(35);
         let mut linked = 0;
         for round in 0..300 {
-            let n = rng.gen_range(1..40);
+            let n = rng.random_range(1..40);
             let mut beef = random_beef(&mut rng, n);
-            if rng.gen_bool(0.5) {
+            if rng.random_bool(0.5) {
                 beef.sort_txs();
             }
             for txid in txids(&beef) {
@@ -434,13 +434,13 @@ pub(super) mod iterative_equivalence_tests {
         let mut rng = StdRng::seed_from_u64(2026);
         let mut compared = 0;
         for round in 0..200 {
-            let n = rng.gen_range(1..30);
+            let n = rng.random_range(1..30);
             let beef = random_beef(&mut rng, n);
             for txid in txids(&beef) {
                 let Ok(Some(mut tx)) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
                     continue;
                 };
-                if rng.gen_bool(0.3) {
+                if rng.random_bool(0.3) {
                     strip_source_txids(&mut tx);
                 }
                 for allow_partial in [false, true] {
@@ -471,7 +471,7 @@ pub(super) mod iterative_equivalence_tests {
     fn the_iterative_clone_copies_exactly_what_the_derived_clone_did() {
         let mut rng = StdRng::seed_from_u64(5);
         for _ in 0..100 {
-            let n = rng.gen_range(1..30);
+            let n = rng.random_range(1..30);
             let beef = random_beef(&mut rng, n);
             for txid in txids(&beef) {
                 let Ok(Some(tx)) = beef.find_atomic_transaction(txid.parse().unwrap()) else {

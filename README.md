@@ -264,7 +264,7 @@ use bsv_rs::primitives::{sha256, to_hex, PrivateKey};
 
 fn main() {
     // A fresh secp256k1 key pair. `PrivateKey::random()` draws from the platform
-    // RNG (`getrandom`; on wasm32 with the `wasm` feature, the JS host's).
+    // RNG (`getrandom`; on wasm32, the JS host's `crypto.getRandomValues`).
     let private_key = PrivateKey::random();
     let public_key = private_key.public_key();
 

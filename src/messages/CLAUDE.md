@@ -266,7 +266,7 @@ This module depends on:
 - `crate::primitives` - `PrivateKey`, `PublicKey`, `SymmetricKey`, `Signature`, `sha256`, `to_base64`
 - `crate::wallet::KeyDeriver` - BRC-42 key derivation and `anyone_key()`
 - `crate::error::{Error, Result}` - Unified error types
-- `rand` - Random key ID generation
+- `primitives::random` - the crate's one random source (key IDs, IVs)
 - `hex` - Error message formatting
 
 ## Testing

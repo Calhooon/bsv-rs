@@ -58,16 +58,17 @@ const SCRIPT: &str = ".github/scripts/duplicate_versions.py";
 const CI: &str = ".github/workflows/ci.yml";
 
 /// The rows of the list: one a crate held in more than one version in some graph.
-const ROWS: usize = 11;
+const ROWS: usize = 12;
 
 /// The rows naming each graph, in the list's order of graphs: `cargo deny`'s duplicate
-/// warnings on the same lockfile for `all`, `wasm32` and `default` (11, 2 and 3 since the
-/// cipher crates share `crypto-common` and `cpufeatures` with the rest of the graph), `native` (`full,http,websocket`) the same eleven as `all`.
-const TOTALS: [(&str, usize); 4] = [("all", 11), ("native", 11), ("wasm32", 2), ("default", 3)];
+/// warnings on the same lockfile for `all`, `wasm32` and `default` (12, 1 and 2 since the
+/// library draws through `getrandom` 0.4 alone, `rand` 0.10 a development dependency, while
+/// tungstenite 0.24 under `websocket` keeps `rand` 0.8), `native` (`full,http,websocket`) the same twelve as `all`.
+const TOTALS: [(&str, usize); 4] = [("all", 12), ("native", 12), ("wasm32", 1), ("default", 2)];
 
-/// The lines the rows hold, summed over the rows (eleven pairs on 2026-11-14): a row that
+/// The lines the rows hold, summed over the rows (twelve pairs): a row that
 /// admits a third line moves this, so it cannot be widened in the list alone.
-const LINES: usize = 22;
+const LINES: usize = 24;
 
 const RUN_TESTS: &str =
     "          python3 -B -m unittest discover -s .github/scripts -p 'test_duplicate_versions.py' || result=1\n";
@@ -336,10 +337,10 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&added),
         [
-            format!("{LIST}: 12 rows, pinned 11: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"),
-            format!("{LIST}: 12 rows name `all`, pinned 11: read the change, then move TOTALS in the same diff"),
-            format!("{LIST}: 12 rows name `native`, pinned 11: read the change, then move TOTALS in the same diff"),
-            format!("{LIST}: 24 lines over the rows, pinned 22: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"),
+            format!("{LIST}: 13 rows, pinned 12: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"),
+            format!("{LIST}: 13 rows name `all`, pinned 12: read the change, then move TOTALS in the same diff"),
+            format!("{LIST}: 13 rows name `native`, pinned 12: read the change, then move TOTALS in the same diff"),
+            format!("{LIST}: 26 lines over the rows, pinned 24: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"),
         ]
     );
 
@@ -350,9 +351,9 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     let dropped = format!("{}{}", &list[..at], &list[end..]);
     let errors = list_errors(&dropped);
     assert_eq!(errors.len(), 4, "{errors:?}");
-    assert!(errors[0].contains("10 rows, pinned 11"), "{errors:?}");
+    assert!(errors[0].contains("11 rows, pinned 12"), "{errors:?}");
     assert!(
-        errors[3].contains("20 lines over the rows, pinned 22"),
+        errors[3].contains("22 lines over the rows, pinned 24"),
         "{errors:?}"
     );
 
@@ -360,7 +361,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&widened),
         [format!(
-            "{LIST}: 3 rows name `wasm32`, pinned 2: read the change, then move TOTALS in the same diff"
+            "{LIST}: 2 rows name `wasm32`, pinned 1: read the change, then move TOTALS in the same diff"
         )]
     );
 
@@ -371,7 +372,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&by_a_line),
         [format!(
-            "{LIST}: 23 lines over the rows, pinned 22: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"
+            "{LIST}: 25 lines over the rows, pinned 24: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"
         )]
     );
 }

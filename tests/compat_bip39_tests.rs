@@ -531,7 +531,7 @@ fn test_entropy_with_checksum() {
 fn test_random_entropy_roundtrip_128() {
     for _ in 0..100 {
         let mut entropy = [0u8; 16];
-        getrandom::getrandom(&mut entropy).unwrap();
+        getrandom::fill(&mut entropy).unwrap();
         let mnemonic = Mnemonic::from_entropy(&entropy).unwrap();
         assert!(mnemonic.is_valid());
         assert_eq!(mnemonic.entropy(), entropy);
@@ -542,7 +542,7 @@ fn test_random_entropy_roundtrip_128() {
 fn test_random_entropy_roundtrip_160() {
     for _ in 0..100 {
         let mut entropy = [0u8; 20];
-        getrandom::getrandom(&mut entropy).unwrap();
+        getrandom::fill(&mut entropy).unwrap();
         let mnemonic = Mnemonic::from_entropy(&entropy).unwrap();
         assert!(mnemonic.is_valid());
         assert_eq!(mnemonic.entropy(), entropy);
@@ -553,7 +553,7 @@ fn test_random_entropy_roundtrip_160() {
 fn test_random_entropy_roundtrip_192() {
     for _ in 0..100 {
         let mut entropy = [0u8; 24];
-        getrandom::getrandom(&mut entropy).unwrap();
+        getrandom::fill(&mut entropy).unwrap();
         let mnemonic = Mnemonic::from_entropy(&entropy).unwrap();
         assert!(mnemonic.is_valid());
         assert_eq!(mnemonic.entropy(), entropy);
@@ -564,7 +564,7 @@ fn test_random_entropy_roundtrip_192() {
 fn test_random_entropy_roundtrip_224() {
     for _ in 0..100 {
         let mut entropy = [0u8; 28];
-        getrandom::getrandom(&mut entropy).unwrap();
+        getrandom::fill(&mut entropy).unwrap();
         let mnemonic = Mnemonic::from_entropy(&entropy).unwrap();
         assert!(mnemonic.is_valid());
         assert_eq!(mnemonic.entropy(), entropy);
@@ -575,7 +575,7 @@ fn test_random_entropy_roundtrip_224() {
 fn test_random_entropy_roundtrip_256() {
     for _ in 0..100 {
         let mut entropy = [0u8; 32];
-        getrandom::getrandom(&mut entropy).unwrap();
+        getrandom::fill(&mut entropy).unwrap();
         let mnemonic = Mnemonic::from_entropy(&entropy).unwrap();
         assert!(mnemonic.is_valid());
         assert_eq!(mnemonic.entropy(), entropy);

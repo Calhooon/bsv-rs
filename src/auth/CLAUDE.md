@@ -562,7 +562,7 @@ The auth module uses:
 - `serde`, `serde_json` - Serialization
 - `ryu-js` - ECMAScript number formatting in certificate-request preimages (#426)
 - `indexmap` - `RequestedCertificateTypes`, the requested set's `types` in insertion order (#288); the certificates' field and keyring maps (#394); through `wallet` since #385
-- `rand` - Random number generation
+- `primitives::random` - the crate's one random source (nonces, request ids, serial numbers)
 - `reqwest` - HTTP client (with `http` feature)
 - `tokio-tungstenite` - WebSocket client (with `websocket` feature)
 - `futures-util` - Stream/Sink utilities for WebSocket (with `websocket` feature)

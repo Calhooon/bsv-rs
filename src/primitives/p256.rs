@@ -31,10 +31,7 @@ use crate::primitives::hash::sha256;
 use p256::ecdsa::signature::hazmat::PrehashSigner;
 use p256::ecdsa::{Signature as P256EcdsaSignature, SigningKey, VerifyingKey};
 use p256::elliptic_curve::sec1::FromSec1Point;
-use p256::elliptic_curve::zeroize::Zeroizing;
 use p256::{PublicKey as P256InternalPublicKey, SecretKey};
-use rand::rngs::OsRng;
-use rand::RngCore;
 
 /// The P-256 curve order divided by 2, used for low-S normalization.
 /// n/2 = 0x7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8
@@ -74,18 +71,20 @@ impl P256PrivateKey {
     ///
     /// let key = P256PrivateKey::random();
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// Where the platform's random source refuses the draw, with the message
+    /// `Error: <reason>`: the signature cannot fail, and the key is never drawn
+    /// from another source.
     pub fn random() -> Self {
         // Rejection sampling over the OS CSPRNG, as p256 0.13's `SecretKey::random`
         // sampled: 32 uniform bytes are a key unless they are zero or at least n.
-        loop {
-            let mut bytes = Zeroizing::new([0u8; 32]);
-            OsRng.fill_bytes(&mut bytes[..]);
-            if let Ok(secret_key) = SecretKey::from_slice(&bytes[..]) {
-                return Self {
-                    inner: SigningKey::from(secret_key),
-                };
-            }
-        }
+        crate::primitives::random::key_by_rejection(|bytes| {
+            SecretKey::from_slice(bytes).ok().map(|secret_key| Self {
+                inner: SigningKey::from(secret_key),
+            })
+        })
     }
 
     /// Creates a private key from raw 32-byte secret.

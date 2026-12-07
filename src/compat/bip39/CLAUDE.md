@@ -342,7 +342,7 @@ Internal SDK dependencies:
 - `crate::Error` and `crate::Result` - Error types
 
 External dependencies:
-- `getrandom` - Cryptographically secure random number generation
+- `primitives::random` - the crate's one random source (`getrandom`)
 
 ## Cross-SDK Compatibility
 

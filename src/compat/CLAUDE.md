@@ -495,7 +495,7 @@ Uses existing SDK primitives:
 - `primitives::ec::PrivateKey`, `PublicKey`, `Signature` - EC operations
 - `primitives::ec::calculate_recovery_id`, `recover_public_key` - ECDSA recovery (BSM)
 - `primitives::BigNumber` - Modular arithmetic (BIP-32)
-- `getrandom` - Random entropy generation
+- `primitives::random` - the crate's one random source (entropy, seeds)
 - `aes`, `cbc` - AES-CBC encryption (ECIES)
 - `subtle` - Constant-time comparison (ECIES)
 - `base64` - Base64 encoding/decoding (ECIES convenience functions)

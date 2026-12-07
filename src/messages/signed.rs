@@ -22,6 +22,11 @@ use super::SIGNED_VERSION;
 /// The signature bytes in wire format:
 /// `[version: 4] [sender_pubkey: 33] [recipient: 1 or 33] [keyID: 32] [signature: DER]`
 ///
+/// # Errors
+///
+/// `CryptoError` where the platform's random source refuses the key ID's
+/// draw (`the platform random source failed: ...`).
+///
 /// # Example
 ///
 /// ```rust
@@ -39,7 +44,7 @@ use super::SIGNED_VERSION;
 /// ```
 pub fn sign(message: &[u8], signer: &PrivateKey, verifier: Option<&PublicKey>) -> Result<Vec<u8>> {
     // Generate random 32-byte key ID
-    let key_id: [u8; 32] = rand::random();
+    let key_id: [u8; 32] = crate::primitives::random::try_bytes32()?;
     sign_with(message, signer, verifier, key_id)
 }
 
