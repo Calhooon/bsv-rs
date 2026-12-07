@@ -2951,6 +2951,11 @@ transaction/beef.rs	struct SortResult		pub not_valid: Vec<Txid>
 transaction/beef.rs	struct SortResult		pub txid_only: Vec<Txid>
 transaction/beef.rs	struct SortResult		pub valid: Vec<Txid>
 transaction/beef.rs	struct SortResult		pub with_missing_inputs: Vec<Txid>
+transaction/beef/../parse_budget_forms.rs	impl BeefParseBudget		pub fn per_element_overhead_multiple(max_overhead_per_wire_byte: u64) -> Self
+transaction/beef/../parse_budget_forms.rs	impl BeefParseBudget		pub fn per_parse_bytes(max_parse_overhead_bytes: Option<u64>) -> Self
+transaction/beef/../parse_budget_forms.rs	impl BeefParseBudget		pub fn remaining(&self) -> Option<u64>
+transaction/beef/../parse_budget_forms.rs	impl BeefParseBudget		pub fn shared(total_bytes: u64) -> Self
+transaction/beef/../parse_budget_forms.rs	impl BeefParseBudget		pub fn unbounded() -> Self
 transaction/beef/in_memory.rs			impl AtomicNode for AtomicEntry
 transaction/beef/in_memory.rs	impl Bump		pub fn to_merkle_path(&self) -> crate::Result<MerklePath>
 transaction/beef/index.rs	impl Beef		pub fn edit_tx<R>(&mut self, txid: Txid, edit: impl FnOnce(&mut Transaction) -> R) -> Result<R>
@@ -3007,11 +3012,6 @@ transaction/beef/parse_budget.rs			impl Default for BeefParseBudget
 transaction/beef/parse_budget.rs			impl Drop for SharedReservation
 transaction/beef/parse_budget.rs		#[derive(Debug, Clone)]	pub struct BeefParseBudget(ParseBudgetRepr)
 transaction/beef/parse_budget.rs	impl Beef		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
-transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn per_element_overhead_multiple(max_overhead_per_wire_byte: u64) -> Self
-transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn per_parse_bytes(max_parse_overhead_bytes: Option<u64>) -> Self
-transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn remaining(&self) -> Option<u64>
-transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn shared(total_bytes: u64) -> Self
-transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn unbounded() -> Self
 transaction/beef/parse_budget.rs	impl MerklePath		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_atomic_beef_with_parse_budget(beef: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_subject_with_budget(beef: &[u8], txid: Option<Txid>, budget: &BeefParseBudget) -> Result<Self>
