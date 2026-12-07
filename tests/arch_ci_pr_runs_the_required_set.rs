@@ -9,7 +9,7 @@
 //! that runs but cannot refuse is load on GitHub and noise; a job that could
 //! refuse but is not required is a hole. The jobs a required job `needs` are
 //! part of it (`Plan pinned dependents` and each `dependent (<id>)` decide
-//! `dependents`). A dispatch on each line (the nightly's, the sync's) and a
+//! `dependents`). A dispatch on each line (the nightly's, one by hand) and a
 //! tag's call from release.yml (its event the tag's push) run every job, save
 //! the few named in [`NOT_ON_THE_FULL_SET`], and every cell of the test
 //! matrix. The jobs that judge something other than the commit live in
@@ -143,7 +143,7 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
     (
         "main-in-beta",
         "beta-dispatch",
-        "a push to beta and the sync's dispatch run it; the nightly's dispatch does not",
+        "a push to beta runs it; the nightly's dispatch does not",
     ),
     (
         "main-in-beta",

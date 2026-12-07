@@ -2,26 +2,23 @@
 //!
 //! `.github/scripts/line.sh` answers `one` once `main`'s history holds `ONE_LINE_COMMIT` (the
 //! release's one merge of `beta`'s history puts it there), `two` before, or refuses with words.
-//! Three workflows act on a line and read it before anything else:
+//! Two workflows act on a line and read it before anything else (the workflow that picked
+//! `main`'s commits onto `beta` is removed, #1357):
 //!
-//! - the sync (`sync-main-into-beta.yml`): its `line` job reads the line; its `sync` job, which
-//!   fetches `beta`, picks, pushes, opens the pull request and dispatches its checks and stage R,
-//!   runs on two lines alone; on one line the run ends green with one line of words;
 //! - the weekly run (`weekly.yml`): its `line` job's answer is the ref every dispatch and the
 //!   issue name (`beta` on two lines, `main` on one);
 //! - the nightly's full-run leg for `beta` (`nightly.yml`'s `ci-full-beta`): its dispatch runs
 //!   on two lines alone; on one line the job says so in one line and dispatches nothing.
 //!
 //! A refusal of the reader fails each. These tests live beside `arch_ci_one_line.rs`, which holds
-//! the reader and the two guards of `ci.yml` (#1235): this file holds the three workflows, each
+//! the reader and the two guards of `ci.yml` (#1235): this file holds the two workflows, each
 //! step's own lines run under `bash` in clones of a small repository built here with `git` in a
 //! temporary directory (`line.sh` written into each clone, its constant that repository's commit
 //! of `beta`), across the states of the line: two lines, the release's own push, `beta` removed
 //! after it, a shallow or failed read, and a run whose checkout is `beta`'s tip (THE TRAP: the
 //! reader reads `main`'s history, never the run's own). No network: the only remote is a
 //! directory, and `git` reads no global or system configuration. Run on Unix alone (a Windows
-//! cell reads the lexical half). The whole texts are pinned besides: the sync's by
-//! `SYNC_FILE_DIGEST` (`arch_ci_lines.rs`), the weekly's `line` step by `LINE_STEP`
+//! cell reads the lexical half). The weekly's `line` step is pinned besides by `LINE_STEP`
 //! (`arch_ci_weekly_1025.rs`).
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)] // Test assertions.
 
@@ -31,11 +28,9 @@ use std::process::Command;
 
 const LINE: &str = ".github/scripts/line.sh";
 const THE_COMMIT: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
-const SYNC: &str = ".github/workflows/sync-main-into-beta.yml";
 const WEEKLY: &str = ".github/workflows/weekly.yml";
 const NIGHTLY: &str = ".github/workflows/nightly.yml";
 const LINE_STEP_NAME: &str = "      - name: Read the line on origin's main\n";
-const PICK_STEP_NAME: &str = "      - name: Cherry-pick main's commits onto beta\n";
 
 fn read(path: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
@@ -83,9 +78,9 @@ fn script(step: &str) -> String {
         .join("\n")
 }
 
-/// The three steps that read the line: `(what, its job, its script)`.
+/// The two steps that read the line: `(what, its job, its script)`.
 fn line_steps() -> Vec<(&'static str, String, String)> {
-    [(SYNC, "line"), (WEEKLY, "line"), (NIGHTLY, "ci-full-beta")]
+    [(WEEKLY, "line"), (NIGHTLY, "ci-full-beta")]
         .into_iter()
         .map(|(file, key)| {
             let text = read(file);
@@ -180,7 +175,7 @@ impl World {
             "the prerelease tagged v0.9.0-beta.13",
         );
         world.commit("src.txt", "2\n", "beta later");
-        // a landing on main that beta lacks: what the sync picks while there are two lines
+        // a landing on main that beta lacks, while there are two lines
         git(&o, &["checkout", "-q", "-b", "landed", "main"]);
         world.commit("fix.txt", "a fix\n", "a fix landed on main");
         // the release's merge of beta's tip, its tree beta's
@@ -286,36 +281,6 @@ fn unix() -> bool {
     true
 }
 
-/// The sync as the runner runs it in `clone`: the `line` job's step, then the `sync` job's
-/// `if:` read from the job's text and judged on that step's output (no `if:`: the job runs),
-/// then, when it holds, the `sync` job's pick step. `(the line step, the pick if it ran)`.
-fn run_sync(clone: &Path) -> (Ran, Option<Ran>) {
-    let sync = read(SYNC);
-    let line = script(step(job(&sync, "line"), LINE_STEP_NAME));
-    let sync_job = job(&sync, "sync");
-    let ran = run(clone, &line, &[]);
-    let runs = match sync_job.lines().find_map(|l| l.strip_prefix("    if: ")) {
-        None => true,
-        Some(gate) => {
-            let (lhs, rhs) = gate
-                .split_once(" == ")
-                .unwrap_or_else(|| panic!("the sync job's `if:` is no comparison: {gate}"));
-            assert_eq!(lhs, "needs.line.outputs.line", "{gate}");
-            let answer = ran
-                .outputs
-                .lines()
-                .find_map(|l| l.strip_prefix("line="))
-                .unwrap_or("");
-            ran.code == 0 && answer == rhs.trim_matches('\'')
-        }
-    };
-    let pick = runs.then(|| {
-        let pick = script(step(sync_job, PICK_STEP_NAME));
-        run(clone, &pick, &[("SYNC_BRANCH", "sync/main-into-beta")])
-    });
-    (ran, pick)
-}
-
 /// What each workflow's line step answers in a clone, by file: `(code, words, outputs)`
 /// checked against two lines or one.
 fn assert_line(what: &str, ran: &Ran, one: bool) {
@@ -377,39 +342,6 @@ fn every_flow_reads_the_line_first_on_mains_history_and_never_on_its_own_ref() {
         // the line step follows the job's checkout directly
         assert_eq!(checkout.matches("      - ").count(), 1, "{what}");
     }
-    // the sync: the line job, first; the sync job needing it and running on two lines alone;
-    // every act of the sync (a fetch of beta, a push, a pull request, a label, a dispatch) in
-    // the sync job
-    let sync = read(SYNC);
-    let line_job = job(&sync, "line");
-    let sync_job = job(&sync, "sync");
-    assert!(sync.find("\n  line:\n").unwrap() < sync.find("\n  sync:\n").unwrap());
-    assert!(sync_job.starts_with(
-        "  sync:\n    name: Sync main into beta\n    needs: [line]\n    if: needs.line.outputs.line == 'two'\n"
-    ));
-    assert!(line_job.contains("      line: ${{ steps.line.outputs.line }}\n"));
-    for act in [
-        "git fetch --no-tags origin main beta",
-        "git push",
-        "gh pr ",
-        "gh label",
-        "gh workflow run",
-        "gh api --method POST",
-    ] {
-        assert!(!line_job.contains(act), "the sync's line job holds `{act}`");
-        assert!(sync_job.contains(act), "the sync job lacks `{act}`");
-        assert_eq!(
-            sync.matches(act).count(),
-            sync_job.matches(act).count(),
-            "`{act}` stands outside the sync job"
-        );
-    }
-    let jobs: Vec<&str> = sync
-        .lines()
-        .skip_while(|l| *l != "jobs:")
-        .filter(|l| l.starts_with("  ") && !l.starts_with("   ") && l.ends_with(':'))
-        .collect();
-    assert_eq!(jobs, ["  line:", "  sync:"]);
     // the nightly: the leg's dispatch runs on two lines alone; main's leg reads no line
     let nightly = read(NIGHTLY);
     let beta = job(&nightly, "ci-full-beta");
@@ -435,7 +367,7 @@ fn every_flow_reads_the_line_first_on_mains_history_and_never_on_its_own_ref() {
 }
 
 #[test]
-fn two_lines_each_flow_acts_on_beta_and_the_sync_picks_main_s_commit() {
+fn two_lines_each_flow_acts_on_beta() {
     if !unix() {
         return;
     }
@@ -446,24 +378,6 @@ fn two_lines_each_flow_acts_on_beta_and_the_sync_picks_main_s_commit() {
     for (what, _, script) in &steps {
         assert_line(what, &run(&clone, script, &[]), false);
     }
-    // the sync, run as the runner runs it: its `if:` holds and its pick then does what it
-    // did: it finds the commit beta lacks and picks it
-    let (line, ran) = run_sync(&clone);
-    assert_line(SYNC, &line, false);
-    let ran = ran.expect("two lines: the sync job runs");
-    assert_eq!(ran.code, 0, "{}", ran.text);
-    assert!(ran.outputs.contains("state=clean\n"), "{}", ran.outputs);
-    assert!(ran.outputs.contains("push=true\n"), "{}", ran.outputs);
-    let landed = git(&world.origin, &["rev-parse", "landed"]);
-    let log = git(&clone, &["log", "-1", "--format=%B", "HEAD"]);
-    assert!(
-        log.contains(&format!("(cherry picked from commit {landed})")),
-        "{log}"
-    );
-    assert_eq!(
-        git(&clone, &["rev-parse", "HEAD^"]),
-        git(&clone, &["rev-parse", "origin/beta"])
-    );
 }
 
 #[test]
@@ -480,30 +394,16 @@ fn the_releases_own_push_reads_one_line_and_beta_removed_after_still_does() {
     for (what, _, script) in &steps {
         assert_line(what, &run(&clone, script, &[]), true);
     }
-    // the sync, run as the runner runs it: its `if:` fails on the line job's answer, so the
-    // pick never runs, and the run leaves every ref of origin as it found them (no sync
-    // branch pushed, nothing of beta touched)
-    let refs = git(&world.origin, &["for-each-ref"]);
-    let (line, pick) = run_sync(&clone);
-    assert_line(SYNC, &line, true);
-    assert!(pick.is_none(), "one line: the sync job ran its pick");
-    assert_eq!(git(&world.origin, &["for-each-ref"]), refs);
-    assert!(!refs.contains("refs/heads/sync/"), "{refs}");
-    // the weekly's six and its issue then name main (the job's `if:`s and the sync's are the
-    // runner's: held lexically by the test above and arch_ci_weekly_1025.rs)
+    // the weekly's six and its issue then name main (the job's `if:`s are the runner's: held
+    // lexically by the test above and arch_ci_weekly_1025.rs)
     let weekly = read(WEEKLY);
     assert!(weekly.contains("          title=\"weekly: ${LINE_REF}\"\n"));
-    // beta removed after the merge: still one line, each line step green, where the sync job's
-    // own pick, which the one-line answer skips, would fail at its fetch of beta
+    // beta removed after the merge: still one line, each line step green
     git(&world.origin, &["branch", "-D", "beta"]);
     let clone = world.clone(&[], "main");
     for (what, _, script) in &steps {
         assert_line(what, &run(&clone, script, &[]), true);
     }
-    let sync = read(SYNC);
-    let pick = script(step(job(&sync, "sync"), PICK_STEP_NAME));
-    let ran = run(&clone, &pick, &[("SYNC_BRANCH", "sync/main-into-beta")]);
-    assert_ne!(ran.code, 0, "the pick ran without beta: {}", ran.text);
 }
 
 #[test]

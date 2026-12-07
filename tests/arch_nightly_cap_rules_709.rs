@@ -46,7 +46,7 @@ fn every_workflow_is_read_for_a_dispatch_or_a_call_of_a_workflow_709() {
         calls.contains(&"bench.yml".to_owned()) && calls.contains(&"ci.yml".to_owned()),
         "{calls:?}"
     );
-    // An echo's text and a comment are no dispatch (bench.yml, sync-main-into-beta.yml).
+    // An echo's text and a comment are no dispatch (bench.yml).
     let bench_jobs = block(text_of(&all, "bench.yml"), "jobs");
     assert!(bench_jobs.iter().all(|(_, l)| dispatches(l).is_empty()));
 
@@ -112,17 +112,21 @@ fn a_release_on_a_branch_push_and_a_stale_record_are_refused_709() {
     }
     assert!(wanted.contains(&"release.yml bench: starts bench.yml outside nightly.yml on a trigger that is not a hand act, so its run can start beside the nightly's heavy work".to_owned()));
 
-    let sync_gone = with("sync-main-into-beta.yml", |t| {
-        t.replacen("run: gh workflow run ci.yml", "run: echo ci.yml", 1)
+    let machete_gone = with("weekly.yml", |t| {
+        t.replacen("gh workflow run machete.yml", "echo machete.yml", 1)
     });
     assert_eq!(
-        dispatch_rule_errors(&sync_gone),
-        ["sync-main-into-beta.yml sync: STATED names its start of ci.yml, which the workflows no longer carry"]
+        dispatch_rule_errors(&machete_gone),
+        ["weekly.yml machete: STATED names its start of machete.yml, which the workflows no longer carry"]
     );
-    let sync_moved = with("sync-main-into-beta.yml", |t| {
-        t.replacen("gh workflow run ci.yml", "gh workflow run bench.yml", 1)
+    let machete_moved = with("weekly.yml", |t| {
+        t.replacen(
+            "gh workflow run machete.yml",
+            "gh workflow run bench.yml",
+            1,
+        )
     });
-    assert_eq!(dispatch_rule_errors(&sync_moved).len(), 2);
+    assert_eq!(dispatch_rule_errors(&machete_moved).len(), 2);
 }
 
 #[test]

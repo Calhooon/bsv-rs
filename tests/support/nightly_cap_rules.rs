@@ -17,29 +17,7 @@ pub mod grown;
 /// A dispatch outside the nightly whose workflow a trigger other than a hand act starts:
 /// `(file, job, dispatched, reason)`. The rule refuses one missing here and an entry the
 /// workflows no longer carry.
-pub const STATED: [(&str, &str, &str, &str); 11] = [
-    (
-        "sync-main-into-beta.yml",
-        "sync",
-        "ci.yml",
-        "a push to main starts it; the sync PR's CI (a GITHUB_TOKEN push starts no run), ci.yml's \
-         matrices at max-parallel 6, not sequenced with the nightly (the residual of #709)",
-    ),
-    (
-        "sync-main-into-beta.yml",
-        "sync",
-        "sibling-run.yml",
-        "a push to main starts it; the sync PR's stage R of the node oracle's judge (#97: a \
-         GITHUB_TOKEN push starts no run), one job of one harness build, not sequenced with the \
-         nightly",
-    ),
-    (
-        "sync-main-into-beta.yml",
-        "sync",
-        "sibling-judge.yml",
-        "the sync's stage R run completed; its judge on main (#97, fix-97c: a run the \
-         GITHUB_TOKEN starts raises no workflow_run), two short jobs, no heavy work",
-    ),
+pub const STATED: [(&str, &str, &str, &str); 8] = [
     (
         "docs.yml",
         "release-checks",

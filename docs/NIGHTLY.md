@@ -52,8 +52,8 @@ YAML: every workflow is read for a dispatch (`gh workflow run`, a
 a call in the nightly a heavy job as a dispatch is, one outside it refused
 unless its workflow starts by a hand act alone (`workflow_dispatch`, a push
 of tags: `release.yml`'s calls on a version tag) or the record names it
-(today the sync's dispatch of `ci.yml` on a push to main, not sequenced with
-the nightly, a stated residual); every heavy job after the shards keeps
+(today the weekly run's dispatches of what a tag's run calls, not sequenced
+with the nightly, a stated residual); every heavy job after the shards keeps
 `!cancelled()` in its `if:`; every wait gives up at or under its job's
 `timeout-minutes` minus five (the 55-minute budget and the 30 × 10 s poll
 under 60); and every wait's `--workflow` names the file its job dispatched,
