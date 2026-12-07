@@ -1922,8 +1922,8 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertIn("\n      surface:\n", workflow)
         self.assertIn("          ONE_SURFACE: ${{ inputs.surface }}\n", workflow)
         self.assertIn('            --surface "$ONE_SURFACE"\n', workflow)
-        # The fuzz targets, both full-set dispatches and the bench do not run beside it.
-        self.assertEqual(workflow.count("inputs.probe_base == '' && inputs.surface == '' }}"), 4)
+        # The fuzz targets, the full-set dispatch and the bench do not run beside it.
+        self.assertEqual(workflow.count("inputs.probe_base == '' && inputs.surface == '' }}"), 3)
 
 
 class IdentitySurface907(unittest.TestCase):

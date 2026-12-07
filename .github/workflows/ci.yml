@@ -31,9 +31,9 @@ permissions:
 # judges nothing. A group of main's merge queue (`merge_group`) runs the contexts of main's
 # required set ci.yml reports (sibling-judge, the App's, is not one of them):
 # the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
-# base commit, and `dependents` as on a push to main. A dispatch (the nightly's on each line, one by hand) and a
+# base commit, and `dependents` as on a push to main. A dispatch (the nightly's, one by hand) and a
 # tag's call from release.yml add the five other test cells and run `dependents` on
-# any line. Every job that judges something other than the commit is in a workflow of its own,
+# main. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
 # other seven wasm32 slices, the tests on a 32-bit target, the tests with the unstable
@@ -1465,62 +1465,3 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
-
-  # nothing sits on main that beta lacks (RELEASING.md, "The direction rule"): every commit of
-  # origin/main is on the tree (the PR's merge commit, beta's tip after a push, the sync branch on
-  # a dispatch) by sha, by patch (git cherry), or by a cherry-pick link in either direction: main's
-  # commit names a beta source on the tree, or a commit of the tree names main's. Main's commits
-  # come back by a cherry-pick -x, landed by rebase merge (linear history)
-  main-in-beta:
-    name: main-in-beta
-    if: >-
-      (github.event_name == 'pull_request' && github.base_ref == 'beta') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/beta') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/main-into-beta')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # the cold review's guard (PR #205); the logs are read into a variable, never piped into
-      # grep -q: under pipefail a grep that stops early fails its writer with SIGPIPE (141).
-      - name: Every commit of origin/main is on HEAD by sha, patch or cherry-pick link
-        run: |
-          set -euo pipefail
-          # one line or two (.github/scripts/line.sh), read on origin's main and never on beta:
-          # on one line beta takes no landing, so the check refuses; a refusal of the reader
-          # fails the check in its words
-          # shellcheck source=/dev/null
-          . .github/scripts/line.sh
-          line="$(the_line)" || { echo "::error::main-in-beta: one line or two could not be read (the reader's words above); the check takes neither"; exit 1; }
-          if [ "$line" = one ]; then
-            echo "::error::the line is \`main\` since the 0.9.0 merge: \`beta\` takes no landing; open this change against \`main\`"
-            exit 1
-          fi
-          # the reader's commit is beta's: the tree this check judges carries it while there are
-          # two lines (a commit of no line, or of main alone, could not be brought by the merge)
-          git merge-base --is-ancestor "$ONE_LINE_COMMIT" HEAD \
-            || { echo "::error::main-in-beta: ONE_LINE_COMMIT ($ONE_LINE_COMMIT, .github/scripts/line.sh) is not a commit of this tree's history"; exit 1; }
-          git fetch --no-tags origin main
-          base="$(git merge-base origin/main HEAD)" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
-          linked="$(git log --format=%B "$base..HEAD")" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
-          cherry="$(git cherry HEAD origin/main)" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
-          missing=()
-          while read -r mark sha _; do
-            [ "$mark" = "+" ] || continue                       # "-": a patch-equivalent commit is on HEAD
-            src="$(git log -1 --format=%B "$sha" | sed -n 's/.*(cherry picked from commit \([0-9a-f]\{40\}\)).*/\1/p')"
-            src="${src%%$'\n'*}"
-            if [ -n "$src" ] && git merge-base --is-ancestor "$src" HEAD; then continue; fi   # main's commit names its beta source
-            if grep -qF "(cherry picked from commit ${sha})" <<< "$linked"; then continue; fi   # a beta commit names it
-            missing+=("$sha")
-          done <<< "$cherry"
-          if [ "${#missing[@]}" -eq 0 ]; then
-            echo "every commit of origin/main $(git rev-parse --short origin/main) is on $(git rev-parse --short HEAD) by sha, patch or cherry-pick link"
-            exit 0
-          fi
-          echo "The commits main has that this tree lacks (no patch-equivalent, no cherry-pick link):"
-          for sha in "${missing[@]}"; do git log -1 --oneline "$sha"; done
-          echo "::error::main has ${#missing[@]} commit(s) beta lacks; cherry-pick each onto beta with -x through a PR before this lands"
-          exit 1

@@ -6,7 +6,7 @@
 //!    directly or through another) carries a `gh run watch` per dispatch, so the job after it
 //!    never starts beside the run it started (a reusable call, a job-level `uses:`, is its own
 //!    wait; a step's `uses:` is no call). Until #713 the bench's watch deleted kept both guards
-//!    green: the old guard checks `ci-full-beta`'s watch alone, and rules 3 and 4 skip a job
+//!    green: the old guard checked the beta leg's watch alone, and rules 3 and 4 skip a job
 //!    with no watch.
 //! 6. Every watch runs under `timeout "$budget"`, the bound the step's exit 124 arm reads as the
 //!    give-up, and `budget` is the one assignment `budget="$((N * 60 - SECONDS))"` that rule 3
@@ -53,10 +53,11 @@ fn every_dispatch_before_another_job_carries_a_watch_713() {
         .filter(|(n, l)| !dispatches(l).is_empty() && jobs.iter().any(|(m, _)| after(&graph, m, n)))
         .map(|(n, _)| n)
         .collect();
-    // The two jobs the plants below edit are among the judged, whatever else is (#909).
-    for job in ["ci-full-beta", "bench"] {
-        assert!(judged.iter().any(|name| *name == job), "{job}: {judged:?}");
-    }
+    // The job the plants below edit is among the judged, whatever else is (#909).
+    assert!(
+        judged.iter().any(|name| *name == "bench"),
+        "bench: {judged:?}"
+    );
 
     // The bench's wait deleted: rules 3, 4 and 6 read no wait, so only this one refuses it.
     let unwatched = in_job(&nightly, "bench", BENCH_WATCH, "");
@@ -67,15 +68,15 @@ fn every_dispatch_before_another_job_carries_a_watch_713() {
     let unwatched = with("nightly.yml", |t| in_job(t, "bench", BENCH_WATCH, ""));
     assert_eq!(give_up_errors(&unwatched), Vec::<String>::new());
     assert_eq!(wait_workflow_errors(&unwatched), Vec::<String>::new());
-    let beta = in_job(
+    let echoed = in_job(
         &nightly,
-        "ci-full-beta",
+        "bench",
         "timeout \"$budget\" gh run watch",
         "echo",
     );
     assert_eq!(
-        watch_errors(&beta),
-        [unwatched_refusal(&beta, "ci-full-beta", "ci.yml")]
+        watch_errors(&echoed),
+        [unwatched_refusal(&echoed, "bench", "bench.yml")]
     );
     // A reusable call is its own wait; the last dispatch job waits for nothing until a job
     // follows it.
@@ -122,19 +123,19 @@ fn every_watch_runs_under_the_budget_the_give_up_reads_713() {
     assert_eq!(watch_bound_errors(&braced), Vec::<String>::new());
 
     for doubled in [
-        "55 * 60 * 2 - SECONDS",
-        "55 * 120 - SECONDS",
-        "55 * 60 + 3600 - SECONDS",
+        "115 * 60 * 2 - SECONDS",
+        "115 * 120 - SECONDS",
+        "115 * 60 + 3600 - SECONDS",
     ] {
-        let text = nightly("ci-full-beta", "55 * 60 - SECONDS", doubled);
+        let text = nightly("bench", "115 * 60 - SECONDS", doubled);
         assert_eq!(
             watch_bound_errors(&text),
-            ["nightly.yml ci-full-beta: no one `budget=\"$((N * 60 - SECONDS))\"` (the floor `budget=1` aside), so the watch's bound is not the give-up rule 3 reads"],
+            ["nightly.yml bench: no one `budget=\"$((N * 60 - SECONDS))\"` (the floor `budget=1` aside), so the watch's bound is not the give-up rule 3 reads"],
             "{doubled}"
         );
         assert_eq!(
             give_up_errors(&text),
-            ["nightly.yml ci-full-beta: a wait without a timeout-minutes, a budget, a poll count or an interval (read Some(60), None, Some(30), Some(10))"],
+            ["nightly.yml bench: a wait without a timeout-minutes, a budget, a poll count or an interval (read Some(120), None, Some(30), Some(10))"],
             "{doubled}"
         );
     }

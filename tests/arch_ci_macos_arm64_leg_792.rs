@@ -410,7 +410,7 @@ fn a_planted_change_that_makes_the_leg_gate_or_drift_is_refused_792() {
         // gating: a call from the release, a job of ci.yml, a job of the week waiting on it
         ("release.yml", "  docs:\n", "  arm:\n    uses: ./.github/workflows/macos-arm64.yml\n  docs:\n", "release.yml: names the arm64 leg"),
         ("ci.yml", "  lint:\n", "  arm:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh workflow run macos-arm64.yml\n  lint:\n", "ci.yml: names the arm64 leg"),
-        (STARTER, "    needs: [line, ci]\n", "    needs: [line, ci, macos-arm64]\n", "not the report alone"),
+        (STARTER, "    needs: [ci]\n", "    needs: [ci, macos-arm64]\n", "not the report alone"),
         (LEG, "    name: macOS arm64 suite (gates nothing)\n", "    name: Test Suite (macos-15, stable)\n", "a job's name of ci.yml"),
         // the wait
         (LEG, "    timeout-minutes: 60\n", "    timeout-minutes: 90\n", "not three figures rising in that order"),

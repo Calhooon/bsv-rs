@@ -9,11 +9,10 @@
 //! reads `.github/workflows/ci.yml` (no network, no environment) at the string
 //! level, as `arch_ci_runs_every_test.rs` reads it, and refuses, naming the
 //! line it misses: a workflow that is not a workflow's shape or runs an action
-//! not pinned by sha; a `main-in-beta` job that is gone, runs on no PR into or
-//! push to beta, checks out a shallow history, or no longer reads `git cherry`
-//! and the link. Since 0.9.0 `main` is the only line: the workflow that picked
-//! main's commits onto beta is removed, and so is the job that held each commit
-//! of a pull request into main to a source on beta (#1357).
+//! not pinned by sha. Since 0.9.0 `main` is the only line: the workflow that
+//! picked main's commits onto beta, the job that held each commit of a pull
+//! request into main to a source on beta and the job that held beta to carry
+//! main are removed (#1357).
 //!
 //! The bundled gates (CI speed round 1, cut 2; `docs/lanes/ci-speed-2.md`): `lint` and
 //! `checks` each carry their gates as steps of one runner, one setup each, and are refused
@@ -156,110 +155,6 @@ fn shape(name: &str, text: &str) -> Vec<String> {
     errors
 }
 
-/// The needles of a job: each present, else an error naming why it matters.
-fn needles(what: &str, job: &str, list: &[(&str, &str)], errors: &mut Vec<String>) {
-    for (needle, why) in list {
-        if !job.contains(needle) {
-            errors.push(format!("{what}: {why}; it lacks `{needle}`"));
-        }
-    }
-}
-
-/// The link reading of `main-in-beta`: `git cherry`'s `+` lines, the trailer
-/// read off the commit, the trailer looked for in the other line's log, never
-/// a log piped into `grep -q` (under pipefail its writer dies of SIGPIPE).
-const LINK: [(&str, &str); 4] = [
-    (
-        "[ \"$mark\" = \"+\" ] || continue",
-        "a patch-equivalent commit (`git cherry`'s `-`) is on the line",
-    ),
-    (
-        "s/.*(cherry picked from commit \\([0-9a-f]\\{40\\}\\)).*/\\1/p",
-        "it reads the commit's cherry-pick link",
-    ),
-    (
-        "grep -qF \"(cherry picked from commit ${sha})\" <<< \"$linked\"",
-        "it reads a link naming the commit from the other line",
-    ),
-    (
-        "missing+=(\"$sha\")",
-        "it collects the commits with no link",
-    ),
-];
-
-/// What the `main-in-beta` job of ci.yml must hold.
-fn main_in_beta(ci: &str) -> Vec<String> {
-    let mut errors = Vec::new();
-    let on = block(ci, 0, "on:").unwrap_or_default().join("\n");
-    for (needle, why) in [
-        (
-            "push:\n    branches: [main, beta]",
-            "ci.yml runs on no push to beta",
-        ),
-        (
-            "pull_request:\n    branches: [main, beta]",
-            "ci.yml runs on no PR into beta or main",
-        ),
-        (
-            "workflow_dispatch:",
-            "ci.yml cannot be started by a dispatch",
-        ),
-    ] {
-        if !on.contains(needle) {
-            errors.push(format!("{why} (`on:` lacks `{needle}`)"));
-        }
-    }
-    let Some(job) = block(ci, 2, "main-in-beta:") else {
-        errors.push("ci.yml: no `main-in-beta` job".to_owned());
-        return errors;
-    };
-    let job = job.join("\n");
-    needles(
-        "main-in-beta",
-        &job,
-        &[
-            (
-                "name: main-in-beta",
-                "the check's context is named `main-in-beta`",
-            ),
-            (
-                "github.event_name == 'pull_request' && github.base_ref == 'beta'",
-                "it runs on every PR into beta",
-            ),
-            (
-                "github.event_name == 'push' && github.ref == 'refs/heads/beta'",
-                "it runs on every push to beta",
-            ),
-            (
-                "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/main-into-beta'",
-                "it runs on the sync branch's dispatch",
-            ),
-            ("fetch-depth: 0", "the link reading needs the whole history"),
-            (
-                "persist-credentials: false",
-                "the checkout keeps no credentials",
-            ),
-            ("set -euo pipefail", "a failed command fails the check"),
-            ("git fetch --no-tags origin main", "it reads main's tip"),
-            (
-                "git cherry HEAD origin/main",
-                "it reads main's commits the tree lacks by patch",
-            ),
-            (
-                "git merge-base --is-ancestor \"$src\" HEAD",
-                "a main commit's beta source is on the tree",
-            ),
-            ("exit 1", "it fails"),
-        ],
-        &mut errors,
-    );
-    needles("main-in-beta", &job, &LINK, &mut errors);
-    if job.contains("| grep -q") {
-        errors.push("main-in-beta: a log piped into `grep -q` (SIGPIPE under pipefail)".to_owned());
-    }
-    errors
-}
-
 /// One line (#1357): the workflow that picked main's commits onto beta is removed, and no
 /// workflow names it (a dispatch of it, a `--workflow` wait, a comment that says it runs). Its
 /// name is written in two parts, so the issue's search for it over `.github` and `tests` finds
@@ -349,43 +244,38 @@ fn the_judges_two_workflows_have_a_workflows_shape_97() {
     );
 }
 
+/// One line (#1357): `ci.yml` holds no job that held `beta` to carry every commit of `main`, and
+/// no workflow or script under `.github` names it. Its name is written in two parts, so the
+/// issue's search for it over `.github` and `tests` finds no line here; the node oracle judge's
+/// own files are read apart (they change in a pull request of their own).
 #[test]
-fn main_in_beta_fails_a_beta_tree_without_a_link_to_each_main_commit() {
-    let errors = main_in_beta(&read(".github/workflows/ci.yml"));
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
-}
-
-#[test]
-fn a_ci_yml_without_the_job_or_its_link_is_refused() {
+fn no_job_holds_beta_to_carry_main_1357() {
+    const REMOVED: &str = concat!("main-in", "-beta");
     let ci = read(".github/workflows/ci.yml");
-    let gone = ci.replace("  main-in-beta:\n", "  main-in-beta-gone:\n");
-    assert!(main_in_beta(&gone)
-        .iter()
-        .any(|e| e == "ci.yml: no `main-in-beta` job"));
-    let sha_only = ci.replace(
-        "cherry=\"$(git cherry HEAD origin/main)\"",
-        "cherry=\"$(git rev-list HEAD..origin/main)\"",
+    assert!(
+        !ci.contains(&format!("\n  {REMOVED}:\n")),
+        "ci.yml holds a `{REMOVED}` job again"
     );
-    assert!(main_in_beta(&sha_only)
-        .iter()
-        .any(|e| e.contains("git cherry HEAD origin/main")));
-    let unlinked = ci.replace("<<< \"$linked\"", "<<< \"\"");
-    assert!(main_in_beta(&unlinked)
-        .iter()
-        .any(|e| e.contains("a link naming the commit")));
-    let piped = ci.replace(
-        "grep -qF \"(cherry picked from commit ${sha})\" <<< \"$linked\"",
-        "git log --format=%B | grep -qF \"(cherry picked from commit ${sha})\"",
-    );
-    assert!(main_in_beta(&piped).iter().any(|e| e.contains("SIGPIPE")));
-    let shallow = ci.replacen(
-        "fetch-depth: 0",
-        "fetch-depth: 1",
-        ci.matches("fetch-depth: 0").count(),
-    );
-    assert!(main_in_beta(&shallow)
-        .iter()
-        .any(|e| e.contains("fetch-depth: 0")));
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut named = Vec::new();
+    for folder in [".github/workflows", ".github/scripts"] {
+        for entry in fs::read_dir(root.join(folder)).expect("the folder") {
+            let path = entry.expect("a file").path();
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            if !path.is_file() || name.contains("sibling") {
+                continue;
+            }
+            let rel = format!("{folder}/{name}");
+            if fs::read_to_string(&path).is_ok_and(|text| text.contains(REMOVED)) {
+                named.push(rel);
+            }
+        }
+    }
+    assert!(named.is_empty(), "files naming {REMOVED}: {named:?}");
 }
 
 /// What the ritual says of the judge's silences (#958), read from `RELEASING.md` beside the lines
@@ -2161,10 +2051,7 @@ fn documentation_step_refusals_1337(ci: &str) -> Vec<String> {
     let Some(checks) = ci.split("\n  checks:\n").nth(1) else {
         return vec!["no `checks` job".to_string()];
     };
-    let checks = checks
-        .split("\n  main-in-beta:\n")
-        .next()
-        .unwrap_or_default();
+    let checks = checks.split("\n  sibling:\n").next().unwrap_or_default();
     let Some(step) = checks.split("      - name: Documentation\n").nth(1) else {
         return vec!["checks: no Documentation step".to_string()];
     };
