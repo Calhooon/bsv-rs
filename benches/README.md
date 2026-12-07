@@ -193,6 +193,86 @@ under 50 ns
 (about thirty of the 212) fails only once it more than doubles; under 1 us
 the floor, not 5%, decides.
 
+## Layouts (#1346)
+
+Two builds of one source time differently by their link layout alone: where
+the linker puts each function moves its offset in a cache line and a page and
+the distance of its calls, and on the quiet host one layout of five read a
+33 us row 5.1% slower than the others with every function's instructions the
+same. One build a side therefore judges the layout each side drew as much as
+the change. The speed loop (`docs/SPEED-LOOP.md`, "The rule") measures each
+side in three layouts and reads a row's median for that side as the least of
+the three:
+
+```sh
+python3 -B tools/layouts/measure.py --layouts 3 --repo <A worktree> --output <dir>/a1
+python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/b1
+python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/b2
+python3 -B tools/layouts/measure.py --layouts 3 --repo <A worktree> --output <dir>/a2
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --layouts 3 \
+  --ab <dir>/a1/layout-0/run.json <dir>/b1/layout-0/run.json \
+  --ab <dir>/a1/layout-1/run.json <dir>/b1/layout-1/run.json \
+  --ab <dir>/a1/layout-2/run.json <dir>/b1/layout-2/run.json \
+  --ab <dir>/a2/layout-0/run.json <dir>/b2/layout-0/run.json \
+  --ab <dir>/a2/layout-1/run.json <dir>/b2/layout-1/run.json \
+  --ab <dir>/a2/layout-2/run.json <dir>/b2/layout-2/run.json
+```
+
+`measure.py` runs `bench-compare --measure --layout <k> --output
+<dir>/layout-<k>` for each layout, one after another, with the other
+arguments passed through (`--repo`, `--only <id>`, ...). The recipe of a
+layout, every piece of it in `tools/layouts/`: layout 0 is the tree's benches
+as cargo builds them. Layout k is the same objects relinked: `mkorder.py` cuts
+layout 0's text symbols (`nm -n`) in address order into eight blocks at seven
+points drawn by `random.Random(k)` and writes the blocks in an order drawn by
+the same generator (never the identity); `measure.py` touches the bench
+sources (their modification time alone) so that cargo compiles the bench
+crates alone again, and `rustc_order.py`, set as `RUSTC_WRAPPER`, hands each
+bench crate its order file as one linker argument
+(`-C link-arg=-Wl,-order_file,<file>`, ld64's, so the recipe runs on macOS).
+Cargo does not see that argument, so the crates' symbol names are the same in
+every layout and the order file names the symbols of every relink. A layout is
+so a function of the tree, the toolchain, the lockfile and its seed; it is
+built in the scratch `CARGO_TARGET_DIR` and nothing of it is committed. The
+order files and each layout's bench binaries are kept under `<dir>`, and a
+layout whose binary equals layout 0's is refused. On every exit, the last
+layout measured or a failure on the way, `measure.py` touches the bench
+sources once more, so the next cargo build in that target folder (a plain
+`--measure` among them) compiles the benches as cargo builds them and never
+times a relinked binary left in place. The three scripts need Python 3.9 or
+later (the `python3` a macOS host ships) and refuse an older one in words;
+their own tests (`tools/layouts/test_layouts.py`) run with the tool's.
+
+`--layout <k>` writes `"layout": <k>` in the run's settings; a run without it
+writes none, byte for byte as before. A run of a layout enters no record and
+no p99 comparison (exit 2, as a run of an extra feature), and writes no entry
+in the baseline's shape beside its `run.json`, as an A/B's base does not.
+`--layouts N` reads the `--ab` pairs in order, N an attempt (pair k holding
+layout k of the base and of the head), and
+folds each side of an attempt into one run whose median of each row is the
+least of its N layouts' (`LAYOUTS N: ...` heads the output), then judges by the
+rule above. It refuses, with exit 2, a count of pairs that is not N or 2N, a
+side whose runs are not layouts 0 to N - 1 each once, a run that names no
+layout, a pair whose base and head are of other layouts, and a side whose
+layouts are not one tree measured alike (the commit,
+the machine, the toolchain, the settings less the layout, the corpus, the
+skips and the rows) or measured other rows. Without `--layouts` the A/B is
+what it was; it refuses a base and a head of other layouts as runs of other
+settings.
+
+The rule rests on a measurement of 2026-12-07 on the quiet host
+(`docs/SPEED-LOOP.md`, "The measurement the layouts rest on"; its parameters
+and tables in [docs/SPEED-LOOP-LAYOUTS.md](../docs/SPEED-LOOP-LAYOUTS.md)): one tree in five
+layouts, judged against itself, named a row by one build a side and none by
+the least of three, and three slowdowns planted at about 5 percent were named
+by the least of three, one by one build a side. Its cost is three builds and
+three runs a side: a whole judgement of every row takes about three times the
+minutes of one build a side, and a judgement narrowed by `--only` stays
+seconds a row. A fresh binary on the quiet host sets its malware scanner
+reading it for minutes: run each new binary once and wait for a quiet minute
+before any timed run. The hosted A against B (`bench.yml`) stays one
+build a side.
+
 ## The record comparison
 
 Without `--ab` the tool compares a run's p99 with its machine's entry in
@@ -679,7 +759,7 @@ records both number benches, so its `--record` takes no `--skip`.
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has eighty-six tests, run by `bench.yml` and, since
+`tools/bench-compare` has one hundred and two tests, run by `bench.yml` and, since
 #1247, by the `lint` job of `ci.yml` on every pull request. Four
 (`src/numbers_tests.rs`) hold the number benches (#514): their rows by name,
 a run holding every row of a bench or none, a large row's ten samples, the
@@ -714,6 +794,22 @@ second attempt asked, a regression in two, noise in one) with the
 is judged on the rows it has, an A/B with no row to compare is an error, and
 only the corpus bench's own rows are set apart (a row whose name merely
 begins with the bench's name is judged).
+Twelve (`src/layouts_tests.rs`) and three (`tests/layouts.rs`, the binary
+and the layout scripts' own tests) hold the A/B over link layouts (#1346, "Layouts" above): one tree's three layouts,
+a different one slow on each side, name no row, where one build a side names
+every row; a slowdown planted in every layout of the head is named (and one
+attempt alone asks for a second); a slowdown in one layout alone is not; a row
+over +5% and under 50 ns is unresolved as before; the least is taken row by
+row; a count of pairs that is not N or 2N, a layout given twice or missing, a
+run naming no layout, a pair of other layouts, two trees (each field of one
+tree measured alike planted in turn) or other rows on one side are refused,
+each option given once; the folded side carries layout 0's memory line and
+names no layout; a `--measure` run records its layout (the settings it
+writes, one function) and a run of a layout proposes no baseline entry; the
+count starts at two; a plain `--ab` refuses runs of other layouts; and the
+scripts parse as Python 3.9, refuse an older one and a bad argument in words,
+and leave the bench sources newer than every binary they relinked, a run
+ended or failed.
 Eleven (`tests/ab.rs`) run the binary: five more of #1247 (the differing corpus:
 exit 0 and exit 1 with the row's `NOT COMPARABLE` lines and its count in the
 verdict's line; nothing comparable: exit 2 in the tool's words, no `PASS`; a
@@ -724,8 +820,12 @@ four its `--ab`
 on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
 entry names (exit 3, never 0); a fifth holds that the new modes refuse each
 other and their misuse with exit 2; a sixth gives it the red run's two tables
-and reads exit 5 with the unresolved row's line. Seven
-(`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
+and reads exit 5 with the unresolved row's line. Eight
+(`tests/from_run.rs`) read the file; the eighth,
+`a_run_of_a_layout_enters_no_record_and_no_comparison_1346`, reads that a run
+of a link layout is refused by `--from-run --record` with no baseline written
+and by the comparison in its own words, against an entry of the same layout
+too. Two take the entry whose key sorts ahead
 of every other (today the AMD EPYC one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
 baseline holding that entry alone. The third,

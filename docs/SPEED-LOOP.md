@@ -36,20 +36,27 @@ baseline is not a measurement of the current PR").
    one-minute load read before each run. A run starts only under a load of 2
    with no other build running. A measurement taken at load is not a
    measurement and enters no cell of the table.
-4. Two attempts, interleaved: A then B, then B then A, by
-   `tools/bench-compare --measure` on each tree and `--ab` over both pairs,
-   one lockfile and one corpus for all four runs. The claimed rows may be
-   measured alone, `--measure --only <id>` (repeatable) on each of the four
-   runs with the same ids: each run then takes seconds and not the whole nine
+4. Two attempts, interleaved, each side in three layouts: A then B, then B
+   then A, each side by `tools/layouts/measure.py --layouts 3` on its tree
+   (three `tools/bench-compare --measure --layout <k>` runs, one a layout,
+   one after another), and `tools/bench-compare --layouts 3 --ab` over the
+   six pairs, one lockfile and one corpus for all four sides. A layout is the
+   tree as cargo builds it (layout 0), or the same objects relinked in the
+   order `tools/layouts/mkorder.py` draws from seed 1 or seed 2 (its recipe in
+   [benches/README.md](../benches/README.md), "Layouts"), and a side's median
+   for a row is the least of its three. The claimed rows may be
+   measured alone, `--only <id>` (repeatable) on each of the four
+   sides with the same ids: each run then takes seconds and not the whole nine
    benches' minutes, and `--ab` judges the named rows alone and says so after
-   its verdict. Item 3 holds for each of the four runs whatever their length:
+   its verdict. Item 3 holds for each of the four sides whatever their length:
    a narrowed run taken at load is no measurement either and enters no cell of
    the table. The clause "no other row regresses" of `KEEP` is then read from
    one whole A/B of the two commits, since a narrowed run measures no other
    row.
-5. For each claimed row, both medians (`p50_ns`) of each attempt and the
-   spread of each side's two runs (the greater over the lesser).
-6. The memory rows of the four runs (of the whole A/B where the four were
+5. For each claimed row, both medians (`p50_ns`, each side's least over its
+   three layouts) of each attempt and the spread of each side's two attempts
+   (the greater over the lesser).
+6. The memory rows of the four sides (of the whole A/B where the four were
    narrowed by `--only`, which holds no memory row), and the allocation pins,
    if the change allocates differently.
 7. The guards, green on B: the node-parity vectors and the conformance corpus
@@ -100,12 +107,33 @@ quiet host's timing. The benches `numbers_large`, `beef_stream_memory` and
 `wallet_http` are not read there, each for the reason the script names.
 
 **What decides.** The tool's rule for a regression is a share and an absolute
-floor in both of two attempts: a median over +5% and over 50 ns. A win is the
-same rule read the other way.
+floor in both of two attempts: a median over +5% and over 50 ns, a side's
+median being the least over its three layouts. A win is the same rule read the
+other way. Two builds of one source time differently by their link layout
+alone ([#1346](https://github.com/Calhooon/bsv-rs/issues/1346)), so one build a
+side judges the layout it drew as much as the change: the least of three takes
+out a slow layout on either side, and three layouts of one tree judged against
+three others name no row.
+
+**The measurement the layouts rest on.** On 2026-12-07 the quiet host timed
+the commit `156d4aa0` in five layouts (as built, and seeds 1 to 4 of
+`tools/layouts/mkorder.py`), every function's instructions the same in each,
+on 146 rows: the rows of `script_bench` and `script_spend` and three harnesses
+of the interpreter's parse. Judged as one tree against itself, the rule of one
+build a side named 1 of the 146 rows (+5.06%, in one of the 20 pairs of
+builds); the least of three layouts a side named none (the largest difference
+left over 50 ns in both attempts +2.4%). Of three slowdowns planted in the
+code and read at +5.1 to +5.6%, one build a side named one and the least of
+three named all three; neither named one read at +2 to +3%, which the 5% share
+leaves out by design. One judgement of every row takes about 129 minutes on
+that host, against about 43 with one build a side. The entries of the table
+measured before that day stand as measured, under the rule of one build a
+side. The measurement's parameters and tables are
+[SPEED-LOOP-LAYOUTS.md](SPEED-LOOP-LAYOUTS.md).
 
 | Verdict | When |
 |---|---|
-| `KEEP` | In both attempts every claimed row's median at B is under its median at A by more than 5% and by more than 50 ns; no other row regresses by the tool's rule (`--ab` over both attempts does not exit 1); the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the figures |
+| `KEEP` | In both attempts every claimed row's median at B (the least over B's three layouts) is under its median at A (the least over A's) by more than 5% and by more than 50 ns; no other row regresses by the tool's rule (`--ab` over both attempts does not exit 1); the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the figures |
 | `REVERT` | The change had landed and its measurement does not meet `KEEP`. The entry names the pull request that takes it out |
 | `DECLINE` | The change had not landed and its measurement does not meet `KEEP`, or it is not a speed change (below). What was tried and its figures stay in the table |
 | `OPEN` | Entered and not yet decided: not measured, or measured with a row the tool answers `UNRESOLVED` (exit 5), which holds the entry open until more interleaved repeats on the quiet host settle that row and the entry says how |
@@ -115,7 +143,8 @@ on its own figure: the change claims a row large enough to show it. A row
 flagged in one attempt alone is noise, as the tool reads it. There is no
 appeal to a third attempt chosen after the two are read: a change that does
 not win in both is recorded and dropped that day, and may be entered again as
-a new entry when the change itself is different.
+a new entry when the change itself is different. Nor is there an appeal to a
+fourth layout chosen after the three are read.
 
 **A memory row.** The table above decides a time row; a `Memory/...` row of
 `memory_bench` is a time row. The two other kinds a change can claim (item 1,

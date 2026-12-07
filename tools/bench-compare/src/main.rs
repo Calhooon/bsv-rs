@@ -250,6 +250,13 @@ struct Settings {
     /// enters no record and no p99 comparison; an A/B may set it on one side alone.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     extra_features: String,
+    /// The link layout a `--measure --layout K` run timed (#1346): 0 the tree as cargo builds
+    /// it, K the same objects relinked in the order `tools/layouts/mkorder.py` draws from seed
+    /// K; absent (and absent from `run.json`) for every run measured without it. Two runs of
+    /// other layouts are measured with other settings, so a plain `--ab` refuses them;
+    /// `--layouts N` folds each side's N layouts into one run first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<u32>,
 }
 
 impl Settings {
@@ -269,6 +276,14 @@ impl Settings {
             ..self.clone()
         }
     }
+
+    /// These settings less the layout: one side's N layouts are one tree measured alike.
+    fn without_layout(&self) -> Self {
+        Self {
+            layout: None,
+            ..self.clone()
+        }
+    }
 }
 
 /// A feature name `--extra-features` takes: lower-case letters, digits and `-`, not `wallet`.
@@ -285,7 +300,7 @@ impl Default for Settings {
         Self { sample_size: SAMPLES, warm_up_seconds: 1, measurement_seconds: 3,
             features: "wallet".into(),
             percentile: "linear interpolation of sorted sample time_ns / iterations; batch benches stay per batch".into(),
-            extra_features: String::new() }
+            extra_features: String::new(), layout: None }
     }
 }
 
@@ -323,6 +338,10 @@ struct Options {
     only: Vec<String>,
     /// `--extra-features F`, with `--measure`: one more feature the benches are built with.
     extra_features: Option<String>,
+    /// `--layout K`, with `--measure`: the link layout the run times, recorded in `run.json`.
+    layout: Option<u32>,
+    /// `--layouts N`, with `--ab`: each side of an attempt measured in N layouts (#1346).
+    layouts: Option<usize>,
 }
 
 fn repository() -> Result<PathBuf> {
@@ -348,6 +367,8 @@ fn options(repo: &Path) -> Result<Options> {
     let mut ab = Vec::new();
     let mut only = Vec::new();
     let mut extra_features = None;
+    let mut layout = None;
+    let mut layouts = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -386,6 +407,21 @@ fn options(repo: &Path) -> Result<Options> {
                     return Err("--extra-features is given once".into());
                 }
             }
+            "--layout" => {
+                let text = args.next().ok_or("--layout needs a layout number")?;
+                let k: u32 = text
+                    .parse()
+                    .map_err(|_| format!("--layout takes a layout number, not {text:?}"))?;
+                if layout.replace(k).is_some() {
+                    return Err("--layout is given once".into());
+                }
+            }
+            "--layouts" => {
+                let n = layouts::parse(&args.next().ok_or("--layouts needs a count")?)?;
+                if layouts.replace(n).is_some() {
+                    return Err("--layouts is given once".into());
+                }
+            }
             "--skip" => {
                 let bench = args.next().ok_or("--skip needs a bench name")?;
                 if !SKIPPABLE.contains(&bench.as_str()) {
@@ -400,6 +436,7 @@ fn options(repo: &Path) -> Result<Options> {
                     bench-compare --measure [--repo DIR] [--output DIR] [--extra-features F] [--skip BENCH]...\n\
                     bench-compare --measure --only ID [--only ID]... [--repo DIR] [--output DIR] [--extra-features F]\n\
                     bench-compare --ab BASE.json HEAD.json [--ab BASE2.json HEAD2.json]\n\
+                    bench-compare --layouts N --ab BASE_L0.json HEAD_L0.json ... (N pairs an attempt, one or two attempts)\n\
                     Default: run all eleven benches and fail any p99 increase over 5% against the baseline entry.\n\
                     Every mode but --measure also judges the run's memory line (beef_stream_memory, run with\n\
                     beef_stream): a row of the bytes family that is not flat, or an entry's cost in the count\n\
@@ -416,6 +453,10 @@ fn options(repo: &Path) -> Result<Options> {
                     --record takes one skip, --skip numbers_large, the bench a hosted runner does not measure.\n\
                     --extra-features F (with --measure) builds the benches with feature F beside wallet; the run records it,\n\
                     enters no record and no p99 comparison, and --ab judges it against a run of the same rows without it.\n\
+                    --layout K (with --measure) records in run.json that the run timed link layout K of the tree\n\
+                    (0 as cargo builds it; tools/layouts/measure.py makes the others and passes it).\n\
+                    --layouts N (with --ab) reads the pairs in order, N an attempt, pair k holding layout k of each side:\n\
+                    a side's median of a row is the least over its N layouts, then the A/B rule as above.\n\
                     --only ID (repeatable, with --measure) measures the named rows alone, by an anchored filter;\n\
                     an id no bench of the tree lists is refused with the ids near it. --ab judges such runs only\n\
                     against runs narrowed to the same rows, and a narrowed run never enters the record.\n\
@@ -443,13 +484,19 @@ fn options(repo: &Path) -> Result<Options> {
     if modes.iter().filter(|m| **m).count() > 1 {
         return Err("--record, --from-run, --measure and --ab are separate modes".into());
     }
-    if ab.len() > 2 {
+    if ab.len() > 2 && layouts.is_none() {
         return Err("--ab takes one or two attempts".into());
     }
     if !ab.is_empty() && !skip.is_empty() {
         return Err(
             "--ab compares the saved runs as they name their skips; cannot use --skip".into(),
         );
+    }
+    if layout.is_some() && !measure {
+        return Err("--layout records the layout a --measure run timed".into());
+    }
+    if layouts.is_some() && ab.is_empty() {
+        return Err("--layouts reads the runs of --ab".into());
     }
     if bench_repo.is_some() && !measure {
         return Err("--repo names the tree --measure runs".into());
@@ -487,6 +534,8 @@ fn options(repo: &Path) -> Result<Options> {
         ab,
         only,
         extra_features,
+        layout,
+        layouts,
     })
 }
 
@@ -585,7 +634,7 @@ fn validate_measured(run: &Run) -> Result<()> {
     if run.platform.is_empty()
         || run.machine.model.is_empty()
         || run.machine.cores == 0
-        || run.settings.without_extra() != Settings::default()
+        || run.settings.without_extra().without_layout() != Settings::default()
         || !(run.settings.extra_features.is_empty() || valid_feature(&run.settings.extra_features))
     {
         return Err("missing machine or incompatible benchmark settings".into());
@@ -770,6 +819,23 @@ fn require_memory_rows(run: &Run) -> Result<()> {
     Ok(())
 }
 
+/// The settings a `--measure` run writes into `run.json`: the defaults, the extra feature it
+/// was built with and the link layout it timed (#1346).
+fn measured_settings(extra_features: Option<&str>, layout: Option<u32>) -> Settings {
+    Settings {
+        extra_features: extra_features.unwrap_or_default().to_owned(),
+        layout,
+        ..Settings::default()
+    }
+}
+
+/// Whether a `--measure` run writes its own entry in the baseline's shape beside `run.json`
+/// (the scoreboard's input): a whole run of this checkout as cargo builds it, never an A/B's
+/// base, a run narrowed by `--only` or a run of a link layout.
+fn proposes_baseline(full: bool, only: &[String], layout: Option<u32>) -> bool {
+    full && only.is_empty() && layout.is_none()
+}
+
 fn fresh_run(
     repo: &Path,
     output: &Path,
@@ -777,6 +843,7 @@ fn fresh_run(
     full: bool,
     only: &[String],
     extra_features: Option<&str>,
+    layout: Option<u32>,
 ) -> Result<Run> {
     let corpus_named = only.iter().any(|id| only::candidates(id) == [CORPUS_BENCH]);
     if std::env::var_os("BSV_SCRIPT_CORPUS").is_none()
@@ -807,10 +874,7 @@ fn fresh_run(
     if output.starts_with(repo) {
         return Err("benchmark output must be outside the checkout".into());
     }
-    let settings = Settings {
-        extra_features: extra_features.unwrap_or_default().to_owned(),
-        ..Settings::default()
-    };
+    let settings = measured_settings(extra_features, layout);
     let targets = if only.is_empty() {
         bench_targets(repo, skip, full)?
     } else {
@@ -892,8 +956,8 @@ fn fresh_run(
     fs::write(output.join("run.json"), serde_json::to_vec_pretty(&run)?)?;
     // This run alone, in the baseline's shape: the scoreboard's input (#84),
     // never written over benches/baseline.json. An A/B's base (another tree) writes none,
-    // nor does a run narrowed by --only (#1183).
-    if !full || !only.is_empty() {
+    // nor does a run narrowed by --only (#1183) or a run of a link layout (#1346).
+    if !proposes_baseline(full, only, layout) {
         println!("Evidence: {}", output.join("run.json").display());
         return Ok(run);
     }
@@ -1330,6 +1394,10 @@ fn run() -> Result<Outcome> {
             .iter()
             .map(|(base, head)| Ok((read_run(base)?, read_run(head)?)))
             .collect::<Result<Vec<_>>>()?;
+        let attempts = match opts.layouts {
+            Some(n) => layouts::attempts(&attempts, n)?,
+            None => attempts,
+        };
         let outcome = ab_gate(&attempts)?;
         // The head's memory line, of the last attempt given: an allocator's count, which
         // repeats, so one reading decides. A head that is not flat fails the A/B.
@@ -1353,18 +1421,24 @@ fn run() -> Result<Outcome> {
             opts.bench_repo.is_none(),
             &opts.only,
             opts.extra_features.as_deref(),
+            opts.layout,
         )?;
         return Ok(Outcome::Pass);
     }
     let measured: Run = if let Some(path) = &opts.from_run {
         read_run(path)?
     } else {
-        fresh_run(&repo, &opts.output, &opts.skip, true, &[], None)?
+        fresh_run(&repo, &opts.output, &opts.skip, true, &[], None, None)?
     };
     validate_run(&measured)?;
     if !measured.settings.extra_features.is_empty() {
         return Err(
             "a run built with --extra-features enters no record and no p99 comparison".into(),
+        );
+    }
+    if measured.settings.layout.is_some() {
+        return Err(
+            "a run measured with --layout enters no record and no p99 comparison: --layouts judges it in an A/B".into(),
         );
     }
     let platform = machine_key(&measured);
@@ -1433,6 +1507,9 @@ fn main() {
     }
 }
 
+mod layouts;
+#[cfg(test)]
+mod layouts_tests;
 mod memory;
 #[cfg(test)]
 mod numbers_tests;

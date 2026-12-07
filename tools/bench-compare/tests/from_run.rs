@@ -515,3 +515,45 @@ fn the_baseline_jobs_command_compares_only_with_an_output_named() {
         "{stdout}"
     );
 }
+
+/// A run measured in a relinked layout (`--measure --layout K`, #1346) enters no record and no
+/// p99 comparison, as a run of an extra feature enters neither: `--from-run --record` refuses it
+/// with exit 2 and writes no baseline (a recorded run is a fresh one, and `--layout` is
+/// `--measure`'s alone), and the comparison refuses it in its own words, against the matching
+/// entry and against an entry that names the same layout.
+#[test]
+fn a_run_of_a_layout_enters_no_record_and_no_comparison_1346() {
+    let run = recorded();
+    let key = key_of(&run);
+    let mut relinked = run.clone();
+    relinked["settings"]["layout"] = json!(1);
+    let words = "a run measured with --layout enters no record and no p99 comparison";
+
+    let dir = scratch("layout-record");
+    let run_path = dir.join("run.json");
+    let baseline_path = dir.join("baseline.json");
+    std::fs::write(&run_path, serde_json::to_vec(&relinked).unwrap()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_bench-compare"))
+        .arg("--from-run")
+        .arg(&run_path)
+        .arg("--record")
+        .arg("--baseline")
+        .arg(&baseline_path)
+        .output()
+        .unwrap();
+    let written = baseline_path.exists();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(!written, "a refused run writes no baseline");
+
+    let out = compare("layout-compare", &relinked, json!({ key.clone(): run }));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains(words), "{stderr}");
+    // An entry written by hand with the same layout: the run is still refused.
+    let out = compare("layout-entry", &relinked, json!({ key: relinked.clone() }));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains(words), "{stderr}");
+}
