@@ -297,6 +297,13 @@ name = "numbers_large"
 harness = false
 required-features = ["script"]
 
+# The wallet HTTP substrates' pooled client against a local stub (#94): outside
+# tools/bench-compare's inventory, it needs `http` (benches/README.md).
+[[bench]]
+name = "wallet_http"
+harness = false
+required-features = ["wallet", "http"]
+
 # The README's code blocks ARE these files (tests/readme_examples.rs pins the
 # bytes); `cargo build --examples --all-features` compiles every one.
 [[example]]
