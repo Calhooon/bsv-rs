@@ -1,6 +1,6 @@
 # Benchmark measurements and gate
 
-The seven added benches use Criterion, as do the four existing ones. None judges
+The eight added benches use Criterion, as do the four existing ones. None judges
 an interpreter verdict. A refusal is timed and black-boxed; conformance belongs
 to the sibling evaluator and this crate's witness tests.
 
@@ -15,11 +15,32 @@ A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
 | `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a division and a remainder of operands of 1 KiB to 256 KiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
 | `numbers_large` | The same three operations at 1 to 16 MiB, and one 16 MiB `OP_MUL` through `Spend::validate`; not measured on a hosted runner ("The number rows" below) |
+| `wallet_http` | 1,000 `getHeight` calls, one after another, through `HttpWalletJson` against a local stub (#94); outside the comparison (below) |
 
 A tenth bench, `beef_stream_memory`, times nothing: it prints the streaming
 BEEF reader's memory line, an allocator's peak for three families of BEEF at
 1, 10 and 100 MB (#91; "The memory line" below). The tool runs it with
 `beef_stream` and skips it with `beef_stream`.
+
+`wallet_http` stands outside the comparison: it needs the `http` feature, the
+tool measures with `--features wallet` (a part of a baseline entry's
+identity), and its rows time a loopback socket, which reads the host's load
+more than the code. So `tools/bench-compare` does not run it, `bench.yml`'s
+measuring runs do not name it, and `benches/baseline.json` holds no row of
+it; a build of every bench (`cargo bench --no-run --all-features`) builds it.
+It claims no speed. What it shows is the pooled client's effect on 1,000
+calls, as time and as a count: a batch on one substrate, a batch on a
+substrate built by `new` for each call (every call under a runtime takes that
+runtime's pooled client, so both reuse one connection), and a batch against a
+stub that closes after each answer, a connection a call. The stub
+(`tests/support/wallet_stub_94.rs`) binds an ephemeral loopback port and
+counts the connections it accepts; each row prints its count to stderr. The
+count itself is held by `tests/wallet_http_pool_94.rs`, where the host's load
+cannot move it. Run it by name:
+
+```sh
+cargo bench --features "wallet,http" --bench wallet_http
+```
 
 Build output and measurements must be outside this checkout:
 

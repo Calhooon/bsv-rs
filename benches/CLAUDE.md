@@ -23,8 +23,9 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `numbers.rs` | The script numbers' arithmetic at small and medium sizes (#514): one operation from bytes to bytes, a loop of 1,000 opcodes through `Spend`, and multiplication, division and remainder at 1 KiB to 256 KiB through `num-bigint` (`oracle`) and `BigNumber` (`engine`) side by side; claims no speed (`README.md`, "The number rows") |
 | `numbers_large.rs` | The same operations at 1 to 16 MiB and #378's 16 MiB `OP_MUL` through `Spend`, ten samples a row set in the bench; not measured on a hosted runner (`--skip numbers_large` in `bench.yml`) |
 | `support/number_operands.rs` | The two number benches' operands: fixed seeds, xorshift, a positive number of exactly its length |
+| `wallet_http.rs` | 1,000 `getHeight` calls through `HttpWalletJson` against a local stub that counts its connections (#94, `tests/support/wallet_stub_94.rs`): one substrate, a substrate built by `new` for each call (each call takes its runtime's pooled client), and a stub that closes after every answer (a connection a call); needs `wallet` and `http`, so it is outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it); claims no speed |
 
-All eleven timed benches and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
+All eleven timed benches of the inventory, `wallet_http` beside them and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
 
 ## Benchmark Groups
 

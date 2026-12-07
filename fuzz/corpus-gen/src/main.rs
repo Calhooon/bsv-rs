@@ -592,6 +592,27 @@ fn wallet_corpora(base: &Path) {
         http.add(&format!("error-{}", CALLS[call as usize]), &seed);
         http.add(&format!("gateway-{}", CALLS[call as usize]), &[call, 9, 0]);
     }
+    // The wire substrate's door (call 28, #94): byte 2 carries a
+    // `Retry-After` in its low bit and getHeight's call code in the five
+    // above it. A 503 that names a wait in seconds, as a date and in
+    // neither form, a bare 503, a 429 with its wait, a bare 502, an error
+    // body at 400 and an answer's bytes at 200.
+    const WIRE_DOOR: u8 = 28;
+    const GET_HEIGHT: u8 = 25 << 1;
+    for (name, status, retry_after, rest) in [
+        ("503-seconds", 10u8, 1u8, &b"5\n"[..]),
+        ("503-date", 10, 1, b"Wed, 21 Oct 2015 07:28:00 GMT\n"),
+        ("503-neither", 10, 1, b"soon\n"),
+        ("503-bare", 10, 0, b""),
+        ("429-seconds", 7, 1, b"2\nslow down"),
+        ("502-bare", 9, 0, b""),
+        ("400-body", 4, 0, b"the wallet refused"),
+        ("200-answer", 0, 0, b"\x00\xfe\x00\x35\x0c\x00"),
+    ] {
+        let mut seed = vec![WIRE_DOOR, status, GET_HEIGHT | retry_after];
+        seed.extend_from_slice(rest);
+        http.add(&format!("wire-{name}"), &seed);
+    }
     wire.report("fuzz_wire_decoders");
     http.report("fuzz_http_json_responses");
 }
