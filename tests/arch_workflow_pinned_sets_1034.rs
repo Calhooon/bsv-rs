@@ -522,7 +522,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 32] = [
+const GROUPS: [(&str, &str, &str); 34] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -553,6 +553,8 @@ const GROUPS: [(&str, &str, &str); 32] = [
     ("sibling-run.yml", "concurrency/group", "sibling-run-${{ github.event_name }}-${{ github.ref }}"),
     ("speed-guards.yml", "concurrency/cancel-in-progress", "false"),
     ("speed-guards.yml", "concurrency/group", "speed-guards ${{ inputs.base }} ${{ inputs.head }}"),
+    ("speed-stage1.yml", "concurrency/cancel-in-progress", "false"),
+    ("speed-stage1.yml", "concurrency/group", "speed-stage1 ${{ inputs.base }} ${{ inputs.head }}"),
     ("weekly.yml", "concurrency/cancel-in-progress", "false"),
     ("weekly.yml", "concurrency/group", "weekly"),
 ];
@@ -607,7 +609,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 76] = [
+const TRIGGERS: [(&str, &str, &str); 81] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -817,6 +819,27 @@ const TRIGGERS: [(&str, &str, &str); 76] = [
         "on/workflow_dispatch/inputs/rows/required",
         "false",
     ),
+    ("speed-stage1.yml", "on", "workflow_dispatch"),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/base/required",
+        "true",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/head/required",
+        "true",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/rows/default",
+        "",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/rows/required",
+        "false",
+    ),
     ("release-checks.yml", "on", "workflow_call"),
     ("release-checks.yml", "on", "workflow_dispatch"),
     (
@@ -858,7 +881,7 @@ const TRIGGERS: [(&str, &str, &str); 76] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 85] = [
+const PERMISSIONS: [(&str, &str, &str); 89] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -1012,6 +1035,18 @@ const PERMISSIONS: [(&str, &str, &str); 85] = [
     ("speed-guards.yml", "jobs/plan/permissions/contents", "read"),
     ("speed-guards.yml", "permissions", "{}"),
     (
+        "speed-stage1.yml",
+        "jobs/counts/permissions/contents",
+        "read",
+    ),
+    ("speed-stage1.yml", "jobs/plan/permissions/contents", "read"),
+    (
+        "speed-stage1.yml",
+        "jobs/stage1/permissions/contents",
+        "read",
+    ),
+    ("speed-stage1.yml", "permissions", "{}"),
+    (
         "docs.yml",
         "jobs/release-checks/permissions/contents",
         "read",
@@ -1053,7 +1088,7 @@ const PERMISSIONS: [(&str, &str, &str); 85] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 616] = [
+static EXPRESSIONS: [(&str, &str, &str); 654] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1614,6 +1649,44 @@ static EXPRESSIONS: [(&str, &str, &str); 616] = [
     ("speed-guards.yml", "jobs/plan/steps/[3]/with/path", "${{ runner.temp }}"),
     ("speed-guards.yml", "run-name", "${{ inputs.base }}"),
     ("speed-guards.yml", "run-name", "${{ inputs.head }}"),
+    ("speed-stage1.yml", "concurrency/group", "${{ inputs.base }}"),
+    ("speed-stage1.yml", "concurrency/group", "${{ inputs.head }}"),
+    ("speed-stage1.yml", "jobs/counts/env/BENCH", "${{ matrix.bench }}"),
+    ("speed-stage1.yml", "jobs/counts/env/BSV_BENCH_ARTIFACT_DIR", "${{ github.workspace }}"),
+    ("speed-stage1.yml", "jobs/counts/env/BSV_SCRIPT_CORPUS", "${{ github.workspace }}"),
+    ("speed-stage1.yml", "jobs/counts/env/CARGO_TARGET_DIR", "${{ github.workspace }}"),
+    ("speed-stage1.yml", "jobs/counts/env/SHA", "${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/counts/env/SIDE", "${{ matrix.side }}"),
+    ("speed-stage1.yml", "jobs/counts/name", "${{ matrix.bench }}"),
+    ("speed-stage1.yml", "jobs/counts/name", "${{ matrix.side }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[0]/with/ref", "${{ env.SHA }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[1]/with/ref", "${{ github.sha }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[2]/with/ref", "${{ needs.plan.outputs.corpus }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[3]/with/path", "${{ runner.temp }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[7]/with/name", "${{ matrix.bench }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[7]/with/name", "${{ matrix.side }}"),
+    ("speed-stage1.yml", "jobs/counts/steps/[7]/with/path", "${{ runner.temp }}"),
+    ("speed-stage1.yml", "jobs/counts/strategy/matrix/bench", "${{ fromJSON(needs.plan.outputs.matrix).bench }}"),
+    ("speed-stage1.yml", "jobs/plan/outputs/base", "${{ steps.commits.outputs.base }}"),
+    ("speed-stage1.yml", "jobs/plan/outputs/benches", "${{ steps.plan.outputs.benches }}"),
+    ("speed-stage1.yml", "jobs/plan/outputs/corpus", "${{ steps.plan.outputs.corpus }}"),
+    ("speed-stage1.yml", "jobs/plan/outputs/head", "${{ steps.commits.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/plan/outputs/matrix", "${{ steps.plan.outputs.matrix }}"),
+    ("speed-stage1.yml", "jobs/plan/steps/[1]/env/BASE", "${{ inputs.base }}"),
+    ("speed-stage1.yml", "jobs/plan/steps/[1]/env/HEAD", "${{ inputs.head }}"),
+    ("speed-stage1.yml", "jobs/plan/steps/[2]/env/HEAD", "${{ steps.commits.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/plan/steps/[3]/with/path", "${{ runner.temp }}"),
+    ("speed-stage1.yml", "jobs/stage1/if", "${{ always() && needs.plan.result == 'success' }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[0]/with/ref", "${{ github.sha }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[1]/with/path", "${{ runner.temp }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/BASE", "${{ needs.plan.outputs.base }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/BENCHES", "${{ needs.plan.outputs.benches }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/HEAD", "${{ needs.plan.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/ROWS", "${{ inputs.rows }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[3]/if", "always()"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[3]/with/path", "${{ runner.temp }}"),
+    ("speed-stage1.yml", "run-name", "${{ inputs.base }}"),
+    ("speed-stage1.yml", "run-name", "${{ inputs.head }}"),
     ("docs.yml", "jobs/release-checks/if", "github.event_name == 'workflow_dispatch'"),
     ("release-checks.yml", "jobs/package/outputs/toolchain", "${{ steps.toolchain.outputs.version }}"),
     ("release-checks.yml", "jobs/package/steps/[5]/env/TAG", "${{ needs.tag.outputs.tag }}"),

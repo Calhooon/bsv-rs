@@ -343,7 +343,7 @@ def run_verdict(the_plan: dict, cells: list, rows: str = "") -> tuple[int, dict,
 
 class TheVerdict(unittest.TestCase):
     def test_an_unchanged_pair_is_green_with_every_guard_in_guards_json(self) -> None:
-        code, result, out = run_verdict(plan(["fuzz_base58"]), green_cells(["fuzz_base58"]), "Hash/sha256 Hash/ripemd160")
+        code, result, out = run_verdict(plan(["fuzz_base58"]), green_cells(["fuzz_base58"]), "Hash/sha256; Hash/ripemd160")
         self.assertEqual(code, 0)
         self.assertEqual(result["verdict"], "pass")
         self.assertEqual([g["guard"] for g in result["guards"]], list(speed_guards.GUARDS))
@@ -422,9 +422,10 @@ class TheVerdict(unittest.TestCase):
             self.assertEqual(entry["reason"], "the pins differ between A and B: " + ", ".join(moved))
             self.assertIn(f"::error::the guard {guard} is red: the pins differ between A and B: ", out)
 
-    def test_the_rows_are_split_on_spaces_and_commas(self) -> None:
-        _, result, _ = run_verdict(plan([]), green_cells([]), "a,b c ,, d")
-        self.assertEqual(result["rows"], ["a", "b", "c", "d"])
+    def test_the_rows_are_split_at_semicolons_an_id_holding_spaces_and_commas(self) -> None:
+        _, result, _ = run_verdict(plan([]), green_cells([]),
+                                   "Encoding/from_hex (1KB); compute_sighash (5 inputs, 5 outputs);; a\nb ")
+        self.assertEqual(result["rows"], ["Encoding/from_hex (1KB)", "compute_sighash (5 inputs, 5 outputs)", "a", "b"])
 
     def test_a_file_in_the_cells_that_is_no_guards_cell_is_passed_over(self) -> None:
         # written ahead of the guards' cells, so every lookup meets them

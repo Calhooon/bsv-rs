@@ -604,7 +604,7 @@ def judge(plan: dict[str, Any], cells: list[dict[str, Any]], rows: list[str]) ->
 
 def cmd_verdict(args: argparse.Namespace) -> int:
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-    rows = [r for r in re.split(r"[\s,]+", args.rows or "") if r]
+    rows = [r.strip() for r in re.split(r"[;\n]", args.rows or "") if r.strip()]
     result = judge(plan, read_cells(Path(args.cells)), rows)
     Path(args.output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     for guard in result["guards"]:
