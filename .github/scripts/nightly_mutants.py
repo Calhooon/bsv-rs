@@ -1499,6 +1499,13 @@ SLOT_LIMIT = 20
 # set as it is gives 36 shards (12, 6, 1, 5, 11, 1, the two-part ceiling deciding), a
 # change of the run's cost left to a decision of its own; the record of 2026-11-04 ran
 # the BEEF shards in 127 to 147 minutes at three.
+# Since then a complete run's counts follow each surface's set as it stands
+# (`complete_shards`, read by `shard_matrix`): COMPLETE_SHARDS at least, each surface
+# raised until no shard's slope estimate or two-part estimate passes
+# SHARD_CEILING_MINUTES, so a test binary added to a set raises its surface's count where
+# it must. COMPLETE_SHARDS stays the method's reading at ESTIMATE_TARGETS with the raise
+# below: the complete run's floor, the night's cap on its shards and `derived_shards`'
+# figure for a surface it holds no measurement of.
 SLOPE_RAISED = {"script": 9, "beef": 4}
 COMPLETE_SHARDS = {"script": 9, "beef": 4, "merkle": 1, "wire": 3, "substrates": 8,
                    "identity": 1}
@@ -2196,6 +2203,26 @@ def complete_split(targets):
                                        / SHARD_CEILING_MINUTES)) for s in SURFACES}
 
 
+def complete_shards(targets, minutes=None):
+    """A complete run's shards over each surface's set as it stands: COMPLETE_SHARDS at
+    least (the method's reading at ESTIMATE_TARGETS), each surface raised until neither its
+    slope estimate (`minutes`, its estimated shard-minutes, a complete run's mutants at its
+    set's slope when not given, over the count) nor its two-part estimate (the same
+    minutes read at the two-part rate) passes SHARD_CEILING_MINUTES. Each surface's count reads its own set alone, so a run of one
+    surface takes the whole run's count; a test binary added to a set raises its count by
+    itself where the estimate needs it, and no shard nears JOB_MINUTES."""
+    minutes = minutes or {}
+    counts = {}
+    for surface, count in targets.items():
+        slope = minutes.get(surface, COMPLETE_RUN_MUTANTS[surface]
+                            * minutes_per_mutant(surface, count))
+        two_part = slope * two_part_minutes_per_mutant(surface, count) / minutes_per_mutant(surface, count)
+        counts[surface] = max(COMPLETE_SHARDS[surface],
+                              math.ceil(slope / SHARD_CEILING_MINUTES),
+                              math.ceil(two_part / SHARD_CEILING_MINUTES))
+    return counts
+
+
 # A complete run's shards counted from measured minutes (#705's six-hour finding,
 # run 46809018009 of 2026-12-02 on `beta` e83693d1): the plan above gave the script
 # surface nine shards from a one-pass rate, and under the two stages of #705 four of
@@ -2336,7 +2363,8 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
     largest of any two-stage surface. A two-stage surface whose measurement names its
     whole-set baseline holds RERUN_RESERVE lone re-runs inside its bound (`rerun_reserve`). A surface with neither reads its two-part estimate
     a mutant at ESTIMATE_TARGETS (`two_part_minutes_per_mutant`) scaled by the same
-    growth (#705), and one with neither and no listing keeps COMPLETE_SHARDS. Every
+    growth (#705), and one with neither and no listing names COMPLETE_SHARDS with no
+    longest shard, so the matrix counts it from its set (`complete_shards`). Every
     surface's mutants are the larger of its measurement's and its listing's, `listed`
     (SET_MUTANTS, the tree's, when the measurement is the tree's; none for `sources`
     given), so a set that grew since its measurement takes its listing's count (#705)."""
@@ -2382,7 +2410,7 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
             measured = measure["mutants"]
         elif surface not in listed:
             derived[surface] = {"shards": COMPLETE_SHARDS[surface], "longest": None,
-                                "basis": "no measurement: COMPLETE_SHARDS"}
+                                "basis": "no measurement: counted from its set (complete_shards)"}
             continue
         else:
             basis = (f"no measurement: the two-part estimate at "
@@ -2502,8 +2530,13 @@ def surface_minutes(surface, files, mode, base_files=None, targets=None):
 def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, derived=None):
     """The matrix: a complete run's counts `derived` from the measured minutes in the tree
     (`derived_shards`, each row's estimate its surface's expected longest shard), else
-    COMPLETE_SHARDS; the night's by its estimated minutes."""
+    `complete_shards` over the sets as they stand; the night's by its estimated minutes,
+    at most COMPLETE_SHARDS."""
     matrix = []
+    counted = {s: (surface_targets or {}).get(s, SELECTION_AT_RATES[s])
+               for s in SURFACES if files_by_surface.get(s)}
+    complete = complete_shards(counted, {s: surface_minutes(
+        s, files_by_surface[s], mode, base_files, counted[s]) for s in counted})
     for surface in [*SURFACES, PROBE_REST]:
         files = files_by_surface.get(surface, [])
         if not files:
@@ -2526,7 +2559,7 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
                         "estimated_minutes": derived[surface]["longest"]} for i in range(count)]
             continue
         if mode == "complete":
-            count = COMPLETE_SHARDS[surface]
+            count = complete[surface]
         elif mode == PROBE_MODE:
             count = 1  # the probe's one shard (#705)
         else:

@@ -1168,7 +1168,8 @@ at 0.714 and 45.4 fixed, six (218.1); Merkle 175 listed (87 measured), one
 (103.2); wire seven (225.0, one pass times 1.70); substrates 1,162 listed,
 seventeen (238.9, the same); identity 981 listed at 1.534 by the estimate, eight
 (239.5). Fifty-seven shards, 13,239 shard-minutes at the expected longest. A tree
-with no two-stage measurement plans as before, and one whose two-stage shards all
+with no two-stage measurement plans each surface's count from its set as it stands
+(`complete_shards`, the end of "The split" below), and one whose two-stage shards all
 were stopped is refused by name (no fixed minutes to plan from).
 
 A shard never runs to the runner's limit: the mutants job's `timeout-minutes` is
@@ -1337,6 +1338,16 @@ and four, which the method does not give over 3,669: its substrates shards were
 226 minutes by the slope and 551 in two parts, past 360, its replay 12h55m and
 20h52m. A night scales the same way (its shards at 45 minutes each, at most the
 complete count). The estimate leaves out each shard's setup (about 3 minutes).
+
+Where the tree holds no measurement for a surface, its complete count is no longer a
+fixed figure: `complete_shards` reads it from the surface's set as it stands,
+`COMPLETE_SHARDS` (the split above, with `SLOPE_RAISED`'s raise) at least, raised
+until neither the slope estimate nor the two-part estimate of a shard passes
+`SHARD_CEILING_MINUTES`. Each surface reads its own set alone, so a run of one
+surface takes the whole run's count, and a test binary added to a set raises its
+surface's count where the estimate needs it, never a shard to the job's 360 minutes.
+`tests` holds every shard under the ceiling over the sets as they stand and with twenty
+more binaries in each. `COMPLETE_SHARDS` stays the night's cap on its shards.
 
 The 07:00Z complete run at six slots under this split is expected to take about
 11h24m by the slope or about 17h05m in two parts (the two-part reading likely an
