@@ -427,7 +427,7 @@ fn a_ring_closed_through_an_edit_renames_the_entry_and_is_a_chain() {
 /// Replaces `a_ring_written_in_the_input_cache_stops_the_sort_and_the_judge`
 /// on the law (#843b): no hand write of the list is left to plant a ring.
 #[test]
-fn an_entrys_input_list_is_its_transactions_after_every_door_843b() {
+fn the_input_list_of_an_entry_is_its_transactions_after_every_door_843b() {
     let named = |beef: &Beef| {
         for entry in beef.txs() {
             let tx = entry.tx().expect("a raw entry read from bytes is parsed");

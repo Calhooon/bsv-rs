@@ -150,7 +150,7 @@ fn every_shape_writes_the_references_asm_save_the_stated_rows_661() {
 }
 
 #[test]
-fn the_issues_shapes_write_their_datas_hex_as_the_reference_does_661() {
+fn the_issues_shapes_write_the_hex_of_their_data_as_the_reference_does_661() {
     // `Some(vec![])` on OP_1, OP_0, 0x01 and OP_PUSHDATA1: the empty hex,
     // as the reference's `toHex([])`; the bytes the opcode and, for the
     // PUSHDATA opcode, a zero length

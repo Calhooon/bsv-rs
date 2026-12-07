@@ -155,7 +155,7 @@ fn an_avatar_with_credentials_is_refused() {
 /// An avatar with an http(s) scheme that does not parse as a URL refuses in
 /// the reference's words.
 #[test]
-fn an_unparseable_avatar_url_is_refused() {
+fn an_unparsable_avatar_url_is_refused() {
     let cert = x_cert(
         fields(&[("userName", "alice"), ("profilePhoto", "https://")]),
         certifier("SocialCert", "https://socialcert.net/favicon.ico"),

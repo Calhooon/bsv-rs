@@ -1,0 +1,83 @@
+# The spelling check (`typos`, #1341): the version the Test Suite's plan step installs is
+# pinned in `.github/typos-requirements.txt`; the command is `typos` at the repository's root,
+# which reads this file. Every entry below carries its reason.
+
+[files]
+# The workflows and scripts under `.github/` are read too.
+ignore-hidden = false
+extend-exclude = [
+  # The crate's own sources and their guides: their comments are mended with the function cut
+  # that holds each file, and the check reads them from then on.
+  "/src/",
+  # A released section is not edited (the changelog is fragments under `changelog.d/`).
+  "/CHANGELOG.md",
+  # Shared vectors, the fuzz corpus and recorded answers are bytes the other SDKs hold.
+  "/tests/vectors/",
+  "/tests/transaction/vectors/",
+  "/fuzz/corpus/",
+  "*.json",
+  # A table of the 0.9 changelog's entries, each title cut at a fixed width.
+  "/docs/MIGRATION-0.9-CLASSES.tsv",
+  # Two dated records: a record keeps its words as they were written.
+  "/docs/CHECKPOINT-2026-11-04.md",
+  "/docs/design/843-identity-and-framing.md",
+  # The node oracle judge's files change in a pull request of their own.
+  "/tests/sibling/",
+  "/.github/workflows/sibling-run.yml",
+  "/.github/workflows/sibling-judge.yml",
+  "/tests/arch_ci_sibling_judge_97.rs",
+  "/.github/scripts/**/*sibling_*",
+  # A worktree's `.git` is a file naming its folder.
+  "/.git",
+]
+
+[default]
+extend-ignore-re = [
+  # A commit id, a hash or a key written in hex.
+  "\\b[0-9a-fA-F]{7,}\\b",
+  "\\b0x[0-9a-fA-F]+\\b",
+  # A base58 or base64 run (a share, a key, an address): a run of more than twenty with a
+  # digit in it, so a misspelt word beside a digit is still read.
+  "[A-Za-z0-9+/]{20,}[0-9][A-Za-z0-9+/]*={0,2}",
+  "[A-Za-z0-9+/]*[0-9][A-Za-z0-9+/]{20,}={0,2}",
+  # The opcode 0xba, its script bytes and its case names.
+  "\\bUNKNOWN_OPCODE_BA\\b",
+  "\\bundefined-op-ba\\b",
+  "`ba 51`",
+  "\"ba51\"",
+  "`ba`",
+  "'ba'",
+  # The reference's refusal text, as it reads (`ts-stack@57c5f130`
+  # `packages/sdk/src/script/Spend.ts`, the OP_ELSE and OP_ENDIF refusals).
+  "requires a preceeding OP_IF",
+  # Text in another language or a planted malformed input, as written.
+  "\\bCaf\\\\u",
+  "'\\{\"a\":\\[1,tre,",
+  "'truX'",
+  # A word's stem in a pattern.
+  "\\(\\?:execut\\|",
+  # The prefix of a word written in capitals beside its suffix.
+  "\\bPATCHed\\b",
+  "\\bCARGO_REGISTR\\b",
+  "\\bREPORTs\\b",
+  "\\bmis-(tagged|sized)\\b",
+  # A Lean name and a profiler's cut frame name, as written by those tools.
+  "\\bserScriptCodeOriginal_truncated\\b",
+  "::reserv\\.\\.\\.",
+  # A case name of a shared vector.
+  "\\braw_sharing_a_matching_entrys_bump\\b",
+  # Names of unit tests under `src/`, renamed with the function cut that holds each file,
+  # and the name of a test removed before, as the records name it.
+  "\\bthe_history_walk_keeps_to_the_entrys_controller_843\\b",
+  "\\bthe_bytes_held_are_the_entrys_fields_counted_[0-9a-z_]*",
+  "\\ba_held_entrys_output_values_[0-9a-z_]*",
+  "\\bmerge_beef_keeps_the_source_entrys_txid_621\\b",
+  "\\b[0-9a-z_]*_childs_closure_[0-9a-z_]*",
+  "\\ba_no_op_edit_keeps_the_entrys_is_valid_817\\b",
+]
+
+[default.extend-words]
+# The difficulty adjustment algorithm (`daa_height`, `ChainParams`), the node's word.
+daa = "daa"
+# The Toom-Cook multiplication (Toom-3), a name.
+toom = "toom"

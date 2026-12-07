@@ -486,7 +486,7 @@ fn a_merged_sixty_four_byte_entry_carries_the_as_written_index_but_no_word_says_
 // them refuses the uncarried one; that is `proof_sixty_four_byte_false_claim_witness`'s
 // regression pin, a different door.) No change of production code.
 #[tokio::test]
-async fn the_linked_form_does_not_check_a_set_aside_entrys_unused_path() {
+async fn the_linked_form_does_not_check_the_unused_path_of_a_set_aside_entry() {
     let mut parent = tx_from_hex(PARENT_TX);
     let (pp, proot) = proof_of(&parent.id(), 700_000);
     parent.merkle_path = Some(pp.clone());

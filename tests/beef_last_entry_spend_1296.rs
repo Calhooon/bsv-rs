@@ -559,7 +559,7 @@ fn a_sorted_whole_buffer_beef_cannot_tell_its_last_written_entry_1296() {
 /// proven funding written last and spent by the earlier child), alike, not
 /// `NotDetermined(RepeatedLastEntry)`.
 #[test]
-fn a_trailing_stub_of_the_last_entrys_own_txid_is_not_a_repeat_1296() {
+fn a_trailing_stub_of_the_txid_of_the_last_entry_is_not_a_repeat_1296() {
     let (parent, child) = parent_and_child();
     let funding_txid = txid_of(&beef_chain::funding());
     // funding (proven) written last, then a txid-only stub of its own proven
@@ -675,7 +675,7 @@ fn the_two_readers_agree_on_every_shape_1296() {
 /// synchronous streaming reader and the asynchronous one (both structure-only,
 /// as the spend-checking readers refuse a spend of a txid-only parent).
 #[tokio::test]
-async fn a_leading_stub_of_the_last_entrys_own_txid_is_not_determined_1296() {
+async fn a_leading_stub_of_the_txid_of_the_last_entry_is_not_determined_1296() {
     use bsv_rs::transaction::AsyncStreamVerifier;
 
     let (parent, child) = parent_and_child();

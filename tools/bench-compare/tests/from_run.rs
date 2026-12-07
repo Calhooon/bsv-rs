@@ -427,7 +427,7 @@ fn an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347() 
 /// every row of one number bench deleted holds another set of number benches, and with one row
 /// of it deleted is refused, so neither hand edit passes the file's test.
 #[test]
-fn an_entry_that_loses_a_number_benchs_rows_no_longer_matches_its_pin_1347() {
+fn an_entry_that_loses_the_rows_of_a_number_bench_no_longer_matches_its_pin_1347() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/baseline.json");
     let baseline: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let key = "macos-aarch64 / Apple M1 / 8 cores";

@@ -25,7 +25,7 @@ fn key_id_of(signed: &[u8], anyone: bool) -> [u8; 32] {
 }
 
 #[tokio::test]
-async fn a_wallet_signature_for_anyone_is_sign_withs_bytes_and_verifies_1069() {
+async fn a_wallet_signature_for_anyone_is_the_bytes_of_sign_with_and_verifies_1069() {
     let sender = scalar(15);
     let wallet = ProtoWallet::new(Some(sender.clone()));
     let message = [1u8, 2, 4, 8, 16, 32];
@@ -44,7 +44,7 @@ async fn a_wallet_signature_for_anyone_is_sign_withs_bytes_and_verifies_1069() {
 }
 
 #[tokio::test]
-async fn a_wallet_signature_for_a_named_verifier_is_sign_withs_bytes_1069() {
+async fn a_wallet_signature_for_a_named_verifier_is_the_bytes_of_sign_with_1069() {
     let sender = scalar(15);
     let recipient = scalar(21);
     let wallet = ProtoWallet::new(Some(sender.clone()));

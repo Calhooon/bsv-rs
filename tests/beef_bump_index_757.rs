@@ -483,7 +483,7 @@ fn the_atomic_walk_stops_at_an_entry_carrying_an_index_798() {
 /// in: the reference's mapped index (`Beef.ts:462`), a BEEF the readers
 /// refuse, still the reference's bytes. The guard against dropping too much.
 #[test]
-fn a_raw_entry_sharing_a_matching_entrys_bump_keeps_the_mapped_index_798() {
+fn a_raw_entry_sharing_the_bump_of_a_matching_entry_keeps_the_mapped_index_798() {
     let v = vector();
     let name = "raw_sharing_a_matching_entrys_bump";
     assert_written_as_recorded(&v, name);

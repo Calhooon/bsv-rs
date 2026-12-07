@@ -185,7 +185,7 @@ fn beef_ancestor() -> (Beef, MockChainTracker, String, String, String) {
 // --------------------------------------------------------------------------
 
 #[test]
-fn to_binary_keeps_a_carrying_sixty_four_byte_entrys_source() {
+fn to_binary_keeps_the_source_of_a_carrying_sixty_four_byte_entry() {
     let (mut beef, _t, _f, parent_txid) = beef_parent_and_child();
     let pre = beef.verify_valid(false).valid;
     assert!(pre, "the full bundle is valid (F set aside, P present)");
@@ -200,7 +200,7 @@ fn to_binary_keeps_a_carrying_sixty_four_byte_entrys_source() {
 }
 
 #[test]
-fn to_hex_keeps_a_carrying_sixty_four_byte_entrys_source() {
+fn to_hex_keeps_the_source_of_a_carrying_sixty_four_byte_entry() {
     let (mut beef, _t, _f, parent_txid) = beef_parent_and_child();
     let hex = beef.to_hex().expect("serialize hex");
     let bytes = hex_bytes(&hex);
@@ -289,7 +289,7 @@ fn to_binary_atomic_descends_through_a_sixty_four_byte_ancestor_to_its_source() 
 // --------------------------------------------------------------------------
 
 #[test]
-fn trim_known_proven_keeps_a_carrying_sixty_four_byte_entrys_source() {
+fn trim_known_proven_keeps_the_source_of_a_carrying_sixty_four_byte_entry() {
     let (mut beef, tracker, child_txid, _f, parent_txid) = beef_ancestor();
     let pre = beef.verify_valid(false).valid;
     assert!(pre);
@@ -332,7 +332,7 @@ fn trim_known_proven_keeps_a_carrying_sixty_four_byte_entrys_source() {
 // --------------------------------------------------------------------------
 
 #[test]
-fn merge_transaction_keeps_a_carrying_sixty_four_byte_entrys_source() {
+fn merge_transaction_keeps_the_source_of_a_carrying_sixty_four_byte_entry() {
     let mut parent = tx_from_hex(PARENT_TX);
     let (pp, _proot) = proof_of(&parent.id(), 700_000);
     parent.merkle_path = Some(pp.clone());
@@ -675,7 +675,7 @@ fn transaction_writers_on_a_hand_attached_sixty_four_byte_subject_with_no_source
 // ==========================================================================
 
 #[test]
-fn a_hand_attached_sixty_four_byte_shared_parent_is_kept_once_by_each_childs_writer() {
+fn a_hand_attached_sixty_four_byte_shared_parent_is_kept_once_by_the_writer_of_each_child() {
     // F (64, hand-attached path, linked to proven P) is spent by two separate
     // children A (65) and B (66), each its own subject. Each child's writer
     // keeps F once and keeps F's proven source P.
