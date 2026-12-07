@@ -166,14 +166,6 @@ auth/peer.rs		#[non_exhaustive]	pub struct PeerOptions<W: WalletInterface, T: Tr
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn get_authenticated_session(&self, identity_key: Option<&str>, max_wait_time: Option<u64>) -> Result<PeerSession>
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn get_identity_key(&self) -> Result<PublicKey>
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn handle_incoming_message(&self, message: AuthMessage) -> Result<()>
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn listen_for_certificates_received<F>(&self, callback: F) -> u32 where F: Fn(PublicKey, Vec<VerifiableCertificate>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync + 'static,
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn listen_for_certificates_requested<F>(&self, callback: F) -> u32 where F: Fn(PublicKey, RequestedCertificateSet) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync + 'static,
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn listen_for_general_messages<F>(&self, callback: F) -> u32 where F: Fn(PublicKey, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync + 'static,
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn request_certificates(&self, requested: RequestedCertificateSet, identity_key: Option<&str>, max_wait_time: Option<u64>) -> Result<()>
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn send_certificate_response(&self, verifier_identity_key: &str, certificates: Vec<VerifiableCertificate>) -> Result<()>
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn stop_listening_for_certificates_received(&self, callback_id: u32)
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn stop_listening_for_certificates_requested(&self, callback_id: u32)
-auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn stop_listening_for_general_messages(&self, callback_id: u32)
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn to_peer(&self, message: &[u8], identity_key: Option<&str>, max_wait_time: Option<u64>) -> Result<()>
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub fn new(options: PeerOptions<W, T>) -> Self
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub fn session_manager(&self) -> &SessionManagerHandle
@@ -190,6 +182,14 @@ auth/peer.rs	struct PeerOptions<W: WalletInterface, T: Transport>		pub originato
 auth/peer.rs	struct PeerOptions<W: WalletInterface, T: Transport>		pub session_manager: Option<SessionManager>
 auth/peer.rs	struct PeerOptions<W: WalletInterface, T: Transport>		pub transport: T
 auth/peer.rs	struct PeerOptions<W: WalletInterface, T: Transport>		pub wallet: W
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn listen_for_certificates_received<F>(&self, callback: F) -> u32 where F: Fn(PublicKey, Vec<VerifiableCertificate>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync + 'static,
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn listen_for_certificates_requested<F>(&self, callback: F) -> u32 where F: Fn(PublicKey, RequestedCertificateSet) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync + 'static,
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn listen_for_general_messages<F>(&self, callback: F) -> u32 where F: Fn(PublicKey, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync + 'static,
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn request_certificates(&self, requested: RequestedCertificateSet, identity_key: Option<&str>, max_wait_time: Option<u64>) -> Result<()>
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn send_certificate_response(&self, verifier_identity_key: &str, certificates: Vec<VerifiableCertificate>) -> Result<()>
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn stop_listening_for_certificates_received(&self, callback_id: u32)
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn stop_listening_for_certificates_requested(&self, callback_id: u32)
+auth/peer_requests.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn stop_listening_for_general_messages(&self, callback_id: u32)
 auth/session_handle.rs			impl Deref for SessionManagerReadGuard<'_>
 auth/session_handle.rs			impl Deref for SessionManagerWriteGuard<'_>
 auth/session_handle.rs			impl DerefMut for SessionManagerWriteGuard<'_>

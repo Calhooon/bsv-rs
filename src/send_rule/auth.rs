@@ -40,18 +40,18 @@ fn peer<V: Values, W: WalletInterface + 'static, T: Transport + 'static>(v: &V) 
     let peer = v.any::<&Peer<W, T>>();
     send(peer.to_peer(v.any(), v.any(), v.any()));
     send(peer.get_authenticated_session(v.any(), v.any()));
-    send(peer.request_certificates(v.any(), v.any(), v.any()));
-    send(peer.send_certificate_response(v.any(), v.any()));
-    send(peer.stop_listening_for_general_messages(v.any()));
-    send(peer.stop_listening_for_certificates_received(v.any()));
-    send(peer.stop_listening_for_certificates_requested(v.any()));
     send(peer.get_identity_key());
     send(peer.handle_incoming_message(v.any()));
 }
 
-// src/auth/peer.rs
+// src/auth/peer_requests.rs
 fn peer_listeners<V: Values, W: WalletInterface + 'static, T: Transport + 'static>(v: &V) {
     let listening = v.any::<&Peer<W, T>>();
+    send(listening.request_certificates(v.any(), v.any(), v.any()));
+    send(listening.send_certificate_response(v.any(), v.any()));
+    send(listening.stop_listening_for_general_messages(v.any()));
+    send(listening.stop_listening_for_certificates_received(v.any()));
+    send(listening.stop_listening_for_certificates_requested(v.any()));
     let general = v.any::<fn(PublicKey, Vec<u8>) -> Listened>();
     send(listening.listen_for_general_messages(general));
     let received = v.any::<fn(PublicKey, Vec<VerifiableCertificate>) -> Listened>();
