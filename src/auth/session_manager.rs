@@ -26,9 +26,9 @@ mod nonces;
 /// 2. Among same auth status, prefer most recently updated
 #[derive(Debug, Default)]
 pub struct SessionManager {
-    /// Primary index: session_nonce -> session
+    /// Primary index: `session_nonce` -> session
     session_nonce_to_session: SeededHashMap<String, PeerSession>,
-    /// Secondary index: identity_key_hex -> set of session_nonces
+    /// Secondary index: `identity_key_hex` -> set of `session_nonces`
     identity_key_to_nonces: SeededHashMap<String, SeededHashSet<String>>,
     nonce_claims: nonces::NonceClaims,
 }

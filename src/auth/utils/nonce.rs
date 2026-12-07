@@ -117,7 +117,7 @@ async fn nonce_tag<W: WalletInterface>(
 
 /// Creates a cryptographic nonce.
 ///
-/// The nonce format is: base64(random_16_bytes || hmac_32_bytes) = 48 bytes total.
+/// The nonce format is: `base64(random_16_bytes || hmac_32_bytes)` = 48 bytes total.
 ///
 /// The HMAC is computed using BRC-42 key derivation under the TypeScript
 /// reference's inputs (since #1098): the `"server hmac"` protocol at security

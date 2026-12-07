@@ -508,7 +508,7 @@ impl Mnemonic {
     }
 
     /// Internal method to extract entropy from words.
-    /// Returns (entropy_bytes, checksum_bit_count).
+    /// Returns (`entropy_bytes`, `checksum_bit_count`).
     fn extract_entropy_internal(&self) -> (Vec<u8>, usize) {
         let word_count = self.words.len();
         let total_bits = word_count * 11;

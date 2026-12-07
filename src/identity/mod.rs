@@ -66,8 +66,8 @@
 //! ## Integration with Overlay Module
 //!
 //! Identity resolution uses the overlay network:
-//! - **ls_identity** - Lookup service for identity queries
-//! - **tm_identity** - Topic for broadcasting identity revelations
+//! - **`ls_identity`** - Lookup service for identity queries
+//! - **`tm_identity`** - Topic for broadcasting identity revelations
 //!
 //! ## Cross-SDK Compatibility
 //!

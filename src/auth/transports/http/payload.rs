@@ -370,9 +370,9 @@ fn take(payload: &[u8], cursor: usize, len: i64) -> Option<&[u8]> {
     payload.get(cursor..cursor + len)
 }
 
-/// Reads a varint from the given bytes, returning (value, bytes_consumed).
+/// Reads a varint from the given bytes, returning (value, `bytes_consumed`).
 /// Reads a Bitcoin-style varint from bytes.
-/// Returns (value, bytes_consumed).
+/// Returns (value, `bytes_consumed`).
 /// Note: Returns i64 to handle the -1 (0xFFFFFFFFFFFFFFFF) convention for empty fields.
 fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
     if bytes.is_empty() {

@@ -1,6 +1,6 @@
 //! Script chunk representation.
 //!
-//! A ScriptChunk represents a single element of a script: either an opcode
+//! A `ScriptChunk` represents a single element of a script: either an opcode
 //! or a data push operation.
 
 use super::op::opcode_to_name;
@@ -25,11 +25,11 @@ impl ScriptChunk {
     /// Creates a new data push chunk.
     ///
     /// The appropriate opcode is determined based on the data length:
-    /// - 0 bytes: OP_0
+    /// - 0 bytes: `OP_0`
     /// - 1-75 bytes: direct push (opcode = length)
-    /// - 76-255 bytes: OP_PUSHDATA1
-    /// - 256-65535 bytes: OP_PUSHDATA2
-    /// - Larger: OP_PUSHDATA4
+    /// - 76-255 bytes: `OP_PUSHDATA1`
+    /// - 256-65535 bytes: `OP_PUSHDATA2`
+    /// - Larger: `OP_PUSHDATA4`
     #[allow(
         clippy::cast_possible_truncation,
         reason = "push length bounded by caller"

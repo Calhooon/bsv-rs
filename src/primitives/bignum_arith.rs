@@ -11,14 +11,14 @@ impl BigNumber {
     // Arithmetic Operations
     // ========================================================================
 
-    /// Adds two BigNumbers and returns a new BigNumber.
+    /// Adds two `BigNumber`s and returns a new `BigNumber`.
     pub fn add(&self, other: &BigNumber) -> BigNumber {
         Self {
             inner: &self.inner + &other.inner,
         }
     }
 
-    /// Subtracts other from self and returns a new BigNumber.
+    /// Subtracts other from self and returns a new `BigNumber`.
     pub fn sub(&self, other: &BigNumber) -> BigNumber {
         Self {
             inner: &self.inner - &other.inner,
@@ -43,7 +43,7 @@ impl BigNumber {
         }
     }
 
-    /// Multiplies two BigNumbers and returns a new BigNumber.
+    /// Multiplies two `BigNumber`s and returns a new `BigNumber`.
     pub fn mul(&self, other: &BigNumber) -> BigNumber {
         Self {
             inner: &self.inner * &other.inner,
@@ -109,14 +109,14 @@ impl BigNumber {
         }
     }
 
-    /// Returns the negation of this BigNumber.
+    /// Returns the negation of this `BigNumber`.
     pub fn neg(&self) -> BigNumber {
         Self {
             inner: -&self.inner,
         }
     }
 
-    /// Returns the absolute value of this BigNumber.
+    /// Returns the absolute value of this `BigNumber`.
     pub fn abs(&self) -> BigNumber {
         Self {
             inner: self.inner.abs(),
@@ -148,27 +148,27 @@ impl BigNumber {
         self.inner.cmp(&other.inner)
     }
 
-    /// Returns true if this BigNumber is zero.
+    /// Returns true if this `BigNumber` is zero.
     pub fn is_zero(&self) -> bool {
         self.inner.is_zero()
     }
 
-    /// Returns true if this BigNumber is negative.
+    /// Returns true if this `BigNumber` is negative.
     pub fn is_negative(&self) -> bool {
         self.inner.is_negative()
     }
 
-    /// Returns true if this BigNumber is positive (greater than zero).
+    /// Returns true if this `BigNumber` is positive (greater than zero).
     pub fn is_positive(&self) -> bool {
         self.inner.is_positive()
     }
 
-    /// Returns true if this BigNumber is odd.
+    /// Returns true if this `BigNumber` is odd.
     pub fn is_odd(&self) -> bool {
         !self.inner.is_even()
     }
 
-    /// Returns true if this BigNumber is even.
+    /// Returns true if this `BigNumber` is even.
     pub fn is_even(&self) -> bool {
         self.inner.is_even()
     }

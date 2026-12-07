@@ -7,11 +7,11 @@
 //!
 //! # Type Categories
 //!
-//! - **Action Types**: CreateAction, SignAction, AbortAction, ListActions, InternalizeAction
-//! - **Output Types**: ListOutputs, RelinquishOutput, WalletOutput
-//! - **Certificate Types**: WalletCertificate, AcquireCertificate, ListCertificates, ProveCertificate
-//! - **Discovery Types**: DiscoverByIdentityKey, DiscoverByAttributes
-//! - **Auth/Chain Types**: Authentication, GetHeader, GetHeight, GetNetwork, GetVersion
+//! - **Action Types**: `CreateAction`, `SignAction`, `AbortAction`, `ListActions`, `InternalizeAction`
+//! - **Output Types**: `ListOutputs`, `RelinquishOutput`, `WalletOutput`
+//! - **Certificate Types**: `WalletCertificate`, `AcquireCertificate`, `ListCertificates`, `ProveCertificate`
+//! - **Discovery Types**: `DiscoverByIdentityKey`, `DiscoverByAttributes`
+//! - **Auth/Chain Types**: Authentication, `GetHeader`, `GetHeight`, `GetNetwork`, `GetVersion`
 
 use super::validation;
 use crate::transaction::Txid;

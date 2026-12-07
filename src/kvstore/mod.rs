@@ -1,4 +1,4 @@
-//! # KVStore Module
+//! # `KVStore` Module
 //!
 //! Blockchain-backed key-value storage for BSV applications.
 //!
@@ -13,14 +13,14 @@
 //! ## Features
 //!
 //! - **Persistent storage**: Values are stored on-chain in transaction outputs
-//! - **Encryption**: LocalKVStore encrypts values using wallet-derived keys
+//! - **Encryption**: `LocalKVStore` encrypts values using wallet-derived keys
 //! - **Tagging**: Entries can be tagged for filtering and discovery
 //! - **Atomic operations**: Concurrent access is serialized per key
 //! - **Cross-SDK compatible**: API matches TypeScript and Go SDK implementations
 //!
 //! ## Quick Start
 //!
-//! ### LocalKVStore (Private)
+//! ### `LocalKVStore` (Private)
 //!
 //! ```rust,ignore
 //! use bsv_rs::kvstore::{LocalKVStore, KVStoreConfig};
@@ -46,7 +46,7 @@
 //! store.remove("my_key", None).await?;
 //! ```
 //!
-//! ### GlobalKVStore (Public)
+//! ### `GlobalKVStore` (Public)
 //!
 //! ```rust,ignore
 //! use bsv_rs::kvstore::{GlobalKVStore, KVStoreConfig, KVStoreQuery};
@@ -78,7 +78,7 @@
 //! |-------|-------|-------------|
 //! | 0 | Protocol ID | String identifier (e.g., "kvstore") |
 //! | 1 | Key | The key string |
-//! | 2 | Value | The value (encrypted for LocalKVStore) |
+//! | 2 | Value | The value (encrypted for `LocalKVStore`) |
 //! | 3 | Controller | 33-byte compressed public key |
 //! | 4 | Tags | JSON array of tag strings (optional) |
 //! | 5 | Signature | Controller's signature over fields 0-4 |
@@ -88,14 +88,14 @@
 //! The [`KVStoreConfig`] struct controls store behavior:
 //!
 //! - `protocol_id`: Namespace for entries (default: "kvstore")
-//! - `service_name`: Overlay lookup service (default: "ls_kvstore")
+//! - `service_name`: Overlay lookup service (default: `"ls_kvstore"`)
 //! - `token_amount`: Satoshis per token (default: 1)
-//! - `topics`: Broadcast topics (default: ["tm_kvstore"])
-//! - `encrypt`: Enable encryption for LocalKVStore (default: true)
+//! - `topics`: Broadcast topics (default: `["tm_kvstore"]`)
+//! - `encrypt`: Enable encryption for `LocalKVStore` (default: true)
 //!
 //! ## Error Handling
 //!
-//! KVStore operations return [`crate::Result<T>`] with specific error types:
+//! `KVStore` operations return [`crate::Result<T>`] with specific error types:
 //!
 //! - [`Error::KvStoreError`](crate::Error::KvStoreError): General kvstore errors
 //! - [`Error::KvStoreKeyNotFound`](crate::Error::KvStoreKeyNotFound): Key doesn't exist

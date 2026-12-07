@@ -1,7 +1,7 @@
 //! Argument-side checks needed by the result bindings (#487).
 //! `validateWalletArgs` precedes transmission at `WalletWireTransceiver.ts`
 //! :162,624,1476,1565 (ts-stack@edf6e03). These use the same typed byte and
-//! InvalidParameter helpers as the processor's crypto argument validators.
+//! `InvalidParameter` helpers as the processor's crypto argument validators.
 
 use super::{crypto, originator::invalid_parameter};
 use crate::primitives::PublicKey;

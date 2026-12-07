@@ -144,9 +144,9 @@ impl Address {
         })
     }
 
-    /// Creates an Address from a PublicKey.
+    /// Creates an Address from a `PublicKey`.
     ///
-    /// Computes the hash160 (RIPEMD160(SHA256(compressed_pubkey))) and creates
+    /// Computes the hash160 (`RIPEMD160(SHA256(compressed_pubkey))`) and creates
     /// a mainnet or testnet address.
     ///
     /// # Arguments
@@ -174,7 +174,7 @@ impl Address {
 
     /// Returns the 20-byte public key hash.
     ///
-    /// This is the RIPEMD160(SHA256(compressed_pubkey)) value that is the same
+    /// This is the `RIPEMD160(SHA256(compressed_pubkey))` value that is the same
     /// regardless of the network type (mainnet or testnet).
     pub fn public_key_hash(&self) -> &[u8] {
         &self.pub_key_hash

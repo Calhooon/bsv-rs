@@ -14,7 +14,7 @@
 //! - **Key Derivation**: BRC-42 compliant key derivation using [`KeyDeriver`] and
 //!   the cached variant [`CachedKeyDeriver`] for optimized performance.
 //!
-//! - **ProtoWallet**: Foundational cryptographic operations using [`ProtoWallet`],
+//! - **`ProtoWallet`**: Foundational cryptographic operations using [`ProtoWallet`],
 //!   which provides signing, encryption, HMAC, and key linkage revelation.
 //!
 //! - **Validation**: Comprehensive input validation helpers in the [`validation`] module.
@@ -50,7 +50,7 @@
 //! assert_eq!(bob_priv.public_key().to_compressed(), bob_pub_self.to_compressed());
 //! ```
 //!
-//! # ProtoWallet
+//! # `ProtoWallet`
 //!
 //! [`ProtoWallet`] provides foundational cryptographic operations without blockchain interaction:
 //!

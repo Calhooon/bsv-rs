@@ -298,11 +298,11 @@ impl Transaction {
     /// Collects ancestor transactions and their merkle proofs.
     ///
     /// The ancestry walk:
-    /// - If this transaction has a merkle_path it is proven and not descended;
+    /// - If this transaction has a `merkle_path` it is proven and not descended;
     ///   a transaction of the length that collides with a merkle inner node
     ///   (CVE-2017-12842) is judged unproven, its path set aside, and the walk
     ///   descends its inputs and keeps its sources, like any unproven one
-    /// - Otherwise, collect ancestors from each input's source_transaction first
+    /// - Otherwise, collect ancestors from each input's `source_transaction` first
     /// - Ancestors are returned in dependency order (oldest first)
     /// - Merkle proofs are deduplicated by block height and computed root
     ///

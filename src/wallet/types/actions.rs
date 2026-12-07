@@ -319,7 +319,7 @@ pub struct CreateActionResult {
     /// Results of transactions sent with this action.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub send_with_results: Option<Vec<SendWithResult>>,
-    /// Transaction needing signatures (if sign_and_process is false).
+    /// Transaction needing signatures (if `sign_and_process` is false).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signable_transaction: Option<SignableTransaction>,
     /// The input type (e.g., "P2PKH").

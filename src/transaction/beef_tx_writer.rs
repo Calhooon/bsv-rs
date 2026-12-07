@@ -11,7 +11,7 @@ use crate::Result;
 pub(crate) const RAW_TX_EXPECTED: &str = "a valid serialized Transaction is expected";
 
 impl BeefTx {
-    /// Writes this BeefTx to a Writer, in `version`'s layout: BRC-96's
+    /// Writes this `BeefTx` to a Writer, in `version`'s layout: BRC-96's
     /// (`TxDataFormat` byte) under [`BEEF_V2`], BRC-62's under any other word,
     /// as the reference's `toWriter` writes it (`ts-stack@edf6e03`
     /// `BeefTx.ts:240-285`).

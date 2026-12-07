@@ -97,7 +97,7 @@ impl NetworkPreset {
 /// service-specific.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LookupQuestion {
-    /// Service identifier (e.g., "ls_slap", "ls_ship", "ls_myservice").
+    /// Service identifier (e.g., `"ls_slap"`, `"ls_ship"`, `"ls_myservice"`).
     pub service: String,
     /// Service-specific query payload.
     pub query: serde_json::Value,

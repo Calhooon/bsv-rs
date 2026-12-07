@@ -30,11 +30,11 @@ pub use crate::script::Script;
 /// Specifies which outputs to sign in a transaction signature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignOutputs {
-    /// Sign all outputs (SIGHASH_ALL).
+    /// Sign all outputs (`SIGHASH_ALL`).
     All,
-    /// Sign no outputs (SIGHASH_NONE).
+    /// Sign no outputs (`SIGHASH_NONE`).
     None,
-    /// Sign only the output at the same index as the input (SIGHASH_SINGLE).
+    /// Sign only the output at the same index as the input (`SIGHASH_SINGLE`).
     Single,
 }
 
@@ -230,7 +230,7 @@ pub fn chronicle_unlocking_script_code(
 ///
 /// # Returns
 ///
-/// The sighash scope value (always includes SIGHASH_FORKID for BSV)
+/// The sighash scope value (always includes `SIGHASH_FORKID` for BSV)
 pub fn compute_sighash_scope(sign_outputs: SignOutputs, anyone_can_pay: bool) -> u32 {
     let mut scope = SIGHASH_FORKID | sign_outputs.to_sighash_flag();
 
@@ -244,7 +244,7 @@ pub fn compute_sighash_scope(sign_outputs: SignOutputs, anyone_can_pay: bool) ->
 /// A trait for reusable script patterns.
 ///
 /// Script templates provide a high-level API for creating common script types
-/// like P2PKH (Pay-to-Public-Key-Hash) and RPuzzle scripts.
+/// like P2PKH (Pay-to-Public-Key-Hash) and `RPuzzle` scripts.
 ///
 /// # Example
 ///
@@ -262,7 +262,7 @@ pub trait ScriptTemplate {
     ///
     /// * `params` - The parameters required to create the locking script.
     ///   For P2PKH, this is the 20-byte public key hash.
-    ///   For RPuzzle, this is the R value or its hash.
+    ///   For `RPuzzle`, this is the R value or its hash.
     ///
     /// # Returns
     ///
@@ -324,7 +324,7 @@ pub struct ScriptTemplateUnlock {
 }
 
 impl ScriptTemplateUnlock {
-    /// Creates a new ScriptTemplateUnlock.
+    /// Creates a new `ScriptTemplateUnlock`.
     ///
     /// # Arguments
     ///
@@ -421,7 +421,7 @@ impl std::fmt::Debug for ScriptTemplateUnlock {
 
 /// Helper function to create a transaction signature.
 ///
-/// Signs the sighash with the private key and returns a TransactionSignature.
+/// Signs the sighash with the private key and returns a `TransactionSignature`.
 pub fn create_transaction_signature(
     private_key: &PrivateKey,
     sighash: &[u8; 32],

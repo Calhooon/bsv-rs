@@ -139,7 +139,7 @@ impl WireWriter {
 
     /// Writes an optional string (Go-compatible: VarInt(MaxUint64) = null).
     ///
-    /// Go uses `WriteOptionalString`: empty string → NegativeOne, non-empty → VarInt(len) + bytes.
+    /// Go uses `WriteOptionalString`: empty string → `NegativeOne`, non-empty → VarInt(len) + bytes.
     pub fn write_optional_string(&mut self, s: Option<&str>) -> &mut Self {
         match s {
             Some(s) if !s.is_empty() => {
@@ -296,7 +296,7 @@ impl WireWriter {
         self
     }
 
-    /// Writes a SendWithResultStatus: 1 `unproven`, 2 `sending`, 3 `failed`
+    /// Writes a `SendWithResultStatus`: 1 `unproven`, 2 `sending`, 3 `failed`
     /// (BRC-100 `wallet/0100.md:1726`; `WalletWireProcessor.ts:151-156` at
     /// `ts-stack@edf6e03`; #590).
     pub fn write_send_with_result_status(&mut self, status: SendWithResultStatus) -> &mut Self {
@@ -308,13 +308,13 @@ impl WireWriter {
         self.write_u8(val)
     }
 
-    /// Writes a SendWithResult.
+    /// Writes a `SendWithResult`.
     pub fn write_send_with_result(&mut self, result: &SendWithResult) -> &mut Self {
         self.write_txid(&result.txid);
         self.write_send_with_result_status(result.status)
     }
 
-    /// Writes an optional array of SendWithResults, `None` as the absent marker
+    /// Writes an optional array of `SendWithResults`, `None` as the absent marker
     /// VarInt -1, nine `0xFF` (BRC-100 `wallet/0100.md:1719`;
     /// `WalletWireProcessor.ts:619`, `:770` at `ts-stack@edf6e03`); go-sdk at
     /// `2ca481c` writes an absent list as `00` (`wallet/serializer/status.go:21-23`).
@@ -334,14 +334,14 @@ impl WireWriter {
         }
     }
 
-    /// Writes a SignActionSpend.
+    /// Writes a `SignActionSpend`.
     pub fn write_sign_action_spend(&mut self, spend: &SignActionSpend) -> &mut Self {
         self.write_var_int(spend.unlocking_script.len() as u64);
         self.write_bytes(&spend.unlocking_script);
         self.write_optional_var_int(spend.sequence_number.map(u64::from))
     }
 
-    /// Writes a map of u32 to SignActionSpend (Go-compatible: VarInt count).
+    /// Writes a map of u32 to `SignActionSpend` (Go-compatible: VarInt count).
     #[allow(
         clippy::disallowed_types,
         reason = "a public shape released on the standard hasher"
@@ -358,7 +358,7 @@ impl WireWriter {
         self
     }
 
-    /// Writes a WalletCertificate as `Certificate.toBinary` writes it
+    /// Writes a `WalletCertificate` as `Certificate.toBinary` writes it
     /// (`ts-stack@edf6e03` `Certificate.ts:229-321`; go-sdk@2ca481c
     /// `wallet/serializer/certificate.go:27-66`): type(32), serial(32),
     /// subject(33), certifier(33), the outpoint, the fields (in the signed
@@ -379,7 +379,7 @@ impl WireWriter {
         Ok(self.write_bytes(&bytes))
     }
 
-    /// Writes an optional WalletCertificate: no present flag for one the
+    /// Writes an optional `WalletCertificate`: no present flag for one the
     /// certificate writer refuses.
     pub fn write_optional_wallet_certificate(
         &mut self,
@@ -398,7 +398,7 @@ impl WireWriter {
         }
     }
 
-    /// Writes an IdentityCertificate as one discovery entry
+    /// Writes an `IdentityCertificate` as one discovery entry
     /// (`WalletWireProcessor.ts:2478-2558` at `ts-stack@edf6e03`; go-sdk@2ca481c
     /// `wallet/serializer/identity_certificate.go:12-49`): the certificate behind
     /// a varint length, certifierInfo's name, iconUrl and description as plain
@@ -437,14 +437,14 @@ impl WireWriter {
         Ok(self)
     }
 
-    /// Writes a WalletPayment.
+    /// Writes a `WalletPayment`.
     pub fn write_wallet_payment(&mut self, payment: &WalletPayment) -> &mut Self {
         self.write_string(&payment.derivation_prefix);
         self.write_string(&payment.derivation_suffix);
         self.write_string(&payment.sender_identity_key)
     }
 
-    /// Writes an optional WalletPayment.
+    /// Writes an optional `WalletPayment`.
     pub fn write_optional_wallet_payment(&mut self, payment: Option<&WalletPayment>) -> &mut Self {
         match payment {
             None => self.write_i8(-1),
@@ -455,7 +455,7 @@ impl WireWriter {
         }
     }
 
-    /// Writes a BasketInsertion.
+    /// Writes a `BasketInsertion`.
     pub fn write_basket_insertion(&mut self, insertion: &BasketInsertion) -> &mut Self {
         self.write_string(&insertion.basket);
         self.write_optional_string(insertion.custom_instructions.as_deref());
@@ -463,7 +463,7 @@ impl WireWriter {
         self.write_string_array(tags)
     }
 
-    /// Writes an optional BasketInsertion.
+    /// Writes an optional `BasketInsertion`.
     pub fn write_optional_basket_insertion(
         &mut self,
         insertion: Option<&BasketInsertion>,
@@ -477,7 +477,7 @@ impl WireWriter {
         }
     }
 
-    /// Writes an InternalizeOutput.
+    /// Writes an `InternalizeOutput`.
     pub fn write_internalize_output(&mut self, output: &InternalizeOutput) -> &mut Self {
         self.write_var_int(u64::from(output.output_index));
         self.write_string(&output.protocol);
@@ -485,7 +485,7 @@ impl WireWriter {
         self.write_optional_basket_insertion(output.insertion_remittance.as_ref())
     }
 
-    /// Writes a WalletActionInput (Go-compatible: VarInt for sequence_number).
+    /// Writes a `WalletActionInput` (Go-compatible: VarInt for `sequence_number`).
     pub fn write_wallet_action_input(&mut self, input: &WalletActionInput) -> &mut Self {
         self.write_outpoint(&input.source_outpoint);
         self.write_var_int(input.source_satoshis);
@@ -496,10 +496,10 @@ impl WireWriter {
         self.write_var_int(u64::from(input.sequence_number))
     }
 
-    /// Writes a WalletActionOutput (Go-compatible field order).
+    /// Writes a `WalletActionOutput` (Go-compatible field order).
     ///
-    /// Go order: OutputIndex → Satoshis → LockingScript → Spendable
-    ///          → OutputDescription → Basket → Tags → CustomInstructions
+    /// Go order: `OutputIndex` → Satoshis → `LockingScript` → Spendable
+    ///          → `OutputDescription` → Basket → Tags → `CustomInstructions`
     pub fn write_wallet_action_output(&mut self, output: &WalletActionOutput) -> &mut Self {
         self.write_var_int(u64::from(output.output_index));
         self.write_var_int(output.satoshis);
@@ -511,11 +511,11 @@ impl WireWriter {
         self.write_optional_string(output.custom_instructions.as_deref())
     }
 
-    /// Writes a WalletAction (Go-compatible format).
+    /// Writes a `WalletAction` (Go-compatible format).
     ///
     /// Go format: txid(32) → satoshis(varint) → status(u8) → isOutgoing(optional bool)
     ///           → description(string) → labels(string slice) → version(varint) → lockTime(varint)
-    ///           → inputs(varint count or MaxUint64) → outputs(varint count or MaxUint64)
+    ///           → inputs(varint count or `MaxUint64`) → outputs(varint count or `MaxUint64`)
     pub fn write_wallet_action(&mut self, action: &WalletAction) -> &mut Self {
         self.write_txid(&action.txid);
         // Go uses unsigned VarInt for satoshis
@@ -557,10 +557,10 @@ impl WireWriter {
         self
     }
 
-    /// Writes a WalletOutput (Go-compatible field order).
+    /// Writes a `WalletOutput` (Go-compatible field order).
     ///
-    /// Go order: Outpoint → Satoshis → LockingScript → CustomInstructions → Tags → Labels
-    /// Note: Go WalletOutput does NOT write a `spendable` field.
+    /// Go order: Outpoint → Satoshis → `LockingScript` → `CustomInstructions` → Tags → Labels
+    /// Note: Go `WalletOutput` does NOT write a `spendable` field.
     pub fn write_wallet_output(&mut self, output: &WalletOutput) -> &mut Self {
         self.write_outpoint(&output.outpoint);
         self.write_var_int(output.satoshis);

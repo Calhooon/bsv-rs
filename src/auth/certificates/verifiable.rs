@@ -1,4 +1,4 @@
-//! VerifiableCertificate with verifier-specific keyring.
+//! `VerifiableCertificate` with verifier-specific keyring.
 //!
 //! A verifiable certificate includes a keyring that allows a specific
 //! verifier to decrypt selected fields.
@@ -35,7 +35,7 @@ pub struct VerifiableCertificate {
     #[serde(flatten)]
     pub certificate: Certificate,
 
-    /// Keyring for this verifier: field_name -> the base64 text of the
+    /// Keyring for this verifier: `field_name` -> the base64 text of the
     /// field's revelation key encrypted to the verifier, held as the
     /// reference's `Record<CertificateFieldNameUnder50Bytes, string>`
     /// (`ts-stack@edf6e03` `VerifiableCertificate.ts:90`) and Go's

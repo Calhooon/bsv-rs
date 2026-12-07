@@ -113,16 +113,16 @@ pub struct AuthMessage {
     /// Sender's nonce for this message (base64, 32 bytes: 16 random + 16 HMAC).
     pub nonce: Option<String>,
 
-    /// Session nonce from initial handshake (for InitialResponse).
+    /// Session nonce from initial handshake (for `InitialResponse`).
     pub initial_nonce: Option<String>,
 
     /// Recipient's nonce from previous message.
     pub your_nonce: Option<String>,
 
-    /// Attached certificates (for InitialResponse and CertificateResponse).
+    /// Attached certificates (for `InitialResponse` and `CertificateResponse`).
     pub certificates: Option<Vec<crate::auth::certificates::VerifiableCertificate>>,
 
-    /// Requested certificate specifications (for handshakes and CertificateRequest).
+    /// Requested certificate specifications (for handshakes and `CertificateRequest`).
     pub requested_certificates: Option<RequestedCertificateSet>,
 
     /// Message payload (for General messages).
@@ -199,10 +199,10 @@ impl AuthMessage {
     /// Returns the bytes to sign for this message.
     ///
     /// The signing data varies by message type:
-    /// - InitialResponse: yourNonce || initialNonce (initiator's nonce || responder's session nonce, decoded from base64)
+    /// - `InitialResponse`: yourNonce || initialNonce (initiator's nonce || responder's session nonce, decoded from base64)
     /// - General: the payload
-    /// - CertificateRequest: JSON.stringify of the parsed `requestedCertificates`
-    /// - CertificateResponse: JSON.stringify of the parsed `certificates`
+    /// - `CertificateRequest`: JSON.stringify of the parsed `requestedCertificates`
+    /// - `CertificateResponse`: JSON.stringify of the parsed `certificates`
     pub fn signing_data(&self) -> Vec<u8> {
         match self.message_type {
             MessageType::InitialResponse => {
@@ -262,7 +262,7 @@ impl AuthMessage {
 
     /// Returns the key ID to use for signing/verification.
     ///
-    /// Format: "{nonce} {peer_nonce}" for most messages.
+    /// Format: "{nonce} {`peer_nonce`}" for most messages.
     pub fn get_key_id(&self, peer_session_nonce: Option<&str>) -> String {
         let nonce = self.nonce.as_deref().unwrap_or("");
         let peer_nonce = peer_session_nonce.unwrap_or("");

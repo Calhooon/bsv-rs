@@ -304,7 +304,7 @@ impl Transaction {
         input.source_txid.is_some_and(|txid| txid.is_null())
     }
 
-    /// Returns true if this transaction has any data-only outputs (OP_RETURN).
+    /// Returns true if this transaction has any data-only outputs (`OP_RETURN`).
     ///
     /// Checks each output's locking script using `Script::is_data()`.
     pub fn has_data_outputs(&self) -> bool {

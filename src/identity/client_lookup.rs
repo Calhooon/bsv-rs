@@ -384,13 +384,13 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     // Helper Methods
     // =========================================================================
 
-    /// Parse a lookup output into an IdentityCertificate.
+    /// Parse a lookup output into an `IdentityCertificate`.
     ///
     /// This method:
     /// 1. Parses BEEF to get the transaction
     /// 2. Decodes PushDrop from the locking script
     /// 3. Parses certificate JSON from the first PushDrop field
-    /// 4. Creates a VerifiableCertificate with the keyring
+    /// 4. Creates a `VerifiableCertificate` with the keyring
     /// 5. Decrypts fields using the 'anyone' wallet
     /// 6. Verifies the certificate signature
     pub(super) async fn parse_output_to_certificate(
@@ -472,10 +472,10 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         }))
     }
 
-    /// Parse a lookup output into a VerifiableCertificate.
+    /// Parse a lookup output into a `VerifiableCertificate`.
     ///
     /// This is a simpler version of `parse_output_to_certificate` that returns
-    /// just the VerifiableCertificate without decrypting fields or adding certifier info.
+    /// just the `VerifiableCertificate` without decrypting fields or adding certifier info.
     pub(super) async fn parse_output_to_verifiable_certificate(
         &self,
         output: &OutputListItem,

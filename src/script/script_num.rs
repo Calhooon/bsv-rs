@@ -1,7 +1,7 @@
 //! Bitcoin Script number encoding.
 //!
 //! Bitcoin Script uses a special little-endian sign-magnitude encoding for numbers
-//! on the stack. This module provides conversion between this format and BigNumber.
+//! on the stack. This module provides conversion between this format and `BigNumber`.
 //!
 //! # Format
 //!
@@ -18,12 +18,12 @@ use std::collections::TryReserveError;
 
 /// Bitcoin Script number utilities.
 ///
-/// Provides conversion between stack byte arrays and BigNumber values,
+/// Provides conversion between stack byte arrays and `BigNumber` values,
 /// following Bitcoin's sign-magnitude little-endian encoding.
 pub struct ScriptNum;
 
 impl ScriptNum {
-    /// Converts stack bytes to a BigNumber.
+    /// Converts stack bytes to a `BigNumber`.
     ///
     /// # Arguments
     ///
@@ -32,7 +32,7 @@ impl ScriptNum {
     ///
     /// # Returns
     ///
-    /// The decoded BigNumber value, or an error if encoding is invalid
+    /// The decoded `BigNumber` value, or an error if encoding is invalid
     pub fn from_bytes(bytes: &[u8], require_minimal: bool) -> Result<BigNumber> {
         // Empty array is zero
         if bytes.is_empty() {
@@ -59,11 +59,11 @@ impl ScriptNum {
         )))
     }
 
-    /// Converts a BigNumber to stack bytes (minimal encoding).
+    /// Converts a `BigNumber` to stack bytes (minimal encoding).
     ///
     /// # Arguments
     ///
-    /// * `value` - The BigNumber to encode
+    /// * `value` - The `BigNumber` to encode
     ///
     /// # Returns
     ///

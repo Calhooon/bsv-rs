@@ -301,12 +301,12 @@ pub struct Spend {
     /// The flag word the rules above were derived from, if `set_flags` was
     /// called; `None` in the TypeScript default mode.
     flags: Option<ScriptFlags>,
-    /// The coin's era for a word's number length; its UTXO_AFTER_CHRONICLE
+    /// The coin's era for a word's number length; its `UTXO_AFTER_CHRONICLE`
     /// bit, overridden by the setter. Version > 1 unsigned by default,
     /// where no number length limit applies (Spend.ts:393-401).
     utxo_after_chronicle: bool,
     /// All ten Chronicle opcodes: on at every version by default, as in
-    /// Spend.ts:792-803, :827-858 (#397); under a word, UTXO_AFTER_CHRONICLE.
+    /// Spend.ts:792-803, :827-858 (#397); under a word, `UTXO_AFTER_CHRONICLE`.
     /// With the gate off, 0xb3-0xb7 are NOPs and the other five are refused.
     chronicle_opcodes: bool,
     /// The node's `-maxscriptnumlengthpolicy`, the script-number length limit

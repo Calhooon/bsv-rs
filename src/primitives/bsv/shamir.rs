@@ -168,7 +168,7 @@ fn integrity_of(key: &PrivateKey) -> String {
 }
 
 impl KeyShares {
-    /// Creates a new KeyShares instance.
+    /// Creates a new `KeyShares` instance.
     ///
     /// # Arguments
     ///
@@ -475,7 +475,7 @@ pub fn split_private_key(key: &PrivateKey, threshold: usize, total: usize) -> Re
     split(key, threshold, total, &coefficients, &seed, fresh)
 }
 
-/// [`split_private_key`] with its draws given: the coefficients a_1..a_{t-1}
+/// [`split_private_key`] with its draws given: the coefficients `a_1..a_{t-1}`
 /// (each 32 bytes big-endian, reduced modulo p), the split's 64-byte HMAC
 /// `seed` and the 32-byte draws of the coordinate procedure, one per attempt
 /// in order (`total` of them unless an attempt is drawn again). The plain
@@ -589,8 +589,8 @@ fn coordinate(
 
 /// Evaluates a polynomial at a given point.
 ///
-/// Given coefficients [a_0, a_1, ..., a_{n-1}], computes:
-/// f(x) = a_0 + a_1*x + a_2*x^2 + ... + a_{n-1}*x^{n-1}
+/// Given coefficients `[a_0, a_1, ..., a_{n-1}]`, computes:
+/// `f(x) = a_0 + a_1*x + a_2*x^2 + ... + a_{n-1}*x^{n-1}`
 ///
 /// Uses Horner's method for efficiency.
 fn evaluate_polynomial(

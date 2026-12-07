@@ -42,15 +42,15 @@ use crate::Result;
 
 /// Lock position for PushDrop template.
 ///
-/// Determines whether the public key and OP_CHECKSIG come before or after
+/// Determines whether the public key and `OP_CHECKSIG` come before or after
 /// the data fields in the locking script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LockPosition {
-    /// Pubkey and OP_CHECKSIG come before data fields (default).
+    /// Pubkey and `OP_CHECKSIG` come before data fields (default).
     /// Script: `<pubkey> OP_CHECKSIG <fields...> OP_2DROP... OP_DROP`
     #[default]
     Before,
-    /// Pubkey and OP_CHECKSIG come after data fields.
+    /// Pubkey and `OP_CHECKSIG` come after data fields.
     /// Script: `<fields...> OP_2DROP... OP_DROP <pubkey> OP_CHECKSIG`
     After,
 }
@@ -156,9 +156,9 @@ impl PushDrop {
     /// Creates a minimally encoded script chunk for data.
     ///
     /// Bitcoin Script requires minimal encoding for data pushes:
-    /// - Empty data or single zero byte -> OP_0
-    /// - Single byte 1-16 -> OP_1 through OP_16
-    /// - Single byte 0x81 (-1) -> OP_1NEGATE
+    /// - Empty data or single zero byte -> `OP_0`
+    /// - Single byte 1-16 -> `OP_1` through `OP_16`
+    /// - Single byte 0x81 (-1) -> `OP_1NEGATE`
     /// - Otherwise -> standard data push
     pub(super) fn create_minimally_encoded_chunk(data: &[u8]) -> ScriptChunk {
         // Empty or single zero byte -> OP_0
@@ -186,7 +186,7 @@ impl PushDrop {
 
     /// Adds appropriate DROP operations for the field count.
     ///
-    /// Uses OP_2DROP for pairs of fields and OP_DROP for a remaining single field.
+    /// Uses `OP_2DROP` for pairs of fields and `OP_DROP` for a remaining single field.
     pub(super) fn add_drop_operations(chunks: &mut Vec<ScriptChunk>, count: usize) {
         let mut remaining = count;
 

@@ -25,7 +25,7 @@ pub enum SpendRefusal {
     Resource(crate::script::ScriptResourceLimit),
     /// The transaction's outputs are worth more than its inputs.
     CreatesValue,
-    /// An input value or running input total outside the sibling's MoneyRange.
+    /// An input value or running input total outside the sibling's `MoneyRange`.
     InputValueOutOfRange,
     /// An exact P2SH output template in a regular transaction mined after Genesis.
     P2shOutput {

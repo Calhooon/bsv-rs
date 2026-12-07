@@ -6,7 +6,7 @@ use crate::overlay::NetworkPreset;
 // Client Configuration
 // ============================================================================
 
-/// Configuration for the IdentityClient.
+/// Configuration for the `IdentityClient`.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
 /// crate, a functional update that names no field included:
@@ -106,7 +106,7 @@ impl IdentityClientConfig {
 // Contacts Manager Configuration
 // ============================================================================
 
-/// Configuration for the ContactsManager.
+/// Configuration for the `ContactsManager`.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
 /// crate, a functional update that names no field included:

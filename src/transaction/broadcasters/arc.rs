@@ -118,8 +118,8 @@ mod verdict {
     /// The `txStatus` words accepted on a 2xx: the reference's set (`ARC.ts:28-38`)
     /// plus the three non-error states the reference's own spec and go-sdk accept
     /// and the reference's code does not (`specs/broadcast/arc.yaml:407-415` lists
-    /// REQUESTED_BY_NETWORK as a success status; `go-sdk transaction/broadcaster/arc.go:18-31`
-    /// accepts QUEUED, REQUESTED_BY_NETWORK and CONFIRMED). Every accepted word is a
+    /// `REQUESTED_BY_NETWORK` as a success status; `go-sdk transaction/broadcaster/arc.go:18-31`
+    /// accepts QUEUED, `REQUESTED_BY_NETWORK` and CONFIRMED). Every accepted word is a
     /// hint about the transaction, never evidence (bsv-stack-lean, the tracker);
     /// any other word on a 2xx is an invalid response (`ARC.ts:157-159`).
     const ARC_ACCEPTED_STATUSES: [&str; 12] = [

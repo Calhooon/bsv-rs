@@ -169,7 +169,7 @@ pub struct TokenData {
 }
 
 impl TokenData {
-    /// Creates a new TokenData instance.
+    /// Creates a new `TokenData` instance.
     pub fn new(txid: Txid, output_index: u32, satoshis: u64, locking_script: String) -> Self {
         Self {
             txid,
@@ -180,7 +180,7 @@ impl TokenData {
         }
     }
 
-    /// Creates a new TokenData instance with BEEF data (a caller with an owned `Vec<u8>` passes `bytes.into()`).
+    /// Creates a new `TokenData` instance with BEEF data (a caller with an owned `Vec<u8>` passes `bytes.into()`).
     pub fn with_beef(
         txid: Txid,
         output_index: u32,

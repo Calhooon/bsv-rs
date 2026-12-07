@@ -26,7 +26,7 @@ pub struct BasketDefinitionData {
     /// Definition type (always "basket").
     #[serde(rename = "definitionType")]
     pub definition_type: DefinitionType,
-    /// Unique basket identifier (e.g., "my_basket").
+    /// Unique basket identifier (e.g., `"my_basket"`).
     #[serde(rename = "basketID")]
     pub basket_id: String,
     /// Human-readable name.
@@ -50,7 +50,7 @@ pub struct BasketDefinitionData {
 }
 
 impl BasketDefinitionData {
-    /// Creates a new BasketDefinitionData with required fields.
+    /// Creates a new `BasketDefinitionData` with required fields.
     pub fn new(basket_id: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
             definition_type: DefinitionType::Basket,
@@ -190,7 +190,7 @@ pub struct ProtocolDefinitionData {
 }
 
 impl ProtocolDefinitionData {
-    /// Creates a new ProtocolDefinitionData with required fields.
+    /// Creates a new `ProtocolDefinitionData` with required fields.
     pub fn new(protocol_id: WalletProtocol, name: impl Into<String>) -> Self {
         Self {
             definition_type: DefinitionType::Protocol,
@@ -449,7 +449,7 @@ pub struct CertificateDefinitionData {
 }
 
 impl CertificateDefinitionData {
-    /// Creates a new CertificateDefinitionData with required fields.
+    /// Creates a new `CertificateDefinitionData` with required fields.
     pub fn new(cert_type: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
             definition_type: DefinitionType::Certificate,

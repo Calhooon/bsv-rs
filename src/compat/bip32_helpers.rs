@@ -40,7 +40,7 @@ pub fn generate_hd_key(seed_length: usize, network: Network) -> Result<ExtendedK
 ///
 /// # Returns
 ///
-/// A tuple of (xpriv_string, xpub_string)
+/// A tuple of (`xpriv_string`, `xpub_string`)
 ///
 /// # Errors
 ///

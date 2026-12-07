@@ -1,4 +1,4 @@
-//! KVStore token interpreter.
+//! `KVStore` token interpreter.
 //!
 //! Extracts key-value data from transaction outputs to build
 //! the history of an entry. Supports five fields without tags and six with
@@ -48,7 +48,7 @@ fn parse_tags(bytes: &[u8]) -> Option<Vec<String>> {
     validate_tags(&serde_json::from_slice::<serde_json::Value>(bytes).ok()?).ok()
 }
 
-/// Context for KVStore interpreter operations: the reference's `KVContext`
+/// Context for `KVStore` interpreter operations: the reference's `KVContext`
 /// (`kvStoreInterpreter.ts:6-10` at `ts-stack@edf6e03` and at its head
 /// `11faa7d16`): the key, the protocol and the controller a token must match.
 ///
@@ -111,7 +111,7 @@ impl KVStoreContext {
     }
 }
 
-/// Interpreter for KVStore token history.
+/// Interpreter for `KVStore` token history.
 ///
 /// Extracts key-value data from transaction outputs to build
 /// the history of an entry.
@@ -120,7 +120,7 @@ pub struct KVStoreInterpreter;
 impl KVStoreInterpreter {
     /// Interpret a single output.
     ///
-    /// Extracts KVStoreEntry from a PushDrop token if valid.
+    /// Extracts `KVStoreEntry` from a PushDrop token if valid.
     ///
     /// # Arguments
     ///
@@ -133,7 +133,7 @@ impl KVStoreInterpreter {
     ///
     /// # Returns
     ///
-    /// Some(KVStoreEntry) if the output is a valid KVStore token (optionally matching context),
+    /// Some(KVStoreEntry) if the output is a valid `KVStore` token (optionally matching context),
     /// None otherwise.
     pub fn interpret(
         tx: &Transaction,
@@ -146,7 +146,7 @@ impl KVStoreInterpreter {
 
     /// Interpret a locking script directly.
     ///
-    /// Extracts KVStoreEntry from a PushDrop locking script if valid.
+    /// Extracts `KVStoreEntry` from a PushDrop locking script if valid.
     pub fn interpret_script(
         script: &LockingScript,
         ctx: Option<&KVStoreContext>,
@@ -186,11 +186,11 @@ impl KVStoreInterpreter {
     /// Verify that a signature field is valid.
     ///
     /// Verifies that the signature was created by the controller public key
-    /// signing the concatenated fields (protocol_id + key + value + controller [+ tags]).
+    /// signing the concatenated fields (`protocol_id` + key + value + controller [+ tags]).
     ///
     /// # Arguments
     ///
-    /// * `fields` - The extracted KVStore fields
+    /// * `fields` - The extracted `KVStore` fields
     /// * `protocol_id` - The protocol ID string for key derivation
     ///
     /// # Returns
@@ -265,9 +265,9 @@ impl KVStoreInterpreter {
         String::from_utf8(value_bytes.clone()).ok()
     }
 
-    /// Check if a script is a KVStore token.
+    /// Check if a script is a `KVStore` token.
     ///
-    /// Returns true if the script appears to be a valid KVStore PushDrop token.
+    /// Returns true if the script appears to be a valid `KVStore` PushDrop token.
     pub fn is_kvstore_token(script: &LockingScript) -> bool {
         match PushDrop::decode_before(script) {
             Ok(pushdrop) => pushdrop.fields.len() >= KvProtocolFields::MIN_FIELDS_OLD,
@@ -275,7 +275,7 @@ impl KVStoreInterpreter {
         }
     }
 
-    /// Extract all fields from a KVStore token.
+    /// Extract all fields from a `KVStore` token.
     ///
     /// Returns the raw field data for custom processing.
     pub fn extract_fields(script: &LockingScript) -> Option<KVStoreFields> {
@@ -355,7 +355,7 @@ impl KVStoreInterpreter {
     }
 }
 
-/// Raw field data extracted from a KVStore token.
+/// Raw field data extracted from a `KVStore` token.
 #[derive(Debug, Clone)]
 pub struct KVStoreFields {
     /// Protocol ID (field 0).

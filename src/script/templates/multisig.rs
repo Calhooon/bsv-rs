@@ -1,7 +1,7 @@
 //! Multisig (M-of-N) script template.
 //!
 //! This module provides the [`Multisig`] template for creating and spending
-//! M-of-N multi-signature outputs using OP_CHECKMULTISIG.
+//! M-of-N multi-signature outputs using `OP_CHECKMULTISIG`.
 //!
 //! # Locking Script Pattern
 //!
@@ -15,8 +15,8 @@
 //! OP_0 <sig1> <sig2> ... <sigM>
 //! ```
 //!
-//! The leading OP_0 is required due to a historical off-by-one bug in
-//! Bitcoin's OP_CHECKMULTISIG implementation.
+//! The leading `OP_0` is required due to a historical off-by-one bug in
+//! Bitcoin's `OP_CHECKMULTISIG` implementation.
 //!
 //! # Example
 //!
@@ -54,7 +54,7 @@ use crate::script::template::{
 use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
 use crate::Result;
 
-/// Converts a small integer (1-16) to its opcode (OP_1 through OP_16).
+/// Converts a small integer (1-16) to its opcode (`OP_1` through `OP_16`).
 fn small_int_to_opcode(n: u8) -> Result<u8> {
     if (1..=16).contains(&n) {
         Ok(OP_1 + n - 1)
@@ -74,7 +74,7 @@ fn small_int_to_opcode(n: u8) -> Result<u8> {
 /// # Signature Order
 ///
 /// Signatures in the unlocking script must appear in the same order as their
-/// corresponding public keys in the locking script. The OP_CHECKMULTISIG
+/// corresponding public keys in the locking script. The `OP_CHECKMULTISIG`
 /// opcode walks through keys and signatures in order, matching each signature
 /// to the next available key.
 #[derive(Debug, Clone)]

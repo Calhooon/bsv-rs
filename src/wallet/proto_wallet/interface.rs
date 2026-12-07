@@ -1,4 +1,4 @@
-//! WalletInterface forwarding and unsupported operations for ProtoWallet: the
+//! `WalletInterface` forwarding and unsupported operations for `ProtoWallet`: the
 //! fourteen calls it does not serve answer `Error::WalletRefusal` of class
 //! `WalletRefusalClass::NotImplemented` (#843).
 

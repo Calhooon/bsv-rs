@@ -23,7 +23,7 @@ use crate::transaction::broadcasters::transport_fault as fault;
 #[cfg(feature = "http")]
 const DEFAULT_UPLOADER_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
-/// Configuration for StorageUploader.
+/// Configuration for `StorageUploader`.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
 /// crate, a functional update that names no field included:
@@ -183,7 +183,7 @@ fn build_uploader_client(
 }
 
 impl StorageUploader {
-    /// Create a new StorageUploader.
+    /// Create a new `StorageUploader`.
     ///
     /// Its connect phase and the idle gap of every exchange are bounded by
     /// [`DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS`] (change it with

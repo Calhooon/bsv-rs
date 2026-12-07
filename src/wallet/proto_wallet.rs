@@ -1,18 +1,18 @@
-//! ProtoWallet - Foundational Cryptographic Wallet Operations.
+//! `ProtoWallet` - Foundational Cryptographic Wallet Operations.
 //!
 //! This module provides the [`ProtoWallet`] struct, a precursor to a full wallet
 //! that is capable of performing all foundational cryptographic operations.
 //!
 //! # Overview
 //!
-//! ProtoWallet can:
+//! `ProtoWallet` can:
 //! - Derive keys using BRC-42
 //! - Create and verify ECDSA signatures
 //! - Encrypt and decrypt data (AES-GCM via derived symmetric keys)
 //! - Create and verify HMACs
 //! - Reveal key linkages for verification
 //!
-//! ProtoWallet does NOT:
+//! `ProtoWallet` does NOT:
 //! - Create transactions
 //! - Manage UTXOs
 //! - Interact with the blockchain
@@ -60,7 +60,7 @@ use super::CachedKeyDeriver;
 
 /// A foundational wallet capable of cryptographic operations.
 ///
-/// ProtoWallet provides cryptographic operations without blockchain interaction.
+/// `ProtoWallet` provides cryptographic operations without blockchain interaction.
 /// It uses [`CachedKeyDeriver`] internally for efficient key derivation.
 ///
 /// It has one keyring and asks no one. All nine cryptographic calls validate
@@ -99,7 +99,7 @@ pub struct ProtoWallet {
 }
 
 impl ProtoWallet {
-    /// Creates a new ProtoWallet from a root private key.
+    /// Creates a new `ProtoWallet` from a root private key.
     ///
     /// # Arguments
     ///
@@ -121,7 +121,7 @@ impl ProtoWallet {
         }
     }
 
-    /// Creates a ProtoWallet with the special "anyone" key.
+    /// Creates a `ProtoWallet` with the special "anyone" key.
     ///
     /// The "anyone" key allows publicly derivable operations.
     pub fn anyone() -> Self {
@@ -268,7 +268,7 @@ impl ProtoWallet {
     /// If `data` is provided, it will be SHA-256 hashed before verification.
     /// If `hash_to_directly_verify` is provided, it will be verified directly.
     /// Exactly one must be provided. Arguments are validated before hashing,
-    /// key derivation or DER parsing, as the reference's ProtoWallet does.
+    /// key derivation or DER parsing, as the reference's `ProtoWallet` does.
     pub fn verify_signature(&self, args: VerifySignatureArgs) -> Result<VerifySignatureResult> {
         crypto::validate_verify_signature_args(&args)?;
         let hash = args

@@ -355,7 +355,7 @@ impl Script {
         result
     }
 
-    /// Removes all OP_CODESEPARATOR opcodes from the script.
+    /// Removes all `OP_CODESEPARATOR` opcodes from the script.
     pub fn remove_codeseparators(&mut self) -> &mut Self {
         self.cache
             .write(|chunks| chunks.retain(|chunk| chunk.op != OP_CODESEPARATOR));
@@ -431,19 +431,19 @@ impl Script {
     }
 
     /// Returns true if this script is a locking script.
-    /// Base Script always returns false; use LockingScript for true.
+    /// Base Script always returns false; use `LockingScript` for true.
     pub fn is_locking_script(&self) -> bool {
         false
     }
 
     /// Returns true if this script is an unlocking script.
-    /// Base Script always returns false; use UnlockingScript for true.
+    /// Base Script always returns false; use `UnlockingScript` for true.
     pub fn is_unlocking_script(&self) -> bool {
         false
     }
 
     /// Check if this is a Pay-to-Public-Key-Hash script
-    /// Pattern: OP_DUP OP_HASH160 <0x14 + 20 bytes> OP_EQUALVERIFY OP_CHECKSIG (the 25 bytes)
+    /// Pattern: `OP_DUP` `OP_HASH160` <0x14 + 20 bytes> `OP_EQUALVERIFY` `OP_CHECKSIG` (the 25 bytes)
     pub fn is_p2pkh(&self) -> bool {
         let chunks = self.chunks();
         chunks.len() == 5
@@ -455,7 +455,7 @@ impl Script {
     }
 
     /// Check if this is a Pay-to-Public-Key script
-    /// Pattern: <0x21 + 33 or 0x41 + 65 bytes pubkey> OP_CHECKSIG
+    /// Pattern: <0x21 + 33 or 0x41 + 65 bytes pubkey> `OP_CHECKSIG`
     pub fn is_p2pk(&self) -> bool {
         let chunks = self.chunks();
         chunks.len() == 2
@@ -464,7 +464,7 @@ impl Script {
     }
 
     /// Check if this is a Pay-to-Script-Hash script
-    /// Pattern: OP_HASH160 <0x14 + 20 bytes> OP_EQUAL (the 23 bytes)
+    /// Pattern: `OP_HASH160` <0x14 + 20 bytes> `OP_EQUAL` (the 23 bytes)
     pub fn is_p2sh(&self) -> bool {
         let chunks = self.chunks();
         chunks.len() == 3
@@ -473,7 +473,7 @@ impl Script {
             && chunks[2].op == OP_EQUAL
     }
 
-    /// Check if this is a data-only script (OP_RETURN or OP_FALSE OP_RETURN)
+    /// Check if this is a data-only script (`OP_RETURN` or `OP_FALSE` `OP_RETURN`)
     pub fn is_data(&self) -> bool {
         let chunks = self.chunks();
         if chunks.is_empty() {
@@ -487,7 +487,7 @@ impl Script {
         chunks.len() >= 2 && chunks[0].op == OP_FALSE && chunks[1].op == OP_RETURN
     }
 
-    /// Check if this is a safe data carrier script (OP_FALSE OP_RETURN pattern).
+    /// Check if this is a safe data carrier script (`OP_FALSE` `OP_RETURN` pattern).
     ///
     /// A safe data carrier is provably unspendable and prunable. Unlike bare
     /// `OP_RETURN`, it won't be rejected by nodes even with large data payloads.
@@ -528,7 +528,7 @@ impl Script {
         Some((m, n))
     }
 
-    /// Convert OP_1 through OP_16 to their numeric values
+    /// Convert `OP_1` through `OP_16` to their numeric values
     pub fn opcode_to_small_int(op: u8) -> Option<u8> {
         if (OP_1..=OP_16).contains(&op) {
             Some(op - OP_1 + 1)

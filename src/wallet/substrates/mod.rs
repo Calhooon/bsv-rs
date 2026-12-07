@@ -16,8 +16,8 @@
 //! The following substrates from the TypeScript SDK are NOT included in Rust:
 //!
 //! - **XDM**: Requires browser `window.parent.postMessage()` API
-//! - **ReactNativeWebView**: Requires React Native bridge
-//! - **WindowCWI**: Requires browser extension injection
+//! - **`ReactNativeWebView`**: Requires React Native bridge
+//! - **`WindowCWI`**: Requires browser extension injection
 //!
 //! These substrates require a JavaScript runtime and are not applicable to
 //! native Rust code. The Go SDK also excludes these for the same reason.

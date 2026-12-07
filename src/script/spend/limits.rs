@@ -58,7 +58,7 @@ pub(super) const MAX_SCRIPT_ELEMENT_SIZE: usize = 1024 * 1024 * 1024;
 /// cannot honor an unbounded budget by default.
 const WORD_MEMORY_LIMIT: usize = DEFAULT_STACK_MEMORY_USAGE_POLICY;
 
-/// Maximum number of keys in a multisig (i32::MAX for BSV)
+/// Maximum number of keys in a multisig (`i32::MAX` for BSV)
 pub(super) const MAX_MULTISIG_KEY_COUNT: i64 = i32::MAX as i64;
 
 impl Spend {

@@ -10,10 +10,10 @@
 //!
 //! ## Components
 //!
-//! - **LookupResolver**: Query overlay lookup services
-//! - **TopicBroadcaster**: Broadcast transactions to overlay topics
-//! - **OverlayAdminTokenTemplate**: Create/decode advertisement tokens
-//! - **HostReputationTracker**: Track host performance
+//! - **`LookupResolver`**: Query overlay lookup services
+//! - **`TopicBroadcaster`**: Broadcast transactions to overlay topics
+//! - **`OverlayAdminTokenTemplate`**: Create/decode advertisement tokens
+//! - **`HostReputationTracker`**: Track host performance
 //! - **Historian**: Traverse transaction ancestry
 //!
 //! ## Example

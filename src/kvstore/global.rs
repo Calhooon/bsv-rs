@@ -1,4 +1,4 @@
-//! GlobalKVStore - Public key-value store using overlay network.
+//! `GlobalKVStore` - Public key-value store using overlay network.
 //!
 //! Stores entries on the overlay network where they can be discovered
 //! by other users via lookup services.
@@ -29,7 +29,7 @@ use tokio::sync::Mutex;
 
 /// Public key-value store using overlay network.
 ///
-/// GlobalKVStore stores entries on the overlay network where they
+/// `GlobalKVStore` stores entries on the overlay network where they
 /// can be discovered by other users via lookup services.
 ///
 /// # Example
@@ -59,7 +59,7 @@ pub struct GlobalKVStore<W: WalletInterface> {
 }
 
 impl<W: WalletInterface> GlobalKVStore<W> {
-    /// Create a new GlobalKVStore.
+    /// Create a new `GlobalKVStore`.
     ///
     /// Uses the default network preset (Mainnet).
     pub fn new(wallet: W, config: KVStoreConfig) -> Self {

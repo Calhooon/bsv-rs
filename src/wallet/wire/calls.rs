@@ -1,15 +1,15 @@
-//! WalletWire call codes.
+//! `WalletWire` call codes.
 //!
-//! This module defines the 28 call codes used in the WalletWire binary protocol.
-//! Each call code corresponds to a method on the WalletInterface.
+//! This module defines the 28 call codes used in the `WalletWire` binary protocol.
+//! Each call code corresponds to a method on the `WalletInterface`.
 
 use crate::Error;
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::wallet::wire::WalletCall;
-/// WalletWire call codes (1-28).
+/// `WalletWire` call codes (1-28).
 ///
-/// These codes are used as the first byte in a WalletWire message to identify
+/// These codes are used as the first byte in a `WalletWire` message to identify
 /// which wallet method is being called.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

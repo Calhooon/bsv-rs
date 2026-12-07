@@ -252,7 +252,7 @@ impl TopicBroadcaster {
     ///
     /// # Returns
     ///
-    /// A new TopicBroadcaster, or an error if topics are invalid or the
+    /// A new `TopicBroadcaster`, or an error if topics are invalid or the
     /// specific-host requirements are refused as the reference's
     /// constructor refuses them (`SHIPBroadcaster.ts:195-219`, #804): more
     /// than 32 hosts, a host that is no endpoint origin, two hosts of one

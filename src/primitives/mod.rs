@@ -7,7 +7,7 @@
 //! - HMAC, PBKDF2 and HKDF (RFC 5869)
 //! - Symmetric encryption (AES-256-GCM)
 //! - Encoding (hex, base58, base64)
-//! - BigNumber for arbitrary-precision arithmetic
+//! - `BigNumber` for arbitrary-precision arithmetic
 //! - secp256k1 elliptic curve operations
 //! - P-256 elliptic curve operations
 //! - BSV-specific: transaction signatures, BRC-42 key derivation, Shamir sharing

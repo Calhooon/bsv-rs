@@ -285,7 +285,7 @@ impl<'a> Reader<'a> {
     /// Reads a Bitcoin varint as a usize, for use as a length.
     ///
     /// This is a convenience method that converts the u64 result to usize.
-    /// It will return an error if the value exceeds usize::MAX on 32-bit platforms.
+    /// It will return an error if the value exceeds `usize::MAX` on 32-bit platforms.
     pub fn read_var_int_num(&mut self) -> Result<usize> {
         let val = self.read_var_int()?;
         usize::try_from(val)

@@ -1,11 +1,11 @@
-//! The library denies twelve pedantic style lints, each with a rewrite Clippy applies itself
-//! (#1359). `src/lib.rs` carries one `#![cfg_attr(not(test), deny(..))]` naming the twelve, and
-//! the Clippy step of `ci.yml` runs with `-D warnings`, so a new site in the library fails the
-//! build.
+//! The library denies pedantic lints, each fixed by a rewrite of Clippy's own: twelve style
+//! lints (#1359) and `doc_markdown` (#1360). `src/lib.rs` carries one
+//! `#![cfg_attr(not(test), deny(..))]` naming them, and the Clippy step of `ci.yml` runs with
+//! `-D warnings`, so a new site in the library fails the build.
 //!
 //! This file holds what that rests on and nothing the compiler holds: the denial in
 //! `src/lib.rs`, its level and its list of names, and that no file under `src/` lowers it, by an
-//! `allow(..)` or an `expect(..)` naming one of the twelve or the group `clippy::pedantic` that
+//! `allow(..)` or an `expect(..)` naming one of them or the group `clippy::pedantic` that
 //! holds them, written plainly or inside a `cfg_attr`, outer or inner, over one line or several.
 //! The unit tests' own code (`cfg(test)`) is outside the denial and needs no allowance, so the
 //! refusal holds there too. Read at the string level.
@@ -14,8 +14,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The twelve lints the library denies, in the order `src/lib.rs` names them.
-const DENIED: [&str; 12] = [
+/// The lints the library denies, in the order `src/lib.rs` names them: the twelve style lints
+/// of #1359, then `doc_markdown` (#1360).
+const DENIED: &[&str] = &[
     "uninlined_format_args",
     "cast_lossless",
     "redundant_closure_for_method_calls",
@@ -28,6 +29,7 @@ const DENIED: [&str; 12] = [
     "elidable_lifetime_names",
     "redundant_else",
     "unnested_or_patterns",
+    "doc_markdown",
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -73,7 +75,7 @@ fn attributes(text: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// The library's denial attributes: those holding `deny(` and naming one of the twelve.
+/// The library's denial attributes: those holding `deny(` and naming one of the denied lints.
 fn denials(text: &str) -> Vec<String> {
     attributes(text)
         .into_iter()
@@ -94,7 +96,7 @@ fn names(body: &str, lint: &str) -> bool {
 }
 
 /// The allowances in a text that lower the denial: an `allow(` or `expect(` naming one of the
-/// twelve or `clippy::pedantic`, with its line.
+/// denied lints or `clippy::pedantic`, with its line.
 fn lowerings(text: &str) -> Vec<(usize, String)> {
     attributes(text)
         .into_iter()
@@ -120,13 +122,13 @@ fn listed(denial: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_library_denies_the_twelve_style_lints_once_1359() {
+fn the_library_denies_the_pedantic_lints_once_1359() {
     let lib = fs::read_to_string("src/lib.rs").expect("src/lib.rs");
     let found = denials(&lib);
     assert_eq!(
         found.len(),
         1,
-        "src/lib.rs carries one denial of the twelve style lints, found {found:?}"
+        "src/lib.rs carries one denial of the pedantic lints, found {found:?}"
     );
     let denial = &found[0];
     assert!(
@@ -139,7 +141,7 @@ fn the_library_denies_the_twelve_style_lints_once_1359() {
     assert_eq!(
         listed(denial),
         expected,
-        "the denial names the twelve lints and no other"
+        "the denial names the denied lints and no other"
     );
 }
 
@@ -171,6 +173,7 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "#[expect(clippy::map_unwrap_or)]\nfn f() {}",
         "#[cfg_attr(all(), allow(clippy::redundant_else))]\nfn f() {}",
         "#![allow(clippy::pedantic)]",
+        "/// A doc comment.\n#[allow(clippy::doc_markdown)]\nfn f() {}",
         "fn f() {\n    #[allow(clippy::semicolon_if_nothing_returned)]\n    let x = 1;\n}",
         "#[allow(\n    clippy::cast_possible_truncation, // see [the guard]\n    clippy::if_not_else\n)]\nfn f() {}",
     ];

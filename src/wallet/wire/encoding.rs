@@ -2,7 +2,7 @@
 //!
 //! This module provides [`WireReader`] and [`WireWriter`] types that extend the
 //! primitives Reader/Writer with signed varint support and convenience methods
-//! for the WalletWire protocol.
+//! for the `WalletWire` protocol.
 
 use super::{counterparty_codes, status_codes};
 use crate::primitives::encoding::{Reader, Writer};
@@ -299,7 +299,7 @@ impl WireReader<'_> {
         Ok(Some(map))
     }
 
-    /// Reads a SendWithResultStatus: 1 `unproven`, 2 `sending`, 3 `failed`
+    /// Reads a `SendWithResultStatus`: 1 `unproven`, 2 `sending`, 3 `failed`
     /// (BRC-100 `wallet/0100.md:1726`; `WalletWireTransceiver.ts:1226-1234` at
     /// `ts-stack@edf6e03`, another byte refused in its words, read as `readInt8`
     /// reads it, signed; #590).
@@ -315,14 +315,14 @@ impl WireReader<'_> {
         }
     }
 
-    /// Reads a SendWithResult.
+    /// Reads a `SendWithResult`.
     pub fn read_send_with_result(&mut self) -> Result<SendWithResult, Error> {
         let txid = self.read_txid()?;
         let status = self.read_send_with_result_status()?;
         Ok(SendWithResult { txid, status })
     }
 
-    /// Reads an array of SendWithResults.
+    /// Reads an array of `SendWithResults`.
     pub fn read_send_with_result_array(&mut self) -> Result<Option<Vec<SendWithResult>>, Error> {
         let count = self.read_response_count("sendWithResults", 1001, 33)?;
         if count == NIL_SENTINEL {
@@ -340,7 +340,7 @@ impl WireReader<'_> {
         Ok(Some(results))
     }
 
-    /// Reads a SignActionSpend.
+    /// Reads a `SignActionSpend`.
     pub fn read_sign_action_spend(&mut self) -> Result<SignActionSpend, Error> {
         let unlocking_script_len = self.read_length()?;
         let unlocking_script = self.read_bytes(unlocking_script_len)?.to_vec();
@@ -351,7 +351,7 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads a map of u32 to SignActionSpend.
+    /// Reads a map of u32 to `SignActionSpend`.
     #[allow(
         clippy::disallowed_types,
         reason = "a public shape released on the standard hasher"
@@ -371,7 +371,7 @@ impl WireReader<'_> {
         Ok(spends)
     }
 
-    /// Reads a WalletCertificate as `Certificate.fromBinary` reads it
+    /// Reads a `WalletCertificate` as `Certificate.fromBinary` reads it
     /// (`ts-stack@edf6e03` `Certificate.ts:329-408`; bsv-rs#183): type(32),
     /// serial(32), subject and certifier (33-byte compressed points), the
     /// outpoint, the fields (a strict count, bounded, unique 1-50 byte names),
@@ -397,7 +397,7 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads an optional WalletCertificate.
+    /// Reads an optional `WalletCertificate`.
     pub fn read_optional_wallet_certificate(&mut self) -> Result<Option<WalletCertificate>, Error> {
         let flag = self.read_i8()?;
         if flag < 0 {
@@ -407,7 +407,7 @@ impl WireReader<'_> {
         self.read_wallet_certificate().map(Some)
     }
 
-    /// Reads an IdentityCertifier as a discovery entry carries it
+    /// Reads an `IdentityCertifier` as a discovery entry carries it
     /// (`WalletWireTransceiver.ts:1704-1710` at `ts-stack@edf6e03`; go-sdk@2ca481c
     /// `wallet/serializer/identity_certificate.go:63-66`): name, iconUrl and
     /// description as plain varint-length strings, trust a byte. An empty
@@ -434,7 +434,7 @@ impl WireReader<'_> {
         self.read_identity_certifier().map(Some)
     }
 
-    /// Reads an IdentityCertificate as `write_identity_certificate` writes it and
+    /// Reads an `IdentityCertificate` as `write_identity_certificate` writes it and
     /// the reference reads one discovery entry (`WalletWireTransceiver.ts:1702-1745`
     /// at `ts-stack@edf6e03`; go-sdk@2ca481c `identity_certificate.go:51-100`):
     /// the certificate behind a varint length, the certifier info, the public
@@ -461,7 +461,7 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads a WalletPayment.
+    /// Reads a `WalletPayment`.
     pub fn read_wallet_payment(&mut self) -> Result<WalletPayment, Error> {
         let derivation_prefix = self.read_string()?;
         let derivation_suffix = self.read_string()?;
@@ -474,7 +474,7 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads an optional WalletPayment.
+    /// Reads an optional `WalletPayment`.
     pub fn read_optional_wallet_payment(&mut self) -> Result<Option<WalletPayment>, Error> {
         let flag = self.read_i8()?;
         if flag < 0 {
@@ -483,7 +483,7 @@ impl WireReader<'_> {
         self.read_wallet_payment().map(Some)
     }
 
-    /// Reads a BasketInsertion.
+    /// Reads a `BasketInsertion`.
     pub fn read_basket_insertion(&mut self) -> Result<BasketInsertion, Error> {
         let basket = self.read_string()?;
         let custom_instructions = self.read_optional_string()?;
@@ -503,7 +503,7 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads an optional BasketInsertion.
+    /// Reads an optional `BasketInsertion`.
     pub fn read_optional_basket_insertion(&mut self) -> Result<Option<BasketInsertion>, Error> {
         let flag = self.read_i8()?;
         if flag < 0 {
@@ -512,7 +512,7 @@ impl WireReader<'_> {
         self.read_basket_insertion().map(Some)
     }
 
-    /// Reads an InternalizeOutput.
+    /// Reads an `InternalizeOutput`.
     pub fn read_internalize_output(&mut self) -> Result<InternalizeOutput, Error> {
         let output_index = self.read_var_int_u32("internalize output index")?;
         let protocol = self.read_string()?;
@@ -527,7 +527,7 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads a WalletActionInput (Go-compatible format).
+    /// Reads a `WalletActionInput` (Go-compatible format).
     pub fn read_wallet_action_input(&mut self) -> Result<WalletActionInput, Error> {
         let source_outpoint = self.read_outpoint()?;
         let source_satoshis = self.read_satoshis("listActions input sourceSatoshis")?;
@@ -547,10 +547,10 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads a WalletActionOutput (Go-compatible field order).
+    /// Reads a `WalletActionOutput` (Go-compatible field order).
     ///
-    /// Go order: OutputIndex → Satoshis → LockingScript → Spendable
-    ///          → OutputDescription → Basket → Tags → CustomInstructions
+    /// Go order: `OutputIndex` → Satoshis → `LockingScript` → Spendable
+    ///          → `OutputDescription` → Basket → Tags → `CustomInstructions`
     pub fn read_wallet_action_output(&mut self) -> Result<WalletActionOutput, Error> {
         let output_index = self.read_var_int_u32("listActions output outputIndex")?;
         let satoshis = self.read_satoshis("listActions output satoshis")?;
@@ -573,11 +573,11 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads a WalletAction (Go-compatible format).
+    /// Reads a `WalletAction` (Go-compatible format).
     ///
     /// Go format: txid(32 reversed) → satoshis(varint) → status(u8) → isOutgoing(optional bool)
     ///           → description(string) → labels(string slice) → version(varint) → lockTime(varint)
-    ///           → inputs(varint count or MaxUint64) → outputs(varint count or MaxUint64)
+    ///           → inputs(varint count or `MaxUint64`) → outputs(varint count or `MaxUint64`)
     pub fn read_wallet_action(&mut self) -> Result<WalletAction, Error> {
         let txid = self.read_txid()?;
         // The reference's signed net amount in its bound (bsv-rs#236)
@@ -636,10 +636,10 @@ impl WireReader<'_> {
         })
     }
 
-    /// Reads a WalletOutput (Go-compatible field order).
+    /// Reads a `WalletOutput` (Go-compatible field order).
     ///
-    /// Go order: Outpoint → Satoshis → LockingScript → CustomInstructions → Tags → Labels
-    /// Note: Go WalletOutput does NOT have a `spendable` field. Defaults to true.
+    /// Go order: Outpoint → Satoshis → `LockingScript` → `CustomInstructions` → Tags → Labels
+    /// Note: Go `WalletOutput` does NOT have a `spendable` field. Defaults to true.
     pub fn read_wallet_output(&mut self) -> Result<WalletOutput, Error> {
         let outpoint = self.read_outpoint()?;
         let satoshis = self.read_satoshis("listOutputs satoshis")?;

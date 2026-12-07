@@ -1,4 +1,4 @@
-//! All nine ProtoWallet argument validators, shared with the wire (#415, #420);
+//! All nine `ProtoWallet` argument validators, shared with the wire (#415, #420);
 //! the seven key calls' public since #609 (`validate_<site>_args`, re-exported
 //! at `wallet::`, each named for its reference validator).
 //!
@@ -51,7 +51,7 @@ pub(crate) fn byte_array(length: usize, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// `validateProtocol`: SecurityLevel already represents exactly 0, 1 and 2.
+/// `validateProtocol`: `SecurityLevel` already represents exactly 0, 1 and 2.
 pub(crate) fn protocol(protocol: &Protocol) -> Result<()> {
     string_length(&protocol.protocol_name, "protocolID[1]", 5, 400)
 }
@@ -355,7 +355,7 @@ pub(crate) fn public_key(bytes: &[u8], name: &str) -> Result<PublicKey> {
 }
 
 /// `validateRevealCounterpartyKeyLinkageArgs`: both keys, then privilege.
-/// The wire supplies raw keys; ProtoWallet supplies its already parsed keys.
+/// The wire supplies raw keys; `ProtoWallet` supplies its already parsed keys.
 pub(crate) fn reveal_counterparty_args(
     counterparty: &[u8],
     verifier: &[u8],

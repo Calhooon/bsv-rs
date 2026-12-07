@@ -1,6 +1,6 @@
 //! Locking Script (scriptPubKey).
 //!
-//! The LockingScript class represents a locking script in a Bitcoin SV transaction.
+//! The `LockingScript` class represents a locking script in a Bitcoin SV transaction.
 //! It extends the Script class and is used specifically for output scripts that lock funds.
 
 use super::address::Address;
@@ -26,22 +26,22 @@ impl LockingScript {
         Self(Script::from_chunks(chunks))
     }
 
-    /// Constructs a LockingScript from an ASM formatted string.
+    /// Constructs a `LockingScript` from an ASM formatted string.
     pub fn from_asm(asm: &str) -> Result<Self> {
         Ok(Self(Script::from_asm(asm)?))
     }
 
-    /// Constructs a LockingScript from a hexadecimal string.
+    /// Constructs a `LockingScript` from a hexadecimal string.
     pub fn from_hex(hex: &str) -> Result<Self> {
         Ok(Self(Script::from_hex(hex)?))
     }
 
-    /// Constructs a LockingScript from binary data.
+    /// Constructs a `LockingScript` from binary data.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Ok(Self(Script::from_binary(bin)?))
     }
 
-    /// Constructs a LockingScript from a Script.
+    /// Constructs a `LockingScript` from a Script.
     pub fn from_script(script: Script) -> Self {
         Self(script)
     }
@@ -51,7 +51,7 @@ impl LockingScript {
         &self.0
     }
 
-    /// Converts this LockingScript into its underlying Script.
+    /// Converts this `LockingScript` into its underlying Script.
     pub fn into_script(self) -> Script {
         self.0
     }

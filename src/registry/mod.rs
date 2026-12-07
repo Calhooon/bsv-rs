@@ -10,7 +10,7 @@
 //!
 //! ## Components
 //!
-//! - **RegistryClient**: Main client for registry operations
+//! - **`RegistryClient`**: Main client for registry operations
 //! - **Definition Types**: Basket, Protocol, and Certificate definitions
 //! - **Query Types**: Filters for resolving definitions
 //!

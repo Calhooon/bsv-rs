@@ -1,4 +1,4 @@
-//! BeefTx - Transaction wrapper for BEEF format.
+//! `BeefTx` - Transaction wrapper for BEEF format.
 //!
 //! A `BeefTx` represents a single Bitcoin transaction associated with a BEEF validity proof set.
 //! It can contain:
@@ -54,7 +54,7 @@ pub enum TxDataFormat {
 }
 
 impl TxDataFormat {
-    /// Converts a u8 to TxDataFormat.
+    /// Converts a u8 to `TxDataFormat`.
     pub fn from_u8(value: u8) -> Option<Self> {
         match value {
             0 => Some(Self::RawTx),
@@ -73,7 +73,7 @@ impl TxDataFormat {
 pub struct BeefTx {
     /// Index into the BEEF's bumps array, if this transaction has a proof.
     bump_index: Option<usize>,
-    /// Parsed transaction (lazily populated from raw_tx).
+    /// Parsed transaction (lazily populated from `raw_tx`).
     tx: Option<Transaction>,
     /// Raw transaction bytes.
     raw_tx: Option<Vec<u8>>,
@@ -97,7 +97,7 @@ const _: () = {
 };
 
 impl BeefTx {
-    /// Creates a BeefTx from a parsed Transaction.
+    /// Creates a `BeefTx` from a parsed Transaction.
     pub fn from_tx(tx: Transaction, bump_index: Option<usize>) -> Self {
         let mut btx = Self {
             bump_index,
@@ -111,7 +111,7 @@ impl BeefTx {
         btx
     }
 
-    /// Creates a BeefTx from raw transaction bytes.
+    /// Creates a `BeefTx` from raw transaction bytes.
     ///
     /// # Errors
     ///
@@ -179,7 +179,7 @@ impl BeefTx {
         self
     }
 
-    /// Creates a BeefTx from just a transaction ID: a [`Txid`] since #843b
+    /// Creates a `BeefTx` from just a transaction ID: a [`Txid`] since #843b
     /// (`BeefTx::from_txid(text.parse()?)`), where a text nothing checked was
     /// held until then and the writers refused it late.
     pub fn from_txid(txid: Txid) -> Self {
@@ -448,7 +448,7 @@ impl BeefTx {
         }
     }
 
-    /// Updates the input_txids list based on transaction data.
+    /// Updates the `input_txids` list based on transaction data.
     fn update_input_txids(&mut self) {
         // Computed afresh: a second call (`set_bump_index`, or a reader that
         // set the parse after the bytes) names each txid once, not again.
@@ -468,7 +468,7 @@ impl BeefTx {
         }
     }
 
-    /// Reads a BeefTx from a Reader.
+    /// Reads a `BeefTx` from a Reader.
     pub fn from_reader(reader: &mut Reader, version: u32) -> Result<Self> {
         if version == BEEF_V2 {
             let format = reader.read_u8()?;

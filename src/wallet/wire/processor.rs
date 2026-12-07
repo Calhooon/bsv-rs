@@ -1,9 +1,9 @@
-//! Server-side WalletWire message processor.
+//! Server-side `WalletWire` message processor.
 //!
 //! The [`WalletWireProcessor`] deserializes incoming binary messages, dispatches
 //! them to the appropriate wallet methods, and serializes the responses.
 //!
-//! # Generic Over WalletInterface
+//! # Generic Over `WalletInterface`
 //!
 //! The processor is generic over any type implementing [`WalletInterface`],
 //! allowing it to work with different wallet implementations:
@@ -47,7 +47,7 @@ const WALLET_OPERATION_FAILED: &str = "Wallet operation failed";
 /// A call's answer: its result's bytes, or the processor's refusal.
 type Answer = Result<Vec<u8>, Refusal>;
 
-/// Server-side processor for WalletWire messages.
+/// Server-side processor for `WalletWire` messages.
 ///
 /// This processor handles incoming binary messages from clients, deserializes the
 /// parameters, invokes the appropriate wallet method, and serializes the response.

@@ -98,26 +98,26 @@ impl Transaction {
         }
     }
 
-    /// Adds an OP_FALSE OP_RETURN output with a single data payload.
+    /// Adds an `OP_FALSE` `OP_RETURN` output with a single data payload.
     ///
     /// Creates a safe data carrier output (unspendable, prunable) with the given data.
     /// The output has 0 satoshis.
     ///
     /// # Arguments
     ///
-    /// * `data` - The data to embed in the OP_RETURN output
+    /// * `data` - The data to embed in the `OP_RETURN` output
     pub fn add_op_return_output(&mut self, data: &[u8]) -> Result<()> {
         self.add_op_return_parts_output(&[data])
     }
 
-    /// Adds an OP_FALSE OP_RETURN output with multiple data parts.
+    /// Adds an `OP_FALSE` `OP_RETURN` output with multiple data parts.
     ///
     /// Creates a safe data carrier output (unspendable, prunable) with multiple
     /// push-data segments. The output has 0 satoshis.
     ///
     /// # Arguments
     ///
-    /// * `parts` - The data parts to embed in the OP_RETURN output
+    /// * `parts` - The data parts to embed in the `OP_RETURN` output
     pub fn add_op_return_parts_output(&mut self, parts: &[&[u8]]) -> Result<()> {
         use crate::script::Script;
 

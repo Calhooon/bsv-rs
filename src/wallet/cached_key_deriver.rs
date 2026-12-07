@@ -159,7 +159,7 @@ impl<T: Clone> LruCache<T> {
     }
 }
 
-/// Cached wrapper around KeyDeriver using LRU caching.
+/// Cached wrapper around `KeyDeriver` using LRU caching.
 ///
 /// This implementation caches derived keys to improve performance when the
 /// same keys are requested multiple times. It maintains separate LRU caches
@@ -174,7 +174,7 @@ pub struct CachedKeyDeriver {
 }
 
 impl CachedKeyDeriver {
-    /// Creates a new CachedKeyDeriver with optional root key and cache configuration.
+    /// Creates a new `CachedKeyDeriver` with optional root key and cache configuration.
     ///
     /// # Arguments
     ///
@@ -235,7 +235,7 @@ impl CachedKeyDeriver {
         )
     }
 
-    /// Returns the inner KeyDeriver for operations that don't benefit from caching.
+    /// Returns the inner `KeyDeriver` for operations that don't benefit from caching.
     pub fn inner(&self) -> &KeyDeriver {
         &self.inner
     }

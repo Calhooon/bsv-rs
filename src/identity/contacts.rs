@@ -146,7 +146,7 @@ pub struct ContactsManager<W: WalletInterface> {
 }
 
 impl<W: WalletInterface> ContactsManager<W> {
-    /// Create a new ContactsManager with the given wallet and configuration.
+    /// Create a new `ContactsManager` with the given wallet and configuration.
     pub fn new(wallet: W, config: ContactsManagerConfig) -> Self {
         Self {
             wallet,

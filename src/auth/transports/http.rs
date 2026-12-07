@@ -1,11 +1,11 @@
-//! HTTP transport for auth messages (SimplifiedFetchTransport).
+//! HTTP transport for auth messages (`SimplifiedFetchTransport`).
 //!
 //! This module provides HTTP-based transport for authentication messages,
 //! implementing BRC-104 headers for authenticated HTTP communication.
 //!
 //! ## BRC-104 Protocol
 //!
-//! - Handshake messages (InitialRequest, InitialResponse, CertificateRequest, CertificateResponse)
+//! - Handshake messages (`InitialRequest`, `InitialResponse`, `CertificateRequest`, `CertificateResponse`)
 //!   are sent as JSON POST to `/.well-known/auth`
 //! - General messages deserialize the payload into HTTP request components (method, URL, headers, body),
 //!   add auth headers, and make actual HTTP requests
@@ -119,7 +119,7 @@ pub struct SimplifiedFetchTransport {
     client: reqwest::Client,
     #[cfg(feature = "http")]
     limits: body::ResponseLimits,
-    /// Callback for incoming messages (uses std RwLock for synchronous access).
+    /// Callback for incoming messages (uses std `RwLock` for synchronous access).
     callback: Arc<StdRwLock<Option<Box<TransportCallback>>>>,
 }
 
@@ -162,7 +162,7 @@ impl SimplifiedFetchTransport {
         format!("{}/.well-known/auth", self.base_url)
     }
 
-    /// Converts an AuthMessage to HTTP headers for general messages: the identity
+    /// Converts an `AuthMessage` to HTTP headers for general messages: the identity
     /// key and the signature as hex (the signature even-length), the nonces as given.
     pub fn message_to_headers(&self, message: &AuthMessage) -> Vec<(String, String)> {
         let mut headers = Vec::new();
@@ -201,7 +201,7 @@ impl SimplifiedFetchTransport {
         headers
     }
 
-    /// Parses HTTP headers into AuthMessage fields: the nonces as given, the
+    /// Parses HTTP headers into `AuthMessage` fields: the nonces as given, the
     /// signature read as nonempty, even-length hex of at most 2048 characters and
     /// refused otherwise (`signature must be bounded even-length hexadecimal`).
     pub fn headers_to_message_fields(
