@@ -6,6 +6,10 @@
 
 use super::*;
 use crate::transaction::Txid;
+use crate::wallet::types::{
+    BasketInsertion, InternalizeOutput, WalletAction, WalletActionInput, WalletActionOutput,
+    WalletCertificate, WalletOutput, WalletPayment,
+};
 
 #[cfg(test)]
 mod tests {

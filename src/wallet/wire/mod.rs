@@ -86,6 +86,7 @@ mod calls;
 mod diagnostics;
 mod discovery;
 mod encoding;
+mod encoding_records;
 mod flags;
 mod linkage;
 mod originator;
