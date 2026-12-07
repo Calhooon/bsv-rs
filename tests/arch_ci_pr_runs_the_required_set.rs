@@ -14,7 +14,8 @@
 //! the few named in [`NOT_ON_THE_FULL_SET`], and every cell of the test
 //! matrix. The jobs that judge something other than the commit live in
 //! workflows of their own (bench.yml, msrv.yml, features.yml, machete.yml,
-//! docs.yml for actionlint), which no push and no pull request starts.
+//! docs.yml for actionlint, which the `workflows` step of `checks` also runs
+//! since #1340), which no push and no pull request starts.
 //! Documentation belongs to ci.yml's required set on both lines (#515), a step of `checks`
 //! since the small gates were bundled into `lint` and `checks` (docs/lanes/ci-speed-2.md).
 //!
