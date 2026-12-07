@@ -162,5 +162,265 @@ class Build(unittest.TestCase):
             wasm_sizes.artifact_of(json.dumps(dep))
 
 
+def leb(value: int) -> bytes:
+    return wasm_sizes.leb_bytes(value)
+
+
+def section(sid: int, payload: bytes) -> bytes:
+    return bytes([sid]) + leb(len(payload)) + payload
+
+
+def text(value: str) -> bytes:
+    raw = value.encode()
+    return leb(len(raw)) + raw
+
+
+# Three defined functions after one imported one (indexes 1, 2 and 3), their bodies 5, 4 and
+# 6 bytes with their size prefixes; function 2 is a wasm-bindgen description.
+BODIES = [b"\x04\x00\x01\x01\x0b", b"\x03\x00\x01\x0b", b"\x05\x00\x01\x01\x01\x0b"]
+NAMES = {
+    1: "_RNvNtCs1a2b_6bsv_rs3key4sign",
+    2: "__wbindgen_describe_probe",
+    3: "_ZN4core3fmt5write17h0123456789abcdefE",
+}
+DATA = b"\x01\x00\x41\x00\x0b\x03abc"
+
+
+def planted_probe(exports=("probe_key_sign",)) -> bytes:
+    names = leb(len(NAMES)) + b"".join(leb(i) + text(n) for i, n in NAMES.items())
+    name_section = text("name") + b"\x01" + leb(len(names)) + names
+    # beside the functions, a memory exported under a `probe_` name: no function, so never a door
+    export_section = (
+        leb(len(exports) + 1)
+        + b"".join(text(e) + b"\x00" + leb(1) for e in exports)
+        + text("probe_memory")
+        + b"\x02"
+        + leb(0)
+    )
+    return HEADER + b"".join(
+        [
+            section(1, b"\x01\x60\x00\x00"),
+            section(2, b"\x01" + text("m") + text("f") + b"\x00\x00"),
+            section(3, b"\x03\x00\x00\x00"),
+            section(5, b"\x01\x00\x01"),
+            section(7, export_section),
+            section(10, leb(3) + b"".join(BODIES)),
+            section(11, DATA),
+            section(0, name_section),
+            section(0, text("producers") + b"\x00"),
+        ]
+    )
+
+
+class Reach(unittest.TestCase):
+    def test_numbers_read_back_as_written(self):
+        for value in (0, 1, 127, 128, 300, 2**32 - 1, 2**63):
+            self.assertEqual(wasm_sizes.leb128(leb(value) + b"\xff", 0), (value, len(leb(value))))
+        with self.assertRaises(wasm_sizes.SizeError):
+            wasm_sizes.leb128(b"\x80\x80", 0)
+
+    def test_the_deployed_module_drops_custom_sections_and_empties_descriptions(self):
+        module = planted_probe()
+        shipped, bodies, names, removed = wasm_sizes.deployed(module)
+        self.assertEqual(names, NAMES)
+        self.assertEqual(bodies, {1: 5, 2: 3, 3: 6})
+        self.assertEqual(removed, 4 - 3)
+        kept = [sid for sid, _n, _p in wasm_sizes.sections(shipped)]
+        self.assertEqual(kept, [1, 2, 3, 5, 7, 10, 11])
+        code = [p for sid, _n, p in wasm_sizes.sections(shipped) if sid == 10][0]
+        self.assertEqual(code, leb(3) + BODIES[0] + wasm_sizes.EMPTY_BODY + BODIES[2])
+
+    def test_every_byte_of_the_deployed_module_is_on_one_line(self):
+        shipped, lines, _removed = wasm_sizes.attribution(planted_probe())
+        self.assertEqual(sum(e["bytes"] for e in lines), len(shipped))
+        by = {e["crate"]: e for e in lines}
+        self.assertEqual(by["bsv_rs"]["bytes"], 5)
+        self.assertEqual(by["[wasm-bindgen]"]["bytes"], 3)
+        self.assertEqual(by["core"]["bytes"], 6)
+        self.assertEqual(by["[data segments]"]["bytes"], len(DATA))
+        self.assertEqual([e["bytes"] for e in lines], sorted((e["bytes"] for e in lines), reverse=True))
+
+    def test_a_function_is_counted_for_the_crate_of_its_path(self):
+        cases = {
+            "_RNvNtCs1a2b_6bsv_rs3key4sign": "bsv_rs",
+            "_RINvNtCs9_4core3ptr9drop_glueNtCs1_6bsv_rs3KeyE": "core",
+            "_RNvXs_NtCsx_4k25611arithmeticNtB4_6ScalarNtNtCsy_4core3ops3Add3add": "k256",
+            "_RNvMNtCsa_5alloc3vecINtB2_3VecpE4push": "alloc",
+            "_RNvYNtCs1_6bsv_rs3KeyNtNtCs2_4core3fmt5Debug3fmt": "bsv_rs",
+            "_ZN4core3fmt5write17h0123456789abcdefE": "core",
+            "_ZN104_$LT$bsv_rs..Key$u20$as$u20$core..fmt..Debug$GT$3fmt17h0123456789abcdefE": "bsv_rs",
+            "__wbindgen_malloc": "[wasm-bindgen]",
+            "probe_key_sign": "[probe]",
+            "memcpy": "[unmangled]",
+            "": "[unnamed]",
+            "_RZZ": "[unparsed]",
+            # a trait method on a basic type (`a`, i8): the trait's crate
+            "_RNvYaNtNtNtCs3FMGdE7JSIb_12wasm_bindgen7convert6traits11FromWasmAbi12try_from_abiCs3jcSoUVg3Qr_6js_sys": "wasm_bindgen",
+            # a trait method on a reference: to a path, the type's crate; to a basic type, the trait's
+            "_RNvYRNtCs1_6bsv_rs3KeyNtNtCs2_4core3fmt7Display3fmt": "bsv_rs",
+            "_RNvYReNtNtCs2_4core3fmt7Display3fmt": "core",
+            "_ZN98_$LT$$RF$mut$u20$serde_json..de..Deserializer$LT$R$GT$$u20$as$u20$serde_core..de..Deserializer$GT$15deserialize_str17h3e5bd02c7972b8d5E": "serde_json",
+            "_ZN44_$LT$$RF$T$u20$as$u20$core..fmt..Display$GT$3fmt17h4f3e6bafdb5651c5E": "core",
+            "_ZN45_$LT$u8$u20$as$u20$core..fmt..Display$GT$3fmt17h4f3e6bafdb5651c5E": "core",
+            # a punycode identifier (`u`): its encoded text
+            "_RNvCs1_u4_abcd3foo": "abcd",
+            # the probe's own functions, v0 and legacy, are the `[probe]` line
+            "_RNvNtCs1_17bsv_rs_wasm_probe4door8key_sign": "[probe]",
+            "_ZN17bsv_rs_wasm_probe4door8key_sign17h0123456789abcdefE": "[probe]",
+        }
+        for name, crate in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(wasm_sizes.crate_of(name), crate)
+
+    def test_the_doors_a_slice_exports_follow_the_probes_features(self):
+        combined = wasm_sizes.expected_exports("auth,wallet,transaction,overlay,socketio,wasm")
+        chaintracks = wasm_sizes.expected_exports("block")
+        self.assertEqual(
+            chaintracks, {"probe_key_sign", "probe_block_header", *wasm_sizes.PROBE_BUFFER}
+        )
+        self.assertLess(chaintracks, combined)
+        self.assertIn("probe_socketio_decode", combined)
+        self.assertNotIn("probe_socketio_decode", wasm_sizes.expected_exports("auth,wasm"))
+        self.assertIn("probe_transaction_parse", wasm_sizes.expected_exports("overlay"))
+        with self.assertRaises(wasm_sizes.SizeError):
+            wasm_sizes.expected_exports("storage")
+
+    def test_the_probe_forwards_every_feature_a_slice_names(self):
+        forwarded = set(wasm_sizes.probe_implications())
+        self.assertEqual(forwarded, set(wasm_sizes.PROBE_FEATURES))
+        for s in wasm_sizes.load_slices():
+            self.assertLessEqual(set(s["features"].split(",")), forwarded, s["name"])
+
+    def test_a_module_that_exports_other_doors_is_refused(self):
+        slice_ = {"name": "chaintracks", "features": "block"}
+        right = ("probe_key_sign", "probe_block_header", *wasm_sizes.PROBE_BUFFER)
+        wasm_sizes.check_exports(slice_, planted_probe(right))
+        for exports in (right[1:], right + ("probe_wallet_wire",)):
+            with self.subTest(exports=exports):
+                with self.assertRaises(wasm_sizes.SizeError):
+                    wasm_sizes.check_exports(slice_, planted_probe(exports))
+
+    def test_a_memory_export_is_no_door(self):
+        right = ("probe_key_sign", "probe_block_header", *wasm_sizes.PROBE_BUFFER)
+        module = planted_probe(right)
+        self.assertEqual(wasm_sizes.exported_functions(module), set(right))
+        wasm_sizes.check_exports({"name": "chaintracks", "features": "block"}, module)
+
+    def test_the_reach_door_refuses_a_module_that_exports_other_doors(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = table_file(d, TABLE)
+            wasm = Path(d) / "probe.wasm"
+            wasm.write_bytes(planted_probe(("probe_key_sign", *wasm_sizes.PROBE_BUFFER)))
+            out = Path(d) / "wasm-sizes.json"
+            err = io.StringIO()
+            with unittest.mock.patch.object(wasm_sizes, "commit_of", return_value="e" * 40), \
+                    unittest.mock.patch.object(wasm_sizes, "rustc_version", return_value="rustc 9"), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(err):
+                code = wasm_sizes.main(["--budgets", str(budgets), "reach", "chaintracks", str(wasm), "--out", str(out)])
+            self.assertNotEqual(code, 0)
+            self.assertFalse(out.exists())
+            self.assertIn("missing probe_block_header", err.getvalue())
+
+    def test_the_probe_artifact_is_the_probe_crates_one_wasm(self):
+        def message(name, files):
+            return json.dumps(
+                {"reason": "compiler-artifact", "target": {"name": name, "kind": ["cdylib"]}, "filenames": files}
+            )
+
+        probe = message(wasm_sizes.PROBE_CRATE, ["/t/release/bsv_rs_wasm_probe.wasm"])
+        library = message("bsv_rs", ["/t/release/bsv_rs.wasm"])
+        self.assertEqual(
+            wasm_sizes.probe_artifact_of("\n".join([library, "not json", probe])),
+            Path("/t/release/bsv_rs_wasm_probe.wasm"),
+        )
+        for messages in (
+            library,
+            message(wasm_sizes.PROBE_CRATE, ["/t/a/bsv_rs_wasm_probe.wasm", "/t/b/bsv_rs_wasm_probe.wasm"]),
+        ):
+            with self.subTest(messages=messages[:60]):
+                with self.assertRaises(wasm_sizes.SizeError):
+                    wasm_sizes.probe_artifact_of(messages)
+
+    def test_a_truncated_module_is_refused(self):
+        module = planted_probe()
+        for cut in (len(module) - 1, 12):
+            with self.subTest(cut=cut):
+                with self.assertRaises(wasm_sizes.SizeError):
+                    wasm_sizes.sections(module[:cut])
+        code = leb(2) + BODIES[0] + BODIES[1][:-1]
+        with self.assertRaises(wasm_sizes.SizeError):
+            wasm_sizes.code_bodies(code)
+
+    def test_the_record_given_is_refused_unless_it_is_one_slice_of_this_schema(self):
+        slice_ = TABLE["slices"][1]
+        entry, _attr = wasm_sizes.reach(slice_, planted_probe(), "c" * 40, "rustc 9")
+        measured = wasm_sizes.record(slice_, PLANTED, "c" * 40, "rustc 9")
+        other_schema = {**measured, "schema": 2}
+        two = {**measured, "slices": measured["slices"] * 2}
+        for bad in (other_schema, two):
+            with self.subTest(bad=bad["schema"]):
+                with self.assertRaises(wasm_sizes.SizeError):
+                    wasm_sizes.merge_reach(slice_, entry, bad, "c" * 40, "rustc 9")
+
+    def test_the_printed_lines_are_the_size_and_the_leading_crates(self):
+        slice_ = TABLE["slices"][1]
+        entry, attr = wasm_sizes.reach(slice_, planted_probe(), "c" * 40, "rustc 9")
+        rec = wasm_sizes.merge_reach(slice_, entry, None, "c" * 40, "rustc 9")
+        lines = wasm_sizes.reach_lines(rec, attr, top=2)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith(f"chaintracks: {entry['probe_raw_bytes']} bytes"))
+        for printed, e in zip(lines[1:], attr["crates"][:2]):
+            self.assertTrue(printed.endswith(e["crate"]), printed)
+            self.assertIn(str(e["bytes"]), printed)
+
+    def test_the_probes_size_goes_beside_the_records_of_the_same_slice_and_commit(self):
+        slice_ = TABLE["slices"][1]
+        entry, attr = wasm_sizes.reach(slice_, planted_probe(), "c" * 40, "rustc 9")
+        shipped, _lines, _removed = wasm_sizes.attribution(planted_probe())
+        self.assertEqual(entry, {"probe_raw_bytes": len(shipped), "probe_gzip_bytes": wasm_sizes.sizes(shipped)[1]})
+        self.assertEqual(attr["raw_bytes"], len(shipped))
+        measured = wasm_sizes.record(slice_, PLANTED, "c" * 40, "rustc 9")
+        merged = wasm_sizes.merge_reach(slice_, entry, measured, "c" * 40, "rustc 9")
+        self.assertEqual(merged["slices"][0]["raw_bytes"], 4096)
+        self.assertEqual(merged["slices"][0]["probe_raw_bytes"], len(shipped))
+        self.assertEqual(merged["probe_artifact"], wasm_sizes.PROBE_ARTIFACT)
+        alone = wasm_sizes.merge_reach(slice_, entry, None, "c" * 40, "rustc 9")
+        self.assertNotIn("raw_bytes", alone["slices"][0])
+        for other in (wasm_sizes.record(TABLE["slices"][0], PLANTED, "c" * 40, "x"),
+                      wasm_sizes.record(slice_, PLANTED, "d" * 40, "x")):
+            with self.assertRaises(wasm_sizes.SizeError):
+                wasm_sizes.merge_reach(slice_, entry, other, "c" * 40, "rustc 9")
+
+    def test_the_reach_door_writes_both_files_and_prints_the_leading_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = table_file(d, TABLE)
+            wasm = Path(d) / "probe.wasm"
+            wasm.write_bytes(planted_probe(("probe_key_sign", "probe_block_header", *wasm_sizes.PROBE_BUFFER)))
+            out = Path(d) / "out" / "wasm-sizes.json"
+            attr = Path(d) / "out" / "wasm-attribution.json"
+            printed = io.StringIO()
+            with unittest.mock.patch.object(wasm_sizes, "commit_of", return_value="e" * 40), \
+                    unittest.mock.patch.object(wasm_sizes, "rustc_version", return_value="rustc 9"), \
+                    redirect_stdout(printed):
+                code = wasm_sizes.main(
+                    ["--budgets", str(budgets), "reach", "chaintracks", str(wasm),
+                     "--out", str(out), "--attribution", str(attr)]
+                )
+            self.assertEqual(code, 0)
+            rec = json.loads(out.read_text(encoding="utf-8"))
+            lines = json.loads(attr.read_text(encoding="utf-8"))
+            self.assertEqual(rec["slices"][0]["probe_raw_bytes"], lines["raw_bytes"])
+            self.assertEqual(sum(e["bytes"] for e in lines["crates"]), lines["raw_bytes"])
+            self.assertTrue(printed.getvalue().startswith("chaintracks: "))
+
+    def test_the_probe_is_built_for_wasm32_with_the_slices_features(self):
+        cmd = wasm_sizes.probe_command("overlay,wasm")
+        self.assertEqual(cmd[:2], ["cargo", "build"])
+        self.assertIn("--release", cmd)
+        self.assertEqual(cmd[cmd.index("--target") + 1], "wasm32-unknown-unknown")
+        self.assertEqual(cmd[cmd.index("--features") + 1], "overlay,wasm")
+        self.assertTrue(cmd[cmd.index("--manifest-path") + 1].endswith("tools/wasm-probe/Cargo.toml"))
+
+
 if __name__ == "__main__":
     unittest.main()

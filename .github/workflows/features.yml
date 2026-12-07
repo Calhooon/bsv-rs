@@ -2,7 +2,8 @@ name: Features
 
 # Every feature builds alone (and every test, bench and example under each feature and
 # each slice ci.yml's Clippy step names), the seven wasm32 library slices other than the
-# required `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), the unit and
+# required `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), each wasm32
+# slice's size records (the combined one's included) with what a Worker reaches, the unit and
 # integration tests run on a 32-bit target (#96), and the same tests run with the unstable
 # `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
@@ -79,8 +80,11 @@ jobs:
   # (tests/arch_wasm_slices.rs).
   # The sets are docs/wasm-budgets.json's, read through .github/scripts/wasm_sizes.py, which
   # also measures each slice's release cdylib (dead code kept) and writes `wasm-sizes.json`,
-  # uploaded as `wasm-sizes-<slice>` (#96). The matrix names are held to the file's by that
-  # test; a name the file lacks fails the step that reads its features
+  # and then what a Worker reaches: the probe of tools/wasm-probe/ (a release cdylib exporting
+  # a named list of the crate's doors, dead code removed), its size beside the record's and
+  # its bytes by crate in `wasm-attribution.json`; both uploaded as `wasm-sizes-<slice>`
+  # (#96), a report with no ceiling. The matrix names are held to the file's by that test; a
+  # name the file lacks fails the step that reads its features
   wasm32-slices:
     name: wasm32 (${{ matrix.consumer }})
     runs-on: ubuntu-latest
@@ -115,11 +119,60 @@ jobs:
       - name: Measure the release wasm artifact
         run: python3 -B .github/scripts/wasm_sizes.py measure "$SLICE_NAME" --out wasm-sizes/wasm-sizes.json
 
+      - name: Measure what a Worker reaches
+        run: python3 -B .github/scripts/wasm_sizes.py probe "$SLICE_NAME" --out wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
+
       - name: Upload the size record
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wasm-sizes-${{ matrix.consumer }}
-          path: wasm-sizes/wasm-sizes.json
+          path: |
+            wasm-sizes/wasm-sizes.json
+            wasm-sizes/wasm-attribution.json
+          if-no-files-found: error
+
+  # The combined slice's record and reach, the slice of docs/wasm-budgets.json beside the cells (its
+  # build is a step of ci.yml's `checks`, which records nothing), uploaded as
+  # `wasm-sizes-combined`; and the probe's build test, natively, with every feature a slice
+  # names (its format and lints, then its test): each door it exports is reached and none
+  # panics on its input.
+  wasm32-combined-sizes:
+    name: wasm32 (combined) sizes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Put build output in runner scratch
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-wasm32" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - name: The probe's build test
+        run: |
+          cargo fmt --manifest-path tools/wasm-probe/Cargo.toml -- --check
+          cargo clippy --manifest-path tools/wasm-probe/Cargo.toml --all-targets --features "block,transaction,wallet,auth,overlay,socketio" -- -D warnings
+          cargo test --manifest-path tools/wasm-probe/Cargo.toml --features "block,transaction,wallet,auth,overlay,socketio"
+
+      - name: Measure the release wasm artifact
+        run: python3 -B .github/scripts/wasm_sizes.py measure combined --out wasm-sizes/wasm-sizes.json
+
+      - name: Measure what a Worker reaches
+        run: python3 -B .github/scripts/wasm_sizes.py probe combined --out wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
+
+      - name: Upload the size record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wasm-sizes-combined
+          path: |
+            wasm-sizes/wasm-sizes.json
+            wasm-sizes/wasm-attribution.json
           if-no-files-found: error
 
   # The unit and integration tests RUN on a 32-bit target (#96): every other test run of this
