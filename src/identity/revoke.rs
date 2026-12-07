@@ -88,12 +88,7 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
         }
         let broadcaster = Arc::new(TopicBroadcaster::new(
             vec!["tm_identity".to_string()],
-            TopicBroadcasterConfig {
-                network_preset: self.config.network_preset,
-                facilitator: self.facilitator.clone(),
-                beef_parse_budget: self.config.beef_parse_budget.clone(),
-                ..Default::default()
-            },
+            self.broadcaster_config(),
         )?);
         for revelation in &revelations {
             with_wallet_double_spend_retry(
@@ -108,6 +103,17 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
             .await?;
         }
         Ok(())
+    }
+
+    /// The spend's broadcaster configuration: the client's network, its
+    /// broadcast facilitator and its parse budget (bsv-rs#1390).
+    fn broadcaster_config(&self) -> TopicBroadcasterConfig {
+        TopicBroadcasterConfig {
+            network_preset: self.config.network_preset,
+            facilitator: self.facilitator.clone(),
+            beef_parse_budget: self.config.beef_parse_budget.clone(),
+            ..Default::default()
+        }
     }
 
     fn protocol(&self) -> Result<Protocol> {

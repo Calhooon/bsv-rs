@@ -479,6 +479,15 @@ impl LookupResolver {
         self.tx_memo.read().await.len()
     }
 
+    /// The parse budget the resolver's own reads and its default
+    /// facilitator run under (bsv-rs#1390), for the in-crate holders that
+    /// build a resolver for themselves to observe that their configuration's
+    /// budget reached it.
+    #[cfg(test)]
+    pub(crate) fn beef_parse_budget(&self) -> &BeefParseBudget {
+        &self.beef_parse_budget
+    }
+
     /// Get network preset as string.
     fn network_preset_str(&self) -> &'static str {
         match self.network_preset {

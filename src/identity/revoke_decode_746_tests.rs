@@ -64,3 +64,30 @@ fn a_lock_after_revelation_is_refused_by_the_revocations_decode_site_746() {
         "the revocation's decode site reads lock-before alone"
     );
 }
+
+/// The revocation's broadcaster takes the client's configured parse budget
+/// (bsv-rs#1390), so its SHIP discovery reads under it. The broadcaster asks
+/// the preset's resolver, so no hermetic broadcast reaches the discovery; the
+/// configuration it is built from is read here and compared by `Debug`
+/// (`BeefParseBudget` has no `PartialEq`). RED if the configuration leaves
+/// the budget at its unbounded default.
+#[test]
+fn the_revocations_broadcaster_takes_the_configured_parse_budget_1390() {
+    use crate::transaction::BeefParseBudget;
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+    let config = IdentityClientConfig::default().with_beef_parse_budget(low.clone());
+    let wallet = crate::wallet::ProtoWallet::new(None);
+    let resolver = LookupResolver::default();
+    let revocation = Revocation {
+        wallet: &wallet,
+        originator: None,
+        config: &config,
+        resolver: &resolver,
+        facilitator: None,
+    };
+    assert_eq!(
+        format!("{:?}", revocation.broadcaster_config().beef_parse_budget),
+        format!("{low:?}"),
+        "the configured budget reaches the revocation's broadcaster"
+    );
+}

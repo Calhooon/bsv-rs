@@ -200,6 +200,11 @@ impl Harness {
 }
 
 pub fn setup(name: &str) -> Harness {
+    setup_with(name, KVStoreConfig::default())
+}
+
+/// [`setup`] with the global store built under `config` (bsv-rs#1390).
+pub fn setup_with(name: &str, config: KVStoreConfig) -> Harness {
     let case = fixture(name);
     let mut wallet = Counting::of_scalar(9);
     wallet.create_from_request = true;
@@ -278,7 +283,7 @@ pub fn setup(name: &str) -> Harness {
         Store::Global(
             GlobalKVStore::with_resolver(
                 wallet.clone(),
-                KVStoreConfig::default(),
+                config,
                 NetworkPreset::Mainnet,
                 resolver(),
             )

@@ -124,3 +124,22 @@ async fn the_storage_download_escape_reaches_the_host() {
         "the escape reaches the host"
     );
 }
+
+/// The downloader forwards its configuration's parse budget to the resolver
+/// it builds when none is given (bsv-rs#1390), so the resolver's own reads
+/// and its default facilitator run under it. That resolver asks the preset's
+/// hosts, so no hermetic lookup reaches it; the budget it holds is compared
+/// by `Debug` (`BeefParseBudget` has no `PartialEq`). RED if `new` passes an
+/// unbounded budget instead.
+#[test]
+fn the_downloaders_own_resolver_takes_its_configured_parse_budget_1390() {
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+    let downloader = StorageDownloader::new(
+        StorageDownloaderConfig::default().with_beef_parse_budget(low.clone()),
+    );
+    assert_eq!(
+        format!("{:?}", downloader.resolver.beef_parse_budget()),
+        format!("{low:?}"),
+        "the configured budget reaches the downloader's own resolver"
+    );
+}

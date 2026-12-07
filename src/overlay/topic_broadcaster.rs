@@ -617,6 +617,23 @@ pub type SHIPCast = TopicBroadcaster;
 mod tests {
     use super::*;
 
+    /// A broadcaster given no resolver builds one under its configuration's
+    /// parse budget (bsv-rs#1390), so that resolver's own reads and its
+    /// default facilitator run under it. That resolver asks the preset's
+    /// hosts, so no hermetic discovery reaches it; the budget it holds is
+    /// compared by `Debug`. RED if `resolver_for` passes an unbounded budget.
+    #[test]
+    fn a_broadcasters_own_resolver_takes_its_configured_parse_budget_1390() {
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let resolver =
+            resolver_for(&TopicBroadcasterConfig::default().with_beef_parse_budget(low.clone()));
+        assert_eq!(
+            format!("{:?}", resolver.beef_parse_budget()),
+            format!("{low:?}"),
+            "the configured budget reaches the broadcaster's own resolver"
+        );
+    }
+
     #[test]
     fn test_topic_validation() {
         let result = TopicBroadcaster::new(

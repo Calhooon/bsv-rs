@@ -700,6 +700,28 @@ mod tests {
         );
     }
 
+    /// The store forwards its configuration's parse budget to the resolver
+    /// `with_network` builds for itself (bsv-rs#1390), so the resolver's own
+    /// reads and its default facilitator run under it. That resolver asks
+    /// the preset's hosts, so no hermetic lookup reaches it; the budget it
+    /// holds is compared by `Debug`. RED if `with_network` passes an
+    /// unbounded budget instead.
+    #[test]
+    fn the_stores_own_resolver_takes_its_configured_parse_budget_1390() {
+        use crate::transaction::BeefParseBudget;
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let store = super::GlobalKVStore::with_network(
+            crate::wallet::ProtoWallet::new(None),
+            KVStoreConfig::default().with_beef_parse_budget(low.clone()),
+            NetworkPreset::Mainnet,
+        );
+        assert_eq!(
+            format!("{:?}", store.resolver.beef_parse_budget()),
+            format!("{low:?}"),
+            "the store's configured budget reaches its own resolver"
+        );
+    }
+
     #[test]
     fn test_kvstore_query_to_json() {
         let query = KVStoreQuery::new()
