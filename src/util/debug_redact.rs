@@ -164,6 +164,20 @@ fn redacted_url(text: &str) -> Option<String> {
     {
         return None;
     }
+    redacted_form(scheme, userinfo, host, port, host_port, tail)
+}
+
+/// The rest of `redacted_url` once the host is read: `None` for a port that
+/// is not digits, else the scheme, the user information as `<redacted>`, the
+/// host, the port, the path, then the query and the fragment as `<redacted>`.
+fn redacted_form(
+    scheme: &str,
+    userinfo: bool,
+    host: &str,
+    port: &str,
+    host_port: &str,
+    tail: &str,
+) -> Option<String> {
     if !port.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
