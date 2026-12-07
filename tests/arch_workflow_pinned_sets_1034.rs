@@ -881,9 +881,18 @@ const TRIGGERS: [(&str, &str, &str); 81] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 89] = [
-    ("advisories.yml", "permissions/contents", "read"),
-    ("advisories.yml", "permissions/issues", "write"),
+const PERMISSIONS: [(&str, &str, &str); 90] = [
+    (
+        "advisories.yml",
+        "jobs/advisories/permissions/contents",
+        "read",
+    ),
+    (
+        "advisories.yml",
+        "jobs/advisories/permissions/issues",
+        "write",
+    ),
+    ("advisories.yml", "permissions", "{}"),
     ("bench.yml", "permissions/contents", "read"),
     ("ci.yml", "jobs/checks/permissions/contents", "read"),
     ("ci.yml", "jobs/checks/permissions/pull-requests", "read"),
@@ -1788,7 +1797,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// action's commit id and version read as `support/action_pins.rs` writes them: the workflow's
 /// alone, held by `arch_ci_scanning_1342.rs`).
 const HOLDERS: [(&str, &str, &str); 20] = [
-    ("advisories.yml", "jobs/advisories", "79b6ece481fab5dc"),
+    ("advisories.yml", "jobs/advisories", "831604e9c38f9a15"),
     ("bench.yml", "jobs/benchmarks", "94ffb1fede3a8cf4"),
     ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
     ("ci.yml", "jobs/dependents-plan", "4d605c35d09229f9"),

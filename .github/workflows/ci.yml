@@ -468,6 +468,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       # Speed round 1, cut 4 (#667, docs/lanes/ci-speed-4.md): a pull request runs the test
       # targets its changed files reach (`.github/scripts/affected_tests.py`, the #666 reach
@@ -1123,8 +1124,18 @@ jobs:
       # and shellcheck taken from its release binary, each tarball pinned by sha256 (no
       # third-party action); the same shellcheck over the repository's own shell scripts (every
       # tracked shell file is one of the two paths it names, tests/arch_ci_lines.rs); and every
-      # `uses:` of every workflow pinned by a full commit id with its version beside it. A few
-      # seconds beside the build the cache holds.
+      # `uses:` of every workflow pinned by a full commit id with its version beside it; and
+      # zizmor 1.33.1, the workflow security scanner, the wheel .github/zizmor-requirements.txt
+      # pins by its sha256, offline, with two of its audits adopted, the two
+      # ZIZMOR_AUDITS names: excessive-permissions (what a workflow grants to all its jobs,
+      # write-all and permissions left to the default) and artipacked (a checkout that persists
+      # its credentials). A finding of either fails the step; a suppression is a
+      # `# zizmor: ignore[<audit>]` comment on its line with its reason, and a row of the set
+      # tests/arch_ci_lines.rs pins, naming its file, its audit and its reason. The node oracle
+      # judge's two workflows (sibling-run.yml, sibling-judge.yml) are not read by zizmor: a
+      # pull request changes at most one of the judge's files, the pin and the crate
+      # (.github/scripts/sibling_judge.py), so the judge's two workflows change in a pull
+      # request of their own. A few seconds beside the build the cache holds.
       - name: workflows
         id: workflows
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1133,6 +1144,7 @@ jobs:
           ACTIONLINT_SHA256: 454800bd4f854592bcfe79b161f71d56e35940eb7016e48a26dd356adc9d400a
           SHELLCHECK_VERSION: 0.11.0
           SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          ZIZMOR_AUDITS: artipacked excessive-permissions
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS workflows"; else echo "FAIL workflows"; fi' EXIT
           set -euo pipefail
@@ -1150,6 +1162,22 @@ jobs:
           "$RUNNER_TEMP/bin/shellcheck" .github/scripts/*.sh tools/ratchet/run
           if grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml | grep -vE 'uses: (\./|[^@ ]+@[0-9a-f]{40} # v)'; then
             echo "::error::a uses: line above is not pinned by a 40-hex commit sha with its version"
+            exit 1
+          fi
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/zizmor-requirements.txt
+          zizmor_inputs=()
+          for workflow in .github/workflows/*.yml; do
+            case "$workflow" in
+              .github/workflows/sibling-run.yml | .github/workflows/sibling-judge.yml) ;;
+              *) zizmor_inputs+=("$workflow") ;;
+            esac
+          done
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --no-config --offline --persona pedantic --no-exit-codes --format json "${zizmor_inputs[@]}" > "$RUNNER_TEMP/zizmor.json"
+          jq -r --arg audits "$ZIZMOR_AUDITS" '($audits | split(" ")) as $adopted | .[] | select(.ident | IN($adopted[])) | .ident as $audit | .locations[] | select(.symbolic.kind == "Primary") | "\(.symbolic.key.Local.verbatim_path):\(.concrete.location.start_point.row + 1): \($audit): \(.symbolic.annotation)"' "$RUNNER_TEMP/zizmor.json" > "$RUNNER_TEMP/zizmor-adopted.txt"
+          if [ -s "$RUNNER_TEMP/zizmor-adopted.txt" ]; then
+            cat "$RUNNER_TEMP/zizmor-adopted.txt"
+            echo "::error::zizmor reports the findings above under its adopted audits (${ZIZMOR_AUDITS})"
             exit 1
           fi
 
