@@ -79,7 +79,7 @@ fn wallet_client<V: Values>(v: &V) {
     send(client.wait_for_authentication());
 }
 
-// src/wallet/substrates/http_json.rs
+// src/wallet/substrates/http_json/wallet_calls.rs
 #[cfg(feature = "http")]
 fn http_wallet_json<V: Values>(v: &V) {
     let json = v.any::<&HttpWalletJson>();

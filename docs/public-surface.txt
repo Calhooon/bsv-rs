@@ -4083,44 +4083,44 @@ wallet/review_actions.rs	struct ReviewActionsRefusal		pub review_action_results:
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub send_with_results: Vec<SendWithResult>
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub tx: Option<Vec<u8>>
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub txid: Option<Txid>
-wallet/substrates/http_json.rs		#[async_trait]	impl WalletInterface for HttpWalletJson
 wallet/substrates/http_json.rs		#[derive(Clone)]	pub struct HttpWalletJson
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn abort_action(&self, args: AbortActionArgs, originator: Option<&str>) -> Result<AbortActionResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn acquire_certificate(&self, args: AcquireCertificateArgs, originator: Option<&str>) -> Result<WalletCertificate, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn create_action(&self, args: CreateActionArgs, originator: Option<&str>) -> Result<CreateActionResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn create_hmac(&self, args: CreateHmacArgs, originator: Option<&str>) -> Result<CreateHmacResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn create_signature(&self, args: CreateSignatureArgs, originator: Option<&str>) -> Result<CreateSignatureResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn decrypt(&self, args: DecryptArgs, originator: Option<&str>) -> Result<DecryptResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn discover_by_attributes(&self, args: DiscoverByAttributesArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn discover_by_identity_key(&self, args: DiscoverByIdentityKeyArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn encrypt(&self, args: EncryptArgs, originator: Option<&str>) -> Result<EncryptResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn get_header(&self, args: GetHeaderArgs, originator: Option<&str>) -> Result<GetHeaderResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn get_height(&self, originator: Option<&str>) -> Result<u64, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn get_network(&self, originator: Option<&str>) -> Result<Network, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn get_public_key(&self, args: GetPublicKeyArgs, originator: Option<&str>) -> Result<GetPublicKeyResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn internalize_action(&self, args: InternalizeActionArgs, originator: Option<&str>) -> Result<InternalizeActionResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn is_authenticated(&self, originator: Option<&str>) -> Result<bool, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn list_actions(&self, args: ListActionsArgs, originator: Option<&str>) -> Result<ListActionsResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn list_certificates(&self, args: ListCertificatesArgs, originator: Option<&str>) -> Result<ListCertificatesResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn list_outputs(&self, args: ListOutputsArgs, originator: Option<&str>) -> Result<ListOutputsResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn prove_certificate(&self, args: ProveCertificateArgs, originator: Option<&str>) -> Result<ProveCertificateResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn relinquish_certificate(&self, args: RelinquishCertificateArgs, originator: Option<&str>) -> Result<RelinquishCertificateResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn relinquish_output(&self, args: RelinquishOutputArgs, originator: Option<&str>) -> Result<RelinquishOutputResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn reveal_counterparty_key_linkage(&self, args: RevealCounterpartyKeyLinkageArgs, originator: Option<&str>) -> Result<RevealCounterpartyKeyLinkageResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn reveal_specific_key_linkage(&self, args: RevealSpecificKeyLinkageArgs, originator: Option<&str>) -> Result<RevealSpecificKeyLinkageResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn sign_action(&self, args: SignActionArgs, originator: Option<&str>) -> Result<SignActionResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn verify_hmac(&self, args: VerifyHmacArgs, originator: Option<&str>) -> Result<VerifyHmacResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn verify_signature(&self, args: VerifySignatureArgs, originator: Option<&str>) -> Result<VerifySignatureResult, Error>
-wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn base_url(&self) -> &str
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn deadline(&self) -> Option<Duration>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn originator(&self) -> Option<&str>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn with_client(client: Client, originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn with_deadline(mut self, deadline: Duration) -> Self
+wallet/substrates/http_json/interface.rs		#[async_trait]	impl WalletInterface for HttpWalletJson
 wallet/substrates/http_json/key_requests.rs			macro_rules! key_params { ($args:expr) => { JsonKeyParams { protocol_id: protocol_to_json(&$args.protocol_id), key_id: $args.key_id, counterparty: $args.counterparty.as_ref().map(counterparty_to_string)} }; }
 wallet/substrates/http_json/key_requests.rs			macro_rules! permission { ($args:expr) => { JsonPermission { privileged: $args.privileged, privileged_reason: $args.privileged_reason, seek_permission: $args.seek_permission} }; }
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn abort_action(&self, args: AbortActionArgs, originator: Option<&str>) -> Result<AbortActionResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn acquire_certificate(&self, args: AcquireCertificateArgs, originator: Option<&str>) -> Result<WalletCertificate, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn create_action(&self, args: CreateActionArgs, originator: Option<&str>) -> Result<CreateActionResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn create_hmac(&self, args: CreateHmacArgs, originator: Option<&str>) -> Result<CreateHmacResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn create_signature(&self, args: CreateSignatureArgs, originator: Option<&str>) -> Result<CreateSignatureResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn decrypt(&self, args: DecryptArgs, originator: Option<&str>) -> Result<DecryptResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn discover_by_attributes(&self, args: DiscoverByAttributesArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn discover_by_identity_key(&self, args: DiscoverByIdentityKeyArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn encrypt(&self, args: EncryptArgs, originator: Option<&str>) -> Result<EncryptResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn get_header(&self, args: GetHeaderArgs, originator: Option<&str>) -> Result<GetHeaderResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn get_height(&self, originator: Option<&str>) -> Result<u64, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn get_network(&self, originator: Option<&str>) -> Result<Network, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn get_public_key(&self, args: GetPublicKeyArgs, originator: Option<&str>) -> Result<GetPublicKeyResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn internalize_action(&self, args: InternalizeActionArgs, originator: Option<&str>) -> Result<InternalizeActionResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn is_authenticated(&self, originator: Option<&str>) -> Result<bool, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn list_actions(&self, args: ListActionsArgs, originator: Option<&str>) -> Result<ListActionsResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn list_certificates(&self, args: ListCertificatesArgs, originator: Option<&str>) -> Result<ListCertificatesResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn list_outputs(&self, args: ListOutputsArgs, originator: Option<&str>) -> Result<ListOutputsResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn prove_certificate(&self, args: ProveCertificateArgs, originator: Option<&str>) -> Result<ProveCertificateResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn relinquish_certificate(&self, args: RelinquishCertificateArgs, originator: Option<&str>) -> Result<RelinquishCertificateResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn relinquish_output(&self, args: RelinquishOutputArgs, originator: Option<&str>) -> Result<RelinquishOutputResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn reveal_counterparty_key_linkage(&self, args: RevealCounterpartyKeyLinkageArgs, originator: Option<&str>) -> Result<RevealCounterpartyKeyLinkageResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn reveal_specific_key_linkage(&self, args: RevealSpecificKeyLinkageArgs, originator: Option<&str>) -> Result<RevealSpecificKeyLinkageResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn sign_action(&self, args: SignActionArgs, originator: Option<&str>) -> Result<SignActionResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn verify_hmac(&self, args: VerifyHmacArgs, originator: Option<&str>) -> Result<VerifyHmacResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn verify_signature(&self, args: VerifySignatureArgs, originator: Option<&str>) -> Result<VerifySignatureResult, Error>
+wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error>
 wallet/substrates/http_wire.rs			pub struct HttpWalletWire
 wallet/substrates/http_wire.rs		#[async_trait::async_trait]	impl WalletWire for HttpWalletWire
 wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn base_url(&self) -> &str

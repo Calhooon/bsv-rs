@@ -131,7 +131,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         DERIVES,
     ),
     (
-        "wallet/substrates/http_json.rs",
+        "wallet/substrates/http_json/wallet_calls.rs",
         "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate discover_by_identity_key discover_by_attributes get_header wait_for_authentication reveal_counterparty_key_linkage reveal_specific_key_linkage",
         SENDS,
     ),
