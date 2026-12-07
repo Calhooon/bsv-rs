@@ -227,7 +227,7 @@ A runner whose platform/CPU/cores key has no baseline entry exits 3 against
 the record: nothing was compared, so the `baseline` job is skipped, its name
 carrying the key, never green (#1107); the A/B gate does not depend on it.
 
-A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B twice on the quiet host, and its verdict. Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
+A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B twice on the quiet host, and its verdict. Each side is measured there in three link layouts, a row read at the least of its three (#1346): on the quiet host `python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/<side><attempt>` (with `--repo <A worktree>` for A, `--only <id>` as for any run) for each of the four sides in the interleaved order, then `bench-compare --layouts 3` with the six `--ab` pairs, pair k holding layout k of A and of B (README.md, "Layouts", gives the commands and the recipe of a layout; macOS alone, the order file being ld64's). Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
 
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is

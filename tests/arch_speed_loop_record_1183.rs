@@ -18,6 +18,9 @@
 //!   one carries its figures or opens them with `not a speed change`;
 //! - the share and the floor the rule states are the comparison tool's
 //!   constants (`MARGIN`, `FLOOR_NS` of `tools/bench-compare/src/main.rs`);
+//! - the rule judges each side by the least of its three link layouts,
+//!   naming `tools/bench-compare --layouts 3 --ab`, and the tool parses
+//!   `--layouts` (#1346);
 //! - each of the six issues the loop opens with has an entry whose Change
 //!   cell opens with its number (an entry that names the issue in passing
 //!   is not that issue's entry);
@@ -60,6 +63,8 @@ const ABSENT: &str = "not measured";
 
 /// How a figures cell opens for a change the loop does not decide.
 const NOT_SPEED: &str = "not a speed change";
+/// The judgement over layouts the rule names (#1346).
+const LAYOUTS_AB: &str = "`tools/bench-compare --layouts 3 --ab`";
 
 /// How the table's section says the day the record holds entries from.
 const OPENS: &str = "The record opens on ";
@@ -181,6 +186,15 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
             let win = format!("by more than {share} and by more than {floor}");
             if !rule.contains(&win) {
                 out.push(format!("the rule's `KEEP` does not read: {win}"));
+            }
+            // Each side in three layouts, a row read at its least (#1346), by the tool's option.
+            if !rule.contains(LAYOUTS_AB) || !rule.contains("the least of its three") {
+                out.push(format!(
+                    "the rule does not judge each side by the least of its three layouts: {LAYOUTS_AB}"
+                ));
+            }
+            if !tool.contains("\"--layouts\" =>") {
+                out.push("the comparison tool takes no `--layouts`".to_string());
             }
             if !rule.contains("rule 13") {
                 out.push("the rule does not send a trade of safety to rule 13".to_string());
@@ -453,7 +467,20 @@ fn a_record_out_of_form_is_refused_1183() {
     assert!(measured.is_empty(), "{measured:?}");
 
     // The rule itself, and the entries the loop opens with.
-    let rule: [(String, &str); 13] = [
+    let rule: [(String, &str); 15] = [
+        // One build a side, the rule before the layouts (#1346).
+        (
+            planted(&doc, LAYOUTS_AB, "`tools/bench-compare --ab`"),
+            "the least of its three layouts",
+        ),
+        (
+            planted(
+                &doc,
+                "the least of its three",
+                "the median of its one build",
+            ),
+            "the least of its three layouts",
+        ),
         (
             planted(
                 &doc,
@@ -549,6 +576,13 @@ fn a_record_out_of_form_is_refused_1183() {
     assert!(refusals(&empty, &tool)
         .iter()
         .any(|r| r.contains("the table holds no entry")));
+
+    // The tool without its option for layouts, the record's words left as they are.
+    let without = tool.replace("\"--layouts\" =>", "\"--layout-count\" =>");
+    assert_ne!(without, tool, "the tool parses `--layouts`");
+    assert!(refusals(&doc, &without)
+        .iter()
+        .any(|r| r.contains("takes no `--layouts`")));
 
     // A constant of the tool moved and the record's words left as they are:
     // the floor, then the share. Each is read in both of the rule's sentences.
