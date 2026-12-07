@@ -810,11 +810,9 @@ mod reach {
     }
 
     fn is_resource_decline(error: &Error) -> bool {
-        // The local store wraps the parse error, keeping its words without the
-        // family prefix (#477); both decline messages name the per-element
-        // struct overhead the budget bounds.
+        // The local store answers the parse budget's decline as the decline
+        // itself; every other lookup failure carries its corruption wrapper.
         matches!(error, Error::BeefResourceLimit(_))
-            || error.to_string().contains("per-element struct overhead")
     }
 
     #[tokio::test]

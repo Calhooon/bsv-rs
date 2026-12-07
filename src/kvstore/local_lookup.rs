@@ -140,7 +140,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         let outputs = self
             .authenticate_outputs(key, &listed)
             .await
-            .map_err(|e| self.invalid_value(e))?;
+            .map_err(Error::decline_or(|e| self.invalid_value(e)))?;
         let selected = outputs
             .last()
             .ok_or_else(|| refused("Wallet returned an invalid KVStore output list"))?;

@@ -176,9 +176,14 @@ impl<W: WalletInterface> ContactsManager<W> {
         }
         let mut matches = Vec::new();
         for (index, output) in existing.outputs.iter().enumerate() {
-            let (key_id, stored, _) = self.open_listed(existing, output).await.map_err(|_| {
-                Error::IdentityError("Unable to authenticate a contact lookup result".into())
-            })?;
+            let (key_id, stored, _) =
+                self.open_listed(existing, output)
+                    .await
+                    .map_err(Error::decline_or(|_| {
+                        Error::IdentityError(
+                            "Unable to authenticate a contact lookup result".into(),
+                        )
+                    }))?;
             if stored == identity_key {
                 matches.push((index, key_id));
             }
@@ -337,9 +342,9 @@ impl<W: WalletInterface> ContactsManager<W> {
             if self
                 .remove_listed(&existing, output, identity_key)
                 .await
-                .map_err(|_| {
+                .map_err(Error::decline_or(|_| {
                     Error::IdentityError("Unable to authenticate or remove a contact output".into())
-                })?
+                }))?
             {
                 removed = true;
                 break;

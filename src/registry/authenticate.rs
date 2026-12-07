@@ -184,7 +184,7 @@ impl ListedBeef {
     /// bound `authenticate_record` reads.
     pub(super) fn read(beef: Option<Vec<u8>>, budget: &BeefParseBudget) -> Option<Self> {
         let bytes = registry_beef(beef).ok()?;
-        let beef = Beef::from_binary_with_parse_budget(&bytes, budget).ok()?;
+        let beef = Error::read_or_skip(Beef::from_binary_with_parse_budget(&bytes, budget))?;
         Some(Self { bytes, beef })
     }
 

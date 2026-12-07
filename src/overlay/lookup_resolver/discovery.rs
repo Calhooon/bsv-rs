@@ -115,9 +115,9 @@ impl LookupResolver {
                     // A refused output is skipped, the tracker still a
                     // success, as the reference's `continue` (`:2197-2213`,
                     // #786), before the tracker's share is counted.
-                    let named = outputs
-                        .iter()
-                        .filter_map(|output| self.parse_slap_token(output, service).ok());
+                    let named = outputs.iter().filter_map(|output| {
+                        Error::read_or_skip(self.parse_slap_token(output, service))
+                    });
                     sources.push(earliest_distinct(named, share));
                 }
                 // A tracker's question is the reference's tracked call too

@@ -110,7 +110,11 @@ fn admitted(
     budget: &BeefParseBudget,
 ) -> Option<(String, String)> {
     // Reads only this output's own script / txid; link nothing (#749 fold2, ruling 1).
-    let tx = Transaction::from_beef_subject_with_budget(&output.beef, None, budget).ok()?;
+    let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+        &output.beef,
+        None,
+        budget,
+    ))?;
     if let Some(hint) = &output.txid {
         if hint.to_ascii_lowercase() != tx.id() {
             return None;

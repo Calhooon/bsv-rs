@@ -218,7 +218,9 @@ async fn the_contacts_update_door_reads_under_its_configured_budget_1390() {
 /// reads `self.config.beef_parse_budget`. A contact token this manager's own
 /// writer locked, at output 0 of a disproportionate BEEF, is found under an
 /// unbounded budget and not opened under a budget below the BEEF's
-/// per-element overhead. RED if `open_listed` passes an unbounded budget.
+/// per-element overhead: the decline its own answer, `BeefResourceLimit`.
+/// RED if `open_listed` passes an unbounded budget, or if `find_existing`
+/// maps the decline into its authentication refusal.
 #[tokio::test]
 async fn the_contacts_lookup_opens_under_its_configured_budget_1390() {
     use crate::primitives::PrivateKey;
@@ -277,7 +279,7 @@ async fn the_contacts_lookup_opens_under_its_configured_budget_1390() {
         .find_existing(&existing, &identity_key)
         .await;
     assert!(
-        refused.is_err(),
-        "a budget below the BEEF's overhead opens no listed contact: {refused:?}"
+        matches!(refused, Err(crate::Error::BeefResourceLimit(_))),
+        "a budget below the BEEF's overhead is the decline, never an authentication refusal: {refused:?}"
     );
 }

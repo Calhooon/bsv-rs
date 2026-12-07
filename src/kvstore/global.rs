@@ -485,13 +485,12 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             LookupAnswer::OutputList { outputs } => {
                 for output in outputs {
                     // Reads only this output's own script; link nothing (#749 fold2, ruling 1).
-                    let tx = match Transaction::from_beef_subject_with_budget(
+                    let Some(tx) = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
                         &output.beef,
                         None,
                         &self.config.beef_parse_budget,
-                    ) {
-                        Ok(tx) => tx,
-                        Err(_) => continue,
+                    )) else {
+                        continue;
                     };
 
                     let locking_script = match tx.outputs().get(output.output_index as usize) {

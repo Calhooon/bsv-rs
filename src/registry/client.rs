@@ -451,7 +451,11 @@ fn read_definitions<T>(
         // release's relocated registry reader — fold3 ruling 5b). A linking
         // `from_beef` here would drop an honest high-fan registry answer for a
         // byte budget it never had to meet, and re-open the #749 door at this site.
-        let tx = Transaction::from_beef_subject_with_budget(&output.beef, None, budget).ok()?;
+        let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+            &output.beef,
+            None,
+            budget,
+        ))?;
         let tx_output = tx.outputs().get(output.output_index as usize)?;
         let fields = token::data_fields(definition_type, &tx_output.locking_script).ok()?;
         definition_checks::fields_admitted(definition_type, &fields)

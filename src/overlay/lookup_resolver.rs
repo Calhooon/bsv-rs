@@ -354,7 +354,9 @@ impl LookupResolver {
         // the #749 re-materialization bound on an untrusted answer's ancestry.
         let tx =
             Transaction::from_beef_subject_with_budget(&output.beef, None, &self.beef_parse_budget)
-                .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {}", e)))?;
+                .map_err(Error::decline_or(|e| {
+                    Error::OverlayError(format!("Failed to parse BEEF: {}", e))
+                }))?;
 
         // A hint that, lower-cased, is not the subject's txid skips the
         // output before it is read, as the reference's does
@@ -436,8 +438,11 @@ impl LookupResolver {
         // link nothing and do not meet the #749 re-materialization bound on an
         // untrusted answer's ancestry (the subject's txid is the same linked or
         // not).
-        let tx =
-            Transaction::from_beef_subject_with_budget(beef, None, &self.beef_parse_budget).ok()?;
+        let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+            beef,
+            None,
+            &self.beef_parse_budget,
+        ))?;
         let tx_id = tx.id();
 
         // Update cache

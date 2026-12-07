@@ -80,4 +80,31 @@ impl Error {
             #[cfg(feature = "identity")] false: IdentityError | IdentityNotFound | ContactNotFound;
         }
     }
+
+    /// The mapping a door's own refusal is written through where the error
+    /// may be a bundle read's: a [`Error::BeefResourceLimit`] decline (a
+    /// parse budget or a link bound reached) is kept as it came, its own
+    /// answer; every other error becomes `refusal`'s answer, its words
+    /// unchanged. Called as `.map_err(Error::decline_or(|_| ..))`;
+    /// `tests/arch_bundle_decline_kept_1390.rs` refuses the bare forms.
+    #[cfg(feature = "overlay")]
+    pub(crate) fn decline_or(refusal: impl FnOnce(Self) -> Self) -> impl FnOnce(Self) -> Self {
+        move |error| {
+            if matches!(error, Self::BeefResourceLimit(_)) {
+                error
+            } else {
+                refusal(error)
+            }
+        }
+    }
+
+    /// One output of a lookup or listing that a door iterates: the read's
+    /// value, or `None` when it refused, a decline among the refusals: the
+    /// output is skipped as one the budget cannot read, as an output that
+    /// does not read is skipped. The one named form of a skip of a bundle
+    /// read, which `tests/arch_bundle_decline_kept_1390.rs` admits.
+    #[cfg(feature = "overlay")]
+    pub(crate) fn read_or_skip<T>(read: Result<T, Self>) -> Option<T> {
+        read.ok()
+    }
 }

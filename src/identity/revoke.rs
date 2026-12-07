@@ -196,12 +196,11 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
         identity_key: &str,
         locking_key: &str,
     ) -> Option<Revelation> {
-        // Only the subject's own output is read here (and its id below), never
-        // the input ancestry; the subject door links nothing, so an overlay
-        // lookup answer cannot make this call re-materialize an ancestry it does
-        // not use (bsv-rs #749).
+        // The subject's own output alone, its ancestry never linked (bsv-rs
+        // #749); a declined or unreadable output skipped (bsv-rs#1390).
         let budget = &self.config.beef_parse_budget;
-        let tx = Transaction::from_beef_subject_with_budget(&output.beef, None, budget).ok()?;
+        let read = Transaction::from_beef_subject_with_budget(&output.beef, None, budget);
+        let tx = Error::read_or_skip(read)?;
         let source = tx.outputs().get(output.output_index as usize)?;
         let token = decode_revocation_token(&source.locking_script)?;
         if token.fields.len() != 2
