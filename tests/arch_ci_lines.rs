@@ -2387,12 +2387,14 @@ fn the_documentation_step_builds_private_items_under_rustdocs_lint_group_1337() 
 
 /// The lines of `checks`' `workflows` step (#1340): shellcheck and actionlint each fetched at
 /// the version the step names, its tarball checked against the step's SHA-256, actionlint run
-/// over every workflow with that shellcheck reading each `run:` block, then the pin grep.
+/// over every workflow with that shellcheck reading each `run:` block, the same shellcheck over
+/// the repository's own shell scripts (`SHELL_SCRIPTS_LINE_1340`), then the pin grep.
 const WORKFLOWS_LINES_1340: &[&str] = &[
     "          echo \"${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.tar.xz\" | sha256sum -c -\n",
     "          echo \"${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tar.gz\" | sha256sum -c -\n",
     "          \"$RUNNER_TEMP/bin/shellcheck\" --version | grep -Fx \"version: ${SHELLCHECK_VERSION}\"\n",
     "          \"$RUNNER_TEMP/bin/actionlint\" -no-color -shellcheck \"$RUNNER_TEMP/bin/shellcheck\"\n",
+    "          \"$RUNNER_TEMP/bin/shellcheck\" .github/scripts/*.sh tools/ratchet/run\n",
     "          if grep -nE '^\\s*-?\\s*uses:' .github/workflows/*.yml | grep -vE 'uses: (\\./|[^@ ]+@[0-9a-f]{40} # v)'; then\n",
 ];
 
@@ -2512,5 +2514,145 @@ fn the_checks_job_lints_every_workflow_with_actionlint_and_shellcheck_1340() {
     assert_eq!(
         workflows_step_refusals_1340(&ci, &other),
         ["workflows: actionlint at another version than docs.yml's"]
+    );
+}
+
+/// The index in `WORKFLOWS_LINES_1340` of the line that runs shellcheck over the repository's
+/// own shell scripts.
+const SHELL_SCRIPTS_LINE_1340: usize = 4;
+
+/// Whether `first_line` is a `#!` line naming a POSIX family shell, directly or through `env`.
+fn names_a_shell(first_line: &str) -> bool {
+    let Some(rest) = first_line.strip_prefix("#!") else {
+        return false;
+    };
+    let mut words = rest.split_whitespace();
+    let Some(mut program) = words.next() else {
+        return false;
+    };
+    if program.rsplit('/').next() == Some("env") {
+        match words.find(|w| !w.starts_with('-')) {
+            Some(next) => program = next,
+            None => return false,
+        }
+    }
+    matches!(
+        program.rsplit('/').next(),
+        Some("sh" | "bash" | "dash" | "ksh" | "zsh")
+    )
+}
+
+/// Whether a tracked file is a shell file: by its name, `.sh` or `.bash`, or by its `#!` line.
+fn is_shell_file(path: &str, first_line: &str) -> bool {
+    path.ends_with(".sh") || path.ends_with(".bash") || names_a_shell(first_line)
+}
+
+/// Whether `path` is one of the operands of the shellcheck line: a path named whole, or a
+/// `dir/*.sh` glob matching a file of that directory alone (the shell's glob does not descend).
+fn read_by(operands: &[&str], path: &str) -> bool {
+    operands
+        .iter()
+        .any(|operand| match operand.strip_suffix("*.sh") {
+            Some(dir) => path
+                .strip_prefix(dir)
+                .is_some_and(|name| !name.contains('/') && name.ends_with(".sh")),
+            None => *operand == path,
+        })
+}
+
+/// The tracked shell files (by name, `.sh` or `.bash`, or by a `#!` line naming a shell) that
+/// the `workflows` step's shellcheck line does not read, one message each (#1340).
+fn shell_files_unread_1340(line: &str, files: &[(&str, &str)]) -> Vec<String> {
+    let operands: Vec<&str> = line
+        .trim()
+        .strip_prefix("\"$RUNNER_TEMP/bin/shellcheck\" ")
+        .unwrap_or("")
+        .split_whitespace()
+        .collect();
+    files
+        .iter()
+        .filter(|(path, first)| is_shell_file(path, first))
+        .filter(|(path, _)| !read_by(&operands, path))
+        .map(|(path, _)| format!("workflows: the shell file `{path}` is read by no shellcheck"))
+        .collect()
+}
+
+/// Every tracked file of the repository with its first line, read up to 256 bytes.
+fn tracked_files_with_first_lines() -> Vec<(String, String)> {
+    use std::io::Read;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let out = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["ls-files", "-z"])
+        .output()
+        .expect("git ls-files runs");
+    assert!(out.status.success(), "git ls-files failed");
+    String::from_utf8(out.stdout)
+        .expect("tracked paths are UTF-8")
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(|path| {
+            let mut head = Vec::new();
+            if let Ok(file) = fs::File::open(root.join(path)) {
+                let _ = file.take(256).read_to_end(&mut head);
+            }
+            let text = String::from_utf8_lossy(&head);
+            let first = text.split('\n').next().unwrap_or("").to_string();
+            (path.to_string(), first)
+        })
+        .collect()
+}
+
+#[test]
+fn every_tracked_shell_file_is_read_by_the_workflows_shellcheck_1340() {
+    let ci = read(".github/workflows/ci.yml");
+    let line = WORKFLOWS_LINES_1340[SHELL_SCRIPTS_LINE_1340];
+    assert!(
+        ci.contains(line),
+        "ci.yml carries no line `{}`",
+        line.trim()
+    );
+    let owned = tracked_files_with_first_lines();
+    let files: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(p, f)| (p.as_str(), f.as_str()))
+        .collect();
+    let errors = shell_files_unread_1340(line, &files);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // the files the line reads today are found as shell files, so the reading is not empty
+    let read_now: Vec<&str> = files
+        .iter()
+        .filter(|(p, f)| is_shell_file(p, f))
+        .map(|(p, _)| *p)
+        .collect();
+    assert!(read_now.contains(&"tools/ratchet/run"), "{read_now:?}");
+    assert!(read_now
+        .iter()
+        .any(|p| p.starts_with(".github/scripts/") && p.ends_with(".sh")));
+    // planted: a shell file by name elsewhere, one by its `#!` line alone, one below the glob's
+    // directory, each refused; a `#!` line of another language passes
+    for (path, first) in [
+        ("tools/new.sh", ""),
+        ("tools/runner", "#!/usr/bin/env bash"),
+        ("scripts/run", "#!/bin/sh -eu"),
+        (".github/scripts/nested/x.sh", "#!/bin/bash"),
+    ] {
+        let mut planted = files.clone();
+        planted.push((path, first));
+        assert_eq!(
+            shell_files_unread_1340(line, &planted),
+            [format!(
+                "workflows: the shell file `{path}` is read by no shellcheck"
+            )]
+        );
+    }
+    let mut python = files.clone();
+    python.push(("tools/x", "#!/usr/bin/env python3"));
+    assert!(shell_files_unread_1340(line, &python).is_empty());
+    // the line without the ratchet's launcher names it
+    let narrowed = line.replace(" tools/ratchet/run", "");
+    assert_eq!(
+        shell_files_unread_1340(&narrowed, &files),
+        ["workflows: the shell file `tools/ratchet/run` is read by no shellcheck"]
     );
 }
