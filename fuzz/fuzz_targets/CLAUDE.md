@@ -137,6 +137,9 @@ cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- --rest /Volume
 # Write them somewhere else and leave fuzz/corpus/ alone (what the gate does, #802)
 cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- --out "$TMPDIR/corpus"
 
+# Its options (prints them and writes nothing; a folder beginning with `-`, a flag without its folder, a flag given twice and an unknown argument are refused, `fuzz/corpus-gen/src/arguments.rs`, #1317)
+cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- --help
+
 # The gate, with the sibling's rows compared too
 BSV_SCRIPT_SEED=<bsv-script-lean at tests/sibling/PIN>/corpus/seed/seed.jsonl cargo test --features "full,http" --test fuzz_corpus_regenerates_802
 ```

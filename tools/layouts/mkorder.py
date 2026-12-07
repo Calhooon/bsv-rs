@@ -3,6 +3,9 @@
 
     python3 -B tools/layouts/mkorder.py <binary as built> <seed k, 1 or more> <order file>
 
+`-h` or `--help` prints this text and writes nothing; an order file that begins with `-` is
+refused, so a flag is never taken for the file to write.
+
 The binary's own text symbols (`nm -n`, types `t` and `T`) in address order are cut into
 eight contiguous blocks at seven cut points drawn by `random.Random(k)` (Python's Mersenne
 Twister, whose `sample` and `shuffle` draw the same values in every Python from 3.2), and the
@@ -63,10 +66,17 @@ def order(symbols: list[str], seed: int) -> list[str]:
 
 def main(argv: list[str]) -> int:
     require_python()
+    if any(arg in ("-h", "--help") for arg in argv[1:]):
+        print(__doc__)
+        return 0
     if len(argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
     binary, seed, out = argv[1], int(argv[2]), argv[3]
+    if out.startswith("-"):
+        print(f"mkorder.py: the order file {out!r} begins with `-`: a flag is no file to write "
+              f"(write ./{out} to mean a file of that name)", file=sys.stderr)
+        return 2
     symbols = order(text_symbols(binary), seed)
     with open(out, "w", encoding="utf-8") as handle:
         handle.write("\n".join(symbols) + "\n")

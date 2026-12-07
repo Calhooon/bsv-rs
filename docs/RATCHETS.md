@@ -27,7 +27,8 @@ tools/ratchet/run --details DIR      # also write the sites behind each counter
 ```
 
 `--details DIR` (any mode) writes one JSON file per counter into `DIR`, which
-must be outside the checkout: `pedantic_warnings.json`,
+must be outside the checkout and is refused when it begins with `-` (a flag is
+no directory to write): `pedantic_warnings.json`,
 `cognitive_complexity_over_25.json` and `missing_docs.json` (each diagnostic's
 lint, file, line, column and message), `functions_over_60.json` (path, name,
 line, lines), `unwrap_expect.json` (path, line, call),
@@ -116,7 +117,11 @@ counter cannot read 0 once a lint is declined) are in
 
 P2 and P3 are scripts under `.github/scripts` with their tests
 (`test_proof_*.py`: planted faults they must refuse, honest changes they must
-pass), run on every pull request by the Test Suite's plan step; the extraction
+pass), run on every pull request by the Test Suite's plan step. Among them
+`test_proof_paths_to_write.py` holds every script under `.github/scripts` and
+`tools` that is told where to write: each answers `--help` and `-h` with its
+usage and writes nothing, and refuses a path to write that begins with `-`
+(`cli_paths.py`), so no flag is ever taken for an output file; the extraction
 check is the tool `tools/extract-check` (#1317), its own crate and lockfile,
 whose format, lints and tests the lint job's ratchet step runs. The `proof` job
 of [proof.yml](../.github/workflows/proof.yml) runs them on a pull request

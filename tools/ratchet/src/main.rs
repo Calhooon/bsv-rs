@@ -67,9 +67,16 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
                 against = Some(args.next().ok_or("--against needs a commit")?);
             }
             "--details" if details.is_none() => {
-                details = Some(PathBuf::from(
-                    args.next().ok_or("--details needs a directory")?,
-                ));
+                let dir = args.next().ok_or("--details needs a directory")?;
+                // A flag taken for the directory (`--details --help`) is never a folder to write.
+                if dir.starts_with('-') {
+                    return Err(format!(
+                        "--details {dir:?} begins with `-`: a flag is no directory to write \
+                         (write ./{dir} to mean a directory of that name)"
+                    )
+                    .into());
+                }
+                details = Some(PathBuf::from(dir));
             }
             "--help" | "-h" => {
                 println!("{HELP}");
@@ -281,6 +288,22 @@ mod tests {
             read(&["--details", "/x", "--details", "/y"]).is_err(),
             "a repeated flag was read"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_details_directory_that_begins_with_a_dash_is_refused_in_words() -> Result<()> {
+        for dir in ["--help", "-h", "-x"] {
+            let refused = read(&["--details", dir])
+                .err()
+                .map(|error| error.to_string());
+            let words = refused.unwrap_or_else(|| format!("--details {dir} was read"));
+            assert!(
+                words.contains("begins with `-`: a flag is no directory to write"),
+                "{words}"
+            );
+        }
+        assert!(read(&["--details", "./-x"])?.details.is_some());
         Ok(())
     }
 

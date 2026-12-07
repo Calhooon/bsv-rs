@@ -6,6 +6,7 @@ complete run and carries every other figure with its run (docs/NIGHTLY.md).
 """
 
 import argparse
+import cli_paths
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -3290,7 +3291,7 @@ def main():
     runner.add_argument("--surface", choices=[*SURFACES, PROBE_REST], required=True)
     runner.add_argument("--shard", default="0/1")
     runner.add_argument("--file", action="append", default=[])
-    runner.add_argument("--output", type=Path, required=True)
+    runner.add_argument("--output", type=cli_paths.output_path, required=True)
     runner.add_argument("--commit", help="the pin job's commit; the checkout must be at it (#629)")
     runner.add_argument("--plan", type=Path, help="the night's plan: its files for the surface (cut 7)")
     runner.add_argument("--stages", type=int, choices=(1, CONFIRMATION_STAGES),
@@ -3309,15 +3310,15 @@ def main():
                        help="`gh run view <id> --json jobs` of the run")
     timer.add_argument("--run-id", required=True)
     timer.add_argument("--commit", required=True)
-    timer.add_argument("--output", type=Path, required=True)
+    timer.add_argument("--output", type=cli_paths.output_path, required=True)
     timer.set_defaults(func=timing)
     packer = subs.add_parser("package")
     packer.add_argument("--run", type=Path, required=True)
-    packer.add_argument("--output", type=Path, required=True)
+    packer.add_argument("--output", type=cli_paths.output_path, required=True)
     packer.set_defaults(func=package)
     reporter = subs.add_parser("report")
     reporter.add_argument("--input", type=Path, required=True)
-    reporter.add_argument("--output", type=Path, required=True)
+    reporter.add_argument("--output", type=cli_paths.output_path, required=True)
     reporter.add_argument("--expected-shards", type=int)
     reporter.add_argument("--floors", type=Path, default=FLOORS_RECORD,
                           help="the record whose mutation_floors member holds the floors (#602)")
@@ -3325,7 +3326,7 @@ def main():
     reporter.add_argument("--plan", type=Path, help="the night's plan: its shards and measured files")
     reporter.add_argument("--base-record", type=Path,
                           help="the directory of the record the night carries from")
-    reporter.add_argument("--record-output", type=Path, help="where the merged record is written")
+    reporter.add_argument("--record-output", type=cli_paths.output_path, help="where the merged record is written")
     reporter.add_argument("--lockfile", type=Path, help="the Cargo.lock every shard built")
     reporter.add_argument("--run-id", help="this run's id (default: GITHUB_RUN_ID)")
     reporter.set_defaults(func=report)
@@ -3335,7 +3336,7 @@ def main():
     planner.add_argument("--base-record", type=Path,
                          help="the directory of the record to carry from (absent: complete)")
     planner.add_argument("--repo", type=Path, default=Path("."))
-    planner.add_argument("--output", type=Path, required=True)
+    planner.add_argument("--output", type=cli_paths.output_path, required=True)
     planner.add_argument("--probe", default=None,
                          help="one measured file, measured alone in one shard and recorded "
                               "nowhere (the dispatch's probe_file input; empty: none, #705)")
@@ -3356,7 +3357,7 @@ def main():
     finder.add_argument("--line", required=True)
     finder.add_argument("--commit", required=True)
     finder.add_argument("--repo", type=Path, default=Path("."))
-    finder.add_argument("--dest", type=Path, required=True)
+    finder.add_argument("--dest", type=cli_paths.output_path, required=True)
     finder.set_defaults(func=latest_record)
     differ = subs.add_parser("probe-diff", help="read a probe's diff; skip a run that measures "
                                                 "no file (#705)")

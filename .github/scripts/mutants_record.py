@@ -17,6 +17,7 @@ score job's own reader, and checked against the run's `mutation-summary.json`.
 """
 
 import argparse
+import cli_paths
 from collections import Counter
 from datetime import datetime
 import io
@@ -1067,11 +1068,11 @@ def main():
     subs = parser.add_subparsers(dest="operation", required=True)
     fetcher = subs.add_parser("fetch")
     fetcher.add_argument("--run", type=int, required=True)
-    fetcher.add_argument("--dest", type=Path, required=True)
+    fetcher.add_argument("--dest", type=cli_paths.output_path, required=True)
     fetcher.set_defaults(func=fetch)
     floor = subs.add_parser("floors")
     floor.add_argument("--run", type=Path, required=True, help="a fetched widened run")
-    floor.add_argument("--record", type=Path, default=nightly.FLOORS_RECORD)
+    floor.add_argument("--record", type=cli_paths.output_path, default=nightly.FLOORS_RECORD)
     floor.add_argument("--write", action="store_true")
     floor.set_defaults(func=floors)
     writer = subs.add_parser("write")
@@ -1087,7 +1088,7 @@ def main():
                         help="a wait of GitHub's in the run (an image change, an incident, a "
                              "hosted-runner queue), named as GitHub's in the record (#791)")
     writer.add_argument("--record", type=Path, default=nightly.FLOORS_RECORD)
-    writer.add_argument("--out", type=Path, required=True,
+    writer.add_argument("--out", type=cli_paths.output_path, required=True,
                         help="the record's path without its suffix")
     writer.set_defaults(func=write)
     args = parser.parse_args()

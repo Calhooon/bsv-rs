@@ -46,6 +46,7 @@ lines; `reach` does the same for a probe module already built.
 from __future__ import annotations
 
 import argparse
+import cli_paths
 import gzip
 import json
 import os
@@ -723,20 +724,20 @@ def main(argv: list[str] | None = None) -> int:
     features.add_argument("slice")
     measure_p = sub.add_parser("measure")
     measure_p.add_argument("slice")
-    measure_p.add_argument("--out")
+    measure_p.add_argument("--out", type=cli_paths.output_text)
     record_p = sub.add_parser("record")
     record_p.add_argument("slice")
     record_p.add_argument("wasm")
-    record_p.add_argument("--out")
+    record_p.add_argument("--out", type=cli_paths.output_text)
     probe_p = sub.add_parser("probe")
     probe_p.add_argument("slice")
-    probe_p.add_argument("--out")
-    probe_p.add_argument("--attribution")
+    probe_p.add_argument("--out", type=cli_paths.output_text)
+    probe_p.add_argument("--attribution", type=cli_paths.output_text)
     reach_p = sub.add_parser("reach")
     reach_p.add_argument("slice")
     reach_p.add_argument("wasm")
-    reach_p.add_argument("--out")
-    reach_p.add_argument("--attribution")
+    reach_p.add_argument("--out", type=cli_paths.output_text)
+    reach_p.add_argument("--attribution", type=cli_paths.output_text)
     args = parser.parse_args(argv)
     budgets = Path(args.budgets)
     try:

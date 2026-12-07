@@ -68,7 +68,9 @@ of `front-pages.yml` at an advisory sitting, never on a schedule (the owner's wo
 Advisories: PUBLISHED alone. Every advisory call filters on `state == "published"` in its
 `--jq`, and reads the id, severity, score, summary, link and ranges; no other state is read.
 
-`--offline <dir>` reads saved answers instead of the network (the unit tests' fixtures,
+`--offline <dir>` reads saved answers instead of the network, and `notices --apply` writes its
+pages there (`releases.json`, `latest_release.json`, `edits.json`), so a `<dir>` that begins with
+`-` is refused (`cli_paths.py`) (the unit tests' fixtures,
 `.github/scripts/fixtures/front_pages/`): `tree/<ref>/<path>`, `crate.json`, `tags.json`,
 `releases.json`, `latest_release.json`, `advisories.json`, `docsrs/<v>.status.json`,
 `docsrs/<v>.builds.html`, `docsrs/<v>.html`, `readme/<v>.html`, `security.json`, `repo.json`, `run/<id>.json`,
@@ -76,6 +78,7 @@ Advisories: PUBLISHED alone. Every advisory call filters on `state == "published
 """
 
 import argparse
+import cli_paths
 import html
 import json
 import os
@@ -1174,7 +1177,8 @@ def write_notices(source, apply=False, only=None, out=print):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--offline", help="a folder of saved answers instead of the network")
+    parser.add_argument("--offline", type=cli_paths.output_text,
+                        help="a folder of saved answers instead of the network (`notices --apply` writes there)")
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("notes")
     one.add_argument("tag")
@@ -1190,7 +1194,7 @@ def main(argv=None):
     four.add_argument("--tag", help="one page alone")
     four.add_argument("--apply", action="store_true", help="write the pages (dry without it)")
     for sub in (one, two, three, four):
-        sub.add_argument("--offline", dest="offline_sub")
+        sub.add_argument("--offline", dest="offline_sub", type=cli_paths.output_text)
     args = parser.parse_args(argv)
     root = getattr(args, "offline_sub", None) or args.offline
     source = Offline(root) if root else Live()

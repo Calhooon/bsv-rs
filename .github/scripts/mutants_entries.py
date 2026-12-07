@@ -44,6 +44,7 @@ must report it.
 """
 
 import argparse
+import cli_paths
 from collections import defaultdict
 import hashlib
 import os
@@ -338,12 +339,12 @@ def fix(text, verdicts):
 
 def main(argv=None, listing_of=cargo_listing, out=sys.stdout):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--config", type=Path, default=CONFIG,
+    parser.add_argument("--config", type=cli_paths.output_path, default=CONFIG,
                         help="the settings file; the entries are read from the folder beside "
                              "it (`mutants.d`), or from it when there is no folder")
     parser.add_argument("--fix", action="store_true",
                         help="rewrite each stale entry whose re-point is unique (by hand, never in CI)")
-    parser.add_argument("--assemble", nargs="?", const="", metavar="FILE",
+    parser.add_argument("--assemble", nargs="?", const="", metavar="FILE", type=cli_paths.output_text,
                         help="write the one configuration cargo-mutants reads (the settings and "
                              "every entry) to FILE, or to a scratch file, print its path and "
                              "check nothing: `cargo mutants --config \"$(... --assemble)\"`")

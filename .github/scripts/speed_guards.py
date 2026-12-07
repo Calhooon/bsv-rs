@@ -56,6 +56,7 @@ commits of a `ci.yml` and, as a multi-line output, its node fixture list.
 from __future__ import annotations
 
 import argparse
+import cli_paths
 import hashlib
 import json
 import os
@@ -627,7 +628,7 @@ def main(argv: list[str] | None = None) -> int:
     plan = sub.add_parser("plan")
     plan.add_argument("--base", required=True)
     plan.add_argument("--head", required=True)
-    plan.add_argument("--output", required=True)
+    plan.add_argument("--output", required=True, type=cli_paths.output_text)
     plan.add_argument("--root", default=str(ROOT), help="B's tree, which the fuzz targets and nightly.yml are read from")
     plan.add_argument("--base-tree", required=True, help="A's tree, which A's pins are read from")
     plan.add_argument("--paths", help="the changed paths, comma-separated (the tests' door; git's diff otherwise)")
@@ -639,7 +640,7 @@ def main(argv: list[str] | None = None) -> int:
 
     vectors = sub.add_parser("vectors-step")
     vectors.add_argument("--ci", required=True)
-    vectors.add_argument("--output", required=True)
+    vectors.add_argument("--output", required=True, type=cli_paths.output_text)
     vectors.set_defaults(func=cmd_vectors_step)
 
     cell = sub.add_parser("cell")
@@ -647,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
     cell.add_argument("--side", required=True, choices=SIDES)
     cell.add_argument("--sha", required=True)
     cell.add_argument("--outcome", required=True)
-    cell.add_argument("--output", required=True)
+    cell.add_argument("--output", required=True, type=cli_paths.output_text)
     cell.add_argument("--detail", action="append")
     cell.set_defaults(func=cmd_cell)
 
@@ -655,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     verdict.add_argument("--cells", required=True)
     verdict.add_argument("--plan", required=True)
     verdict.add_argument("--rows", default="")
-    verdict.add_argument("--output", required=True)
+    verdict.add_argument("--output", required=True, type=cli_paths.output_text)
     verdict.set_defaults(func=cmd_verdict)
 
     args = parser.parse_args(argv)
