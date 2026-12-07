@@ -14,8 +14,12 @@
 //! were `default` to gain a feature `transaction` does not imply, a consumer with default
 //! features on would link a set no cell builds, since every cell is built with them off.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
+
+#[path = "support/cargo_features.rs"]
+mod cargo_features;
+use cargo_features::{closure, features};
 
 /// The cells of `features.yml`'s `wasm32-slices` job, in matrix order, with their sets.
 const CELLS: &[(&str, &str)] = &[
@@ -25,6 +29,7 @@ const CELLS: &[(&str, &str)] = &[
     ("overlay", "overlay,wasm"),
     ("relay", "auth,socketio,wasm"),
     ("storage", "auth,wallet,transaction,overlay,wasm"),
+    ("app-layer", "overlay"),
 ];
 
 /// The combined slice, a step of `ci.yml`'s `checks` on every event.
@@ -59,65 +64,6 @@ const LINES: &[(&str, bool, &str, &str)] = &[
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
-/// This crate's own features and the own features each enables (no `dep:` and no `a/b`).
-fn features(manifest: &str) -> BTreeMap<String, Vec<String>> {
-    let mut table = BTreeMap::new();
-    let mut inside = false;
-    for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            inside = line == "[features]";
-            continue;
-        }
-        if !inside || line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let (name, value) = line
-            .split_once('=')
-            .unwrap_or_else(|| panic!("[features]: not one line: {line}"));
-        let value = value.split('#').next().unwrap_or("").trim();
-        assert!(
-            value.starts_with('[') && value.ends_with(']'),
-            "[features]: `{}` is not a one-line array; this reader reads one line a feature",
-            name.trim()
-        );
-        let own = value[1..value.len() - 1]
-            .split(',')
-            .map(|s| s.trim().trim_matches('"').to_string())
-            .filter(|s| !s.is_empty() && !s.starts_with("dep:") && !s.contains('/'))
-            .collect();
-        table.insert(name.trim().to_string(), own);
-    }
-    assert!(
-        table.contains_key("default"),
-        "[features] holds no `default`"
-    );
-    table
-}
-
-/// The own features a list enables, the list included, as cargo resolves them.
-fn closure(table: &BTreeMap<String, Vec<String>>, list: &str, default: bool) -> BTreeSet<String> {
-    let mut todo: Vec<String> = list
-        .split(',')
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect();
-    if default {
-        todo.push("default".to_string());
-    }
-    let mut seen = BTreeSet::new();
-    while let Some(f) = todo.pop() {
-        let next = table
-            .get(&f)
-            .unwrap_or_else(|| panic!("feature `{f}` is not in [features]"));
-        if seen.insert(f) {
-            todo.extend(next.iter().cloned());
-        }
-    }
-    seen.remove("default");
-    seen
 }
 
 /// The refusals of `default` against `transaction`, empty when it adds nothing.
@@ -263,7 +209,7 @@ fn the_features_workflow_builds_exactly_the_cells() {
 fn a_cell_dropped_or_changed_in_the_workflow_or_the_file_is_refused() {
     let workflow = read(".github/workflows/features.yml");
     let budgets = read("docs/wasm-budgets.json");
-    let dropped = workflow.replacen(", storage]", "]", 1);
+    let dropped = workflow.replacen(", app-layer]", "]", 1);
     assert_ne!(dropped, workflow);
     let errors = workflow_errors(&dropped, &budgets);
     assert_eq!(errors.len(), 1, "{errors:?}");

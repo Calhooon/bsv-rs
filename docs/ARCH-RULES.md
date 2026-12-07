@@ -553,10 +553,10 @@ cargo hack check --each-feature --no-dev-deps
 ```
 
 It checks all 21 declared features, plus cargo-hack's empty and all-feature
-cases, without dev-dependency feature unification. The seven `wasm32` slices
+cases, without dev-dependency feature unification. The eight `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
 `full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
-build step 5; the other six in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
+build step 5; the other seven in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 
 | Consumer | Features |
 | --- | --- |
@@ -567,10 +567,20 @@ build step 5; the other six in `features.yml`) use `--target wasm32-unknown-unkn
 | Overlay | `overlay,wasm` |
 | Relay | `auth,socketio,wasm` |
 | Storage | `auth,wallet,transaction,overlay,wasm` |
+| App-layer | `overlay` |
 
 The table is data, `docs/wasm-budgets.json`, which both workflows read through
 `.github/scripts/wasm_sizes.py` (`tests/arch_wasm32_consumer_cells.rs` holds the
-file, the matrix and this table to one set of names and sets). Every row runs
+file, the matrix and this table to one set of names and sets). Every wasm32 build a
+dependent makes is one of these slices: `tests/arch_wasm_slices.rs` resolves each
+row of `docs/dependents.lock` whose `targets` name `wasm32-unknown-unknown`
+(its `sdk_features`, its `sdk_default_features`, and `wasm_sdk_features`, the
+features of this crate the row's own `wasm_features` turn on, required beside
+them) through `Cargo.toml`'s `[features]` and holds it equal to the set of
+exactly one slice, built with default features off, no two slices resolving to
+one set. The same test holds the Clippy step's slice loop to lint each slice's
+set, the `deny` step's wasm32 graph to be a slice whose set holds every
+slice's, and this table to name exactly the file's slices with their sets. Every slice runs
 `cargo build --lib`, then the script measures the slice's release `cdylib`:
 
 ```sh

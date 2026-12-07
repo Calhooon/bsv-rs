@@ -7,6 +7,7 @@
     { "name": "chaintracks", "features": "block" },
     { "name": "overlay", "features": "overlay,wasm" },
     { "name": "relay", "features": "auth,socketio,wasm" },
-    { "name": "storage", "features": "auth,wallet,transaction,overlay,wasm" }
+    { "name": "storage", "features": "auth,wallet,transaction,overlay,wasm" },
+    { "name": "app-layer", "features": "overlay" }
   ]
 }

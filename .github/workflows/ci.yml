@@ -37,7 +37,7 @@ permissions:
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
-# other six wasm32 slices, the tests on a 32-bit target, the tests with the unstable
+# other seven wasm32 slices, the tests on a 32-bit target, the tests with the unstable
 # `a8-read-in-place` on), machete.yml, docs.yml (actionlint).
 # Documentation judges the commit
 # and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
@@ -833,7 +833,8 @@ jobs:
           cargo clippy --all-targets --all-features -- -D warnings
           for slice in primitives block compat totp script transaction wallet full \
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
-                       "transaction,wasm" "overlay,wasm" "auth,socketio,wasm"; do
+                       "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
+                       "auth,wallet,transaction,overlay,wasm" overlay; do
             echo "::group::$slice"
             cargo clippy --no-default-features --features "$slice" -- -D warnings
             echo "::endgroup::"
@@ -1199,7 +1200,7 @@ jobs:
           RUSTDOCFLAGS="-D warnings -D rustdoc::all -A rustdoc::private_doc_tests" cargo doc --no-deps --all-features --document-private-items
 
       # The combined library slice the Workers consume (the slice CLAUDE.md rule 6 names), on
-      # every event; the other six slices are features.yml's. A step, not a matrix: one consumer
+      # every event; the other seven slices are features.yml's. A step, not a matrix: one consumer
       # here. `http` is native-only (#152): the slice with it stops at build.rs, one message.
       # Then every module `full` names on the same target (#96): storage, registry, kvstore and
       # identity, with compat and totp, are in no consumer slice, so no other step of a pull
