@@ -320,7 +320,7 @@ let recovered: PublicKey = serde_json::from_str(&json).unwrap();
 - **ECDH result**: `SharedSecret`'s `Debug` writes `SharedSecret { .. }`; the secret leaves only through `to_compressed`, `x` and `to_point` (#843d6)
 - **Key-derivation scalar arithmetic** (#1457): BRC-42's `(self + hmac) mod n` (`private_key.rs`, `public_key.rs`) runs on `k256::Scalar`, the curve library's scalar field, which reduces modulo the order in constant time, not on the general `BigNumber`; `self`'s scalar is lent through `secret_scalar` (wiped on drop) and the HMAC is reduced into the field. `tests/arch_secret_scalar_arithmetic_1457.rs` holds that the key-derivation files name no `BigNumber`, and inline differentials pin that the move preserves every answer
 - **RFC 6979**: Deterministic nonce prevents k-reuse vulnerabilities
-- **BIP 62 Low-S**: Prevents transaction malleability; S normalized to <= n/2
+- **BIP 62 Low-S** (#1457): Prevents transaction malleability; `is_low_s`/`to_low_s` (used by `to_der`, `Display` and `TransactionSignature`) read S on the curve library's scalar field (`k256::Scalar`), so a canonical high-S (`n/2 < S < n`) folds to `n - S` and an S at or past the order is written as given, as the reference's `toDER` does (`ts-stack@edf6e03` `Signature.ts:201-250`); `tests/signature_low_s_1457.rs` pins this against a `BigNumber` oracle. `p256.rs` wraps the curve library's signature type, which holds only a canonical S
 
 ## Dependencies
 
