@@ -805,6 +805,7 @@ impl MerklePath {
 
 #[cfg(test)]
 mod ratio_tests;
+#[cfg(test)]
 #[path = "../parse_budget_sizes.rs"]
 mod sizes;
 #[cfg(test)]
