@@ -563,13 +563,30 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
             "the guides check's own tests on their planted faults, #1329",
         ),
+        (
+            "python3 -B .github/scripts/links_check.py --check",
+            "every relative link of README.md and docs/ resolves, #1341",
+        ),
+        (
+            "python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'",
+            "the links check's own tests on their planted faults, #1341",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
         }
     }
     errors.extend(changelog_place_refusals(ci));
-    errors.extend(guides_place_refusals(ci));
+    errors.extend(docs_place_refusals(
+        ci,
+        &GUIDES_PLAN_LINES,
+        "a pull request that changes a guide alone",
+    ));
+    errors.extend(docs_place_refusals(
+        ci,
+        &LINKS_PLAN_LINES,
+        "a pull request that changes a document alone",
+    ));
     if ci
         .lines()
         .take_while(|l| !l.starts_with("jobs:"))
@@ -647,10 +664,19 @@ const GUIDES_PLAN_LINES: [&str; 2] = [
     "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
 ];
 
-/// `changelog_place_refusals`' rule for the guides check's lines: each a command of the plan
-/// step between the event's `fi` and the plan, at the `fi`'s depth. A missing step or bound is
-/// `changelog_place_refusals`' refusal already.
-fn guides_place_refusals(ci: &str) -> Vec<String> {
+/// The links check's two lines (#1341), held to the plan step as the guides check's are: a pull
+/// request that changes a document under `docs/` or `README.md` alone is docs only and runs
+/// nothing after its plan.
+const LINKS_PLAN_LINES: [&str; 2] = [
+    "python3 -B .github/scripts/links_check.py --check",
+    "python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'",
+];
+
+/// `changelog_place_refusals`' rule for the lines of a check a docs-only pull request needs
+/// (the guides check's, the links check's): each a command of the plan step between the
+/// event's `fi` and the plan, at the `fi`'s depth, `who` naming the pull request that would
+/// pass unchecked. A missing step or bound is `changelog_place_refusals`' refusal already.
+fn docs_place_refusals(ci: &str, needles: &[&str], who: &str) -> Vec<String> {
     let Some(at) = ci.find(PLAN_STEP) else {
         return Vec::new();
     };
@@ -672,8 +698,9 @@ fn guides_place_refusals(ci: &str) -> Vec<String> {
     let (Some(from), Some(to)) = (from, to) else {
         return Vec::new();
     };
-    GUIDES_PLAN_LINES
-        .into_iter()
+    needles
+        .iter()
+        .copied()
         .filter(|needle| {
             ci.contains(needle)
                 && !lines
@@ -682,16 +709,33 @@ fn guides_place_refusals(ci: &str) -> Vec<String> {
                     .is_some_and(|i| from < i && i < to && depth(i) == depth(from))
         })
         .map(|needle| {
-            format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that changes a guide alone is docs only and runs nothing after its plan")
+            format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): {who} is docs only and runs nothing after its plan")
         })
         .collect()
 }
 
 #[test]
 fn the_guides_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
+    docs_lines_stand_in_the_plan_step(
+        &GUIDES_PLAN_LINES,
+        "a pull request that changes a guide alone",
+    );
+}
+
+#[test]
+fn the_links_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
+    docs_lines_stand_in_the_plan_step(
+        &LINKS_PLAN_LINES,
+        "a pull request that changes a document alone",
+    );
+}
+
+/// Each of `needles` dropped from the plan step is the needle loop's refusal, and each moved
+/// behind the plan is refused by name.
+fn docs_lines_stand_in_the_plan_step(needles: &[&str], who: &str) {
     let table = feature_table(MANIFEST);
     assert_eq!(reached_refusals(REACHED_CI, &table), Vec::<String>::new());
-    for needle in GUIDES_PLAN_LINES {
+    for &needle in needles {
         let line = format!("          {needle}\n");
         assert_eq!(REACHED_CI.matches(&line).count(), 1);
         // dropped: the needle loop's refusal
@@ -707,7 +751,7 @@ fn the_guides_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
         assert_ne!(moved, dropped);
         assert_eq!(
             reached_refusals(&moved, &table),
-            [format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that changes a guide alone is docs only and runs nothing after its plan")]
+            [format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): {who} is docs only and runs nothing after its plan")]
         );
     }
 }
@@ -1231,6 +1275,8 @@ const REACHED_CI: &str = r#"
           python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
           python3 -B .github/scripts/guides_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
+          python3 -B .github/scripts/links_check.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           python3 -B .github/scripts/changelog_fragments.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
