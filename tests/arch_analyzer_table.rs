@@ -772,3 +772,134 @@ fn the_reading_finds_each_spelling_and_no_install_1333() {
         assert_eq!(got, want, "{line}");
     }
 }
+
+/// What holds the spelling check's pin to its row (#1341): `.github/typos-requirements.txt`
+/// pins `typos` alone, at one exact version followed by its SHA-256 hashes (nothing else but
+/// `#` comments), the table's `typos` row names that version, and `ci.yml`, the row's
+/// workflow, says `typos <version>`; so a pin moved without its row, or its row without the
+/// pin, is refused, as the lint job's requirements are held to the step that installs them.
+fn typos_pin(requirements: &str, doc: &str, ci: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut version = None;
+    let mut hashes = 0;
+    for line in requirements.lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        if let Some(hash) = line.strip_prefix("    --hash=sha256:") {
+            let hash = hash.trim_end_matches(" \\");
+            if version.is_none()
+                || hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                errors.push(format!(
+                    ".github/typos-requirements.txt: `{line}` is no SHA-256 hash of the pin"
+                ));
+            }
+            hashes += 1;
+            continue;
+        }
+        let exact = line
+            .strip_prefix("typos==")
+            .and_then(|rest| rest.strip_suffix(" \\"))
+            .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+        match (exact, version) {
+            (Some(v), None) => version = Some(v),
+            _ => errors.push(format!(
+                ".github/typos-requirements.txt: `{line}` is not the one exact version of typos followed by its hashes"
+            )),
+        }
+    }
+    let Some(version) = version else {
+        errors.push(".github/typos-requirements.txt pins no exact version of typos".to_owned());
+        return errors;
+    };
+    if hashes == 0 {
+        errors.push(".github/typos-requirements.txt: the pin carries no hash".to_owned());
+    }
+    let row = match rows(doc) {
+        Ok(rows) => rows.into_iter().find(|r| r.analyzer == "typos"),
+        Err(e) => return [errors, vec![e]].concat(),
+    };
+    match row {
+        Some(row) if row.versions == [version] => {
+            let named = format!("typos {version}");
+            if row.workflow != "ci.yml" || !ci.contains(&named) {
+                errors.push(format!(
+                    "{}: the step `{}` does not name `{named}`, the version .github/typos-requirements.txt pins",
+                    row.workflow, row.step
+                ));
+            }
+        }
+        Some(row) => errors.push(format!(
+            "docs/RATCHETS.md:{}: the `typos` row names {:?}, not `{version}`, the version .github/typos-requirements.txt pins",
+            row.line, row.versions
+        )),
+        None => errors.push("docs/RATCHETS.md: no `typos` row".to_owned()),
+    }
+    errors
+}
+
+#[test]
+fn the_typos_pin_is_one_exact_version_with_its_hash_and_its_row_names_it_1341() {
+    let errors = typos_pin(
+        &root(".github/typos-requirements.txt"),
+        &doc(),
+        &root(".github/workflows/ci.yml"),
+    );
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn a_typos_pin_moved_loosened_or_unhashed_is_refused_1341() {
+    let requirements = root(".github/typos-requirements.txt");
+    let doc = doc();
+    let ci = root(".github/workflows/ci.yml");
+    let pin = requirements
+        .lines()
+        .find(|l| l.starts_with("typos=="))
+        .expect("the pin line");
+    let version = pin
+        .trim_start_matches("typos==")
+        .trim_end_matches(" \\")
+        .to_owned();
+    let moved = requirements.replacen(pin, "typos==9.9.9 \\", 1);
+    refused_with(
+        &typos_pin(&moved, &doc, &ci),
+        &["the `typos` row names", "not `9.9.9`"],
+    );
+    let loose = requirements.replacen(pin, &format!("typos>={version} \\"), 1);
+    refused_with(
+        &typos_pin(&loose, &doc, &ci),
+        &["is not the one exact version of typos"],
+    );
+    let unhashed: String = requirements
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("--hash"))
+        .map(|l| format!("{}\n", l.trim_end_matches(" \\")))
+        .collect();
+    refused_with(
+        &typos_pin(&unhashed, &doc, &ci),
+        &["is not the one exact version of typos"],
+    );
+    let bare = requirements.replacen(pin, &format!("typos=={version}"), 1);
+    refused_with(
+        &typos_pin(&bare, &doc, &ci),
+        &["is not the one exact version"],
+    );
+    let second = format!(
+        "{requirements}tomli==2.0.0 \\\n    --hash=sha256:{}\n",
+        "a".repeat(64)
+    );
+    refused_with(
+        &typos_pin(&second, &doc, &ci),
+        &["`tomli==2.0.0 \\` is not the one exact version of typos"],
+    );
+    let other = ci.replace(&format!("typos {version}"), "typos 9.9.9");
+    refused_with(
+        &typos_pin(&requirements, &doc, &other),
+        &[&format!("does not name `typos {version}`")],
+    );
+}

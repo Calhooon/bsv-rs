@@ -81,7 +81,7 @@ async fn refusal(subject: &Transaction) -> String {
 }
 
 #[tokio::test]
-async fn a_shallow_proof_on_the_earlier_input_is_named_ahead_of_a_later_branchs_script_817() {
+async fn a_shallow_proof_on_the_earlier_input_is_named_ahead_of_the_script_of_a_later_branch_817() {
     let shallow = shallow();
     let words = refusal(&spending(vec![shallow.clone(), failing()])).await;
     assert!(

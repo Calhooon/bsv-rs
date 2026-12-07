@@ -637,7 +637,7 @@ fn an_ab_with_no_row_to_compare_is_a_tooling_failure_1247() {
 /// Only the corpus bench's own rows are set apart (#1247): a row whose name merely begins with
 /// the bench's name reads no corpus and is judged, and two runs of one corpus set nothing apart.
 #[test]
-fn only_the_corpus_benchs_own_rows_are_set_apart_1247() {
+fn only_the_own_rows_of_the_corpus_bench_are_set_apart_1247() {
     let mut base = fixture();
     let row = base.benchmarks["sha256"].clone();
     base.benchmarks

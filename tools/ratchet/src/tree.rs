@@ -939,7 +939,7 @@ mod tests {
     }
 
     #[test]
-    fn this_repositorys_manifests_are_read() -> Result<()> {
+    fn the_manifests_of_this_repository_are_read() -> Result<()> {
         let manifests = repository_manifests("HEAD")?;
         let names: Vec<&str> = manifests.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["bsv-rs", "bsv-rs-fuzz", "bsv-rs-ratchet"]);

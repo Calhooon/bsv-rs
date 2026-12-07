@@ -1,0 +1,8 @@
+# The spelling check for `ci.yml`'s Test Suite plan step (#1341): typos at an exact version with
+# the SHA-256 of the Linux x86-64 wheel PyPI serves (the wheel carries the tool's binary and no
+# Python code, so it installs under any CPython 3), so a release of the tool changes nothing until
+# this file does. Installed by
+# `python3 -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt`
+# into a virtual environment; the words and paths it reads are `_typos.toml`'s.
+typos==1.53.0 \
+    --hash=sha256:c4bb011a3f73e7dcea6d5a8e753e5922219ac965df8a92973689c7c5644dcd74

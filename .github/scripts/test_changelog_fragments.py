@@ -419,7 +419,7 @@ class ChangelogFragments(unittest.TestCase):
         self.assertEqual(tree.run()[0], 2)
         self.assertEqual(tree.run("fold", "0.2.0")[0], 2)
 
-    def test_the_repositorys_fragments_are_entries_and_its_unreleased_holds_the_block_alone(self):
+    def test_the_fragments_of_the_repository_are_entries_and_its_unreleased_holds_the_block_alone(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = cf.main(["--check"])

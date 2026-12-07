@@ -690,9 +690,9 @@ fn honest_cuts_pass_and_every_edit_that_changes_the_undone_body_is_refused() {
     for _ in 0..600 {
         let original = generate(&mut rng);
         let base = render_cut(&original);
-        let cutted = cut(&original, &mut rng);
-        let head = render_cut(&cutted);
-        assert_eq!(undo(&cutted), base, "the cutter is not honest:\n{head}");
+        let with_cut = cut(&original, &mut rng);
+        let head = render_cut(&with_cut);
+        assert_eq!(undo(&with_cut), base, "the cutter is not honest:\n{head}");
         honest += 1;
         if verdict(&base, &head) {
             honest_passed += 1;
@@ -703,7 +703,7 @@ fn honest_cuts_pass_and_every_edit_that_changes_the_undone_body_is_refused() {
             ));
         }
         for _ in 0..4 {
-            let mut edited = cutted.clone();
+            let mut edited = with_cut.clone();
             let (what, done) = edit(&mut edited, &mut rng);
             if !done {
                 continue;

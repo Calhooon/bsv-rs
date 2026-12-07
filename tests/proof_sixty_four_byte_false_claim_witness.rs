@@ -386,7 +386,7 @@ async fn in_memory_valid_with_tracker(beef: &mut Beef, tracker: &MockChainTracke
 // --------------------------------------------------------------------------
 
 #[test]
-fn a_valid_verdict_returns_every_proofs_root_including_a_set_aside_entrys() {
+fn a_valid_verdict_returns_every_proofs_root_including_that_of_a_set_aside_entry() {
     // F (64 bytes) is set aside; bump 1 (F's proof, 800_000) is referenced only
     // by F; bump 0 (the parent's proof, 700_000) vouches for the parent. The
     // chain carries both roots, so the bundle is valid and BOTH roots return.
@@ -433,7 +433,7 @@ fn a_valid_verdict_returns_every_proofs_root_including_a_set_aside_entrys() {
 // --------------------------------------------------------------------------
 
 #[tokio::test]
-async fn a_set_aside_entrys_uncarried_proof_is_refused_as_the_published_versions_do() {
+async fn the_uncarried_proof_of_a_set_aside_entry_is_refused_as_the_published_versions_do() {
     let (mut beef, _f_txid, (p_h, p_r), (f_h, _f_r)) = beef_set_aside_named_root();
     // Every proof's root is returned, so the uncarried one is handed to a caller.
     let result = beef.verify_valid(false);

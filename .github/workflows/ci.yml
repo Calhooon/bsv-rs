@@ -548,6 +548,15 @@ jobs:
           # only, before that exit
           python3 -B .github/scripts/links_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          # the spelling of every file but the crate's sources and the paths _typos.toml
+          # leaves out (#1341): typos 1.53.0, the wheel .github/typos-requirements.txt pins
+          # by its SHA-256, in a virtual environment outside the checkout, and the check's
+          # own tests on their planted misspellings; here, a document being docs only,
+          # before that exit
+          python3 -m venv "$RUNNER_TEMP/typos"
+          "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
+          "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
+          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run

@@ -149,7 +149,7 @@ pub fn run_input(
             ))
         }
         Ok(Err(InputRefusal::Invalid(e))) => Verdict::ErrorV(e.message),
-        Ok(Err(other)) => Verdict::Unparseable(other.to_string()),
+        Ok(Err(other)) => Verdict::Unparsable(other.to_string()),
         Err(p) => Verdict::Panic(panic_message(p)),
     }
 }

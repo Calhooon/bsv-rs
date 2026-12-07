@@ -2530,7 +2530,12 @@ fn a_python_gate_with_a_moved_version_a_path_left_out_or_no_hash_is_refused_1339
     );
     let excluded = format!("{ruff_toml}extend-exclude = [\".github/scripts/*sibling_*\"]\n");
     assert_eq!(python_lint(&ci, &requirements, &excluded).len(), 1);
-    let unhashed = ci.replacen(" --require-hashes", "", 1);
+    let unhashed = ci.replacen(
+        " --require-hashes --only-binary :all: -r .github/lint-requirements.txt",
+        " --only-binary :all: -r .github/lint-requirements.txt",
+        1,
+    );
+    assert_ne!(unhashed, ci);
     assert_eq!(
         python_lint(&unhashed, &requirements, &ruff_toml),
         ["lint: the install step does not install the requirements by their hashes alone"]

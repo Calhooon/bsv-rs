@@ -748,7 +748,7 @@ the Apple M1 entry `PASS (11 of 11 benches measured)` with neither named, the
 number benches each entry holds pinned by its key (`NUMBER_BENCHES_HELD`), each
 held whole; a test deletes every row of each number bench, and then one row of
 it, from the Apple M1 entry and reads that neither matches the pin
-(`an_entry_that_loses_a_number_benchs_rows_no_longer_matches_its_pin_1347`). So a hand edit to any entry that deletes a row, puts a p99 under its
+(`an_entry_that_loses_the_rows_of_a_number_bench_no_longer_matches_its_pin_1347`). So a hand edit to any entry that deletes a row, puts a p99 under its
 p50, adds an unknown member (the tool would refuse the whole file), files it
 under another machine's key or deletes the entry fails that test; each was run
 on a scratch copy with a hand edit to the M1 Max entry, and the other two

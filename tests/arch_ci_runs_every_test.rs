@@ -571,6 +571,22 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'",
             "the links check's own tests on their planted faults, #1341",
         ),
+        (
+            "python3 -m venv \"$RUNNER_TEMP/typos\"",
+            "the spelling check's environment, outside the checkout, #1341",
+        ),
+        (
+            "\"$RUNNER_TEMP/typos/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt",
+            "typos at the version and hash the requirements file pins, #1341",
+        ),
+        (
+            "\"$RUNNER_TEMP/typos/bin/typos\" --config _typos.toml",
+            "the spelling of the tree under _typos.toml, #1341",
+        ),
+        (
+            "TYPOS=\"$RUNNER_TEMP/typos/bin/typos\" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'",
+            "the spelling check's own tests on their planted misspellings, #1341",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
@@ -585,6 +601,11 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
     errors.extend(docs_place_refusals(
         ci,
         &LINKS_PLAN_LINES,
+        "a pull request that changes a document alone",
+    ));
+    errors.extend(docs_place_refusals(
+        ci,
+        &SPELLING_PLAN_LINES,
         "a pull request that changes a document alone",
     ));
     if ci
@@ -672,6 +693,15 @@ const LINKS_PLAN_LINES: [&str; 2] = [
     "python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'",
 ];
 
+/// The spelling check's lines (#1341), held to the plan step as the links check's are: its
+/// install and its run, so a pull request that changes a document alone has its spelling read.
+const SPELLING_PLAN_LINES: [&str; 4] = [
+    "python3 -m venv \"$RUNNER_TEMP/typos\"",
+    "\"$RUNNER_TEMP/typos/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt",
+    "\"$RUNNER_TEMP/typos/bin/typos\" --config _typos.toml",
+    "TYPOS=\"$RUNNER_TEMP/typos/bin/typos\" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'",
+];
+
 /// `changelog_place_refusals`' rule for the lines of a check a docs-only pull request needs
 /// (the guides check's, the links check's): each a command of the plan step between the
 /// event's `fi` and the plan, at the `fi`'s depth, `who` naming the pull request that would
@@ -726,6 +756,14 @@ fn the_guides_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
 fn the_links_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
     docs_lines_stand_in_the_plan_step(
         &LINKS_PLAN_LINES,
+        "a pull request that changes a document alone",
+    );
+}
+
+#[test]
+fn the_spelling_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
+    docs_lines_stand_in_the_plan_step(
+        &SPELLING_PLAN_LINES,
         "a pull request that changes a document alone",
     );
 }
@@ -1277,6 +1315,10 @@ const REACHED_CI: &str = r#"
           python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
           python3 -B .github/scripts/links_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          python3 -m venv "$RUNNER_TEMP/typos"
+          "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
+          "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
+          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           python3 -B .github/scripts/changelog_fragments.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
