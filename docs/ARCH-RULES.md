@@ -279,7 +279,7 @@ pinned by a full commit id, and zizmor with two audits adopted, a checkout that 
 its credentials and what a workflow grants to all its jobs, `write-all` and permissions left to the default,
 both held for every workflow, the judge's two among them, by
 `no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340`), vectors, fixtures, front page
-(`tests/front_page.rs`), secrets, Documentation and wasm32 (combined). `main-in-beta`,
+(`tests/front_page.rs`), secrets, Documentation and wasm32 (combined).
 `semver` and the dependents jobs stay jobs of their own, on their own
 events. The guard refuses, naming the job and the gate:
 
@@ -398,11 +398,12 @@ keeper's line of 10:0xZ 2026-11-03, 14 from 06:2xZ before it,
 two heavy jobs (a heavy matrix or a dispatch of `ci.yml`, a whole run of up
 to 22 jobs) can hold the runners at once: each pair is ordered by a `needs:`
 path; the tail needs the window's shards, fuzz and the score job need both,
-`ci-full-beta` needs the shards and the fuzz targets, and `ci-full-main` needs `ci-full-beta`, which waits
-for beta's run (`gh run watch`), the one it dispatched (the runs listed
+the weekly bench needs the shards and the fuzz targets, and `ci-full-main` needs the bench, which waits
+for its run (`gh run watch`), the one it dispatched (the runs listed
 before the dispatch, the bot's alone), and fails on its `failure`
 conclusion (#682's third fold) and on a failed watch other than the
-give-up, the step under `set -euo pipefail` (#682's fourth fold); no dispatch of `ci.yml` sits in a matrix.
+give-up, the step under `set -euo pipefail` (#682's fourth fold); no dispatch of `ci.yml` sits in a matrix,
+and none names `beta`, `main` the only line (#1357).
 `ci.yml`'s matrices (the Test Suite cells, the dependents) carry
 `max-parallel` at most 6, which a dispatch reads (the keeper's word (a),
 #682's second fold), as do a tag, a push to main and a pull request into

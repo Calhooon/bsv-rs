@@ -173,7 +173,7 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
         .collect();
     // The three jobs the plants below edit are among the judged, whatever else is (#909: a
     // list of the heavy jobs of the day failed when the nightly gained one).
-    for job in ["ci-full-beta", "ci-full-main", "bench"] {
+    for job in ["ci-full-main", "bench"] {
         assert!(judged.iter().any(|name| *name == job), "{job}: {judged:?}");
     }
 
@@ -197,10 +197,10 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
         cancelled_errors(&main),
         ["nightly.yml ci-full-main: runs after the shards with no `if:`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
     );
-    let always = in_job(&nightly, "ci-full-beta", "!cancelled()", "always()");
+    let always = in_job(&nightly, "bench", "!cancelled()", "always()");
     assert_eq!(
         cancelled_errors(&always),
-        ["nightly.yml ci-full-beta: runs after the shards with `if: ${{ always() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
+        ["nightly.yml bench: runs after the shards with `if: ${{ always() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
     );
 }
 
@@ -217,8 +217,8 @@ fn every_wait_gives_up_inside_its_timeout_and_watches_its_own_workflow_709() {
         ["nightly.yml bench: the wait can run 118 minutes (the larger of the budget's 118 and the poll's 30 × 10 s, 5), past the job's timeout-minutes 120 minus five"]
     );
     assert_eq!(
-        give_up_errors(&nightly("ci-full-beta", "timeout-minutes: 60", "timeout-minutes: 50")),
-        ["nightly.yml ci-full-beta: the wait can run 55 minutes (the larger of the budget's 55 and the poll's 30 × 10 s, 5), past the job's timeout-minutes 50 minus five"]
+        give_up_errors(&nightly("bench", "timeout-minutes: 120", "timeout-minutes: 110")),
+        ["nightly.yml bench: the wait can run 115 minutes (the larger of the budget's 115 and the poll's 30 × 10 s, 5), past the job's timeout-minutes 110 minus five"]
     );
     assert_eq!(
         give_up_errors(&nightly("bench", "seq 1 30", "seq 1 800")),
@@ -227,10 +227,6 @@ fn every_wait_gives_up_inside_its_timeout_and_watches_its_own_workflow_709() {
     assert_eq!(
         wait_workflow_errors(&nightly("bench", "--workflow bench.yml", "--workflow ci.yml")),
         ["nightly.yml bench: the wait lists `--workflow` [\"ci.yml\"] after starting [\"bench.yml\"], so a run it started goes unwatched or it watches another workflow's run"]
-    );
-    assert_eq!(
-        wait_workflow_errors(&nightly("ci-full-beta", "--workflow ci.yml", "--workflow bench.yml")),
-        ["nightly.yml ci-full-beta: the wait lists `--workflow` [\"bench.yml\"] after starting [\"ci.yml\"], so a run it started goes unwatched or it watches another workflow's run"]
     );
 }
 

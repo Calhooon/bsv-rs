@@ -3,7 +3,7 @@
 //! `semver` and `package` hold the publish of every version tag; a tag, once made, can be
 //! neither moved nor deleted (RELEASING.md step 8), so the first run of those jobs must not be
 //! a tag's. They live in `release-checks.yml`, which `release.yml` calls on a tag and which a
-//! dispatch of `docs.yml` calls at a line's tip (`gh workflow run docs.yml --ref beta`). GitHub
+//! dispatch of `docs.yml` calls at the line's tip (`gh workflow run docs.yml --ref main`). GitHub
 //! starts a dispatch only of a workflow that is on the default branch ("This event will only
 //! trigger a workflow run if the workflow file exists on the default branch.", the
 //! `workflow_dispatch` section of

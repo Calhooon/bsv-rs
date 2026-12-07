@@ -1,23 +1,20 @@
-//! One line or two, and `main-in-beta` refusing every pull request into `beta` once the 0.9.0
-//! merge is on `main` (RELEASING.md, "The direction rule").
+//! One line or two (RELEASING.md, "The direction rule"), and no workflow that reads it.
 //!
 //! The witness: there is one line once `main`'s history contains `ONE_LINE_COMMIT`, a commit
 //! of `beta` (the commit tagged `v0.9.0-beta.13`, a prerelease of the 0.9 line). A pick makes a new commit, so
 //! no landing the guards admit on `main` puts it there; only the release's one merge of `beta`'s
 //! history does. `.github/scripts/line.sh` holds the constant and the reader, `the_line`, which
 //! reads `refs/heads/main` of `origin` (fetched by the reader) and answers `one`, `two`, or
-//! refuses with words and a status of 2. `main-in-beta` refuses on one line and fails on a
-//! refusal.
+//! refuses with words and a status of 2. Since `main` is the only line every job that read the
+//! line is removed (#1357), so the reader has no caller among the workflows: these tests hold
+//! the reader itself across the states of the line (two lines, the merge's pull request open,
+//! one line, and the states that must not switch), and that no step of any workflow sources or
+//! runs it again.
 //!
-//! These tests live in a file of their own: they hold the reader and the step that reads it
-//! across the states of the line (two lines, the merge's pull request open, one line, and the
-//! states that must not switch).
-//!
-//! Each step's own lines are run under `bash`, as the runner runs them, in clones of a small
-//! repository built here with `git` in a temporary directory, `line.sh` written into each clone
-//! with the constant read as that repository's commit of `beta`. No network: the only remote is
-//! a directory, and `git` reads no global or system configuration. Run on Unix alone (a Windows
-//! cell reads the lexical half).
+//! The reader is run under `bash` in clones of a small repository built here with `git` in a
+//! temporary directory, `line.sh` written into each clone with the constant read as that
+//! repository's commit of `beta`. No network: the only remote is a directory, and `git` reads
+//! no global or system configuration. Run on Unix alone (a Windows cell reads the lexical half).
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)] // Test assertions.
 
 use std::fs;
@@ -26,62 +23,11 @@ use std::process::Command;
 
 const LINE: &str = ".github/scripts/line.sh";
 const THE_COMMIT: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
-const MAIN_IN_BETA_STEP: &str =
-    "      - name: Every commit of origin/main is on HEAD by sha, patch or cherry-pick link\n";
-const ENDED_LINE_WORDS: &str = "::error::the line is `main` since the 0.9.0 merge: `beta` takes no landing; open this change against `main`";
 
 fn read(path: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
         .replace("\r\n", "\n")
-}
-
-/// A job's text: its key's line to the next key at two spaces.
-fn job<'a>(ci: &'a str, key: &str) -> &'a str {
-    let at = ci
-        .find(&format!("\n  {key}:\n"))
-        .unwrap_or_else(|| panic!("ci.yml: no `{key}` job"))
-        + 1;
-    let end = ci[at + 4..]
-        .match_indices('\n')
-        .map(|(i, _)| at + 4 + i + 1)
-        .find(|&i| {
-            let rest = &ci[i..];
-            !rest.is_empty() && !rest.starts_with("   ") && !rest.starts_with('\n')
-        })
-        .unwrap_or(ci.len());
-    &ci[at..end]
-}
-
-/// A step's text, from its `- name:` line to the next step's or the job's end.
-fn step<'a>(job: &'a str, name: &str) -> &'a str {
-    let at = job
-        .find(name)
-        .unwrap_or_else(|| panic!("no step `{}`", name.trim()));
-    let end = job[at + name.len()..]
-        .find("\n      - ")
-        .map_or(job.len(), |i| at + name.len() + i + 1);
-    &job[at..end]
-}
-
-/// The lines of a step's `run: |` block, its ten spaces of indentation taken off.
-fn script(step: &str) -> String {
-    let (_, body) = step
-        .split_once("        run: |\n")
-        .expect("the step has no `run: |` block");
-    body.lines()
-        .map(|line| line.strip_prefix("          ").unwrap_or(line.trim_start()))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The step that reads the line: `(what, its script)`.
-fn steps() -> Vec<(&'static str, String)> {
-    let ci = read(".github/workflows/ci.yml");
-    vec![(
-        "main-in-beta",
-        script(step(job(&ci, "main-in-beta"), MAIN_IN_BETA_STEP)),
-    )]
 }
 
 fn git_in(dir: &Path, args: &[&str]) -> (bool, String) {
@@ -261,29 +207,16 @@ fn the_line(clone: &Path) -> (i32, String) {
     bash(clone, &format!(". {LINE}\nthe_line"), &[])
 }
 
-/// A step run in `clone` for the pull request `branch` into `base` (`main` or `beta`): the
-/// checkout is the branch's head, `PR_BASE` the base's tip.
-fn run(clone: &Path, script: &str, base: &str, branch: &str) -> (i32, String) {
-    git(
-        clone,
-        &["checkout", "-q", "--detach", &format!("origin/{branch}")],
-    );
-    let base_sha = git(clone, &["rev-parse", &format!("origin/{base}")]);
-    let head = git(clone, &["rev-parse", "HEAD"]);
-    bash(clone, script, &[("PR_BASE", base_sha), ("PR_HEAD", head)])
-}
-
 fn unix() -> bool {
     if cfg!(windows) {
-        eprintln!("skipped on Windows: the steps' lines are run under bash on Unix alone");
+        eprintln!("skipped on Windows: the reader is run under bash on Unix alone");
         return false;
     }
     true
 }
 
 #[test]
-fn two_lines_a_pull_request_into_beta_is_judged_and_a_stray_constant_is_refused() {
-    let steps = steps();
+fn two_lines_are_read_and_a_constant_main_lacks_reads_two_lines() {
     if !unix() {
         return;
     }
@@ -291,27 +224,14 @@ fn two_lines_a_pull_request_into_beta_is_judged_and_a_stray_constant_is_refused(
     let g = world.g.clone();
     let clone = world.clone(&[], &g);
     assert_eq!(the_line(&clone), (0, "two\n".to_owned()));
-    let main_in_beta = &steps[0].1;
-    // a pull request into beta on two lines is judged as before
-    let (code, text) = run(&clone, main_in_beta, "beta", "pr-into-beta");
-    assert_eq!(code, 0, "{text}");
-    assert!(text.contains("every commit of origin/main"), "{text}");
-    // a constant naming a commit of no line (main lacks it, so the reader says two) is refused
-    // by main-in-beta, the tree it judges lacking it
+    // a constant naming a commit of no line (main lacks it) reads two lines
     let stray = git(&world.origin, &["rev-parse", "pr-main-born"]);
     let clone = world.clone(&[], &stray);
     assert_eq!(the_line(&clone), (0, "two\n".to_owned()));
-    let (code, text) = run(&clone, main_in_beta, "beta", "pr-into-beta");
-    assert_eq!(code, 1, "{text}");
-    assert!(
-        text.contains("is not a commit of this tree's history"),
-        "{text}"
-    );
 }
 
 #[test]
 fn the_merge_pull_request_open_reads_two_lines_on_main_and_one_on_its_own_head() {
-    let ci = read(".github/workflows/ci.yml");
     let line = read(LINE);
     // the reader names main's history and nothing of the run's own refs
     let reader = &line[line.find("the_line() {").expect("no the_line")..];
@@ -333,21 +253,6 @@ fn the_merge_pull_request_open_reads_two_lines_on_main_and_one_on_its_own_head()
     ] {
         assert!(!reader.contains(refused), "the_line reads `{refused}`");
     }
-    // each step that sources the reader calls it with no argument, before any fetch
-    for (what, script) in steps() {
-        let calls: Vec<&str> = script.lines().filter(|l| l.contains("the_line")).collect();
-        assert_eq!(calls.len(), 1, "{what}: {calls:?}");
-        assert!(
-            calls[0].starts_with("line=\"$(the_line)\" || {"),
-            "{what}: {}",
-            calls[0]
-        );
-        let at = script.find("line=\"$(the_line)\"").unwrap();
-        let fetch = script.find("git fetch").unwrap();
-        assert!(at < fetch, "{what}: a fetch comes before the line is read");
-        assert!(script.contains(". .github/scripts/line.sh"), "{what}");
-    }
-    assert_eq!(ci.matches(". .github/scripts/line.sh").count(), 1);
     if !unix() {
         return;
     }
@@ -365,8 +270,7 @@ fn the_merge_pull_request_open_reads_two_lines_on_main_and_one_on_its_own_head()
 }
 
 #[test]
-fn one_line_a_pull_request_into_beta_is_refused() {
-    let steps = steps();
+fn one_line_is_read_after_the_merge_and_after_beta_is_removed() {
     if !unix() {
         return;
     }
@@ -377,9 +281,6 @@ fn one_line_a_pull_request_into_beta_is_refused() {
     world.main_at("pr-merge");
     let clone = world.clone(&[], &g);
     assert_eq!(the_line(&clone), (0, "one\n".to_owned()));
-    let (code, text) = run(&clone, &steps[0].1, "beta", "pr-into-beta");
-    assert_eq!(code, 1, "{text}");
-    assert!(text.contains(ENDED_LINE_WORDS), "{text}");
     // and with beta removed after the merge, still one line
     git(&world.origin, &["branch", "-D", "beta"]);
     let clone = world.clone(&[], &g);
@@ -401,8 +302,7 @@ fn a_pick_of_the_witness_or_a_squash_on_main_leaves_two_lines() {
 }
 
 #[test]
-fn a_shallow_clone_a_failed_fetch_and_an_unknown_commit_each_refuse_and_fail_each_guard() {
-    let steps = steps();
+fn a_shallow_clone_a_failed_fetch_and_an_unknown_commit_each_refuse() {
     if !unix() {
         return;
     }
@@ -486,20 +386,6 @@ fn a_shallow_clone_a_failed_fetch_and_an_unknown_commit_each_refuse_and_fail_eac
             !text.contains("one\n") && !text.contains("two\n"),
             "{case}: {text}"
         );
-        for (what, script) in &steps {
-            let (base, branch) = if *what == "main-in-beta" {
-                ("beta", "pr-into-beta")
-            } else {
-                ("main", "pr-pick")
-            };
-            // the shallow clone holds the branch heads alone; read them by their remote names
-            let (code, text) = run(clone, script, base, branch);
-            assert_eq!(code, 1, "{case}, {what}: {text}");
-            assert!(
-                text.contains(words) && text.contains("could not be read"),
-                "{case}, {what}: {text}"
-            );
-        }
     }
     // a fetch that exits 0 and moves no ref (a `git` on PATH whose fetch does nothing): the
     // clone's origin/main still reads two lines, origin's main one; the reader refuses
@@ -522,33 +408,6 @@ fn a_shallow_clone_a_failed_fetch_and_an_unknown_commit_each_refuse_and_fail_eac
         "{text}"
     );
     assert!(!text.contains("one\n") && !text.contains("two\n"), "{text}");
-    for (what, script) in &steps {
-        let (base, branch) = if *what == "main-in-beta" {
-            ("beta", "pr-into-beta")
-        } else {
-            ("main", "pr-pick")
-        };
-        git(
-            &clone,
-            &["checkout", "-q", "--detach", &format!("origin/{branch}")],
-        );
-        let base_sha = git(&clone, &["rev-parse", &format!("origin/{base}")]);
-        let head = git(&clone, &["rev-parse", "HEAD"]);
-        let (code, text) = bash(
-            &clone,
-            script,
-            &[
-                ("PR_BASE", base_sha),
-                ("PR_HEAD", head),
-                ("PATH", path.clone()),
-            ],
-        );
-        assert_eq!(code, 1, "{what}: {text}");
-        assert!(
-            text.contains(words) && text.contains("could not be read"),
-            "{what}: {text}"
-        );
-    }
 }
 
 /// A `git` on `PATH` that answers 128 to `merge-base --is-ancestor` and hands every other
@@ -590,8 +449,7 @@ fn git_answering(world: &World, rule: &str) -> String {
 }
 
 #[test]
-fn an_ancestry_answer_neither_yes_nor_no_refuses_and_fails_each_guard() {
-    let steps = steps();
+fn an_ancestry_answer_neither_yes_nor_no_refuses() {
     if !unix() {
         return;
     }
@@ -611,34 +469,6 @@ fn an_ancestry_answer_neither_yes_nor_no_refuses_and_fails_each_guard() {
         "{text}"
     );
     assert!(!text.contains("one\n") && !text.contains("two\n"), "{text}");
-    for (what, script) in &steps {
-        let (base, branch) = if *what == "main-in-beta" {
-            ("beta", "pr-into-beta")
-        } else {
-            ("main", "pr-pick")
-        };
-        git(
-            &clone,
-            &["checkout", "-q", "--detach", &format!("origin/{branch}")],
-        );
-        let base_sha = git(&clone, &["rev-parse", &format!("origin/{base}")]);
-        let head = git(&clone, &["rev-parse", "HEAD"]);
-        let (code, text) = bash(
-            &clone,
-            script,
-            &[
-                ("PR_BASE", base_sha),
-                ("PR_HEAD", head),
-                ("PATH", path.clone()),
-            ],
-        );
-        assert_eq!(code, 1, "{what}: {text}");
-        assert!(
-            text.contains(words) && text.contains("could not be read"),
-            "{what}: {text}"
-        );
-        assert!(!text.contains("one line:"), "{what}: {text}");
-    }
 }
 
 /// Every assignment of `ONE_LINE_COMMIT` under `.github/` (`ONE_LINE_COMMIT=` in a script,
@@ -728,8 +558,7 @@ fn every_one_line_commit_under_github_names_the_same_commit() {
 /// The constant is a commit of `beta`'s history and never on `main`'s first-parent chain
 /// (a pick makes another commit; the merge brings it by its second parent). Read where this
 /// checkout holds both lines; skipped LOUDLY where it does not (a shallow checkout, a line's
-/// ref absent): `main-in-beta` holds the half that needs history on every run (the commit is
-/// in the history of the tree it judges, and the reader's `two` says main lacks it).
+/// ref absent).
 #[test]
 fn the_commit_is_on_beta_and_never_on_mains_first_parent_chain() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -748,7 +577,7 @@ fn the_commit_is_on_beta_and_never_on_mains_first_parent_chain() {
     );
     if shallow != "false" || !beta || !main || !known {
         eprintln!(
-            "SKIPPED LOUDLY: this checkout cannot read the line's history (shallow: {shallow}, origin/beta: {beta}, origin/main: {main}, the commit held: {known}); main-in-beta's step holds the pin on every run"
+            "SKIPPED LOUDLY: this checkout cannot read the line's history (shallow: {shallow}, origin/beta: {beta}, origin/main: {main}, the commit held: {known}); the reader's tests hold the rest"
         );
         return;
     }
@@ -770,4 +599,69 @@ fn the_commit_is_on_beta_and_never_on_mains_first_parent_chain() {
         !chain.lines().any(|sha| sha == THE_COMMIT),
         "ONE_LINE_COMMIT is on main's first-parent chain"
     );
+}
+
+/// The lines of `text` (a workflow) that source or run the line reader: a line of a `run:`
+/// block or a `uses:` that names `scripts/line.sh`, a comment aside. `(its line number, the
+/// line)`.
+fn steps_reading_the_line(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let line = line.trim_start();
+            !line.starts_with('#') && line.contains("scripts/line.sh")
+        })
+        .map(|(at, line)| (at + 1, line.trim().to_owned()))
+        .collect()
+}
+
+/// One line (#1357): every job that read the line is removed, so no step of any workflow under
+/// `.github/workflows/` sources or runs the reader. A step planted in a copy of each workflow's
+/// text, in each form (`. `, `source `, `bash `), is found.
+#[test]
+fn no_workflow_step_sources_or_runs_the_line_reader_1357() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows");
+    let mut workflows = Vec::new();
+    for entry in fs::read_dir(&root).expect("the workflows") {
+        let path = entry.expect("a workflow").path();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        if name.ends_with(".yml") || name.ends_with(".yaml") {
+            let text = read(&format!(".github/workflows/{name}"));
+            workflows.push((name, text));
+        }
+    }
+    workflows.sort();
+    assert!(workflows.len() > 1, "no workflows read");
+    let found: Vec<(&str, usize, String)> = workflows
+        .iter()
+        .flat_map(|(name, text)| {
+            steps_reading_the_line(text)
+                .into_iter()
+                .map(move |(at, line)| (name.as_str(), at, line))
+        })
+        .collect();
+    assert!(
+        found.is_empty(),
+        "a workflow step reads the line again: {found:?}"
+    );
+    for (name, text) in &workflows {
+        for form in [
+            ". .github/scripts/line.sh",
+            "source .github/scripts/line.sh",
+            "bash .github/scripts/line.sh",
+        ] {
+            let planted = format!(
+                "{text}\n      - name: the line\n        run: |\n          {form}\n          the_line\n"
+            );
+            assert_eq!(
+                steps_reading_the_line(&planted).len(),
+                1,
+                "{name}: a planted `{form}` is not found"
+            );
+        }
+    }
 }

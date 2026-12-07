@@ -18,11 +18,8 @@ name: weekly
 # events page: "This event will only trigger a workflow run if the workflow file exists on
 # the default branch.", under both `schedule` and `workflow_dispatch`): this file is inert
 # until it is on `main`, where it arrives with the release; no run of it happens before that.
-# Each dispatch names the line's ref, which the `line` job reads first (.github/scripts/line.sh,
-# on origin's main and never on this run's own ref): `--ref beta` while there are two lines, so
-# the file on `main` judges beta, and `--ref main` once main's history holds the 0.9.0 merge of
-# beta's and main is the only line, the issue then titled `weekly: main`. A refusal of the reader
-# fails the run in its words and nothing is dispatched.
+# Each dispatch names the line's ref, `main`, the only line since the 0.9.0 release (#1357), and
+# the issue is titled `weekly: main`.
 # Its load: one run a week, at the cost of one tag's six calls and one run of the suite on a
 # hosted arm64 macOS runner (macos-arm64.yml, which gates nothing). Its token dispatches and reads
 # runs (`actions: write` on the seven waiting jobs) and writes issues (the last job); it holds no
@@ -41,40 +38,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  line:
-    name: One line or two
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    outputs:
-      ref: ${{ steps.line.outputs.ref }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Read the line on origin's main
-        id: line
-        run: |
-          set -euo pipefail
-          # shellcheck source=/dev/null
-          . .github/scripts/line.sh
-          line="$(the_line)" || { echo "::error::weekly: one line or two could not be read (the reader's words above); the week measures neither"; exit 1; }
-          case "$line" in
-            one)
-              echo "one line: \`main\` is the only line since the 0.9.0 merge; the week measures main"
-              ref=main ;;
-            two) ref=beta ;;
-            *) echo "::error::weekly: the reader answered '${line}'"; exit 1 ;;
-          esac
-          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
-
   docs:
-    name: docs.yml on ${{ needs.line.outputs.ref }}
-    needs: [line]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: docs.yml on main
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 25 minutes, inside the job's 30, and the next job follows anyway
     timeout-minutes: 30
@@ -88,9 +54,9 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -145,9 +111,9 @@ jobs:
           esac
 
   machete:
-    name: machete.yml on ${{ needs.line.outputs.ref }}
-    needs: [line, docs]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: machete.yml on main
+    needs: [docs]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 25 minutes, inside the job's 30, and the next job follows anyway
     timeout-minutes: 30
@@ -161,9 +127,9 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -218,9 +184,9 @@ jobs:
           esac
 
   msrv:
-    name: msrv.yml on ${{ needs.line.outputs.ref }}
-    needs: [line, machete]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: msrv.yml on main
+    needs: [machete]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 40 minutes, inside the job's 45, and the next job follows anyway
     timeout-minutes: 45
@@ -234,9 +200,9 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -291,9 +257,9 @@ jobs:
           esac
 
   features:
-    name: features.yml on ${{ needs.line.outputs.ref }}
-    needs: [line, msrv]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: features.yml on main
+    needs: [msrv]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
     timeout-minutes: 60
@@ -307,9 +273,9 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -364,9 +330,9 @@ jobs:
           esac
 
   ci:
-    name: ci.yml on ${{ needs.line.outputs.ref }}
-    needs: [line, features]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: ci.yml on main
+    needs: [features]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 85 minutes, inside the job's 90, and the next job follows anyway
     timeout-minutes: 90
@@ -380,9 +346,9 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -437,9 +403,9 @@ jobs:
           esac
 
   bench:
-    name: bench.yml on ${{ needs.line.outputs.ref }}
-    needs: [line, ci]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: bench.yml on main
+    needs: [ci]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
     timeout-minutes: 60
@@ -453,9 +419,9 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -513,9 +479,9 @@ jobs:
           esac
 
   macos-arm64:
-    name: macos-arm64.yml on ${{ needs.line.outputs.ref }}
-    needs: [line, bench]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    name: macos-arm64.yml on main
+    needs: [bench]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # the wait gives up at 75 minutes, inside the job's 80, and the report follows anyway: a
     # runner that never arrives ends here as `in progress`, never as a longer wait
@@ -530,11 +496,11 @@ jobs:
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
           # The arm64 macOS leg (#792): no tag's run calls macos-arm64.yml and nothing needs it; this
           # job is last of the chain, and the report reads its line without counting it red.
-          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # The nightly's wait (nightly.yml's bench, #682): the run is ours by identity
           # (github-actions[bot], created after the list before the dispatch), the watch bounded
           # by the budget, its exit read, the conclusion read.
           set -euo pipefail
@@ -592,8 +558,8 @@ jobs:
 
   report:
     name: Open, rewrite or close the weekly issue
-    needs: [line, docs, machete, msrv, features, ci, bench, macos-arm64]
-    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    needs: [docs, machete, msrv, features, ci, bench, macos-arm64]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -603,7 +569,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
-          LINE_REF: ${{ needs.line.outputs.ref }}
+          LINE_REF: main
         run: |
           set -euo pipefail
           title="weekly: ${LINE_REF}"

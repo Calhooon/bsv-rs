@@ -6,7 +6,7 @@ for [bsv-rs #82](https://github.com/Calhooon/bsv-rs/issues/82), part of
 [the north-star programme](https://github.com/Calhooon/bsv-rs/issues/101).
 Never on a push or a PR: the gate is `ci.yml`. It runs on demand only,
 `workflow_dispatch` on the line to measure (`gh workflow run nightly.yml --ref
-beta`), never on a schedule: the owner's word of 2026-10-27 (the nightly runs
+main`), never on a schedule: the decision of 2026-10-27 (the nightly runs
 were a waste of resources) took the 03:00 UTC cron off both lines. Since cut 7
 (the owner's word of 2026-11-02, "even the nightly... is all that necessary?
 or maybe a fraction"), a night is incremental: it mutates the files the reach
@@ -23,27 +23,21 @@ prerelease pin and before each minor tag. The probe of a pull request's own
 diff is unchanged. The rule, the record and the dispatch lines are
 in "Incremental nights and the complete run (cut 7)" below. A push to a
 protected branch runs `ci.yml`'s required set, nothing more (the owner's word
-of 2026-10-27). Its `ci-full-beta` and `ci-full-main` jobs dispatch `ci.yml`
-on `beta` and on `main`, so each line's whole test matrix and `dependents` run
-at its tip (a pull request and a push run only the line's required set). They
-run after the shards and the fuzz targets, whatever their result, and one
-after the other: `ci-full-beta` waits for beta's run, the one it dispatched
-(listed before the dispatch, the bot's alone; `gh run watch`, one runner for
-its 23 minutes, given up at 55 minutes with a warning and no verdict, any
-other failed watch an error; a `failure` conclusion fails the job, #682's
-third and fourth folds) before `ci-full-main` dispatches main's, since
-beta's run holds up to 9 jobs at once and main's up to 22 (31 together; the
-fleet's runner cap, #682's two folds, the keeper's word (a)). Since #1235
-`ci-full-beta` reads the line before it dispatches (`.github/scripts/line.sh`,
-on `main`'s history): once `main` is the only line it dispatches nothing and
-says so in one line, and a refusal of the reader fails the job;
-`ci-full-main` runs as before. On a Sunday
-night (`-f weekly=true`) the `bench` job sits between them (#683): it
-dispatches `bench.yml` after the shards, the fuzz targets and beta's run,
-waits for that run under `ci-full-beta`'s rule (two jobs, then the
-scoreboard, and its own one runner), and `ci-full-main` needs it too, so
-the order is the shards, the fuzz targets, beta's run, the bench's run,
-main's; until #683 it dispatched beside the opening wave of shards, with no
+of 2026-10-27). Its `ci-full-main` job dispatches `ci.yml` on `main`, so the
+line's whole test matrix and `dependents` run at its tip (a pull request and a
+push run only the line's required set). It runs after the shards and the fuzz
+targets, whatever their result, through the `bench` job it needs. Since the
+0.9.0 release `main` is the only line, and the leg that dispatched `beta`'s run
+first and waited for it (`ci-full-beta`, #682's folds) is removed (#1357). On
+a Sunday night (`-f weekly=true`) the `bench` job dispatches `bench.yml` after
+the shards and the fuzz targets (#683) and waits for that run (listed before
+the dispatch, the bot's alone; `gh run watch` given up at 115 minutes with a
+warning and no verdict, any other failed watch an error; a `failure`
+conclusion fails the job, #682's third and fourth folds), and `ci-full-main`
+needs it, so the order is the shards, the fuzz targets, the bench's run,
+main's; on another night the bench is skipped and `ci-full-main` follows the
+shards and the fuzz targets; until #683 the bench dispatched beside the
+opening wave of shards, with no
 `needs`. `tests/arch_nightly_cap.rs` reads a job that dispatches any
 workflow as heavy, so a new one without its edge is refused by name.
 `tests/arch_nightly_cap_rules_709.rs` (#709) reads four rules more from the
@@ -55,13 +49,13 @@ of tags: `release.yml`'s calls on a version tag) or the record names it
 (today the weekly run's dispatches of what a tag's run calls, not sequenced
 with the nightly, a stated residual); every heavy job after the shards keeps
 `!cancelled()` in its `if:`; every wait gives up at or under its job's
-`timeout-minutes` minus five (the 55-minute budget and the 30 × 10 s poll
-under 60); and every wait's `--workflow` names the file its job dispatched,
+`timeout-minutes` minus five (the 115-minute budget and the 30 × 10 s poll
+under 120); and every wait's `--workflow` names the file its job dispatched,
 both directions since #713's fold (two dispatches with one listed refused,
 `-w` read, a `WF=bench.yml` variable read through its one assignment).
 `tests/arch_nightly_cap_watch_713.rs` adds the watch rule: every dispatch job
 of the nightly with a job after it carries a `gh run watch` per dispatch
-(today `ci-full-beta` and `bench`), each under `timeout "$budget"`, the
+(today `bench`), each under `timeout "$budget"`, the
 `budget` the one `$((N * 60 - SECONDS))` the give-up rule reads, so a watch
 dropped, unbounded or bounded by a doubled budget is refused.
 `ci.yml`'s two
@@ -88,7 +82,7 @@ the line's tip when its pin job dequeues. The `source` job pins
 dispatched ref's commit, which GitHub fixes when it creates the run;
 `nightly_mutants.py pin` takes that sha as an argument, refuses one that is
 not a full 40-hex sha or not on the dispatched line (`::error::the dispatch
-names <sha>, which is not on beta: refused (#629)`), and never reads the pin
+names <sha>, which is not on main: refused (#629)`), and never reads the pin
 from a ref. Every mutation shard, the score job and every fuzz job check out
 that commit; each shard refuses a checkout at another one (`run --commit`),
 and the score job refuses evidence of another commit and names the pin in
@@ -97,7 +91,7 @@ behind another therefore measures the tree it was dispatched on, whatever
 lands meanwhile: the 2026-11-01 run 41347058507, dispatched at `9640eaa7`,
 dequeued after #613 landed and measured `42a74f1b` while its `head_sha` named
 `9640eaa7`. To measure a given commit of the line:
-`gh workflow run nightly.yml --ref beta -f commit=<full sha>`. The workflow
+`gh workflow run nightly.yml --ref main -f commit=<full sha>`. The workflow
 has no schedule; were one restored, its `github.sha` is the default branch's
 commit at the run's creation, so it would pin `main`, never `beta`.
 
@@ -159,11 +153,11 @@ under an entry re-points it in the same commit; `mutants_entries.py --fix`
 rewrites each uniquely re-pointed entry and the `<line>:<col>` its comment
 names, by hand, never in a workflow. The job builds cargo-mutants for it, so
 its timeout is 20 minutes. A pull request that inherits a stale entry from
-beta (the line moved under a landing the PR did not make) stays blocked at
-`checks` until the entry is re-pointed on beta (`mutants_entries.py --fix` by
-the captain, as #677 and #678 were) and the PR rebased; a red
-`mutants-entries` on beta's own push run means a bypass landed a stale entry,
-and the captain reads that run.
+main (the line moved under a landing the PR did not make) stays blocked at
+`checks` until the entry is re-pointed on main (`mutants_entries.py --fix`,
+as #677 and #678 were) and the PR rebased; a red
+`mutants-entries` on main's own push run means a bypass landed a stale entry,
+and that run is read.
 `--fix` rewrites the stale entry's own file and no other. The same check
 refuses a fault of the folder's form: an entry in `.cargo/mutants.toml`
 (`ENTRIES in`), an entry in another source's file (`WRONG FILE entry in <file>`, with the file it belongs
@@ -421,16 +415,16 @@ default) names one measured file: the plan's mode is `probe`, the file alone in
 one shard (`<surface> 0/1`), the reach rule and the record unread and the
 lockfile resolved in the pin job; the score job judges the shard as a night's
 and writes no `mutation-record`, so no night carries from a probe; the fuzz
-stage and both lines' full-set dispatches skip (`tests/arch_nightly_cap.rs`
-pins the input and the three conditions). A probe is the smallest run that
+stage and the full-set dispatch on `main` skip (`tests/arch_nightly_cap.rs`
+pins the input and the two conditions). A probe is the smallest run that
 shows a staged shard on a hosted runner: its shard's log names each stage's
 pass, its artifact holds `stage/1/<n>/` and `stage/2/0/`, the summary's line
 counts the kills by stage, and `mutants_record.py fetch` and `write --previous`
 read it as a complete run's shard.
 
 **A probe of a diff (#705).** The dispatch input `probe_base` (empty by
-default; a ref or a sha as the runner's checkout names it, `origin/beta` for a
-pull request into `beta`; a bare branch name resolves to nothing there)
+default; a ref or a sha as the runner's checkout names it, `origin/main` for a
+pull request into `main`; a bare branch name resolves to nothing there)
 measures only the mutants on the lines the probed commit adds or changes
 against its merge base with the base. Renames are not followed
 (`--no-renames`): a renamed file, and code moved between or inside files, is
@@ -487,9 +481,9 @@ The workflow and its scripts are the dispatched commit's, the head only the
 tree measured: the pin job, the shards, their tail and the score put the
 dispatched commit's `.github/scripts` in place of the head's before any step
 reads them. So any open pull request of this repository is probed from
-`beta`'s copy of the workflow, its head's own copy unread:
-`gh workflow run nightly.yml --ref beta -f mode=incremental -f
-probe_base=origin/beta -f probe_head=<its branch>`.
+`main`'s copy of the workflow, its head's own copy unread:
+`gh workflow run nightly.yml --ref main -f mode=incremental -f
+probe_base=origin/main -f probe_head=<its branch>`.
 
 What a probe's jobs hold: the workflow names no repository secret, and no step
 of the pin job, the shards, their tail or the score is handed a token under a
@@ -525,7 +519,7 @@ never cancelled in progress. A probe's group carries the head it measures and
 its file after a space (`nightly-<ref> probe <head> <file>`: its `probe_head`,
 else the commit it measures, `commit` or the dispatched sha, then its
 `probe_file`, empty for a diff probe), so two probes of different heads, or of
-different files at one head, dispatched at `beta` run side by side and beside a
+different files at one head, dispatched at `main` run side by side and beside a
 night (give each `-f heavy_max_parallel=1` while a night runs), and two of one
 head and file run one after the other. No ref name holds a space, so a probe's group is never a full
 run's. GitHub keeps one pending run per group and cancels it when a later run
@@ -1079,7 +1073,7 @@ path in the diff reaches. Each lasts until the next complete run.
 
 **The record.** A run artifact, `mutation-record` (`record.json` and the
 `Cargo.lock` every shard built), never a commit: a committed file needs the
-workflow's write permission on `beta` and would race the sequencer; an
+workflow's write permission on the line and would race the sequencer; an
 artifact needs neither. The source job finds the newest unexpired
 `mutation-record` of the line whose run measured an ancestor of the pin
 (`nightly_mutants.py latest-record`, through `gh api
@@ -1123,13 +1117,13 @@ table, never a new failure of the night.
 
 ```sh
 # The night (by hand in the fleet's one daily slot, 07:00Z; 00:00Z retired 2026-11-03): the reach rule's files, the rest carried.
-gh workflow run nightly.yml --ref beta
+gh workflow run nightly.yml --ref main
 # The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; the keeper's word of 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): for a release that moves the minor version, before any public step of it (RELEASING.md step 3, decided on 2026-12-02; at each prerelease pin until then), after a measured cap change, by hand.
-gh workflow run nightly.yml --ref beta -f mode=complete
+gh workflow run nightly.yml --ref main -f mode=complete
 # One surface of the complete run alone (here the BEEF surface, at most 20 slots): its files in the shards the plan derives, judged against their floors, recorded nowhere; no fuzz target, no full-set dispatch, no bench.
-gh workflow run nightly.yml --ref beta -f mode=complete -f surface=beef -f heavy_max_parallel=20
-# The captain's Sunday night: the night, then the bench after beta's run, then main's (#683).
-gh workflow run nightly.yml --ref beta -f weekly=true
+gh workflow run nightly.yml --ref main -f mode=complete -f surface=beef -f heavy_max_parallel=20
+# The Sunday night: the night, then the bench, then main's full set (#683).
+gh workflow run nightly.yml --ref main -f weekly=true
 ```
 
 ### A complete run's shards from measured minutes (the six-hour finding of #705)
@@ -1433,8 +1427,8 @@ the record at those rates (since #685 at the minutes of the night's sets,
 count per surface, at the plan's figure by window (#791; six, the balance rule of 2026-10-26, until then). An empty
 plan runs no shard; the score job carries every figure. The bench is the
 `weekly` input: the workflow has no schedule, so "weekly" is the dispatcher's
-word, and the job dispatches `bench.yml` at the line's tip, after beta's
-`ci.yml` run and before main's dispatch, waiting for its own run (#683).
+word, and the job dispatches `bench.yml` at the line's tip, after the shards
+and the fuzz targets and before main's dispatch, waiting for its own run (#683).
 
 The hermetic pass over survivors: the nightly has no job of that name at
 `84a01d2a`; the survivors' evidence is each shard's diffs, so a night's
@@ -1443,9 +1437,9 @@ evidence holds the night's files' survivors alone.
 To plan a night by hand (no cargo; the record from a run's artifact):
 
 ```sh
-python3 .github/scripts/nightly_mutants.py latest-record --line beta \
-  --commit "$(git rev-parse origin/beta)" --dest "$RUN_ROOT/base"
-python3 .github/scripts/nightly_mutants.py plan --commit "$(git rev-parse origin/beta)" \
+python3 .github/scripts/nightly_mutants.py latest-record --line main \
+  --commit "$(git rev-parse origin/main)" --dest "$RUN_ROOT/base"
+python3 .github/scripts/nightly_mutants.py plan --commit "$(git rev-parse origin/main)" \
   --base-record "$RUN_ROOT/base" --output "$RUN_ROOT/plan.json"
 ```
 

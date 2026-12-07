@@ -50,11 +50,12 @@ use std::fs;
 use std::path::PathBuf;
 
 /// `beta`'s required contexts as the tree intends them, not a live snapshot (this guard reads no
-/// network): the five of the speed cut (docs/lanes/ci-speed-2.md) and `sibling`, which is listed
-/// AHEAD of its PATCH. Live on 2026-11-14 (`gh api
+/// network): the speed cut's (docs/lanes/ci-speed-2.md) less the job that held `beta` to carry
+/// `main`, removed since `main` is the only line (#1357; its context leaves `beta`'s protection
+/// with it), and `sibling`, which is listed AHEAD of its PATCH. Live on 2026-11-14 (`gh api
 /// repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '{strict, checks}'`,
 /// read at beta `6232488b`): `strict: true` and five contexts, `Test Suite (ubuntu-latest,
-/// stable)`, `main-in-beta`, `semver`, `lint`, `checks`, each bound to app 15368 (GitHub
+/// stable)`, `semver`, `lint`, `checks` and that job's context, each bound to app 15368 (GitHub
 /// Actions); no `sibling`. So the `sibling` job runs and judges on every pull request into beta,
 /// and a red one does not block a merge until the PATCH (Calhooon/bsv-rs#97's comment of
 /// 2026-11-14, fact 1). The list keeps it because the exact-set rule below reads this list as
@@ -69,8 +70,7 @@ use std::path::PathBuf;
 ///
 /// The speed cut's five: `lint` carries Rustfmt, Clippy, deny and
 /// ratchet, `checks` carries vectors, fixtures, front page, secrets, Documentation and wasm32 (combined),
-/// each a step with its own `PASS`/`FAIL` line; `main-in-beta` stays a job of its own (beta's
-/// alone, on its own events). The twelve before, read 2026-11-02 by
+/// each a step with its own `PASS`/`FAIL` line. The twelve before, read 2026-11-02 by
 /// `gh api repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '.contexts'`:
 /// the five below less `lint` and `checks`, plus the nine contexts they replace. The captain
 /// PATCHes the protection at the landing and reads it back.
@@ -78,10 +78,8 @@ const REQUIRED_ON_BETA: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
     "checks",
-    "main-in-beta",
     "semver",
-    // the node's oracle (#97, S1; the owner's decision of 2026-11-10): beta's line alone, as
-    // `main-in-beta`. Listed ahead of the PATCH: not in beta's live protection on 2026-11-14
+    // the node's oracle (#97, S1; the decision of 2026-11-10): beta's line alone. Listed ahead of the PATCH: not in beta's live protection on 2026-11-14
     // (five contexts, read by `gh api`; the constant's comment), required there only once the
     // protection is PATCHed and read back
     "sibling",
@@ -130,21 +128,6 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
         "semver-tool-seed",
         "*",
         "a push to a line seeds the line's cache; a dispatch's or a tag's seeds none a pull request reads",
-    ),
-    (
-        "main-in-beta",
-        "main-dispatch",
-        "main is in main by definition",
-    ),
-    (
-        "main-in-beta",
-        "beta-dispatch",
-        "a push to beta runs it; the nightly's dispatch does not",
-    ),
-    (
-        "main-in-beta",
-        "tag",
-        "a pull request into beta and a push to beta judged it; release.yml checks the tag's line",
     ),
 ];
 
@@ -914,7 +897,7 @@ fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
         .split("\n  checks:\n")
         .nth(1)
         .expect("a `checks` job")
-        .split("\n  main-in-beta:\n")
+        .split("\n  sibling:\n")
         .next()
         .unwrap_or_default();
     assert!(checks.contains(
