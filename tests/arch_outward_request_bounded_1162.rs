@@ -15,7 +15,8 @@
 //!
 //! This test is the machine that keeps a NEW door from forgetting the bound:
 //!  (1) every `src/` file that makes a reqwest request (an empty-parens
-//!      `.send()`), opens a WebSocket (`connect_async(`), awaits a stream read
+//!      `.send()`), opens a WebSocket (`connect_async` in any of its forms, or a
+//!      `client_async` handshake over a stream it opened), awaits a stream read
 //!      (`.next().await`) or reads a Socket.IO frame (`recv_engineio(`) must be
 //!      in the enumerated class below, so a new door forces a human to classify
 //!      and bound it. The comment strip respects string literals, so a request
@@ -144,6 +145,16 @@ fn carries_a_total(text: &str) -> bool {
     false
 }
 
+/// The text of a WebSocket connect door: tokio-tungstenite's `connect_async` and every
+/// connect named after it (`connect_async_with_config`, `connect_async_tls_with_config`),
+/// so a door that passes a configuration is found and held as the plain one is.
+const CONNECT_DOOR: &str = "connect_async";
+
+/// A WebSocket handshake over a stream the caller opened (`client_async`, `client_async_tls`,
+/// `client_async_with_config`, `client_async_tls_with_config`): its file is a door as a
+/// connect's is.
+const HANDSHAKE_DOOR: &str = "client_async";
+
 /// Every `.rs` under `src/` whose code (comments stripped, string-aware)
 /// contains a pattern, as a sorted list of paths relative to `src/`.
 fn files_containing(pattern: &str) -> Vec<String> {
@@ -157,8 +168,14 @@ fn files_containing_lowercased(pattern: &str) -> Vec<String> {
 }
 
 fn files_whose_code(matches: impl Fn(&str) -> bool) -> Vec<String> {
+    files_whose_code_under(&src(), matches)
+}
+
+/// As `files_whose_code`, under any root (the planted tree of
+/// `a_websocket_connect_with_a_configuration_is_a_door_1338` among them).
+fn files_whose_code_under(root: &Path, matches: impl Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
-    let root = src();
+    let root = root.to_path_buf();
     let mut stack = vec![root.clone()];
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(&dir).expect("read_dir") {
@@ -262,7 +279,10 @@ fn every_reqwest_send_file_is_in_the_enumerated_class_1162() {
 
 #[test]
 fn every_websocket_connect_file_is_in_the_enumerated_class_1162() {
-    let found = files_containing("connect_async(");
+    let mut found = files_containing(CONNECT_DOOR);
+    found.extend(files_containing(HANDSHAKE_DOOR));
+    found.sort();
+    found.dedup();
     let unlisted: Vec<&String> = found
         .iter()
         .filter(|f| !KNOWN_CONNECT_FILES.contains(&f.as_str()))
@@ -481,24 +501,94 @@ fn every_door_bounded_before_1162_keeps_its_timeout_1162() {
     );
 }
 
+/// The offset of every WebSocket connect door in `code` (comments already
+/// stripped) whose preceding 240 bytes hold no `timeout(`: a connect not
+/// wrapped in a time bound.
+fn unbounded_connects(code: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(ci) = code[from..].find(CONNECT_DOOR) {
+        let at = from + ci;
+        if !code[at.saturating_sub(240)..at].contains("timeout(") {
+            out.push(at);
+        }
+        from = at + CONNECT_DOOR.len();
+    }
+    out
+}
+
+/// The time-bound walk: every `.rs` under `root` holding a WebSocket connect
+/// door, each with the offsets of its connects that carry no time bound.
+fn connect_walk(root: &Path) -> Vec<(String, Vec<usize>)> {
+    files_whose_code_under(root, |code| code.contains(CONNECT_DOOR))
+        .into_iter()
+        .map(|rel| {
+            let text = fs::read_to_string(root.join(&rel)).expect("a connect file's source");
+            let unbounded = unbounded_connects(&code_only(&text));
+            (rel, unbounded)
+        })
+        .collect()
+}
+
 #[test]
 fn the_websocket_connect_is_time_bounded_1162() {
     // Every WebSocket connect door must wrap its connect in a time bound, so a
     // slow or stalled handshake resolves as a bounded transport error.
-    for f in KNOWN_CONNECT_FILES {
-        let Some(text) = read(f) else { continue };
-        let t = code_only(&text);
-        let mut from = 0;
-        while let Some(ci) = t[from..].find("connect_async(") {
-            let at = from + ci;
-            let before = &t[at.saturating_sub(240)..at];
-            assert!(
-                before.contains("timeout("),
-                "{f}: a connect_async must be wrapped in a time bound (tokio::time::timeout)"
-            );
-            from = at + "connect_async(".len();
-        }
+    let walked = connect_walk(&src());
+    assert!(
+        !walked.is_empty(),
+        "the walk found no WebSocket connect door under src/"
+    );
+    for (f, unbounded) in walked {
+        assert!(
+            unbounded.is_empty(),
+            "{f}: a WebSocket connect (`connect_async`, `connect_async_with_config`, ..) must be wrapped in a time bound (tokio::time::timeout), at {unbounded:?}"
+        );
     }
+}
+
+// A connect that passes a configuration is a WebSocket door as the plain one
+// is (#1338): the transport's own connect is found by that form, and the
+// time-bound walk, run on a planted tree under a temporary folder, finds a
+// planted configured connect without a bound and passes one with a bound.
+#[test]
+fn a_websocket_connect_with_a_configuration_is_a_door_1338() {
+    assert!(
+        files_containing(CONNECT_DOOR).contains(&"auth/transports/websocket_transport.rs".into()),
+        "the transport's connect is not found as a WebSocket door"
+    );
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let root = std::env::temp_dir().join(format!(
+        "bsv-rs-connect-plant-1338-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(root.join("auth")).expect("the planted tree");
+    let planted = "    let _ = connect_async_with_config(request, Some(config), false);\n";
+    let bounded = "    let _ = tokio::time::timeout(limit, connect_async_with_config(request, Some(config), false));\n";
+    fs::write(root.join("auth/planted.rs"), planted).expect("the plant");
+    fs::write(root.join("auth/bounded.rs"), bounded).expect("the bounded control");
+    let walked = connect_walk(&root);
+    fs::remove_dir_all(&root).expect("the planted tree removed");
+    assert_eq!(
+        walked,
+        vec![
+            ("auth/bounded.rs".to_string(), Vec::new()),
+            ("auth/planted.rs".to_string(), vec![12]),
+        ],
+        "the time-bound walk must find both planted connects and refuse the unbounded one alone"
+    );
+    let transport = read("auth/transports/websocket_transport.rs").expect("the transport's source");
+    assert!(
+        unbounded_connects(&code_only(&transport)).is_empty(),
+        "the transport's connect carries no time bound"
+    );
+    assert!(
+        code_only(&transport)
+            .contains("connect_async_with_config(request, Some(connection_config()), false)"),
+        "the transport's connect does not pass its named configuration (`connection_config()`)"
+    );
 }
 
 // The completeness guard cannot be evaded by writing a request site after a
@@ -708,7 +798,8 @@ const FAULT_CLASS: &[(&str, &[&str], &str)] = &[
 #[test]
 fn every_outward_door_names_the_one_classifier_98() {
     let mut doors = files_containing(".send()");
-    doors.extend(files_containing("connect_async("));
+    doors.extend(files_containing(CONNECT_DOOR));
+    doors.extend(files_containing(HANDSHAKE_DOOR));
     doors.push("storage/uploader.rs".into());
     doors.push("auth/clients/fallback.rs".into());
     doors.sort();

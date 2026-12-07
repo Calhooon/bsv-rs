@@ -471,7 +471,7 @@ fn spawn_ws_pinging_server(every_ms: u64, pings: u32) -> String {
             if let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await {
                 for _ in 0..pings {
                     tokio::time::sleep(std::time::Duration::from_millis(every_ms)).await;
-                    if ws.send(Message::Ping(Vec::new())).await.is_err() {
+                    if ws.send(Message::Ping(Default::default())).await.is_err() {
                         return;
                     }
                 }
@@ -556,7 +556,7 @@ fn a_frame_write_on_a_closed_connection_is_never_sent_98() {
         WsError::AlreadyClosed,
         WsError::ConnectionClosed,
         WsError::Protocol(ProtocolError::SendAfterClosing),
-        WsError::WriteBufferFull(Message::Text(String::new())),
+        WsError::WriteBufferFull(Box::new(Message::Text(Default::default()))),
         WsError::Capacity(CapacityError::MessageTooLong {
             size: 2,
             max_size: 1,

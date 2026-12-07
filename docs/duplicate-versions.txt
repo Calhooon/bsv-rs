@@ -9,21 +9,14 @@
 #
 # `.github/scripts/duplicate_versions.py` (the `deny` step of ci.yml's `lint` job) refuses a
 # duplicate with no row here, a row whose lines moved and a row naming a graph that no longer
-# holds the pair; `tests/arch_duplicate_versions_104.rs` pins the totals (12 rows; 12, 12, 1
-# and 2 a graph; 24 lines over the rows). A row is added only with its reason and the totals moved in the same change;
+# holds the pair; `tests/arch_duplicate_versions_104.rs` pins the totals (4 rows; 4, 4, 1
+# and 2 a graph; 8 lines over the rows). A row is added only with its reason and the totals moved in the same change;
 # the list is meant to shrink. Measured 2026-11-14 at 80532565 (0.9.0-beta.7), the parents by
 # `cargo tree -i`, the newest releases read from crates.io that day; the census of 2026-11-09 is
-# docs/lanes/fix-104.md, this list's record docs/lanes/fix-104-dups.md.
+# docs/lanes/fix-104.md, this list's record docs/lanes/fix-104-dups.md. The `syn` row's parents read
+# again on 2026-12-07, when `tokio-tungstenite` 0.30 and `thiserror` 2 closed eight rows.
 
 all, native | base64 | 0.22, 0.23 | bsv-rs ("0.22"), reqwest 0.12 and wiremock 0.6.2 (dev, pinned) against hyper-util 0.1.21; ends with a wiremock release on base64 0.23 (0.6.5, the newest, asks 0.22), then this crate and reqwest 0.13 with it
-all, native | block-buffer | 0.10, 0.12 | digest 0.10 under sha1 0.10 under tungstenite 0.24 (the `websocket` feature); ends with tokio-tungstenite 0.30, a slice of its own (it brings rand and thiserror pairs)
 all, native | core-foundation | 0.9, 0.10 | system-configuration 0.7 (hyper-util's macOS proxy lookup) against security-framework 3; ends with a hyper-util release on system-configuration 0.8 (0.1.21, the newest, asks 0.7)
-all, native | cpufeatures | 0.2, 0.3 | sha1 0.10 under tungstenite 0.24 (the `websocket` feature) against aes 0.9, sha1 0.11 and sha2 0.11; ends with tokio-tungstenite 0.30
-all, native | crypto-common | 0.1, 0.2 | digest 0.10 under sha1 0.10 under tungstenite 0.24 (the `websocket` feature) against the ciphers', curves' and hashes' lines; ends with tokio-tungstenite 0.30
-all, native | digest | 0.10, 0.11 | sha1 0.10 under tungstenite 0.24 (the `websocket` feature); ends with tokio-tungstenite 0.30
-all, native | getrandom | 0.2, 0.4 | rand_core 0.6 under rand 0.8 under tungstenite 0.24 (the `websocket` feature) against bsv-rs ("0.4", `wasm_js`), rand 0.10 (dev) and tempfile 3; ends with tokio-tungstenite 0.30
-all, native | rand | 0.8, 0.10 | tungstenite 0.24 (the `websocket` feature) against bsv-rs ("0.10", dev); ends with tokio-tungstenite 0.30
-all, native | rand_core | 0.6, 0.10 | rand 0.8 and rand_chacha 0.3 under tungstenite 0.24 (the `websocket` feature) against rand 0.10 (dev) and the curves' 0.14 line; ends with tokio-tungstenite 0.30
-all, native | sha1 | 0.10, 0.11 | tungstenite 0.24 (the `websocket` feature) against bsv-rs; ends with tokio-tungstenite 0.30
-all, native, wasm32, default | syn | 2, 3 | zerocopy-derive 0.8 (under rand 0.8's ppv-lite86 and criterion's half), thiserror-impl 1 and openssl-macros 0.1 (all, native); ends with zerocopy-derive and openssl-macros on syn 3 (each the newest, on syn 2); thiserror 2 alone moves no graph
+all, native, wasm32, default | syn | 2, 3 | zerocopy-derive 0.8 (under criterion's half, dev, in every graph) and openssl-macros 0.1 (all, native, through native-tls on Linux); ends with zerocopy-derive and openssl-macros on syn 3 (each the newest, on syn 2)
 all, native, default | windows-sys | 0.52, 0.61 | memory-stats 1.2.0 (dev, Windows) against tokio, mio, rustix and the rest; ends with a memory-stats release past 1.2.0 (the newest, of 2024-06-26)

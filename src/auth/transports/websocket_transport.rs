@@ -242,7 +242,7 @@ impl WebSocketTransport {
             }
         };
         let stream = tokio::io::join(std::io::Cursor::new(answer.to_vec()), tokio::io::sink());
-        tokio_tungstenite::client_async(request, stream)
+        tokio_tungstenite::client_async_with_config(request, stream, Some(connection_config()))
             .now_or_never()
             .map(|upgrade| upgrade.map(|_| ()).map_err(|e| connect_error(&e)))
     }
@@ -265,7 +265,7 @@ impl WebSocketTransport {
             })?;
         let (ws_stream, _response) = tokio::time::timeout(
             std::time::Duration::from_millis(self.connect_timeout_ms),
-            tokio_tungstenite::connect_async(request),
+            tokio_tungstenite::connect_async_with_config(request, Some(connection_config()), false),
         )
         .await
         .map_err(|_| {
@@ -306,6 +306,32 @@ impl WebSocketTransport {
         Ok(())
     }
 }
+
+/// The bounds of a connection, each set by name: the message and frame sizes
+/// a peer may send (64 MiB and 16 MiB), the write buffer (written to the
+/// socket once 128 KiB wait, and at every flush; no cap on what waits), the
+/// protocol's masking rule as written, and reads taken 4 KiB at a time. These
+/// are the figures the transport has always connected with, written here so
+/// that a release of the WebSocket library that moves its defaults moves none
+/// of them.
+pub(crate) fn connection_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+    tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(WEBSOCKET_MAX_MESSAGE_BYTES))
+        .max_frame_size(Some(WEBSOCKET_MAX_FRAME_BYTES))
+        .write_buffer_size(WEBSOCKET_WRITE_BUFFER_BYTES)
+        .max_write_buffer_size(usize::MAX)
+        .read_buffer_size(WEBSOCKET_READ_BUFFER_BYTES)
+        .accept_unmasked_frames(false)
+}
+
+/// The largest message a peer may send on a connection, in bytes (64 MiB).
+const WEBSOCKET_MAX_MESSAGE_BYTES: usize = 64 << 20;
+/// The largest frame a peer may send on a connection, in bytes (16 MiB).
+const WEBSOCKET_MAX_FRAME_BYTES: usize = 16 << 20;
+/// The write buffer of a connection, in bytes (128 KiB).
+const WEBSOCKET_WRITE_BUFFER_BYTES: usize = 128 * 1024;
+/// The size of one read from a connection's socket, in bytes (4 KiB).
+const WEBSOCKET_READ_BUFFER_BYTES: usize = 4 * 1024;
 
 /// What a receive loop clears when its connection ends: the stored sink, only
 /// while it is still this connection's.
@@ -358,9 +384,9 @@ async fn receive_loop(
         match frame {
             Some(Ok(msg)) => {
                 let text = match msg {
-                    Message::Text(t) => t,
-                    Message::Binary(b) => match String::from_utf8(b.clone()) {
-                        Ok(s) => s,
+                    Message::Text(t) => t.as_str().to_owned(),
+                    Message::Binary(b) => match std::str::from_utf8(&b) {
+                        Ok(s) => s.to_owned(),
                         Err(_) => continue,
                     },
                     Message::Close(_) => {
@@ -453,7 +479,7 @@ fn connect_error(e: &tokio_tungstenite::tungstenite::Error) -> Error {
 /// a connection already closed, a write after this side closed, a write
 /// buffer full, a frame past the size the library takes); any other failure
 /// may follow part of the frame ([`crate::TransportFault::MayHaveBeenReceived`],
-/// as the Socket.IO sink's failure is read). tungstenite 0.24 answers
+/// as the Socket.IO sink's failure is read). tungstenite answers
 /// `WriteBufferFull` before it formats this message's frame into its buffer
 /// (`FrameCodec::buffer_frame`), and keeps a pending pong that does not fit
 /// for later rather than returning it, so that arm left none of this message.
@@ -482,7 +508,7 @@ async fn write_frame(sink: &mut Option<WsSink>, json: String) -> Result<()> {
     let Some(open) = sink.as_mut() else {
         return Err(never_sent("WebSocket connection not available".into()));
     };
-    if let Err(e) = open.send(Message::Text(json)).await {
+    if let Err(e) = open.send(Message::Text(json.into())).await {
         // Drop connection on error (matches Go behavior)
         *sink = None;
         return Err(send_error(&e));
@@ -563,3 +589,7 @@ mod tests;
 #[cfg(all(test, feature = "websocket"))]
 #[path = "websocket_upgrade_door_1215_tests.rs"]
 mod upgrade_door_1215_tests;
+
+#[cfg(test)]
+#[path = "websocket_bounds_1338_tests.rs"]
+mod bounds_1338_tests;

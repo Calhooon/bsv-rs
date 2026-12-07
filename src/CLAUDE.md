@@ -199,7 +199,7 @@ ScriptResourceLimit(crate::script::ScriptResourceLimit),
 
 ```toml
 [dependencies]
-thiserror = "1.0"
+thiserror = "2"
 ```
 
 ## JSON body order census (#400)

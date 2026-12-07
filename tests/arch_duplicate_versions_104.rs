@@ -58,17 +58,18 @@ const SCRIPT: &str = ".github/scripts/duplicate_versions.py";
 const CI: &str = ".github/workflows/ci.yml";
 
 /// The rows of the list: one a crate held in more than one version in some graph.
-const ROWS: usize = 12;
+const ROWS: usize = 4;
 
 /// The rows naming each graph, in the list's order of graphs: `cargo deny`'s duplicate
-/// warnings on the same lockfile for `all`, `wasm32` and `default` (12, 1 and 2 since the
-/// library draws through `getrandom` 0.4 alone, `rand` 0.10 a development dependency, while
-/// tungstenite 0.24 under `websocket` keeps `rand` 0.8), `native` (`full,http,websocket`) the same twelve as `all`.
-const TOTALS: [(&str, usize); 4] = [("all", 12), ("native", 12), ("wasm32", 1), ("default", 2)];
+/// warnings on the same lockfile for `all`, `wasm32` and `default` (4, 1 and 2 since the
+/// `websocket` feature's `tokio-tungstenite` is on its 0.30 line, which shares the hashes and
+/// the random source with the rest of the graph), `native` (`full,http,websocket`) the same
+/// four as `all`.
+const TOTALS: [(&str, usize); 4] = [("all", 4), ("native", 4), ("wasm32", 1), ("default", 2)];
 
-/// The lines the rows hold, summed over the rows (twelve pairs): a row that
+/// The lines the rows hold, summed over the rows (four pairs): a row that
 /// admits a third line moves this, so it cannot be widened in the list alone.
-const LINES: usize = 24;
+const LINES: usize = 8;
 
 const RUN_TESTS: &str =
     "          python3 -B -m unittest discover -s .github/scripts -p 'test_duplicate_versions.py' || result=1\n";
@@ -337,27 +338,27 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&added),
         [
-            format!("{LIST}: 13 rows, pinned 12: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"),
-            format!("{LIST}: 13 rows name `all`, pinned 12: read the change, then move TOTALS in the same diff"),
-            format!("{LIST}: 13 rows name `native`, pinned 12: read the change, then move TOTALS in the same diff"),
-            format!("{LIST}: 26 lines over the rows, pinned 24: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"),
+            format!("{LIST}: 5 rows, pinned 4: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"),
+            format!("{LIST}: 5 rows name `all`, pinned 4: read the change, then move TOTALS in the same diff"),
+            format!("{LIST}: 5 rows name `native`, pinned 4: read the change, then move TOTALS in the same diff"),
+            format!("{LIST}: 10 lines over the rows, pinned 8: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"),
         ]
     );
 
-    let row = "all, native | sha1 | 0.10, 0.11 | ";
-    assert_eq!(list.matches(row).count(), 1, "the sha1 row");
-    let at = list.find(row).expect("sha1");
+    let row = "all, native | core-foundation | 0.9, 0.10 | ";
+    assert_eq!(list.matches(row).count(), 1, "the core-foundation row");
+    let at = list.find(row).expect("core-foundation");
     let end = at + list[at..].find('\n').expect("the row's end") + 1;
     let dropped = format!("{}{}", &list[..at], &list[end..]);
     let errors = list_errors(&dropped);
     assert_eq!(errors.len(), 4, "{errors:?}");
-    assert!(errors[0].contains("11 rows, pinned 12"), "{errors:?}");
+    assert!(errors[0].contains("3 rows, pinned 4"), "{errors:?}");
     assert!(
-        errors[3].contains("22 lines over the rows, pinned 24"),
+        errors[3].contains("6 lines over the rows, pinned 8"),
         "{errors:?}"
     );
 
-    let widened = list.replace(row, "all, native, wasm32 | sha1 | 0.10, 0.11 | ");
+    let widened = list.replace(row, "all, native, wasm32 | core-foundation | 0.9, 0.10 | ");
     assert_eq!(
         list_errors(&widened),
         [format!(
@@ -372,7 +373,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&by_a_line),
         [format!(
-            "{LIST}: 25 lines over the rows, pinned 24: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"
+            "{LIST}: 9 lines over the rows, pinned 8: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"
         )]
     );
 }
@@ -380,8 +381,8 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
 #[test]
 fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
     let list = arch_support::read(LIST);
-    let row = "all, native | sha1 | 0.10, 0.11 | ";
-    let at = list.find(row).expect("sha1");
+    let row = "all, native | core-foundation | 0.9, 0.10 | ";
+    let at = list.find(row).expect("core-foundation");
     let end = at + list[at..].find('\n').expect("the row's end");
     let with = |new: &str| format!("{}{new}{}", &list[..at], &list[end..]);
     let one = |text: String, needle: &str| {
@@ -391,26 +392,37 @@ fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
             "no `{needle}` in {errors:?}"
         );
     };
-    one(with("all, native | sha1 | 0.10, 0.11 |"), "sha1: no reason");
-    one(with("all, native | sha1 | 0.10, 0.11"), "3 cells, not");
     one(
-        with("native, all | sha1 | 0.10, 0.11 | r"),
+        with("all, native | core-foundation | 0.10, 0.11 |"),
+        "core-foundation: no reason",
+    );
+    one(
+        with("all, native | core-foundation | 0.10, 0.11"),
+        "3 cells, not",
+    );
+    one(
+        with("native, all | core-foundation | 0.10, 0.11 | r"),
         "each once in that order",
     );
     one(
-        with("all, all, native | sha1 | 0.10, 0.11 | r"),
+        with("all, all, native | core-foundation | 0.10, 0.11 | r"),
         "each once in that order",
     );
     one(
-        with("all, linux | sha1 | 0.10, 0.11 | r"),
+        with("all, linux | core-foundation | 0.10, 0.11 | r"),
         "each once in that order",
     );
     let form = "is not two or more distinct lines in order";
     for lines in REFUSED_LINES {
-        one(with(&format!("all, native | sha1 | {lines} | r")), form);
+        one(
+            with(&format!("all, native | core-foundation | {lines} | r")),
+            form,
+        );
     }
     for lines in READ_LINES {
-        let errors = list_errors(&with(&format!("all, native | sha1 | {lines} | r")));
+        let errors = list_errors(&with(&format!(
+            "all, native | core-foundation | {lines} | r"
+        )));
         assert!(
             !errors.iter().any(|e| e.contains(form)),
             "`{lines}` is refused: {errors:?}"
@@ -421,12 +433,12 @@ fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
         "`sha 1` is no crate name",
     );
     one(
-        with("all, native | rand_core | 0.10, 0.11 | r"),
-        "`rand_core` is not after `rand_core`",
+        with("all, native | base64 | 0.10, 0.11 | r"),
+        "`base64` is not after `base64`",
     );
     one(
         with("all, native | aaa | 0.10, 0.11 | r"),
-        "`aaa` is not after `rand_core`",
+        "`aaa` is not after `base64`",
     );
 }
 
