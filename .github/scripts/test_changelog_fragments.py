@@ -17,7 +17,13 @@ Held here, on planted trees in a scratch folder and on the repository's own tree
 - a release cut without the fold (the manifest's version with no section, or an empty one) is
   refused;
 - a new fragment's name is stamped with the time in UTC;
-- the repository's tree passes, and its assembled text holds every fragment.
+- the folder's own file (`changelog.d/README.md`) is no fragment: not refused, not assembled,
+  left by the fold; a folder of that name is refused as any other;
+- the repository's tree passes, and its assembled text holds every fragment;
+- the repository's tree folded on a scratch copy, with a version and a date of the test's own,
+  passes every checker of the plan step that reads the tree's documents: the guides, links,
+  rows, fragments and public surface checks, and the tests of the front pages, the guides
+  check, the links check, the breaks' reader, the line summary and the rows' writer.
 
 No test reaches the network.
 """
@@ -26,11 +32,15 @@ import contextlib
 from datetime import datetime, timezone
 import io
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 import changelog_fragments as cf
+import guides_check
 import front_pages as fp
 
 CHANGELOG = """# Changelog
@@ -183,7 +193,7 @@ class ChangelogFragments(unittest.TestCase):
     def test_a_file_not_named_in_the_form_is_refused(self):
         for name in ["entry.md", "20260102T030405Z-Upper.md", "20260102T030405-no-zone.md",
                      "20260102T030405Z-.md", "20260102T030405Z-a--b.md", "20260102T030405Z-a.txt",
-                     "2026-01-02-a.md", "README.md"]:
+                     "2026-01-02-a.md", "readme.md", "README.txt"]:
             with self.subTest(name):
                 tree = self.tree({name: ENTRY_OLDER})
                 code, out = tree.run("--check")
@@ -202,6 +212,25 @@ class ChangelogFragments(unittest.TestCase):
             f"changelog.d/{OLDER}: not a fragment's name; the form is "
             "`changelog.d/<YYYYMMDDTHHMMSSZ>-<slug>.md`"])
         self.assertEqual(cf.fragments(tree.root), [])
+
+    def test_the_folders_own_file_is_no_fragment_and_the_fold_leaves_it(self):
+        guide = "# The changelog between releases\n\nNo entry.\n"
+        tree = self.tree({cf.GUIDE: guide, OLDER: ENTRY_OLDER}, manifest=MANIFEST.replace("0.1.0", "0.2.0"))
+        self.assertEqual(cf.strays(tree.root), [])
+        self.assertEqual([name for name, _ in cf.fragments(tree.root)], [OLDER])
+        self.assertEqual(tree.run("assemble"), (0, "\n" + ENTRY_OLDER + "\n"))
+        self.assertEqual(tree.run("fold", "0.2.0", "2026-02-04")[0], 0)
+        self.assertEqual(tree.names(), [cf.GUIDE])
+        self.assertEqual((tree.root / cf.FOLDER / cf.GUIDE).read_text(encoding="utf-8"), guide)
+        self.assertEqual(tree.run("--check")[0], 0)
+        # a folder of that name is no file of the folder's own
+        tree = self.tree()
+        (tree.root / cf.FOLDER / cf.GUIDE).mkdir(parents=True)
+        code, out = tree.run("--check")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), [
+            f"changelog.d/{cf.GUIDE}: not a fragment's name; the form is "
+            "`changelog.d/<YYYYMMDDTHHMMSSZ>-<slug>.md`"])
 
     def test_a_stamp_that_is_no_date_and_time_of_the_calendar_is_refused(self):
         # fourteen digits in the form that name no time: a mistyped stamp would misorder its entry
@@ -433,6 +462,60 @@ class ChangelogFragments(unittest.TestCase):
         # every other section is the file's own
         file = (cf.ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertEqual(whole.split("\n## [", 2)[2], file.split("\n## [", 2)[2])
+
+
+# The checkers of the Test Suite's plan step that read the tree's documents, each run on the
+# folded copy as the step runs it: a command, or the tests of a script (`unittest`).
+FOLDED_CHECKS = (
+    ("guides_check.py", "--check"),
+    ("links_check.py", "--check"),
+    ("rows_from_sources.py", "--check"),
+    ("changelog_fragments.py", "--check"),
+    ("public_surface.py", "--check"),
+    ("unittest", "test_front_pages.py"),
+    ("unittest", "test_guides_check.py"),
+    ("unittest", "test_links_check.py"),
+    ("unittest", "test_changelog_breaks.py"),
+    ("unittest", "test_line_summary.py"),
+    ("unittest", "test_rows_from_sources.py"),
+)
+
+
+class TheFoldedTree(unittest.TestCase):
+    """A release's fold deletes every fragment; the tree it leaves is one every checker of the
+    documents passes, the folder the guides name standing with its own file."""
+
+    def test_the_repository_folded_on_a_scratch_copy_passes_every_check_of_its_documents(self):
+        scratch = tempfile.TemporaryDirectory(prefix="changelog-folded-")
+        self.addCleanup(scratch.cleanup)
+        copy = Path(scratch.name) / "tree"
+        # the repository's files as the guides check lists them (`walk` of `guides_check.py`)
+        for name in guides_check.walk(cf.ROOT):
+            source = cf.ROOT / name
+            if source.is_symlink() or not source.is_file():
+                continue
+            (copy / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, copy / name)
+        if not cf.fragments(copy):
+            # a tree just folded: one entry of the test's own, so the fold has something to write
+            (copy / cf.FOLDER).mkdir(exist_ok=True)
+            (copy / cf.FOLDER / OLDER).write_text(ENTRY_OLDER, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cf.main(["fold", "0.0.1-folded.1", "2000-01-01"], copy)
+        self.assertEqual(code, 0, out.getvalue())
+        scripts = copy / ".github" / "scripts"
+        for script, argument in FOLDED_CHECKS:
+            with self.subTest(f"{script} {argument}"):
+                if script == "unittest":
+                    argv = [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(scripts),
+                            "-p", argument]
+                else:
+                    argv = [sys.executable, "-B", str(scripts / script), argument]
+                run = subprocess.run(argv, cwd=copy, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        # the folder the guides name stands, holding its own file alone
+        self.assertEqual(sorted(p.name for p in (copy / cf.FOLDER).iterdir()), [cf.GUIDE])
 
 
 if __name__ == "__main__":

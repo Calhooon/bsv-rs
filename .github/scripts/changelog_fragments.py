@@ -16,6 +16,10 @@ shared one:
   opening line (`### Fixed: ... (#123)`), its paragraphs or bullets, its `Migration:` paragraph,
   and the `### Notes: cross-SDK parity` heading that belongs to it, if any; one entry a file.
 
+The folder keeps one file of its own, `changelog.d/README.md`, which states the form above for
+whoever opens the folder: it is no fragment, every command skips it by its name, and the fold
+leaves it, so the folder, which the guides name, stands after a release.
+
 `CHANGELOG.md`'s `[Unreleased]` section holds nothing between releases but the block
 `line_summary.py` writes while a line is in prerelease (between its two marker comments).
 
@@ -25,12 +29,12 @@ The commands:
   holds, then the fragments, the newest stamp ahead (two of one stamp by slug, whatever order
   the folder lists them in). Printed or returned to a caller (`assembled()`), never committed
   between releases.
-- `--check` exits 1, naming each fault, when a file under `changelog.d/` is not named in the
-  form or its stamp is no date and time of the calendar, a fragment does not parse as an entry
-  (the Release page's own reader, `entries()` of `front_pages.py`, lists none in it), does not
-  open with a `### ` heading, holds a second entry's heading, a `## ` heading or a line
-  summary marker, is a bare kind heading with several bullets (as many entries to that
-  reader), or is not ended by exactly one newline; when
+- `--check` exits 1, naming each fault, when a file under `changelog.d/` but its own
+  `README.md` is not named in the form or its stamp is no date and time of the calendar, a
+  fragment does not parse as an entry (the Release page's own reader, `entries()` of
+  `front_pages.py`, lists none in it), does not open with a `### ` heading, holds a second
+  entry's heading, a `## ` heading or a line summary marker, is a bare kind heading with
+  several bullets (as many entries to that reader), or is not ended by exactly one newline; when
   `CHANGELOG.md`'s `[Unreleased]` holds anything but the generated block; and when the section
   of the manifest's version is absent or empty (a release cut without the fold).
 - `fold <version> <date>` is the release pull request's one command: it writes
@@ -54,6 +58,8 @@ import line_summary as ls
 
 ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "changelog.d"
+# the folder's own file, no fragment: skipped by every command by its name, left by the fold
+GUIDE = "README.md"
 NAME = re.compile(r"^([0-9]{8}T[0-9]{6}Z)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -98,11 +104,17 @@ def fragments(root=ROOT):
 
 def strays(root=ROOT):
     """The names under `changelog.d/` that are no fragment's: a file not named in the form, one
-    whose stamp is no date and time, or a folder."""
+    whose stamp is no date and time, or a folder; the folder's own file (`GUIDE`) is none."""
     folder = Path(root) / FOLDER
     if not folder.is_dir():
         return []
-    return sorted(p.name for p in folder.iterdir() if named(p.name) is None or not p.is_file())
+    return sorted(p.name for p in folder.iterdir()
+                  if (named(p.name) is None or not p.is_file()) and not guide(p))
+
+
+def guide(path):
+    """Whether `path` is the folder's own file: `GUIDE`, a file, read case for case."""
+    return path.name == GUIDE and path.is_file()
 
 
 def fragment_refusals(name, text):
