@@ -2109,6 +2109,9 @@ const BUNDLES: &[(&str, &[(&str, &str)])] = &[
             // the node oracle's judge and harness tests (#97): sibling_judge.py and
             // sibling_harness.py on hermetic fixtures, on every pull request
             ("judge-tests", "judge-tests"),
+            // the workflows under actionlint, shellcheck on every `run:` block, and every
+            // action pinned by a full commit id (#1340)
+            ("workflows", "workflows"),
             ("vectors", "vectors"),
             ("fixtures", "fixtures"),
             ("front-page", "front page"),
@@ -3541,5 +3544,135 @@ fn the_documentation_step_builds_private_items_under_rustdocs_lint_group_1337() 
     assert_eq!(
         documentation_step_refusals_1337(&public_gone),
         ["Documentation: no public build"]
+    );
+}
+
+/// The lines of `checks`' `workflows` step (#1340): shellcheck and actionlint each fetched at
+/// the version the step names, its tarball checked against the step's SHA-256, actionlint run
+/// over every workflow with that shellcheck reading each `run:` block, then the pin grep.
+const WORKFLOWS_LINES_1340: &[&str] = &[
+    "          echo \"${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.tar.xz\" | sha256sum -c -\n",
+    "          echo \"${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tar.gz\" | sha256sum -c -\n",
+    "          \"$RUNNER_TEMP/bin/shellcheck\" --version | grep -Fx \"version: ${SHELLCHECK_VERSION}\"\n",
+    "          \"$RUNNER_TEMP/bin/actionlint\" -no-color -shellcheck \"$RUNNER_TEMP/bin/shellcheck\"\n",
+    "          if grep -nE '^\\s*-?\\s*uses:' .github/workflows/*.yml | grep -vE 'uses: (\\./|[^@ ]+@[0-9a-f]{40} # v)'; then\n",
+];
+
+/// The value of `key: <value>` in `text`'s first such line at any indent, or `None`.
+fn env_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix(&format!("{key}: ")))
+        .map(str::trim)
+}
+
+/// What is wrong with `checks`' `workflows` step in `ci` (#1340), beside the bundle's own rules:
+/// the step present, each tool at a version and a SHA-256 of 64 hex digits, the lines of
+/// `WORKFLOWS_LINES_1340`, no failure absorbed, and actionlint at the one version `docs` names.
+fn workflows_step_refusals_1340(ci: &str, docs: &str) -> Vec<String> {
+    let Some(checks) = block(ci, 2, "checks:") else {
+        return vec!["no `checks` job".to_string()];
+    };
+    let Some(step) = steps(&checks)
+        .into_iter()
+        .find(|s| s.lines().any(|l| l.trim() == "id: workflows"))
+    else {
+        return vec!["checks: no `workflows` step".to_string()];
+    };
+    let mut errors = Vec::new();
+    for tool in ["ACTIONLINT", "SHELLCHECK"] {
+        let version = env_value(&step, &format!("{tool}_VERSION"));
+        if !version.is_some_and(|v| {
+            !v.is_empty()
+                && v.split('.')
+                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        }) {
+            errors.push(format!("workflows: no `{tool}_VERSION` of digits and dots"));
+        }
+        let digest = env_value(&step, &format!("{tool}_SHA256"));
+        if !digest.is_some_and(|d| {
+            d.len() == 64
+                && d.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }) {
+            errors.push(format!("workflows: no `{tool}_SHA256` of 64 hex digits"));
+        }
+    }
+    for line in WORKFLOWS_LINES_1340 {
+        if !step.contains(line) {
+            errors.push(format!("workflows: no line `{}`", line.trim()));
+        }
+    }
+    for absorbing in ["continue-on-error", "|| true", "|| :"] {
+        if step.contains(absorbing) {
+            errors.push(format!("workflows: a failure is absorbed (`{absorbing}`)"));
+        }
+    }
+    let here = env_value(&step, "ACTIONLINT_VERSION");
+    let there = env_value(docs, "ACTIONLINT_VERSION");
+    if there.is_some() && here != there {
+        errors.push("workflows: actionlint at another version than docs.yml's".to_string());
+    }
+    errors
+}
+
+#[test]
+fn the_checks_job_lints_every_workflow_with_actionlint_and_shellcheck_1340() {
+    let ci = read(".github/workflows/ci.yml");
+    let docs = read(".github/workflows/docs.yml");
+    let errors = workflows_step_refusals_1340(&ci, &docs);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // the step gone (the job as it stood before #1340)
+    let gone = ci.replacen("        id: workflows\n", "        id: workflows-gone\n", 1);
+    assert_eq!(
+        workflows_step_refusals_1340(&gone, &docs),
+        ["checks: no `workflows` step"]
+    );
+    // each line of the step dropped is named
+    for line in WORKFLOWS_LINES_1340 {
+        let planted = ci.replacen(line, "", 1);
+        assert_eq!(
+            workflows_step_refusals_1340(&planted, &docs),
+            [format!("workflows: no line `{}`", line.trim())]
+        );
+    }
+    // actionlint run without the pinned shellcheck
+    let plain = ci.replacen(
+        " -no-color -shellcheck \"$RUNNER_TEMP/bin/shellcheck\"\n",
+        " -no-color\n",
+        1,
+    );
+    assert_eq!(
+        workflows_step_refusals_1340(&plain, &docs),
+        [format!(
+            "workflows: no line `{}`",
+            WORKFLOWS_LINES_1340[3].trim()
+        )]
+    );
+    // a failure absorbed
+    let absorbed = ci.replacen(
+        "-shellcheck \"$RUNNER_TEMP/bin/shellcheck\"\n",
+        "-shellcheck \"$RUNNER_TEMP/bin/shellcheck\" || true\n",
+        1,
+    );
+    assert!(workflows_step_refusals_1340(&absorbed, &docs)
+        .contains(&"workflows: a failure is absorbed (`|| true`)".to_string()));
+    // a digest that is not 64 hex digits, and a second version of actionlint
+    let short = ci.replacen(
+        "SHELLCHECK_SHA256: 8c3be12b",
+        "SHELLCHECK_SHA256: 8c3be12",
+        1,
+    );
+    assert_eq!(
+        workflows_step_refusals_1340(&short, &docs),
+        ["workflows: no `SHELLCHECK_SHA256` of 64 hex digits"]
+    );
+    let other = docs.replacen(
+        "ACTIONLINT_VERSION: 1.7.12",
+        "ACTIONLINT_VERSION: 1.7.11",
+        1,
+    );
+    assert_eq!(
+        workflows_step_refusals_1340(&ci, &other),
+        ["workflows: actionlint at another version than docs.yml's"]
     );
 }

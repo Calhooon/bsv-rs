@@ -38,7 +38,8 @@ permissions:
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
 # other seven wasm32 slices, the tests on a 32-bit target, the tests with the unstable
-# `a8-read-in-place` on), machete.yml, docs.yml (actionlint).
+# `a8-read-in-place` on), machete.yml, docs.yml (actionlint, which the `workflows` step of
+# `checks` also runs, #1340).
 # Documentation judges the commit
 # and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
 # `checks` since the small gates were bundled (docs/lanes/ci-speed-2.md).
@@ -1100,6 +1101,38 @@ jobs:
           trap 'if [ $? -eq 0 ]; then echo "PASS judge-tests"; else echo "FAIL judge-tests"; fi' EXIT
           python3 -B -m unittest discover -s .github/scripts -p 'test_sibling_*.py'
 
+      # The workflows linted on every pull request (#1340): actionlint, with shellcheck reading
+      # every `run:` block, each tool at one version, actionlint built from its release source
+      # and shellcheck taken from its release binary, each tarball pinned by sha256 (no
+      # third-party action); and every `uses:` of every workflow pinned by a full commit id with
+      # its version beside it. A few seconds beside the build the cache holds.
+      - name: workflows
+        id: workflows
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 454800bd4f854592bcfe79b161f71d56e35940eb7016e48a26dd356adc9d400a
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS workflows"; else echo "FAIL workflows"; fi' EXIT
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$RUNNER_TEMP/bin/shellcheck"
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" "https://github.com/rhysd/actionlint/archive/refs/tags/v${ACTIONLINT_VERSION}.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/actionlint-${ACTIONLINT_VERSION}" && go build -o "$RUNNER_TEMP/bin/actionlint" ./cmd/actionlint)
+          "$RUNNER_TEMP/bin/shellcheck" --version | grep -Fx "version: ${SHELLCHECK_VERSION}"
+          "$RUNNER_TEMP/bin/actionlint" -no-color -shellcheck "$RUNNER_TEMP/bin/shellcheck"
+          if grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml | grep -vE 'uses: (\./|[^@ ]+@[0-9a-f]{40} # v)'; then
+            echo "::error::a uses: line above is not pinned by a 40-hex commit sha with its version"
+            exit 1
+          fi
+
       # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
       # ts-stack corpus and the node's own fixtures
       - name: vectors
@@ -1248,6 +1281,7 @@ jobs:
             ${{ steps.mutants-entries.outcome }} mutants-entries
             ${{ steps.front-pages.outcome }} front-pages
             ${{ steps.judge-tests.outcome }} judge-tests
+            ${{ steps.workflows.outcome }} workflows
             ${{ steps.vectors.outcome }} vectors
             ${{ steps.fixtures.outcome }} fixtures
             ${{ steps.front-page.outcome }} front page

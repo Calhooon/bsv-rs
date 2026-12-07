@@ -144,7 +144,8 @@ each; which branches are open and how a change moves between them is
 [RELEASING.md](../RELEASING.md)'s. A tag `vX.Y.Z` is a release of record and
 `vX.Y.Z-beta.N` a prerelease; either runs `release.yml`, which re-runs CI, runs the measurement
 workflows (`bench.yml`, `msrv.yml`, `features.yml`, `machete.yml`,
-`docs.yml` for actionlint, off the push run since 2026-10-27) and publishes through
+`docs.yml` for actionlint, which a step of `checks` also runs on every pull
+request since #1340) and publishes through
 crates.io trusted publishing, nothing from a laptop: since 2026-11-12 the
 crate's setting on crates.io requires it, so no credential in the tree or on a
 host can publish this crate (`RELEASING.md` step 7). A prerelease tag is never

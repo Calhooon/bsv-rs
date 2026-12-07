@@ -272,7 +272,9 @@ each: `lint` carries Rustfmt, Clippy (`--all-targets --all-features`, then
 each published slice alone), deny, ratchet, and ruff and mypy over the repository's
 Python scripts (#1339); `checks` carries mutants-entries (#663),
 front-pages (`.github/scripts/test_front_pages.py` and `test_changelog_breaks.py`), judge-tests (#97: the node oracle's judge and
-its harness, `.github/scripts/test_sibling_*.py`), vectors, fixtures, front page
+its harness, `.github/scripts/test_sibling_*.py`), workflows (#1340: actionlint with
+shellcheck reading every `run:` block, and every action pinned by a full commit
+id), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, Documentation and wasm32 (combined). `main-in-beta`,
 `semver`, `beta-born` and the dependents jobs stay jobs of their own, on
 their own events. The guard refuses, naming the job and the gate:
