@@ -68,7 +68,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
 
     /// Create with custom network preset.
     pub fn with_network(wallet: W, config: KVStoreConfig, network: NetworkPreset) -> Self {
-        let resolver = LookupResolver::for_preset(network);
+        let resolver = LookupResolver::for_preset(network, config.beef_parse_budget.clone());
         Self::with_resolver(wallet, config, network, resolver)
     }
 
@@ -278,8 +278,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             || self.remove_internal(key, &controller, &options),
             || self.topic_broadcaster(),
             Error::KvStoreError,
-            // The default limits reproduce today's link exactly (bsv-rs #749).
+            // The default limits reproduce today's link exactly (bsv-rs #749);
+            // the configured parse budget bounds the base parse (bsv-rs#1244).
             crate::transaction::BeefLinkLimits::default(),
+            self.config.beef_parse_budget.clone(),
         )
         .await;
 
@@ -431,6 +433,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             TopicBroadcasterConfig {
                 network_preset: self.network_preset,
                 resolver: Some(Arc::clone(&self.resolver)),
+                beef_parse_budget: self.config.beef_parse_budget.clone(),
                 ..Default::default()
             },
         )
@@ -482,7 +485,11 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             LookupAnswer::OutputList { outputs } => {
                 for output in outputs {
                     // Reads only this output's own script; link nothing (#749 fold2, ruling 1).
-                    let Ok(tx) = Transaction::from_beef_subject(&output.beef, None) else {
+                    let Some(tx) = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+                        &output.beef,
+                        None,
+                        &self.config.beef_parse_budget,
+                    )) else {
                         continue;
                     };
 
@@ -666,6 +673,51 @@ mod tests {
         let config = KVStoreConfig::default();
         assert_eq!(config.service_name, "ls_kvstore");
         assert_eq!(config.topics, vec!["tm_kvstore"]);
+    }
+
+    /// The store forwards its configuration's parse budget to the internal
+    /// broadcaster it builds for the `ls_ship` discovery a `set` or `remove`
+    /// ends with (bsv-rs#1390). `BeefParseBudget` has no `PartialEq`, so the
+    /// broadcaster's budget is compared by `Debug`. RED if the internal
+    /// `TopicBroadcasterConfig` drops `self.config.beef_parse_budget` (the
+    /// broadcaster would discover under an unbounded default).
+    #[test]
+    fn the_internal_broadcaster_takes_the_stores_parse_budget_1390() {
+        use crate::transaction::BeefParseBudget;
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let store = super::GlobalKVStore::with_network(
+            crate::wallet::ProtoWallet::new(None),
+            KVStoreConfig::default().with_beef_parse_budget(low),
+            NetworkPreset::Mainnet,
+        );
+        let broadcaster = store.topic_broadcaster().expect("a broadcaster");
+        assert_ne!(
+            format!("{:?}", broadcaster.beef_parse_budget()),
+            format!("{:?}", BeefParseBudget::unbounded()),
+            "the store's configured budget reaches the internal broadcaster"
+        );
+    }
+
+    /// The store forwards its configuration's parse budget to the resolver
+    /// `with_network` builds for itself (bsv-rs#1390), so the resolver's own
+    /// reads and its default facilitator run under it. That resolver asks
+    /// the preset's hosts, so no hermetic lookup reaches it; the budget it
+    /// holds is compared by `Debug`. RED if `with_network` passes an
+    /// unbounded budget instead.
+    #[test]
+    fn the_stores_own_resolver_takes_its_configured_parse_budget_1390() {
+        use crate::transaction::BeefParseBudget;
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let store = super::GlobalKVStore::with_network(
+            crate::wallet::ProtoWallet::new(None),
+            KVStoreConfig::default().with_beef_parse_budget(low.clone()),
+            NetworkPreset::Mainnet,
+        );
+        assert_eq!(
+            format!("{:?}", store.resolver.beef_parse_budget()),
+            format!("{low:?}"),
+            "the store's configured budget reaches its own resolver"
+        );
     }
 
     #[test]

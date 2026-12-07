@@ -623,6 +623,30 @@ impl Transaction {
         Self::from_beef(beef, txid)
     }
 
+    /// As [`from_beef_with_limits`](Self::from_beef_with_limits), but also with
+    /// an explicit [`BeefParseBudget`] on the per-element struct overhead the
+    /// in-memory parse adds, refused before the frame is built, beside the
+    /// link [`BeefLinkLimits`](crate::transaction::BeefLinkLimits) bound on the
+    /// ancestry re-materialization. The one door for a reader of an outside
+    /// party's answer that both links its ancestry and bounds the base parse.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// parse's per-element struct overhead or the link re-materialization would
+    /// pass its bound, or an error as
+    /// [`from_beef_with_limits`](Self::from_beef_with_limits) does.
+    pub fn from_beef_with_limits_and_parse_budget(
+        beef: &[u8],
+        txid: Option<Txid>,
+        limits: &crate::transaction::BeefLinkLimits,
+        budget: &BeefParseBudget,
+    ) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_frame(beef, &mut meter)?;
+        Self::from_beef_with_limits(beef, txid, limits)
+    }
+
     /// As [`from_atomic_beef`](Self::from_atomic_beef), but with an explicit
     /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
     /// parse adds, refused before the frame is built; see

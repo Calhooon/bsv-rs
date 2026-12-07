@@ -20,7 +20,7 @@
 
 use super::result_values::projected_bytes;
 use crate::primitives::SeededHashSet;
-use crate::transaction::Beef;
+use crate::transaction::{Beef, BeefParseBudget};
 use crate::wallet::{
     CreateActionArgs, InternalizeActionArgs, Outpoint, ReviewActionResult,
     ReviewActionResultStatus, ReviewActionsRefusal, SendWithResult, SendWithResultStatus,
@@ -119,8 +119,9 @@ pub(super) fn read(
     call: &str,
     request: Option<&ReviewRequest<'_>>,
     binding: &Value,
+    budget: &BeefParseBudget,
 ) -> Error {
-    match read_members(body, call, request, binding) {
+    match read_members(body, call, request, binding, budget) {
         Ok(refusal) => Error::WalletReviewActions(Box::new(refusal)),
         Err(error) => error,
     }
@@ -131,6 +132,7 @@ fn read_members(
     call: &str,
     request: Option<&ReviewRequest<'_>>,
     binding: &Value,
+    budget: &BeefParseBudget,
 ) -> Result<ReviewActionsRefusal, Error> {
     let data = (body.as_object()).ok_or_else(|| refused("Invalid wallet error envelope"))?;
     if data.get("isError") != Some(&Value::Bool(true)) || !safe_integer(data.get("code")) {
@@ -147,7 +149,7 @@ fn read_members(
     };
     let send_with = match &request.binding {
         Binding::Action { send_with } => send_with,
-        Binding::Internalize { tx } => return internalize_members(data, tx),
+        Binding::Internalize { tx } => return internalize_members(data, tx, budget),
     };
     if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
         return Err(refused("Invalid wallet error sendWithResults"));
@@ -160,7 +162,7 @@ fn read_members(
     let action = action_result(data, request)?;
     let mut allowed: SeededHashSet<String> = send_with.iter().map(Txid::to_string).collect();
     allowed.extend(action.txid.map(|t| t.to_string()));
-    let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
+    let results = review_action_results(data.get("reviewActionResults"), &allowed, budget)?;
     Ok(ReviewActionsRefusal::with_members(
         results,
         action.send_with_results,
@@ -177,6 +179,7 @@ fn read_members(
 fn internalize_members(
     data: &Map<String, Value>,
     tx: &[u8],
+    budget: &BeefParseBudget,
 ) -> Result<ReviewActionsRefusal, Error> {
     const CALL: &str = "internalizeAction";
     for member in ["tx", "noSendChange", "signableTransaction"] {
@@ -188,8 +191,12 @@ fn internalize_members(
         return Err(refused("Invalid wallet error sendWithResults"));
     }
     let wrong_txid = || refused("Invalid wallet error txid");
-    let subject = (Beef::from_binary(tx).ok())
-        .and_then(|beef| beef.atomic_txid)
+    // The request's `tx` is a counterparty transaction the caller passed to
+    // internalize; its parse takes the configured budget and a decline is its
+    // own answer, not a txid refusal (bsv-rs#1390).
+    let subject = Beef::from_binary_with_parse_budget(tx, budget)
+        .map_err(|e| if e.is_decline() { e } else { wrong_txid() })?
+        .atomic_txid
         .ok_or_else(wrong_txid)?;
     let txid = hex32(data.get("txid").ok_or_else(wrong_txid)?, CALL, "txid")?;
     if txid != subject {
@@ -204,7 +211,7 @@ fn internalize_members(
         return Err(refused("Invalid wallet error sendWithResults"));
     }
     let allowed = SeededHashSet::from_iter([subject.to_string()]);
-    let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
+    let results = review_action_results(data.get("reviewActionResults"), &allowed, budget)?;
     Ok(ReviewActionsRefusal::with_members(
         results,
         sends,
@@ -368,6 +375,7 @@ fn send_with_results(value: Option<&Value>, call: &str) -> Result<Vec<SendWithRe
 fn review_action_results(
     value: Option<&Value>,
     allowed: &SeededHashSet<String>,
+    budget: &BeefParseBudget,
 ) -> Result<Vec<ReviewActionResult>, Error> {
     let whole = || refused("Invalid wallet error reviewActionResults");
     let items = value.and_then(Value::as_array).ok_or_else(whole)?;
@@ -376,7 +384,7 @@ fn review_action_results(
     }
     let mut reviewed = SeededHashSet::default();
     (items.iter().enumerate())
-        .map(|(index, item)| review_action_result(index, item, allowed, &mut reviewed))
+        .map(|(index, item)| review_action_result(index, item, allowed, &mut reviewed, budget))
         .collect()
 }
 
@@ -395,6 +403,7 @@ fn review_action_result(
     item: &Value,
     allowed: &SeededHashSet<String>,
     reviewed: &mut SeededHashSet<String>,
+    budget: &BeefParseBudget,
 ) -> Result<ReviewActionResult, Error> {
     let result = item.as_object().ok_or_else(|| at(index, ""))?;
     let txid = (result.get("txid").and_then(Value::as_str))
@@ -417,7 +426,7 @@ fn review_action_result(
     }
     let competing_txs = txs.map(|v| competing_txs(index, v, &txid)).transpose()?;
     let competing_beef = (beef)
-        .map(|v| competing_beef(index, v, competing_txs.as_deref()))
+        .map(|v| competing_beef(index, v, competing_txs.as_deref(), budget))
         .transpose()?;
     Ok(ReviewActionResult {
         // Always a transaction's id here: a result whose txid is the empty
@@ -454,11 +463,24 @@ fn competing_txs(index: usize, value: &Value, reviewed: &str) -> Result<Vec<Stri
 /// `competingBeef` (`HTTPWalletJSON.ts:179-194`): with one competing txid
 /// at least, bytes, a BEEF read whole (`Beef.fromBinaryStrict`) holding
 /// every competing txid.
-fn competing_beef(index: usize, value: &Value, txids: Option<&[String]>) -> Result<Vec<u8>, Error> {
+fn competing_beef(
+    index: usize,
+    value: &Value,
+    txids: Option<&[String]>,
+    budget: &BeefParseBudget,
+) -> Result<Vec<u8>, Error> {
     let refused = || at(index, ".competingBeef");
     let txids = txids.filter(|t| !t.is_empty()).ok_or_else(refused)?;
     let bytes = projected_bytes(value).ok_or_else(refused)?;
-    let beef = Beef::from_binary(&bytes).map_err(|_| refused())?;
+    // A parse-budget decline is local policy, its own answer: it surfaces as
+    // the decline, not as a malformed `competingBeef` member (bsv-rs#1390).
+    let beef = Beef::from_binary_with_parse_budget(&bytes, budget).map_err(|e| {
+        if e.is_decline() {
+            e
+        } else {
+            refused()
+        }
+    })?;
     // The BEEF's doors take a `Txid` (#843b); each text here is 64 hex digits.
     let held = |t: &String| t.parse().is_ok_and(|t| beef.find_txid(t).is_some());
     if !txids.iter().all(held) {

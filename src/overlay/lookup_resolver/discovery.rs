@@ -115,9 +115,9 @@ impl LookupResolver {
                     // A refused output is skipped, the tracker still a
                     // success, as the reference's `continue` (`:2197-2213`,
                     // #786), before the tracker's share is counted.
-                    let named = outputs
-                        .iter()
-                        .filter_map(|output| Self::parse_slap_token(output, service).ok());
+                    let named = outputs.iter().filter_map(|output| {
+                        Error::read_or_skip(self.parse_slap_token(output, service))
+                    });
                     sources.push(earliest_distinct(named, share));
                 }
                 // A tracker's question is the reference's tracked call too
@@ -127,8 +127,12 @@ impl LookupResolver {
                 Ok(LookupAnswer::Formula { .. }) => self
                     .reputation_tracker
                     .record_failure(&tracker, Some("Invalid lookup response")),
-                // A resource limit is neutral: nothing recorded (`:2415`, #775)
-                Err(Error::OverlayResourceLimit(_)) => {}
+                // A resource limit is neutral: nothing recorded (`:2415`, #775).
+                // A parse-budget decline is local policy, neutral too: the
+                // default facilitator names it `beefParseBudget` as an
+                // `OverlayResourceLimit`, an injected one may answer
+                // `BeefResourceLimit` (bsv-rs#1390).
+                Err(Error::OverlayResourceLimit(_) | Error::BeefResourceLimit(_)) => {}
                 // A rejection of the request's form is neutral for a tracker
                 // too (`ts-stack@57c5f130` `LookupResolver.ts:2052`, `:2494`, #1070)
                 Err(Error::OverlayLookupRejected(_)) => {}

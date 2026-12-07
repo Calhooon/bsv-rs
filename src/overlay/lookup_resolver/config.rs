@@ -9,6 +9,7 @@ use crate::overlay::{
     },
 };
 use crate::primitives::SeededHashMap;
+use crate::transaction::BeefParseBudget;
 use std::sync::Arc;
 
 /// Configuration for the lookup resolver.
@@ -71,6 +72,10 @@ pub struct LookupResolverConfig {
     /// The lookup client's limits, the reference's defaults (#775, #785):
     /// a response's bytes and outputs, a query's bytes, the hosts kept.
     pub limits: LookupLimits,
+    /// The in-memory parse budget applied when a lookup output's BEEF is
+    /// read (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a
+    /// read is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -91,6 +96,7 @@ impl Default for LookupResolverConfig {
             tx_memo_ttl_ms: DEFAULT_TX_MEMO_TTL_MS,
             tx_memo_max_entries: DEFAULT_TX_MEMO_MAX_ENTRIES,
             limits: LookupLimits::default(),
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -172,6 +178,13 @@ impl LookupResolverConfig {
     #[must_use]
     pub fn with_limits(mut self, value: LookupLimits) -> Self {
         self.limits = value;
+        self
+    }
+
+    /// Sets the in-memory parse budget for a lookup output's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
         self
     }
 }

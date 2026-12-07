@@ -13,6 +13,23 @@ use crate::wallet::{
 use crate::{Error, Result};
 
 impl<W: WalletInterface> RegistryClient<W> {
+    /// The record re-derived from its own BEEF and the operator judged by the
+    /// definition its output carries (`authenticateRegistryRecord`,
+    /// `RegistryClient.ts:453-513`, #1075), read under the configured parse
+    /// budget; the one door `revoke_own_registry_entry` and `update_definition`
+    /// both authenticate through. Returns the re-derived record and the wallet's
+    /// identity key the operator was judged by (the update reuses the key).
+    async fn authenticated_owned(
+        &self,
+        record: &RegistryRecord,
+    ) -> Result<(RegistryRecord, String)> {
+        let authenticated =
+            authenticate::authenticate_record(record, &self.config.beef_parse_budget)?;
+        let identity_key = self.get_identity_key_hex().await?;
+        authenticate::owned_by(&authenticated, &identity_key)?;
+        Ok((authenticated, identity_key))
+    }
+
     // =========================================================================
     // Management Methods
     // =========================================================================
@@ -68,7 +85,9 @@ impl<W: WalletInterface> RegistryClient<W> {
         // listOwnRegistryEntries (`RegistryClient.ts:407-450`): each listed
         // output re-derived from the listing's BEEF, read once, its locking
         // script and definition the BEEF's, an output that fails skipped (#1075)
-        let Some(listed) = authenticate::ListedBeef::read(list_result.beef) else {
+        let Some(listed) =
+            authenticate::ListedBeef::read(list_result.beef, &self.config.beef_parse_budget)
+        else {
             return Ok(Vec::new());
         };
         let records = list_result
@@ -127,12 +146,9 @@ impl<W: WalletInterface> RegistryClient<W> {
             ));
         }
 
-        // The record re-derived from its own BEEF, then the operator judged by
-        // the definition its output carries (`authenticateRegistryRecord`,
-        // `RegistryClient.ts:453-513`, called at `:524`; #1075)
-        let authenticated = authenticate::authenticate_record(record)?;
-        let identity_key = self.get_identity_key_hex().await?;
-        authenticate::owned_by(&authenticated, &identity_key)?;
+        // Re-derive the record from its own BEEF and judge its operator
+        // (`authenticateRegistryRecord`, `RegistryClient.ts:453-513`, `:524`; #1075).
+        let (authenticated, _identity_key) = self.authenticated_owned(record).await?;
         let record = &authenticated;
 
         let def_type = record.get_definition_type();
@@ -280,12 +296,9 @@ impl<W: WalletInterface> RegistryClient<W> {
             ));
         }
 
-        // The record re-derived from its own BEEF, then the operator judged by
-        // the definition its output carries (`authenticateRegistryRecord`,
-        // `RegistryClient.ts:453-513`, called at `:594`; #1075)
-        let authenticated = authenticate::authenticate_record(record)?;
-        let identity_key = self.get_identity_key_hex().await?;
-        authenticate::owned_by(&authenticated, &identity_key)?;
+        // Re-derive the record from its own BEEF and judge its operator
+        // (`authenticateRegistryRecord`, `RegistryClient.ts:453-513`, `:594`; #1075).
+        let (authenticated, identity_key) = self.authenticated_owned(record).await?;
         let record = &authenticated;
 
         // Verify the updated data matches the record type

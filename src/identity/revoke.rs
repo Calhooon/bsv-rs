@@ -88,23 +88,32 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
         }
         let broadcaster = Arc::new(TopicBroadcaster::new(
             vec!["tm_identity".to_string()],
-            TopicBroadcasterConfig {
-                network_preset: self.config.network_preset,
-                facilitator: self.facilitator.clone(),
-                ..Default::default()
-            },
+            self.broadcaster_config(),
         )?);
         for revelation in &revelations {
             with_wallet_double_spend_retry(
                 || self.spend(revelation, &broadcaster),
                 || Ok(broadcaster.clone()),
                 Error::IdentityError,
-                // The default limits reproduce today's link exactly (bsv-rs #749).
+                // The default limits reproduce today's link exactly (bsv-rs #749);
+                // the configured parse budget bounds the base parse (bsv-rs#1244).
                 crate::transaction::BeefLinkLimits::default(),
+                self.config.beef_parse_budget.clone(),
             )
             .await?;
         }
         Ok(())
+    }
+
+    /// The spend's broadcaster configuration: the client's network, its
+    /// broadcast facilitator and its parse budget (bsv-rs#1390).
+    fn broadcaster_config(&self) -> TopicBroadcasterConfig {
+        TopicBroadcasterConfig {
+            network_preset: self.config.network_preset,
+            facilitator: self.facilitator.clone(),
+            beef_parse_budget: self.config.beef_parse_budget.clone(),
+            ..Default::default()
+        }
     }
 
     fn protocol(&self) -> Result<Protocol> {
@@ -187,11 +196,11 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
         identity_key: &str,
         locking_key: &str,
     ) -> Option<Revelation> {
-        // Only the subject's own output is read here (and its id below), never
-        // the input ancestry; the subject door links nothing, so an overlay
-        // lookup answer cannot make this call re-materialize an ancestry it does
-        // not use (bsv-rs #749).
-        let tx = Transaction::from_beef_subject(&output.beef, None).ok()?;
+        // The subject's own output alone, its ancestry never linked (bsv-rs
+        // #749); a declined or unreadable output skipped (bsv-rs#1390).
+        let budget = &self.config.beef_parse_budget;
+        let read = Transaction::from_beef_subject_with_budget(&output.beef, None, budget);
+        let tx = Error::read_or_skip(read)?;
         let source = tx.outputs().get(output.output_index as usize)?;
         let token = decode_revocation_token(&source.locking_script)?;
         if token.fields.len() != 2

@@ -148,6 +148,7 @@ pub struct LookupResolverConfig {
     pub tx_memo_ttl_ms: u64,            // Default 10 min
     pub tx_memo_max_entries: usize,      // Default 4096
     pub limits: LookupLimits,            // The reference's defaults (#775, #785)
+    pub beef_parse_budget: BeefParseBudget, // #1390: forwarded to the output's BEEF read; unbounded by default
 }
 
 impl LookupResolverConfig {
@@ -162,6 +163,7 @@ impl LookupResolverConfig {
     pub fn with_tx_memo_ttl_ms(self, value: u64) -> Self
     pub fn with_tx_memo_max_entries(self, value: usize) -> Self
     pub fn with_limits(self, value: LookupLimits) -> Self
+    pub fn with_beef_parse_budget(self, value: BeefParseBudget) -> Self // #1390
 }
 
 impl LookupResolver {
@@ -206,6 +208,7 @@ pub struct TopicBroadcasterConfig {
     pub require_ack_from_all_hosts: RequireAck,       // Default: None
     pub require_ack_from_any_host: RequireAck,         // Default: All
     pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
+    pub beef_parse_budget: BeefParseBudget, // #1390: forwarded to a discovered output's BEEF read; unbounded by default
 }
 
 impl TopicBroadcasterConfig {
@@ -216,6 +219,7 @@ impl TopicBroadcasterConfig {
     pub fn with_require_ack_from_all_hosts(self, value: RequireAck) -> Self
     pub fn with_require_ack_from_any_host(self, value: RequireAck) -> Self
     pub fn with_require_ack_from_specific_hosts(self, value: impl IntoIterator<Item = (String, RequireAck)>) -> Self
+    pub fn with_beef_parse_budget(self, value: BeefParseBudget) -> Self // #1390
 }
 
 pub enum RequireAck { None, Any, Some(Vec<String>), All }
@@ -439,3 +443,7 @@ Overlay operations use `Error::OverlayError(String)`, save the two HTTPS facilit
 ## Open structs (#843's structs change)
 
 `OutputListItem` (`OutputListItem::new(beef, output_index)`, `with_context`, `with_txid`; it gained `txid` with #735), `HostResponse` (`success`, `failure`, and a `with_` setter per field since #843's wallet shapes change, as `LookupLimits` and `LookupRequestOptions` have: the census's list of structs excused a setter is gone) and `RankChangeEvent` (`RankChangeEvent::new(host, old_rank, new_rank, reason)`; declared in `rank_change_receiver.rs` since, the tracker's file only shrinking; `overlay::RankChangeEvent` and `overlay::host_reputation_tracker::RankChangeEvent` as before) are `#[non_exhaustive]` since #843's structs change (the decisions of 2026-11-17 recorded on #843), each pinned by its `compile_fail` doc test and `assert_no_drop!`; their JSON and wire bytes are unchanged. Literal on purpose (rows of the census's `Literal` class): `ServiceMetadata` (a consumer builds 62 by literal) and `OverlayAdminTokenData` (the advertisement token's four data fields). `Protocol` stands beside `wallet::Protocol` on purpose (its rustdoc, its census row and its row of `KEPT` in `tests/arch_one_public_name_843.rs` say why); it is closed.
+
+## Parse budget at the facilitator, historian and competing-evidence read (#1390)
+
+The default `HttpsOverlayLookupFacilitator` carries a `beef_parse_budget` (bsv-rs#1244) the resolver sets from `LookupResolverConfig` when it builds the default facilitator; it is forwarded through `parse_binary_lookup_response` (now in `facilitators/binary_answer.rs` beside `atomic_outputs`) to `Beef::from_binary_with_parse_budget`. `Historian` and `SyncHistorian` each take `with_beef_parse_budget`, and `wallet_retry::with_wallet_double_spend_retry` carries one for the competing double-spend evidence read; all three read through the new `Transaction::from_beef_with_limits_and_parse_budget`, which carries the `BeefLinkLimits` link bound and the parse budget together. Unbounded by default.

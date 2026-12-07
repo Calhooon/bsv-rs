@@ -31,8 +31,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             || self.set_tokens(key, controller, protocol_id, options, &locking_script),
             || self.topic_broadcaster(),
             Error::KvStoreError,
-            // The default limits reproduce today's link exactly (bsv-rs #749).
+            // The default limits reproduce today's link exactly (bsv-rs #749);
+            // the configured parse budget bounds the base parse (bsv-rs#1244).
             crate::transaction::BeefLinkLimits::default(),
+            self.config.beef_parse_budget.clone(),
         )
         .await
     }

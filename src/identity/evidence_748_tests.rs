@@ -66,7 +66,7 @@ fn rebuilt(name: &str) -> (build::Built, sdk::transaction::Beef, serde_json::Val
 /// `parse_evidence`'s answer in the vector's form: the selected txid, or
 /// `refused: Transaction evidence: <code>`, and the line.
 fn judged(beef: &[u8]) -> (String, Option<&'static str>) {
-    match parse_evidence(beef, 0) {
+    match parse_evidence(beef, 0, &crate::transaction::BeefParseBudget::unbounded()) {
         Ok(tx) => (tx.id(), None),
         Err(r) => (
             format!("refused: Transaction evidence: {}", r.code.as_str()),
