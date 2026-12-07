@@ -6,8 +6,11 @@
 //!   `rows` beside them, so no pull request, push, tag, schedule or call starts it;
 //! - its permissions: none at the workflow's level, and in each job `contents: read` alone; no
 //!   line reads a secret and no job dispatches a workflow;
-//! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure`, and the
-//!   script runs both tools (`--tool=callgrind` and `--tool=dhat`); the last job, `stage1`,
+//! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure` on three
+//!   sides, A, B and A' (`again`, A counted a second time on a runner of its own), and the
+//!   script runs both tools (`--tool=callgrind` and `--tool=dhat`) by one recipe on every side
+//!   (the counted process under `setarch -R`, in an environment it writes whole, with its
+//!   entropy library preloaded) and reads A' beside A; the last job, `stage1`,
 //!   needs the plan and the counts, runs under `always()` and writes the comparison
 //!   (`speed_stage1.py compare`) into the artifact `stage1`;
 //! - the scripts that judge: every job but the plan runs the dispatched commit's copy of the
@@ -43,11 +46,20 @@ const DECIDING: &[(&str, &str)] = &[
         "counts",
         "../guards/.github/scripts/speed_stage1.py measure",
     ),
+    ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
 ];
 
 /// The tools the script runs each row under.
 const TOOLS: [&str; 2] = ["--tool=callgrind", "--tool=dhat"];
+
+/// The script's lines of the one recipe and of A's second count, each held in its text.
+const RECIPE: [&str; 4] = [
+    "platform.machine(), \"-R\", valgrind",
+    "env[\"LD_PRELOAD\"] = str(shim)",
+    "SIDES = (\"base\", \"head\", \"again\")",
+    "a[0] != again[0]",
+];
 
 /// The keys under a job's `permissions:` (at six spaces), as `name: value`.
 fn permissions(lines: &[&str]) -> Option<Vec<String>> {
@@ -146,6 +158,11 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
     for tool in TOOLS {
         if !script.contains(&format!("\"{tool}\"")) {
             errors.push(format!("speed_stage1.py: runs no row under `{tool}`"));
+        }
+    }
+    for needle in RECIPE {
+        if !script.contains(needle) {
+            errors.push(format!("speed_stage1.py: no longer holds `{needle}`"));
         }
     }
     if let Some((_, lines)) = jobs.iter().find(|(job, _)| job == "stage1") {
@@ -314,6 +331,20 @@ fn a_count_or_the_record_dropped_is_refused_1345() {
         ),
         "runs no row under `--tool=dhat`",
     );
+}
+
+#[test]
+fn a_second_count_of_a_or_the_one_recipe_dropped_is_refused_1345() {
+    refused(
+        &planted(|t| t.replacen("side: [base, head, again]", "side: [base, head]", 1)),
+        "counts: no longer runs `side: [base, head, again]`",
+    );
+    for needle in RECIPE {
+        refused(
+            &errors(&workflows(), &script().replace(needle, "")),
+            &format!("speed_stage1.py: no longer holds `{needle}`"),
+        );
+    }
 }
 
 #[test]

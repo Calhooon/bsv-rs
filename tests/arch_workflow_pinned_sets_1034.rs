@@ -1644,7 +1644,7 @@ static EXPRESSIONS: [(&str, &str, &str); 629] = [
     ("speed-stage1.yml", "jobs/counts/env/BSV_BENCH_ARTIFACT_DIR", "${{ github.workspace }}"),
     ("speed-stage1.yml", "jobs/counts/env/BSV_SCRIPT_CORPUS", "${{ github.workspace }}"),
     ("speed-stage1.yml", "jobs/counts/env/CARGO_TARGET_DIR", "${{ github.workspace }}"),
-    ("speed-stage1.yml", "jobs/counts/env/SHA", "${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/counts/env/SHA", "${{ matrix.side == 'head' && needs.plan.outputs.head || needs.plan.outputs.base }}"),
     ("speed-stage1.yml", "jobs/counts/env/SIDE", "${{ matrix.side }}"),
     ("speed-stage1.yml", "jobs/counts/name", "${{ matrix.bench }}"),
     ("speed-stage1.yml", "jobs/counts/name", "${{ matrix.side }}"),

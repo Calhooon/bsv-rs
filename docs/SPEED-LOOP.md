@@ -93,16 +93,23 @@ Each row runs alone, its routine once, in Criterion's test mode under
 `valgrind --tool=dhat` (the blocks and bytes allocated inside it), twice under
 each tool (a row timed through `iter_batched` or `iter_batched_ref` counts its
 setup closure too, which Criterion calls inside the frame the counts are taken
-at, and is named so in the record); both commits are built by one toolchain on
-one runner image with one lockfile and one script corpus. The artifact `stage1`
-holds `stage1.json`: every row's counts on both commits, the rows whose counts
+at, and is named so in the record). Every side is built and counted by one
+recipe: one toolchain on one runner image with one checkout path, one lockfile
+and one script corpus, and the counted process run with one environment written
+whole by the script, address-space randomization off and a preloaded library
+that answers every entropy call with one fixed stream, so a bench that draws a
+key or a hasher's seed in its process draws the same one on every side. A is
+counted a second time, A', on a runner of its own. The artifact `stage1`
+holds `stage1.json`: every row's counts on A, B and A', the rows whose counts
 moved and those of them the `rows` input does not claim, the rows whose counts
 hold their setup (each also read as moved or not by its counts, as any row),
-and, named apart and never read as moved, the rows whose count a side's own two
-runs disagree on. A change whose
+and, named apart with every reading and never read as moved or same, the rows
+whose count a side's own two runs disagree on or A and A' read differently; a
+claimed row among those is one the run says it cannot judge. A count is equal
+or it is not: no tolerance is read. A change whose
 counts move on no row it claims is not worth the quiet host's minutes; a row
-whose counts moved and that the change does not claim is added to its
-measurement. The counts decide no verdict of the table: a `KEEP` is still the
+whose counts moved, or a row whose counts are not exact on the run, that the
+change does not claim is added to its measurement. The counts decide no verdict of the table: a `KEEP` is still the
 quiet host's timing. The benches `numbers_large`, `beef_stream_memory` and
 `wallet_http` are not read there, each for the reason the script names.
 

@@ -163,8 +163,11 @@ or tag starts it and no required check is one of its jobs
 (`tests/arch_speed_guards_1344.rs`).
 The counts of every bench row on a speed change's two commits are read by
 `speed-stage1.yml` (#1345), started by a dispatch alone: each row's routine once
-under callgrind and under valgrind's DHAT, the instructions, blocks and bytes on both
-commits compared and the moved rows named. It gates nothing: no pull request, push or
+under callgrind and under valgrind's DHAT, by one recipe on every side (one
+environment, address-space randomization off, one fixed entropy stream), the
+instructions, blocks and bytes on both commits compared, A counted a second time
+beside them, and the moved rows named; a count that A's two counts disagree on is
+unstable, never moved. It gates nothing: no pull request, push or
 tag starts it and no required check is one of its jobs
 (`tests/arch_speed_stage1_1345.rs`).
 CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measurement
