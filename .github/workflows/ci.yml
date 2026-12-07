@@ -11,8 +11,7 @@ on:
   # contexts ci.yml reports answer here; sibling-judge, the App's check, is not one of them)
   merge_group:
     branches: [main]
-  # sync-main-into-beta.yml starts the suite on its PR's branch: a PR or a push made with the
-  # GITHUB_TOKEN starts no workflow, a workflow_dispatch does
+  # a dispatch runs the suite on the ref it names (the nightly's, the weekly's, one by hand)
   workflow_dispatch:
   # release.yml runs these same jobs on a version tag before it publishes
   workflow_call:
@@ -32,8 +31,8 @@ permissions:
 # judges nothing. A group of main's merge queue (`merge_group`) runs the contexts of main's
 # required set ci.yml reports (sibling-judge, the App's, is not one of them):
 # the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
-# base commit, `beta-born` and `dependents` as on a push to main. A dispatch (the nightly's on each line, the sync's on its
-# branch) and a tag's call from release.yml add the five other test cells and run `dependents` on
+# base commit, `beta-born` and `dependents` as on a push to main. A dispatch (the nightly's on each line, one by hand) and a
+# tag's call from release.yml add the five other test cells and run `dependents` on
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
@@ -49,7 +48,7 @@ permissions:
 #
 # a newer push to the same branch or PR cancels the run it supersedes; a tag's run is never
 # cancelled. A cancelled run is superseded, never a red: the newer run judges the same line. The
-# group carries the event, so a dispatch (the nightly's, the sync's) is never cancelled by a push
+# group carries the event, so a dispatch (the nightly's, one by hand) is never cancelled by a push
 # to the same ref and never cancels one; a pull request's own ref keeps each PR in a group of its own.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -1419,7 +1418,7 @@ jobs:
   # origin/main is on the tree (the PR's merge commit, beta's tip after a push, the sync branch on
   # a dispatch) by sha, by patch (git cherry), or by a cherry-pick link in either direction: main's
   # commit names a beta source on the tree, or a commit of the tree names main's. Main's commits
-  # come back by sync-main-into-beta.yml's cherry-pick -x, landed by rebase merge (linear history)
+  # come back by a cherry-pick -x, landed by rebase merge (linear history)
   main-in-beta:
     name: main-in-beta
     if: >-
@@ -1472,7 +1471,7 @@ jobs:
           fi
           echo "The commits main has that this tree lacks (no patch-equivalent, no cherry-pick link):"
           for sha in "${missing[@]}"; do git log -1 --oneline "$sha"; done
-          echo "::error::main has ${#missing[@]} commit(s) beta lacks; cherry-pick each onto beta with -x through a PR (sync-main-into-beta.yml opens it from sync/main-into-beta) before this lands"
+          echo "::error::main has ${#missing[@]} commit(s) beta lacks; cherry-pick each onto beta with -x through a PR before this lands"
           exit 1
 
   # every fix is born on beta (RELEASING.md, "The direction rule"): each commit of a PR into main
@@ -1563,7 +1562,7 @@ jobs:
           fi
           echo "The commits of this PR beta lacks (no patch-equivalent, no cherry-pick link, not a release commit, not the admitted merge), with each commit of main a refused merge of beta's tip would take away:"
           for sha in "${missing[@]}"; do git log -1 --oneline "$sha"; done
-          echo "::error::${#missing[@]} commit(s) named above (of this PR, or of main beside a refused merge of beta's tip, which sync-main-into-beta.yml brings to beta) were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
+          echo "::error::${#missing[@]} commit(s) named above (of this PR, or of main beside a refused merge of beta's tip) were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
           exit 1
 
       # The guard on a workflow file of the front pages' class (#909; RELEASING.md, "The

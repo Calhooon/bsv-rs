@@ -522,7 +522,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 32] = [
+const GROUPS: [(&str, &str, &str); 30] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -551,8 +551,6 @@ const GROUPS: [(&str, &str, &str); 32] = [
     ("sibling-judge.yml", "concurrency/group", "sibling-judge-${{ github.event.workflow_run.head_sha || inputs.run_id }}"),
     ("sibling-run.yml", "concurrency/cancel-in-progress", "true"),
     ("sibling-run.yml", "concurrency/group", "sibling-run-${{ github.event_name }}-${{ github.ref }}"),
-    ("sync-main-into-beta.yml", "concurrency/cancel-in-progress", "false"),
-    ("sync-main-into-beta.yml", "concurrency/group", "sync-main-into-beta"),
     ("weekly.yml", "concurrency/cancel-in-progress", "false"),
     ("weekly.yml", "concurrency/group", "weekly"),
 ];
@@ -607,7 +605,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 73] = [
+const TRIGGERS: [(&str, &str, &str); 71] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -796,8 +794,6 @@ const TRIGGERS: [(&str, &str, &str); 73] = [
     ),
     ("sibling-run.yml", "on", "pull_request"),
     ("sibling-run.yml", "on", "workflow_dispatch"),
-    ("sync-main-into-beta.yml", "on", "push"),
-    ("sync-main-into-beta.yml", "on", "workflow_dispatch"),
     ("release-checks.yml", "on", "workflow_call"),
     ("release-checks.yml", "on", "workflow_dispatch"),
     (
@@ -839,7 +835,7 @@ const TRIGGERS: [(&str, &str, &str); 73] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 82] = [
+const PERMISSIONS: [(&str, &str, &str); 77] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -965,27 +961,6 @@ const PERMISSIONS: [(&str, &str, &str); 82] = [
     ("sibling-judge.yml", "permissions/contents", "read"),
     ("sibling-run.yml", "permissions/contents", "read"),
     (
-        "sync-main-into-beta.yml",
-        "jobs/sync/permissions/actions",
-        "write",
-    ),
-    (
-        "sync-main-into-beta.yml",
-        "jobs/sync/permissions/contents",
-        "write",
-    ),
-    (
-        "sync-main-into-beta.yml",
-        "jobs/sync/permissions/issues",
-        "write",
-    ),
-    (
-        "sync-main-into-beta.yml",
-        "jobs/sync/permissions/pull-requests",
-        "write",
-    ),
-    ("sync-main-into-beta.yml", "permissions/contents", "read"),
-    (
         "docs.yml",
         "jobs/release-checks/permissions/contents",
         "read",
@@ -1027,7 +1002,7 @@ const PERMISSIONS: [(&str, &str, &str); 82] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 547] = [
+static EXPRESSIONS: [(&str, &str, &str); 533] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1505,20 +1480,6 @@ static EXPRESSIONS: [(&str, &str, &str); 547] = [
     ("sibling-run.yml", "jobs/raw/steps/[7]/if", "always()"),
     ("sibling-run.yml", "jobs/raw/steps/[7]/with/path", "${{ runner.temp }}"),
     ("sibling-run.yml", "run-name", "${{ github.event.pull_request.head.sha || github.sha }}"),
-    ("sync-main-into-beta.yml", "jobs/line/outputs/line", "${{ steps.line.outputs.line }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/if", "needs.line.outputs.line == 'two'"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[2]/env/LEASE", "${{ steps.pick.outputs.lease }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[2]/if", "steps.pick.outputs.push == 'true'"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[3]/env/BODY", "${{ steps.pick.outputs.body }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[3]/env/GH_TOKEN", "${{ github.token }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[3]/env/STATE", "${{ steps.pick.outputs.state }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[3]/env/TITLE", "${{ steps.pick.outputs.title }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[3]/if", "steps.pick.outputs.state != 'synced'"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[4]/env/GH_TOKEN", "${{ github.token }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[4]/if", "steps.pick.outputs.push == 'true'"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
-    ("sync-main-into-beta.yml", "jobs/sync/steps/[5]/if", "steps.pick.outputs.push == 'true'"),
     ("docs.yml", "jobs/release-checks/if", "github.event_name == 'workflow_dispatch'"),
     ("release-checks.yml", "jobs/package/outputs/toolchain", "${{ steps.toolchain.outputs.version }}"),
     ("release-checks.yml", "jobs/package/steps/[5]/env/TAG", "${{ needs.tag.outputs.tag }}"),
@@ -1624,7 +1585,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs (an
 /// action's commit id and version read as `support/action_pins.rs` writes them: the workflow's
 /// alone, held by `arch_ci_scanning_1342.rs`).
-const HOLDERS: [(&str, &str, &str); 20] = [
+const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "79b6ece481fab5dc"),
     ("bench.yml", "jobs/benchmarks", "94ffb1fede3a8cf4"),
     ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
@@ -1636,7 +1597,6 @@ const HOLDERS: [(&str, &str, &str); 20] = [
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "e20a4169e1dcea32"),
-    ("sync-main-into-beta.yml", "jobs/sync", "cd82bd9944dde3ef"),
     ("weekly.yml", "jobs/bench", "dd4b4ebd56fa7f33"),
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),

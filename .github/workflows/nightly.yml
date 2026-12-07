@@ -93,7 +93,7 @@ jobs:
   # the line's own ci.yml at the line's tip, its github.ref the line, so no job
   # of ci.yml changes for it; a workflow_call from here would run this run's ref
   # (main's on a schedule) and share its concurrency group with main's pushes.
-  # A dispatch made with the GITHUB_TOKEN starts a run, as the sync's does.
+  # A dispatch made with the GITHUB_TOKEN starts a run.
   # After the heavy work (the fold of #682): each dispatch starts a whole
   # ci.yml run, so beside the shards a complete run held 14 + up to 22 of the
   # twenty the account had then (sixty since 2026-12-02, a heavy run at most
