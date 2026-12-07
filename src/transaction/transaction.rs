@@ -131,11 +131,13 @@ fn refuse_trailing(reader: &Reader, words: &str) -> Result<()> {
 
 impl Transaction {
     /// Creates a new empty transaction with default version 1.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_params(1, Vec::new(), Vec::new(), 0)
     }
 
     /// Creates a new transaction with the specified parameters.
+    #[must_use]
     pub fn with_params(
         version: u32,
         inputs: Vec<TransactionInput>,

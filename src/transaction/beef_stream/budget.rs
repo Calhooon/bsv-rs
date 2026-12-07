@@ -44,6 +44,7 @@ impl super::Verdict {
     /// Returns the `total` from `TransactionWorkBudgetExceeded`. Other
     /// verdicts carry no transaction-work measurement and return `None`;
     /// [`StreamVerifier::work_spent`] also exposes the total on successful runs.
+    #[must_use]
     pub fn work_spent(&self) -> Option<u64> {
         match self {
             Self::NotJudged {

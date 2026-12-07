@@ -30,6 +30,7 @@ impl Default for BeefDecoder {
 
 impl BeefDecoder {
     /// A decoder at the start of a stream.
+    #[must_use]
     pub fn new() -> Self {
         Self::at(Frame::start())
     }

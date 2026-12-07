@@ -140,6 +140,7 @@ impl SimplifiedFetchTransport {
     ///
     /// # Arguments
     /// * `base_url` - Base URL of the remote server (e.g., `https://example.com`)
+    #[must_use]
     pub fn new(base_url: &str) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
@@ -152,6 +153,7 @@ impl SimplifiedFetchTransport {
     }
 
     /// Returns the base URL.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
@@ -318,6 +320,7 @@ impl std::fmt::Debug for MockTransport {
 
 impl MockTransport {
     /// Creates a new mock transport.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

@@ -159,6 +159,7 @@ impl Schnorr {
     /// # Returns
     ///
     /// `true` if the proof is valid, `false` otherwise
+    #[must_use]
     pub fn verify_proof(
         big_a: &PublicKey,
         big_b: &PublicKey,

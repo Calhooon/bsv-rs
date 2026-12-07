@@ -16,11 +16,13 @@ use super::{dependency_order, in_memory, Beef, BeefValidationResult, SortResult}
 
 impl Beef {
     /// Creates a new empty BEEF with V2 format.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_version(BEEF_V2)
     }
 
     /// Creates a new empty BEEF with the specified version.
+    #[must_use]
     pub fn with_version(version: u32) -> Self {
         Self::of_rows(version, Vec::new(), Vec::new(), false)
     }
@@ -667,6 +669,7 @@ impl Beef {
     }
 
     /// Returns a shallow clone of this BEEF.
+    #[must_use]
     pub fn clone_shallow(&self) -> Self {
         // Every row and field, as `Clone` copies them (`beef/rows.rs`).
         self.clone()

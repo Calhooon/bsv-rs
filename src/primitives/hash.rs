@@ -116,6 +116,7 @@ use sha2::{Digest, Sha512};
 ///     "a9993e364706816aba3e25717850c26c9cd0d89d"
 /// );
 /// ```
+#[must_use]
 pub fn sha1(data: &[u8]) -> [u8; 20] {
     let mut hasher = Sha1::new();
     hasher.update(data);
@@ -143,6 +144,7 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
 ///     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 /// );
 /// ```
+#[must_use]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(data);
@@ -176,6 +178,7 @@ pub struct Sha256 {
 
 impl Sha256 {
     /// Creates a hasher over the empty input.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -187,6 +190,7 @@ impl Sha256 {
     }
 
     /// Returns the SHA-256 digest of everything updated.
+    #[must_use]
     pub fn finalize(self) -> [u8; 32] {
         self.inner.finalize().into()
     }
@@ -221,6 +225,7 @@ pub struct Sha256d {
 
 impl Sha256d {
     /// Creates a hasher over the empty input.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -232,6 +237,7 @@ impl Sha256d {
     }
 
     /// Returns SHA256(SHA256(everything updated)).
+    #[must_use]
     pub fn finalize(self) -> [u8; 32] {
         let once = self.inner.finalize();
         let mut second = Sha256::new();
@@ -267,6 +273,7 @@ impl std::fmt::Debug for Sha256d {
 ///     "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
 /// );
 /// ```
+#[must_use]
 pub fn sha512(data: &[u8]) -> [u8; 64] {
     let mut hasher = Sha512::new();
     hasher.update(data);
@@ -294,6 +301,7 @@ pub fn sha512(data: &[u8]) -> [u8; 64] {
 ///     "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc"
 /// );
 /// ```
+#[must_use]
 pub fn ripemd160(data: &[u8]) -> [u8; 20] {
     let mut hasher = Ripemd160::new();
     hasher.update(data);
@@ -321,6 +329,7 @@ pub fn ripemd160(data: &[u8]) -> [u8; 20] {
 /// let hash = sha256d(b"hello");
 /// // The result is SHA256(SHA256("hello"))
 /// ```
+#[must_use]
 pub fn sha256d(data: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256d::new();
     hasher.update(data);
@@ -347,6 +356,7 @@ pub fn sha256d(data: &[u8]) -> [u8; 32] {
 /// let hash = hash160(b"public_key_bytes");
 /// assert_eq!(hash.len(), 20);
 /// ```
+#[must_use]
 pub fn hash160(data: &[u8]) -> [u8; 20] {
     let sha_hash = sha256(data);
     ripemd160(&sha_hash)
@@ -379,6 +389,7 @@ pub fn hash160(data: &[u8]) -> [u8; 20] {
 /// let mac = sha1_hmac(key, message);
 /// assert_eq!(mac.len(), 20);
 /// ```
+#[must_use]
 pub fn sha1_hmac(key: &[u8], data: &[u8]) -> [u8; 20] {
     type HmacSha1 = Hmac<Sha1>;
 
@@ -410,6 +421,7 @@ pub fn sha1_hmac(key: &[u8], data: &[u8]) -> [u8; 20] {
 /// let mac = sha256_hmac(key, message);
 /// assert_eq!(mac.len(), 32);
 /// ```
+#[must_use]
 pub fn sha256_hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
     type HmacSha256 = Hmac<sha2::Sha256>;
 
@@ -441,6 +453,7 @@ pub fn sha256_hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
 /// let mac = sha512_hmac(key, message);
 /// assert_eq!(mac.len(), 64);
 /// ```
+#[must_use]
 pub fn sha512_hmac(key: &[u8], data: &[u8]) -> [u8; 64] {
     type HmacSha512 = Hmac<Sha512>;
 
@@ -485,6 +498,7 @@ pub fn sha512_hmac(key: &[u8], data: &[u8]) -> [u8; 64] {
 /// # Panics
 ///
 /// Panics if the output buffer cannot be created (should not happen in practice).
+#[must_use]
 pub fn pbkdf2_sha512(password: &[u8], salt: &[u8], iterations: u32, key_len: usize) -> Vec<u8> {
     let mut output = vec![0u8; key_len];
     pbkdf2::pbkdf2_hmac::<Sha512>(password, salt, iterations, &mut output);
@@ -573,6 +587,7 @@ fn hkdf_expand_with<M: Mac + KeyInit + Clone>(
 ///     "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
 /// );
 /// ```
+#[must_use]
 pub fn hkdf_sha256_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
     hkdf_extract_with::<Hmac<sha2::Sha256>>(salt, ikm).into()
 }
@@ -616,6 +631,7 @@ pub fn hkdf_sha256(salt: &[u8], ikm: &[u8], info: &[u8], okm: &mut [u8]) -> Resu
 /// HKDF-SHA512 extract (RFC 5869 §2.2): the 64-byte pseudorandom key of `ikm` under `salt`.
 ///
 /// An empty `salt` is the RFC's "not provided" (equal to 64 zero bytes).
+#[must_use]
 pub fn hkdf_sha512_extract(salt: &[u8], ikm: &[u8]) -> [u8; 64] {
     hkdf_extract_with::<Hmac<Sha512>>(salt, ikm).into()
 }

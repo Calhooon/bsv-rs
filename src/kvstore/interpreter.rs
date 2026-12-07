@@ -197,6 +197,7 @@ impl KVStoreInterpreter {
     ///
     /// `true` if the signature is valid, `false` if invalid or missing.
     /// Errors are converted to `false` for graceful degradation.
+    #[must_use]
     pub fn verify_signature(fields: &KVStoreFields, protocol_id: &str) -> bool {
         // Get signature - if missing, verification fails
         let signature = match &fields.signature {
@@ -376,26 +377,31 @@ pub struct KVStoreFields {
 
 impl KVStoreFields {
     /// Get protocol ID as string.
+    #[must_use]
     pub fn protocol_id_string(&self) -> Option<String> {
         String::from_utf8(self.protocol_id.clone()).ok()
     }
 
     /// Get key as string.
+    #[must_use]
     pub fn key_string(&self) -> Option<String> {
         String::from_utf8(self.key.clone()).ok()
     }
 
     /// Get value as string (raw, not decrypted).
+    #[must_use]
     pub fn value_string(&self) -> Option<String> {
         String::from_utf8(self.value.clone()).ok()
     }
 
     /// Get value as raw bytes.
+    #[must_use]
     pub fn value_bytes(&self) -> &[u8] {
         &self.value
     }
 
     /// Get controller as hex string.
+    #[must_use]
     pub fn controller_hex(&self) -> String {
         if self.controller.len() == 33 {
             to_hex(&self.controller)
@@ -413,6 +419,7 @@ impl KVStoreFields {
     }
 
     /// Check if this token has tags (new format).
+    #[must_use]
     pub fn has_tags(&self) -> bool {
         self.tags.is_some()
     }

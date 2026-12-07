@@ -67,6 +67,7 @@ impl SimplifiedFetchTransport {
     /// # Arguments
     /// * `base_url` - Base URL of the remote server (e.g., `https://example.com`)
     /// * `client` - The client every request of this transport goes through
+    #[must_use]
     pub fn with_client(base_url: &str, client: reqwest::Client) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),

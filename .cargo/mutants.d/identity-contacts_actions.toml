@@ -28,7 +28,7 @@ exclude_re = [
   '''^src/identity/contacts_actions\.rs:63:28: replace > with >= in ContactsManager<W>::contact_lock$''',
   # src/identity/contacts_actions.rs:503:36, `SIGHASH_ALL | SIGHASH_FORKID` written `^` in
   # `sign_bound` (#705): the two constants' bits are disjoint (0x01 and 0x40), so `^` and `|`
-  # are the same word, 0x41, the template.rs:235:36 entry's rule. Three independent reads accept
+  # are the same word, 0x41, the template.rs:238:36 entry's rule. Three independent reads accept
   # it as equivalent.
   '''^src/identity/contacts_actions\.rs:503:36: replace \| with \^ in ContactsManager<W>::sign_bound$''',
 ]

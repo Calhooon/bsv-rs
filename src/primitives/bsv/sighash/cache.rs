@@ -69,6 +69,7 @@ pub struct SighashCache<'t> {
 
 impl<'t> SighashCache<'t> {
     /// Creates a cache over a parsed transaction.
+    #[must_use]
     pub fn new(tx: &'t RawTransaction) -> Self {
         Self::from_parts(tx.version, &tx.inputs, &tx.outputs, tx.locktime)
     }
@@ -76,6 +77,7 @@ impl<'t> SighashCache<'t> {
     /// Creates a cache from transaction parts, for callers that hold the
     /// inputs/outputs as slices rather than a [`RawTransaction`] (e.g. the
     /// script interpreter).
+    #[must_use]
     pub fn from_parts(
         version: i32,
         inputs: &'t [TxInput],

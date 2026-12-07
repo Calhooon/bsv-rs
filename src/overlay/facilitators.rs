@@ -130,6 +130,7 @@ impl HttpsOverlayLookupFacilitator {
     ///   public-address check (it also allows a plain `http` URL); off by
     ///   default, so a discovered host that is, or resolves to, a non-public
     ///   address is refused before the request.
+    #[must_use]
     pub fn new(allow_http: bool) -> Self {
         Self {
             // The secure default resolves and checks every address of a
@@ -352,6 +353,7 @@ impl HttpsOverlayBroadcastFacilitator {
     ///   public-address check (it also allows a plain `http` URL); off by
     ///   default, so a discovered host that is, or resolves to, a non-public
     ///   address is refused before the request.
+    #[must_use]
     pub fn new(allow_http: bool) -> Self {
         Self {
             // The secure default checks and pins the resolved address of a
@@ -384,6 +386,7 @@ impl HttpsOverlayBroadcastFacilitator {
     }
 
     /// Returns the per-request timeout in milliseconds.
+    #[must_use]
     pub fn timeout_ms(&self) -> u64 {
         self.timeout_ms
     }

@@ -55,6 +55,7 @@ pub enum WocNetwork {
 
 impl WocNetwork {
     /// Get the base URL for this network.
+    #[must_use]
     pub fn base_url(&self) -> &'static str {
         match self {
             WocNetwork::Mainnet => "https://api.whatsonchain.com/v1/bsv/main",
@@ -107,16 +108,19 @@ pub struct WhatsOnChainTracker {
 
 impl WhatsOnChainTracker {
     /// Create a tracker for mainnet.
+    #[must_use]
     pub fn mainnet() -> Self {
         Self::new(WocNetwork::Mainnet)
     }
 
     /// Create a tracker for testnet.
+    #[must_use]
     pub fn testnet() -> Self {
         Self::new(WocNetwork::Testnet)
     }
 
     /// Create a tracker for the specified network.
+    #[must_use]
     pub fn new(network: WocNetwork) -> Self {
         Self {
             network,
@@ -131,6 +135,7 @@ impl WhatsOnChainTracker {
     }
 
     /// Create a tracker with a custom base URL (useful for testing).
+    #[must_use]
     pub fn with_base_url(base_url: &str, network: WocNetwork) -> Self {
         Self {
             network,
@@ -182,6 +187,7 @@ impl WhatsOnChainTracker {
     }
 
     /// Get the configured network.
+    #[must_use]
     pub fn network(&self) -> WocNetwork {
         self.network
     }

@@ -40,6 +40,7 @@ impl UploadableFile {
     }
 
     /// Get the size of the file in bytes.
+    #[must_use]
     pub fn size(&self) -> usize {
         self.data.len()
     }
@@ -158,6 +159,7 @@ pub struct RenewFileResult {
 
 impl RenewFileResult {
     /// Check if the renewal was successful.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         self.status == "success"
     }

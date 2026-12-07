@@ -111,6 +111,7 @@ impl PushDrop {
     /// let pushdrop = PushDrop::new(pubkey, fields);
     /// let script = pushdrop.lock();
     /// ```
+    #[must_use]
     pub fn new(locking_public_key: PublicKey, fields: Vec<Vec<u8>>) -> Self {
         Self {
             locking_public_key,
@@ -137,6 +138,7 @@ impl PushDrop {
     /// let pushdrop = PushDrop::new(pubkey, vec![b"data".to_vec()])
     ///     .with_position(LockPosition::After);
     /// ```
+    #[must_use]
     pub fn with_position(mut self, position: LockPosition) -> Self {
         self.lock_position = position;
         self
@@ -149,6 +151,7 @@ impl PushDrop {
     /// # Returns
     ///
     /// The locking script containing the embedded data and P2PK lock.
+    #[must_use]
     pub fn lock(&self) -> LockingScript {
         self.lock_with_key_bytes(&self.locking_public_key.to_compressed())
     }
@@ -386,6 +389,7 @@ impl PushDrop {
     /// let context = SigningContext::new(&raw_tx, input_index, satoshis, locking_script.as_script());
     /// let unlocking_script = unlock.sign(&context)?;
     /// ```
+    #[must_use]
     pub fn unlock(
         private_key: &PrivateKey,
         sign_outputs: SignOutputs,
@@ -482,6 +486,7 @@ impl PushDrop {
     ///
     /// The estimated length in bytes (73 bytes for signature only).
     /// This matches the TypeScript SDK's estimate.
+    #[must_use]
     pub fn estimate_unlocking_length(&self) -> usize {
         // For P2PK style: 1 (push opcode) + ~72 (DER signature + sighash byte)
         // = 73 bytes max

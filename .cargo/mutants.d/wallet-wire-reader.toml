@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/wallet/wire/reader.rs:114:27, the guard `needed <= self.remaining()` of
+  # src/wallet/wire/reader.rs:118:27, the guard `needed <= self.remaining()` of
   # `WireReader::wire_length` replaced by `true`. Every caller hands the length straight to
   # `read_bytes` (`read_length`'s thirteen callers and the two optional readers of encoding.rs),
   # which refuses a length past the bytes remaining in the same words (`underflow()`,
@@ -10,5 +10,5 @@ exclude_re = [
   # allocation or other read between; the precision check ahead of the guard and the arm for a
   # length that is no `usize` stay. The words are pinned by tests/wire_header_words_458.rs.
   # Three independent reads accept it as equivalent.
-  '''^src/wallet/wire/reader\.rs:114:27: replace match guard needed <= self\.remaining\(\) with true in WireReader<'a>::wire_length$''',
+  '''^src/wallet/wire/reader\.rs:118:27: replace match guard needed <= self\.remaining\(\) with true in WireReader<'a>::wire_length$''',
 ]

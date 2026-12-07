@@ -41,6 +41,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::from_u64(1), U256::ONE);
     /// ```
+    #[must_use]
     pub const fn from_u64(value: u64) -> Self {
         Self([value, 0, 0, 0])
     }
@@ -50,6 +51,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::from_le_bytes([255; 32]), U256::MAX);
     /// ```
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; 32]) -> Self {
         let mut limbs = [0; 4];
         let (chunks, _) = bytes.as_slice().as_chunks::<8>();
@@ -63,6 +65,7 @@ impl U256 {
     /// ```
     /// assert_eq!(bsv_rs::primitives::U256::ONE.to_le_bytes()[0], 1);
     /// ```
+    #[must_use]
     pub fn to_le_bytes(&self) -> [u8; 32] {
         let mut bytes = [0; 32];
         let (chunks, _) = bytes.as_mut_slice().as_chunks_mut::<8>();
@@ -77,6 +80,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::from_be_bytes([255; 32]), U256::MAX);
     /// ```
+    #[must_use]
     pub fn from_be_bytes(mut bytes: [u8; 32]) -> Self {
         bytes.reverse();
         Self::from_le_bytes(bytes)
@@ -86,6 +90,7 @@ impl U256 {
     /// ```
     /// assert_eq!(bsv_rs::primitives::U256::ONE.to_be_bytes()[31], 1);
     /// ```
+    #[must_use]
     pub fn to_be_bytes(&self) -> [u8; 32] {
         let mut bytes = self.to_le_bytes();
         bytes.reverse();
@@ -120,6 +125,7 @@ impl U256 {
     /// ```
     /// assert_eq!(bsv_rs::primitives::U256::ZERO.to_hex(), "0".repeat(64));
     /// ```
+    #[must_use]
     pub fn to_hex(&self) -> String {
         hex::encode(self.to_be_bytes())
     }
@@ -128,6 +134,7 @@ impl U256 {
     /// ```
     /// assert!(!bsv_rs::primitives::U256::ONE.is_zero());
     /// ```
+    #[must_use]
     pub fn is_zero(&self) -> bool {
         self.0 == [0; 4]
     }
@@ -137,6 +144,7 @@ impl U256 {
     /// assert_eq!(bsv_rs::primitives::U256::from_u64(128).bits(), 8);
     /// ```
     #[allow(clippy::cast_possible_truncation, reason = "limb index fits u32")]
+    #[must_use]
     pub fn bits(&self) -> u32 {
         for i in (0..4).rev() {
             if self.0[i] != 0 {
@@ -150,6 +158,7 @@ impl U256 {
     /// ```
     /// assert_eq!(bsv_rs::primitives::U256::MAX.low_u64(), u64::MAX);
     /// ```
+    #[must_use]
     pub const fn low_u64(&self) -> u64 {
         self.0[0]
     }
@@ -163,6 +172,7 @@ impl U256 {
         clippy::should_implement_trait,
         reason = "The specified inherent API also implements the matching operator trait."
     )]
+    #[must_use]
     pub fn not(self) -> Self {
         Self(self.0.map(|limb| !limb))
     }
@@ -173,6 +183,7 @@ impl U256 {
     /// assert_eq!(U256::MAX.wrapping_add(U256::ONE), U256::ZERO);
     /// ```
     #[allow(clippy::cast_possible_truncation, reason = "limb sum low word")]
+    #[must_use]
     pub fn wrapping_add(self, other: Self) -> Self {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
@@ -189,6 +200,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::ZERO.wrapping_sub(U256::ONE), U256::MAX);
     /// ```
+    #[must_use]
     pub fn wrapping_sub(self, other: Self) -> Self {
         self.wrapping_add(other.wrapping_neg())
     }
@@ -198,6 +210,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::ONE.wrapping_neg(), U256::MAX);
     /// ```
+    #[must_use]
     pub fn wrapping_neg(self) -> Self {
         self.not().wrapping_add(Self::ONE)
     }
@@ -208,6 +221,7 @@ impl U256 {
     /// assert_eq!(U256::from_u64(7).wrapping_mul_u64(6), U256::from_u64(42));
     /// ```
     #[allow(clippy::cast_possible_truncation, reason = "limb product low word")]
+    #[must_use]
     pub fn wrapping_mul_u64(self, other: u64) -> Self {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
@@ -225,6 +239,7 @@ impl U256 {
     /// assert_eq!(U256::from_u64(7).checked_div(U256::from_u64(2)), Some(U256::from_u64(3)));
     /// assert_eq!(U256::ONE.checked_div(U256::ZERO), None);
     /// ```
+    #[must_use]
     pub fn checked_div(self, divisor: Self) -> Option<Self> {
         if divisor.is_zero() {
             return None;
@@ -256,6 +271,7 @@ impl U256 {
         clippy::should_implement_trait,
         reason = "The specified inherent API also implements the matching operator trait."
     )]
+    #[must_use]
     pub fn shl(self, shift: u32) -> Self {
         if shift >= 256 {
             return Self::ZERO;
@@ -280,6 +296,7 @@ impl U256 {
         clippy::should_implement_trait,
         reason = "The specified inherent API also implements the matching operator trait."
     )]
+    #[must_use]
     pub fn shr(self, shift: u32) -> Self {
         if shift >= 256 {
             return Self::ZERO;

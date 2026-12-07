@@ -252,6 +252,7 @@ pub fn recover_public_key_from_signature(
 /// let hash = bsm::magic_hash(b"Hello, BSV!");
 /// assert_eq!(hash.len(), 32);
 /// ```
+#[must_use]
 pub fn magic_hash(message: &[u8]) -> [u8; 32] {
     let mut writer = Writer::new();
 

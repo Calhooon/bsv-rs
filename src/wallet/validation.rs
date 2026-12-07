@@ -279,6 +279,7 @@ pub fn validate_optional_hex_string(
 
 /// Checks if a string is a valid hex string.
 #[allow(unknown_lints, clippy::manual_is_multiple_of)]
+#[must_use]
 pub fn is_hex_string(s: &str) -> bool {
     let s = s.trim();
     if s.len() % 2 != 0 {

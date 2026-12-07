@@ -28,6 +28,7 @@ impl ChainWork {
     /// assert_eq!(ChainWork::from_bits(0x1d00ffff), ChainWork::from_hex("100010001")?);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn from_bits(bits: u32) -> Self {
         let compact = CompactTarget::from_bits(bits);
         if !compact.is_valid() {
@@ -50,6 +51,7 @@ impl ChainWork {
     /// let work = ChainWork::from_bits(0x1d00ffff);
     /// assert_eq!(work.wrapping_add(ChainWork::ZERO), work);
     /// ```
+    #[must_use]
     pub fn wrapping_add(self, other: Self) -> Self {
         Self(self.0.wrapping_add(other.0))
     }
@@ -59,6 +61,7 @@ impl ChainWork {
     /// use bsv_rs::block::ChainWork;
     /// assert_eq!(ChainWork::ZERO.checked_sub(ChainWork::from_bits(0x1d00ffff)), None);
     /// ```
+    #[must_use]
     pub fn checked_sub(self, other: Self) -> Option<Self> {
         (self >= other).then(|| Self(self.0.wrapping_sub(other.0)))
     }
@@ -67,6 +70,7 @@ impl ChainWork {
     /// ```
     /// assert_eq!(bsv_rs::block::ChainWork::ZERO.to_hex(), "0".repeat(64));
     /// ```
+    #[must_use]
     pub fn to_hex(&self) -> String {
         self.0.to_hex()
     }
@@ -86,6 +90,7 @@ impl ChainWork {
     /// ```
     /// assert_eq!(bsv_rs::block::ChainWork::ZERO.to_be_bytes(), [0; 32]);
     /// ```
+    #[must_use]
     pub fn to_be_bytes(&self) -> [u8; 32] {
         self.0.to_be_bytes()
     }
@@ -95,6 +100,7 @@ impl ChainWork {
     /// use bsv_rs::block::ChainWork;
     /// assert_eq!(ChainWork::from_be_bytes([0; 32]), ChainWork::ZERO);
     /// ```
+    #[must_use]
     pub fn from_be_bytes(bytes: [u8; 32]) -> Self {
         Self(U256::from_be_bytes(bytes))
     }
@@ -103,6 +109,7 @@ impl ChainWork {
     /// ```
     /// assert!(bsv_rs::block::ChainWork::ZERO.as_u256().is_zero());
     /// ```
+    #[must_use]
     pub fn as_u256(&self) -> &U256 {
         &self.0
     }

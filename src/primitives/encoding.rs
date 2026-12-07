@@ -93,6 +93,7 @@ use crate::primitives::hash::sha256d;
 /// assert_eq!(to_hex(&[0xde, 0xad, 0xbe, 0xef]), "deadbeef");
 /// assert_eq!(to_hex(&[0x00, 0x01, 0x02]), "000102");
 /// ```
+#[must_use]
 pub fn to_hex(data: &[u8]) -> String {
     hex::encode(data)
 }
@@ -156,6 +157,7 @@ pub const BASE58_ALPHABET: &str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkm
 /// let bytes = hex::decode("0123456789ABCDEF").unwrap();
 /// assert_eq!(to_base58(&bytes), "C3CPq7c8PY");
 /// ```
+#[must_use]
 pub fn to_base58(data: &[u8]) -> String {
     bs58::encode(data)
         .with_alphabet(bs58::Alphabet::BITCOIN)
@@ -235,6 +237,7 @@ pub fn from_base58(s: &str) -> Result<Vec<u8>> {
 /// let wif = to_base58_check(&private_key, &[0x80]);
 /// assert_eq!(wif, "5J3mBbAH58CpQ3Y5RNJpUKPE62SQ5tfcvU2JpbnkeyhfsYB1Jcn");
 /// ```
+#[must_use]
 pub fn to_base58_check(payload: &[u8], version: &[u8]) -> String {
     // Build version || payload
     let mut data = Vec::with_capacity(version.len() + payload.len() + 4);
@@ -354,6 +357,7 @@ pub fn from_base58_check_with_prefix_length(
 /// assert_eq!(to_base64(b"fo"), "Zm8=");
 /// assert_eq!(to_base64(b"foo"), "Zm9v");
 /// ```
+#[must_use]
 pub fn to_base64(data: &[u8]) -> String {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.encode(data)
@@ -433,6 +437,7 @@ pub fn from_base64(s: &str) -> Result<Vec<u8>> {
 /// assert_eq!(to_utf8_bytes("€"), vec![0xE2, 0x82, 0xAC]); // 3-byte UTF-8
 /// assert_eq!(to_utf8_bytes("😃"), vec![0xF0, 0x9F, 0x98, 0x83]); // 4-byte UTF-8
 /// ```
+#[must_use]
 pub fn to_utf8_bytes(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
 }

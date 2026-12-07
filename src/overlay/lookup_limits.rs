@@ -194,6 +194,7 @@ pub struct LookupByteBudget {
 
 impl LookupByteBudget {
     /// A budget of `max` bytes.
+    #[must_use]
     pub fn new(max: usize) -> Arc<Self> {
         Arc::new(Self {
             max,

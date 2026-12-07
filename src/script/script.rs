@@ -46,11 +46,13 @@ const _: () = {
 
 impl Script {
     /// Creates a new empty script.
+    #[must_use]
     pub fn new() -> Self {
         Self::from_chunks(Vec::new())
     }
 
     /// Creates a script from a vector of chunks.
+    #[must_use]
     pub fn from_chunks(chunks: Vec<ScriptChunk>) -> Self {
         Self {
             cache: cache::Cache::from_chunks(chunks),
@@ -529,6 +531,7 @@ impl Script {
     }
 
     /// Convert `OP_1` through `OP_16` to their numeric values
+    #[must_use]
     pub fn opcode_to_small_int(op: u8) -> Option<u8> {
         if (OP_1..=OP_16).contains(&op) {
             Some(op - OP_1 + 1)
@@ -591,6 +594,7 @@ impl Default for Script {
     any(test, feature = "internal-test-doors")
 ))]
 #[doc(hidden)]
+#[must_use]
 pub fn source_bytes_of_binary_for_test(bytes: &[u8]) -> Option<Vec<u8>> {
     Script::from_binary(bytes).ok()?.into_source_bytes().ok()
 }

@@ -241,6 +241,7 @@ impl MerklePath {
     /// # Returns
     ///
     /// A `MerklePath` for the coinbase.
+    #[must_use]
     pub fn from_coinbase_txid(txid: Txid, height: u32) -> Self {
         Self {
             block_height: height,
@@ -543,6 +544,7 @@ impl MerklePath {
 
     /// Returns true if level 0 holds `txid`'s 32 bytes, as a flagged
     /// transaction id or as a sibling hash.
+    #[must_use]
     pub fn contains(&self, txid: Txid) -> bool {
         self.index_of(txid).is_ok()
     }

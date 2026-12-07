@@ -72,6 +72,7 @@ impl KeyDeriver {
     /// let deriver = KeyDeriver::new(Some(PrivateKey::random()));
     /// let anyone_deriver = KeyDeriver::new(None);
     /// ```
+    #[must_use]
     pub fn new(root_key: Option<PrivateKey>) -> Self {
         let root_key = root_key.unwrap_or_else(|| Self::anyone_key().0);
         Self { root_key }
@@ -87,6 +88,7 @@ impl KeyDeriver {
     ///
     /// A tuple of (`private_key`, `public_key`) for the "anyone" identity.
     #[allow(clippy::expect_used)] // #134: the scalar 1 is a valid key; an infallible public signature
+    #[must_use]
     pub fn anyone_key() -> (PrivateKey, PublicKey) {
         // In the TypeScript SDK, "anyone" uses PrivateKey(1), but for compatibility
         // we'll check both approaches. The TS SDK uses `new PrivateKey(1)` which
@@ -99,6 +101,7 @@ impl KeyDeriver {
     }
 
     /// Returns the root private key.
+    #[must_use]
     pub fn root_key(&self) -> &PrivateKey {
         &self.root_key
     }
@@ -106,11 +109,13 @@ impl KeyDeriver {
     /// Returns the identity public key (root key's public key).
     ///
     /// This is the public key that identifies this wallet to counterparties.
+    #[must_use]
     pub fn identity_key(&self) -> PublicKey {
         self.root_key.public_key()
     }
 
     /// Returns the identity key as a hex string.
+    #[must_use]
     pub fn identity_key_hex(&self) -> String {
         self.identity_key().to_hex()
     }

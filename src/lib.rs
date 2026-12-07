@@ -53,8 +53,11 @@
 // semicolon, `clone` for an implicit clone, elided lifetime names, no `else` after a diverging
 // branch and nested or-patterns. Beside them `doc_markdown` (#1360): a doc comment writes a
 // name of code in backticks, the proper names that are words listed in `clippy.toml`'s
-// `doc-valid-idents`. The unit tests' own code (`cfg(test)`) is outside the denial. The denial
-// and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also refuses an
+// `doc-valid-idents`. And `must_use_candidate` and `return_self_not_must_use` (#1361): a
+// public function whose one effect is its result (a verdict, an accessor, a constructor) and a
+// builder setter that returns `Self` carry `#[must_use]`, so a caller that drops the result is
+// warned. The unit tests' own code (`cfg(test)`) is outside the denial. The denial and its
+// names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also refuses an
 // allowance of any of them, or of `clippy::pedantic`, under `src/`.
 #![cfg_attr(
     not(test),
@@ -71,7 +74,9 @@
         clippy::elidable_lifetime_names,
         clippy::redundant_else,
         clippy::unnested_or_patterns,
-        clippy::doc_markdown
+        clippy::doc_markdown,
+        clippy::must_use_candidate,
+        clippy::return_self_not_must_use
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:

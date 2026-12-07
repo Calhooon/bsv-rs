@@ -533,6 +533,7 @@ impl Transaction {
     /// cargo-fuzz sets for every crate of a build, a dependent's included).
     #[cfg(any(test, feature = "internal-test-doors"))]
     #[doc(hidden)]
+    #[must_use]
     pub fn with_cached_bytes_for_test(mut self, bytes: Vec<u8>) -> Self {
         // The cached hash and hex kept as they were (#869's sixth fold:
         // emptied through `write` with the bytes, then put back).

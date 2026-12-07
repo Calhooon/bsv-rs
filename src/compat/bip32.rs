@@ -571,26 +571,31 @@ impl ExtendedKey {
     }
 
     /// Returns whether this is a private extended key.
+    #[must_use]
     pub fn is_private(&self) -> bool {
         self.is_private
     }
 
     /// Returns the depth in the derivation hierarchy.
+    #[must_use]
     pub fn depth(&self) -> u8 {
         self.depth
     }
 
     /// Returns the child number (index) of this key.
+    #[must_use]
     pub fn child_number(&self) -> u32 {
         self.child_number
     }
 
     /// Returns the parent's fingerprint.
+    #[must_use]
     pub fn parent_fingerprint(&self) -> [u8; 4] {
         self.parent_fingerprint
     }
 
     /// Returns the chain code.
+    #[must_use]
     pub fn chain_code(&self) -> &[u8; 32] {
         &self.chain_code
     }
@@ -603,6 +608,7 @@ impl ExtendedKey {
     }
 
     /// Returns the network this key is for.
+    #[must_use]
     pub fn network(&self) -> Option<Network> {
         match self.version {
             MAINNET_PRIVATE | MAINNET_PUBLIC => Some(Network::Mainnet),

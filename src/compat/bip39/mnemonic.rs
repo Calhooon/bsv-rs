@@ -30,6 +30,7 @@ pub enum WordCount {
 
 impl WordCount {
     /// Returns the entropy size in bytes for this word count.
+    #[must_use]
     pub fn entropy_bytes(self) -> usize {
         match self {
             WordCount::Words12 => 16, // 128 bits
@@ -41,6 +42,7 @@ impl WordCount {
     }
 
     /// Returns the number of words for this word count.
+    #[must_use]
     pub fn word_count(self) -> usize {
         match self {
             WordCount::Words12 => 12,
@@ -52,6 +54,7 @@ impl WordCount {
     }
 
     /// Returns the checksum size in bits for this word count.
+    #[must_use]
     pub fn checksum_bits(self) -> usize {
         self.entropy_bytes() * 8 / 32
     }
@@ -383,16 +386,19 @@ impl Mnemonic {
     /// let mnemonic = Mnemonic::from_entropy(&entropy).unwrap();
     /// println!("{}", mnemonic.phrase());
     /// ```
+    #[must_use]
     pub fn phrase(&self) -> String {
         self.words.join(self.language.separator())
     }
 
     /// Returns the individual words of the mnemonic.
+    #[must_use]
     pub fn words(&self) -> &[String] {
         &self.words
     }
 
     /// Returns the language of the mnemonic.
+    #[must_use]
     pub fn language(&self) -> Language {
         self.language
     }
@@ -420,6 +426,7 @@ impl Mnemonic {
     /// let seed = mnemonic.to_seed("TREZOR");
     /// assert_eq!(seed.len(), 64);
     /// ```
+    #[must_use]
     pub fn to_seed(&self, passphrase: &str) -> [u8; 64] {
         // Normalize the mnemonic phrase using NFKD normalization
         let mnemonic_normalized = self.phrase().nfkd_normalize();
@@ -439,6 +446,7 @@ impl Mnemonic {
     /// Converts the mnemonic to a seed with an empty passphrase.
     ///
     /// Equivalent to `to_seed("")`.
+    #[must_use]
     pub fn to_seed_normalized(&self) -> [u8; 64] {
         self.to_seed("")
     }
@@ -455,6 +463,7 @@ impl Mnemonic {
     /// let extracted = mnemonic.entropy();
     /// assert_eq!(extracted, original_entropy);
     /// ```
+    #[must_use]
     pub fn entropy(&self) -> Vec<u8> {
         self.extract_entropy_internal().0
     }
@@ -476,6 +485,7 @@ impl Mnemonic {
     /// // 128 bits entropy + 4 bits checksum = 132 bits = 17 bytes
     /// assert_eq!(with_checksum.len(), 17);
     /// ```
+    #[must_use]
     pub fn entropy_with_checksum(&self) -> Vec<u8> {
         // Get word indices to extract the full bit stream
         let indices: Vec<usize> = self
@@ -551,6 +561,7 @@ impl Mnemonic {
     /// Validates the mnemonic checksum.
     ///
     /// Returns `true` if the mnemonic has a valid checksum.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         let indices: Vec<usize> = self
             .words
@@ -581,6 +592,7 @@ impl Mnemonic {
     /// let restored = Mnemonic::from_binary(&binary).unwrap();
     /// assert_eq!(mnemonic.phrase(), restored.phrase());
     /// ```
+    #[must_use]
     pub fn to_binary(&self) -> Vec<u8> {
         self.phrase().into_bytes()
     }

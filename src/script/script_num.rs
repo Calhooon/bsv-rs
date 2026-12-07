@@ -61,6 +61,7 @@ impl ScriptNum {
     /// # Returns
     ///
     /// The minimally-encoded byte array
+    #[must_use]
     pub fn to_bytes(value: &BigNumber) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(Self::encoded_len(value));
         Self::write(value, &mut bytes);
@@ -107,6 +108,7 @@ impl ScriptNum {
     /// - It's empty (zero), or
     /// - The last byte is non-zero after removing the sign bit, or
     /// - The second-to-last byte has its high bit set (justifying the extra byte)
+    #[must_use]
     pub fn is_minimally_encoded(bytes: &[u8]) -> bool {
         if bytes.is_empty() {
             return true;
@@ -137,6 +139,7 @@ impl ScriptNum {
     /// - Negative zero `[0x80]` or `[0x00, ..., 0x80]`
     ///
     /// Returns true otherwise.
+    #[must_use]
     pub fn cast_to_bool(bytes: &[u8]) -> bool {
         if bytes.is_empty() {
             return false;
@@ -158,6 +161,7 @@ impl ScriptNum {
     /// Minimally encodes bytes in-place.
     ///
     /// Removes unnecessary trailing zeros while preserving the sign.
+    #[must_use]
     pub fn minimally_encode(bytes: &[u8]) -> Vec<u8> {
         if bytes.is_empty() {
             return Vec::new();

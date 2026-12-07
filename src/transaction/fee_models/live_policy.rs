@@ -213,6 +213,7 @@ impl LivePolicy {
         since = "0.9.0",
         note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27): use LivePolicy::with_url"
     )]
+    #[must_use]
     pub fn new() -> Self {
         #[allow(deprecated)] // the deprecated constructor reads the deprecated URL
         Self::holding(LivePolicyConfig {

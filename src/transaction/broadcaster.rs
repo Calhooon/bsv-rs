@@ -62,6 +62,7 @@ pub struct BroadcastResponse {
 
 impl BroadcastResponse {
     /// Creates a new successful broadcast response.
+    #[must_use]
     pub fn success(txid: Txid, message: String) -> Self {
         Self {
             status: BroadcastStatus::Success,
@@ -74,6 +75,7 @@ impl BroadcastResponse {
     }
 
     /// Creates a new successful broadcast response with competing transactions.
+    #[must_use]
     pub fn success_with_competing(txid: Txid, message: String, competing_txs: Vec<String>) -> Self {
         Self {
             status: BroadcastStatus::Success,
@@ -104,6 +106,7 @@ pub struct BroadcastFailure {
 
 impl BroadcastFailure {
     /// Creates a new broadcast failure.
+    #[must_use]
     pub fn new(code: String, description: String) -> Self {
         Self {
             status: BroadcastStatus::Error,
@@ -115,6 +118,7 @@ impl BroadcastFailure {
     }
 
     /// Creates a new broadcast failure with a transaction ID.
+    #[must_use]
     pub fn with_txid(code: String, txid: Txid, description: String) -> Self {
         Self {
             status: BroadcastStatus::Error,
@@ -126,6 +130,7 @@ impl BroadcastFailure {
     }
 
     /// Creates a new broadcast failure with additional details.
+    #[must_use]
     pub fn with_details(code: String, description: String, more: Value) -> Self {
         Self {
             status: BroadcastStatus::Error,
@@ -293,11 +298,13 @@ pub trait Broadcaster: Send + Sync {
 }
 
 /// Convenience function to check if a result is a successful broadcast.
+#[must_use]
 pub fn is_broadcast_success(result: &BroadcastResult) -> bool {
     matches!(result, Ok(r) if r.status == BroadcastStatus::Success)
 }
 
 /// Convenience function to check if a result is a failed broadcast.
+#[must_use]
 pub fn is_broadcast_failure(result: &BroadcastResult) -> bool {
     result.is_err()
 }

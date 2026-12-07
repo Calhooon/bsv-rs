@@ -32,6 +32,7 @@ pub struct Writer {
 
 impl Writer {
     /// Creates a new empty writer.
+    #[must_use]
     pub fn new() -> Self {
         Writer { data: Vec::new() }
     }
@@ -41,6 +42,7 @@ impl Writer {
     /// # Arguments
     ///
     /// * `capacity` - The number of bytes to pre-allocate
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Writer {
             data: Vec::with_capacity(capacity),
@@ -48,21 +50,25 @@ impl Writer {
     }
 
     /// Returns the current length of the written data.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.data.len()
     }
 
     /// Returns true if no data has been written.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
 
     /// Returns a reference to the written bytes.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.data
     }
 
     /// Consumes the writer and returns the written bytes.
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.data
     }
@@ -230,6 +236,7 @@ pub const MAX_COMPACT_SIZE: u64 = u32::MAX as u64;
 /// ```
 /// assert_eq!(bsv_rs::primitives::var_int_len(253), 3);
 /// ```
+#[must_use]
 pub const fn var_int_len(value: u64) -> usize {
     match value {
         0..=0xfc => 1,
@@ -243,6 +250,7 @@ pub const fn var_int_len(value: u64) -> usize {
 /// ```
 /// assert_eq!(bsv_rs::primitives::to_var_int(253), [0xfd, 0xfd, 0]);
 /// ```
+#[must_use]
 pub fn to_var_int(value: u64) -> Vec<u8> {
     let mut writer = Writer::with_capacity(var_int_len(value));
     writer.write_var_int(value);

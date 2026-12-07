@@ -74,6 +74,7 @@ pub struct RevealSpecificKeyLinkageArgs {
 
 impl RevealCounterpartyKeyLinkageArgs {
     /// The arguments for a counterparty and a verifier, not privileged.
+    #[must_use]
     pub fn new(counterparty: PublicKey, verifier: PublicKey) -> Self {
         Self {
             counterparty,

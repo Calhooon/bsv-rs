@@ -66,6 +66,7 @@ pub fn sign(msg_hash: &[u8; 32], private_key: &PrivateKey) -> Result<Signature> 
 /// let other_key = PrivateKey::random();
 /// assert!(!verify(&msg_hash, &signature, &other_key.public_key()));
 /// ```
+#[must_use]
 pub fn verify(msg_hash: &[u8; 32], signature: &Signature, public_key: &PublicKey) -> bool {
     // Convert to k256 types
     let verifying_key = match VerifyingKey::from_sec1_bytes(&public_key.to_compressed()) {

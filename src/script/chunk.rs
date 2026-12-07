@@ -18,6 +18,7 @@ pub struct ScriptChunk {
 
 impl ScriptChunk {
     /// Creates a new opcode-only chunk (no data).
+    #[must_use]
     pub fn new_opcode(op: u8) -> Self {
         Self { op, data: None }
     }
@@ -34,6 +35,7 @@ impl ScriptChunk {
         clippy::cast_possible_truncation,
         reason = "push length bounded by caller"
     )]
+    #[must_use]
     pub fn new_push(data: Vec<u8>) -> Self {
         let len = data.len();
         let op = if len == 0 {
@@ -55,11 +57,13 @@ impl ScriptChunk {
     }
 
     /// Creates a chunk from an opcode and optional data.
+    #[must_use]
     pub fn new(op: u8, data: Option<Vec<u8>>) -> Self {
         Self { op, data }
     }
 
     /// Returns true if this chunk is a data push operation.
+    #[must_use]
     pub fn is_push_data(&self) -> bool {
         self.op <= super::op::OP_16
     }

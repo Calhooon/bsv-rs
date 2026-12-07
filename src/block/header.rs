@@ -91,6 +91,7 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.to_binary(), [0; 80]);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn to_binary(&self) -> [u8; HEADER_SIZE] {
         let mut bytes = [0; HEADER_SIZE];
         bytes[..4].copy_from_slice(&self.version.to_le_bytes());
@@ -108,6 +109,7 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.to_hex(), "00".repeat(80));
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn to_hex(&self) -> String {
         hex::encode(self.to_binary())
     }
@@ -130,6 +132,7 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.hash(), sha256d(&[0; 80]));
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn hash(&self) -> Hash32 {
         sha256d(&self.to_binary())
     }
@@ -141,6 +144,7 @@ impl BlockHeader {
     /// assert_eq!(h.id(), h.hash_number().to_hex());
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn id(&self) -> String {
         self.hash_number().to_hex()
     }
@@ -152,6 +156,7 @@ impl BlockHeader {
     /// assert_eq!(h.hash_number().to_le_bytes(), h.hash());
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn hash_number(&self) -> U256 {
         U256::from_le_bytes(self.hash())
     }
@@ -162,6 +167,7 @@ impl BlockHeader {
     /// assert!(!BlockHeader::from_binary(&[0; 80])?.target().is_valid());
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn target(&self) -> CompactTarget {
         CompactTarget::from_bits(self.bits)
     }
@@ -172,6 +178,7 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.work(), ChainWork::ZERO);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn work(&self) -> ChainWork {
         ChainWork::from_bits(self.bits)
     }
@@ -194,6 +201,7 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.prev_id(), "0".repeat(64));
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn prev_id(&self) -> String {
         U256::from_le_bytes(self.prev_hash).to_hex()
     }
@@ -204,6 +212,7 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.merkle_root_hex(), "0".repeat(64));
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    #[must_use]
     pub fn merkle_root_hex(&self) -> String {
         U256::from_le_bytes(self.merkle_root).to_hex()
     }

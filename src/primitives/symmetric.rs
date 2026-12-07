@@ -90,6 +90,7 @@ impl SymmetricKey {
     /// Where the platform's random source refuses the draw, with the message
     /// `Failed to generate random bytes: <reason>` (an infallible public
     /// signature, #134; the key is never drawn from another source).
+    #[must_use]
     pub fn random() -> Self {
         let mut key = [0u8; KEY_SIZE];
         crate::primitives::random::fill_or_panic(&mut key, "Failed to generate random bytes");
@@ -162,6 +163,7 @@ impl SymmetricKey {
     /// let bytes = key.as_bytes();
     /// assert_eq!(bytes.len(), 32);
     /// ```
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; KEY_SIZE] {
         &self.key
     }

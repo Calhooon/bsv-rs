@@ -40,6 +40,7 @@ impl Signature {
     ///
     /// * `r` - The R component (32 bytes, big-endian)
     /// * `s` - The S component (32 bytes, big-endian)
+    #[must_use]
     pub fn new(r: [u8; 32], s: [u8; 32]) -> Self {
         Self { r, s }
     }
@@ -132,11 +133,13 @@ impl Signature {
     }
 
     /// Returns the R component of the signature.
+    #[must_use]
     pub fn r(&self) -> &[u8; 32] {
         &self.r
     }
 
     /// Returns the S component of the signature.
+    #[must_use]
     pub fn s(&self) -> &[u8; 32] {
         &self.s
     }
@@ -156,6 +159,7 @@ impl Signature {
         clippy::cast_possible_truncation,
         reason = "DER component lengths fit u8"
     )]
+    #[must_use]
     pub fn to_der(&self) -> Vec<u8> {
         // Ensure we use low-S form for DER encoding
         let sig = self.to_low_s();
@@ -189,6 +193,7 @@ impl Signature {
     /// # Returns
     ///
     /// A 64-byte array containing the compact signature
+    #[must_use]
     pub fn to_compact(&self) -> [u8; 64] {
         let mut result = [0u8; 64];
         result[..32].copy_from_slice(&self.r);
@@ -203,6 +208,7 @@ impl Signature {
     /// # Returns
     ///
     /// `true` if S <= n/2, `false` otherwise
+    #[must_use]
     pub fn is_low_s(&self) -> bool {
         let s = BigNumber::from_bytes_be(&self.s);
         let half = half_order();
@@ -217,6 +223,7 @@ impl Signature {
     /// # Returns
     ///
     /// A signature in low-S form
+    #[must_use]
     pub fn to_low_s(&self) -> Signature {
         if self.is_low_s() {
             return self.clone();
@@ -248,6 +255,7 @@ impl Signature {
     /// # Returns
     ///
     /// `true` if the signature is valid, `false` otherwise
+    #[must_use]
     pub fn verify(&self, msg_hash: &[u8; 32], public_key: &super::PublicKey) -> bool {
         super::verify(msg_hash, self, public_key)
     }

@@ -1,5 +1,6 @@
-//! The library denies pedantic lints, each fixed by a rewrite of Clippy's own: twelve style
-//! lints (#1359) and `doc_markdown` (#1360). `src/lib.rs` carries one
+//! The library denies pedantic lints: twelve style lints (#1359) and `doc_markdown` (#1360),
+//! each fixed by a rewrite of Clippy's own, and `must_use_candidate` and
+//! `return_self_not_must_use` (#1361), each answered by `#[must_use]`. `src/lib.rs` carries one
 //! `#![cfg_attr(not(test), deny(..))]` naming them, and the Clippy step of `ci.yml` runs with
 //! `-D warnings`, so a new site in the library fails the build.
 //!
@@ -15,7 +16,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The lints the library denies, in the order `src/lib.rs` names them: the twelve style lints
-/// of #1359, then `doc_markdown` (#1360).
+/// of #1359, `doc_markdown` (#1360), then `must_use_candidate` and `return_self_not_must_use`
+/// (#1361).
 const DENIED: &[&str] = &[
     "uninlined_format_args",
     "cast_lossless",
@@ -30,6 +32,8 @@ const DENIED: &[&str] = &[
     "redundant_else",
     "unnested_or_patterns",
     "doc_markdown",
+    "must_use_candidate",
+    "return_self_not_must_use",
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -174,6 +178,8 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "#[cfg_attr(all(), allow(clippy::redundant_else))]\nfn f() {}",
         "#![allow(clippy::pedantic)]",
         "/// A doc comment.\n#[allow(clippy::doc_markdown)]\nfn f() {}",
+        "#[allow(clippy::must_use_candidate)]\npub fn f() -> u8 {\n    0\n}",
+        "#[cfg_attr(not(test), expect(clippy::return_self_not_must_use))]\npub fn g(self) -> Self {\n    self\n}",
         "fn f() {\n    #[allow(clippy::semicolon_if_nothing_returned)]\n    let x = 1;\n}",
         "#[allow(\n    clippy::cast_possible_truncation, // see [the guard]\n    clippy::if_not_else\n)]\nfn f() {}",
     ];

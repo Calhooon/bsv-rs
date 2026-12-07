@@ -40,6 +40,7 @@ pub enum SignOutputs {
 
 impl SignOutputs {
     /// Converts to the sighash flag value.
+    #[must_use]
     pub fn to_sighash_flag(self) -> u32 {
         match self {
             SignOutputs::All => SIGHASH_ALL,
@@ -136,6 +137,7 @@ impl<'a> SigningContext<'a> {
     /// under the BIP143 digest whole, under the original digest with their
     /// `OP_CODESEPARATOR`s removed, as the node serializes them
     /// (`interpreter.cpp:1864-1892`).
+    #[must_use]
     pub fn with_script_code(mut self, script_code: &'a Script) -> Self {
         self.script_code = Some(script_code);
         self
@@ -231,6 +233,7 @@ pub fn chronicle_unlocking_script_code(
 /// # Returns
 ///
 /// The sighash scope value (always includes `SIGHASH_FORKID` for BSV)
+#[must_use]
 pub fn compute_sighash_scope(sign_outputs: SignOutputs, anyone_can_pay: bool) -> u32 {
     let mut scope = SIGHASH_FORKID | sign_outputs.to_sighash_flag();
 
@@ -401,6 +404,7 @@ impl ScriptTemplateUnlock {
     /// Estimates the unlocking script length in bytes.
     ///
     /// This is useful for fee estimation before the actual signature is created.
+    #[must_use]
     pub fn estimate_length(&self) -> usize {
         (self.estimate_length_fn)()
     }
@@ -435,6 +439,7 @@ pub fn create_transaction_signature(
 ///
 /// Creates an unlocking script with the signature in checksig format followed
 /// by the compressed public key.
+#[must_use]
 pub fn build_p2pkh_unlocking_script(
     tx_sig: &TransactionSignature,
     private_key: &PrivateKey,

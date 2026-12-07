@@ -39,6 +39,7 @@ pub enum MessageType {
 
 impl MessageType {
     /// Returns the string representation of the message type.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::InitialRequest => "initialRequest",
@@ -51,6 +52,7 @@ impl MessageType {
 
     /// Parses a message type from its string representation.
     #[allow(clippy::should_implement_trait)]
+    #[must_use]
     pub fn from_str(s: &str) -> Option<Self> {
         match s {
             "initialRequest" => Some(Self::InitialRequest),
@@ -63,11 +65,13 @@ impl MessageType {
     }
 
     /// Returns true if this is an initial handshake message type.
+    #[must_use]
     pub fn is_handshake(&self) -> bool {
         matches!(self, Self::InitialRequest | Self::InitialResponse)
     }
 
     /// Returns true if this is a certificate-related message type.
+    #[must_use]
     pub fn is_certificate(&self) -> bool {
         matches!(self, Self::CertificateRequest | Self::CertificateResponse)
     }
@@ -143,6 +147,7 @@ pub struct AuthMessage {
 
 impl AuthMessage {
     /// Creates a new message with required fields.
+    #[must_use]
     pub fn new(message_type: MessageType, identity_key: PublicKey) -> Self {
         Self {
             version: AUTH_VERSION.to_string(),
@@ -516,11 +521,13 @@ pub struct PeerSession {
 
 impl PeerSession {
     /// Creates a new empty session.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Creates a new session with the given session nonce.
+    #[must_use]
     pub fn with_nonce(session_nonce: String) -> Self {
         Self {
             session_nonce: Some(session_nonce),
@@ -535,6 +542,7 @@ impl PeerSession {
     }
 
     /// Returns true if this session is ready for general messages.
+    #[must_use]
     pub fn is_ready(&self) -> bool {
         self.is_authenticated && (!self.certificates_required || self.certificates_validated)
     }
@@ -598,6 +606,7 @@ pub struct RequestedCertificateSet {
 
 impl RequestedCertificateSet {
     /// Creates a new empty certificate request set.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -631,6 +640,7 @@ impl RequestedCertificateSet {
 /// `js_sys::Date::now()` because `std::time::SystemTime::now()` is
 /// unimplemented and panics there. On all other targets the behavior is
 /// unchanged. See `crate::util::time` for the cfg-gated implementation.
+#[must_use]
 pub fn current_time_ms() -> u64 {
     crate::util::time::current_time_ms()
 }

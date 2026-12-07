@@ -193,6 +193,7 @@ pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
 /// `count_from` asked from that instruction's position and depth.
 #[cfg(any(test, feature = "internal-test-doors"))]
 #[doc(hidden)]
+#[must_use]
 pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
     let mut steps = Vec::new();
     let mut pos = 0;
@@ -212,6 +213,7 @@ pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
 /// through the `internal-test-doors` feature): no part of the API.
 #[cfg(any(test, feature = "internal-test-doors"))]
 #[doc(hidden)]
+#[must_use]
 pub fn push_only_for_test(bytes: &[u8]) -> bool {
     push_only(bytes)
 }

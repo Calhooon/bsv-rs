@@ -72,6 +72,7 @@ impl FixedFee {
     /// # Arguments
     ///
     /// * `satoshis` - The fixed fee in satoshis
+    #[must_use]
     pub fn new(satoshis: u64) -> Self {
         Self(satoshis)
     }

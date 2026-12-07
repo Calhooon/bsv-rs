@@ -244,6 +244,7 @@ impl ScriptEvaluationError {
     /// Mark this error as a LOCAL resource exhaustion (the reference's
     /// `ScriptResourceLimitError`): the evaluator's budget, not the script's
     /// validity.
+    #[must_use]
     pub fn with_resource_limit(mut self, limit: ScriptResourceLimit) -> Self {
         self.resource_limit = Some(limit);
         self
@@ -252,6 +253,7 @@ impl ScriptEvaluationError {
     /// Whether the evaluation stopped on a LOCAL resource budget (see
     /// [`ScriptEvaluationError::resource_limit`]) rather than on the script:
     /// test it before reading an error as a verdict that the script is invalid.
+    #[must_use]
     pub fn is_resource_limit(&self) -> bool {
         self.resource_limit.is_some()
     }

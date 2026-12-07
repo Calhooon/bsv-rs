@@ -29,6 +29,7 @@ pub enum Protocol {
 
 impl Protocol {
     /// Get the protocol as a static string.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Ship => "SHIP",
@@ -37,6 +38,7 @@ impl Protocol {
     }
 
     /// Parse a protocol from a string.
+    #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         match s.to_uppercase().as_str() {
             "SHIP" => Some(Self::Ship),
@@ -72,6 +74,7 @@ pub enum NetworkPreset {
 
 impl NetworkPreset {
     /// Get default SLAP tracker URLs for this network.
+    #[must_use]
     pub fn slap_trackers(&self) -> Vec<&'static str> {
         match self {
             Self::Mainnet => vec![
@@ -86,6 +89,7 @@ impl NetworkPreset {
     }
 
     /// Whether HTTP (not HTTPS) is allowed for this network.
+    #[must_use]
     pub fn allow_http(&self) -> bool {
         matches!(self, Self::Local)
     }
@@ -248,6 +252,7 @@ pub enum LookupAnswer {
 
 impl LookupAnswer {
     /// Get the answer type.
+    #[must_use]
     pub fn answer_type(&self) -> LookupAnswerType {
         match self {
             Self::OutputList { .. } => LookupAnswerType::OutputList,
@@ -257,6 +262,7 @@ impl LookupAnswer {
     }
 
     /// Create an empty output list answer.
+    #[must_use]
     pub fn empty_output_list() -> Self {
         Self::OutputList {
             outputs: Vec::new(),
@@ -280,6 +286,7 @@ pub struct TaggedBEEF {
 
 impl TaggedBEEF {
     /// Create a new tagged BEEF.
+    #[must_use]
     pub fn new(beef: Vec<u8>, topics: Vec<String>) -> Self {
         Self {
             beef,
@@ -289,6 +296,7 @@ impl TaggedBEEF {
     }
 
     /// Create a tagged BEEF with off-chain values.
+    #[must_use]
     pub fn with_off_chain_values(beef: Vec<u8>, topics: Vec<String>, off_chain: Vec<u8>) -> Self {
         Self {
             beef,
@@ -317,6 +325,7 @@ pub struct AdmittanceInstructions {
 
 impl AdmittanceInstructions {
     /// Check if any activity was recorded (admits, retains, or removals).
+    #[must_use]
     pub fn has_activity(&self) -> bool {
         !self.outputs_to_admit.is_empty()
             || !self.coins_to_retain.is_empty()
@@ -375,6 +384,7 @@ impl HostResponse {
     }
 
     /// Create a failed response.
+    #[must_use]
     pub fn failure(host: String, error: String) -> Self {
         Self {
             host,
