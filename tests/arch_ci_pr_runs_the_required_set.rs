@@ -87,26 +87,23 @@ const REQUIRED_ON_BETA: &[&str] = &[
     "sibling",
 ];
 
-/// `main`'s required contexts once `main`'s `ci.yml` carries `lint` and `checks`, not a live
-/// snapshot; until then `main`'s protection keeps the contexts its own `ci.yml` reports.
+/// `main`'s required contexts that `ci.yml` reports, not a live snapshot. Since `main` is the
+/// only line no job holds a pull request into main to a source on beta (#1357), so main's
+/// protection requires no such context.
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
     "checks",
     "dependents",
     "semver",
-    "beta-born",
 ];
 
 /// Required contexts a push cannot run, with the reason: (context, reason).
 /// A push to a line runs every other required context of the line, nothing else.
-const PULL_REQUEST_ONLY: &[(&str, &str)] = &[
-    (
-        "semver",
-        "it reads the pull request's base; no push has one",
-    ),
-    ("beta-born", "it judges a pull request into main"),
-];
+const PULL_REQUEST_ONLY: &[(&str, &str)] = &[(
+    "semver",
+    "it reads the pull request's base; no push has one",
+)];
 
 /// Jobs a push to either line runs beside its required set, with the reason: (job id, reason).
 /// A seed judges nothing and reports no required context: it saves a cache under the key a
@@ -129,7 +126,6 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
         "*",
         "it reads the pull request's base; no dispatch and no tag has one",
     ),
-    ("beta-born", "*", "it judges a pull request into main"),
     (
         "semver-tool-seed",
         "*",
@@ -622,7 +618,7 @@ fn push_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String>
 
 /// The refusals of the exact-set rule on a group of main's merge queue: every check `ci.yml`
 /// reports for main is reported on the group (the queue waits for each and merges nothing while
-/// one is silent), and nothing else runs; `semver` and `beta-born`, which a push cannot judge, judge a
+/// one is silent), and nothing else runs; `semver`, which a push cannot judge, judges a
 /// group (its base read from the event), so no context is absent.
 fn group_refusals(ci: &str, required: &[&str]) -> Vec<String> {
     exact_refusals(
@@ -877,7 +873,6 @@ fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
         ("checks", "checks"),
         ("dependents", "dependents"),
         ("semver", "semver"),
-        ("beta-born", "beta-born"),
     ] {
         assert_eq!(
             group_refusals(&off(job), REQUIRED_ON_MAIN),

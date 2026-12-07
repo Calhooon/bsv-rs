@@ -277,8 +277,8 @@ shellcheck reading every `run:` block, the same shellcheck over the repository's
 shell scripts, every tracked shell file one of the paths it names, and every action
 pinned by a full commit id), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, Documentation and wasm32 (combined). `main-in-beta`,
-`semver`, `beta-born` and the dependents jobs stay jobs of their own, on
-their own events. The guard refuses, naming the job and the gate:
+`semver` and the dependents jobs stay jobs of their own, on their own
+events. The guard refuses, naming the job and the gate:
 
 - a gate whose step is gone, or a step with an `id:` that no verdict names;
 - a gate that does not run after an earlier gate failed (its `if:` is

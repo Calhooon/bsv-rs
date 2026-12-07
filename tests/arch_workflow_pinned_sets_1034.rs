@@ -1088,7 +1088,7 @@ const PERMISSIONS: [(&str, &str, &str); 89] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 654] = [
+static EXPRESSIONS: [(&str, &str, &str); 649] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1140,11 +1140,6 @@ static EXPRESSIONS: [(&str, &str, &str); 654] = [
     ("ci.yml", "concurrency/cancel-in-progress", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("ci.yml", "concurrency/group", "${{ github.event_name }}"),
     ("ci.yml", "concurrency/group", "${{ github.ref }}"),
-    ("ci.yml", "jobs/beta-born/if", "(github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'"),
-    ("ci.yml", "jobs/beta-born/steps/[1]/env/PR_BASE", "${{ github.event.pull_request.base.sha }}"),
-    ("ci.yml", "jobs/beta-born/steps/[1]/env/PR_HEAD", "${{ github.event.pull_request.head.sha }}"),
-    ("ci.yml", "jobs/beta-born/steps/[2]/env/PR_BASE", "${{ github.event.pull_request.base.sha }}"),
-    ("ci.yml", "jobs/beta-born/steps/[2]/env/PR_HEAD", "${{ github.event.pull_request.head.sha }}"),
     ("ci.yml", "jobs/checks/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
     ("ci.yml", "jobs/checks/env/BSV_NODE_DIR", "${{ github.workspace }}"),
     ("ci.yml", "jobs/checks/steps/[10]/if", "${{ !cancelled() && steps.ready.outcome == 'success' }}"),

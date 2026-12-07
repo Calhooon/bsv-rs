@@ -17,9 +17,8 @@
 #
 # Every assignment of ONE_LINE_COMMIT under .github/ (a shell `=`, a YAML `: ` or a Python
 # ` = "..."`) names the same forty hex digits; tests/arch_ci_one_line.rs holds them equal and runs this file in
-# repositories it builds. Sourced by ci.yml's beta-born and main-in-beta jobs, as
-# beta_born_admitted_merge.sh is, and by the line steps of the weekly run and the nightly's leg
-# for beta (tests/arch_ci_one_line_flows.rs).
+# repositories it builds. Sourced by ci.yml's main-in-beta job, and by the line steps of the
+# weekly run and the nightly's leg for beta (tests/arch_ci_one_line_flows.rs).
 ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
 
 line_refuses() {

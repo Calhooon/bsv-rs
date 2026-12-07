@@ -1,18 +1,17 @@
-//! One line or two, and the born-on-`beta` guard standing down by itself at the 0.9.0 merge
-//! (RELEASING.md, "The direction rule").
+//! One line or two, and `main-in-beta` refusing every pull request into `beta` once the 0.9.0
+//! merge is on `main` (RELEASING.md, "The direction rule").
 //!
 //! The witness: there is one line once `main`'s history contains `ONE_LINE_COMMIT`, a commit
 //! of `beta` (the commit tagged `v0.9.0-beta.13`, a prerelease of the 0.9 line). A pick makes a new commit, so
 //! no landing the guards admit on `main` puts it there; only the release's one merge of `beta`'s
 //! history does. `.github/scripts/line.sh` holds the constant and the reader, `the_line`, which
 //! reads `refs/heads/main` of `origin` (fetched by the reader) and answers `one`, `two`, or
-//! refuses with words and a status of 2. `ci.yml`'s `beta-born` steps pass on one line and judge
-//! as before on two; `main-in-beta` refuses on one line; each fails on a refusal.
+//! refuses with words and a status of 2. `main-in-beta` refuses on one line and fails on a
+//! refusal.
 //!
-//! These tests live in a file of their own: they hold the reader and the three steps that read
-//! it across the states of the line (two lines, the merge's pull request open, one line, and
-//! the states that must not switch), where `arch_ci_beta_born_front_pages_tag_909.rs` holds what
-//! the tag step judges on two lines.
+//! These tests live in a file of their own: they hold the reader and the step that reads it
+//! across the states of the line (two lines, the merge's pull request open, one line, and the
+//! states that must not switch).
 //!
 //! Each step's own lines are run under `bash`, as the runner runs them, in clones of a small
 //! repository built here with `git` in a temporary directory, `line.sh` written into each clone
@@ -26,18 +25,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const LINE: &str = ".github/scripts/line.sh";
-const ADMITTED_MERGE: &str = ".github/scripts/beta_born_admitted_merge.sh";
 const THE_COMMIT: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
-const LINK_STEP: &str =
-    "      - name: Every commit of the PR is on origin/beta by sha, patch or cherry-pick link\n";
-const TAG_STEP: &str =
-    "      - name: A workflow file of the front pages was run by a tag on beta before its pick\n";
 const MAIN_IN_BETA_STEP: &str =
     "      - name: Every commit of origin/main is on HEAD by sha, patch or cherry-pick link\n";
-const ONE_LINE_WORDS: &str = "one line: `main` is the only line since the 0.9.0 merge; every commit of this pull request is born here";
 const ENDED_LINE_WORDS: &str = "::error::the line is `main` since the 0.9.0 merge: `beta` takes no landing; open this change against `main`";
-const NOT_BORN_WORDS: &str =
-    "were not born on beta; land each on beta through a PR, then cherry-pick it here with -x";
 
 fn read(path: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
@@ -84,18 +75,13 @@ fn script(step: &str) -> String {
         .join("\n")
 }
 
-/// The three steps that read the line: `(what, its script)`.
+/// The step that reads the line: `(what, its script)`.
 fn steps() -> Vec<(&'static str, String)> {
     let ci = read(".github/workflows/ci.yml");
-    let born = job(&ci, "beta-born");
-    vec![
-        ("beta-born link", script(step(born, LINK_STEP))),
-        ("beta-born tag", script(step(born, TAG_STEP))),
-        (
-            "main-in-beta",
-            script(step(job(&ci, "main-in-beta"), MAIN_IN_BETA_STEP)),
-        ),
-    ]
+    vec![(
+        "main-in-beta",
+        script(step(job(&ci, "main-in-beta"), MAIN_IN_BETA_STEP)),
+    )]
 }
 
 fn git_in(dir: &Path, args: &[&str]) -> (bool, String) {
@@ -225,8 +211,7 @@ impl World {
         git(&self.origin, &["update-ref", "refs/heads/main", &sha]);
     }
 
-    /// A fresh clone, `line.sh` and the admitted merge's file written into it, `line.sh`'s
-    /// constant read as `constant`.
+    /// A fresh clone, `line.sh` written into it with its constant read as `constant`.
     fn clone(&mut self, flags: &[&str], constant: &str) -> PathBuf {
         self.clones += 1;
         let clone = self.dir.join(format!("clone-{}", self.clones));
@@ -239,7 +224,6 @@ impl World {
         let line = read(LINE);
         assert!(line.contains(THE_COMMIT));
         fs::write(clone.join(LINE), line.replace(THE_COMMIT, constant)).unwrap();
-        fs::write(clone.join(ADMITTED_MERGE), read(ADMITTED_MERGE)).unwrap();
         clone
     }
 }
@@ -298,7 +282,7 @@ fn unix() -> bool {
 }
 
 #[test]
-fn two_lines_a_pick_passes_a_main_born_commit_is_refused_and_the_merge_is_admitted() {
+fn two_lines_a_pull_request_into_beta_is_judged_and_a_stray_constant_is_refused() {
     let steps = steps();
     if !unix() {
         return;
@@ -307,24 +291,7 @@ fn two_lines_a_pick_passes_a_main_born_commit_is_refused_and_the_merge_is_admitt
     let g = world.g.clone();
     let clone = world.clone(&[], &g);
     assert_eq!(the_line(&clone), (0, "two\n".to_owned()));
-    let (link, tag, main_in_beta) = (&steps[0].1, &steps[1].1, &steps[2].1);
-    let (code, text) = run(&clone, link, "main", "pr-pick");
-    assert_eq!(code, 0, "{text}");
-    assert!(!text.contains("one line"), "{text}");
-    let (code, text) = run(&clone, link, "main", "pr-main-born");
-    assert_eq!(code, 1, "{text}");
-    assert!(
-        text.contains(NOT_BORN_WORDS) && text.contains("a fix born on main"),
-        "{text}"
-    );
-    for script in [link, tag] {
-        let (code, text) = run(&clone, script, "main", "pr-merge");
-        assert_eq!(code, 0, "{text}");
-        assert!(
-            text.contains("the merge of beta's tip, its tree beta's"),
-            "{text}"
-        );
-    }
+    let main_in_beta = &steps[0].1;
     // a pull request into beta on two lines is judged as before
     let (code, text) = run(&clone, main_in_beta, "beta", "pr-into-beta");
     assert_eq!(code, 0, "{text}");
@@ -380,7 +347,7 @@ fn the_merge_pull_request_open_reads_two_lines_on_main_and_one_on_its_own_head()
         assert!(at < fetch, "{what}: a fetch comes before the line is read");
         assert!(script.contains(". .github/scripts/line.sh"), "{what}");
     }
-    assert_eq!(ci.matches(". .github/scripts/line.sh").count(), 3);
+    assert_eq!(ci.matches(". .github/scripts/line.sh").count(), 1);
     if !unix() {
         return;
     }
@@ -392,14 +359,13 @@ fn the_merge_pull_request_open_reads_two_lines_on_main_and_one_on_its_own_head()
     let merge = world.merge.clone();
     let (ok, _) = git_in(&clone, &["merge-base", "--is-ancestor", &g, &merge]);
     assert!(ok, "the merge's head holds the witness");
-    // so a run whose checkout is the merge reads two lines: the guards judge it as before
-    let (code, text) = run(&clone, &steps()[0].1, "main", "pr-merge");
-    assert_eq!(code, 0, "{text}");
-    assert!(!text.contains("one line"), "{text}");
+    // so a run whose checkout is the merge reads two lines all the same
+    git(&clone, &["checkout", "-q", "--detach", "origin/pr-merge"]);
+    assert_eq!(the_line(&clone), (0, "two\n".to_owned()));
 }
 
 #[test]
-fn one_line_a_main_born_commit_passes_and_a_pull_request_into_beta_is_refused() {
+fn one_line_a_pull_request_into_beta_is_refused() {
     let steps = steps();
     if !unix() {
         return;
@@ -411,28 +377,17 @@ fn one_line_a_main_born_commit_passes_and_a_pull_request_into_beta_is_refused() 
     world.main_at("pr-merge");
     let clone = world.clone(&[], &g);
     assert_eq!(the_line(&clone), (0, "one\n".to_owned()));
-    for (what, script) in &steps[..2] {
-        let (code, text) = run(&clone, script, "main", "pr-after");
-        assert_eq!(code, 0, "{what}: {text}");
-        assert!(text.contains(ONE_LINE_WORDS), "{what}: {text}");
-    }
-    let (code, text) = run(&clone, &steps[2].1, "beta", "pr-into-beta");
+    let (code, text) = run(&clone, &steps[0].1, "beta", "pr-into-beta");
     assert_eq!(code, 1, "{text}");
     assert!(text.contains(ENDED_LINE_WORDS), "{text}");
-    // and with beta removed after the merge, still one line, the guards still passing
+    // and with beta removed after the merge, still one line
     git(&world.origin, &["branch", "-D", "beta"]);
     let clone = world.clone(&[], &g);
     assert_eq!(the_line(&clone), (0, "one\n".to_owned()));
-    for (what, script) in &steps[..2] {
-        let (code, text) = run(&clone, script, "main", "pr-after");
-        assert_eq!(code, 0, "{what}: {text}");
-        assert!(text.contains(ONE_LINE_WORDS), "{what}: {text}");
-    }
 }
 
 #[test]
 fn a_pick_of_the_witness_or_a_squash_on_main_leaves_two_lines() {
-    let steps = steps();
     if !unix() {
         return;
     }
@@ -442,9 +397,6 @@ fn a_pick_of_the_witness_or_a_squash_on_main_leaves_two_lines() {
         world.main_at(state);
         let clone = world.clone(&[], &g);
         assert_eq!(the_line(&clone), (0, "two\n".to_owned()), "{state}");
-        let (code, text) = run(&clone, &steps[0].1, state, "pr-main-born");
-        assert_eq!(code, 1, "{state}: {text}");
-        assert!(text.contains(NOT_BORN_WORDS), "{state}: {text}");
     }
 }
 
