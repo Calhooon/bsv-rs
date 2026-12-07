@@ -278,8 +278,10 @@ impl<'ast> Visit<'ast> for Production {
     }
 
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        // Both /// comments and #[doc = "..."] are attributes in the token stream.
-        if attr.path().is_ident("doc") {
+        // Both /// comments and #[doc = "..."] are attributes in the token stream. A
+        // `#[must_use]` (with or without its message) marks a result and repeats no logic, so
+        // its tokens join no duplicate window either; every other attribute stays a token.
+        if attr.path().is_ident("doc") || attr.path().is_ident("must_use") {
             self.omitted.push(position(attr.span()));
         }
     }
@@ -699,6 +701,55 @@ mod tests {
             window_hash(&["ab".into(), "c".into()]),
             window_hash(&["a".into(), "bc".into()])
         );
+    }
+
+    fn excess(texts: &[&str]) -> Result<usize> {
+        let mut duplicates = Duplicates::default();
+        for (file, text) in texts.iter().enumerate() {
+            duplicates.add(file, &inspect(text)?.1);
+        }
+        Ok(duplicates.excess)
+    }
+
+    /// A `#[must_use]` line is no token of a window: a short run that two places share does not
+    /// become a duplicate because each gains the attribute, and the attribute's message is
+    /// omitted with it.
+    #[test]
+    fn a_must_use_line_makes_no_duplicate_window() -> Result<()> {
+        // 38 tokens apiece: under 40, so the shared run is no window on its own.
+        let plain = "fn f(a: u8, b: u8) -> u8 { let c = a + b; let d = c * 2; let e = d; e - 1 }";
+        assert_eq!(inspect(plain)?.1.len(), 38);
+        assert_eq!(excess(&[plain, plain])?, 0);
+        let marked = format!("#[must_use] {plain}");
+        assert_eq!(inspect(&marked)?.1.len(), 38);
+        assert_eq!(excess(&[&marked, &marked])?, 0);
+        let message = format!("#[must_use = \"the sum\"] {plain}");
+        assert_eq!(inspect(&message)?.1.len(), 38);
+        assert_eq!(excess(&[&message, &marked])?, 0);
+        // Any other attribute stays a token of the run.
+        let inline = format!("#[inline] {plain}");
+        assert_eq!(inspect(&inline)?.1.len(), 42);
+        assert_eq!(excess(&[&inline, &inline])?, 3);
+        Ok(())
+    }
+
+    /// Two functions written twice still count when only their attributes differ, whichever
+    /// attributes those are.
+    #[test]
+    fn functions_that_differ_in_their_attributes_alone_still_count_as_written_twice() -> Result<()>
+    {
+        let body: String = (0..45)
+            .map(|index| format!("let v{index} = {index}; "))
+            .collect();
+        let plain = format!("fn f() {{ {body} }}");
+        let marked = format!("#[must_use] fn f() {{ {body} }}");
+        let inline = format!("#[inline] #[cfg(feature = \"a\")] fn f() {{ {body} }}");
+        let alone = excess(&[&plain, &plain])?;
+        assert!(alone > 0);
+        assert_eq!(excess(&[&plain, &marked])?, alone);
+        assert_eq!(excess(&[&marked, &marked])?, alone);
+        assert!(excess(&[&plain, &inline])? > 0);
+        Ok(())
     }
 
     #[test]
