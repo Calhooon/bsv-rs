@@ -597,7 +597,9 @@ cargo test --features auth,websocket
 
 ## Related Documentation
 
+- `certificates/CLAUDE.md` - Certificates (BRC-52, BRC-53)
 - `transports/CLAUDE.md` - Transport layer implementations
+- `utils/CLAUDE.md` - Nonces and certificate validation helpers
 - `../wallet/CLAUDE.md` - Wallet module (WalletInterface)
 - `../primitives/CLAUDE.md` - Cryptographic primitives
 
