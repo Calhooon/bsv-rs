@@ -9,13 +9,19 @@
 # tests/arch_ci_beta_born_front_pages_tag_909.rs runs both steps with this file in a
 # repository it builds.
 
-# The shape alone: two parents, the second beta's tip, the tree that tip's.
+# The shape alone: two parents, the second beta's tip, the tree that tip's. Each git command
+# runs on its own and its output is taken only once the command has succeeded; a nonzero exit
+# is a refusal.
 admitted_shape() {
-  local parents
-  read -ra parents <<< "$(git rev-list --parents -n1 "$1")"
-  [ "${#parents[@]}" -eq 3 ] \
-    && [ "${parents[2]}" = "$(git rev-parse origin/beta)" ] \
-    && [ "$(git rev-parse "$1^{tree}")" = "$(git rev-parse "${parents[2]}^{tree}")" ]
+  local parents parents_line beta_tip tree beta_tree
+  parents_line="$(git rev-list --parents -n1 "$1")" || return 1
+  read -ra parents <<< "$parents_line"
+  [ "${#parents[@]}" -eq 3 ] || return 1
+  beta_tip="$(git rev-parse origin/beta)" || return 1
+  [ "${parents[2]}" = "$beta_tip" ] || return 1
+  tree="$(git rev-parse "$1^{tree}")" || return 1
+  beta_tree="$(git rev-parse "${parents[2]}^{tree}")" || return 1
+  [ "$tree" = "$beta_tree" ]
 }
 
 # main-in-beta's rule, for a tree $1 and a line $2: the commits of $2 that $1 lacks by sha, by
@@ -23,9 +29,10 @@ admitted_shape() {
 # run block in ci.yml, HEAD read as "$1" and origin/main as "$2": that job's lines stay where
 # they are, and tests/arch_ci_beta_born_front_pages_tag_909.rs pins this copy equal to them.
 main_commits_lacking() {
-  local base linked mark sha src missing
-  base="$(git merge-base "$2" "$1")"
-  linked="$(git log --format=%B "$base..$1")"
+  local base linked mark sha src missing cherry
+  base="$(git merge-base "$2" "$1")" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
+  linked="$(git log --format=%B "$base..$1")" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
+  cherry="$(git cherry "$1" "$2")" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
   missing=()
   while read -r mark sha _; do
     [ "$mark" = "+" ] || continue
@@ -34,11 +41,15 @@ main_commits_lacking() {
     if [ -n "$src" ] && git merge-base --is-ancestor "$src" "$1"; then continue; fi
     if grep -qF "(cherry picked from commit ${sha})" <<< "$linked"; then continue; fi
     missing+=("$sha")
-  done < <(git cherry "$1" "$2")
+  done <<< "$cherry"
   [ "${#missing[@]}" -eq 0 ] || printf '%s\n' "${missing[@]}"
 }
 
-# The admitted merge: its shape, and beta's tip carrying every commit of its first parent.
+# The admitted merge: its shape, and beta's tip carrying every commit of its first parent. Each
+# clause runs on its own; a nonzero exit is a refusal.
 admitted_merge() {
-  admitted_shape "$1" && [ -z "$(main_commits_lacking origin/beta "$1^1")" ]
+  local lacking
+  admitted_shape "$1" || return 1
+  lacking="$(main_commits_lacking origin/beta "$1^1")" || return 1
+  [ -z "$lacking" ]
 }

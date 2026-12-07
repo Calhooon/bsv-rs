@@ -833,7 +833,7 @@ fn main_in_beta_copy_differences(ci: &str, shared: &str) -> Vec<String> {
     let ours = window(
         job,
         "base=\"$(git merge-base origin/main HEAD)\"",
-        "done < <(git cherry HEAD origin/main)",
+        "done <<< \"$cherry\"",
     );
     if ours.is_empty() {
         return vec!["main-in-beta: its rule's lines are not found".to_owned()];
@@ -856,7 +856,7 @@ fn main_in_beta_copy_differences(ci: &str, shared: &str) -> Vec<String> {
     let copy = window(
         shared,
         "base=\"$(git merge-base \"$2\" \"$1\")\"",
-        "done < <(git cherry \"$1\" \"$2\")",
+        "done <<< \"$cherry\"",
     );
     let mut errors = Vec::new();
     if mapped
@@ -918,11 +918,11 @@ fn the_admitted_merge_holds_main_in_beta_s_own_lines_909() {
         1
     );
     assert!(planted_job("  main-in-beta:\n", "  main-in-beta-gone:\n") > 0);
-    // and the steps call the function the pin reads
+    // and the steps call the function the pin reads, reading a nonzero exit of it as a refusal
     let job = beta_born(&ci);
-    assert!(
-        read(ADMITTED_MERGE).contains("[ -z \"$(main_commits_lacking origin/beta \"$1^1\")\" ]")
-    );
+    assert!(read(ADMITTED_MERGE)
+        .contains("lacking=\"$(main_commits_lacking origin/beta \"$1^1\")\" || return 1"));
+    assert!(read(ADMITTED_MERGE).contains("[ -z \"$lacking\" ]"));
     assert!(job.contains("lacking=\"$(main_commits_lacking origin/beta \"$sha^1\")\""));
 }
 
@@ -958,7 +958,7 @@ fn standing(ci: &str) -> Vec<String> {
             "the source is a commit of beta",
         ),
         (
-            "done < <(git rev-list --reverse \"$base..$PR_HEAD\")",
+            "git rev-list --reverse \"$base..$PR_HEAD\"",
             "every commit of the pull request is read",
         ),
         ("exit 1", "it fails"),
