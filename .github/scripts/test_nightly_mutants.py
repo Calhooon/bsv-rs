@@ -1352,13 +1352,13 @@ class ReachRuleFixture(unittest.TestCase):
                          "no record of a complete run on the line to carry from")
         self.assertEqual(self.plan(mode="complete")["mode"], "complete")
 
-    def test_the_complete_run_is_twenty_six_shards_under_the_cap(self):
+    def test_the_complete_run_is_twenty_seven_shards_under_the_cap(self):
         # The method's twenty and the ceiling's three more (#703's second fold), the
         # identity surface's one (#907 line 4), which moves no other surface's count, and
         # the BEEF surface's fourth and the script surface's ninth (#705's fold, the slope
-        # over each set as it is).
+        # over each set as it is), and the number surface's one (#514), which moves none.
         self.assertEqual(nightly.SLOT_LIMIT, 20)
-        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 26)
+        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 27)
         self.assertEqual(set(nightly.COMPLETE_SHARDS), set(nightly.SURFACES))
         # #791 at the account's sixty slots (2026-12-02): forty inside the run's window,
         # twenty otherwise, the input's bound the forty; twenty always left to pull
@@ -1862,7 +1862,7 @@ class ReachRuleFixture(unittest.TestCase):
     def test_685_the_timeout_scales_with_the_shard_s_baseline_over_the_old_floor(self):
         self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
                          {"script": 120, "beef": 300, "merkle": 120, "wire": 120,
-                          "substrates": 120, "identity": 120})
+                          "substrates": 120, "identity": 120, "numbers": 120})
         self.assertEqual(set(nightly.MINIMUM_TEST_TIMEOUT), set(nightly.SURFACES))
         self.assertGreater(nightly.TEST_TIMEOUT_MULTIPLIER, 1)
 
@@ -2947,7 +2947,7 @@ class ShardsFromMeasuredMinutes705(unittest.TestCase):
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
                          {"script": (18, 237.5), "beef": (3, 227.4), "merkle": (1, 56.9),
                           "wire": (7, 225.0), "substrates": (17, 236.2),
-                          "identity": (1, None)})
+                          "identity": (1, None), "numbers": (1, None)})
         self.assertEqual((derived["script"]["mutants"], derived["script"]["per_mutant"],
                           derived["script"]["fixed"]), (2556, 1.315, 50.8))
 
@@ -2961,6 +2961,10 @@ class ShardsFromMeasuredMinutes705(unittest.TestCase):
         listed_705 = {"script": 2556, "beef": 1449, "merkle": 175, "wire": 747,
                       "substrates": 1162, "identity": 981}
         derived = nightly.derived_shards(sources=self.run_sources(), listed=listed_705)
+        # #514: the number surface, younger than that listing and unmeasured, is counted from
+        # its set as it stands (`complete_shards`).
+        self.assertEqual(derived.pop("numbers"), {"shards": 1, "longest": None,
+                                                  "basis": "no measurement: counted from its set (complete_shards)"})
         self.assertEqual({s: (d["shards"], d["mutants"]) for s, d in derived.items()},
                          {"script": (18, 2556), "beef": (6, 1449), "merkle": (1, 175),
                           "wire": (7, 793), "substrates": (17, 1162), "identity": (8, 981)})
@@ -3717,14 +3721,19 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # (23 files to 25): the JSON substrate's 28 calls and its `WalletInterface` impl moved
         # whole from `http_json.rs`, whose listed mutants are the same texts over the three
         # files before and after (#1319).
+        # #514: the number surface's three files (`number/mod.rs`, `number/large.rs`,
+        # `spend/num_int.rs`), the last left by the script surface (`SURFACE_EXCLUDES`), so
+        # the script set's count is unmoved.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 27})
+                          "substrates": 25, "identity": 27, "numbers": 3})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
-        # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved.
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2548, "beef": 1511, "merkle": 222,
-                                               "wire": 746, "substrates": 1153, "identity": 995})
+        # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
+        # listed again under its word and the number set under its own.
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1511, "merkle": 222,
+                                               "wire": 746, "substrates": 1153, "identity": 995,
+                                               "numbers": 230})
 
     def test_705_the_gate_paths_are_the_three_surfaces_files(self):
         measured = nightly.measured_files()
@@ -4026,7 +4035,8 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # Every surface is counted from the same run, the newest measurement of each.
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
                          {"script": (24, 237.9), "beef": (11, 239.7), "merkle": (2, 211.0),
-                          "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4)})
+                          "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
+                          "numbers": (1, 97.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
         # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
         self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],
@@ -4084,7 +4094,7 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual((nightly.TEST_TIMEOUT_MULTIPLIER, nightly.TIMEOUT_RERUN), (3, 1))
         self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
                          {"script": 120, "beef": 300, "merkle": 120, "wire": 120,
-                          "substrates": 120, "identity": 120})
+                          "substrates": 120, "identity": 120, "numbers": 120})
         self.assertEqual(nightly.timeout_args("beef"),
                          ["--minimum-test-timeout", "300", "--timeout-multiplier", "3",
                           "--build-timeout", "300", "--jobs", "1"])
@@ -4140,6 +4150,92 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         for row in rows:
             self.assertGreaterEqual(row["rerun_minutes"], 0, row)
             self.assertIsNotNone(row["whole_set_baseline_minutes"], row)
+
+
+class NumberSurface514(unittest.TestCase):
+    """#514: the number type of the unstable `a8-numbers` is measured under its feature and
+    the interpreter's shipped arm without it, so no mutant of either arm rewrites unbuilt
+    text (the probe of #514's pull request read every mutant of the new code missed)."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def gated_modules(self):
+        """Each `mod <name>;` under `src/` behind `#[cfg(feature = "<f>")]` alone, as its
+        file's path and the feature."""
+        found = []
+        for source in sorted((self.ROOT / "src").rglob("*.rs")):
+            lines = source.read_text().splitlines()
+            for at, line in enumerate(lines[1:], start=1):
+                gate = re.fullmatch(r'#\[cfg\(feature = "([\w-]+)"\)\]', lines[at - 1].strip())
+                declared = re.fullmatch(r"(?:pub(?:\([^)]*\))? )?mod (\w+);", line.strip())
+                if not (gate and declared):
+                    continue
+                folder = source.parent if source.name in ("mod.rs", "lib.rs") else (
+                    source.parent / source.stem)
+                for candidate in (folder / f"{declared[1]}.rs", folder / declared[1] / "mod.rs"):
+                    if candidate.exists():
+                        found.append((candidate.relative_to(self.ROOT).as_posix(), gate[1]))
+        return found
+
+    def built(self, word):
+        """Every feature a `--features` word turns on, through the manifest's `[features]`."""
+        import tomllib
+        table = tomllib.loads((self.ROOT / "Cargo.toml").read_text())["features"]
+        on, todo = set(), list(word.split(","))
+        while todo:
+            name = todo.pop()
+            if name in on or name.startswith("dep:") or "/" in name:
+                continue
+            on.add(name)
+            todo += table.get(name, [])
+        return on
+
+    def test_every_gated_module_a_surface_measures_is_built_by_its_word(self):
+        measured = nightly.measured_files(self.ROOT)
+        checked = 0
+        for file, feature in self.gated_modules():
+            surface = measured.get(file)
+            if surface is None:
+                continue
+            checked += 1
+            self.assertIn(feature, self.built(nightly.surface_features(surface)),
+                          f"{file} is `{feature}`'s and the {surface} surface does not build it")
+        self.assertGreaterEqual(checked, 3)
+
+    def test_the_number_files_are_the_number_surface_s_under_the_flag(self):
+        measured = nightly.measured_files(self.ROOT)
+        self.assertEqual(sorted(f for f, s in measured.items() if s == "numbers"),
+                         ["src/primitives/number/large.rs", "src/primitives/number/mod.rs",
+                          "src/script/spend/num_int.rs"])
+        self.assertEqual(nightly.surface_of("src/script/spend/num_int.rs"), "numbers")
+        self.assertEqual(nightly.surface_of("src/script/spend/num.rs"), "script")
+        self.assertIn("a8-numbers", nightly.surface_features("numbers").split(","))
+        self.assertIn("internal-test-doors", nightly.surface_features("numbers").split(","))
+        # the shipped arm is measured as consumers build it
+        self.assertNotIn("a8-numbers", nightly.surface_features("script").split(","))
+
+    def test_the_script_command_leaves_the_flag_s_arm_to_the_number_surface(self):
+        script = nightly.mutation_args("script", "0/9", tests=[])
+        at = script.index("--exclude")
+        self.assertEqual(script[at + 1], "src/script/spend/num_int.rs")
+        numbers = nightly.mutation_args("numbers", "0/1", tests=[])
+        self.assertNotIn("--exclude", numbers)
+        self.assertEqual([numbers[i + 1] for i, a in enumerate(numbers) if a == "--file"],
+                         nightly.SURFACES["numbers"])
+        # a probe names its files and takes no exclusion
+        probe = nightly.mutation_args("script", "0/1", files=["src/script/spend/num.rs"], tests=[])
+        self.assertNotIn("--exclude", probe)
+
+    def test_the_number_surface_is_judged_by_the_library_s_unit_tests(self):
+        files = sorted(f for f, s in nightly.measured_files(self.ROOT).items() if s == "numbers")
+        self.assertEqual(nightly.selection(files, root=self.ROOT), {f: [] for f in files})
+        command = nightly.mutation_args("numbers", "0/1")
+        self.assertIn("--cargo-arg=--lib", command)
+        self.assertFalse([a for a in command if a.startswith("--cargo-arg=--test=")])
+        skips = nightly.test_skips("numbers")
+        for kept in ("primitives::number::", "script::spend::num_int::"):
+            self.assertFalse([s for s in skips if s in kept], kept)
+        self.assertIn("wallet::", skips)
 
 
 if __name__ == "__main__":

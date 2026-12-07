@@ -223,6 +223,13 @@ socketio = ["auth"]
 # semver guarantee and may change or be removed until the interpreter's default
 # changes, which is a separate, measured decision.
 a8-read-in-place = ["script"]
+# UNSTABLE, off by default and NOT in `full` (#514): the interpreter's script
+# numbers on one crate-private integer type with a small inline form (an i128,
+# no allocation) and a large form (the current engine behind one seam). With
+# the feature off nothing it adds is compiled and the interpreter's numbers are
+# `BigNumber`, as before. It carries no semver guarantee and may change or be
+# removed until the interpreter's default changes, a separate decision.
+a8-numbers = ["script"]
 dhat-profiling = ["dep:dhat"]
 # A diagnostics sink, not a module, so not in `full`: `full` builds are unchanged.
 tracing = ["dep:tracing"]

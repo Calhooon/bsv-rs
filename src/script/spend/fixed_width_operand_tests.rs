@@ -215,21 +215,23 @@ fn split_position_accepts_int32_max_and_refuses_int32_max_plus_one() {
     for standard in [false, true] {
         let s = spend(standard);
         assert_eq!(
-            s.split_position(&BigNumber::from_i64(max as i64), max)
+            s.split_position(&super::num::Num::from_i64(max as i64), max)
                 .unwrap(),
             max
         );
         let error = s
-            .split_position(&BigNumber::from_i64(max as i64 + 1), max + 1)
+            .split_position(&super::num::Num::from_i64(max as i64 + 1), max + 1)
             .unwrap_err();
         assert!(error
             .message
             .starts_with("OP_SPLIT requires the first stack item"));
         assert!(!error.is_resource_limit());
         assert!(s
-            .split_position(&BigNumber::from_i64(max as i64), max - 1)
+            .split_position(&super::num::Num::from_i64(max as i64), max - 1)
             .is_err());
-        assert!(s.split_position(&BigNumber::from_i64(-1), max).is_err());
+        assert!(s
+            .split_position(&super::num::Num::from_i64(-1), max)
+            .is_err());
     }
 }
 
@@ -242,12 +244,12 @@ fn split_position_refuses_int32_max_plus_one_in_the_default_mode_1079() {
     let mut s = spend(false);
     s.flags = None;
     assert_eq!(
-        s.split_position(&BigNumber::from_i64(max as i64), max)
+        s.split_position(&super::num::Num::from_i64(max as i64), max)
             .unwrap(),
         max
     );
     let error = s
-        .split_position(&BigNumber::from_i64(max as i64 + 1), max + 1)
+        .split_position(&super::num::Num::from_i64(max as i64 + 1), max + 1)
         .unwrap_err();
     assert_eq!(
         error.message,

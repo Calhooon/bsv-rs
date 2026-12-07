@@ -1053,7 +1053,7 @@ const PERMISSIONS: [(&str, &str, &str); 85] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 614] = [
+static EXPRESSIONS: [(&str, &str, &str); 616] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1283,6 +1283,8 @@ static EXPRESSIONS: [(&str, &str, &str); 614] = [
     ("docs.yml", "jobs/doc-error-numbers/steps/[1]/with/toolchain", "${{ env.DOC_TOOLCHAIN }}"),
     ("features.yml", "concurrency/group", "${{ github.event_name }}"),
     ("features.yml", "concurrency/group", "${{ github.ref }}"),
+    ("features.yml", "jobs/tests-a8-numbers/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
+    ("features.yml", "jobs/tests-a8-numbers/env/BSV_NODE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_NODE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/wasm32-slices/env/SLICE_NAME", "${{ matrix.consumer }}"),
@@ -1725,7 +1727,7 @@ const HOLDERS: [(&str, &str, &str); 20] = [
     ("nightly.yml", "jobs/bench", "ef55e49d53dc0fcb"),
     ("nightly.yml", "jobs/ci-full-beta", "edcc85832333d8a3"),
     ("nightly.yml", "jobs/ci-full-main", "96f4ce78943cc3b1"),
-    ("nightly.yml", "jobs/fuzz", "294977e4892a6fd9"),
+    ("nightly.yml", "jobs/fuzz", "c71f4e44466238e0"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "e20a4169e1dcea32"),

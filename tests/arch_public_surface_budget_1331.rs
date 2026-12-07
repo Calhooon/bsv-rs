@@ -28,7 +28,7 @@ const DENY: &str = "#![cfg_attr(not(test), deny(unreachable_pub))]";
 const THIS: &str = "tests/arch_public_surface_budget_1331.rs";
 
 /// The item lines of `docs/public-surface.txt` on the tip this budget was set on.
-const PUBLIC_ITEMS: usize = 4864;
+const PUBLIC_ITEMS: usize = 4873;
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

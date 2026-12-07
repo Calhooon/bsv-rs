@@ -84,6 +84,11 @@ pub use script::source_bytes_of_binary_for_test;
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
 #[doc(hidden)]
 pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test};
+// The differential door of the two number engines (#514): no part of the
+// API, built only with `internal-test-doors` beside the flag.
+#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use spend::number_engine_agree_for_test;
 pub mod evaluation_error;
 pub mod flags;
 #[cfg(feature = "block")]

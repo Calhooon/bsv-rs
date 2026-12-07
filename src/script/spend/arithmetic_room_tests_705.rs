@@ -145,7 +145,10 @@ fn the_guard_reads_the_limit_after_the_minimal_encoding_at_version_1_705() {
 fn a_product_past_the_read_limit_is_pushed_and_a_sum_is_not_705() {
     let bytes = one_bit_past_the_read_limit();
     let len = bytes.len();
-    let value = crate::script::script_num::ScriptNum::from_bytes(&bytes, false).unwrap();
+    let value = <crate::script::spend::num::Num as crate::script::spend::num::Number>::decode(
+        &bytes, false,
+    )
+    .unwrap();
     drop(bytes);
 
     let mut spend = idle_spend(2);

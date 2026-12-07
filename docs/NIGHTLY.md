@@ -561,8 +561,15 @@ wire surface also runs `wire_tracing_sink` beside its selection
 `full,http,a8-read-in-place` (#601): `src/script/cursor.rs` is compiled only
 under that unstable feature, outside `full`, so under `full,http` its mutants
 read `missed` (0 caught of 106 on its pull request's probe); its kills are the
-library's own tests, which `--lib` runs. The other three surfaces keep
-`full,http`. The same target selection
+library's own tests, which `--lib` runs. The number surface's word is
+`full,http,a8-numbers,internal-test-doors` (#514): `src/primitives/number/` and
+`src/script/spend/num_int.rs` are compiled only under that unstable feature, and
+the interpreter runs one engine at a time, so the script surface keeps its word
+for the shipped arm and leaves `num_int.rs` to the number surface
+(`SURFACE_EXCLUDES`, a `--exclude` on its command); the number surface's tests are
+the library's unit tests alone (`LIB_ONLY_SURFACES`: the type's own, the opcode
+arms against the shipped engine's and the engines' differential). The other three
+surfaces keep `full,http`. The same target selection
 applies to `cargo test --no-run`. The library commits no `Cargo.lock`, so each
 mutation job runs `cargo generate-lockfile` in its checkout before cargo-mutants
 copies it: `--locked` then holds the baseline and every mutant to one graph

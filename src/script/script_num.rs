@@ -13,7 +13,6 @@
 
 use crate::primitives::BigNumber;
 use crate::Result;
-use num_bigint::{BigInt, BigUint, Sign};
 use std::collections::TryReserveError;
 
 /// Bitcoin Script number utilities.
@@ -48,15 +47,9 @@ impl ScriptNum {
 
         // The magnitude is read from the element itself, the sign bit cleared
         // in place: no copy of the operand (bsv-rs#374)
-        let negative = bytes[bytes.len() - 1] & 0x80 != 0;
-        let mut magnitude = BigUint::from_bytes_le(bytes);
-        if negative {
-            magnitude.set_bit(bytes.len() as u64 * 8 - 1, false);
-        }
-        let sign = if negative { Sign::Minus } else { Sign::Plus };
-        Ok(BigNumber::from_bigint(BigInt::from_biguint(
-            sign, magnitude,
-        )))
+        Ok(BigNumber::from_bigint(
+            crate::primitives::bignum::script_bytes_to_bigint(bytes),
+        ))
     }
 
     /// Converts a `BigNumber` to stack bytes (minimal encoding).

@@ -34,7 +34,7 @@ on:
         required: false
         default: ''
       surface:
-        description: One surface of the complete run alone, with the complete mode - script, beef, merkle, wire, substrates or identity; its files in the shards the plan derives, judged by the score job against their floors and recorded nowhere (a night carries from a complete run of every surface); no fuzz target, no full-set dispatch and no bench runs (empty for every surface)
+        description: One surface of the complete run alone, with the complete mode - script, beef, merkle, wire, substrates, identity or numbers; its files in the shards the plan derives, judged by the score job against their floors and recorded nowhere (a night carries from a complete run of every surface); no fuzz target, no full-set dispatch and no bench runs (empty for every surface)
         required: false
         default: ''
       probe_file:
@@ -1091,6 +1091,7 @@ jobs:
           - fuzz_registry_record
           - fuzz_script_cursor
           - fuzz_script_into_source_bytes
+          - fuzz_script_numbers
           - fuzz_script_parser
           - fuzz_script_read_in_place
           - fuzz_script_spend
@@ -1131,6 +1132,10 @@ jobs:
           - target: fuzz_script_read_in_place
             features: a8
             sanitizer: none
+          # The two number engines' differential (#514) builds the fuzz
+          # crate's `numbers` feature, the unstable `a8-numbers` alone.
+          - target: fuzz_script_numbers
+            features: numbers
     env:
       FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}
       FUZZ_FEATURES: ${{ matrix.features || 'shipped' }}

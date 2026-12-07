@@ -40,6 +40,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "features.yml",
+        "tests-a8-numbers",
+        "the tests' verdicts with the unstable feature on; ci.yml's Clippy judges its lints",
+    ),
+    (
+        "features.yml",
         "tests-a8-read-in-place",
         "the tests' verdicts with the unstable feature on; ci.yml's Clippy judges its lints",
     ),
