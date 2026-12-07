@@ -57,8 +57,9 @@ baseline is not a measurement of the current PR").
    code it replaces, the fuzz targets that reach it, and the mutation pass
    over the changed lines. One dispatch runs every guard but the
    differential on the hosted runners,
-   `gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> -f rows='<ids>'`
-   (#1344): the conformance corpus and the node's fixtures (the `vectors`
+   `gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> -f rows='<id>; <id>'`
+   (#1344; the ids separated by semicolons, as an id holds spaces and
+   commas): the conformance corpus and the node's fixtures (the `vectors`
    step of each commit's own `ci.yml`) and the node oracle's harness at each
    commit's own pin, on A and on B; the fuzz targets the diff from A to B
    reaches, ten minutes each on B; and the nightly's probe of the diff from A
@@ -74,6 +75,29 @@ baseline is not a measurement of the current PR").
    own. The probe's guard is green on complete evidence alone: a missed
    mutant is listed in the probe's run, linked from `guards.json`, and read
    before the `KEEP`. The differential is the change's own test.
+
+**The counts before the timing.** Before the quiet host times a change, one
+dispatch reads on a hosted runner two counts of every bench row that a
+machine's load does not move, on A and on B (#1345):
+`gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> -f rows='<id>; <id>'`
+(the ids separated by semicolons, as an id holds spaces and commas).
+Each row runs alone, its routine once, in Criterion's test mode under
+`valgrind --tool=callgrind` (the instructions retired inside the routine) and
+`valgrind --tool=dhat` (the blocks and bytes allocated inside it), twice under
+each tool (a row timed through `iter_batched` or `iter_batched_ref` counts its
+setup closure too, which Criterion calls inside the frame the counts are taken
+at, and is named so in the record); both commits are built by one toolchain on
+one runner image with one lockfile and one script corpus. The artifact `stage1`
+holds `stage1.json`: every row's counts on both commits, the rows whose counts
+moved and those of them the `rows` input does not claim, the rows whose counts
+hold their setup (each also read as moved or not by its counts, as any row),
+and, named apart and never read as moved, the rows whose count a side's own two
+runs disagree on. A change whose
+counts move on no row it claims is not worth the quiet host's minutes; a row
+whose counts moved and that the change does not claim is added to its
+measurement. The counts decide no verdict of the table: a `KEEP` is still the
+quiet host's timing. The benches `numbers_large`, `beef_stream_memory` and
+`wallet_http` are not read there, each for the reason the script names.
 
 **What decides.** The tool's rule for a regression is a share and an absolute
 floor in both of two attempts: a median over +5% and over 50 ns. A win is the

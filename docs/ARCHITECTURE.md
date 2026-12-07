@@ -161,6 +161,12 @@ both (red when the two commits' pins differ), the fuzz targets the diff reaches 
 the nightly's probe of the diff on the head. It gates nothing: no pull request, push
 or tag starts it and no required check is one of its jobs
 (`tests/arch_speed_guards_1344.rs`).
+The counts of every bench row on a speed change's two commits are read by
+`speed-stage1.yml` (#1345), started by a dispatch alone: each row's routine once
+under callgrind and under valgrind's DHAT, the instructions, blocks and bytes on both
+commits compared and the moved rows named. It gates nothing: no pull request, push or
+tag starts it and no required check is one of its jobs
+(`tests/arch_speed_stage1_1345.rs`).
 CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measurement
 started by its weekly schedule or a dispatch alone: no pull request runs it and no
 required check is one of its jobs; it analyses without a build and keeps its results as

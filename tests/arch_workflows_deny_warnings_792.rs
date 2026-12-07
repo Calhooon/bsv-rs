@@ -80,6 +80,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          current stable; their lints are ci.yml's at each commit's own landing",
     ),
     (
+        "speed-stage1.yml",
+        "plan",
+        "resolves the lockfile both commits are built with and builds nothing",
+    ),
+    (
         "speed-guards.yml",
         "fuzz",
         "cargo-fuzz builds under the flags of its sanitizer, as the nightly's fuzz job; the lints \

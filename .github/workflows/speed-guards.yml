@@ -30,7 +30,7 @@ run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 # guard is, and the last job names each red guard. Each guard job writes its cell (a small
 # JSON) as an artifact kept one day, which the last job reads.
 #
-#   gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> [-f rows='<id> <id>']
+#   gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>']
 on:
   workflow_dispatch:
     inputs:
@@ -41,7 +41,7 @@ on:
         description: B, the commit with the change - a full sha on a branch of this repository, or such a branch (the probe refuses a head of another repository)
         required: true
       rows:
-        description: The rows the change claims, by their ids in run.json, separated by spaces or commas (written into guards.json; the measurement itself is the quiet host's, docs/SPEED-LOOP.md)
+        description: The rows the change claims, by their Criterion ids (as run.json names them), separated by semicolons, an id holding spaces and commas (written into guards.json; the measurement itself is the quiet host's, docs/SPEED-LOOP.md)
         required: false
         default: ''
 

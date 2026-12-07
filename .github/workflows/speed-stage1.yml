@@ -1,0 +1,247 @@
+name: speed-stage1
+run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
+
+# The counts of every bench row on a speed change's two commits (#1345; docs/SPEED-LOOP.md,
+# "The counts before the timing"): A (`base`, the commit without the change) and B (`head`, the
+# commit with it). Started by a dispatch alone; it gates nothing (no pull request, push or tag
+# starts it, no workflow calls it and no protection requires one of its jobs). Its logic is
+# .github/scripts/speed_stage1.py (held by test_speed_stage1.py), always the dispatched commit's
+# copy: a commit under test is a tree measured, never the scripts that judge it.
+#
+# Each row of every bench the plan chooses (B's manifest, less the benches the script excludes
+# with their reasons) runs once a process in Criterion's test mode, its routine once, under
+# `valgrind --tool=callgrind` (the instructions inside the routine) and `valgrind --tool=dhat`
+# (the blocks and bytes allocated inside it), two runs of each; a row timed through
+# `iter_batched` or `iter_batched_ref` counts its setup too, which Criterion calls inside the
+# frame the counts are taken at, and is named so in the record. Both commits are built by one
+# toolchain on one runner image, with one lockfile (B's, resolved by the plan) and one script
+# corpus (the seed at B's node oracle pin), so a count moves with the code alone.
+#
+# The record is the artifact `stage1`, one file, stage1.json: every row's counts on both
+# commits, the rows whose counts moved (and those of them the `rows` input does not claim), the
+# rows whose counts hold their setup, and the rows whose counts are not exact on the runner (a
+# side's own runs disagree), named apart. A moved row is information, never a failure; the run
+# is red when the comparison is refused (a row one commit holds and the other does not, a row
+# two benches of one commit read, a bench's cell missing, doubled or read at another commit,
+# the cells read with more than one toolchain or valgrind).
+#
+#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>']
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: A, the commit without the change - a full sha, or a branch of this repository
+        required: true
+      head:
+        description: B, the commit with the change - a full sha, or a branch of this repository
+        required: true
+      rows:
+        description: The rows the change claims, by their Criterion ids (as stage1.json names them), separated by semicolons, an id holding spaces and commas (stage1.json names every moved row these leave out)
+        required: false
+        default: ''
+
+# Every job names its own permissions, each `contents: read` alone.
+permissions: {}
+
+# One run at a time per pair, never cancelled in progress.
+concurrency:
+  group: speed-stage1 ${{ inputs.base }} ${{ inputs.head }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+# bash with -eo pipefail on every step
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.commits.outputs.base }}
+      head: ${{ steps.commits.outputs.head }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      benches: ${{ steps.plan.outputs.benches }}
+      corpus: ${{ steps.plan.outputs.corpus }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # each input read as a branch of this repository, else as a commit the history holds;
+      # a name that is neither ends the run
+      - name: Read the two commits
+        id: commits
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          resolve() {
+            git rev-parse --verify --quiet "refs/remotes/origin/$1^{commit}" \
+              || git rev-parse --verify --quiet "$1^{commit}" \
+              || { echo "::error::$2 \`$1\` names no branch of this repository and no commit it holds" >&2; return 1; }
+          }
+          base="$(resolve "$BASE" base)"
+          head="$(resolve "$HEAD" head)"
+          echo "A: $base; B: $head"
+          printf '%s\n' "base=$base" "head=$head" >> "$GITHUB_OUTPUT"
+
+      # the benches read from B's manifest by the dispatched commit's script, B's lockfile
+      # resolved once for both commits, and the seed corpus's commit read from B's pin
+      - name: Plan the counts
+        id: plan
+        env:
+          HEAD: ${{ steps.commits.outputs.head }}
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/b" "$HEAD"
+          python3 -I -B .github/scripts/speed_stage1.py benches --tree "$RUNNER_TEMP/b" | tee -a "$GITHUB_OUTPUT"
+          pin="$(cat "$RUNNER_TEMP/b/tests/sibling/PIN")"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "corpus=$pin" | tee -a "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/lock"
+          (cd "$RUNNER_TEMP/b" && { test -f Cargo.lock || cargo generate-lockfile; } && cp Cargo.lock "$RUNNER_TEMP/lock/Cargo.lock")
+
+      - name: Upload the lockfile
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speed-stage1-lock
+          path: ${{ runner.temp }}/lock/Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
+
+  # one bench on one commit a job: build it, list its rows, run each under both tools
+  counts:
+    name: counts (${{ matrix.bench }}, ${{ matrix.side }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        bench: ${{ fromJSON(needs.plan.outputs.matrix).bench }}
+        side: [base, head]
+    env:
+      SHA: ${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}
+      BENCH: ${{ matrix.bench }}
+      SIDE: ${{ matrix.side }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      BSV_BENCH_ARTIFACT_DIR: ${{ github.workspace }}/bench-artifacts
+      BSV_SCRIPT_CORPUS: ${{ github.workspace }}/corpus/corpus/seed
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the seed corpus at B's pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ needs.plan.outputs.corpus }}
+          path: corpus
+          persist-credentials: false
+          sparse-checkout: corpus/seed
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: speed-stage1-lock
+          path: ${{ runner.temp }}/lock
+
+      - name: Install valgrind
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+          valgrind --version
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      # the tree's own lockfile when it commits one, else B's
+      - name: counts
+        id: counts
+        working-directory: tree
+        run: |
+          set -euo pipefail
+          test -f Cargo.lock || cp "$RUNNER_TEMP/lock/Cargo.lock" Cargo.lock
+          mkdir -p "$BSV_BENCH_ARTIFACT_DIR"
+          python3 -I -B ../guards/.github/scripts/speed_stage1.py measure --tree . --bench "$BENCH" \
+            --side "$SIDE" --sha "$SHA" --scratch "$RUNNER_TEMP/scratch" \
+            --output "$RUNNER_TEMP/cell/$BENCH-$SIDE.json"
+
+      - name: Upload the cell
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stage1-cell-${{ matrix.bench }}-${{ matrix.side }}
+          path: ${{ runner.temp }}/cell/
+          if-no-files-found: error
+          retention-days: 1
+
+  # every cell read into stage1.json; a cell missing is a refusal
+  stage1:
+    name: stage1
+    needs: [plan, counts]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stage1-cell-*
+          path: ${{ runner.temp }}/cells
+          merge-multiple: true
+
+      - name: Compare the counts
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          HEAD: ${{ needs.plan.outputs.head }}
+          BENCHES: ${{ needs.plan.outputs.benches }}
+          ROWS: ${{ inputs.rows }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cells" "$RUNNER_TEMP/stage1"
+          python3 -I -B guards/.github/scripts/speed_stage1.py compare --cells "$RUNNER_TEMP/cells" \
+            --base "$BASE" --head "$HEAD" --benches "$BENCHES" --rows "$ROWS" \
+            --output "$RUNNER_TEMP/stage1/stage1.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload stage1.json
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stage1
+          path: ${{ runner.temp }}/stage1/stage1.json
+          if-no-files-found: error
+          retention-days: 90
