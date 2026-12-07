@@ -431,6 +431,21 @@ fn pin_sets(files: &[(String, String)]) -> [(&'static str, Vec<(String, String)>
     ]
 }
 
+/// The one pin (`<id> # <version>`) that `action` is named by within the set of `pin_sets` at
+/// `set` (0, the workflows the updates reach; 1, the judge's two). The two sets name an action
+/// by one pin each and may name it by two different pins between them, so a test that moves a
+/// pin reads it within the set it moves.
+fn pin_within(files: &[(String, String)], set: usize, action: &str) -> String {
+    let sets = pin_sets(files);
+    let (name, members) = &sets[set];
+    let (by_action, _) = action_pins::pins(members);
+    let pins = by_action
+        .get(action)
+        .unwrap_or_else(|| panic!("{name} name `{action}`"));
+    assert_eq!(pins.len(), 1, "{name} name `{action}` by one pin: {pins:?}");
+    pins.iter().next().expect("its pin").clone()
+}
+
 /// Each `uses:` value that is no well-formed pin, and each action named by more than one pin
 /// within one of the two sets of `pin_sets`.
 fn pin_errors(files: &[(String, String)]) -> Vec<String> {
@@ -465,13 +480,12 @@ fn every_action_is_pinned_by_one_commit_id_1342() {
     let files = workflows();
     assert_eq!(pin_errors(&files), Vec::<String>::new());
     let (by_action, _) = action_pins::pins(&files);
-    let (checkout, pins) = by_action
-        .iter()
-        .find(|(action, _)| action.as_str() == "actions/checkout")
-        .expect("the checkout action");
-    let pin = pins.iter().next().expect("its pin");
+    let checkout = "actions/checkout";
+    let pin = pin_within(&files, 0, checkout);
+    let judge_pin = pin_within(&files, 1, checkout);
     let (id, version) = pin.split_once(" # ").expect("a version");
     let old = format!("{checkout}@{pin}");
+    let judge_old = format!("{checkout}@{judge_pin}");
     let moved_id: String = id
         .chars()
         .map(|c| if c == '0' { '1' } else { '0' })
@@ -481,7 +495,7 @@ fn every_action_is_pinned_by_one_commit_id_1342() {
     // same.
     let bumped: Vec<(String, String)> = files
         .iter()
-        .map(|(n, t)| (n.clone(), t.replace(&old, &new)))
+        .map(|(n, t)| (n.clone(), t.replace(&old, &new).replace(&judge_old, &new)))
         .collect();
     assert_ne!(bumped, files, "the bump changed nothing");
     assert_eq!(pin_errors(&bumped), Vec::<String>::new());
@@ -508,7 +522,7 @@ fn every_action_is_pinned_by_one_commit_id_1342() {
     };
     assert!(files
         .iter()
-        .any(|(n, t)| judge.contains(n) && t.contains(&old)));
+        .any(|(n, t)| judge.contains(n) && t.contains(&judge_old)));
     assert_eq!(pin_errors(&dependabot(&old, &new)), Vec::<String>::new());
     let (codeql, codeql_pins) = by_action
         .iter()
@@ -621,14 +635,11 @@ fn the_one_pin_rule_is_held_within_each_of_the_two_sets_1342() {
         .iter()
         .map(|p| p.rsplit('/').next().expect("a name").to_string())
         .collect();
-    let (by_action, _) = action_pins::pins(&files);
-    let pin = by_action
-        .get("actions/checkout")
-        .and_then(|pins| pins.iter().next())
-        .expect("the checkout action's pin")
-        .clone();
+    let pin = pin_within(&files, 0, "actions/checkout");
+    let judge_pin = pin_within(&files, 1, "actions/checkout");
     let (id, version) = pin.split_once(" # ").expect("a version");
     let old = format!("actions/checkout@{pin}");
+    let judge_old = format!("actions/checkout@{judge_pin}");
     let moved: String = id
         .chars()
         .map(|c| if c == '0' { '1' } else { '0' })
@@ -636,7 +647,9 @@ fn the_one_pin_rule_is_held_within_each_of_the_two_sets_1342() {
     let new = format!("actions/checkout@{moved} # {version}.1");
     for name in &judge {
         assert!(
-            files.iter().any(|(n, t)| n == name && t.contains(&old)),
+            files
+                .iter()
+                .any(|(n, t)| n == name && t.contains(&judge_old)),
             "{name} names the checkout action at its pin"
         );
     }
@@ -658,12 +671,13 @@ fn the_one_pin_rule_is_held_within_each_of_the_two_sets_1342() {
         .iter()
         .map(|(n, t)| {
             if judge.contains(n) {
-                (n.clone(), t.replace(&old, &new))
+                (n.clone(), t.replace(&judge_old, &new))
             } else {
                 (n.clone(), t.clone())
             }
         })
         .collect();
+    assert_ne!(judge_moved, files, "the judge's move changed nothing");
     assert_eq!(pin_errors(&judge_moved), Vec::<String>::new());
     // Two ids inside the workflows the updates reach: refused.
     let mut inside = outside.clone();
@@ -681,7 +695,7 @@ fn the_one_pin_rule_is_held_within_each_of_the_two_sets_1342() {
         .iter()
         .map(|(n, t)| {
             if n == &judge[0] {
-                (n.clone(), t.replace(&old, &new))
+                (n.clone(), t.replace(&judge_old, &new))
             } else {
                 (n.clone(), t.clone())
             }
