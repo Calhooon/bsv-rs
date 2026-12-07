@@ -587,6 +587,30 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "TYPOS=\"$RUNNER_TEMP/typos/bin/typos\" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'",
             "the spelling check's own tests on their planted misspellings, #1341",
         ),
+        (
+            "python3 -m venv \"$RUNNER_TEMP/taplo\"",
+            "the TOML check's environment, outside the checkout, #1341",
+        ),
+        (
+            "\"$RUNNER_TEMP/taplo/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt",
+            "taplo at the version and hash the requirements file pins, #1341",
+        ),
+        (
+            "mapfile -t toml < <(git ls-files '*.toml')",
+            "the tracked TOML files the check reads, #1341",
+        ),
+        (
+            "\"$RUNNER_TEMP/taplo/bin/taplo\" lint --no-schema \"${toml[@]}\"",
+            "every tracked TOML file parses with no key written twice, #1341",
+        ),
+        (
+            "\"$RUNNER_TEMP/taplo/bin/taplo\" fmt --check \"${toml[@]}\"",
+            "every tracked TOML file in the layout taplo.toml states, #1341",
+        ),
+        (
+            "TAPLO=\"$RUNNER_TEMP/taplo/bin/taplo\" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'",
+            "the TOML check's own tests on their planted faults, #1341",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
@@ -606,6 +630,11 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
     errors.extend(docs_place_refusals(
         ci,
         &SPELLING_PLAN_LINES,
+        "a pull request that changes a document alone",
+    ));
+    errors.extend(docs_place_refusals(
+        ci,
+        &TOML_PLAN_LINES,
         "a pull request that changes a document alone",
     ));
     if ci
@@ -702,6 +731,17 @@ const SPELLING_PLAN_LINES: [&str; 4] = [
     "TYPOS=\"$RUNNER_TEMP/typos/bin/typos\" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'",
 ];
 
+/// The TOML check's lines (#1341), held to the plan step as the spelling check's are: its
+/// install, the files it reads, its two runs and its own tests, ahead of the docs-only exit.
+const TOML_PLAN_LINES: [&str; 6] = [
+    "python3 -m venv \"$RUNNER_TEMP/taplo\"",
+    "\"$RUNNER_TEMP/taplo/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt",
+    "mapfile -t toml < <(git ls-files '*.toml')",
+    "\"$RUNNER_TEMP/taplo/bin/taplo\" lint --no-schema \"${toml[@]}\"",
+    "\"$RUNNER_TEMP/taplo/bin/taplo\" fmt --check \"${toml[@]}\"",
+    "TAPLO=\"$RUNNER_TEMP/taplo/bin/taplo\" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'",
+];
+
 /// `changelog_place_refusals`' rule for the lines of a check a docs-only pull request needs
 /// (the guides check's, the links check's): each a command of the plan step between the
 /// event's `fi` and the plan, at the `fi`'s depth, `who` naming the pull request that would
@@ -764,6 +804,14 @@ fn the_links_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
 fn the_spelling_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
     docs_lines_stand_in_the_plan_step(
         &SPELLING_PLAN_LINES,
+        "a pull request that changes a document alone",
+    );
+}
+
+#[test]
+fn the_toml_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
+    docs_lines_stand_in_the_plan_step(
+        &TOML_PLAN_LINES,
         "a pull request that changes a document alone",
     );
 }
@@ -1319,6 +1367,12 @@ const REACHED_CI: &str = r#"
           "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
           "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
           TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
+          python3 -m venv "$RUNNER_TEMP/taplo"
+          "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
+          mapfile -t toml < <(git ls-files '*.toml')
+          "$RUNNER_TEMP/taplo/bin/taplo" lint --no-schema "${toml[@]}"
+          "$RUNNER_TEMP/taplo/bin/taplo" fmt --check "${toml[@]}"
+          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           python3 -B .github/scripts/changelog_fragments.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'

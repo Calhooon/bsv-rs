@@ -560,6 +560,16 @@ jobs:
           "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
           "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
           TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
+          # every tracked TOML file parses with no key written twice, and keeps the layout
+          # taplo.toml states (#1341): taplo 0.9.3, the wheel .github/taplo-requirements.txt
+          # pins by its SHA-256, in a virtual environment outside the checkout, and the
+          # check's own tests on their planted faults
+          python3 -m venv "$RUNNER_TEMP/taplo"
+          "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
+          mapfile -t toml < <(git ls-files '*.toml')
+          "$RUNNER_TEMP/taplo/bin/taplo" lint --no-schema "${toml[@]}"
+          "$RUNNER_TEMP/taplo/bin/taplo" fmt --check "${toml[@]}"
+          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run
