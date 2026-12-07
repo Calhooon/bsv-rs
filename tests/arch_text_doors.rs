@@ -49,9 +49,10 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("auth/clients/response.rs", "header from_authenticated_payload", KEYS),
     ("auth/clients/state.rs", "send_certificate_request", SENDS),
+    ("auth/peer.rs", "to_peer get_authenticated_session", SENDS),
     (
-        "auth/peer.rs",
-        "to_peer get_authenticated_session request_certificates send_certificate_response",
+        "auth/peer_requests.rs",
+        "request_certificates send_certificate_response",
         SENDS,
     ),
     (

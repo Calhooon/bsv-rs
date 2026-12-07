@@ -1,1 +1,1 @@
-| `auth_peer_e2e_tests.rs` | 21 | `auth` | `auth`, `primitives`, `wallet` | BRC-31 peer mutual authentication end-to-end via loopback |
+| `auth_peer_e2e_tests.rs` | 21 | `auth` | `auth`, `primitives`, `wallet` | BRC-31 peer mutual authentication end-to-end via loopback. It drives `Peer`'s certificate request, certificate response or listener doors, in `src/auth/peer_requests.rs`. |
