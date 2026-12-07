@@ -530,3 +530,46 @@ fn test_wallet_certificate_validation() {
     assert_eq!(cert.fields.len(), 2);
     assert_eq!(cert.fields.get("name"), Some(&"Alice".to_string()));
 }
+
+/// The client forwards its configured parse budget to the resolver it builds
+/// for itself (bsv-rs#1390): `IdentityClient::new` hands
+/// `config.beef_parse_budget` to `LookupResolver::for_preset`, so the
+/// resolver's own reads and its default facilitator run under it. That
+/// resolver asks the preset's hosts, so no hermetic lookup reaches it; the
+/// budget it holds is read through its test accessor and compared by `Debug`
+/// (`BeefParseBudget` has no `PartialEq`). RED if `new` passes an unbounded
+/// budget instead.
+#[test]
+fn the_clients_own_resolver_takes_its_configured_parse_budget_1390() {
+    use crate::transaction::BeefParseBudget;
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+    let client = IdentityClient::new(
+        crate::wallet::ProtoWallet::new(None),
+        IdentityClientConfig::default().with_beef_parse_budget(low.clone()),
+    );
+    assert_eq!(
+        format!("{:?}", client.resolver.beef_parse_budget()),
+        format!("{low:?}"),
+        "the configured budget reaches the client's own resolver"
+    );
+}
+
+/// The revelation's broadcaster takes the client's configured parse budget
+/// (bsv-rs#1390), so its SHIP discovery reads under it. The broadcaster asks
+/// the preset's resolver, so no hermetic broadcast reaches the discovery; the
+/// configuration it is built from is read here. RED if the configuration
+/// leaves the budget at its unbounded default.
+#[test]
+fn the_revelations_broadcaster_takes_the_configured_parse_budget_1390() {
+    use crate::transaction::BeefParseBudget;
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+    let client = IdentityClient::new(
+        crate::wallet::ProtoWallet::new(None),
+        IdentityClientConfig::default().with_beef_parse_budget(low.clone()),
+    );
+    assert_eq!(
+        format!("{:?}", client.reveal_broadcaster().beef_parse_budget),
+        format!("{low:?}"),
+        "the configured budget reaches the revelation's broadcaster"
+    );
+}

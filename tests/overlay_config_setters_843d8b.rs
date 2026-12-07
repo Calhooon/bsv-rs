@@ -243,7 +243,7 @@ fn the_two_defaults_are_unchanged_by_value_843d8b() {
 // the source, not from `default()` alone.
 // =============================================================================
 
-/// Each of the sixteen setters carries `#[must_use]`: a config built and
+/// Each of the eighteen setters carries `#[must_use]`: a config built and
 /// dropped (`config.with_limits(..);`, the value not rebound) is a warning,
 /// an error under `-D warnings`. Read from the source: for every
 /// `pub fn with_<field>` of the two configs, the attribute stands among the
@@ -264,6 +264,7 @@ fn every_setter_of_the_two_overlay_configs_is_must_use_815() {
                 "tx_memo_ttl_ms",
                 "tx_memo_max_entries",
                 "limits",
+                "beef_parse_budget",
             ],
         ),
         (
@@ -275,6 +276,7 @@ fn every_setter_of_the_two_overlay_configs_is_must_use_815() {
                 "require_ack_from_all_hosts",
                 "require_ack_from_any_host",
                 "require_ack_from_specific_hosts",
+                "beef_parse_budget",
             ],
         ),
     ];
@@ -313,7 +315,7 @@ fn every_setter_of_the_two_overlay_configs_is_must_use_815() {
             read += 1;
         }
     }
-    assert_eq!(read, 16);
+    assert_eq!(read, 18);
 }
 
 /// A figure above its default is held as given, to the type's largest: no

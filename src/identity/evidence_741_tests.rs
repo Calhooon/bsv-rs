@@ -84,7 +84,11 @@ fn the_inputs_bound_sums_over_two_unproven_branches_741() {
                 "{name}: the path through {parent} alone within the bound"
             );
         }
-        let (code, site, selected) = match parse_evidence(&built.beef, 0) {
+        let (code, site, selected) = match parse_evidence(
+            &built.beef,
+            0,
+            &crate::transaction::BeefParseBudget::unbounded(),
+        ) {
             Ok(tx) => (None, None, tx.id()),
             Err(r) => (
                 Some(r.code.as_str()),

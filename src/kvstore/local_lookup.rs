@@ -140,7 +140,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         let outputs = self
             .authenticate_outputs(key, &listed)
             .await
-            .map_err(|e| self.invalid_value(e))?;
+            .map_err(Error::decline_or(|e| self.invalid_value(e)))?;
         let selected = outputs
             .last()
             .ok_or_else(|| refused("Wallet returned an invalid KVStore output list"))?;
@@ -172,7 +172,10 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         if listed.outputs.is_empty() {
             return Ok(Vec::new());
         }
-        let beef = Beef::from_binary(beef_bytes(listed)?)?;
+        let beef = Beef::from_binary_with_parse_budget(
+            beef_bytes(listed)?,
+            &self.config.beef_parse_budget,
+        )?;
         let public_key = self
             .wallet
             .get_public_key(

@@ -74,7 +74,10 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// the resolver itself and hands it to [`Self::with_resolver`], keeping
     /// its `Arc` (#907).
     pub fn new(wallet: W, config: IdentityClientConfig) -> Self {
-        let resolver = Arc::new(LookupResolver::for_preset(config.network_preset));
+        let resolver = Arc::new(LookupResolver::for_preset(
+            config.network_preset,
+            config.beef_parse_budget.clone(),
+        ));
         Self::with_resolver(wallet, config, resolver)
     }
 
@@ -267,18 +270,23 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
 
         // Create the broadcaster for tm_identity topic (its facilitator the
         // client's own when one was set, as the revocation's is)
-        let broadcaster = TopicBroadcaster::new(
-            vec!["tm_identity".to_string()],
-            TopicBroadcasterConfig {
-                network_preset: self.config.network_preset,
-                facilitator: self.broadcast_facilitator.clone(),
-                ..Default::default()
-            },
-        )?;
+        let broadcaster =
+            TopicBroadcaster::new(vec!["tm_identity".to_string()], self.reveal_broadcaster())?;
 
         // The broadcaster's answer as it came: a failure the overlay answers
         // is a returned value (`IdentityClient.ts:535`)
         Ok(broadcaster.broadcast(&tx).await)
+    }
+
+    /// The revelation's broadcaster configuration: the client's network,
+    /// its broadcast facilitator and its parse budget (bsv-rs#1390).
+    fn reveal_broadcaster(&self) -> TopicBroadcasterConfig {
+        TopicBroadcasterConfig {
+            network_preset: self.config.network_preset,
+            facilitator: self.broadcast_facilitator.clone(),
+            beef_parse_budget: self.config.beef_parse_budget.clone(),
+            ..Default::default()
+        }
     }
 
     /// Simplified version of `publicly_reveal_attributes` that returns only the transaction ID.

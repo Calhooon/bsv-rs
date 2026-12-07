@@ -94,7 +94,7 @@ fn beef_with_bumped_subject(tx_hex: &str) -> Vec<u8> {
 #[test]
 fn a_forged_sixty_four_byte_bump_named_subject_is_refused_by_the_evidence_walk() {
     let bytes = beef_with_bumped_subject(SIXTYFOUR_BYTE_TX);
-    let verdict = parse_evidence(&bytes, 0);
+    let verdict = parse_evidence(&bytes, 0, &crate::transaction::BeefParseBudget::unbounded());
     assert!(
         verdict.is_err(),
         "a 64-byte subject named only by a BUMP (no parents supplied) must not be \
@@ -111,7 +111,7 @@ fn a_forged_sixty_four_byte_bump_named_subject_is_refused_by_the_evidence_walk()
 #[test]
 fn a_genuine_sixty_five_byte_bump_named_subject_is_still_admitted() {
     let bytes = beef_with_bumped_subject(SIXTYFIVE_BYTE_TX);
-    let verdict = parse_evidence(&bytes, 0);
+    let verdict = parse_evidence(&bytes, 0, &crate::transaction::BeefParseBudget::unbounded());
     assert!(
         verdict.is_ok(),
         "a subject of any length other than 64 bytes, named by a BUMP, is admitted \

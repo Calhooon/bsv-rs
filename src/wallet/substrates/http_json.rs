@@ -8,6 +8,7 @@ use crate::wallet::validation::validate_originator;
 
 use crate::transaction::broadcasters::fault_class::delta_seconds_ms;
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::BeefParseBudget;
 use crate::{Error, WalletRefusalClass};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,10 @@ pub struct HttpWalletJson {
     base_url: String,
     originator: Option<String>,
     deadline: Option<Duration>,
+    /// The in-memory parse budget applied when a review answer's BEEF is read
+    /// (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a read is
+    /// unchanged unless a caller sets a budget.
+    beef_parse_budget: BeefParseBudget,
 }
 
 /// The reference's `MAX_WALLET_JSON_REQUEST_BYTES` (`HTTPWalletJSON.ts:60`),
@@ -116,7 +121,15 @@ impl HttpWalletJson {
             base_url: super::origin::normalize_wallet_http_base_url(base_url)?,
             originator: validate_originator(originator.as_deref())?,
             deadline: None,
+            beef_parse_budget: BeefParseBudget::unbounded(),
         })
+    }
+
+    /// Sets the in-memory parse budget for a review answer's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
+        self
     }
 
     /// Returns the base URL, the origin the constructor normalized.
@@ -179,7 +192,14 @@ impl HttpWalletJson {
                 return Err(super::origin::redirect_refused(response.status(), method));
             }
             if !response.status().is_success() {
-                return Err(answer::refusal(response, method, review, &binding).await);
+                return Err(answer::refusal(
+                    response,
+                    method,
+                    review,
+                    &binding,
+                    &self.beef_parse_budget,
+                )
+                .await);
             }
             answer::success(response, method, &binding).await
         })

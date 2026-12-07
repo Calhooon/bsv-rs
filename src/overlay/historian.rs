@@ -8,7 +8,7 @@
 //! token transfers or key-value stores.
 
 use crate::primitives::{SeededHashMap, SeededHashSet};
-use crate::transaction::{BeefLinkLimits, Transaction, Txid};
+use crate::transaction::{BeefLinkLimits, BeefParseBudget, Transaction, Txid};
 use crate::Result;
 use std::future::Future;
 use std::pin::Pin;
@@ -154,6 +154,7 @@ pub struct Historian<T, C> {
     interpreter_version: String,
     ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
     link_limits: BeefLinkLimits,
+    beef_parse_budget: BeefParseBudget,
 }
 
 impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C> {
@@ -173,7 +174,22 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
                 .unwrap_or_else(|| "v1".to_string()),
             ctx_key_fn: config.ctx_key_fn,
             link_limits: BeefLinkLimits::default(),
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
+    }
+
+    /// Sets the in-memory [`BeefParseBudget`] this Historian reads a BEEF's
+    /// per-element struct overhead under in
+    /// [`build_history_from_beef`](Self::build_history_from_beef)
+    /// (bsv-rs#1244), beside [`with_link_limits`](Self::with_link_limits). The
+    /// default is [`BeefParseBudget::unbounded`], so without this the base
+    /// parse is unchanged; a caller feeding an untrusted answer bounds the
+    /// parse overhead here and the ancestry re-materialization with
+    /// [`with_link_limits`](Self::with_link_limits).
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
+        self
     }
 
     /// Sets the [`BeefLinkLimits`] this Historian links a BEEF under in
@@ -257,9 +273,11 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
     ///
     /// # Errors
     ///
-    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// Returns the error
+    /// [`Transaction::from_beef_with_limits_and_parse_budget`] returns: a parse
     /// or lookup failure, or a
-    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when the
+    /// parse's per-element overhead would pass the configured budget or linking
     /// would hold past a bound.
     pub async fn build_history_from_beef(
         &self,
@@ -267,7 +285,12 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
         txid: Option<Txid>,
         context: Option<&C>,
     ) -> Result<Vec<T>> {
-        let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
+        let tx = Transaction::from_beef_with_limits_and_parse_budget(
+            beef,
+            txid,
+            &self.link_limits,
+            &self.beef_parse_budget,
+        )?;
         self.build_history(&tx, context).await
     }
 
@@ -350,6 +373,7 @@ pub struct SyncHistorian<T, C> {
     #[allow(dead_code)]
     interpreter_version: String,
     link_limits: BeefLinkLimits,
+    beef_parse_budget: BeefParseBudget,
 }
 
 impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
@@ -363,12 +387,25 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
             debug: false,
             interpreter_version: "v1".to_string(),
             link_limits: BeefLinkLimits::default(),
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 
     /// Enable debug logging.
     pub fn with_debug(mut self, debug: bool) -> Self {
         self.debug = debug;
+        self
+    }
+
+    /// Sets the in-memory [`BeefParseBudget`] this Historian reads a BEEF's
+    /// per-element struct overhead under in
+    /// [`build_history_from_beef`](Self::build_history_from_beef)
+    /// (bsv-rs#1244), beside [`with_link_limits`](Self::with_link_limits). The
+    /// default is [`BeefParseBudget::unbounded`], so without this the base
+    /// parse is unchanged.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
         self
     }
 
@@ -417,9 +454,11 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     ///
     /// # Errors
     ///
-    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// Returns the error
+    /// [`Transaction::from_beef_with_limits_and_parse_budget`] returns: a parse
     /// or lookup failure, or a
-    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when the
+    /// parse's per-element overhead would pass the configured budget or linking
     /// would hold past a bound.
     pub fn build_history_from_beef(
         &self,
@@ -427,7 +466,12 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
         txid: Option<Txid>,
         context: Option<&C>,
     ) -> Result<Vec<T>> {
-        let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
+        let tx = Transaction::from_beef_with_limits_and_parse_budget(
+            beef,
+            txid,
+            &self.link_limits,
+            &self.beef_parse_budget,
+        )?;
         Ok(self.build_history(&tx, context))
     }
 

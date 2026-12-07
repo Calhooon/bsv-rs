@@ -322,8 +322,16 @@ impl LookupResolver {
                 // A resource limit is neutral: nothing recorded for the
                 // host (`:2415`, `:1764-1767`, #775); a rejection of this
                 // request's form is neutral too, the host counted as
-                // rejecting it (`:1602-1613`, #1070)
-                Err(Error::OverlayResourceLimit(_) | Error::OverlayLookupRejected(_)) => {}
+                // rejecting it (`:1602-1613`, #1070). A parse-budget decline
+                // (the default facilitator names it `beefParseBudget` as an
+                // `OverlayResourceLimit`; an injected facilitator may answer
+                // `BeefResourceLimit`) is local policy, neutral too
+                // (bsv-rs#1390).
+                Err(
+                    Error::OverlayResourceLimit(_)
+                    | Error::OverlayLookupRejected(_)
+                    | Error::BeefResourceLimit(_),
+                ) => {}
                 Err(e) => {
                     self.reputation_tracker
                         .record_failure(&host, Some(&e.to_string()));

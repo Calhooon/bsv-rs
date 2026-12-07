@@ -130,6 +130,11 @@ pub(super) enum Code {
     /// `limit`: the toolbox's verifier rethrows it and the discovery fails
     /// (`identityUtils.ts:630-634`, `Wallet.ts:950-955`).
     Limit,
+    /// The configured parse budget declined the evidence BEEF's per-element
+    /// overhead (bsv-rs#1390): local policy, never the reference's, so
+    /// [`admit`] answers it as a decline ([`Error::BeefResourceLimit`]) and
+    /// not as the reference's `invalid-evidence` skip or `limit` refusal.
+    Decline,
 }
 
 impl Code {
@@ -138,6 +143,7 @@ impl Code {
         match self {
             Code::InvalidEvidence => "invalid-evidence",
             Code::Limit => "limit",
+            Code::Decline => "beef-parse-budget",
         }
     }
 }
@@ -167,6 +173,13 @@ const fn limit(site: &'static str) -> Refusal {
     }
 }
 
+const fn decline(site: &'static str) -> Refusal {
+    Refusal {
+        code: Code::Decline,
+        site,
+    }
+}
+
 /// The parsers' door: the subject, `None` where the toolbox's verifier
 /// skips the output (`invalid-evidence`), and the reference's words,
 /// `Transaction evidence: limit` (`TransactionEvidence.ts:29`), where it
@@ -176,14 +189,22 @@ const fn limit(site: &'static str) -> Refusal {
 pub(super) fn admit(
     output: &OutputListItem,
     contradictions: &HintContradictions,
+    budget: &crate::transaction::BeefParseBudget,
 ) -> crate::Result<Option<Transaction>> {
-    match parse_evidence(&output.beef, output.output_index) {
+    match parse_evidence(&output.beef, output.output_index, budget) {
         Ok(subject) => {
             if hint_disagrees(output.txid.as_deref(), &subject) {
                 contradictions.record();
             }
             Ok(Some(subject))
         }
+        // A caller's parse-budget decline is local policy, its own answer: it
+        // is the discovery's refusal as a decline, never the reference's
+        // `invalid-evidence` skip (bsv-rs#1390).
+        Err(refusal) if refusal.code == Code::Decline => Err(Error::BeefResourceLimit(
+            "the identity evidence BEEF's per-element overhead passes the configured parse budget"
+                .to_string(),
+        )),
         Err(refusal) if refusal.code == Code::InvalidEvidence => Ok(None),
         Err(refusal) => Err(Error::IdentityError(format!(
             "Transaction evidence: {}",
@@ -202,7 +223,11 @@ pub(super) fn hint_disagrees(hint: Option<&str>, subject: &Transaction) -> bool 
 /// `parseEvidence` (`TransactionEvidence.ts:179-201`) on a lookup output's
 /// BEEF and index, the txid hint left to [`admit`] (#735): the subject, or
 /// the refusal.
-pub(super) fn parse_evidence(bytes: &[u8], output_index: u32) -> Result<Transaction, Refusal> {
+pub(super) fn parse_evidence(
+    bytes: &[u8],
+    output_index: u32,
+    budget: &crate::transaction::BeefParseBudget,
+) -> Result<Transaction, Refusal> {
     // snapshotEvidenceBytes (:93-108): the length before anything else
     if bytes.len() > CANDIDATE_BYTES {
         return Err(limit("TransactionEvidence.ts:101"));
@@ -210,7 +235,7 @@ pub(super) fn parse_evidence(bytes: &[u8], output_index: u32) -> Result<Transact
     if bytes.is_empty() {
         return Err(invalid("TransactionEvidence.ts:104"));
     }
-    let (beef, subject) = load_evidence_transaction(bytes, output_index)?;
+    let (beef, subject) = load_evidence_transaction(bytes, output_index, budget)?;
     assert_unconfirmed_graph(&beef, &subject)?;
     Ok(subject)
 }
@@ -222,8 +247,15 @@ pub(super) fn parse_evidence(bytes: &[u8], output_index: u32) -> Result<Transact
 fn load_evidence_transaction(
     bytes: &[u8],
     output_index: u32,
+    budget: &crate::transaction::BeefParseBudget,
 ) -> Result<(Beef, Transaction), Refusal> {
-    let beef = Beef::from_binary(bytes).map_err(|_| invalid("TransactionEvidence.ts:116"))?;
+    let beef = Beef::from_binary_with_parse_budget(bytes, budget).map_err(|e| {
+        if e.is_decline() {
+            decline("bsv-rs#1390")
+        } else {
+            invalid("TransactionEvidence.ts:116")
+        }
+    })?;
     if beef.txs().len() > TRANSACTIONS {
         return Err(limit("TransactionEvidence.ts:117"));
     }

@@ -4,7 +4,7 @@
 //! network lookup service and fetching content with hash verification.
 
 use crate::overlay::{LookupAnswer, LookupQuestion, LookupResolver, NetworkPreset};
-use crate::transaction::Transaction;
+use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
 use std::sync::Arc;
 
@@ -77,6 +77,10 @@ pub struct StorageDownloaderConfig {
     /// address is refused before the request. The `local` network preset
     /// carries the escape too (`NetworkPreset::allow_http`).
     pub allow_http: bool,
+    /// The in-memory parse budget applied when a lookup output's BEEF is
+    /// read (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a
+    /// read is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -108,6 +112,7 @@ impl Default for StorageDownloaderConfig {
             resolver: None,
             timeout_ms: None,
             allow_http: false,
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -140,6 +145,13 @@ impl StorageDownloaderConfig {
         self.allow_http = allow_http;
         self
     }
+
+    /// Sets the in-memory parse budget for a lookup output's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
+        self
+    }
 }
 
 /// Downloads files from UHRP URLs via the overlay network.
@@ -169,6 +181,9 @@ pub struct StorageDownloader {
     /// fetch-time public-address check is skipped (bsv-rs#1244).
     #[allow(dead_code)]
     allow_http: bool,
+    /// The in-memory parse budget applied to a lookup output's BEEF
+    /// (bsv-rs#1244), the configuration's; `unbounded` by default.
+    beef_parse_budget: BeefParseBudget,
 }
 
 impl StorageDownloader {
@@ -180,9 +195,12 @@ impl StorageDownloader {
     /// [`StorageDownloaderConfig::timeout_ms`] sets one.
     pub fn new(config: StorageDownloaderConfig) -> Self {
         let allow_http = config.allow_http || config.network_preset.allow_http();
-        let resolver = config
-            .resolver
-            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
+        let resolver = config.resolver.unwrap_or_else(|| {
+            Arc::new(LookupResolver::for_preset(
+                config.network_preset,
+                config.beef_parse_budget.clone(),
+            ))
+        });
 
         Self {
             resolver,
@@ -191,6 +209,7 @@ impl StorageDownloader {
             #[cfg(feature = "http")]
             max_download_bytes: DEFAULT_MAX_DOWNLOAD_BYTES,
             allow_http,
+            beef_parse_budget: config.beef_parse_budget,
         }
     }
 
@@ -282,7 +301,11 @@ impl StorageDownloader {
         for output in outputs {
             // Only this output's own locking script is read below; the input
             // ancestry is never used, so link nothing (#749 fold2, ruling 1).
-            let Ok(tx) = Transaction::from_beef_subject(&output.beef, None) else {
+            let Some(tx) = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+                &output.beef,
+                None,
+                &self.beef_parse_budget,
+            )) else {
                 continue;
             };
 

@@ -13,7 +13,7 @@ use crate::overlay::{
     types::{NetworkPreset, OutputListItem, Protocol},
 };
 use crate::primitives::SeededHashMap;
-use crate::transaction::Transaction;
+use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
 use std::sync::Arc;
 use tokio::sync::{watch, RwLock};
@@ -75,6 +75,9 @@ pub struct LookupResolver {
     /// Outputs merged whose host's `txid` hint disagreed with the BEEF's
     /// subject (#796), read by `txid_hint_contradictions`.
     hint_contradictions: std::sync::atomic::AtomicU64,
+    /// The in-memory parse budget applied to a lookup output's BEEF
+    /// (bsv-rs#1244), the configuration's; `unbounded` by default.
+    beef_parse_budget: BeefParseBudget,
 }
 
 /// A preset's own SLAP trackers, as text.
@@ -137,13 +140,24 @@ impl LookupResolver {
     }
 
     /// The resolver of a preset's own trackers and no host of the caller's:
-    /// what `new` builds from `LookupResolverConfig { network_preset, ..
-    /// Default::default() }`, whose constant trackers pass its check
+    /// what `new` builds from `LookupResolverConfig { network_preset,
+    /// beef_parse_budget, .. Default::default() }`, whose constant trackers
+    /// pass its check
     /// (`configured_hosts`' `every_presets_trackers_pass_and_are_held_as_written`).
-    pub(crate) fn for_preset(network_preset: NetworkPreset) -> Self {
+    ///
+    /// The owning door passes its own configuration's parse budget, so the
+    /// resolver's subject reads and transaction memoization and the default
+    /// facilitator's aggregated-answer parse run under the door's budget, not
+    /// an unbounded default (bsv-rs#1390). `BeefParseBudget::unbounded()`
+    /// keeps the read exactly as before.
+    pub(crate) fn for_preset(
+        network_preset: NetworkPreset,
+        beef_parse_budget: BeefParseBudget,
+    ) -> Self {
         Self::holding(
             LookupResolverConfig {
                 network_preset,
+                beef_parse_budget,
                 ..Default::default()
             },
             preset_trackers(network_preset),
@@ -160,9 +174,13 @@ impl LookupResolver {
         additional_hosts: SeededHashMap<String, Vec<String>>,
     ) -> Self {
         let facilitator = config.facilitator.unwrap_or_else(|| {
-            Arc::new(HttpsOverlayLookupFacilitator::new(
-                config.network_preset.allow_http(),
-            ))
+            // The default facilitator parses the binary aggregated answer's
+            // BEEF under the configured parse budget (bsv-rs#1244); a
+            // caller-injected facilitator parses under its own.
+            Arc::new(
+                HttpsOverlayLookupFacilitator::new(config.network_preset.allow_http())
+                    .with_beef_parse_budget(config.beef_parse_budget.clone()),
+            )
         });
         Self {
             facilitator,
@@ -180,6 +198,7 @@ impl LookupResolver {
             limits: config.limits,
             hosts_in_flight: RwLock::new(SeededHashMap::default()),
             hint_contradictions: std::sync::atomic::AtomicU64::new(0),
+            beef_parse_budget: config.beef_parse_budget,
         }
     }
 
@@ -331,12 +350,15 @@ impl LookupResolver {
     }
 
     /// Parse a SLAP token from an output and extract the domain.
-    fn parse_slap_token(output: &OutputListItem, expected_service: &str) -> Result<String> {
+    fn parse_slap_token(&self, output: &OutputListItem, expected_service: &str) -> Result<String> {
         // The subject alone (its txid and the output read below): a SLAP
         // advertisement's ancestry is not used, so link nothing and do not meet
         // the #749 re-materialization bound on an untrusted answer's ancestry.
-        let tx = Transaction::from_beef_subject(&output.beef, None)
-            .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {e}")))?;
+        let tx =
+            Transaction::from_beef_subject_with_budget(&output.beef, None, &self.beef_parse_budget)
+                .map_err(Error::decline_or(|e| {
+                    Error::OverlayError(format!("Failed to parse BEEF: {e}"))
+                }))?;
 
         // A hint that, lower-cased, is not the subject's txid skips the
         // output before it is read, as the reference's does
@@ -418,7 +440,11 @@ impl LookupResolver {
         // link nothing and do not meet the #749 re-materialization bound on an
         // untrusted answer's ancestry (the subject's txid is the same linked or
         // not).
-        let tx = Transaction::from_beef_subject(beef, None).ok()?;
+        let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+            beef,
+            None,
+            &self.beef_parse_budget,
+        ))?;
         let tx_id = tx.id();
 
         // Update cache
@@ -460,6 +486,15 @@ impl LookupResolver {
         self.tx_memo.read().await.len()
     }
 
+    /// The parse budget the resolver's own reads and its default
+    /// facilitator run under (bsv-rs#1390), for the in-crate holders that
+    /// build a resolver for themselves to observe that their configuration's
+    /// budget reached it.
+    #[cfg(test)]
+    pub(crate) fn beef_parse_budget(&self) -> &BeefParseBudget {
+        &self.beef_parse_budget
+    }
+
     /// Get network preset as string.
     fn network_preset_str(&self) -> &'static str {
         match self.network_preset {
@@ -472,7 +507,7 @@ impl LookupResolver {
 
 impl Default for LookupResolver {
     fn default() -> Self {
-        Self::for_preset(NetworkPreset::Mainnet)
+        Self::for_preset(NetworkPreset::Mainnet, BeefParseBudget::unbounded())
     }
 }
 
@@ -503,8 +538,31 @@ mod tests {
             NetworkPreset::Testnet,
             NetworkPreset::Local,
         ] {
-            assert_eq!(LookupResolver::for_preset(preset).network_preset, preset);
+            assert_eq!(
+                LookupResolver::for_preset(preset, BeefParseBudget::unbounded()).network_preset,
+                preset
+            );
         }
+    }
+
+    /// `for_preset` carries the owning door's configured parse budget into the
+    /// resolver, so its subject reads, transaction memoization and default
+    /// facilitator run under the door's budget, not an unbounded default
+    /// (bsv-rs#1390). `BeefParseBudget` has no `PartialEq`, so the two are
+    /// compared by their `Debug`. RED if `for_preset` drops its argument and
+    /// builds the resolver with `Default::default()` (both would read
+    /// unbounded).
+    #[test]
+    fn for_preset_carries_the_configured_parse_budget_1390() {
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let under_low = LookupResolver::for_preset(NetworkPreset::Mainnet, low);
+        let under_unbounded =
+            LookupResolver::for_preset(NetworkPreset::Mainnet, BeefParseBudget::unbounded());
+        assert_ne!(
+            format!("{:?}", under_low.beef_parse_budget),
+            format!("{:?}", under_unbounded.beef_parse_budget),
+            "the configured budget reaches the resolver's own reads"
+        );
     }
 
     #[test]

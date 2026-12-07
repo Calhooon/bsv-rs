@@ -401,7 +401,12 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         // Step 1: The BEEF's subject (#721) under the reference's evidence
         // check, a refused one skipped, a limit the discovery's refusal
         // (TransactionEvidence.ts:93-201, identityUtils.ts:600-634, #730)
-        let Some(tx) = super::evidence::admit(output, &self.hint_contradictions)? else {
+        let Some(tx) = super::evidence::admit(
+            output,
+            &self.hint_contradictions,
+            &self.config.beef_parse_budget,
+        )?
+        else {
             return Ok(None);
         };
 
@@ -483,7 +488,12 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         // Step 1: The BEEF's subject (#721) under the reference's evidence
         // check, a refused one skipped, a limit the discovery's refusal
         // (TransactionEvidence.ts:93-201, identityUtils.ts:600-634, #730)
-        let Some(tx) = super::evidence::admit(output, &self.hint_contradictions)? else {
+        let Some(tx) = super::evidence::admit(
+            output,
+            &self.hint_contradictions,
+            &self.config.beef_parse_budget,
+        )?
+        else {
             return Ok(None);
         };
 

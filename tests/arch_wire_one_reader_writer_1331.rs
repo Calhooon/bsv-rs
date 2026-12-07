@@ -176,6 +176,7 @@ beef             transaction/transaction/beef_doors.rs Transaction::from_atomic_
 beef             transaction/transaction/beef_doors.rs Transaction::from_beef_subject                 reads
 beef             transaction/beef/link.rs              Transaction::from_beef_with_budget             reads
 beef             transaction/beef/parse_budget.rs      Transaction::from_beef_with_parse_budget       reads
+beef             transaction/beef/parse_budget.rs      Transaction::from_beef_with_limits_and_parse_budget reads
 beef             transaction/beef/parse_budget.rs      Transaction::from_atomic_beef_with_parse_budget reads
 beef             transaction/beef/parse_budget.rs      Transaction::from_beef_subject_with_budget     reads
 beef             transaction/beef_tx.rs                BeefTx::from_reader                            doubled:ENTRY_READER
@@ -247,6 +248,7 @@ transaction/transaction/beef_doors.rs#Transaction::from_atomic_beef_with_limits 
 transaction/transaction/beef_doors.rs#Transaction::from_beef_subject -> transaction/beef/inherent.rs#Beef::from_binary | Beef::from_binary(
 transaction/beef/link.rs#Transaction::from_beef_with_budget -> transaction/beef/inherent.rs#Beef::from_binary | Beef::from_binary(
 transaction/beef/parse_budget.rs#Transaction::from_beef_with_parse_budget -> transaction/transaction/beef_doors.rs#Transaction::from_beef | Self::from_beef(
+transaction/beef/parse_budget.rs#Transaction::from_beef_with_limits_and_parse_budget -> transaction/transaction/beef_doors.rs#Transaction::from_beef_with_limits | Self::from_beef_with_limits(
 transaction/beef/parse_budget.rs#Transaction::from_atomic_beef_with_parse_budget -> transaction/transaction/beef_doors.rs#Transaction::from_atomic_beef | Self::from_atomic_beef(
 transaction/beef/parse_budget.rs#Transaction::from_beef_subject_with_budget -> transaction/transaction/beef_doors.rs#Transaction::from_beef_subject | Self::from_beef_subject(
 transaction/beef_writable.rs#Beef::to_binary -> transaction/beef_writable.rs#Beef::to_writer | self.to_writer(

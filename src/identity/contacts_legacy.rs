@@ -222,7 +222,7 @@ impl<W: WalletInterface> ContactsManager<W> {
                 .ok_or_else(refused)?;
             self.delete_listed(&listed, output, token.key_id, self.old_protocol())
                 .await
-                .map_err(|_| refused())?;
+                .map_err(Error::decline_or(|_| refused()))?;
         }
         Ok(true)
     }

@@ -20,7 +20,7 @@ use crate::registry::types::{
     DefinitionType, ProtocolDefinitionData, ProtocolQuery,
 };
 use crate::registry::{definition_checks, token, REGISTRANT_TOKEN_AMOUNT};
-use crate::transaction::{BroadcastResult, Transaction};
+use crate::transaction::{BeefParseBudget, BroadcastResult, Transaction};
 use crate::wallet::interface::WalletInterface;
 use crate::wallet::{CreateActionArgs, CreateActionOutput, GetPublicKeyArgs};
 use crate::{Error, Result};
@@ -59,6 +59,10 @@ pub struct RegistryClientConfig {
     pub originator: Option<String>,
     /// Whether to accept delayed broadcast.
     pub accept_delayed_broadcast: bool,
+    /// The in-memory parse budget applied when a resolved or listed output's
+    /// BEEF is read (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default,
+    /// so a read is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -73,6 +77,7 @@ impl Default for RegistryClientConfig {
             resolver: None,
             originator: None,
             accept_delayed_broadcast: false,
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -104,6 +109,13 @@ impl RegistryClientConfig {
     /// Sets whether to accept delayed broadcast.
     pub fn with_delayed_broadcast(mut self, accept: bool) -> Self {
         self.accept_delayed_broadcast = accept;
+        self
+    }
+
+    /// Sets the in-memory parse budget for a resolved or listed output's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
         self
     }
 }
@@ -151,10 +163,12 @@ pub struct RegistryClient<W: WalletInterface> {
 impl<W: WalletInterface> RegistryClient<W> {
     /// Creates a new `RegistryClient`.
     pub fn new(wallet: W, config: RegistryClientConfig) -> Self {
-        let resolver = config
-            .resolver
-            .clone()
-            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
+        let resolver = config.resolver.clone().unwrap_or_else(|| {
+            Arc::new(LookupResolver::for_preset(
+                config.network_preset,
+                config.beef_parse_budget.clone(),
+            ))
+        });
 
         Self {
             wallet,
@@ -305,6 +319,7 @@ impl<W: WalletInterface> RegistryClient<W> {
                 network_preset: self.config.network_preset,
                 resolver: Some(Arc::clone(&self.resolver)),
                 facilitator: self.broadcast_facilitator.clone(),
+                beef_parse_budget: self.config.beef_parse_budget.clone(),
                 ..Default::default()
             },
         )?;
@@ -343,6 +358,7 @@ impl<W: WalletInterface> RegistryClient<W> {
             DefinitionType::Basket,
             BasketDefinitionData::from_pushdrop_fields,
             |data| definition_checks::basket_answers(&query, data),
+            &self.config.beef_parse_budget,
         ))
     }
 
@@ -366,6 +382,7 @@ impl<W: WalletInterface> RegistryClient<W> {
             DefinitionType::Protocol,
             ProtocolDefinitionData::from_pushdrop_fields,
             |data| definition_checks::protocol_answers(&query, data),
+            &self.config.beef_parse_budget,
         ))
     }
 
@@ -389,6 +406,7 @@ impl<W: WalletInterface> RegistryClient<W> {
             DefinitionType::Certificate,
             CertificateDefinitionData::from_pushdrop_fields,
             |data| definition_checks::certificate_answers(&query, data),
+            &self.config.beef_parse_budget,
         ))
     }
 
@@ -425,6 +443,7 @@ fn read_definitions<T>(
     definition_type: DefinitionType,
     parse: fn(&[Vec<u8>]) -> Result<T>,
     answers: impl Fn(&T) -> bool,
+    budget: &BeefParseBudget,
 ) -> Vec<T> {
     let read = |output: &OutputListItem| {
         // Reads only this output's own locking script below; the input ancestry
@@ -432,7 +451,11 @@ fn read_definitions<T>(
         // release's relocated registry reader — fold3 ruling 5b). A linking
         // `from_beef` here would drop an honest high-fan registry answer for a
         // byte budget it never had to meet, and re-open the #749 door at this site.
-        let tx = Transaction::from_beef_subject(&output.beef, None).ok()?;
+        let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
+            &output.beef,
+            None,
+            budget,
+        ))?;
         let tx_output = tx.outputs().get(output.output_index as usize)?;
         let fields = token::data_fields(definition_type, &tx_output.locking_script).ok()?;
         definition_checks::fields_admitted(definition_type, &fields)

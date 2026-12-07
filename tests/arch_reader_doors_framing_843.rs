@@ -509,6 +509,11 @@ const ROWS: &[(&str, &str, Class)] = &[
     ),
     (
         "transaction/beef/parse_budget.rs",
+        "Transaction::from_beef_with_limits_and_parse_budget",
+        Probed,
+    ),
+    (
+        "transaction/beef/parse_budget.rs",
         "Transaction::from_binary_with_parse_budget",
         Probed,
     ),
@@ -1141,7 +1146,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [81, 3, 51, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [82, 3, 51, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

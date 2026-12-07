@@ -106,7 +106,7 @@ fn judged_as_recorded(name: &str) {
     );
 
     let selected = case["selected_txid"].as_str().unwrap();
-    match parse_evidence(&beef, 0) {
+    match parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded()) {
         Ok(tx) => {
             assert_eq!(tx.id(), selected, "{name}");
             assert_eq!(tx.id(), x, "{name}");
@@ -139,7 +139,12 @@ fn judged_as_recorded(name: &str) {
         other => panic!("{name}: unexpected outcome {other}"),
     };
     assert_eq!(
-        admit(&output, &Default::default()).map(|t| t.map(|t| t.id())),
+        admit(
+            &output,
+            &Default::default(),
+            &crate::transaction::BeefParseBudget::unbounded()
+        )
+        .map(|t| t.map(|t| t.id())),
         Ok(expected),
         "{name}"
     );
@@ -219,7 +224,9 @@ fn the_stream_and_the_evidence_door_on_a_subject_written_twice_stated_817() {
             .unwrap()
             .verify_valid(false)
             .valid;
-        let door = if parse_evidence(&beef, 0).is_ok() {
+        let door = if parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded())
+            .is_ok()
+        {
             "read"
         } else {
             "skipped"
