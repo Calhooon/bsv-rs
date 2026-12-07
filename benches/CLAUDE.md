@@ -235,7 +235,8 @@ entries (each entry read as a saved run, no number of any), and the two
 entries: CI's Linux one is the record a dispatch of `bench.yml` compares
 with, the Apple M1 one is the quiet local measure (the M1 Max reference was
 removed by the number benches' inventory change, as its row said it would be;
-both entries hold no number row until each is recorded again).
+the Linux entry holds no number row until it is recorded again; the Apple
+M1 entry, recorded again on 2026-12-06, holds every row).
 The `benchmarks` CI job replaces the old `critcmp` comparison.
 
 ## Output

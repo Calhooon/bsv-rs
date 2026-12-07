@@ -553,51 +553,48 @@ percent of their rows (#245). It was to be removed by the next change of the
 benchmark inventory instead of being recorded again, and the number benches
 (#514) are that change: it is gone.
 
-Both entries were recorded before the number benches and hold none of their
-rows. Read as a saved run, each answers `PASS (9 of 11 benches measured)` and
-names the two as `NOT IN THE RUN`, neither a pass nor a regression; a fresh
-run of this tree compared with either answers exit 2,
-`benchmark inventory changed`, until that machine's entry is recorded again
-whole (below for the quiet host, "Recording and CI" for Linux).
+The Linux entry was recorded before the number benches and holds none of
+their rows. Read as a saved run, it answers `PASS (9 of 11 benches measured)`
+and names the two as `NOT IN THE RUN`, neither a pass nor a regression; a
+fresh run of this tree compared with it answers exit 2,
+`benchmark inventory changed`, until it is recorded again whole ("Recording
+and CI"). Its Shamir rows were taken with a key drawn in that run, before
+those rows read a fixed key (#1347). The Apple M1 entry holds every row of
+the eleven benches (below).
 
-The Apple M1 entry was recorded again on 2026-12-03 at `v0.9.0-beta.13`
-(`d3aec0f0`), `rustc 1.100.1`, the lockfile resolved once for that tree by
-`cargo generate-lockfile` and kept for every run, the seed corpus at the
-commit `bench.yml` pins (sha256 `bc0651d0...54b0`). It replaces the entry of
-2026-11-30 (`1cff1a8a`), whose lockfile no longer fit the line's dependency
-graph (`beta.13` added `http-body-util` and changed the features of `serde`,
-`url` and the dev-dependency `tokio`), so a comparison of a later commit could
-not build with the lockfile that entry was recorded with. The other two
-entries' bytes are unchanged. Three full runs one after another, the
-one-minute load 1.92, 1.65 and 1.98 before each (the host idles at about 1.5
-with nothing but its desktop running), the third the `--record`:
+The Apple M1 entry was recorded again on 2026-12-06 at `0b64f8c8`, whole, by
+`--record` (#1347), `rustc 1.100.1`, the lockfile resolved once for that tree
+by `cargo generate-lockfile` and kept for every run, the seed corpus at the
+commit `bench.yml` pins (sha256 `bc0651d0...54b0`). It holds the
+rows of both number benches and the Shamir rows of `memory_bench` and
+`primitives_bench` as they read a fixed key with fixed draws, so every row of
+the entry is a measurement of one input. It replaces the entry of 2026-12-03
+(`v0.9.0-beta.13`, `d3aec0f0`), recorded before the number benches, whose
+Shamir rows were taken with a drawn key, all but
+`Memory/Shamir/recover_3_of_5`, which was recorded again alone earlier on
+2026-12-06 from a tree of #1347 that reads the fixed key. The Linux entry's bytes are unchanged. Two
+whole runs one after another, the one-minute load 1.80 and 1.91 before each,
+the second the `--record`:
 
-| over 212 rows, p50 | spread of the three runs (greatest over least) |
+| over 265 rows, p50 | spread of the two runs (greater over lesser) |
 |---|---:|
-| median | 0.29% |
-| 90th percentile | 2.11% |
-| widest | 20.4% (`Shamir Secret Sharing/recover_private_key (2 of 3)`) |
-| rows spread more than 5% | 15 (mostly the Shamir recovery rows) |
+| median | 0.11% |
+| 90th percentile | 1.37% |
+| widest | 4.2% (`wire_codec/abortAction/result_encode`) |
+| rows spread more than 5% | 0 |
 
-The median is tighter than the earlier recording's and the tail wider (15
-rows over 5% where the recording of 2026-11-30 read 2: a flagged Shamir row
-is read as a change only when a second run flags it again).
+The Shamir rows of both benches spread 0.05% to 0.56% between the two runs
+(`Memory/Shamir/recover_3_of_5` 0.13%, p50 59,211 and 59,289 ns); the
+recording of 2026-12-03 read them up to 20.4% apart.
 
-One row of the Apple M1 entry was recorded again on 2026-12-06, alone:
-`Memory/Shamir/recover_3_of_5`, whose bench now splits a fixed key with fixed
-draws, where it split a key drawn once a process (#1347), so its input is the
-same in every run. Its figures are the third of four narrowed runs of that
-tree (`--measure --only`, the entry's lockfile and toolchain, the one-minute
-load under 2 before each), whose medians agreed within 0.21%; the four runs of
-the tree before it spread 10.5%. The entry's other rows and members (its
-source commit, its recording time) are those of 2026-12-03. The Linux entry
-keeps the row as it recorded it, from a key drawn in that run. The
-two split rows of `Memory/Shamir` now split the fixed key too; their figures
-were taken with a drawn key and are not recorded again. The rows of `Shamir
-Secret Sharing` in `benches/primitives_bench.rs` read a fixed key the same
-way, every recovery row from shares split with fixed draws; their figures in
-both entries were taken with a drawn key and are not recorded again by
-this change.
+The issue's own command,
+`cargo bench --bench memory_bench -- 'Shamir/recover_3_of_5'`, twice on the same tree before the two runs (load
+1.06 and 1.05 before each): 59.543 and 59.628 us, Criterion's estimate, 0.14%
+apart.
+
+The recording of 2026-12-03 (three runs at loads 1.92, 1.65 and 1.98) read a
+median p50 spread of 0.29%, a 90th percentile of 2.11% and 15 rows over 5%,
+mostly the Shamir recovery rows, whose input was drawn in every run.
 
 The recording of 2026-11-30 (`1cff1a8a`, three runs at loads 1.77, 1.99 and
 1.56) read a median p50 spread of 0.73% and a median p99 spread of 0.96%. A
@@ -635,32 +632,33 @@ with every release and is no dependency: the `sed` line sets it to the commit's 
 `version` of the commit's `Cargo.toml`, in place of `<commit version>`), or
 every commit of another version reads as a graph that no longer fits.
 
-Each run took about seventeen minutes before the number benches, which add
-to it. Start it only when the one-minute
+Each run took about seventeen minutes before the number benches and about
+forty-seven minutes with them (the `numbers_large` rows take most of the added
+time). Start it only when the one-minute
 load reads under 2 and no other build runs. To record the entry again (the
 inventory changed, or the toolchain), the same lines with
-`cargo generate-lockfile` in place of the copy, three runs, the third with
-`--record --output <fresh name>`; then place that run's `run.json`, indented,
+`cargo generate-lockfile` in place of the copy, three runs where the time
+allows and two at the least, the last with `--record --output <fresh name>`; then place that run's `run.json`, indented,
 as the entry's text, leaving the other entries' bytes as they are (the
 paragraph above on `--record` printing them again). The quiet host's entry
 records both number benches, so its `--record` takes no `--skip`.
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has eighty-three tests, run by `bench.yml` and, since
+`tools/bench-compare` has eighty-six tests, run by `bench.yml` and, since
 #1247, by the `lint` job of `ci.yml` on every pull request. Four
 (`src/numbers_tests.rs`) hold the number benches (#514): their rows by name,
 a run holding every row of a bench or none, a large row's ten samples, the
 one skip an entry may carry and an extra feature on one side of an A/B and
 never in a record. Seven
-(`src/memory_tests.rs`) and five (`tests/memory_line.rs`) hold the memory
+(`src/memory_tests.rs`) and seven (`tests/memory_line.rs`) hold the memory
 line (#91) on the two recordings named under "The memory line": the tree's
 rows pass with `bytes/scripts` named as known, the planted rows fail, the
 bound and the known row's ceiling hold to the byte on both sides, a known row
 gone flat fails, an entry over its pin or dearer at the larger size fails, an
 incomplete or invalid set of rows is refused, a run without the rows says so,
 and the binary answers exit 1 for the planted run under `--from-run` and
-under `--ab`. Twenty-four (`src/tests.rs`) judge a
+under `--ab`. Twenty-six (`src/tests.rs`) judge a
 fixture built in the test and never open `benches/baseline.json`; three of
 them hold the 50 ns floor (#1107's reopening): the red run's two tables
 (`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
@@ -692,7 +690,7 @@ four its `--ab`
 on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
 entry names (exit 3, never 0); a fifth holds that the new modes refuse each
 other and their misuse with exit 2; a sixth gives it the red run's two tables
-and reads exit 5 with the unresolved row's line. Four
+and reads exit 5 with the unresolved row's line. Seven
 (`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
 of every other (today the Linux one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
@@ -702,11 +700,20 @@ reads every entry (#911): the file's keys are the two it lists, each entry is
 filed under its own platform, CPU model and core count, every entry holds the
 same benchmark rows but those of a bench an entry leaves out by name
 (`numbers_large`, the one skip `--record` takes; a test builds such an entry
-beside a whole one, `an_entry_recorded_with_the_hosted_skip_holds_the_same_rows_514`),
-and each entry, given to the binary as a saved run
-against the committed file whole, answers `PASS (9 of 11 benches measured)`
-with the two number benches named `NOT IN THE RUN`, exit 0 (both entries were
-recorded before them; the count moves with the recording that holds them). So a hand edit to any entry that deletes a row, puts a p99 under its
+beside a whole one, `an_entry_recorded_with_the_hosted_skip_holds_the_same_rows_514`)
+or of a number bench an entry recorded before it holds none of (a test builds
+such an entry beside a whole one, and refuses one holding some of a number
+bench's rows and not all,
+`an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347`),
+and each entry, given to the binary as a saved run against the committed file
+whole, answers `PASS` with the count of the benches it holds, exit 0: the
+Linux entry, recorded before the number benches, `PASS (9 of 11 benches
+measured)` with the two named `NOT IN THE RUN`, and the Apple M1 entry
+`PASS (11 of 11 benches measured)` with neither named, the number benches each entry holds
+pinned by its key (`NUMBER_BENCHES_HELD`), each held whole; a test deletes every row of
+each number bench, and then one row of it, from the Apple M1 entry and reads that neither
+matches the pin
+(`an_entry_that_loses_a_number_benchs_rows_no_longer_matches_its_pin_1347`). So a hand edit to any entry that deletes a row, puts a p99 under its
 p50, adds an unknown member (the tool would refuse the whole file), files it
 under another machine's key or deletes the entry fails that test; each was run
 on a scratch copy with a hand edit to the M1 Max entry, and the other two
