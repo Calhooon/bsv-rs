@@ -83,7 +83,7 @@ bs58 = "0.5"
 base64 = "0.22"
 
 # Error handling
-thiserror = "1.0"
+thiserror = "2"
 
 # Async traits
 async-trait = "0.1"
@@ -121,7 +121,7 @@ http-body-util = { version = "0.1", optional = true }
 tokio = { version = "1.49", features = ["sync", "time", "rt"], optional = true }
 
 # WebSocket client (optional, for websocket transport)
-tokio-tungstenite = { version = "0.24", features = ["native-tls"], optional = true }
+tokio-tungstenite = { version = "0.30", features = ["native-tls"], optional = true }
 futures-util = { version = "0.3", optional = true }
 
 # Async futures (for overlay module parallel operations)

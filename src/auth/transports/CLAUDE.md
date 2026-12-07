@@ -20,7 +20,8 @@ This module provides transport layer implementations for sending and receiving a
 | `http/general.rs` | General exchange moved from `http.rs`; applies response checks, preserves `certificateRequest`, omits an absent request ID; retains certificate header text for the Peer's JSON.stringify preimage (#426) |
 | `http/json_syntax.rs` | Node 22 JSON syntax diagnostics after serde refuses; iterative, input-bounded states, no fixed depth cutoff, 20-unit context (#410) |
 | `http/unauthenticated.rs` | A general answer's authentication (`http` feature, #354): `head` (the status, the status line's own reason phrase from hyper's `ext::ReasonPhrase`, the headers), `refuse_unauthenticated`, `sender` (the answer's identity key), the reference's `#validateResponseAuthentication` and `#createUnauthenticatedResponseError` with its body preview, an unsigned 429, 502, 503 or 504 a transport fault by `status_fault` |
-| `websocket_transport.rs` | WebSocket transport (requires `websocket` feature); `WebSocketTransportOptions` and `WebSocketTransport` print `base_url` through `crate::util::debug_redact::Url` (the secret Debug lane's second fold) |
+| `websocket_transport.rs` | WebSocket transport (requires `websocket` feature); `WebSocketTransportOptions` and `WebSocketTransport` print `base_url` through `crate::util::debug_redact::Url` (since the secret Debug change's second fold); a connection is opened with `connection_config()`, every figure set by name (64 MiB a message, 16 MiB a frame, a 128 KiB write buffer with no cap on what waits, reads of 4 KiB), the figures it connected with on tokio-tungstenite 0.24, so a library default that moves moves no bound (#1338) |
+| `websocket_bounds_1338_tests.rs` | #1338: the connection's figures, and a frame and a message at their bounds read and dispatched, one byte past refused with the connection dropped and nothing dispatched; a binary frame holding an auth message dispatched, and one that is not UTF-8 passed over with the next frame read |
 
 ## Key Exports
 
@@ -124,7 +125,7 @@ pub struct WebSocketTransportOptions {
 }
 ```
 
-The connect handshake (`connect_async`) is wrapped in a time bound set on the transport (`DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS`, 30 s default; raised with `WebSocketTransport::with_connect_timeout_ms` and read with `WebSocketTransport::connect_timeout_ms`), so the connect resolves as a bounded transport error once a server is this slow to complete the upgrade (the outward-request class). The bound lives on the transport, not on the options record.
+The connect handshake (`connect_async_with_config`, with `connection_config()`) is wrapped in a time bound set on the transport (`DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS`, 30 s default; raised with `WebSocketTransport::with_connect_timeout_ms` and read with `WebSocketTransport::connect_timeout_ms`), so the connect resolves as a bounded transport error once a server is this slow to complete the upgrade (the outward-request class). The bound lives on the transport, not on the options record.
 
 Features:
 - Lazy connection: WebSocket connection established on first `send()` call

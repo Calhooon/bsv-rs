@@ -216,8 +216,8 @@ from the resolved lockfile (the three above and `full,http,websocket`) and
 fails on a crate held in two versions that
 [duplicate-versions.txt](duplicate-versions.txt) does not hold, on a row
 whose semver lines moved and on a row whose pair ended; the list is one row
-a crate with its graphs, lines and reason, its totals (12 rows; 12, 12, 1
-and 2 a graph; 24 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
+a crate with its graphs, lines and reason, its totals (4 rows; 4, 4, 1
+and 2 a graph; 8 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
 added or widened is a change of that test in the same diff. The table below is the
 census the list was written from, the same eleven on 2026-11-14 at
 `80532565`.
@@ -245,6 +245,11 @@ The library then draws through `getrandom` 0.4 alone (`wasm_js` on every build, 
 crate-private module `primitives::random`), with `rand` 0.10 a development dependency: the
 `rand_core` pair leaves the wasm32 slice and the defaults, and the `getrandom`, `rand_core` and
 `rand` pairs are left in `all` and `native` alone, through rand 0.8 under tungstenite 0.24.
+The `websocket` feature's `tokio-tungstenite` is then on its 0.30 line (tungstenite 0.30, on
+sha1 0.11, rand 0.10 and thiserror 2), and this crate's own `thiserror` on 2: the sha1, digest,
+block-buffer, crypto-common, cpufeatures, getrandom, rand_core and rand pairs close, and no
+thiserror pair opens. What is left is the four rows of `docs/duplicate-versions.txt`, each
+waiting on a release of another crate.
 
 **Semver.** `cargo-semver-checks` on every pull request that changes code,
 one step for both lines, its rule chosen by the pull request's base
