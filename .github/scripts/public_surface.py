@@ -45,6 +45,7 @@ exits 1, naming the lines that differ and the one command that regenerates the f
 """
 
 import argparse
+import cli_paths
 import difflib
 from pathlib import Path
 import re
@@ -447,7 +448,7 @@ def check(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 when the snapshot is stale")
-    parser.add_argument("--root", default=str(Path(__file__).resolve().parents[2]), help="the crate's root")
+    parser.add_argument("--root", type=cli_paths.output_text, default=str(Path(__file__).resolve().parents[2]), help="the crate's root")
     args = parser.parse_args(argv)
     try:
         if args.check:

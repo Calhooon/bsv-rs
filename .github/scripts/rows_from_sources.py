@@ -46,6 +46,7 @@ written as UTF-8 bytes; `test_rows_from_sources.py` holds it, run in the plan st
 """
 
 import argparse
+import cli_paths
 import os
 from pathlib import Path
 import re
@@ -444,7 +445,7 @@ def check(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--root", type=cli_paths.output_path, default=Path("."))
     parser.add_argument("--check", action="store_true", help="refuse, write nothing")
     parser.add_argument("--table", action="store_true",
                         help="print the rows as one table, in file-name order; write nothing")

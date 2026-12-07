@@ -18,7 +18,9 @@ and nothing of a layout is committed. Judge the two sides by
 The order file is ld64's, so this runs on macOS alone. On every exit, the last layout measured
 or a failure on the way, the benches' sources are touched once more, so that the next cargo
 build in that target folder (a plain `--measure` among them) compiles the bench crates again
-as cargo builds them and never times a relinked binary left in place.
+as cargo builds them and never times a relinked binary left in place. `-h` or `--help` prints
+this text and writes nothing; an output folder that begins with `-` is refused, so a flag is
+never taken for the folder to write.
 
 Python 3.9 or later (the `python3` a macOS host ships); an older one is refused in words.
 """
@@ -84,8 +86,9 @@ def bench_binaries(target: Path, since: float) -> dict[str, Path]:
 
 def main(argv: list[str]) -> None:
     require_python()
-    if sys.platform != "darwin":
-        fail("the layouts are drawn with ld64's order file: run on macOS")
+    if any(arg in ("-h", "--help") for arg in argv):
+        print(__doc__)
+        return
     if "--layouts" not in argv or "--output" not in argv:
         fail("usage: measure.py --layouts N --output DIR [bench-compare --measure arguments]")
     rest = list(argv)
@@ -94,7 +97,11 @@ def main(argv: list[str]) -> None:
         n = int(count)
     except ValueError:
         fail(f"--layouts takes a count, not {count!r}")
-    out = Path(take(rest, "--output", "a folder")).resolve()
+    output = take(rest, "--output", "a folder")
+    if output.startswith("-"):
+        fail(f"the output folder {output!r} begins with `-`: a flag is no folder to write "
+             f"(write ./{output} to mean a folder of that name)")
+    out = Path(output).resolve()
     if n < 2:
         fail("--layouts counts from 2: one layout is a plain --measure")
     if out.exists():
@@ -108,6 +115,8 @@ def main(argv: list[str]) -> None:
         tree = Path(rest[at + 1]).resolve()
     else:
         tree = REPO
+    if sys.platform != "darwin":
+        fail("the layouts are drawn with ld64's order file: run on macOS")
     target_text = os.environ.get("CARGO_TARGET_DIR")
     if not target_text:
         fail("set CARGO_TARGET_DIR outside the checkout")

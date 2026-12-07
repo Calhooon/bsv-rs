@@ -7,6 +7,7 @@ judged, and `aggregate`, the one required status, says which were and which were
 """
 
 import argparse
+import cli_paths
 import json
 import os
 from pathlib import Path
@@ -335,11 +336,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["plan", "run", "aggregate"])
     parser.add_argument("--sdk", type=Path, required=True)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--checkout", type=Path)
+    parser.add_argument("--output", type=cli_paths.output_path)
+    parser.add_argument("--checkout", type=cli_paths.output_path)
     parser.add_argument("--consumer")
     parser.add_argument("--slot", type=int, help="run: this cell's verdict slot among the job's outputs")
-    parser.add_argument("--summary", type=Path, help="run, aggregate: the job summary to append to")
+    parser.add_argument("--summary", type=cli_paths.output_path, help="run, aggregate: the job summary to append to")
     args = parser.parse_args()
     try:
         sdk = args.sdk.resolve()

@@ -71,6 +71,7 @@ every cell, writes `stage1.json` and exits 1 naming each refusal, 0 otherwise.
 from __future__ import annotations
 
 import argparse
+import cli_paths
 import hashlib
 import json
 import os
@@ -508,8 +509,8 @@ def main(argv: list[str] | None = None) -> int:
     measure.add_argument("--side", required=True, choices=SIDES)
     measure.add_argument("--sha", required=True)
     measure.add_argument("--repeats", type=int, default=2)
-    measure.add_argument("--scratch", default=os.environ.get("RUNNER_TEMP", ".") + "/stage1-scratch")
-    measure.add_argument("--output", required=True)
+    measure.add_argument("--scratch", type=cli_paths.output_text, default=os.environ.get("RUNNER_TEMP", ".") + "/stage1-scratch")
+    measure.add_argument("--output", required=True, type=cli_paths.output_text)
     measure.set_defaults(func=cmd_measure)
 
     comp = sub.add_parser("compare")
@@ -518,7 +519,7 @@ def main(argv: list[str] | None = None) -> int:
     comp.add_argument("--head", required=True)
     comp.add_argument("--benches", required=True, help="the bench list the plan chose, as JSON")
     comp.add_argument("--rows", default="")
-    comp.add_argument("--output", required=True)
+    comp.add_argument("--output", required=True, type=cli_paths.output_text)
     comp.set_defaults(func=cmd_compare)
 
     args = parser.parse_args(argv)

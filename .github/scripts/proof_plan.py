@@ -14,11 +14,15 @@ to). Names are checked for their alphabet here; P2 and P3 refuse a name they do 
 
 Usage: LABELS=a,b BODY=... proof_plan.py OUTPUT_FILE
 Writes `lint=`, `cut=`, `lints=`, `kinds=` lines (the step output form) and prints the plan.
+`-h` or `--help` prints this text and writes nothing; an OUTPUT_FILE that begins with `-` is
+refused, so a flag is never taken for the file to write.
 """
 
 import os
 import re
 import sys
+
+import cli_paths
 
 LINTS = re.compile(r"^\s*Proof-lints:\s*(.*?)\s*$", re.MULTILINE)
 KINDS = re.compile(r"^\s*Proof-mutant-kinds:\s*(.*?)\s*$", re.MULTILINE)
@@ -58,6 +62,16 @@ def plan(labels, body):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if any(arg in ("-h", "--help") for arg in argv):
+        print(__doc__)
+        return 0
+    if len(argv) != 1:
+        print(f"proof: one argument, the file to write, not {len(argv)}; `--help` says more")
+        return 2
+    refused = cli_paths.refusal(argv[0])
+    if refused is not None:
+        print(f"proof: {refused}")
+        return 2
     try:
         chosen = plan(os.environ.get("LABELS", ""), os.environ.get("BODY", ""))
     except ValueError as error:

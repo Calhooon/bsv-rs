@@ -16,6 +16,7 @@ landing run, which the sequencer marks with the `full-suite` label
 """
 
 import argparse
+import cli_paths
 import json
 import os
 from pathlib import Path
@@ -568,7 +569,7 @@ def main():
     planner.add_argument("--repo", type=Path, default=Path("."), help="the tree the plan reads")
     planner.add_argument("--git", type=Path,
                          help="the repository the diff is read from (default: --repo)")
-    planner.add_argument("--output", type=Path, required=True)
+    planner.add_argument("--output", type=cli_paths.output_path, required=True)
     planner.add_argument("--runs", help="the binaries the job runs by name, comma-separated: "
                                         "a docs-only change reaches none of them (#668)")
     checker = subs.add_parser("check", help="the reached set within the whole")

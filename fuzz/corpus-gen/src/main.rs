@@ -4,6 +4,8 @@
 //! built by this crate's own writers, so a seed cannot drift from the wire.
 //!
 //! `cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- [--rest <dir>] [--out <dir>]`
+//! (`--help` prints the options and writes nothing; a folder to write that
+//! begins with `-` is refused, `arguments.rs`)
 //!
 //! `--out <dir>` writes under `<dir>` and leaves `fuzz/corpus/` alone: a rerun
 //! there is compared with the checked-in corpus by
@@ -30,6 +32,8 @@ mod bigtx;
 mod bump_invalid;
 #[path = "../../../tests/transaction/vectors/bump_valid.rs"]
 mod bump_valid;
+// The command line, read before anything is written (#1317).
+mod arguments;
 // `fuzz_beef_async_reader`'s seeds.
 mod beef_async_reader;
 // `fuzz_overlay_admin_token`'s seeds (#1077).
@@ -881,21 +885,32 @@ fn args_census() {
 }
 
 fn main() {
-    if std::env::args().any(|a| a == "--args-census") {
-        ROOT.get_or_init(|| Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).to_path_buf());
-        args_census();
-        return;
-    }
-    let args: Vec<String> = std::env::args().collect();
-    let named = |flag: &str| {
-        args.iter()
-            .position(|a| a == flag)
-            .and_then(|i| args.get(i + 1))
-            .map(PathBuf::from)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (out, rest, door_only) = match arguments::read(&args) {
+        Ok(arguments::Command::Help) => {
+            println!("{}", arguments::USAGE);
+            return;
+        }
+        Ok(arguments::Command::Census) => {
+            ROOT.get_or_init(|| {
+                Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).to_path_buf()
+            });
+            args_census();
+            return;
+        }
+        Ok(arguments::Command::Generate {
+            out,
+            rest,
+            door_only,
+        }) => (out, rest, door_only),
+        Err(words) => {
+            eprintln!("corpus-gen: {words}");
+            std::process::exit(2);
+        }
     };
     let tree = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    let base = named("--out").unwrap_or_else(|| tree.join("fuzz/corpus"));
-    if args.iter().any(|a| a == "--door-only") {
+    let base = out.unwrap_or_else(|| tree.join("fuzz/corpus"));
+    if door_only {
         // `fuzz_verify_input`'s seeds alone (#855).
         ROOT.get_or_init(|| tree.to_path_buf());
         door_corpus(&base);
@@ -906,7 +921,7 @@ fn main() {
         std::env::var("HOME").unwrap_or_default()
     );
     let sibling = PathBuf::from(std::env::var("BSV_SCRIPT_SEED").unwrap_or(default));
-    generate(tree, &base, Some(&sibling), named("--rest").as_deref());
+    generate(tree, &base, Some(&sibling), rest.as_deref());
 }
 
 /// Writes every seed this program derives from the tree at `tree` under

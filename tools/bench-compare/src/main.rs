@@ -356,6 +356,19 @@ fn timestamp() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 
+/// A path the tool may write (`--output`, and `--baseline`, which `--record` writes), refused when
+/// it begins with `-`: a flag taken for the path (`--output --help`) is never a folder or a file
+/// to write. A name that does begin with `-` is written `./-name`.
+fn path_to_write(flag: &str, value: String) -> Result<PathBuf> {
+    if value.starts_with('-') {
+        return Err(format!(
+            "{flag} {value:?} begins with `-`: a flag is no path to write (write ./{value} to mean a path of that name)"
+        )
+        .into());
+    }
+    Ok(PathBuf::from(value))
+}
+
 fn options(repo: &Path) -> Result<Options> {
     let mut record = false;
     let mut baseline = repo.join("benches/baseline.json");
@@ -373,11 +386,15 @@ fn options(repo: &Path) -> Result<Options> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--record" => record = true,
-            "--baseline" => baseline = args.next().ok_or("--baseline needs a path")?.into(),
+            "--baseline" => {
+                baseline =
+                    path_to_write("--baseline", args.next().ok_or("--baseline needs a path")?)?
+            }
             "--output" => {
-                output = Some(PathBuf::from(
+                output = Some(path_to_write(
+                    "--output",
                     args.next().ok_or("--output needs a directory")?,
-                ))
+                )?)
             }
             "--from-run" => {
                 from_run = Some(PathBuf::from(
