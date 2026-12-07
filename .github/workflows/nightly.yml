@@ -1145,17 +1145,6 @@ jobs:
         with:
           toolchain: ${{ env.FUZZ_TOOLCHAIN }}
 
-      - name: Cache cargo registry
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            fuzz/target
-          key: ${{ runner.os }}-fuzz-${{ env.FUZZ_TOOLCHAIN }}-${{ hashFiles('Cargo.toml', 'fuzz/Cargo.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-fuzz-${{ env.FUZZ_TOOLCHAIN }}-
-
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked --root "$RUNNER_TEMP/tools"
 
