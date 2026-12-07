@@ -11,6 +11,8 @@
 //! AddressSanitizer takes past libFuzzer's RSS limit, and
 //! `fuzz_script_read_in_place`, two evaluations per mode under the node's
 //! 100 MB policy figure, #601 step 3).
+//! It also holds that the fuzz job builds from source: no step of it restores
+//! or saves a build cache, since the job needs no saved state between runs.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "support/grown_909.rs"]
@@ -296,4 +298,65 @@ fn a_second_run_without_the_matrix_features_is_refused_601() {
             "a `cargo fuzz` line without `--features \"$FUZZ_FEATURES\"` is refused"
         );
     });
+}
+
+/// The `uses:` prefixes of the actions that restore or save a build cache.
+const CACHE_ACTIONS: [&str; 2] = ["actions/cache", "swatinem/rust-cache"];
+
+/// The fuzz job builds every target from source: no step of it restores or saves a cache,
+/// since the job needs no saved state between runs.
+#[test]
+fn the_fuzz_job_builds_from_source_without_a_saved_cache() {
+    let job = fuzz_job();
+    assert!(
+        job.contains("cargo fuzz build -O"),
+        "the fuzz job builds its target"
+    );
+    for line in job.lines().map(str::trim) {
+        if line.starts_with('#') {
+            continue;
+        }
+        let used = line
+            .strip_prefix("- uses:")
+            .or_else(|| line.strip_prefix("uses:"))
+            .map(|value| {
+                value
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == '\'')
+                    .to_ascii_lowercase()
+            });
+        if let Some(action) = used {
+            assert!(
+                !CACHE_ACTIONS.iter().any(|cache| action.starts_with(cache)),
+                "the nightly's fuzz job uses a cache action: {line}"
+            );
+        }
+        assert!(
+            !line.starts_with("cache:"),
+            "the nightly's fuzz job asks an action for a cache: {line}"
+        );
+    }
+}
+
+#[test]
+fn a_cache_step_in_the_fuzz_job_is_refused() {
+    let steps = [
+        "      - name: Cache\n        uses: actions/cache@0000000000000000000000000000000000000000 # v4\n        with:\n          path: fuzz/target\n          key: fuzz\n",
+        "      - name: Restore\n        uses: actions/cache/restore@0000000000000000000000000000000000000000 # v4\n        with:\n          path: fuzz/target\n          key: fuzz\n",
+        "      - uses: Swatinem/rust-cache@0000000000000000000000000000000000000000 # v2\n",
+        "      - uses: \"Actions/Cache@0000000000000000000000000000000000000000\" # v4\n",
+    ];
+    for step in steps {
+        let nightly = grown::in_job_by(&read(".github/workflows/nightly.yml"), "fuzz", |job| {
+            format!("{}\n\n{step}\n", job.trim_end())
+        });
+        grown::growing(vec![("nightly.yml", nightly)], || {
+            let refused =
+                std::panic::catch_unwind(the_fuzz_job_builds_from_source_without_a_saved_cache);
+            assert!(
+                refused.is_err(),
+                "a cache step in the fuzz job is refused: {step}"
+            );
+        });
+    }
 }
