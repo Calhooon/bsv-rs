@@ -15,7 +15,7 @@ fn varint_size(n: u64) -> u64 {
     match n {
         0..=0xfc => 1,
         0xfd..=0xffff => 3,
-        0x10000..=0xffffffff => 5,
+        0x10000..=0xffff_ffff => 5,
         _ => 9,
     }
 }

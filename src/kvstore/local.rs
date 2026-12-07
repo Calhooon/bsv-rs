@@ -506,7 +506,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         Ok(result.plaintext)
     }
 
-    fn build_inputs(&self, lookup_result: &LookupValueResult) -> Result<Vec<CreateActionInput>> {
+    fn build_inputs(lookup_result: &LookupValueResult) -> Result<Vec<CreateActionInput>> {
         super::token_spends::inputs(
             lookup_result
                 .outputs

@@ -3,25 +3,25 @@
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
   # src/script/spend/bitwise.rs, five mutants of `shift_into`, the width-preserving byte shift of
-  # `OP_LSHIFT` and `OP_RSHIFT` (#705, the complete run 46886154726 at 6d0e5577). 105:20, `<` to
+  # `OP_LSHIFT` and `OP_RSHIFT` (#705, the complete run 46886154726 at 6d0e5577). 107:20, `<` to
   # `<=` in the guard `n < len * 8`: at the one count where the two differ, `n == len * 8`, the
   # loop runs with a byte shift of `len` and a bit shift of 0, where the left shift reads every
   # source index past the buffer as 0 and the right shift writes no byte (`i >= byte_shift` holds
   # for no `i < len`), so the result is the `len` zero bytes the skipped loop leaves (bitcoin-sv
   # v1.2.3 interpreter.cpp:65-116,1136-1137,1170-1171: a count of the width or more is zero
-  # bytes). 117:39 and 132:46, `bit_shift > 0` to `>= 0` in the choice of the neighbouring byte:
+  # bytes). 119:39 and 134:46, `bit_shift > 0` to `>= 0` in the choice of the neighbouring byte:
   # at a bit shift of 0, the one value the two differ at, the neighbour is read and never used,
   # the output byte being the source byte alone (the `if bit_shift == 0` arm five lines below
-  # each), and the read is in bounds by the clause beside it. 125:39 and 140:43, `|` to `^`
+  # each), and the read is in bounds by the clause beside it. 127:39 and 142:43, `|` to `^`
   # joining the two halves of an output byte: for a bit shift `b` of 1 to 7 the `u8` value
   # `hi << b` has its low `b` bits zero and `lo >> (8 - b)` only those (the mirror for the right
   # shift), no bit in common, so `|` and `^` agree. Pinned beside them by
   # tests/script_arithmetic_bitwise_mutants_705.rs (a count of 0, 4, 8, 12, 16, 23, the width
   # and one past it, both opcodes, green under each of the five). Three independent reads
   # accept it as equivalent.
-  '^src/script/spend/bitwise\.rs:105:20: replace < with <= in shift_into$',
-  '^src/script/spend/bitwise\.rs:117:39: replace > with >= in shift_into$',
-  '^src/script/spend/bitwise\.rs:125:39: replace \| with \^ in shift_into$',
-  '^src/script/spend/bitwise\.rs:132:46: replace > with >= in shift_into$',
-  '^src/script/spend/bitwise\.rs:140:43: replace \| with \^ in shift_into$',
+  '^src/script/spend/bitwise\.rs:107:20: replace < with <= in shift_into$',
+  '^src/script/spend/bitwise\.rs:119:39: replace > with >= in shift_into$',
+  '^src/script/spend/bitwise\.rs:127:39: replace \| with \^ in shift_into$',
+  '^src/script/spend/bitwise\.rs:134:46: replace > with >= in shift_into$',
+  '^src/script/spend/bitwise\.rs:142:43: replace \| with \^ in shift_into$',
 ]

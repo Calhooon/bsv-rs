@@ -175,7 +175,7 @@ fn indexes(
         Some(Value::Array(items)) if items.len() <= MAX_SHIP_INSTRUCTION_INDEXES => items,
         Some(_) => return Err(invalid),
     };
-    let mut seen = SeededHashSet::with_capacity_and_hasher(items.len(), Default::default());
+    let mut seen = SeededHashSet::with_capacity_and_hasher(items.len(), SeededState::default());
     let mut list = Vec::with_capacity(items.len());
     for item in items {
         let index = item.as_number().and_then(index_of).ok_or(invalid)?;

@@ -375,7 +375,7 @@ impl KVStoreQuery {
     /// Converts the query to a JSON Value for overlay lookup; the store's own
     /// door since #843dforeign (a caller writes `serde_json::to_value(&query)`).
     pub(crate) fn to_json(&self) -> serde_json::Value {
-        serde_json::to_value(self).unwrap_or(serde_json::Value::Object(Default::default()))
+        serde_json::to_value(self).unwrap_or(serde_json::Value::Object(serde_json::Map::default()))
     }
 }
 

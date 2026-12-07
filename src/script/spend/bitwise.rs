@@ -13,7 +13,9 @@ impl Spend {
             return Err(self.error("OP_INVERT requires at least one item to be on the stack."));
         }
         let mut buf = self.pop_stack()?;
-        buf.iter_mut().for_each(|b| *b = !*b);
+        for b in &mut buf {
+            *b = !*b;
+        }
         self.push_stack(buf)?;
         Ok(())
     }

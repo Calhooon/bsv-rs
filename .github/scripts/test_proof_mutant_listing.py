@@ -116,6 +116,22 @@ class HonestChanges(unittest.TestCase):
         )
         self.assertEqual(judge(head, ["moved-to-helper", "new-function"]), [])
 
+    def test_a_number_literal_given_separators_passes_with_nothing_declared(self):
+        base = "src/a.rs:3:9: delete match arm 0x10000..= 0xffffffff in varint_size\n"
+        head = "src/a.rs:4:9: delete match arm 0x10000..= 0xffff_ffff in varint_size\n"
+        self.assertEqual(p3.judge(p3.read_listing(base), p3.read_listing(head), [])[0], [])
+
+    def test_a_number_literal_of_another_value_is_refused(self):
+        base = "src/a.rs:3:9: delete match arm 0x10000..= 0xffffffff in varint_size\n"
+        head = "src/a.rs:3:9: delete match arm 0x10000..= 0xfffffffe in varint_size\n"
+        self.assertEqual(len(p3.judge(p3.read_listing(base), p3.read_listing(head), [])[0]), 2)
+
+    def test_an_identifier_holding_digits_keeps_its_separators(self):
+        self.assertEqual(
+            p3.normalize_text("replace u32_max_2 -> u32 with 1_000 in f_1"),
+            "replace u32_max_2 -> u32 with 1000 in f_1",
+        )
+
     def test_a_char_literal_is_not_read_as_a_lifetime(self):
         self.assertEqual(
             p3.normalize_text("delete match arm Some(b'Z') in validate"),

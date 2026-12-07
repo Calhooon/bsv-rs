@@ -40,7 +40,7 @@ pub use super::merkle_node::{MerkleHash, MerkleNode, MerklePathLeaf};
 use super::merkle_path_walk::RootWalker;
 use super::Txid;
 use crate::primitives::{from_hex, to_hex, Reader, Writer};
-use crate::primitives::{SeededHashMap, SeededHashSet};
+use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
 use crate::Result;
 
 /// The most levels a path may have. Offsets are `u64`, so a path of 64 levels
@@ -447,7 +447,7 @@ impl MerklePath {
         for (h, other_level) in other.path.iter().enumerate() {
             let mut at: SeededHashMap<u64, usize> = SeededHashMap::with_capacity_and_hasher(
                 self.path[h].len() + other_level.len(),
-                Default::default(),
+                SeededState::default(),
             );
             for (i, leaf) in self.path[h].iter().enumerate() {
                 at.entry(leaf.offset).or_insert(i);
@@ -505,7 +505,7 @@ impl MerklePath {
             // The txid flag of the first leaf at each offset, the leaf the
             // scan's `find` read where a hand-built level holds two.
             let mut first_txid: SeededHashMap<u64, bool> =
-                SeededHashMap::with_capacity_and_hasher(level0.len(), Default::default());
+                SeededHashMap::with_capacity_and_hasher(level0.len(), SeededState::default());
             for l in level0 {
                 first_txid.entry(l.offset).or_insert(l.is_txid());
             }

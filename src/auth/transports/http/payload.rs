@@ -429,7 +429,7 @@ fn write_varint(value: i64) -> Vec<u8> {
         let v = value as u16;
         let bytes = v.to_le_bytes();
         vec![0xFD, bytes[0], bytes[1]]
-    } else if value < 0x100000000 {
+    } else if value < 0x1_0000_0000 {
         let v = value as u32;
         let bytes = v.to_le_bytes();
         vec![0xFE, bytes[0], bytes[1], bytes[2], bytes[3]]
@@ -464,6 +464,26 @@ mod tests {
         let encoded = write_varint(-1);
         let (decoded, _bytes_read) = read_varint(&encoded).unwrap();
         assert_eq!(decoded, -1, "Varint roundtrip failed for -1");
+    }
+
+    /// The writer's 4-byte form ends below 2^32 and the 8-byte form starts at it: each value at
+    /// that boundary and on both sides of it is written at its width and read back as itself
+    /// (#1363: the boundary's literal is written with separators, its value unchanged).
+    #[test]
+    fn a_varint_at_two_to_the_32_and_its_neighbours_round_trips_at_its_width() {
+        let cases: [(i64, u8, usize); 4] = [
+            (0xffff_fffe, 0xFE, 5),
+            (0xffff_ffff, 0xFE, 5),
+            (0x1_0000_0000, 0xFF, 9),
+            (0x1_0000_0001, 0xFF, 9),
+        ];
+        for (value, prefix, width) in cases {
+            let encoded = write_varint(value);
+            assert_eq!(encoded.len(), width, "width of {value}");
+            assert_eq!(encoded[0], prefix, "prefix of {value}");
+            let (decoded, read) = read_varint(&encoded).unwrap();
+            assert_eq!((decoded, read), (value, width), "round trip of {value}");
+        }
     }
 
     #[test]

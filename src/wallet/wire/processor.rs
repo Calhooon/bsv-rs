@@ -104,7 +104,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     pub async fn process_message(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         wire_request_length(message.len())?;
         let result = self.process_message_inner(message).await;
-        self.encode_response(result)
+        Self::encode_response(result)
     }
 
     /// The reference's `#invokeWallet` (`WalletWireProcessor.ts:2402-2418` at
@@ -155,7 +155,11 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     }
 
     /// Encodes a response (success or error) into wire format.
-    fn encode_response(&self, result: Answer) -> Result<Vec<u8>, Error> {
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the return type is kept: this lint's rewrite changes the function's mutants (#1363)"
+    )]
+    fn encode_response(result: Answer) -> Result<Vec<u8>, Error> {
         let mut writer = WireWriter::new();
 
         match result {
@@ -192,9 +196,7 @@ mod tests {
     /// The frame `encode_response` writes for an error: since #202's division
     /// a wallet's words never reach it, so the cut is pinned on the writer.
     fn error_frame(error: Error) -> Vec<u8> {
-        create_test_processor()
-            .encode_response(Err(error.into()))
-            .unwrap()
+        WalletWireProcessor::<ProtoWallet>::encode_response(Err(error.into())).unwrap()
     }
 
     /// #202: a message past 4096 bytes is cut at 4096 (`:2388-2391`), its

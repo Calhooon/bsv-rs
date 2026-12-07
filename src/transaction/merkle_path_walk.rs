@@ -5,7 +5,7 @@
 
 use super::merkle_path::offset_at_height;
 use super::{MerkleHash, MerklePathLeaf, Txid};
-use crate::primitives::SeededHashMap;
+use crate::primitives::{SeededHashMap, SeededState};
 use crate::Result;
 
 /// A level of at most this many leaves is scanned, not indexed: a single
@@ -46,7 +46,7 @@ impl<'a> RootWalker<'a> {
                     return None;
                 }
                 let mut at =
-                    SeededHashMap::with_capacity_and_hasher(level.len(), Default::default());
+                    SeededHashMap::with_capacity_and_hasher(level.len(), SeededState::default());
                 for (i, leaf) in level.iter().enumerate() {
                     at.entry(leaf.offset).or_insert(i);
                 }

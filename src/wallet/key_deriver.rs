@@ -152,7 +152,7 @@ impl KeyDeriver {
         for_self: bool,
     ) -> Result<PublicKey> {
         let counterparty_key = self.normalize_counterparty(counterparty)?;
-        let invoice_number = self.compute_invoice_number(protocol, key_id)?;
+        let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
 
         if for_self {
             // Derive child from our private key
@@ -196,7 +196,7 @@ impl KeyDeriver {
         counterparty: &Counterparty,
     ) -> Result<PrivateKey> {
         let counterparty_key = self.normalize_counterparty(counterparty)?;
-        let invoice_number = self.compute_invoice_number(protocol, key_id)?;
+        let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
         self.root_key
             .derive_child(&counterparty_key, &invoice_number)
     }
@@ -291,7 +291,7 @@ impl KeyDeriver {
     ) -> Result<Vec<u8>> {
         let counterparty_key = self.normalize_counterparty(counterparty)?;
         let shared_secret = self.root_key.derive_shared_secret(&counterparty_key)?;
-        let invoice_number = self.compute_invoice_number(protocol, key_id)?;
+        let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
 
         // HMAC-SHA256(shared_secret_compressed, invoice_number)
         Ok(sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes()).to_vec())
@@ -338,6 +338,10 @@ impl KeyDeriver {
     }
 
     /// Normalizes a counterparty to a public key.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the return type is kept: this lint's rewrite changes the function's mutants (#1363)"
+    )]
     fn normalize_counterparty(&self, counterparty: &Counterparty) -> Result<PublicKey> {
         match counterparty {
             Counterparty::Self_ => Ok(self.root_key.public_key()),
@@ -349,7 +353,7 @@ impl KeyDeriver {
     /// Computes the invoice number string for key derivation.
     ///
     /// Format: "{security_level}-{protocol_name}-{key_id}"
-    fn compute_invoice_number(&self, protocol: &Protocol, key_id: &str) -> Result<String> {
+    fn compute_invoice_number(protocol: &Protocol, key_id: &str) -> Result<String> {
         // Validate security level
         let level = protocol.security_level.as_u8();
         if level > 2 {

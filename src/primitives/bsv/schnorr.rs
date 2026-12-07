@@ -176,34 +176,28 @@ impl Schnorr {
         };
 
         // Check: z*G == R + e*A
-        let z_g = match PublicKey::from_scalar_mul_generator(&z_bytes_arr) {
-            Ok(p) => p,
-            Err(_) => return false,
+        let Ok(z_g) = PublicKey::from_scalar_mul_generator(&z_bytes_arr) else {
+            return false;
         };
-        let e_a = match big_a.mul_scalar(&e_bytes_arr) {
-            Ok(p) => p,
-            Err(_) => return false,
+        let Ok(e_a) = big_a.mul_scalar(&e_bytes_arr) else {
+            return false;
         };
-        let r_plus_ea = match proof.r.add(&e_a) {
-            Ok(p) => p,
-            Err(_) => return false,
+        let Ok(r_plus_ea) = proof.r.add(&e_a) else {
+            return false;
         };
         if z_g != r_plus_ea {
             return false;
         }
 
         // Check: z*B == S' + e*S
-        let z_b = match big_b.mul_scalar(&z_bytes_arr) {
-            Ok(p) => p,
-            Err(_) => return false,
+        let Ok(z_b) = big_b.mul_scalar(&z_bytes_arr) else {
+            return false;
         };
-        let e_s = match big_s.mul_scalar(&e_bytes_arr) {
-            Ok(p) => p,
-            Err(_) => return false,
+        let Ok(e_s) = big_s.mul_scalar(&e_bytes_arr) else {
+            return false;
         };
-        let s_prime_plus_es = match proof.s_prime.add(&e_s) {
-            Ok(p) => p,
-            Err(_) => return false,
+        let Ok(s_prime_plus_es) = proof.s_prime.add(&e_s) else {
+            return false;
         };
 
         z_b == s_prime_plus_es

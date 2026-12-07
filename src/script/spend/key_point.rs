@@ -23,6 +23,10 @@ impl Spend {
     /// The switch: whether the reference's reading of a key's point applies.
     /// `false` is the node's reading in every mode; a fold to the reference's
     /// reading in the default mode alone returns `self.flags.is_none()`.
+    #[allow(
+        clippy::unused_self,
+        reason = "the switch is kept as a method: its fold reads the receiver (#660)"
+    )]
     fn reads_the_reference_point(&self) -> bool {
         false
     }

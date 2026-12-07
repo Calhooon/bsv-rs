@@ -84,7 +84,7 @@ pub fn validate_create_action_input(
             &input.input_description,
             "inputDescription",
         )?,
-        sequence_number: input.sequence_number.unwrap_or(0xffffffff),
+        sequence_number: input.sequence_number.unwrap_or(0xffff_ffff),
         unlocking_script,
         unlocking_script_length,
     })

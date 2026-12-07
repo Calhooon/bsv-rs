@@ -331,7 +331,7 @@ impl LookupResolver {
     }
 
     /// Parse a SLAP token from an output and extract the domain.
-    fn parse_slap_token(&self, output: &OutputListItem, expected_service: &str) -> Result<String> {
+    fn parse_slap_token(output: &OutputListItem, expected_service: &str) -> Result<String> {
         // The subject alone (its txid and the output read below): a SLAP
         // advertisement's ancestry is not used, so link nothing and do not meet
         // the #749 re-materialization bound on an untrusted answer's ancestry.

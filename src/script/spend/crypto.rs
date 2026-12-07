@@ -414,9 +414,8 @@ impl Spend {
             return Ok(false);
         };
 
-        let pubkey = match self.signature_key(pubkey_bytes) {
-            Some(p) => p,
-            None => return Ok(false),
+        let Some(pubkey) = self.signature_key(pubkey_bytes) else {
+            return Ok(false);
         };
 
         // The digest, dispatched as the reference's `SignatureHash` does

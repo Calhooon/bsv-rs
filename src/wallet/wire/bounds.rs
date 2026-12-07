@@ -22,10 +22,10 @@ impl WireReader<'_> {
     }
 
     pub(super) fn read_satoshis(&mut self, field: &str) -> Result<u64, Error> {
+        const MAXIMUM: u64 = 2_100_000_000_000_000;
         // Transceiver:480-485,523-528,670-675. Result validation repeats
         // 0..=21e14 at WalletResultValidation.ts:2010,2053,2105.
         let value = self.read_var_int_num_strict_u64()?;
-        const MAXIMUM: u64 = 2_100_000_000_000_000;
         if value > MAXIMUM {
             return Err(refused(integer_refusal(field, value, 0, MAXIMUM)));
         }

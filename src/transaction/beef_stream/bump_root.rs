@@ -5,7 +5,7 @@
 //! move of the `pair`/`PathNode`/`bump_root` block: no line of logic changes,
 //! only the module header and the imports the block needs on its own.
 
-use crate::primitives::{Hash32, SeededHashMap};
+use crate::primitives::{Hash32, SeededHashMap, SeededState};
 use crate::transaction::merkle_path_walk::pair_decodes_as_transaction;
 
 use super::{Leaf, Node, Reason, Refusal};
@@ -50,10 +50,10 @@ pub(crate) fn bump_root(
     levels: &[Vec<Leaf>],
     check_steps: bool,
 ) -> Result<Hash32, Refusal> {
-    let Some(level0) = levels.first() else {
+    let Some(bottom) = levels.first() else {
         return Err(Refusal::new(offset, Reason::TreeHeightZero));
     };
-    let mut needed: Vec<PathNode> = level0
+    let mut needed: Vec<PathNode> = bottom
         .iter()
         .filter_map(|l| match l.node {
             Node::Hash(hash) => Some(PathNode {
@@ -89,18 +89,18 @@ pub(crate) fn bump_root(
         let level = u8::try_from(level).unwrap_or(u8::MAX);
         // The level's leaves by offset, one at each (a second is refused before, `DuplicateOffset`).
         let mut given: SeededHashMap<u64, Node> =
-            SeededHashMap::with_capacity_and_hasher(leaves.len(), Default::default());
+            SeededHashMap::with_capacity_and_hasher(leaves.len(), SeededState::default());
         for l in leaves {
             given.entry(l.offset).or_insert(l.node);
         }
         // The path nodes of this level by offset.
         let mut computed: SeededHashMap<u64, (Hash32, bool)> =
-            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
+            SeededHashMap::with_capacity_and_hasher(needed.len(), SeededState::default());
         for n in &needed {
             computed.insert(n.offset, (n.hash, n.whole));
         }
         let mut parents: SeededHashMap<u64, Hash32> =
-            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
+            SeededHashMap::with_capacity_and_hasher(needed.len(), SeededState::default());
         let mut next: Vec<PathNode> = Vec::with_capacity(needed.len());
         for n in &needed {
             // A node the level carries is found, not computed.

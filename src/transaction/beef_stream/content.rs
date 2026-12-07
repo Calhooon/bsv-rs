@@ -7,7 +7,7 @@
 //! re-export.
 
 use super::{InputRef, OutputRef, Reason, Refusal};
-use crate::primitives::SeededHashSet;
+use crate::primitives::{SeededHashSet, SeededState};
 
 /// The two counts that make a transaction's bytes no transaction, in the
 /// node's order: no input ([`Reason::NoInputs`]), then no output
@@ -54,7 +54,8 @@ pub(crate) fn check_transaction(
         total += output.satoshis;
     }
     if !is_coinbase(inputs) {
-        let mut seen = SeededHashSet::with_capacity_and_hasher(inputs.len(), Default::default());
+        let mut seen =
+            SeededHashSet::with_capacity_and_hasher(inputs.len(), SeededState::default());
         for input in inputs {
             if input.prev == [0; 32] && input.vout == u32::MAX {
                 return Err(Refusal::new(input.at, Reason::NullOutpoint));

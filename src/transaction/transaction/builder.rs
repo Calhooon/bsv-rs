@@ -28,7 +28,7 @@ impl Transaction {
 
         // Default sequence to final if not set
         if input.sequence == 0 {
-            input.sequence = 0xFFFFFFFF;
+            input.sequence = 0xFFFF_FFFF;
         }
 
         self.inputs_mut().push(input);

@@ -42,7 +42,7 @@ use crate::primitives::hash::{hash160, sha256d, sha512_hmac};
 use crate::primitives::BigNumber;
 
 /// Start index for hardened key derivation (2^31).
-pub const HARDENED_KEY_START: u32 = 0x80000000;
+pub const HARDENED_KEY_START: u32 = 0x8000_0000;
 
 /// Minimum seed length in bytes.
 pub const MIN_SEED_BYTES: usize = 16;

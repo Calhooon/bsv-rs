@@ -4,7 +4,7 @@
 
 use super::merkle_node::MerkleNode;
 use super::merkle_path::MerklePath;
-use crate::primitives::SeededHashMap;
+use crate::primitives::{SeededHashMap, SeededState};
 
 impl MerklePath {
     /// Folds many paths of one block into one compound path in a single pass,
@@ -51,7 +51,7 @@ impl MerklePath {
             .iter()
             .map(|level| {
                 let mut at =
-                    SeededHashMap::with_capacity_and_hasher(level.len(), Default::default());
+                    SeededHashMap::with_capacity_and_hasher(level.len(), SeededState::default());
                 for (i, leaf) in level.iter().enumerate() {
                     at.entry(leaf.offset).or_insert(i);
                 }

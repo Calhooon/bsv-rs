@@ -208,7 +208,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         let found = self.find_existing(&existing, &record.identity_key).await?;
         let key_id = found
             .as_ref()
-            .map_or_else(|| self.generate_key_id(), |(_, key_id)| Ok(key_id.clone()))?;
+            .map_or_else(Self::generate_key_id, |(_, key_id)| Ok(key_id.clone()))?;
         let lock = self.contact_lock(&record, &key_id).await?;
         if let Some(found) = found {
             self.update_contact_on_chain(&existing, found, &contact, &lock, &tag, self.protocol()?)
@@ -234,7 +234,7 @@ impl<W: WalletInterface> ContactsManager<W> {
     }
 
     /// Generate a random key ID for contact encryption.
-    fn generate_key_id(&self) -> Result<String> {
+    fn generate_key_id() -> Result<String> {
         let random_bytes: [u8; 32] = crate::primitives::random::try_bytes32()?;
         Ok(to_base64(&random_bytes))
     }

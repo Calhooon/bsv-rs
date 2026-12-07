@@ -136,7 +136,9 @@ cargo run --locked --manifest-path tools/extract-check/Cargo.toml -- --base BASE
 
 What each does not prove is in its header: P2 no behaviour and no site's
 line; P3 no expression's meaning (two rewrites with one listing) and no kill,
-and it has no kind for a function moved to another file.
+and it has no kind for a function moved to another file. P3 reads a mutant's
+text with its position, its lifetime names and a number literal's `_`
+separators dropped, so `0xffff_ffff` and `0xffffffff` are one listing line.
 
 The extraction check, by hand (ten lines):
 

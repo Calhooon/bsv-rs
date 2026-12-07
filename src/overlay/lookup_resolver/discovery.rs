@@ -117,7 +117,7 @@ impl LookupResolver {
                     // #786), before the tracker's share is counted.
                     let named = outputs
                         .iter()
-                        .filter_map(|output| self.parse_slap_token(output, service).ok());
+                        .filter_map(|output| Self::parse_slap_token(output, service).ok());
                     sources.push(earliest_distinct(named, share));
                 }
                 // A tracker's question is the reference's tracked call too

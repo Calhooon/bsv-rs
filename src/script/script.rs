@@ -286,7 +286,7 @@ impl Script {
             ScriptChunk::new(OP_PUSHDATA1, Some(bin.to_vec()))
         } else if len < 65536 {
             ScriptChunk::new(OP_PUSHDATA2, Some(bin.to_vec()))
-        } else if (len as u64) < 0x100000000 {
+        } else if (len as u64) < 0x1_0000_0000 {
             ScriptChunk::new(OP_PUSHDATA4, Some(bin.to_vec()))
         } else {
             panic!("Data too large to push");

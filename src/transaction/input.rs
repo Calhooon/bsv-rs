@@ -157,7 +157,7 @@ impl TransactionInput {
             source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         }
     }
 
@@ -185,7 +185,7 @@ impl TransactionInput {
             source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         }
     }
 
@@ -374,7 +374,7 @@ impl Default for TransactionInput {
             source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         }
     }
 }

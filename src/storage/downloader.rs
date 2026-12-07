@@ -268,9 +268,8 @@ impl StorageDownloader {
             )
             .await?;
 
-        let outputs = match answer {
-            LookupAnswer::OutputList { outputs } => outputs,
-            _ => return Ok(Vec::new()),
+        let LookupAnswer::OutputList { outputs } = answer else {
+            return Ok(Vec::new());
         };
 
         // The file the URL names: an advertisement for another is dropped
@@ -283,15 +282,13 @@ impl StorageDownloader {
         for output in outputs {
             // Only this output's own locking script is read below; the input
             // ancestry is never used, so link nothing (#749 fold2, ruling 1).
-            let tx = match Transaction::from_beef_subject(&output.beef, None) {
-                Ok(tx) => tx,
-                Err(_) => continue,
+            let Ok(tx) = Transaction::from_beef_subject(&output.beef, None) else {
+                continue;
             };
 
             // Get the output
-            let tx_output = match tx.outputs().get(output.output_index as usize) {
-                Some(o) => o,
-                None => continue,
+            let Some(tx_output) = tx.outputs().get(output.output_index as usize) else {
+                continue;
             };
 
             // The reference's reader (`UHRPAdvertisementValidation.ts:37-115`),
@@ -391,7 +388,6 @@ impl StorageDownloader {
                 Ok(result) => return Ok(result),
                 Err(e) => {
                     last_error = Some(e);
-                    continue;
                 }
             }
         }
