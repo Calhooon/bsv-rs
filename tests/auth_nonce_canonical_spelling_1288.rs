@@ -75,6 +75,48 @@ async fn a_canonical_nonce_still_verifies_1288() {
     assert!(verify_nonce(&fixed, &wallet, None, None).await.unwrap());
 }
 
+#[tokio::test]
+async fn a_whitespace_respelling_is_refused_by_verify_nonce_1457() {
+    let wallet = wallet();
+    let canonical = reference_nonce(&wallet, &[5u8; 16]);
+    assert!(verify_nonce(&canonical, &wallet, None, None).await.unwrap());
+    let respelled = with_whitespace(&canonical);
+    assert_eq!(
+        from_base64(&respelled).unwrap(),
+        from_base64(&canonical).unwrap(),
+        "the respelling decodes to the same bytes"
+    );
+    assert!(matches!(
+        verify_nonce(&respelled, &wallet, None, None).await,
+        Err(Error::InvalidNonce(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_url_safe_respelling_is_refused_by_verify_nonce_1457() {
+    let wallet = wallet();
+    let canonical = reference_nonce(&wallet, &[0xFFu8; 16]);
+    assert!(
+        canonical.contains('/'),
+        "the forced random puts `/` into the canonical form"
+    );
+    assert!(verify_nonce(&canonical, &wallet, None, None).await.unwrap());
+    let respelled = url_safe(&canonical);
+    assert_ne!(
+        respelled, canonical,
+        "the respelling differs from canonical"
+    );
+    assert_eq!(
+        from_base64(&respelled).unwrap(),
+        from_base64(&canonical).unwrap(),
+        "the respelling decodes to the same bytes"
+    );
+    assert!(matches!(
+        verify_nonce(&respelled, &wallet, None, None).await,
+        Err(Error::InvalidNonce(_))
+    ));
+}
+
 /// A whitespace spelling and a URL-safe spelling of one 48-byte value, each
 /// decoding to the same bytes, are the `InvalidNonce` verdict at
 /// `validate_nonce_format`.
