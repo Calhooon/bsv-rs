@@ -870,6 +870,8 @@ jobs:
           # test door reads is dead in this slice, the one a consumer would build, and in no other
           # slice of this step.
           cargo clippy --no-default-features --features "full,a8-read-in-place" -- -D warnings
+          # The unstable `a8-numbers` without the test doors (#514), for the same reason
+          cargo clippy --no-default-features --features "full,a8-numbers" -- -D warnings
 
       # all features, the Cloudflare slice and default features; every graph must pass. The three
       # checks named are functions of the tree; the fourth, the RustSec database's, follows an
@@ -1277,6 +1279,9 @@ jobs:
           # the combined slice once more with the unstable `a8-read-in-place` (#601), which
           # no consumer slice names: the in-place reader must build for a Worker too
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,a8-read-in-place"
+          # and with the unstable `a8-numbers` (#514): the small-form number type must
+          # build for a Worker too
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,a8-numbers"
           if cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,http" 2> "$RUNNER_TEMP/http.log"; then
             echo '::error::the wasm32 build with http succeeded; build.rs no longer refuses it (#152)'
             exit 1

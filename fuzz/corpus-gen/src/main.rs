@@ -1080,6 +1080,46 @@ fn parser_corpora(base: &Path) {
     });
     diff.report("fuzz_script_read_in_place");
 
+    // The two number engines (#514): an operation, the minimal rule, the first
+    // operand's length, the operands. The edges the small form turns on: the
+    // int64 bounds, the small range's bounds and one past them, a sum and a
+    // product that leave it, a shift across it, a non-minimal operand.
+    let mut numbers = Corpus::new(base, "fuzz_script_numbers");
+    let max127 = {
+        let mut v = vec![0xffu8; 16];
+        v[15] = 0x7f;
+        v
+    };
+    let int64_min = [0, 0, 0, 0, 0, 0, 0, 0x80, 0x80];
+    let mut seed = |name: &str, op: u8, minimal: u8, a: &[u8], b: &[u8]| {
+        let mut input = vec![op, minimal, a.len() as u8];
+        input.extend_from_slice(a);
+        input.extend_from_slice(b);
+        numbers.add(name, &input);
+    };
+    seed("add-past-the-small-range", 0, 1, &max127, &[0x01]);
+    seed(
+        "sub-below-the-small-range",
+        1,
+        1,
+        &{
+            let mut v = max127.clone();
+            v[15] = 0xff;
+            v
+        },
+        &[0x01],
+    );
+    seed("mul-int64-edges", 2, 1, &int64_min, &int64_min);
+    seed("div-by-minus-one", 3, 1, &max127, &[0x81]);
+    seed("rem-negative-dividend", 4, 1, &[0x87], &[0x02]);
+    seed("neg-int64-min", 5, 1, &int64_min, &[]);
+    seed("shl-across-the-form", 7, 1, &[0x01], &[0x7f]);
+    seed("shr-toward-zero", 8, 1, &[0x87], &[0x01]);
+    seed("cmp-mixed-forms", 9, 1, &max127, &[0xff; 17]);
+    seed("read-non-minimal", 10, 1, &[0x01, 0x00], &[]);
+    seed("read-negative-zero-loose", 10, 0, &[0x00, 0x80], &[]);
+    numbers.report("fuzz_script_numbers");
+
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");
     for (name, value) in vector_files() {
         let bytes = hex::decode(value["wire"].as_str().unwrap()).unwrap();

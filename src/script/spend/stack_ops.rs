@@ -1,11 +1,11 @@
 //! The stack opcodes: the alt stack moves and the main stack's drops, dups,
 //! overs, rotations, swaps, picks and rolls.
 
-use crate::primitives::BigNumber;
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::op::{opcode_to_name, OP_ROLL};
 use crate::script::script_num::ScriptNum;
 
+use super::num::{Num, Number};
 use super::Spend;
 
 impl Spend {
@@ -119,8 +119,8 @@ impl Spend {
     }
 
     pub(super) fn op_depth(&mut self) -> Result<(), ScriptEvaluationError> {
-        let depth = BigNumber::from_u64(self.stack.len() as u64);
-        self.push_stack(ScriptNum::to_bytes(&depth))?;
+        let depth = Num::from_u64(self.stack.len() as u64);
+        self.push_stack(depth.encode())?;
         Ok(())
     }
 

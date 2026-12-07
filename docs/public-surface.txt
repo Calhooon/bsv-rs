@@ -1862,6 +1862,9 @@ primitives/mod.rs			pub use hash_state::{SeededHashMap, SeededHashSet, SeededHas
 primitives/mod.rs			pub use symmetric::SymmetricKey
 primitives/mod.rs			pub use u256::U256
 primitives/mod.rs		#[cfg(feature = "wallet")]	pub use hash_state::SeededIndexMap
+primitives/number/mod.rs			impl Ord for Int
+primitives/number/mod.rs			impl PartialOrd for Int
+primitives/number/mod.rs			impl std::fmt::Debug for Int
 primitives/p256.rs			impl Eq for P256PrivateKey
 primitives/p256.rs			impl PartialEq for P256PrivateKey
 primitives/p256.rs			impl std::fmt::Debug for P256PrivateKey
@@ -2306,6 +2309,7 @@ script/mod.rs			pub use script_num::ScriptNum
 script/mod.rs			pub use spend::{Spend, SpendParams, TxSpendParams, LEGACY_DEFAULT_MEMORY_LIMIT}
 script/mod.rs			pub use template::{ chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext}
 script/mod.rs			pub use unlocking_script::UnlockingScript
+script/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use spend::number_engine_agree_for_test
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use cursor::{ push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test, StepForTest as CursorStepForTest}
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use script::source_bytes_of_binary_for_test
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test}
@@ -2643,6 +2647,7 @@ script/spend/mod.rs			pub struct Spend
 script/spend/mod.rs			pub struct SpendParams
 script/spend/mod.rs			pub struct TxSpendParams
 script/spend/mod.rs			pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT
+script/spend/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use num_int::number_engine_agree_for_test
 script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
@@ -2668,8 +2673,12 @@ script/spend/mod.rs	struct TxSpendParams		pub source_satoshis: u64
 script/spend/mod.rs	struct TxSpendParams		pub transaction: Arc<TxSighashCache>
 script/spend/mod.rs	struct TxSpendParams		pub unlocking_script: UnlockingScript
 script/spend/mod.rs	struct TxSpendParams		pub work_limit: Option<u64>
+script/spend/num.rs			impl Number for BigNumber
 script/spend/num.rs	impl Spend		pub fn max_script_num_length(&self) -> Option<usize>
 script/spend/num.rs	impl Spend		pub fn set_script_num_length_policy(&mut self, bytes: usize)
+script/spend/num_int.rs			impl Number for Int
+script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::number_engine_agree_for_test
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_agree_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> Result<Result<Vec<u8>, String>, String>
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool
 script/spend/step.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>

@@ -1,0 +1,122 @@
+//! #514: the unstable `a8-numbers` feature is off by default and outside
+//! `full`, and the workflows build and run it: a pull request's guard (Clippy
+//! on `full,a8-numbers`, the combined wasm32 slice with the feature, the
+//! engines' differential under `--all-features`), `features.yml`'s whole suite
+//! and two wasm32 slices with it (the corpus and the node's fixtures at ci.yml's
+//! commits), its 32-bit job the number type's unit tests with it, and the
+//! nightly's differential fuzz target under the fuzz crate's `numbers` feature
+//! alone.
+
+use std::fs;
+
+fn read(path: &str) -> String {
+    fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The value of a `[features]` line of `Cargo.toml`.
+fn feature(manifest: &str, name: &str) -> String {
+    let prefix = format!("{name} = ");
+    manifest
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("no feature `{name}`"))
+        .to_string()
+}
+
+/// The `ref:` of the checkout of `repository` in `text`.
+fn checkout_ref<'a>(text: &'a str, repository: &str) -> &'a str {
+    let rest = text
+        .split(&format!("          repository: {repository}\n"))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no checkout of `{repository}`"));
+    rest.lines()
+        .find_map(|l| l.trim().strip_prefix("ref: "))
+        .unwrap_or_else(|| panic!("the checkout of `{repository}` names no ref"))
+}
+
+#[test]
+fn the_32_bit_job_runs_the_number_type_s_unit_tests_with_the_flag_514() {
+    let features = read(".github/workflows/features.yml");
+    let job = features
+        .split("\n  tests-32-bit:\n")
+        .nth(1)
+        .expect("features.yml has the `tests-32-bit` job");
+    let job = job.split("\n  tests-").next().unwrap_or(job);
+    let line = "cargo test --target \"$TARGET_32\" --no-default-features --features \"transaction,a8-numbers,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: script::spend::num_int::";
+    assert!(job.contains(line), "the 32-bit job lacks `{line}`");
+    assert!(
+        job.find("pointers are 32 bits wide") < job.find(line),
+        "the width is asserted before the number type's tests run"
+    );
+}
+
+#[test]
+fn the_flag_is_off_by_default_outside_full_and_needs_script_alone_514() {
+    let manifest = read("Cargo.toml");
+    assert_eq!(feature(&manifest, "a8-numbers"), "[\"script\"]");
+    for set in ["default", "full"] {
+        assert!(
+            !feature(&manifest, set).contains("a8-numbers"),
+            "`{set}` turns the unstable feature on"
+        );
+    }
+}
+
+#[test]
+fn a_pull_request_lints_builds_and_runs_the_flag_514() {
+    let ci = read(".github/workflows/ci.yml");
+    for line in [
+        "cargo clippy --no-default-features --features \"full,a8-numbers\" -- -D warnings",
+        "cargo build --lib --target wasm32-unknown-unknown --no-default-features --features \"$SLICE_FEATURES,a8-numbers\"",
+        "run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose",
+    ] {
+        assert!(ci.contains(line), "ci.yml lacks `{line}`");
+    }
+}
+
+#[test]
+fn features_yml_runs_the_whole_suite_and_the_wasm32_slices_with_the_flag_514() {
+    let features = read(".github/workflows/features.yml");
+    let job = features
+        .split("\n  tests-a8-numbers:\n")
+        .nth(1)
+        .expect("features.yml has the `tests-a8-numbers` job");
+    let job = job.split("\n  tests-").next().unwrap_or(job);
+    for line in [
+        "A8_FEATURES: full,http,websocket,a8-numbers,internal-test-doors",
+        "run: cargo test --features \"$A8_FEATURES\" --lib --tests --no-fail-fast",
+        "test -f \"$BSV_CONFORMANCE_DIR/META.json\"",
+        "test -f \"$BSV_NODE_DIR/src/test/data/script_tests.json\"",
+        "--features \"auth,wallet,transaction,overlay,socketio,wasm,a8-numbers\"",
+        "--features \"full,wasm,a8-numbers\"",
+    ] {
+        assert!(job.contains(line), "the job lacks `{line}`");
+    }
+    assert!(!job.contains("continue-on-error"));
+    // The corpus and the node's fixtures are read at the commits ci.yml reads them at.
+    let ci = read(".github/workflows/ci.yml");
+    for repository in ["bsv-blockchain/ts-stack", "bitcoin-sv/bitcoin-sv"] {
+        assert_eq!(
+            checkout_ref(job, repository),
+            checkout_ref(&ci, repository),
+            "the with-flag job reads `{repository}` at another commit than ci.yml's"
+        );
+    }
+    assert!(
+        features.contains("\"full,a8-read-in-place\" \"full,a8-numbers\"; do"),
+        "the slice loop checks every test, bench and example under the flag"
+    );
+}
+
+#[test]
+fn the_nightly_fuzzes_the_engines_under_the_numbers_feature_alone_514() {
+    let fuzz = read("fuzz/Cargo.toml");
+    assert!(fuzz.contains("\nnumbers = [\"bsv-rs/a8-numbers\"]\n"));
+    assert!(fuzz.contains(
+        "name = \"fuzz_script_numbers\"\npath = \"fuzz_targets/fuzz_script_numbers.rs\"\nrequired-features = [\"numbers\"]\n"
+    ));
+    let nightly = read(".github/workflows/nightly.yml");
+    assert!(nightly.contains("          - fuzz_script_numbers\n"));
+    assert!(nightly
+        .contains("          - target: fuzz_script_numbers\n            features: numbers\n"));
+}

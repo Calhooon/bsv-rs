@@ -370,6 +370,8 @@ impl BigNumber {
 #[cfg(feature = "script")]
 #[path = "bignum_inner.rs"]
 mod inner;
+#[cfg(feature = "script")]
+pub(crate) use inner::script_bytes_to_bigint;
 
 // ============================================================================
 // Trait Implementations

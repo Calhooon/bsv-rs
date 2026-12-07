@@ -123,6 +123,9 @@ mod key_point;
 mod limits;
 pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT;
 mod num;
+// The interpreter's number arm under the unstable `a8-numbers` (#514).
+#[cfg(feature = "a8-numbers")]
+mod num_int;
 mod pre_genesis;
 // The program a Spend runs: the parsed chunk list, or (behind the unstable
 // `a8-read-in-place` feature) the script's bytes read in place (#601 step 3).
@@ -139,6 +142,11 @@ mod stack_ops;
 mod step;
 mod word;
 
+/// The differential door of the interpreter's two number engines (#514), for
+/// this crate's tests and fuzz crate alone; no part of the API.
+#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use num_int::number_engine_agree_for_test;
 /// The differential door of #601 step 3, re-exported to this repository's fuzz
 /// crate alone; no part of the API.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]

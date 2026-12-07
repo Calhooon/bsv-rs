@@ -3,7 +3,6 @@
 //! `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM`) with their operand
 //! reads.
 
-use crate::primitives::BigNumber;
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
 use crate::script::flags::STACK_ELEMENT_OVERHEAD;
 use crate::script::op::{OP_NOP4, OP_NOP5, OP_NOP6, OP_NOP7};
@@ -11,6 +10,7 @@ use crate::script::script_num::ScriptNum;
 
 use super::limits::{reserve_element, MAX_SCRIPT_ELEMENT_SIZE};
 use super::num::number_text;
+use super::num::{self, Num, Number};
 use super::reference_read;
 use super::Spend;
 
@@ -26,8 +26,8 @@ impl Spend {
             return Err(self.error("OP_SIZE requires at least one item to be on the stack."));
         }
         let size = self.stack_top()?.len();
-        let bn = BigNumber::from_u64(size as u64);
-        self.push_stack(ScriptNum::to_bytes(&bn))?;
+        let bn = Num::from_u64(size as u64);
+        self.push_stack(bn.encode())?;
         Ok(())
     }
 
@@ -81,7 +81,7 @@ impl Spend {
         let size = self.num2bin_size(&size_bn)?;
 
         let rawnum = self.pop_stack()?;
-        let minimal = ScriptNum::minimally_encode(&rawnum);
+        let minimal = num::minimally_encode(&rawnum);
 
         if minimal.len() > size {
             return Err(self.error(
@@ -116,7 +116,7 @@ impl Spend {
         clippy::cast_possible_truncation,
         reason = "size bounded by INT32_MAX above"
     )]
-    fn num2bin_size(&self, size_bn: &BigNumber) -> Result<usize, ScriptEvaluationError> {
+    fn num2bin_size(&self, size_bn: &Num) -> Result<usize, ScriptEvaluationError> {
         let size = size_bn.to_i64().unwrap_or(-1);
         self.pre_genesis_element(size)?;
 
@@ -173,7 +173,7 @@ impl Spend {
             return Err(self.error("OP_BIN2NUM requires at least one item to be on the stack."));
         }
         let buf = self.pop_stack()?;
-        let result = ScriptNum::minimally_encode(&buf);
+        let result = num::minimally_encode(&buf);
         // A result longer than the limit in force is refused as the
         // reference refuses it (`IsMinimallyEncoded(max)`,
         // `interpreter.cpp:1789-1790`: `SCRIPT_ERR_INVALID_NUMBER_RANGE`).
@@ -223,9 +223,8 @@ impl Spend {
                 if need == 3 { "three" } else { "two" }
             )));
         }
-        let num = |s: &Self, bytes: &[u8]| -> Result<BigNumber, ScriptEvaluationError> {
-            s.read_number(bytes)
-        };
+        let num =
+            |s: &Self, bytes: &[u8]| -> Result<Num, ScriptEvaluationError> { s.read_number(bytes) };
         match opcode {
             OP_NOP4 => {
                 // (data offset len -- data[offset..offset+len])
@@ -292,7 +291,7 @@ impl Spend {
                     // (`CScriptNum::operator<<=`, `script_num.cpp:305-308`); a
                     // right shift has no size test (`363-367`).
                     if opcode == OP_NOP7 {
-                        let current = ScriptNum::to_bytes(&x).len() as u64;
+                        let current = x.encode().len() as u64;
                         match n_bn.to_u64().and_then(|n| current.checked_add(n / 8)) {
                             Some(size) if size <= max as u64 => {}
                             Some(size) => return Err(self.overflow_error(size, max)),
@@ -377,7 +376,7 @@ impl Spend {
                         x.shl_bits(n)
                     }
                 } else if n >= x.bit_length() as u64 {
-                    BigNumber::zero()
+                    Num::zero()
                 } else {
                     self.number_room(in_hand, 2 * x_bytes.len() as u64 + 16)?;
                     x.shr_bits_toward_zero(n)
@@ -397,7 +396,7 @@ impl Spend {
     )]
     pub(super) fn split_position(
         &self,
-        position: &BigNumber,
+        position: &Num,
         data_len: usize,
     ) -> Result<usize, ScriptEvaluationError> {
         let pos = position.to_i64().unwrap_or(-1);
@@ -440,7 +439,7 @@ impl Spend {
                     // the read's own refusal in its words: `from_bytes` refuses
                     // a non-minimal operand before it decodes anything, and a
                     // minimal one never reaches it (judged from the last two bytes)
-                    ScriptNum::from_bytes(bytes, true).map_err(|e| self.non_minimal(e))?;
+                    Num::decode(bytes, true).map_err(|e| self.non_minimal(e))?;
                 }
                 return Err(self.error(OVERFLOW));
             }

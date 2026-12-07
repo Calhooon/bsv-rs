@@ -46,7 +46,20 @@ SURFACES = {
     # `contacts_actions.rs`, split off `contacts.rs`), the others held at GATE_FLOOR
     # until a run measures them.
     "identity": ["src/identity/*.rs"],
+    # #514: the number type of the unstable `a8-numbers` and the interpreter's arm over it,
+    # built with the feature alone (`SURFACE_FEATURES`). The interpreter runs one engine at a
+    # time, so the script surface keeps measuring the shipped arm WITHOUT the feature and
+    # leaves `num_int.rs` to this one (`SURFACE_EXCLUDES`): under one word, the other arm's
+    # mutants would rewrite unbuilt text and read missed (the probe of #514's pull request).
+    "numbers": ["src/primitives/number/*.rs", "src/script/spend/num_int.rs"],
 }
+# #514: a file a surface's globs name that another surface measures, by the surface.
+SURFACE_EXCLUDES = {"script": ["src/script/spend/num_int.rs"]}
+# #514: the surfaces whose files are judged by the library's unit tests alone: the number
+# type's own tests, the opcode arms against the shipped engine's and the engines'
+# differential are unit tests, and an integration binary that names `primitives` or `script`
+# reaches the number type only under a feature word it is not built with in the night.
+LIB_ONLY_SURFACES = ("numbers",)
 # #705: the paths a surface owns. Every `.rs` file whose path begins with one is in its
 # surface's set, test-only (`is_test_only`) or a row of OUTSIDE_SETS with its reason:
 # `files_outside_sets` lists the rest, and the scripts' tests refuse any, so a file a
@@ -58,6 +71,7 @@ SURFACE_HOMES = {
     "wire": ["src/wallet/wire/"],
     "substrates": ["src/wallet/substrates/"],
     "identity": ["src/identity/"],
+    "numbers": ["src/primitives/number/", "src/script/spend/num_int.rs"],
 }
 # A file of a surface's home that no set measures, and why: each holds no code a mutant
 # can reach outside a test.
@@ -107,6 +121,13 @@ def test_skips(surface):
             r"^(?:pub(?:\([^)]*\))? )?mod (\w+)\s*[;{]", Path(path).read_text(), re.MULTILINE)
                 if name != "tests"]
 
+    if surface == "numbers":
+        # #514: the number type's unit tests are `primitives::number::`'s and the opcode arms'
+        # `script::spend::num_int::`'s; every other crate module's are skipped, as a surface
+        # skips the modules outside its root.
+        return sorted({f"{name}::" for name in modules("src/lib.rs")
+                       if name not in ("primitives", "script")}
+                      | {"the_whole_path_walks_a_wide_bump_in_linear_time"})
     root = {"script": "script", "beef": "transaction", "merkle": "transaction",
             "wire": "wallet", "substrates": "wallet", "identity": "identity"}[surface]
     # libtest's --skip matches anywhere in a test's name, so a crate-root module's
@@ -155,10 +176,15 @@ def pattern_regex(pattern):
                               for p in parts) + r"\Z")
 
 
+def in_surface(file, surface):
+    """Whether `surface`'s globs name `file` and its exclusions do not (#514)."""
+    return (any(pattern_regex(p).match(file) for p in SURFACES[surface])
+            and not any(pattern_regex(p).match(file) for p in SURFACE_EXCLUDES.get(surface, ())))
+
+
 def surface_of(file):
     """The surface whose globs name `file`, else None (test-only files included)."""
-    return next((s for s, patterns in SURFACES.items()
-                 if any(pattern_regex(p).match(file) for p in patterns)), None)
+    return next((s for s in SURFACES if in_surface(file, s)), None)
 
 
 def is_gate_path(file):
@@ -250,8 +276,13 @@ COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_
 # doors feature they compile to nothing and every mutant they catch reads as missed. The
 # two binaries are run apart in CI (`APART`), so the script surface runs them beside its
 # selection, as the wire surface runs the tracing sink.
+# #514: the number surface builds `a8-numbers` and `internal-test-doors` (the engines'
+# differential door), and the script surface does not: the interpreter runs one engine at a
+# time, so one word cannot build both arms' callers, and the shipped arm is the script
+# surface's to measure as consumers build it.
 SURFACE_FEATURES = {"wire": "full,http,tracing",
-                    "script": "full,http,a8-read-in-place,internal-test-doors"}
+                    "script": "full,http,a8-read-in-place,internal-test-doors",
+                    "numbers": "full,http,a8-numbers,internal-test-doors"}
 SURFACE_TESTS = {"wire": ["wire_tracing_sink"],
                  "script": ["script_read_in_place_differential_601",
                             "script_read_in_place_peak_601"]}
@@ -270,11 +301,17 @@ def selection(files, root=Path("."), tree=None):
     import affected_tests  # here, not at the top: it imports this module
     tree = tree or affected_tests.Tree(root)
     by_module = {}
+    chosen = {}
     for file in files:
+        if surface_of(file) in LIB_ONLY_SURFACES:
+            # #514: judged by the library's unit tests alone (`--lib`, every command's)
+            chosen[file] = []
+            continue
         module = module_of(file)
         if module not in by_module:
             by_module[module] = sorted(tree.direct(module) - affected_tests.APART - COST_CHECKS)
-    return {file: by_module[module_of(file)] for file in sorted(files)}
+    return {file: chosen[file] if file in chosen else by_module[module_of(file)]
+            for file in sorted(files)}
 
 
 def module_of(file):
@@ -392,6 +429,9 @@ def mutation_args(surface, shard, files=(), tests=None):
             "--features", surface_features(surface)]
     for pattern in files or patterns:
         args += ["--file", pattern]
+    if not files:
+        for pattern in SURFACE_EXCLUDES.get(surface, ()):
+            args += ["--exclude", pattern]
     # These apply to both `cargo test --no-run` and `cargo test`. Arguments
     # after `--` apply only to the latter and would build unrelated targets.
     args += ["--cargo-arg=--locked", "--cargo-arg=--lib"]
@@ -481,7 +521,7 @@ def checkout_commit(pinned):
 # 120 seconds read a survivor whose run outlasts it as a timeout (`multisig.rs:108:19`,
 # 168 s on one host at 136), and a mutant only a late binary catches as one too.
 MINIMUM_TEST_TIMEOUT = {"script": 120, "beef": 300, "merkle": 120, "wire": 120, "substrates": 120,
-                         "identity": 120}
+                         "identity": 120, "numbers": 120}
 TEST_TIMEOUT_MULTIPLIER = 3
 
 # #781 (the keeper's word of 2026-11-04 15:2xZ): a mutant that times out in the shard's
@@ -716,7 +756,8 @@ def run_shard(args, metadata):
             "CARGO_TARGET_DIR", "CARGO_INCREMENTAL",
         )},
         "files": sorted({str(p) for pattern in files or SURFACES[args.surface]
-                         for p in Path().glob(pattern)}),
+                         for p in Path().glob(pattern)
+                         if files or in_surface(str(p), args.surface)}),
         **({"probe_base": {k: probe[k] for k in ("ref", "base_commit", "merge_base",
                                                   "diff_sha256")}} if probe else {}),
     })
@@ -1508,12 +1549,16 @@ SLOT_LIMIT = 20
 # figure for a surface it holds no measurement of.
 SLOPE_RAISED = {"script": 9, "beef": 4}
 COMPLETE_SHARDS = {"script": 9, "beef": 4, "merkle": 1, "wire": 3, "substrates": 8,
-                   "identity": 1}
+                   "identity": 1, "numbers": 1}
+# #514: the number surface runs the library's unit tests alone (`LIB_ONLY_SURFACES`), no
+# integration binary.
 ESTIMATE_TARGETS = {"script": 136, "beef": 104, "merkle": 104, "wire": 134, "substrates": 134,
-                    "identity": 53}
+                    "identity": 53, "numbers": 0}
 SHARD_CEILING_MINUTES = 300
+# #514: no run has measured the number surface; it takes the script surface's rate, its
+# library unit tests the script's own at no integration binary.
 MINUTES_PER_MUTANT = {"script": 0.25, "beef": 0.20, "merkle": 0.12, "wire": 0.10,
-                      "substrates": 0.13, "identity": 0.67}
+                      "substrates": 0.13, "identity": 0.67, "numbers": 0.25}
 # Those rates are at that run's selections (42a74f1b: the script surface's five
 # named targets and 27 `tests/script_*.rs`); since #685 a shard runs its files'
 # sets (104 to 136 targets at 2d3f5fd1), and a mutant's minutes move with the
@@ -1522,7 +1567,7 @@ MINUTES_PER_MUTANT = {"script": 0.25, "beef": 0.20, "merkle": 0.12, "wire": 0.10
 # rebuild after a one-line change matches (13 s for 45 targets, 63 s for 221:
 # 0.28 s a target; docs/lanes/fix-685.md).
 SELECTION_AT_RATES = {"script": 32, "beef": 5, "merkle": 3, "wire": 3, "substrates": 2,
-                      "identity": 7}
+                      "identity": 7, "numbers": 0}
 MINUTES_PER_TARGET = 0.005
 # The slope is a line through two points (script and wire) that the other three
 # surfaces miss (BEEF 0.20 at 5 targets, Merkle 0.12 at 3, substrates 0.13 at 2), not
@@ -1533,11 +1578,12 @@ MINUTES_PER_TARGET = 0.005
 REBUILD_SECONDS_PER_TARGET = 0.28
 SURVIVOR_SECONDS_PER_TARGET = 0.64
 SURVIVOR_SHARE = {"script": 0.16, "beef": 0.25, "merkle": 0.28, "wire": 0.26,
-                  "substrates": 0.84, "identity": 0.04}
+                  "substrates": 0.84, "identity": 0.04, "numbers": 0.16}
 # A complete run's mutants per surface when no record names them: run 41347058507's
 # (docs/lanes/ci-speed-7.md, 4,843 in all).
+# #514: the number surface's is its listing (`SET_MUTANTS`), no run having measured it.
 COMPLETE_RUN_MUTANTS = {"script": 2059, "beef": 748, "merkle": 101, "wire": 793,
-                        "substrates": 1142, "identity": 234}
+                        "substrates": 1142, "identity": 234, "numbers": 230}
 # The hosted runner's limit, 360 minutes (the mutants job's `timeout-minutes` is
 # JOB_TIMEOUT_MINUTES, 345, since #705's six-hour finding).
 JOB_MINUTES = 360
@@ -1772,7 +1818,8 @@ def measured_files(root=Path(".")):
     """Every file a complete run mutates and scores, with its surface; test-only files are not."""
     return {str(p.relative_to(root)): surface for surface, patterns in SURFACES.items()
             for pattern in patterns for p in sorted(root.glob(pattern))
-            if not is_test_only(str(p.relative_to(root)), root)}
+            if in_surface(str(p.relative_to(root)), surface)
+            and not is_test_only(str(p.relative_to(root)), root)}
 
 
 def probe_files(root=Path(".")):
@@ -2251,8 +2298,12 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # split files came in) takes the shards its listing needs, not its last run's. Recounted
 # when a set moves; a surface that grows past it without a recount is covered by the
 # third of the runner's limit SHARD_BOUND_MINUTES leaves.
-SET_MUTANTS = {"script": 2548, "beef": 1511, "merkle": 222, "wire": 746,
-               "substrates": 1153, "identity": 995}
+# #514: the script set is listed under its own word with `num_int.rs` left to the number
+# surface (`SURFACE_EXCLUDES`), so its listing holds the shipped arm's mutants alone, and the
+# number surface's set (the number type's two files and the interpreter's arm over it) is
+# listed under its word, the one that builds `a8-numbers`.
+SET_MUTANTS = {"script": 2560, "beef": 1511, "merkle": 222, "wire": 746,
+               "substrates": 1153, "identity": 995, "numbers": 230}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the

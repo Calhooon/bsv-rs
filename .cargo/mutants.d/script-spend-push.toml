@@ -2,13 +2,13 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/push.rs:73:9 (`Spend::op_0` replaced by `Ok(())`) and 88:9
+  # src/script/spend/push.rs:68:9 (`Spend::op_0` replaced by `Ok(())`) and 83:9
   # (`Spend::op_push_data` replaced by `Ok(())`) (#705, the complete run 46886154726 at
   # 6d0e5577). Equivalent with the two arms of `Spend::execute_opcode` that are their one
   # caller each: `execute_opcode` is never entered with an opcode at or below OP_PUSHDATA4,
   # so neither function runs. The rule with its citations, the three reads and the day the
   # four entries are removed are stated once, above those arms' entries in
   # `script-spend-dispatch.toml`.
-  '^src/script/spend/push\.rs:73:9: replace Spend::op_0 -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
-  '^src/script/spend/push\.rs:88:9: replace Spend::op_push_data -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  '^src/script/spend/push\.rs:68:9: replace Spend::op_0 -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  '^src/script/spend/push\.rs:83:9: replace Spend::op_push_data -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
 ]

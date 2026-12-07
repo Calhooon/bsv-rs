@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/splice.rs:361:33 (`/` to `%`), 361:37 (`+` to `*`) and 361:41 (`>` to `==` and
+  # src/script/spend/splice.rs:360:33 (`/` to `%`), 360:37 (`+` to `*`) and 360:41 (`>` to `==` and
   # to `>=`), the default mode's element bound on a numeric left shift's result in
   # `op_chronicle_splice` (#705, the complete run of 2026-12-02). The guard is dead, as its own
   # comment says since #383: the branch runs without a word alone, where the value read is at
@@ -13,10 +13,10 @@ exclude_re = [
   # arithmetic is u64); `bits % 8 + 1` is at most 8, `bits / 8 * 1` one less than the original,
   # and equality with 2^30 needs 8,589,934,584 bits. Three independent reads accept the four as
   # equivalent.
-  '^src/script/spend/splice\.rs:361:33: replace / with % in Spend::op_chronicle_splice$',
-  '^src/script/spend/splice\.rs:361:37: replace \+ with \* in Spend::op_chronicle_splice$',
-  '^src/script/spend/splice\.rs:361:41: replace > with == in Spend::op_chronicle_splice$',
-  '^src/script/spend/splice\.rs:361:41: replace > with >= in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:360:33: replace / with % in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:360:37: replace \+ with \* in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:360:41: replace > with == in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:360:41: replace > with >= in Spend::op_chronicle_splice$',
   # src/script/spend/splice.rs:98:50, `<` to `<=` in `Spend::op_num2bin` (#705, the same run).
   # Under a word the mutant adds the pre-check where the value's minimal encoding is exactly the
   # size asked: `check_node_budget(node_mem + size + 32)`, a `&self` test. The push that follows

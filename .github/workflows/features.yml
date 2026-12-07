@@ -64,7 +64,7 @@ jobs:
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
                        "auth,wallet,transaction,overlay,wasm" overlay \
-                       "transaction,http" "wallet,http" "full,a8-read-in-place"; do
+                       "transaction,http" "wallet,http" "full,a8-read-in-place" "full,a8-numbers"; do
             echo "::group::$slice"
             cargo check --no-default-features --features "$slice" --tests --benches --examples
             cargo clean -p bsv-rs
@@ -220,6 +220,14 @@ jobs:
       - name: The target's pointers are 32 bits wide
         run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
 
+      # The number type of the unstable `a8-numbers` (#514) on 32 bits: its size pinned for
+      # this width at compile time and by a unit test, its unit tests, the opcode arms against
+      # the shipped engine's and the engines' differential (`internal-test-doors`). The rest of
+      # the suite runs with the feature off, below
+      - name: Run the number type's unit tests with a8-numbers on 32 bits
+        run: |
+          cargo test --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- primitives::number:: script::spend::num_int::
+
       - name: Run the unit and integration tests on 32 bits
         run: |
           excluded=$(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' <<'TABLE'
@@ -311,3 +319,83 @@ jobs:
         run: |
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm,a8-read-in-place"
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm,a8-read-in-place"
+
+  # The whole unit and integration suite with the unstable `a8-numbers` on (#514): the
+  # feature is off by default and outside `full`, so no consumer build and no other
+  # whole-suite run but --all-features compiles the interpreter's numbers on the small-form
+  # `Int`. With it on every script number of every test is an `Int`, the conformance census
+  # and the node's fixtures among them (their pinned totals are the same with the feature
+  # off), and `internal-test-doors` beside it builds the engines' differential. The corpus and
+  # the node's fixtures are checked out at the commits ci.yml's `checks` job reads them at
+  # (tests/arch_ci_a8_numbers_514.rs holds the two equal) and asserted present, since
+  # the conformance files skip without them. Then the two wasm32 slices a pull request builds,
+  # with the feature. Not a required check: it runs on a dispatch and before a tag; a pull
+  # request's guard is two commands in ci.yml (Clippy on `full,a8-numbers`, the
+  # combined wasm32 slice with the feature). No test is excluded
+  tests-a8-numbers:
+    name: tests (a8-numbers)
+    runs-on: ubuntu-latest
+    # A test that hangs ends the job long before a tag's run would wait six hours on it
+    timeout-minutes: 90
+    env:
+      # the warnings of a test build are the lint job's; this job judges the tests' verdicts
+      RUSTFLAGS: ""
+      A8_FEATURES: full,http,websocket,a8-numbers,internal-test-doors
+      BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
+      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check out the ts-stack conformance corpus
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bsv-blockchain/ts-stack
+          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
+          path: ts-stack
+          sparse-checkout: conformance
+          persist-credentials: false
+
+      - name: Check out the node's fixtures and flag sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/test/data/script_tests.json
+            /src/test/data/sighash.json
+            /src/test/scriptflags.cpp
+            /src/script/opcodes.h
+            /src/script/opcodes.cpp
+            /src/script/script_flags.h
+            /src/script/standard.h
+            /src/policy/policy.h
+            /src/verify_script_flags.cpp
+
+      - name: Put build output in runner scratch
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-a8-numbers" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: The corpus and the node's fixtures are present
+        run: |
+          test -f "$BSV_CONFORMANCE_DIR/META.json"
+          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
+
+      - name: Run the unit and integration tests with the flag
+        run: cargo test --features "$A8_FEATURES" --lib --tests --no-fail-fast
+
+      - name: Build the wasm32 slices with the flag
+        env:
+          RUSTFLAGS: -Dwarnings
+        run: |
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm,a8-numbers"
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm,a8-numbers"

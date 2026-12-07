@@ -112,12 +112,24 @@ const DOORS: &[(&str, &str)] = &[
     ),
     (
         "src/script/mod.rs",
+        "pub use spend::number_engine_agree_for_test;",
+    ),
+    (
+        "src/script/mod.rs",
         "pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test};",
     ),
     ("src/script/script.rs", "source_bytes_of_binary_for_test"),
     (
         "src/script/spend/mod.rs",
+        "pub use num_int::number_engine_agree_for_test;",
+    ),
+    (
+        "src/script/spend/mod.rs",
         "pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test};",
+    ),
+    (
+        "src/script/spend/num_int.rs",
+        "pub use agree::number_engine_agree_for_test;",
     ),
     (
         "src/script/spend/program.rs",

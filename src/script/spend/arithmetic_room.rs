@@ -32,12 +32,11 @@
 //! the number-length limit bounds every operand at its read and the node's
 //! overflow test follows the arithmetic (`script_num.cpp:164`, `194`, `214`).
 
-use crate::primitives::BigNumber;
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
 use crate::script::op::{opcode_to_name, OP_1ADD, OP_1SUB, OP_ADD, OP_DIV, OP_MOD, OP_MUL, OP_SUB};
-use crate::script::script_num::ScriptNum;
 
 use super::limits::MAX_SCRIPT_ELEMENT_SIZE;
+use super::num::{Num, Number};
 use super::reference_read::{self, magnitude_bits};
 use super::Spend;
 #[cfg(test)]
@@ -192,11 +191,12 @@ impl Spend {
         &mut self,
         opcode: u8,
         operands: &[usize],
-        value: BigNumber,
+        value: Num,
     ) -> Result<(), ScriptEvaluationError> {
-        let bits = value.as_bigint().bits();
+        let bits = Number::bits(&value);
         let len = encoded_len(bits);
-        let bytes = ScriptNum::try_to_bytes(&value)
+        let bytes = value
+            .try_encode()
             .map_err(|_| self.allocation_declined_holding(len, len as usize))?;
         drop(value);
         if self.flags.is_none() && bytes.len() > element_bound() {

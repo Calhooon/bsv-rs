@@ -20,6 +20,8 @@ pub mod encoding;
 pub mod hash;
 pub mod hash_state;
 pub(crate) mod narrow;
+#[cfg(feature = "a8-numbers")]
+pub(crate) mod number;
 pub mod p256;
 pub(crate) mod random;
 pub mod symmetric;

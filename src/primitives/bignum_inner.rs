@@ -8,6 +8,24 @@
 use super::BigNumber;
 use num_bigint::BigInt;
 
+/// A script number's bytes as an integer: the magnitude little-endian, the
+/// sign bit of the last byte cleared in place, no copy of the operand
+/// (bsv-rs#374). The one reading `ScriptNum::from_bytes` and the large form of
+/// the interpreter's `Int` (#514) share.
+pub(crate) fn script_bytes_to_bigint(bytes: &[u8]) -> BigInt {
+    let negative = bytes.last().is_some_and(|last| last & 0x80 != 0);
+    let mut magnitude = num_bigint::BigUint::from_bytes_le(bytes);
+    if negative {
+        magnitude.set_bit(bytes.len() as u64 * 8 - 1, false);
+    }
+    let sign = if negative {
+        num_bigint::Sign::Minus
+    } else {
+        num_bigint::Sign::Plus
+    };
+    BigInt::from_biguint(sign, magnitude)
+}
+
 impl BigNumber {
     /// The internal `BigInt`, borrowed. Crate-private (#843d23).
     pub(crate) fn as_bigint(&self) -> &BigInt {

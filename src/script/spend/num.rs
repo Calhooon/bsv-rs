@@ -1,12 +1,128 @@
 //! Script numbers under the length limit in force: the reads, the counts,
 //! the pushed results and their overflow error. The encoding itself is
-//! `ScriptNum`'s (`script_num.rs`).
+//! `ScriptNum`'s (`script_num.rs`) with the feature below off and `Int`'s
+//! (`src/primitives/number/mod.rs`) with it on.
+//!
+//! The interpreter's number type (#514): [`Num`] is `BigNumber` in every
+//! build but one with the UNSTABLE `a8-numbers` feature, where it is the
+//! crate-private `Int` (a small inline form and the same engine as its large
+//! form). [`Number`] is what the interpreter asks of a number beyond the
+//! methods both types share by name: the script's wire form, and the
+//! arithmetic opcodes' owned operations. The `BigNumber` arm is the
+//! interpreter's code before #514, moved here, built in every build so the
+//! flag's tests hold the two arms equal; the `Int` arm is `num_int.rs`'s,
+//! built with the flag alone.
 
-use crate::primitives::BigNumber;
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::script_num::ScriptNum;
 
 use super::{reference_read, Spend};
+use crate::script::op::{
+    OP_0NOTEQUAL, OP_1ADD, OP_1SUB, OP_2DIV, OP_2MUL, OP_ABS, OP_ADD, OP_BOOLAND, OP_BOOLOR,
+    OP_DIV, OP_GREATERTHAN, OP_GREATERTHANOREQUAL, OP_LESSTHAN, OP_LESSTHANOREQUAL, OP_MAX, OP_MIN,
+    OP_MOD, OP_MUL, OP_NEGATE, OP_NOT, OP_NUMEQUAL, OP_NUMEQUALVERIFY, OP_NUMNOTEQUAL, OP_SUB,
+};
+use std::collections::TryReserveError;
+
+use crate::primitives::BigNumber;
+use num_bigint::BigInt;
+use num_traits::Zero;
+
+/// The interpreter's script number.
+#[cfg(not(feature = "a8-numbers"))]
+pub(crate) type Num = crate::primitives::BigNumber;
+
+/// The interpreter's script number.
+#[cfg(feature = "a8-numbers")]
+pub(crate) type Num = crate::primitives::number::Int;
+
+/// What the interpreter asks of a script number beyond the methods
+/// `BigNumber` and `Int` share by name.
+pub(crate) trait Number: Sized {
+    /// A stack element read as a number: a non-minimal encoding refused
+    /// where `require_minimal`, in `ScriptNum::from_bytes`'s words.
+    fn decode(bytes: &[u8], require_minimal: bool) -> crate::Result<Self>;
+    /// The minimal encoding, its one allocation asked first.
+    fn try_encode(&self) -> Result<Vec<u8>, TryReserveError>;
+    /// The minimal encoding.
+    fn encode(&self) -> Vec<u8>;
+    /// The magnitude's bits (0 for zero).
+    fn bits(&self) -> u64;
+    /// A unary arithmetic opcode's result.
+    fn unary(self, opcode: u8) -> Self;
+    /// A binary arithmetic opcode's result, `self` the operand under the top
+    /// one; a zero divisor of `OP_DIV` and `OP_MOD` is refused by the caller.
+    fn binary(self, other: Self, opcode: u8) -> Self;
+}
+
+/// `OP_BIN2NUM`'s minimal form of `bytes`, as `ScriptNum::minimally_encode`
+/// writes it.
+pub(super) fn minimally_encode(bytes: &[u8]) -> Vec<u8> {
+    if bytes.is_empty() {
+        return Vec::new();
+    }
+    match Num::decode(bytes, false) {
+        Ok(n) => n.encode(),
+        Err(_) => bytes.to_vec(),
+    }
+}
+
+impl Number for BigNumber {
+    fn decode(bytes: &[u8], require_minimal: bool) -> crate::Result<Self> {
+        ScriptNum::from_bytes(bytes, require_minimal)
+    }
+    fn try_encode(&self) -> Result<Vec<u8>, TryReserveError> {
+        ScriptNum::try_to_bytes(self)
+    }
+    fn encode(&self) -> Vec<u8> {
+        ScriptNum::to_bytes(self)
+    }
+    fn bits(&self) -> u64 {
+        self.as_bigint().bits()
+    }
+    fn unary(self, opcode: u8) -> Self {
+        // Owned arithmetic: the result takes the operand's digits, whose
+        // capacity holds the one bit `OP_1ADD`, `OP_1SUB` and `OP_2MUL`
+        // may add (bsv-rs#374).
+        let n = self.into_bigint();
+        let n = match opcode {
+            OP_1ADD => n + 1u32,
+            OP_1SUB => n - 1u32,
+            OP_2MUL => n << 1u32,
+            OP_2DIV => n / 2u32,
+            OP_NEGATE => -n,
+            OP_ABS => BigInt::from(n.into_parts().1),
+            OP_NOT => BigInt::from(u8::from(n.is_zero())),
+            OP_0NOTEQUAL => BigInt::from(u8::from(!n.is_zero())),
+            _ => n,
+        };
+        BigNumber::from_bigint(n)
+    }
+    fn binary(self, other: Self, opcode: u8) -> Self {
+        // Owned where num-bigint reuses an operand's digits for the result.
+        let (bn1, bn2) = (self.into_bigint(), other.into_bigint());
+        let truth = |holds: bool| BigInt::from(u8::from(holds));
+        let result = match opcode {
+            OP_ADD => bn1 + bn2,
+            OP_SUB => bn1 - bn2,
+            OP_MUL => bn1 * bn2,
+            OP_DIV => bn1 / bn2,
+            OP_MOD => bn1 % bn2,
+            OP_BOOLAND => truth(!bn1.is_zero() && !bn2.is_zero()),
+            OP_BOOLOR => truth(!bn1.is_zero() || !bn2.is_zero()),
+            OP_NUMEQUAL | OP_NUMEQUALVERIFY => truth(bn1 == bn2),
+            OP_NUMNOTEQUAL => truth(bn1 != bn2),
+            OP_LESSTHAN => truth(bn1 < bn2),
+            OP_GREATERTHAN => truth(bn1 > bn2),
+            OP_LESSTHANOREQUAL => truth(bn1 <= bn2),
+            OP_GREATERTHANOREQUAL => truth(bn1 >= bn2),
+            OP_MIN => bn1.min(bn2),
+            OP_MAX => bn1.max(bn2),
+            _ => BigInt::zero(),
+        };
+        BigNumber::from_bigint(result)
+    }
+}
 
 impl Spend {
     /// The script-number length limit in force: `None` in the TypeScript
@@ -52,7 +168,7 @@ impl Spend {
         bytes: &[u8],
         others: u64,
         limit: Option<usize>,
-    ) -> Result<BigNumber, ScriptEvaluationError> {
+    ) -> Result<Num, ScriptEvaluationError> {
         if let Some(max) = limit {
             if bytes.len() > max {
                 return Err(self.overflow_error(bytes.len() as u64, max));
@@ -63,7 +179,7 @@ impl Spend {
         // operand's shrink half again, asked first (bsv-rs#374)
         let len = bytes.len() as u64;
         self.number_room(len + others, len + len / 2 + 8)?;
-        ScriptNum::from_bytes(bytes, self.require_minimal).map_err(|e| self.non_minimal(e))
+        Num::decode(bytes, self.require_minimal).map_err(|e| self.non_minimal(e))
     }
 
     /// A non-minimal number's refusal (`ScriptNum::from_bytes`'s one error):
@@ -109,7 +225,7 @@ impl Spend {
 
     /// A script number read under the limit in force
     /// ([`max_script_num_length`](Self::max_script_num_length)).
-    pub(super) fn read_number(&self, bytes: &[u8]) -> Result<BigNumber, ScriptEvaluationError> {
+    pub(super) fn read_number(&self, bytes: &[u8]) -> Result<Num, ScriptEvaluationError> {
         self.read_number_holding(bytes, 0)
     }
 
@@ -119,7 +235,7 @@ impl Spend {
         &self,
         bytes: &[u8],
         others: u64,
-    ) -> Result<BigNumber, ScriptEvaluationError> {
+    ) -> Result<Num, ScriptEvaluationError> {
         self.read_number_within(bytes, others, self.max_script_num_length())
     }
 
@@ -127,7 +243,7 @@ impl Spend {
     /// (`CScriptNum::MAXIMUM_ELEMENT_SIZE`, `interpreter.cpp:1519-1525`,
     /// `1550-1552`) under a word and for a coin from before Genesis; the
     /// default mode reads them as the TypeScript SDK does.
-    pub(super) fn read_count(&self, bytes: &[u8]) -> Result<BigNumber, ScriptEvaluationError> {
+    pub(super) fn read_count(&self, bytes: &[u8]) -> Result<Num, ScriptEvaluationError> {
         let four = self.flags.is_some() || self.pre_genesis();
         self.read_number_within(bytes, 0, four.then_some(4))
     }
@@ -139,9 +255,10 @@ impl Spend {
     /// the stack (bsv-rs#348). A coin from before Genesis bounds its operands,
     /// not its results: the node computes them as `int64` and pushes them at
     /// any length (`interpreter.cpp:1300-1301`, `CScriptNum`'s `int64` arm).
-    pub(super) fn push_number(&mut self, value: BigNumber) -> Result<(), ScriptEvaluationError> {
+    pub(super) fn push_number(&mut self, value: Num) -> Result<(), ScriptEvaluationError> {
         let len = value.byte_length() + 1;
-        let bytes = ScriptNum::try_to_bytes(&value)
+        let bytes = value
+            .try_encode()
             .map_err(|_| self.allocation_declined_holding(len as u64, len))?;
         drop(value);
         self.push_encoded_number(bytes)
@@ -173,7 +290,7 @@ impl Spend {
 /// operand may be as long as the era's number length (32,000,000 bytes after
 /// Chronicle): the refusal's text is not an allocation the budget pays for
 /// (bsv-rs#349).
-pub(super) fn number_text(value: &BigNumber) -> String {
+pub(super) fn number_text(value: &Num) -> String {
     let len = value.byte_length();
     if len <= NUMBER_TEXT_BYTES {
         value.to_dec_string()
