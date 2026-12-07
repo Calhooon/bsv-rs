@@ -2646,7 +2646,6 @@ script/spend/mod.rs			pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT
 script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
-script/spend/mod.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>
 script/spend/mod.rs	impl Spend		pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError>
 script/spend/mod.rs	impl Spend		pub fn with_transaction(params: TxSpendParams) -> crate::Result<Self>
 script/spend/mod.rs	struct SpendParams		pub input_index: usize
@@ -2673,6 +2672,7 @@ script/spend/num.rs	impl Spend		pub fn max_script_num_length(&self) -> Option<us
 script/spend/num.rs	impl Spend		pub fn set_script_num_length_policy(&mut self, bytes: usize)
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool
+script/spend/step.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>
 script/spend/word.rs	impl Spend		pub fn flags(&self) -> Option<ScriptFlags>
 script/spend/word.rs	impl Spend		pub fn set_flags(&mut self, flags: ScriptFlags)
 script/spend/word.rs	impl Spend		pub fn set_require_minimal(&mut self, require: bool)

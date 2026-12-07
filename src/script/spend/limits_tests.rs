@@ -257,7 +257,7 @@ fn a_cat_to_exactly_the_element_bound_is_valid_705() {
 
 /// A push of exactly the default mode's element bound, 2^30 bytes, in a
 /// branch not taken, is valid uncapped: the step refuses a push past the
-/// bound, executed or not, and not one at it (`mod.rs:708:28`, `>` to `==`
+/// bound, executed or not, and not one at it (`step.rs:141:28`, `>` to `==`
 /// and `>` to `>=`: the step's refusal at 2^30).
 #[test]
 #[ignore = "by hand: about 3.2 GB resident; cargo test --lib --features full a_push_of_exactly_the_element_bound_in_a_branch_not_taken_is_valid_705 -- --ignored"]
