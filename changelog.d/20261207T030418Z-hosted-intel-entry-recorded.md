@@ -1,0 +1,7 @@
+### Benches: a hosted Linux entry of `benches/baseline.json` for the `INTEL(R) XEON(R) PLATINUM 8573C` runner, recorded whole with the number rows and the fixed-key Shamir rows (part of #1183)
+
+- **What changed.** `benches/baseline.json` holds a new entry, `linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores`, recorded whole by one dispatch of `bench.yml` with `bench_baseline_record` (run 47724149062, on `main` at `8738b6b1`, `rustc 1.100.1`, the seed corpus the workflow pins). The hosted runner drew that CPU model, a key the file did not hold, so the entry stands beside the `AMD EPYC 7763` one. It holds every row of the benches the record measured, 100 samples a row, with `numbers_large` left out by name (the one skip a record takes), and its Shamir rows read the fixed key.
+- **Why.** A dispatch that draws that CPU model had no entry to compare with (exit 3, nothing compared); the hosted pool assigns both models, so each needs its own reviewed entry.
+- **What did not change.** The bytes of the two entries the file held, the `AMD EPYC 7763` entry included: it still holds no number row until a record on that model is taken again. No file under `src/`, no public item. A recording claims no speed (`docs/SPEED-LOOP.md`).
+- **Tests.** `tools/bench-compare/tests/from_run.rs` lists the new key and pins the number benches it holds (`numbers`); the new entry, read as a saved run against the committed file, answers `PASS (10 of 11 benches measured)`.
+- **Migration.** None.

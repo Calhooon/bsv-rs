@@ -14,8 +14,8 @@ is not the only way a recorded figure moves. A machine's entry of
 `benches/baseline.json` is recorded again, whole, when the benchmark
 inventory or the toolchain changes, or when the tree's dependency graph no
 longer fits the lockfile the entry was recorded with
-([benches/README.md](../benches/README.md), "Recording and CI" and "The three
-entries and the quiet local host"). A baseline recording replaces that
+([benches/README.md](../benches/README.md), "Recording and CI" and "The entries
+and the quiet local host"). A baseline recording replaces that
 machine's figures with one run's, so that a later comparison on that machine
 has the current tree to stand against. It is not a claim of speed: a figure
 that differs between two recordings is entered here only when a change is

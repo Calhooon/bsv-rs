@@ -546,8 +546,8 @@ dispatches the bench workflow on the baseline PR's branch with the record input:
 carried the input until 2026-10-27; until
 2026-10-26 a `[bench-baseline-record]` marker in the PR's description did this;
 no pull request runs the job now). That run proposes `linux-baseline.json` as an artifact; it does not commit or
-publish it. Review the machine line and measurements, commit the Linux entry,
-and dispatch the run again to exercise the comparison path. Commit the
+publish it. Review the machine line and measurements, commit the entry of the
+CPU model the run drew, and dispatch the run again to exercise the comparison path. Commit the
 entry's own lines from the artifact, never the artifact's file whole:
 `--record` reads every other entry and prints it again, the keys sorted, and
 its reader is not the round-trip one, so some of their numbers come back one
@@ -559,12 +559,13 @@ has no option to silently widen it.
 
 ## The entries and the quiet local host
 
-`benches/baseline.json` holds two entries, each read only by a run on its
+`benches/baseline.json` holds three entries, each read only by a run on its
 own platform, CPU model and core count:
 
 | entry | what it is for |
 |---|---|
-| `linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores` | CI's record: a dispatch of `bench.yml` on a runner of that CPU model compares with it (one hosted CPU model of several; a run that draws another answers exit 3); no pull request or push runs it |
+| `linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores` | CI's record: a dispatch of `bench.yml` on a runner of that CPU model compares with it (one hosted CPU model of several; a run that draws a model with no entry answers exit 3); no pull request or push runs it |
+| `linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores` | CI's record for a runner of that CPU model, as the line above: the hosted pool assigns both models, so each has its own entry |
 | `macos-aarch64 / Apple M1 / 8 cores` | The trusted local measure: a quiet local host (an Apple M1, 8 cores, 8 GB, macOS 26.6.2) that runs nothing else, where a change's before and after are measured |
 
 A third, `macos-aarch64 / Apple M1 Max / 10 cores`, was a reference and no
@@ -574,7 +575,7 @@ percent of their rows (#245). It was to be removed by the next change of the
 benchmark inventory instead of being recorded again, and the number benches
 (#514) are that change: it is gone.
 
-The Linux entry was recorded before the number benches and holds none of
+The AMD EPYC entry was recorded before the number benches and holds none of
 their rows. Read as a saved run, it answers `PASS (9 of 11 benches measured)`
 and names the two as `NOT IN THE RUN`, neither a pass nor a regression; a
 fresh run of this tree compared with it answers exit 2,
@@ -582,6 +583,18 @@ fresh run of this tree compared with it answers exit 2,
 and CI"). Its Shamir rows were taken with a key drawn in that run, before
 those rows read a fixed key (#1347). The Apple M1 entry holds every row of
 the eleven benches (below).
+
+The Intel Xeon entry was recorded on 2026-12-07 by one dispatch of
+`bench.yml` with `bench_baseline_record` (run 47724149062, on `main` at
+`8738b6b1`, `rustc 1.100.1`, the seed corpus at the workflow's pin, sha256
+`bc0651d0...54b0`), the hosted runner drawing that CPU model. It is a new key,
+so it stands beside the AMD EPYC entry, whose bytes are unchanged. It holds
+every row of the ten benches the record measured, 100 samples a row,
+`numbers_large` left out by name (the one skip `--record` takes), and its
+Shamir rows read the fixed key (#1347). Read as a saved run, it answers
+`PASS (10 of 11 benches measured)`. A later plain dispatch
+(`gh workflow run bench.yml --ref main`) compares with it when its runner
+draws that CPU model, and with the AMD EPYC entry when it draws that one.
 
 The Apple M1 entry was recorded again on 2026-12-06 at `0b64f8c8`, whole, by
 `--record` (#1347), `rustc 1.100.1`, the lockfile resolved once for that tree
@@ -713,11 +726,11 @@ entry names (exit 3, never 0); a fifth holds that the new modes refuse each
 other and their misuse with exit 2; a sixth gives it the red run's two tables
 and reads exit 5 with the unresolved row's line. Seven
 (`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
-of every other (today the Linux one) as a saved run: the binary must answer
+of every other (today the AMD EPYC one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
 baseline holding that entry alone. The third,
 `every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911`,
-reads every entry (#911): the file's keys are the two it lists, each entry is
+reads every entry (#911): the file's keys are the three it lists, each entry is
 filed under its own platform, CPU model and core count, every entry holds the
 same benchmark rows but those of a bench an entry leaves out by name
 (`numbers_large`, the one skip `--record` takes; a test builds such an entry
@@ -728,12 +741,13 @@ bench's rows and not all,
 `an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347`),
 and each entry, given to the binary as a saved run against the committed file
 whole, answers `PASS` with the count of the benches it holds, exit 0: the
-Linux entry, recorded before the number benches, `PASS (9 of 11 benches
-measured)` with the two named `NOT IN THE RUN`, and the Apple M1 entry
-`PASS (11 of 11 benches measured)` with neither named, the number benches each entry holds
-pinned by its key (`NUMBER_BENCHES_HELD`), each held whole; a test deletes every row of
-each number bench, and then one row of it, from the Apple M1 entry and reads that neither
-matches the pin
+AMD EPYC entry, recorded before the number benches, `PASS (9 of 11 benches
+measured)` with the two named `NOT IN THE RUN`, the Intel Xeon entry
+`PASS (10 of 11 benches measured)` with `numbers_large` skipped by name, and
+the Apple M1 entry `PASS (11 of 11 benches measured)` with neither named, the
+number benches each entry holds pinned by its key (`NUMBER_BENCHES_HELD`), each
+held whole; a test deletes every row of each number bench, and then one row of
+it, from the Apple M1 entry and reads that neither matches the pin
 (`an_entry_that_loses_a_number_benchs_rows_no_longer_matches_its_pin_1347`). So a hand edit to any entry that deletes a row, puts a p99 under its
 p50, adds an unknown member (the tool would refuse the whole file), files it
 under another machine's key or deletes the entry fails that test; each was run
