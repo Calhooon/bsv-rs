@@ -2252,7 +2252,10 @@ fn the_documentation_step_builds_private_items_under_rustdocs_lint_group_1337() 
 /// The lines of `checks`' `workflows` step (#1340): shellcheck and actionlint each fetched at
 /// the version the step names, its tarball checked against the step's SHA-256, actionlint run
 /// over every workflow with that shellcheck reading each `run:` block, the same shellcheck over
-/// the repository's own shell scripts (`SHELL_SCRIPTS_LINE_1340`), then the pin grep.
+/// the repository's own shell scripts (`SHELL_SCRIPTS_LINE_1340`), then the pin grep; then zizmor
+/// installed from `.github/zizmor-requirements.txt` with its wheel's hash required, the inputs
+/// every workflow but the node oracle judge's two, zizmor run offline with its report written as
+/// JSON, the findings of the audits `ZIZMOR_AUDITS` names kept, and the step failed when any is.
 const WORKFLOWS_LINES_1340: &[&str] = &[
     "          echo \"${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.tar.xz\" | sha256sum -c -\n",
     "          echo \"${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tar.gz\" | sha256sum -c -\n",
@@ -2260,7 +2263,17 @@ const WORKFLOWS_LINES_1340: &[&str] = &[
     "          \"$RUNNER_TEMP/bin/actionlint\" -no-color -shellcheck \"$RUNNER_TEMP/bin/shellcheck\"\n",
     "          \"$RUNNER_TEMP/bin/shellcheck\" .github/scripts/*.sh tools/ratchet/run\n",
     "          if grep -nE '^\\s*-?\\s*uses:' .github/workflows/*.yml | grep -vE 'uses: (\\./|[^@ ]+@[0-9a-f]{40} # v)'; then\n",
+    "          \"$RUNNER_TEMP/zizmor/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/zizmor-requirements.txt\n",
+    "              .github/workflows/sibling-run.yml | .github/workflows/sibling-judge.yml) ;;\n",
+    "          \"$RUNNER_TEMP/zizmor/bin/zizmor\" --no-config --offline --persona pedantic --no-exit-codes --format json \"${zizmor_inputs[@]}\" > \"$RUNNER_TEMP/zizmor.json\"\n",
+    r#"          jq -r --arg audits "$ZIZMOR_AUDITS" '($audits | split(" ")) as $adopted | .[] | select(.ident | IN($adopted[])) | .ident as $audit | .locations[] | select(.symbolic.kind == "Primary") | "\(.symbolic.key.Local.verbatim_path):\(.concrete.location.start_point.row + 1): \($audit): \(.symbolic.annotation)"' "$RUNNER_TEMP/zizmor.json" > "$RUNNER_TEMP/zizmor-adopted.txt""#,
+    "          if [ -s \"$RUNNER_TEMP/zizmor-adopted.txt\" ]; then\n            cat \"$RUNNER_TEMP/zizmor-adopted.txt\"\n            echo \"::error::zizmor reports the findings above under its adopted audits (${ZIZMOR_AUDITS})\"\n            exit 1\n          fi\n",
 ];
+
+/// The audits of zizmor the `workflows` step judges (#1340): what a workflow grants to all its
+/// jobs, `write-all` and permissions left to the default, and a checkout that persists its
+/// credentials.
+const ZIZMOR_AUDITS_1340: &str = "artipacked excessive-permissions";
 
 /// The value of `key: <value>` in `text`'s first such line at any indent, or `None`.
 fn env_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
@@ -2311,6 +2324,11 @@ fn workflows_step_refusals_1340(ci: &str, docs: &str) -> Vec<String> {
             errors.push(format!("workflows: a failure is absorbed (`{absorbing}`)"));
         }
     }
+    if env_value(&step, "ZIZMOR_AUDITS") != Some(ZIZMOR_AUDITS_1340) {
+        errors.push(format!(
+            "workflows: `ZIZMOR_AUDITS` is not `{ZIZMOR_AUDITS_1340}`"
+        ));
+    }
     let here = env_value(&step, "ACTIONLINT_VERSION");
     let there = env_value(docs, "ACTIONLINT_VERSION");
     if there.is_some() && here != there {
@@ -2360,6 +2378,20 @@ fn the_checks_job_lints_every_workflow_with_actionlint_and_shellcheck_1340() {
     );
     assert!(workflows_step_refusals_1340(&absorbed, &docs)
         .contains(&"workflows: a failure is absorbed (`|| true`)".to_string()));
+    // the step's failing exit dropped, so a finding under an adopted audit is printed and passes
+    let no_exit = ci.replacen(
+        "(${ZIZMOR_AUDITS})\"\n            exit 1\n",
+        "(${ZIZMOR_AUDITS})\"\n",
+        1,
+    );
+    assert_ne!(no_exit, ci);
+    assert_eq!(
+        workflows_step_refusals_1340(&no_exit, &docs),
+        [format!(
+            "workflows: no line `{}`",
+            WORKFLOWS_LINES_1340[WORKFLOWS_LINES_1340.len() - 1].trim()
+        )]
+    );
     // a digest that is not 64 hex digits, and a second version of actionlint
     let short = ci.replacen(
         "SHELLCHECK_SHA256: 8c3be12b",
@@ -2378,6 +2410,261 @@ fn the_checks_job_lints_every_workflow_with_actionlint_and_shellcheck_1340() {
     assert_eq!(
         workflows_step_refusals_1340(&ci, &other),
         ["workflows: actionlint at another version than docs.yml's"]
+    );
+}
+
+/// What is wrong with `.github/zizmor-requirements.txt` (#1340): its one requirement is zizmor
+/// at an exact version with one SHA-256 of 64 hex digits, so `--require-hashes` installs that
+/// wheel and no other.
+fn zizmor_requirements_refusals_1340(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let version = lines.first().and_then(|l| l.strip_prefix("zizmor=="));
+    let exact = version.is_some_and(|v| {
+        let v = v.trim_end_matches(" \\");
+        !v.is_empty()
+            && v.split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    });
+    let hashes: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("--hash=sha256:"))
+        .collect();
+    let mut errors = Vec::new();
+    if lines.len() != 2 || !exact {
+        errors.push(
+            "zizmor-requirements: not one requirement of zizmor at an exact version".to_string(),
+        );
+    }
+    if hashes.len() != 1
+        || !hashes.iter().all(|d| {
+            d.len() == 64
+                && d.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+    {
+        errors.push("zizmor-requirements: not one SHA-256 of 64 hex digits".to_string());
+    }
+    errors
+}
+
+#[test]
+fn the_checks_job_scans_the_workflows_with_zizmor_under_two_adopted_audits_1340() {
+    let ci = read(".github/workflows/ci.yml");
+    let docs = read(".github/workflows/docs.yml");
+    let requirements = read(".github/zizmor-requirements.txt");
+    assert_eq!(
+        zizmor_requirements_refusals_1340(&requirements),
+        Vec::<String>::new()
+    );
+    // an audit dropped, or one more adopted
+    for audits in [
+        "artipacked",
+        "excessive-permissions",
+        "artipacked excessive-permissions another-audit",
+    ] {
+        let planted = ci.replacen(
+            &format!("ZIZMOR_AUDITS: {ZIZMOR_AUDITS_1340}\n"),
+            &format!("ZIZMOR_AUDITS: {audits}\n"),
+            1,
+        );
+        assert_ne!(planted, ci);
+        assert_eq!(
+            workflows_step_refusals_1340(&planted, &docs),
+            [format!(
+                "workflows: `ZIZMOR_AUDITS` is not `{ZIZMOR_AUDITS_1340}`"
+            )]
+        );
+    }
+    // zizmor's own exit code made to absorb a failure of the tool
+    let absorbed = ci.replacen(
+        "> \"$RUNNER_TEMP/zizmor.json\"\n",
+        "> \"$RUNNER_TEMP/zizmor.json\" || true\n",
+        1,
+    );
+    assert!(workflows_step_refusals_1340(&absorbed, &docs)
+        .contains(&"workflows: a failure is absorbed (`|| true`)".to_string()));
+    // the requirement without its hash, at a range, or with a hash of 65 hex digits
+    let unhashed = requirements
+        .lines()
+        .filter(|l| !l.trim().starts_with("--hash="))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        zizmor_requirements_refusals_1340(&unhashed),
+        [
+            "zizmor-requirements: not one requirement of zizmor at an exact version",
+            "zizmor-requirements: not one SHA-256 of 64 hex digits"
+        ]
+    );
+    let ranged = requirements.replacen("zizmor==", "zizmor>=", 1);
+    assert_eq!(
+        zizmor_requirements_refusals_1340(&ranged),
+        ["zizmor-requirements: not one requirement of zizmor at an exact version"]
+    );
+    let long = requirements.replacen("--hash=sha256:", "--hash=sha256:0", 1);
+    assert_eq!(
+        zizmor_requirements_refusals_1340(&long),
+        ["zizmor-requirements: not one SHA-256 of 64 hex digits"]
+    );
+}
+
+/// The workflows the `workflows` step does not hand to zizmor (#1340): the node oracle judge's
+/// two, as the step's `case` line names them.
+const ZIZMOR_UNREAD_1340: [&str; 2] = [
+    ".github/workflows/sibling-run.yml",
+    ".github/workflows/sibling-judge.yml",
+];
+
+/// Every `# zizmor: ignore[<audit>]` comment a workflow the step reads may carry (#1340): its
+/// file, its audit and its reason. A suppression silences an adopted audit, so one is added
+/// only with its row here, in a diff a reviewer reads. Empty: no workflow suppresses one.
+const ZIZMOR_SUPPRESSIONS_1340: &[(&str, &str, &str)] = &[];
+
+/// The `(file, audit)` of every zizmor suppression in `workflows` (each a path and its text): a
+/// `zizmor: ignore[...]` whose brackets hold audit names (lower-case letters, digits and `-`,
+/// separated by commas), one pair an audit. A placeholder such as `<audit>` in a comment that
+/// describes the form is no audit name.
+fn zizmor_suppressions_1340(workflows: &[(String, String)]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (path, text) in workflows {
+        for line in text.lines() {
+            let mut rest = line;
+            while let Some(at) = rest.find("zizmor: ignore[") {
+                rest = &rest[at + "zizmor: ignore[".len()..];
+                let Some(end) = rest.find(']') else { break };
+                let names: Vec<&str> = rest[..end].split(',').map(str::trim).collect();
+                if names.iter().all(|n| {
+                    !n.is_empty()
+                        && n.bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                }) {
+                    found.extend(names.iter().map(|n| (path.clone(), (*n).to_string())));
+                }
+                rest = &rest[end..];
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// What is wrong with the suppressions found in `workflows` against `pinned` (#1340): one found
+/// that the pin does not name, one named that is not found, and a row without its reason.
+fn zizmor_suppression_refusals_1340(
+    workflows: &[(String, String)],
+    pinned: &[(&str, &str, &str)],
+) -> Vec<String> {
+    let found = zizmor_suppressions_1340(workflows);
+    let mut named: Vec<(String, String)> = pinned
+        .iter()
+        .map(|(file, audit, _)| ((*file).to_string(), (*audit).to_string()))
+        .collect();
+    named.sort();
+    let mut errors = Vec::new();
+    for (file, audit) in &found {
+        if !named.contains(&(file.clone(), audit.clone())) {
+            errors.push(format!(
+                "{file}: suppresses `{audit}` with no row in the pinned set"
+            ));
+        }
+    }
+    for (file, audit) in &named {
+        if !found.contains(&(file.clone(), audit.clone())) {
+            errors.push(format!(
+                "{file}: a pinned row for `{audit}` with no suppression"
+            ));
+        }
+    }
+    for (file, audit, reason) in pinned {
+        if reason.trim().is_empty() {
+            errors.push(format!(
+                "{file}: the pinned row for `{audit}` gives no reason"
+            ));
+        }
+    }
+    errors
+}
+
+/// Every workflow the `workflows` step hands to zizmor, with its text.
+fn workflows_zizmor_reads_1340() -> Vec<(String, String)> {
+    let mut workflows: Vec<(String, String)> = std::fs::read_dir(".github/workflows")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "yml"))
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .filter(|path| !ZIZMOR_UNREAD_1340.contains(&path.as_str()))
+        .map(|path| {
+            let text = read(&path);
+            (path, text)
+        })
+        .collect();
+    workflows.sort();
+    workflows
+}
+
+#[test]
+fn no_workflow_suppresses_an_adopted_zizmor_audit_unless_pinned_1340() {
+    let ci = read(".github/workflows/ci.yml");
+    // the step's `case` line names the same two workflows the test leaves out
+    assert!(ci.contains(&format!(
+        "              {} | {}) ;;\n",
+        ZIZMOR_UNREAD_1340[0], ZIZMOR_UNREAD_1340[1]
+    )));
+    let workflows = workflows_zizmor_reads_1340();
+    assert!(workflows
+        .iter()
+        .any(|(path, _)| path == ".github/workflows/ci.yml"));
+    let errors = zizmor_suppression_refusals_1340(&workflows, ZIZMOR_SUPPRESSIONS_1340);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // the comment that describes the form names no audit
+    assert!(ci.contains("`# zizmor: ignore[<audit>]`"));
+    // a suppression planted on a line of a workflow is refused until the pin names it
+    let mut planted = workflows.clone();
+    let (path, text) = planted
+        .iter_mut()
+        .find(|(path, _)| path == ".github/workflows/ci.yml")
+        .unwrap();
+    *text = text.replacen(
+        "          persist-credentials: false\n",
+        "          persist-credentials: false # zizmor: ignore[artipacked,excessive-permissions]\n",
+        1,
+    );
+    let path = path.clone();
+    assert_eq!(
+        zizmor_suppression_refusals_1340(&planted, ZIZMOR_SUPPRESSIONS_1340),
+        [
+            format!("{path}: suppresses `artipacked` with no row in the pinned set"),
+            format!("{path}: suppresses `excessive-permissions` with no row in the pinned set"),
+        ]
+    );
+    let rows = [
+        (path.as_str(), "artipacked", "a reason"),
+        (path.as_str(), "excessive-permissions", "a reason"),
+    ];
+    assert_eq!(
+        zizmor_suppression_refusals_1340(&planted, &rows),
+        Vec::<String>::new()
+    );
+    // a row without its reason, and a row with no suppression behind it
+    assert_eq!(
+        zizmor_suppression_refusals_1340(
+            &planted,
+            &[rows[0], (path.as_str(), "excessive-permissions", " ")]
+        ),
+        [format!(
+            "{path}: the pinned row for `excessive-permissions` gives no reason"
+        )]
+    );
+    assert_eq!(
+        zizmor_suppression_refusals_1340(&workflows, &rows[..1]),
+        [format!(
+            "{path}: a pinned row for `artipacked` with no suppression"
+        )]
     );
 }
 
@@ -2519,4 +2806,249 @@ fn every_tracked_shell_file_is_read_by_the_workflows_shellcheck_1340() {
         shell_files_unread_1340(&narrowed, &files),
         ["workflows: the shell file `tools/ratchet/run` is read by no shellcheck"]
     );
+}
+
+/// What one workflow grants that its jobs do not need (#1340), read for every workflow under
+/// `.github/workflows/`, the node oracle judge's two among them, which the `workflows` step's
+/// scanner does not read: a workflow with no top-level `permissions`, whose jobs take the
+/// repository's default, or one whose top-level `permissions` is `write-all` or holds a scope at
+/// `write`, grants a write to every job (the top-level key alone: a comment or a key nested under
+/// another opens no block); a job whose own `permissions` is `write-all` is refused at its line;
+/// and a checkout step (`uses: actions/checkout@...`) that
+/// does not set `persist-credentials: false` in so many words, the key unset or `true`, leaves the
+/// job's token in the configuration of the repository it checked out.
+fn workflow_grant_refusals_1340(path: &str, text: &str) -> Vec<String> {
+    let value = |line: &str| -> String {
+        line.split('#')
+            .next()
+            .unwrap_or("")
+            .split_once(':')
+            .map_or("", |(_, v)| v)
+            .trim()
+            .to_string()
+    };
+    let mut errors = Vec::new();
+    let top: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("permissions:"))
+        .collect();
+    match top.as_slice() {
+        [] => errors.push(format!(
+            "{path}: no top-level `permissions`, so every job takes the default grant"
+        )),
+        [line] => {
+            let inline = value(line);
+            let writes = if inline.is_empty() {
+                block(text, 0, line.trim_end())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+                    .any(|l| value(l).trim_matches(|c| c == '"' || c == '\'') == "write")
+            } else {
+                inline.contains("write")
+            };
+            if writes {
+                errors.push(format!(
+                    "{path}: the top-level `permissions` grants a write to every job"
+                ));
+            }
+        }
+        _ => errors.push(format!("{path}: more than one top-level `permissions`")),
+    }
+    // a job's own `permissions` at `write-all` grants every scope to that job
+    for (at, line) in text.lines().enumerate() {
+        if line.starts_with(' ')
+            && line.trim_start().starts_with("permissions:")
+            && value(line).trim_matches(|c| c == '"' || c == '\'') == "write-all"
+        {
+            errors.push(format!(
+                "{path}:{}: a job's `permissions` is `write-all`",
+                at + 1
+            ));
+        }
+    }
+    for (line, values) in checkouts_1340(text) {
+        if values.is_empty() {
+            errors.push(format!(
+                "{path}:{line}: a checkout leaves `persist-credentials` unset"
+            ));
+        } else if values.iter().any(|v| v != "false") {
+            errors.push(format!(
+                "{path}:{line}: a checkout sets `persist-credentials` to `{}`",
+                values.join("`, `")
+            ));
+        }
+    }
+    errors
+}
+
+/// Every checkout step of a workflow's text: the line of its `uses: actions/checkout@` (counted
+/// from 1) and the values its step gives `persist-credentials`, comments set aside.
+fn checkouts_1340(text: &str) -> Vec<(usize, Vec<String>)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let bare = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        if !bare.starts_with("uses: actions/checkout@") {
+            continue;
+        }
+        // the step opens at this line's `- ` or at the nearest one above it, shallower
+        let start = if trimmed.starts_with("- ") {
+            at
+        } else {
+            (0..at)
+                .rev()
+                .find(|&i| {
+                    lines[i].trim_start().starts_with("- ") && indent(lines[i]) < indent(line)
+                })
+                .unwrap_or(at)
+        };
+        let dash = indent(lines[start]);
+        let values = lines[start + 1..]
+            .iter()
+            .take_while(|l| {
+                let t = l.trim_start();
+                t.is_empty() || t.starts_with('#') || indent(l) > dash
+            })
+            .chain(std::iter::once(&lines[start]))
+            .map(|l| l.trim_start().trim_start_matches("- "))
+            .filter(|l| l.starts_with("persist-credentials:"))
+            .map(|l| {
+                l["persist-credentials:".len()..]
+                    .split('#')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .collect();
+        found.push((at + 1, values));
+    }
+    found
+}
+
+/// Every workflow under `.github/workflows/`, with its text: the scanner step's inputs and the
+/// two it leaves out.
+fn every_workflow_1340() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut workflows: Vec<(String, String)> = fs::read_dir(root.join(".github/workflows"))
+        .expect("read .github/workflows")
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "yml" || e == "yaml"))
+        .map(|path| {
+            let name = path.file_name().expect("a file name").to_string_lossy();
+            let path = format!(".github/workflows/{name}");
+            let text = read(&path);
+            (path, text)
+        })
+        .collect();
+    workflows.sort();
+    workflows
+}
+
+#[test]
+fn no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340() {
+    let workflows = every_workflow_1340();
+    // the two workflows the scanner step does not read are read here
+    for unread in ZIZMOR_UNREAD_1340 {
+        let (_, text) = workflows
+            .iter()
+            .find(|(path, _)| path == unread)
+            .unwrap_or_else(|| panic!("{unread} is not read"));
+        assert!(
+            !checkouts_1340(text).is_empty(),
+            "{unread}: no checkout found"
+        );
+    }
+    assert!(workflows.len() > ZIZMOR_UNREAD_1340.len());
+    let errors: Vec<String> = workflows
+        .iter()
+        .flat_map(|(path, text)| workflow_grant_refusals_1340(path, text))
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // planted on a copy of a workflow the step does not read, each refused by its words
+    let path = ZIZMOR_UNREAD_1340[1];
+    let (_, judge) = workflows.iter().find(|(p, _)| p == path).unwrap();
+    let (line, _) = checkouts_1340(judge)[0];
+    let persisted = "          persist-credentials: false\n";
+    let unset = judge.replacen(persisted, "", 1);
+    assert_eq!(
+        workflow_grant_refusals_1340(path, &unset),
+        [format!(
+            "{path}:{line}: a checkout leaves `persist-credentials` unset"
+        )]
+    );
+    let kept = judge.replacen(persisted, "          persist-credentials: true\n", 1);
+    assert_eq!(
+        workflow_grant_refusals_1340(path, &kept),
+        [format!(
+            "{path}:{line}: a checkout sets `persist-credentials` to `true`"
+        )]
+    );
+    let top = "permissions:\n  contents: read\n";
+    assert!(judge.contains(top));
+    for grant in [
+        "permissions:\n  contents: write\n",
+        "permissions: # a comment\n  contents: write\n",
+        "permissions:\n  contents: \"write\"\n",
+        "permissions:\n  contents: read\n  issues: write # a comment\n",
+        "permissions: write-all\n",
+        "permissions: { contents: write }\n",
+    ] {
+        assert_eq!(
+            workflow_grant_refusals_1340(path, &judge.replacen(top, grant, 1)),
+            [format!(
+                "{path}: the top-level `permissions` grants a write to every job"
+            )],
+            "{grant}"
+        );
+    }
+    assert_eq!(
+        workflow_grant_refusals_1340(path, &judge.replacen(top, "", 1)),
+        [format!(
+            "{path}: no top-level `permissions`, so every job takes the default grant"
+        )]
+    );
+    // a read at the top, and a write a job states for itself, are not a grant to every job
+    for kept in ["permissions: {}\n", "permissions: read-all\n"] {
+        assert!(workflow_grant_refusals_1340(path, &judge.replacen(top, kept, 1)).is_empty());
+    }
+    let job =
+        "permissions:\n  contents: read\n\njobs:\n  a:\n    permissions:\n      contents: write\n";
+    assert!(workflow_grant_refusals_1340(path, job).is_empty());
+    // a job's own `permissions` at `write-all` is refused at its line
+    let all = job.replacen(
+        "    permissions:\n      contents: write\n",
+        "    permissions: write-all\n",
+        1,
+    );
+    assert_eq!(
+        workflow_grant_refusals_1340(path, &all),
+        [format!("{path}:6: a job's `permissions` is `write-all`")]
+    );
+    // a line that only looks like the top-level key opens no block: a workflow whose only
+    // `permissions:` is a comment or a key nested under another holds none
+    for only in [
+        "# permissions:\n  contents: read\n\njobs:\n  a:\n    runs-on: x\n",
+        "jobs:\n  a:\n    permissions:\n      contents: read\n",
+    ] {
+        assert_eq!(
+            workflow_grant_refusals_1340(path, only),
+            [format!(
+                "{path}: no top-level `permissions`, so every job takes the default grant"
+            )],
+            "{only}"
+        );
+    }
+    // a checkout opened by `- uses:` with its `with:` below, the form most workflows use
+    let ci = read(".github/workflows/ci.yml");
+    let dash = "      - uses: actions/checkout@";
+    assert!(ci.contains(dash));
+    let first = checkouts_1340(&ci)
+        .into_iter()
+        .find(|(l, _)| ci.lines().nth(l - 1).unwrap().starts_with(dash))
+        .expect("a `- uses:` checkout in ci.yml");
+    assert_eq!(first.1, ["false"]);
 }

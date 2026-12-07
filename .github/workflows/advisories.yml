@@ -33,9 +33,7 @@ on:
     - cron: "23 6 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 # one run at a time, never cancelled: two runs close together could each open the line's issue
 concurrency:
@@ -47,6 +45,11 @@ jobs:
     name: advisories (${{ matrix.line }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # contents: read for the checkout of the line; issues: write for the last step, which opens,
+    # rewrites or closes the line's issue
+    permissions:
+      contents: read
+      issues: write
     strategy:
       fail-fast: false
       matrix:

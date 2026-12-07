@@ -274,8 +274,11 @@ Python scripts (#1339); `checks` carries mutants-entries (#663),
 front-pages (`.github/scripts/test_front_pages.py` and `test_changelog_breaks.py`), judge-tests (#97: the node oracle's judge and
 its harness, `.github/scripts/test_sibling_*.py`), workflows (#1340: actionlint with
 shellcheck reading every `run:` block, the same shellcheck over the repository's own
-shell scripts, every tracked shell file one of the paths it names, and every action
-pinned by a full commit id), vectors, fixtures, front page
+shell scripts, every tracked shell file one of the paths it names, every action
+pinned by a full commit id, and zizmor with two audits adopted, a checkout that persists
+its credentials and what a workflow grants to all its jobs, `write-all` and permissions left to the default,
+both held for every workflow, the judge's two among them, by
+`no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340`), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, Documentation and wasm32 (combined). `main-in-beta`,
 `semver` and the dependents jobs stay jobs of their own, on their own
 events. The guard refuses, naming the job and the gate:
@@ -327,7 +330,7 @@ the step never names `advisories` (#1034): the RustSec database moves by its
 own clock, so it is read by `.github/workflows/advisories.yml` (a schedule
 and a dispatch alone; `main` and `beta` from the one file; the same three
 graphs; one issue a line, `advisories: <line>`; `contents: read` and
-`issues: write` alone, no secret, every action pinned by its sha) and by
+`issues: write` alone, stated on its one job with the workflow granting none, no secret, every action pinned by its sha) and by
 `release.yml`'s `advisories` job on a tag (all four checks, behind the
 version job, `publish` waiting for it). `tests/arch_advisories_1034.rs`
 pins the three sites and `deny.toml` whole (byte for byte, and no other

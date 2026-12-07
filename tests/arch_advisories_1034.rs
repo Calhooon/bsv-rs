@@ -11,7 +11,8 @@
 //!   Cloudflare wasm32 slice, default features) and never names `advisories`;
 //! - once a day and on a dispatch: `advisories.yml` reads `advisories` for `main` and for
 //!   `beta` on the same three graphs and keeps one issue a line (`advisories: <line>`), with
-//!   `contents: read` and `issues: write` alone, no secret, every action pinned by its sha;
+//!   `contents: read` and `issues: write` alone, stated for its one job with the workflow
+//!   granting none, no secret, every action pinned by its sha;
 //! - a version tag: `release.yml`'s `advisories` job reads all four checks on the three
 //!   graphs behind the version job, and `publish` waits for it, so nothing is released with
 //!   an advisory nobody has looked at;
@@ -49,9 +50,7 @@ const DAILY_PINNED: &str = r##"on:
     - cron: "23 6 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 # one run at a time, never cancelled: two runs close together could each open the line's issue
 concurrency:
@@ -63,6 +62,11 @@ jobs:
     name: advisories (${{ matrix.line }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # contents: read for the checkout of the line; issues: write for the last step, which opens,
+    # rewrites or closes the line's issue
+    permissions:
+      contents: read
+      issues: write
     strategy:
       fail-fast: false
       matrix:
@@ -505,17 +509,24 @@ fn daily_errors(daily: &str, ci: &str) -> Vec<String> {
     if on.matches("- cron: ").count() != 1 {
         errors.push("advisories.yml: not one `cron` line: one run a day".to_owned());
     }
-    // least permissions, stated once for the workflow and widened by no job
-    let granted: Vec<&str> = block(daily, 0, "permissions:")
+    // least permissions: none for the workflow, `contents: read` and `issues: write` for its one
+    // job, stated there once
+    let granted: Vec<&str> = block(daily, 4, "permissions:")
         .unwrap_or_default()
         .lines()
         .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
         .collect();
-    if granted != ["permissions:", "  contents: read", "  issues: write"]
-        || daily.matches("permissions:").count() != 1
+    if granted
+        != [
+            "    permissions:",
+            "      contents: read",
+            "      issues: write",
+        ]
+        || !daily.contains("\npermissions: {}\n")
+        || daily.matches("permissions:").count() != 2
     {
         errors.push(
-            "advisories.yml: its permissions are not `contents: read` and `issues: write` alone, stated once".to_owned(),
+            "advisories.yml: its permissions are not `contents: read` and `issues: write` alone, stated once for its job, the workflow granting none".to_owned(),
         );
     }
     if daily.contains("secrets.") {
@@ -915,13 +926,18 @@ fn a_daily_workflow_reads_advisories_for_main_and_beta_on_the_three_graphs_1034(
         "not a schedule and a dispatch alone",
     );
     one(
-        "  issues: write\n",
-        "  issues: write\n  contents: write\n",
+        "      issues: write\n",
+        "      issues: write\n      contents: write\n",
         "permissions are not",
     );
     one(
-        "  contents: read\n  issues: write\n",
-        "  contents: write\n  issues: write\n",
+        "      contents: read\n      issues: write\n",
+        "      contents: write\n      issues: write\n",
+        "permissions are not",
+    );
+    one(
+        "permissions: {}\n",
+        "permissions:\n  contents: read\n",
         "permissions are not",
     );
     one(
@@ -1066,7 +1082,7 @@ fn a_change_that_silences_the_daily_alarm_is_refused_by_its_line_1034() {
         "# one run at a time",
         1,
     );
-    refused(&daily_errors(&comment, &ci), "advisories.yml line 40\n");
+    refused(&daily_errors(&comment, &ci), "advisories.yml line 38\n");
     refused(
         &daily_errors(&daily.replacen("\non:\n", "\n\"on\":\n", 1), &ci),
         "no `on:` line",
@@ -1342,7 +1358,7 @@ const DAILY_HEAD: Site = Site {
 };
 const DAILY_TOP: Site = Site {
     file: "advisories.yml",
-    after: "  issues: write\n\n",
+    after: "permissions: {}\n\n",
     indent: "",
     pin: "advisories.yml is not DAILY_PINNED byte for byte",
 };

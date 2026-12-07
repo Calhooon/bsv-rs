@@ -1,0 +1,8 @@
+# The workflow security scanner for `ci.yml`'s `checks` job, its `workflows` step (#1340): zizmor
+# at an exact version with the SHA-256 of the Linux x86-64 wheel PyPI serves (the wheel carries
+# the tool's binary and no Python code, so it installs under any CPython 3), so a release of the
+# tool changes nothing until this file does. Installed by
+# `python3 -m pip install --no-deps --require-hashes --only-binary :all: -r .github/zizmor-requirements.txt`
+# into a virtual environment; the audits the step judges are its `ZIZMOR_AUDITS`.
+zizmor==1.33.1 \
+    --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
