@@ -71,7 +71,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       count: ${{ steps.plan.outputs.count }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -137,7 +137,7 @@ jobs:
 
       # Sibling checkouts keep the downstream and its generated lock outside
       # the SDK tree. Neither checkout retains a credential.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: sdk
           persist-credentials: false
@@ -153,7 +153,7 @@ jobs:
           fi
 
       - name: Check out the locked default-branch revision
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ matrix.repository }}
           ref: ${{ matrix.rev }}
@@ -162,7 +162,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
@@ -185,7 +185,7 @@ jobs:
       (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta')))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -213,7 +213,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -246,14 +246,14 @@ jobs:
 
       - name: Install the Rust version supported by the pinned semver tool
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: 1.95.0
 
       - name: Cache the pinned semver tool
         id: semver-tool
         if: steps.plan.outputs.docs_only != 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tools
           key: semver-checks-0.51.0-rust-1.95.0-${{ runner.os }}-${{ runner.arch }}
@@ -415,7 +415,7 @@ jobs:
     steps:
       - name: Cache the pinned semver tool
         id: semver-tool
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tools
           key: semver-checks-0.51.0-rust-1.95.0-${{ runner.os }}-${{ runner.arch }}
@@ -423,7 +423,7 @@ jobs:
 
       - name: Install the Rust version supported by the pinned semver tool
         if: steps.semver-tool.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: 1.95.0
 
@@ -465,7 +465,7 @@ jobs:
         rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
     steps:
       # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -583,7 +583,7 @@ jobs:
 
       - name: Install Rust
         if: steps.plan.outputs.build == 'true'
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: ${{ matrix.rust }}
 
@@ -639,7 +639,7 @@ jobs:
 
       - name: Install cargo-nextest
         if: steps.plan.outputs.build == 'true'
-        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: nextest@0.9.150
 
@@ -736,7 +736,7 @@ jobs:
     name: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -768,14 +768,14 @@ jobs:
       # The stable toolchain is installed after it, so it is the default every other gate runs
       - name: Install the measurement toolchain
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: "1.95.0"
           components: clippy, rustfmt
 
       - name: Install Rust
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: stable
           components: clippy, rustfmt
@@ -784,7 +784,7 @@ jobs:
       # the release binary, checked against the action's manifest, in place of a 2-minute build
       - name: Install cargo-deny 0.20.2
         if: steps.plan.outputs.docs_only != 'true'
-        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-deny@0.20.2
 
@@ -978,7 +978,7 @@ jobs:
       CARGO_MUTANTS_VERSION: '27.1.0'
     steps:
       # the full history: secrets scans the line's history on a push and a dispatch
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1011,7 +1011,7 @@ jobs:
       # (Calhooon/bsv-rs#31), so the vectors gate asserts its presence before the tests run
       - name: Check out the ts-stack conformance corpus
         if: steps.plan.outputs.docs_only != 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bsv-blockchain/ts-stack
           ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
@@ -1025,7 +1025,7 @@ jobs:
       # fails when BSV_NODE_DIR names no checkout, so it cannot skip here
       - name: Check out the node's fixtures and flag sources
         if: steps.plan.outputs.docs_only != 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bitcoin-sv/bitcoin-sv
           ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
@@ -1045,7 +1045,7 @@ jobs:
 
       - name: Install Rust
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
@@ -1364,7 +1364,7 @@ jobs:
       SIBLING_REPOSITORY: Calhooon/bsv-script-lean
       CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -1384,7 +1384,7 @@ jobs:
 
       # the harness, the pins it reads and the nine corpora (`harness/run:32`), nothing else
       - name: Check out the sibling at the pin
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.SIBLING_REPOSITORY }}
           ref: ${{ steps.pin.outputs.sibling }}
@@ -1406,7 +1406,7 @@ jobs:
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: 1.95.0
 
@@ -1448,7 +1448,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/main-into-beta')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1509,7 +1509,7 @@ jobs:
     if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
