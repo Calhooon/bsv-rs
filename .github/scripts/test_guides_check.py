@@ -7,12 +7,14 @@ rule on a small tree of its own. The tree as it stands is held green, and the sc
 to write nothing.
 """
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import guides_check as guides
 
@@ -166,6 +168,47 @@ class ASmallTree(unittest.TestCase):
         self.assertEqual(self.check("Go's `NewThing`.\n", elsewhere={"NewThing": "go-sdk's"}), [])
         faults = self.check("Nothing named.\n", elsewhere={"NewThing": "go-sdk's"})
         self.assertEqual(faults, ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
+
+    def plant_a_nested_checkout(self):
+        write(self.root, {"ts-stack/CLAUDE.md": "See `nowhere/missing.rs` and `NoSuchItem`.\n",
+                          "ts-stack/docs/CLAUDE.md": "| File | Lines |\n|---|---|\n| `x.rs` | 4 |\n",
+                          "ts-stack/lib.py": "OnlyInTheNestedCheckout = 1\n"})
+
+    def assert_the_nested_checkout_is_not_read(self):
+        files = {f.as_posix() for f in guides.walk(self.root)}
+        self.assertEqual({f for f in files if f.startswith("ts-stack")}, set())
+        self.assertIn("src/m/mod.rs", files)
+        self.assertEqual(self.check("See `mod.rs`.\n"), [])
+        self.assertEqual(self.check("See `OnlyInTheNestedCheckout`.\n"),
+                         ["src/m/CLAUDE.md:1: `OnlyInTheNestedCheckout`: no item named "
+                          "`OnlyInTheNestedCheckout` in the code"])
+
+    def test_a_nested_checkout_is_no_part_of_the_walked_tree(self):
+        self.plant_a_nested_checkout()
+        (self.root / "ts-stack/.git").mkdir()
+        self.assert_the_nested_checkout_is_not_read()
+
+    def test_a_nested_checkout_is_no_part_of_the_listed_tree(self):
+        self.plant_a_nested_checkout()
+        for where in (self.root, self.root / "ts-stack"):
+            env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+            subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", str(where)],
+                           check=True, capture_output=True, env=env)
+        self.assert_the_nested_checkout_is_not_read()
+
+    def test_a_hosts_own_ignore_file_is_not_read(self):
+        self.plant_a_nested_checkout()
+        for where in (self.root, self.root / "ts-stack"):
+            env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+            subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", str(where)],
+                           check=True, capture_output=True, env=env)
+        host = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, host)
+        (host / "ignore").write_text("src/\n")
+        (host / "gitconfig").write_text("[core]\n\texcludesFile = "
+                                        + (host / "ignore").as_posix() + "\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(host / "gitconfig")}):
+            self.assert_the_nested_checkout_is_not_read()
 
     def test_the_script_writes_nothing(self):
         guide = "| File | Lines |\n|---|---|\n| `a.rs` | 4 |\n"

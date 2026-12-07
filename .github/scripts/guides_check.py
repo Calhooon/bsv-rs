@@ -175,9 +175,14 @@ SIZE = "a guide names files and items, never their size"
 def walk(root):
     """Every file of the tree under `root`, relative, in sorted order: in a git checkout the
     files git holds or would add (`--cached --others --exclude-standard`, so build output and
-    other ignored files are no part of it), else every file but the skipped folders'."""
-    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others",
-                             "--exclude-standard"], capture_output=True)
+    other ignored files are no part of it, and another repository checked out inside the tree
+    is listed as its folder alone; a host's own ignore file is not read), else every file but
+    the skipped folders', the hidden ones but `.github` and a folder holding its own `.git`
+    entry (another checkout put inside the tree). `tests/arch_guides_1331.rs` reads the guides by the same rule."""
+    # A host's own ignore file is not read, so every host lists one set.
+    listed = subprocess.run(["git", "-C", str(root), "-c", "core.excludesFile=" + os.devnull,
+                             "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            capture_output=True)
     top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True)
     if listed.returncode == 0 and top.returncode == 0 \
@@ -186,7 +191,8 @@ def walk(root):
         return [Path(n) for n in names if (Path(root) / n).is_file()]
     out = []
     for here, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and (d == ".github" or not d.startswith(".")))
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and (d == ".github" or not d.startswith("."))
+                         and not os.path.lexists(os.path.join(here, d, ".git")))
         rel = Path(here).relative_to(root)
         out.extend(rel / f for f in sorted(files))
     return out

@@ -18,6 +18,11 @@
 //! - every other guide is named, by a code span holding its path, by the nearest guide in a
 //!   folder above it, or by the reading order when that guide is the root's.
 //!
+//! The guides are the repository's own: the files git lists for the checkout (a host's own
+//! ignore file not read), or where git does not list them a walk that leaves out a folder
+//! holding its own `.git` entry, the rule of `guides_check.py`, so a second repository a job
+//! checks out inside the tree is not read.
+//!
 //! What it does not see, stated: whether a guide's words are true (the script holds its
 //! names, a reader the rest), and the size of a document that is neither a guide nor
 //! `docs/ARCHITECTURE.md`.
@@ -26,6 +31,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const GUIDE: &str = "CLAUDE.md";
 const ROOT_GUIDE: &str = "CLAUDE.md";
@@ -96,9 +102,76 @@ fn read(path: &str) -> String {
     fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path} is unreadable: {e}"))
 }
 
-/// Every guide of the repository, relative and sorted: a `CLAUDE.md` under any folder but a
-/// hidden one, a build's output and dependencies.
+/// The folders the walk leaves aside where git does not list the tree: `SKIP_DIRS` of
+/// `.github/scripts/guides_check.py`, beside every hidden folder but `.github`.
+const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", "artifacts"];
+
+/// Every guide of the repository, relative and sorted.
 fn guides() -> Vec<String> {
+    guides_under(&root())
+}
+
+/// Every guide of the tree at `base`, relative and sorted, read by the rule of
+/// `guides_check.py`'s `walk`, so the test and the script read one set of files: in a git
+/// checkout whose top is `base`, the files git holds or would add (`ls-files --cached --others
+/// --exclude-standard`), where another repository checked out inside the tree is listed as its
+/// folder alone and none of its files is read; elsewhere every file under `base` but a skipped
+/// folder's, a hidden folder's other than `.github`'s, and a folder's that holds its own `.git`
+/// entry (another checkout put inside the tree, as a job's checkout of a corpus is).
+fn guides_under(base: &Path) -> Vec<String> {
+    guides_under_with(base, &[])
+}
+
+/// `guides_under` with `env` set for every git call, so a test can plant a host's own git
+/// configuration.
+fn guides_under_with(base: &Path, env: &[(&str, &Path)]) -> Vec<String> {
+    let mut out = listed_files(base, env).unwrap_or_else(|| walked_files(base));
+    out.retain(|path| path.rsplit('/').next() == Some(GUIDE));
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The files git lists for the checkout at `base`, or `None` when `base` is not the top of a
+/// checkout git can read.
+fn listed_files(base: &Path, env: &[(&str, &Path)]) -> Option<Vec<String>> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(base)
+            .envs(env.iter().copied())
+            .args(args)
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+    };
+    let top = git(&["rev-parse", "--show-toplevel"])?;
+    let top = PathBuf::from(String::from_utf8(top.stdout).ok()?.trim());
+    if fs::canonicalize(top).ok()? != fs::canonicalize(base).ok()? {
+        return None;
+    }
+    // A host's own ignore file is not read, so every host lists one set.
+    let listed = git(&[
+        "-c",
+        "core.excludesFile=/dev/null",
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ])?;
+    Some(
+        String::from_utf8_lossy(&listed.stdout)
+            .split('\0')
+            .filter(|name| !name.is_empty() && base.join(name).is_file())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// Every file under `base`, relative, `SKIP_DIRS`, hidden folders but `.github` and nested
+/// checkouts left aside.
+fn walked_files(base: &Path) -> Vec<String> {
     fn walk(base: &Path, rel: &str, out: &mut Vec<String>) {
         let dir = if rel.is_empty() {
             base.to_path_buf()
@@ -116,17 +189,19 @@ fn guides() -> Vec<String> {
             };
             let kind = entry.file_type().expect("a file type");
             if kind.is_dir() {
-                if !name.starts_with('.') && name != "target" && name != "node_modules" {
+                let skipped = SKIP_DIRS.contains(&name.as_str())
+                    || (name.starts_with('.') && name != ".github")
+                    || entry.path().join(".git").exists();
+                if !skipped {
                     walk(base, &path, out);
                 }
-            } else if name == GUIDE {
+            } else if kind.is_file() {
                 out.push(path);
             }
         }
     }
     let mut out = Vec::new();
-    walk(&root(), "", &mut out);
-    out.sort();
+    walk(base, "", &mut out);
     out
 }
 
@@ -704,4 +779,100 @@ fn a_guide_no_guide_names_fails_1331() {
                 .to_string(),
         ]
     );
+}
+
+/// A scratch tree under the system's temporary folder, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("bsv-rs-guides-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        for (rel, body) in [
+            ("CLAUDE.md", "the root"),
+            ("src/CLAUDE.md", "a module"),
+            (".github/CLAUDE.md", "a workflow guide"),
+            ("target/CLAUDE.md", "build output"),
+            ("ts-stack/CLAUDE.md", "another repository's guide"),
+            ("ts-stack/docs/CLAUDE.md", "another repository's guide"),
+        ] {
+            let file = path.join(rel);
+            fs::create_dir_all(file.parent().expect("a folder")).expect("a scratch folder");
+            fs::write(file, body).expect("a scratch file");
+        }
+        Self(path)
+    }
+
+    fn git(&self, dir: &str, args: &[&str]) {
+        let out = Command::new("git")
+            .current_dir(self.0.join(dir))
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .args(["-c", "init.defaultBranch=main"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?} in {dir}: {out:?}");
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const SCRATCH_GUIDES: &[&str] = &[".github/CLAUDE.md", "CLAUDE.md", "src/CLAUDE.md"];
+
+#[test]
+fn a_nested_checkout_is_no_part_of_the_walked_tree_1331() {
+    let tree = Scratch::new("walked");
+    fs::create_dir_all(tree.0.join("ts-stack/.git")).expect("a nested checkout's entry");
+    assert_eq!(guides_under(&tree.0), SCRATCH_GUIDES);
+}
+
+#[test]
+fn a_nested_checkout_is_no_part_of_the_listed_tree_1331() {
+    let tree = Scratch::new("listed");
+    tree.git("", &["init", "-q"]);
+    tree.git("ts-stack", &["init", "-q"]);
+    fs::write(tree.0.join(".gitignore"), "/target/\n").expect("an ignore file");
+    assert_eq!(guides_under(&tree.0), SCRATCH_GUIDES);
+}
+
+#[test]
+fn a_hosts_own_ignore_file_is_not_read_1331() {
+    let tree = Scratch::new("global");
+    tree.git("", &["init", "-q"]);
+    tree.git("ts-stack", &["init", "-q"]);
+    fs::write(tree.0.join(".gitignore"), "/target/\n").expect("an ignore file");
+    let host = Scratch::new("global-host");
+    let ignore = host.0.join("ignore");
+    let config = host.0.join("gitconfig");
+    fs::write(&ignore, "src/\n").expect("a host's ignore file");
+    fs::write(
+        &config,
+        format!("[core]\n\texcludesFile = {}\n", ignore.display()).replace('\\', "/"),
+    )
+    .expect("a host's git configuration");
+    assert_eq!(
+        guides_under_with(&tree.0, &[("GIT_CONFIG_GLOBAL", &config)]),
+        SCRATCH_GUIDES
+    );
+}
+
+#[test]
+fn the_skipped_folders_are_the_scripts_1331() {
+    let script = read(".github/scripts/guides_check.py");
+    let line = script
+        .lines()
+        .find(|l| l.starts_with("SKIP_DIRS = "))
+        .expect("the script's SKIP_DIRS");
+    for dir in SKIP_DIRS {
+        assert!(
+            line.contains(&format!("\"{dir}\"")),
+            "{dir} is not in the script's SKIP_DIRS"
+        );
+    }
+    assert_eq!(line.matches('"').count(), 2 * SKIP_DIRS.len(), "{line}");
 }

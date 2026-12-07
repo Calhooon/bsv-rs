@@ -525,7 +525,11 @@ edge that no door's chain walks fail, as `check_sites` holds every list.
 `.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
 guide says against the tree: every file and item a `CLAUDE.md` names exists,
 and no table states a line count. `tests/arch_guides_1331.rs` holds the
-guides as a set. Every `CLAUDE.md` of the repository and
+guides as a set, read by the script's rule: the files git lists for the
+checkout (a host's own ignore file not read, so every host lists one set),
+or where git does not list them a walk that leaves out a folder
+holding its own `.git` entry, so a second repository a job checks out inside
+the tree is no part of it. Every `CLAUDE.md` of the repository and
 `docs/ARCHITECTURE.md` is within its ceiling in bytes, `GUIDE_CEILING` or the
 ceiling of its row in `LARGER`; a commit that takes a document past it moves
 history to the changelog or raises the row beside the text that needs it. The
