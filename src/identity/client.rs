@@ -96,7 +96,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             resolver,
             contacts_manager,
             broadcast_facilitator: None,
-            hint_contradictions: Default::default(),
+            hint_contradictions: super::evidence::HintContradictions::default(),
         }
     }
 

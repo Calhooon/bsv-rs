@@ -68,9 +68,8 @@ pub fn sign(msg_hash: &[u8; 32], private_key: &PrivateKey) -> Result<Signature> 
 /// ```
 pub fn verify(msg_hash: &[u8; 32], signature: &Signature, public_key: &PublicKey) -> bool {
     // Convert to k256 types
-    let verifying_key = match VerifyingKey::from_sec1_bytes(&public_key.to_compressed()) {
-        Ok(vk) => vk,
-        Err(_) => return false,
+    let Ok(verifying_key) = VerifyingKey::from_sec1_bytes(&public_key.to_compressed()) else {
+        return false;
     };
 
     // Convert signature to k256 format
@@ -78,9 +77,8 @@ pub fn verify(msg_hash: &[u8; 32], signature: &Signature, public_key: &PublicKey
     sig_bytes[..32].copy_from_slice(signature.r());
     sig_bytes[32..].copy_from_slice(signature.s());
 
-    let k256_sig = match k256::ecdsa::Signature::from_slice(&sig_bytes) {
-        Ok(s) => s,
-        Err(_) => return false,
+    let Ok(k256_sig) = k256::ecdsa::Signature::from_slice(&sig_bytes) else {
+        return false;
     };
 
     // k256 rejects high-S signatures during verification, but ECDSA (and

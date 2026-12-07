@@ -150,7 +150,7 @@ impl AmountRule {
     /// The reference reader's refusal of what this rule read: `Some` when
     /// the node's rule read an amount of 2^53 or more, in
     /// [`read_amount`]'s words and type.
-    pub(crate) fn reference_refusal(&self) -> Option<crate::Error> {
+    pub(crate) fn reference_refusal(self) -> Option<crate::Error> {
         match self {
             Self::Node { unsafe_seen: true } => {
                 Some(crate::Error::TransactionError(UNSAFE_AMOUNT.to_string()))

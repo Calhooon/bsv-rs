@@ -222,7 +222,7 @@ impl ProtocolDefinitionData {
     }
 
     /// Returns the identifier for this definition.
-    /// Format: "[securityLevel, \"protocolName\"]"
+    /// Format: `[securityLevel, "protocolName"]`
     pub fn identifier(&self) -> String {
         format!(
             "[{}, \"{}\"]",

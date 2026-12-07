@@ -240,7 +240,9 @@ fn sort_key(name: &str) -> SortKey {
         };
         if let Some(elements) = contraction.filter(|_| chars.peek() == Some(&'\u{b7}')) {
             chars.next();
-            elements.iter().for_each(|&e| key.push(e));
+            for &e in elements {
+                key.push(e);
+            }
             continue;
         }
         if let Some(elements) = TABLE.rows.get(c as usize) {

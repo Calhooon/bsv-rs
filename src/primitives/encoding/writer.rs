@@ -166,7 +166,7 @@ impl Writer {
         } else if val <= 0xFFFF {
             self.data.push(0xFD);
             self.write_u16_le(u16::try_from(val).unwrap_or(u16::MAX));
-        } else if val <= 0xFFFFFFFF {
+        } else if val <= 0xFFFF_FFFF {
             self.data.push(0xFE);
             self.write_u32_le(u32::try_from(val).unwrap_or(u32::MAX));
         } else {

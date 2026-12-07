@@ -94,25 +94,25 @@ pub use dispatch::{
 // ============================================================================
 
 /// Sign all inputs and all outputs.
-pub const SIGHASH_ALL: u32 = 0x00000001;
+pub const SIGHASH_ALL: u32 = 0x0000_0001;
 
 /// Sign all inputs, but no outputs (allows anyone to modify outputs).
-pub const SIGHASH_NONE: u32 = 0x00000002;
+pub const SIGHASH_NONE: u32 = 0x0000_0002;
 
 /// Sign all inputs and only the output at the same index as this input.
-pub const SIGHASH_SINGLE: u32 = 0x00000003;
+pub const SIGHASH_SINGLE: u32 = 0x0000_0003;
 
 /// BSV-specific flag indicating BIP-143 style hashing.
-pub const SIGHASH_FORKID: u32 = 0x00000040;
+pub const SIGHASH_FORKID: u32 = 0x0000_0040;
 
 /// Only sign this one input (allows others to add inputs).
-pub const SIGHASH_ANYONECANPAY: u32 = 0x00000080;
+pub const SIGHASH_ANYONECANPAY: u32 = 0x0000_0080;
 
 /// `SIGHASH_CHRONICLE` (0x20): the hash type bit that sends the signature to
 /// the ORIGINAL (pre-fork) digest on the reference (`src/script/sighashtype.h:14`;
 /// `SignatureHash`, `src/script/interpreter.cpp:2112-2124`), legal under
 /// STRICTENC only when the block is in the Chronicle era (`291-303`).
-pub const SIGHASH_CHRONICLE: u32 = 0x00000020;
+pub const SIGHASH_CHRONICLE: u32 = 0x0000_0020;
 
 /// Mask for the base sighash type (ALL, NONE, SINGLE).
 const SIGHASH_BASE_MASK: u32 = 0x1F;
@@ -381,19 +381,19 @@ pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8> {
         params.outputs,
         params.locktime,
     );
-    match cache.preimage(
+    let Ok(preimage) = cache.preimage(
         params.input_index,
         params.subscript,
         params.satoshis,
         params.scope,
-    ) {
-        Ok(preimage) => preimage,
-        Err(_) => panic!(
+    ) else {
+        panic!(
             "input index {} out of range (transaction has {} inputs)",
             params.input_index,
             params.inputs.len()
-        ),
-    }
+        )
+    };
+    preimage
 }
 
 /// Computes the sighash for a transaction input.

@@ -240,8 +240,8 @@ fn of_the_runtime<V: Clone>(
         return Ok(kept);
     }
     // Built outside the lock; a value that could not be built is not kept.
-    let built = build()?;
-    Ok(keep_built(store, handle, cap, built))
+    let value = build()?;
+    Ok(keep_built(store, handle, cap, value))
 }
 
 /// Keeps `built` for `handle`'s runtime under a fresh witness, or answers the

@@ -313,7 +313,7 @@ pub fn validate_base64_string(
     let mut padding_count = 0;
     for (i, c) in s.chars().enumerate() {
         match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' => continue,
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' => {}
             '=' => {
                 if i < s.len() - 2 {
                     return Err(Error::WalletError(format!(

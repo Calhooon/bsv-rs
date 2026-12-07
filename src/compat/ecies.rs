@@ -546,6 +546,10 @@ pub fn decrypt_shared_base64(
 // =============================================================================
 
 /// Encrypts data using AES-128-CBC with PKCS7 padding.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the return type is kept: this lint's rewrite changes the function's mutants (#1363)"
+)]
 fn aes_128_cbc_encrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let cipher = Aes128CbcEnc::new(key.into(), iv.into());
     Ok(cipher.encrypt_padded_vec::<Pkcs7>(data))
@@ -560,6 +564,10 @@ fn aes_128_cbc_decrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec
 }
 
 /// Encrypts data using AES-256-CBC with PKCS7 padding.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the return type is kept: this lint's rewrite changes the function's mutants (#1363)"
+)]
 fn aes_256_cbc_encrypt(data: &[u8], key: &[u8; 32], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let cipher = Aes256CbcEnc::new(key.into(), iv.into());
     Ok(cipher.encrypt_padded_vec::<Pkcs7>(data))

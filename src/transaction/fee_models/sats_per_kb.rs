@@ -59,7 +59,7 @@ impl SatoshisPerKilobyte {
     /// # Returns
     ///
     /// The estimated size in bytes.
-    fn estimate_size(&self, tx: &Transaction) -> Result<usize> {
+    fn estimate_size(tx: &Transaction) -> Result<usize> {
         let mut inputs = Vec::with_capacity(tx.inputs().len());
         for (i, input) in tx.inputs().iter().enumerate() {
             inputs.push(
@@ -99,7 +99,7 @@ impl FeeModel for SatoshisPerKilobyte {
     ///
     /// The fee in satoshis for the transaction.
     fn compute_fee(&self, tx: &Transaction) -> Result<u64> {
-        let size = self.estimate_size(tx)?;
+        let size = Self::estimate_size(tx)?;
 
         // Calculate fee with ceiling division
         // This ensures miners get the extra satoshi for any fractional KB

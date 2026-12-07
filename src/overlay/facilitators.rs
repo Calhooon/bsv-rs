@@ -206,6 +206,13 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
 
         #[cfg(feature = "http")]
         {
+            // `query` before `service`, the order the body always had (a
+            // `Value` sorts its keys); the query's own keys as built (#394).
+            #[derive(serde::Serialize)]
+            struct LookupBody<'a> {
+                query: Box<serde_json::value::RawValue>,
+                service: &'a str,
+            }
             // Validate URL scheme
             if !self.allow_http && url.starts_with("http://") {
                 return Err(Error::OverlayError(
@@ -222,13 +229,6 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
             let lookup_url = format!("{}/lookup", url.trim_end_matches('/'));
             let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(5000));
 
-            // `query` before `service`, the order the body always had (a
-            // `Value` sorts its keys); the query's own keys as built (#394).
-            #[derive(serde::Serialize)]
-            struct LookupBody<'a> {
-                query: Box<serde_json::value::RawValue>,
-                service: &'a str,
-            }
             let body = LookupBody {
                 query: match query_text {
                     Some(text) => text.to_owned(),
@@ -771,7 +771,7 @@ fn varint_encode(n: u64) -> Vec<u8> {
         let mut buf = vec![0xfd];
         buf.extend_from_slice(&(n as u16).to_le_bytes());
         buf
-    } else if n <= 0xffffffff {
+    } else if n <= 0xffff_ffff {
         let mut buf = vec![0xfe];
         buf.extend_from_slice(&(n as u32).to_le_bytes());
         buf

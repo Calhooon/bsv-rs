@@ -363,9 +363,8 @@ pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
                 let _ = sink.send_engineio(&EngineIoPacket::Pong(payload));
             }
             EngineIoPacket::Message(payload) => {
-                let sio = match SocketIoPacket::decode(&payload) {
-                    Ok(p) => p,
-                    Err(_) => continue, // ignore malformed Socket.IO frames
+                let Ok(sio) = SocketIoPacket::decode(&payload) else {
+                    continue; // ignore malformed Socket.IO frames
                 };
                 if let SocketIoPacket::Event { data, .. } = sio {
                     if data.len() >= 2 && data[0].as_str() == Some("authMessage") {

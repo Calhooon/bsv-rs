@@ -482,9 +482,8 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             LookupAnswer::OutputList { outputs } => {
                 for output in outputs {
                     // Reads only this output's own script; link nothing (#749 fold2, ruling 1).
-                    let tx = match Transaction::from_beef_subject(&output.beef, None) {
-                        Ok(tx) => tx,
-                        Err(_) => continue,
+                    let Ok(tx) = Transaction::from_beef_subject(&output.beef, None) else {
+                        continue;
                     };
 
                     let locking_script = match tx.outputs().get(output.output_index as usize) {
@@ -493,9 +492,8 @@ impl<W: WalletInterface> GlobalKVStore<W> {
                     };
 
                     // Extract fields for signature verification
-                    let fields = match KVStoreInterpreter::extract_fields(locking_script) {
-                        Some(f) => f,
-                        None => continue,
+                    let Some(fields) = KVStoreInterpreter::extract_fields(locking_script) else {
+                        continue;
                     };
 
                     // Get protocol ID from fields or query

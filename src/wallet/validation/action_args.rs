@@ -150,9 +150,8 @@ pub fn validate_create_action_output(
 pub fn validate_create_action_options(
     options: Option<&CreateActionOptionsRaw>,
 ) -> Result<ValidCreateActionOptions> {
-    let options = match options {
-        Some(o) => o,
-        None => return Ok(ValidCreateActionOptions::default()),
+    let Some(options) = options else {
+        return Ok(ValidCreateActionOptions::default());
     };
 
     Ok(ValidCreateActionOptions {
@@ -257,7 +256,7 @@ pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSig
 
     Ok(ValidSignActionSpend {
         unlocking_script: bytes,
-        sequence_number: spend.sequence_number.unwrap_or(0xffffffff),
+        sequence_number: spend.sequence_number.unwrap_or(0xffff_ffff),
     })
 }
 

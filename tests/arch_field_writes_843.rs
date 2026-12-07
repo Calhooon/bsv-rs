@@ -135,8 +135,9 @@ const ROWS_ITEMS: &[&str] = &[
 /// FNV-1a (64 bits) of `rows.rs`' `sealed` module's tokens. Moved by the
 /// carry onto the line of the 64-byte rule (CVE-2017-12842): `retain_bumps`
 /// re-points each entry by its index as written (`bump_index_as_written`),
-/// every closure asked before any BUMP moves.
-const ROWS_DIGEST: u64 = 0x13c9_c5b3_a744_0db2;
+/// every closure asked before any BUMP moves. Moved again by #1363: a site of the module
+/// written in `default_trait_access`'s form, the type's own `default()`.
+const ROWS_DIGEST: u64 = 0x659a_d093_28f6_b9f1;
 
 /// The functions of `rows.rs`' `sealed` module that fill the index, each
 /// with its `OnceLock` method: `index` from the rows as they stand, `copy`

@@ -132,7 +132,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             .await?;
 
         // Parse certificate from binary
-        binding.check(self.parse_certificate_from_binary(&response)?)
+        binding.check(Self::parse_certificate_from_binary(&response)?)
     }
 
     /// Lists certificates.
@@ -190,7 +190,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             super::require_page_capacity(certificates.len(), args.limit, "listCertificates")?;
             let cert_len = reader.read_length()?;
             let cert_bytes = reader.read_bytes(cert_len)?;
-            let certificate = self.parse_certificate_from_binary(cert_bytes)?;
+            let certificate = Self::parse_certificate_from_binary(cert_bytes)?;
 
             // Keyring (`WalletWireTransceiver.ts:1513-1531` at `ts-stack@edf6e03`)
             let keyring = if reader.read_boolean_flag("listCertificates keyring present")? {
@@ -376,7 +376,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
     /// Parses a certificate as `Certificate.fromBinary` does
     /// (`WireReader::read_wallet_certificate`, bsv-rs#183).
-    fn parse_certificate_from_binary(&self, data: &[u8]) -> Result<WalletCertificate, Error> {
+    fn parse_certificate_from_binary(data: &[u8]) -> Result<WalletCertificate, Error> {
         WireReader::new(data).read_wallet_certificate()
     }
 }

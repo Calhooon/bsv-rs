@@ -119,6 +119,12 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         attributes: impl IntoIterator<Item = (String, String)>,
         override_with_contacts: bool,
     ) -> Result<Vec<DisplayableIdentity>> {
+        #[derive(serde::Serialize)]
+        struct Query<'a> {
+            attributes: &'a SeededIndexMap<String, String>,
+            certifiers: [&'static str; 1],
+        }
+
         let attributes: SeededIndexMap<String, String> = attributes.into_iter().collect();
         // The wallet door's check on the map as given, before anything (#818b)
         door_args::attributes(&attributes)?;
@@ -140,11 +146,6 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             Some(value) if attributes.len() == 1 => once(("any".into(), value.clone())).collect(),
             _ => attributes,
         };
-        #[derive(serde::Serialize)]
-        struct Query<'a> {
-            attributes: &'a SeededIndexMap<String, String>,
-            certifiers: [&'static str; 1],
-        }
         let query = Query {
             attributes: &attributes,
             certifiers: [DEFAULT_SOCIALCERT_CERTIFIER],
@@ -323,7 +324,6 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     ///
     /// Fails with `Error::IdentityError("Transaction evidence: limit")` when a lookup output's evidence exceeds the reference's limits (#730); an output whose evidence the check refuses as invalid is skipped.
     pub async fn query(&self, query: IdentityQuery) -> Result<Vec<IdentityResolutionResult>> {
-        super::query_bounds::check(&query)?;
         // The question's members in the order a `Value` writes them (sorted),
         // the attributes in insertion order, as `resolve_by_attributes` sends
         // its own (#394): the overlay walks them as `JSON.parse` holds that
@@ -343,6 +343,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             #[serde(skip_serializing_if = "Option::is_none")]
             offset: Option<u32>,
         }
+        super::query_bounds::check(&query)?;
         let question = Question {
             attributes: query.attributes.as_ref(),
             certificate_types: query.certificate_type.as_deref().map(|t| [t]),
@@ -405,9 +406,8 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         };
 
         // Step 2: Get the output at the specified index
-        let tx_output = match tx.outputs().get(output.output_index as usize) {
-            Some(o) => o,
-            None => return Ok(None), // Output index out of range
+        let Some(tx_output) = tx.outputs().get(output.output_index as usize) else {
+            return Ok(None); // Output index out of range
         };
 
         // Step 3: Decode lock-before alone, as IdentityClient.ts:773 does (#537)
@@ -488,9 +488,8 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         };
 
         // Step 2: Get the output at the specified index
-        let tx_output = match tx.outputs().get(output.output_index as usize) {
-            Some(o) => o,
-            None => return Ok(None), // Output index out of range
+        let Some(tx_output) = tx.outputs().get(output.output_index as usize) else {
+            return Ok(None); // Output index out of range
         };
 
         // Step 3: Decode lock-before alone, as IdentityClient.ts:773 does (#537)

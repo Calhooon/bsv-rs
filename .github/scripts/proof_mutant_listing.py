@@ -4,7 +4,8 @@ compared; every difference is one of the kinds the pull request declares, or the
 
 Normalized: the `:LINE:COL` after each path is dropped (code above a mutant moves it), and
 every lifetime name but `'static` is dropped with the angle brackets it leaves empty (a
-lifetime elided or renamed is the same function). The listings are then compared as
+lifetime elided or renamed is the same function), and the `_` separators of a number literal
+are dropped (`0xffff_ffff` is the value `0xffffffff`). The listings are then compared as
 multisets of lines. A line only at the base is a mutant that VANISHED; a line only at the
 head is one that APPEARED. Each is explained by a declared kind, else refused:
 
@@ -46,6 +47,8 @@ KINDS = ("delete-not", "delete-match-arm", "swap-eq-ne", "moved-to-helper", "new
 LINE = re.compile(r"^(?P<path>[^\s:]+\.rs):\d+:\d+: (?P<text>.+)$")
 # A lifetime, never a char literal (`b'Z'`): the name is whole and no quote closes it.
 LIFETIME = re.compile(r"'(?!static\b)[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_'])(?:\s*,\s*)?")
+# A number literal: a word that opens with a digit, never an identifier holding digits.
+NUMBER = re.compile(r"\b(?:0[xXoObB][0-9A-Fa-f_]+|[0-9][0-9_]*)")
 # A function-level mutant: `replace F -> T with V` or `replace F with V`, no ` in `.
 WHOLE_FUNCTION = re.compile(r"^replace (?P<function>.+?)(?: -> .+)? with .+$")
 
@@ -59,6 +62,7 @@ def normalize_text(text):
     text = re.sub(r",\s*>", ">", text)
     text = text.replace("<>", "")
     text = re.sub(r"&\s+", "&", text)
+    text = NUMBER.sub(lambda number: number.group(0).replace("_", ""), text)
     return re.sub(r"\s+", " ", text).strip()
 
 

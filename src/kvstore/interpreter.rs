@@ -205,9 +205,8 @@ impl KVStoreInterpreter {
         };
 
         // Parse controller public key (expects 33-byte compressed format)
-        let controller_pubkey = match PublicKey::from_bytes(&fields.controller) {
-            Ok(pk) => pk,
-            Err(_) => return false,
+        let Ok(controller_pubkey) = PublicKey::from_bytes(&fields.controller) else {
+            return false;
         };
 
         // Concatenate fields for verification: protocol_id + key + value + controller [+ tags]

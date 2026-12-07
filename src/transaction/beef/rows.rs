@@ -205,8 +205,10 @@ mod sealed {
         /// `&self`, so never while an exclusive borrow of the rows lives.
         fn index(&self) -> &Index {
             self.index.get_or_init(|| {
-                let mut at =
-                    SeededHashMap::with_capacity_and_hasher(self.txs.len(), Default::default());
+                let mut at = SeededHashMap::with_capacity_and_hasher(
+                    self.txs.len(),
+                    crate::primitives::SeededState::default(),
+                );
                 let mut twins = false;
                 for (position, entry) in self.txs.iter().enumerate() {
                     twins |= at.insert(entry.txid(), position).is_some();

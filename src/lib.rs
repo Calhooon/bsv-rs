@@ -53,9 +53,17 @@
 // semicolon, `clone` for an implicit clone, elided lifetime names, no `else` after a diverging
 // branch and nested or-patterns. Beside them `doc_markdown` (#1360): a doc comment writes a
 // name of code in backticks, the proper names that are words listed in `clippy.toml`'s
-// `doc-valid-idents`. The unit tests' own code (`cfg(test)`) is outside the denial. The denial
-// and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also refuses an
-// allowance of any of them, or of `clippy::pedantic`, under `src/`.
+// `doc-valid-idents`. Beside them sixteen lints of one rewrite each (#1363): separated digits in
+// a long literal, `let .. else` for a `match` that only unwraps, a type's own `default()`, the
+// items of a block ahead of its statements, an associated function where `self` is unused, a
+// small `Copy` receiver by value, a `Result` only where a function can fail (the sites kept
+// with a reason listed in the test), no redundant `continue`, a `for` loop for `for_each`,
+// `clone_from`, `write!` into one `String`, a slice pattern for a fixed index, no `Err(_)` arm that
+// panics, a single variant named where a wildcard stood, binding names that read apart and
+// backticks for a quoted doc text. The unit tests' own code (`cfg(test)`) is outside the denial.
+// The denial and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also
+// refuses an allowance of any of them, or of `clippy::pedantic`, under `src/`, but the sites its
+// list names with their reasons.
 #![cfg_attr(
     not(test),
     deny(
@@ -71,7 +79,23 @@
         clippy::elidable_lifetime_names,
         clippy::redundant_else,
         clippy::unnested_or_patterns,
-        clippy::doc_markdown
+        clippy::doc_markdown,
+        clippy::unreadable_literal,
+        clippy::manual_let_else,
+        clippy::default_trait_access,
+        clippy::items_after_statements,
+        clippy::unused_self,
+        clippy::trivially_copy_pass_by_ref,
+        clippy::unnecessary_wraps,
+        clippy::needless_continue,
+        clippy::needless_for_each,
+        clippy::assigning_clones,
+        clippy::format_collect,
+        clippy::index_refutable_slice,
+        clippy::match_wild_err_arm,
+        clippy::match_wildcard_for_single_variants,
+        clippy::similar_names,
+        clippy::doc_link_with_quotes
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:

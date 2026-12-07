@@ -478,6 +478,10 @@ impl std::fmt::Debug for ProtoWallet {
 
 /// Gets the current time as an ISO 8601 timestamp.
 fn get_iso_timestamp() -> String {
+    const SECS_PER_DAY: u64 = 86400;
+    const SECS_PER_HOUR: u64 = 3600;
+    const SECS_PER_MIN: u64 = 60;
+
     // Simple timestamp without chrono dependency
     // Format: "2024-01-01T00:00:00.000Z"
     let now = crate::util::time::duration_since_unix_epoch();
@@ -485,10 +489,6 @@ fn get_iso_timestamp() -> String {
     let millis = now.subsec_millis();
 
     // Calculate date/time components
-    const SECS_PER_DAY: u64 = 86400;
-    const SECS_PER_HOUR: u64 = 3600;
-    const SECS_PER_MIN: u64 = 60;
-
     let days = secs / SECS_PER_DAY;
     let time_secs = secs % SECS_PER_DAY;
     let hours = time_secs / SECS_PER_HOUR;

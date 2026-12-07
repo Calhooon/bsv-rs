@@ -330,7 +330,7 @@ impl<'a> Snapshot<'a> {
                     .values()
                     .filter_map(|v| match v {
                         Member::Scalar(text) => text.parse::<f64>().ok().and_then(|n| n.to_u8()),
-                        _ => None,
+                        Member::Container(_) => None,
                     })
                     .collect();
                 output.push_str(&format!("{values:?}"));

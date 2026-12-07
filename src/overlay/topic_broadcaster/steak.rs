@@ -18,7 +18,7 @@
 
 use super::requirements::MAX_SHIP_TOPICS;
 use crate::overlay::types::Steak;
-use crate::primitives::SeededHashSet;
+use crate::primitives::{SeededHashSet, SeededState};
 
 /// `MAX_SHIP_INSTRUCTION_INDEXES` (`:96`): the indexes one list may carry.
 const MAX_SHIP_INSTRUCTION_INDEXES: usize = 4096;
@@ -29,7 +29,7 @@ fn instruction_indexes(indexes: &[u32], label: &str) -> Result<(), String> {
     if indexes.len() > MAX_SHIP_INSTRUCTION_INDEXES {
         return Err(format!("SHIP {label} is invalid."));
     }
-    let mut seen = SeededHashSet::with_capacity_and_hasher(indexes.len(), Default::default());
+    let mut seen = SeededHashSet::with_capacity_and_hasher(indexes.len(), SeededState::default());
     if indexes.iter().all(|index| seen.insert(*index)) {
         Ok(())
     } else {

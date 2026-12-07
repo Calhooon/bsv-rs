@@ -13,7 +13,7 @@ use super::super::beef_stream::{
 use super::super::beef_tx::BeefTx;
 use super::super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::super::txid::Txid;
-use crate::primitives::{SeededHashMap, SeededHashSet};
+use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
 
 impl Bump {
     /// The BUMP as the in-memory [`MerklePath`] (each node a
@@ -61,17 +61,14 @@ impl Bump {
         let mut decoder = BeefDecoder::new();
         // A frame's header: read whole, it yields nothing.
         let _ = decoder.next(&mut &HEADER[..]);
-        let mut bump = match decoder.next(&mut bin).map_err(back)? {
-            Step::Element(Element::Bump(bump)) => bump,
+        let Step::Element(Element::Bump(mut bump)) = decoder.next(&mut bin).map_err(back)? else {
             // Stopped inside the BUMP: the refusal names the field cut short.
-            _ => {
-                return Err(decoder.finish().map_or_else(back, |()| {
-                    back(Refusal {
-                        offset: decoder.offset(),
-                        reason: Reason::BadVarint,
-                    })
-                }))
-            }
+            return Err(decoder.finish().map_or_else(back, |()| {
+                back(Refusal {
+                    offset: decoder.offset(),
+                    reason: Reason::BadVarint,
+                })
+            }));
         };
         bump.offset = 0;
         for leaf in bump.levels.iter_mut().flatten() {
@@ -140,7 +137,8 @@ impl MerklePath {
 /// stream.
 pub(super) fn merkle_path_root(path: &MerklePath) -> Result<Hash32, Refusal> {
     for (level, leaves) in path.path.iter().enumerate() {
-        let mut seen = SeededHashSet::with_capacity_and_hasher(leaves.len(), Default::default());
+        let mut seen =
+            SeededHashSet::with_capacity_and_hasher(leaves.len(), SeededState::default());
         if let Some(repeated) = leaves.iter().find(|l| !seen.insert(l.offset)) {
             let level = u8::try_from(level).unwrap_or(u8::MAX);
             let reason = Reason::DuplicateOffset {

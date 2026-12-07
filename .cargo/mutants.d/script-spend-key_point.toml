@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/key_point.rs:39:9, `Spend::check_public_key_point` replaced by `Ok(())` (#681,
+  # src/script/spend/key_point.rs:43:9, `Spend::check_public_key_point` replaced by `Ok(())` (#681,
   # PR #684; 37:9 before the fold's rustdoc note). The switch `reads_the_reference_point` is the
   # literal `false` (key_point.rs:26-28), the node's reading in every mode (#660: bitcoin-sv
   # v1.2.3 interpreter.cpp:132-152,312-327, `IsCompressedOrUncompressedPubKey` reading a key's
@@ -12,5 +12,5 @@ exclude_re = [
   # 0.96), the adversarial read (EQUIVALENT, 0.97), the design read (DECLARE, 0.85). The entry is
   # removed when the switch reads a flag or a feature (the rustdoc's fold to
   # `self.flags.is_none()`), where the #681 kills cover the mutant in the default mode.
-  '^src/script/spend/key_point\.rs:39:9: replace Spend::check_public_key_point -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  '^src/script/spend/key_point\.rs:43:9: replace Spend::check_public_key_point -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
 ]

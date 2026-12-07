@@ -87,7 +87,7 @@ pub enum Language {
 
 impl Language {
     /// Returns the wordlist for this language.
-    fn wordlist(&self) -> &'static [&'static str; 2048] {
+    fn wordlist(self) -> &'static [&'static str; 2048] {
         match self {
             Language::ChineseSimplified => &wordlists::CHINESE_SIMPLIFIED,
             Language::ChineseTraditional => &wordlists::CHINESE_TRADITIONAL,
@@ -109,7 +109,7 @@ impl Language {
     /// Note: The Go SDK uses regular space for all languages including Japanese.
     /// This implementation follows the BIP-39 spec, which specifies ideographic
     /// space for Japanese mnemonics.
-    fn separator(&self) -> &'static str {
+    fn separator(self) -> &'static str {
         match self {
             Language::Japanese => "\u{3000}",
             _ => " ",
@@ -122,7 +122,7 @@ impl Language {
     /// have one NFKD form exactly when they have one NFKC form, and every list
     /// word is its own NFKC form (`every_list_word_is_its_own_nfkc_form`), so
     /// the word's NFKC form is compared with the list's bytes.
-    fn word_index(&self, word: &str) -> Option<usize> {
+    fn word_index(self, word: &str) -> Option<usize> {
         let word: String = word.nfkc().collect();
         let wordlist = self.wordlist();
         wordlist.iter().position(|&w| w == word)
@@ -333,6 +333,10 @@ impl Mnemonic {
     }
 
     /// Validates the checksum of the mnemonic.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the return type is kept: this lint's rewrite changes the function's mutants (#1363)"
+    )]
     fn validate_checksum(&self, indices: &[usize]) -> Result<bool> {
         let word_count = self.words.len();
         let total_bits = word_count * 11;

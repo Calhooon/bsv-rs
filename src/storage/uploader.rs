@@ -397,6 +397,16 @@ impl StorageUploader {
     /// starting before the connect bound.
     #[cfg(feature = "http")]
     pub async fn find_file(&self, uhrp_url: &str) -> Result<Option<FindFileData>> {
+        #[derive(serde::Deserialize)]
+        struct FindResponse {
+            status: String,
+            data: Option<FindFileData>,
+            #[serde(default)]
+            code: Option<String>,
+            #[serde(default)]
+            description: Option<String>,
+        }
+
         let url = format!(
             "{}/find?uhrpUrl={}",
             self.base_url,
@@ -412,16 +422,6 @@ impl StorageUploader {
                 &answer,
                 format!("findFile request failed: HTTP {}", answer.status),
             ));
-        }
-
-        #[derive(serde::Deserialize)]
-        struct FindResponse {
-            status: String,
-            data: Option<FindFileData>,
-            #[serde(default)]
-            code: Option<String>,
-            #[serde(default)]
-            description: Option<String>,
         }
 
         let resp: FindResponse = parse_json(answer.body, "Failed to parse findFile response")?;
@@ -464,6 +464,16 @@ impl StorageUploader {
     /// starting before the connect bound.
     #[cfg(feature = "http")]
     pub async fn list_uploads(&self) -> Result<serde_json::Value> {
+        #[derive(serde::Deserialize)]
+        struct ListResponse {
+            status: String,
+            uploads: Option<serde_json::Value>,
+            #[serde(default)]
+            code: Option<String>,
+            #[serde(default)]
+            description: Option<String>,
+        }
+
         let url = format!("{}/list", self.base_url);
 
         let answer = self
@@ -475,16 +485,6 @@ impl StorageUploader {
                 &answer,
                 format!("listUploads request failed: HTTP {}", answer.status),
             ));
-        }
-
-        #[derive(serde::Deserialize)]
-        struct ListResponse {
-            status: String,
-            uploads: Option<serde_json::Value>,
-            #[serde(default)]
-            code: Option<String>,
-            #[serde(default)]
-            description: Option<String>,
         }
 
         let resp: ListResponse = parse_json(answer.body, "Failed to parse listUploads response")?;
@@ -536,6 +536,20 @@ impl StorageUploader {
         uhrp_url: &str,
         additional_minutes: u32,
     ) -> Result<RenewFileResult> {
+        #[derive(serde::Deserialize)]
+        struct RenewResponse {
+            status: String,
+            #[serde(rename = "prevExpiryTime")]
+            prev_expiry_time: Option<i64>,
+            #[serde(rename = "newExpiryTime")]
+            new_expiry_time: Option<i64>,
+            amount: Option<i64>,
+            #[serde(default)]
+            code: Option<String>,
+            #[serde(default)]
+            description: Option<String>,
+        }
+
         let url = format!("{}/renew", self.base_url);
 
         let body = serde_json::json!({
@@ -554,20 +568,6 @@ impl StorageUploader {
                 &answer,
                 format!("renewFile request failed: HTTP {}", answer.status),
             ));
-        }
-
-        #[derive(serde::Deserialize)]
-        struct RenewResponse {
-            status: String,
-            #[serde(rename = "prevExpiryTime")]
-            prev_expiry_time: Option<i64>,
-            #[serde(rename = "newExpiryTime")]
-            new_expiry_time: Option<i64>,
-            amount: Option<i64>,
-            #[serde(default)]
-            code: Option<String>,
-            #[serde(default)]
-            description: Option<String>,
         }
 
         let resp: RenewResponse = parse_json(answer.body, "Failed to parse renewFile response")?;

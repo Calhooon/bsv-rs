@@ -308,7 +308,7 @@ impl Transaction {
             return false;
         }
         let input = &self.inputs()[0];
-        if input.source_output_index != 0xFFFFFFFF {
+        if input.source_output_index != 0xFFFF_FFFF {
             return false;
         }
         // Check if source TXID is all zeros

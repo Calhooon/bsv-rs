@@ -1,5 +1,5 @@
-//! The library denies pedantic lints, each fixed by a rewrite of Clippy's own: twelve style
-//! lints (#1359) and `doc_markdown` (#1360). `src/lib.rs` carries one
+//! The library denies pedantic lints, each fixed by one rewrite: twelve style lints (#1359),
+//! `doc_markdown` (#1360) and sixteen lints rewritten by hand (#1363). `src/lib.rs` carries one
 //! `#![cfg_attr(not(test), deny(..))]` naming them, and the Clippy step of `ci.yml` runs with
 //! `-D warnings`, so a new site in the library fails the build.
 //!
@@ -8,14 +8,16 @@
 //! `allow(..)` or an `expect(..)` naming one of them or the group `clippy::pedantic` that
 //! holds them, written plainly or inside a `cfg_attr`, outer or inner, over one line or several.
 //! The unit tests' own code (`cfg(test)`) is outside the denial and needs no allowance, so the
-//! refusal holds there too. Read at the string level.
+//! refusal holds there too. The one exception is `ALLOWED`: each site it names carries an
+//! allowance with its reason, and the list holds exactly the allowances the tree carries.
+//! Read at the string level.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The lints the library denies, in the order `src/lib.rs` names them: the twelve style lints
-/// of #1359, then `doc_markdown` (#1360).
+/// of #1359, then `doc_markdown` (#1360), then the sixteen of #1363.
 const DENIED: &[&str] = &[
     "uninlined_format_args",
     "cast_lossless",
@@ -30,6 +32,35 @@ const DENIED: &[&str] = &[
     "redundant_else",
     "unnested_or_patterns",
     "doc_markdown",
+    "unreadable_literal",
+    "manual_let_else",
+    "default_trait_access",
+    "items_after_statements",
+    "unused_self",
+    "trivially_copy_pass_by_ref",
+    "unnecessary_wraps",
+    "needless_continue",
+    "needless_for_each",
+    "assigning_clones",
+    "format_collect",
+    "index_refutable_slice",
+    "match_wild_err_arm",
+    "match_wildcard_for_single_variants",
+    "similar_names",
+    "doc_link_with_quotes",
+];
+
+/// The allowances of a denied lint the library keeps, each a file and the lint its allowance
+/// names, the reason written beside the allowance: a `Result` kept where its lint's rewrite
+/// would change the function's return type and so its mutants (#1363), and a switch whose fold
+/// reads `self` (#660).
+const ALLOWED: &[(&str, &str)] = &[
+    ("src/compat/bip39/mnemonic.rs", "unnecessary_wraps"),
+    ("src/compat/ecies.rs", "unnecessary_wraps"),
+    ("src/compat/ecies.rs", "unnecessary_wraps"),
+    ("src/script/spend/key_point.rs", "unused_self"),
+    ("src/wallet/key_deriver.rs", "unnecessary_wraps"),
+    ("src/wallet/wire/processor.rs", "unnecessary_wraps"),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -151,16 +182,41 @@ fn no_allowance_lowers_a_denied_style_lint_1359() {
     rust_files(Path::new("src"), &mut files);
     files.sort();
     let mut errors = Vec::new();
+    let mut allowed: Vec<(String, String)> = Vec::new();
     for path in &files {
         let text = fs::read_to_string(path).expect("a source file");
+        let shown = path.display().to_string().replace('\\', "/");
         for (line, body) in lowerings(&text) {
-            errors.push(format!("{}:{line}: {body}", path.display()));
+            let listed = DENIED
+                .iter()
+                .filter(|lint| names(&body, lint))
+                .map(|lint| (shown.clone(), (*lint).to_string()))
+                .collect::<Vec<_>>();
+            if listed.len() == 1
+                && !names(&body, "pedantic")
+                && body.contains("reason =")
+                && ALLOWED.contains(&(listed[0].0.as_str(), listed[0].1.as_str()))
+            {
+                allowed.extend(listed);
+            } else {
+                errors.push(format!("{shown}:{line}: {body}"));
+            }
         }
     }
     assert!(
         errors.is_empty(),
         "an allowance lowers a style lint src/lib.rs denies (#1359):\n{}",
         errors.join("\n")
+    );
+    allowed.sort();
+    let mut expected: Vec<(String, String)> = ALLOWED
+        .iter()
+        .map(|(path, lint)| ((*path).to_string(), (*lint).to_string()))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        allowed, expected,
+        "the allowances of a denied lint are the sites ALLOWED names, each with its reason"
     );
 }
 
@@ -176,6 +232,8 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "/// A doc comment.\n#[allow(clippy::doc_markdown)]\nfn f() {}",
         "fn f() {\n    #[allow(clippy::semicolon_if_nothing_returned)]\n    let x = 1;\n}",
         "#[allow(\n    clippy::cast_possible_truncation, // see [the guard]\n    clippy::if_not_else\n)]\nfn f() {}",
+        "#[allow(clippy::manual_let_else, reason = \"a match\")]\nfn f() {}",
+        "fn f() {\n    #[allow(clippy::items_after_statements)]\n    const X: u8 = 1;\n}",
     ];
     for text in refused {
         assert_eq!(lowerings(text).len(), 1, "a lowering not found in {text:?}");

@@ -26,10 +26,7 @@ static SCRIPTNUMS_0_TO_16: LazyLock<Vec<Vec<u8>>> =
 /// of the script's bytes on the `Bytes` path, the chunk's own data on the
 /// `Chunks` path.
 pub(super) fn is_minimal_push(op: u8, data: Option<&[u8]>) -> bool {
-    let data = match data {
-        Some(d) => d,
-        None => return true,
-    };
+    let Some(data) = data else { return true };
 
     if data.is_empty() {
         return op == OP_0;

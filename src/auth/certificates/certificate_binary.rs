@@ -110,7 +110,7 @@ pub(super) fn write_varint(buf: &mut Vec<u8>, n: u64) {
     } else if n <= 0xffff {
         buf.push(0xfd);
         buf.extend_from_slice(&(n as u16).to_le_bytes());
-    } else if n <= 0xffffffff {
+    } else if n <= 0xffff_ffff {
         buf.push(0xfe);
         buf.extend_from_slice(&(n as u32).to_le_bytes());
     } else {

@@ -261,7 +261,7 @@ impl ScriptTemplate for Multisig {
         // reaches: from index n - 1 down, ending at the threshold's last match.
         // The highest bad index j is avoidable when the n - 1 - j keys after it
         // can meet the threshold (#625)
-        if let Some((j, key)) = keys
+        if let Some((j, [key_0, ..])) = keys
             .iter()
             .enumerate()
             .rev()
@@ -274,7 +274,7 @@ impl ScriptTemplate for Multisig {
                      and the {after} key(s) after it cannot meet the threshold {}: \
                      every spend reaches it and fails under STRICTENC \
                      (IsCompressedOrUncompressedPubKey)",
-                    key[0], self.threshold
+                    key_0, self.threshold
                 )));
             }
         }

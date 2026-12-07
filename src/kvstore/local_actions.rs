@@ -58,7 +58,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         current: &LookupValueResult,
         lock: LockingScript,
     ) -> Result<String> {
-        let inputs = self.build_inputs(current)?;
+        let inputs = Self::build_inputs(current)?;
         let amount = options.token_amount.unwrap_or(self.config.token_amount);
         let (_, tx) = complete_token_action_with_transaction(
             &self.wallet,
