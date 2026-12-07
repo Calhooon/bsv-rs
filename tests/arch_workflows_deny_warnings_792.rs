@@ -69,6 +69,18 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "cargo-fuzz builds under the flags of its sanitizer; the lints are the lint job's",
     ),
     (
+        "speed-guards.yml",
+        "conformance",
+        "the conformance verdicts of a speed change's two commits, the older one built by the \
+         current stable; their lints are ci.yml's at each commit's own landing",
+    ),
+    (
+        "speed-guards.yml",
+        "fuzz",
+        "cargo-fuzz builds under the flags of its sanitizer, as the nightly's fuzz job; the lints \
+         are the lint job's",
+    ),
+    (
         "release-checks.yml",
         "package",
         "cargo package without verification and a bill of materials build no code",

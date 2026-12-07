@@ -538,6 +538,9 @@ jobs:
           # the wasm32 size record's script (#96) on a planted module of known length; nothing
           # built
           python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
+          # the speed loop's guards (speed_guards.py, the logic of speed-guards.yml, #1344) on
+          # the tree's own workflows and a red guard planted in each place; nothing built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'
           # every file and item a module guide (`CLAUDE.md`) names is in the tree, and no
           # guide's table states a file's line count (#1329), and the check's own tests on
           # their planted faults; here, a guide being docs only, before that exit
