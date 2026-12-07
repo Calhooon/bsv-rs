@@ -1,1 +1,1 @@
-| `resource_limits.rs` | 10 | `script` | `script` | A local interpreter budget is a `ScriptResourceLimit`, never a verdict; `OP_NUM2BIN` refuses before allocating (0.3.23); the default mode's budget, in CI since 0.3.30 |
+| `resource_limits.rs` | 10 | `script` | `script` | A local interpreter budget is a `ScriptResourceLimit`, never a verdict; `OP_NUM2BIN` refuses before allocating (0.3.23); the default mode's budget, in CI since 0.3.30. The interpreter's step, which each script here runs, is in `src/script/spend/step.rs` (#1319). |
