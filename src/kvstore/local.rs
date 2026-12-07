@@ -1,4 +1,4 @@
-//! LocalKVStore - Private key-value store backed by wallet transactions.
+//! `LocalKVStore` - Private key-value store backed by wallet transactions.
 //!
 //! Uses the wallet's basket system to store encrypted key-value pairs.
 //! Only the wallet owner can read/write entries.
@@ -35,7 +35,7 @@ use tokio::sync::Mutex;
 
 /// Private key-value store backed by wallet transactions.
 ///
-/// LocalKVStore uses the wallet's basket system to store encrypted
+/// `LocalKVStore` uses the wallet's basket system to store encrypted
 /// key-value pairs. Only the wallet owner can read/write entries.
 ///
 /// # Example
@@ -75,7 +75,7 @@ struct LocalKVStoreState {
 }
 
 impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
-    /// Create a new LocalKVStore.
+    /// Create a new `LocalKVStore`.
     ///
     /// # Arguments
     ///
@@ -84,7 +84,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     ///
     /// # Errors
     ///
-    /// Returns an error if the config's protocol_id (context) is empty.
+    /// Returns an error if the config's `protocol_id` (context) is empty.
     ///
     /// # Example
     ///
@@ -112,7 +112,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
 
     /// Get a value by key.
     ///
-    /// Returns the value associated with the key, or the default_value if not found.
+    /// Returns the value associated with the key, or the `default_value` if not found.
     /// This matches the Go SDK signature: `Get(ctx, key, defaultValue string) (string, error)`
     ///
     /// # Arguments
@@ -122,7 +122,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     ///
     /// # Returns
     ///
-    /// The value if found, or default_value if not found.
+    /// The value if found, or `default_value` if not found.
     ///
     /// # Errors
     ///

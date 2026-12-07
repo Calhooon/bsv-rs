@@ -1,4 +1,4 @@
-//! HTTP transport for the WalletWire binary protocol.
+//! HTTP transport for the `WalletWire` binary protocol.
 //!
 //! This module provides an HTTP-based implementation of the [`WalletWire`] trait,
 //! enabling wallet communication over HTTP using the efficient binary wire protocol.
@@ -11,7 +11,7 @@ use crate::{Error, TransportFault};
 use reqwest::{Client, StatusCode};
 use std::time::Duration;
 
-/// HTTP transport for the WalletWire binary protocol.
+/// HTTP transport for the `WalletWire` binary protocol.
 ///
 /// `HttpWalletWire` implements the [`WalletWire`] trait by sending binary
 /// messages over HTTP POST requests. It extracts the call name from the

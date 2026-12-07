@@ -54,9 +54,9 @@ key_args! {
     pub struct GetPublicKeyArgs {
         /// If true, return the identity (root) public key.
         pub identity_key: bool = false,
-        /// The protocol identifier (required if identity_key is false).
+        /// The protocol identifier (required if `identity_key` is false).
         pub protocol_id: Option<Protocol> = None,
-        /// The key identifier (required if identity_key is false).
+        /// The key identifier (required if `identity_key` is false).
         pub key_id: Option<String> = None,
         /// The counterparty for derivation.
         pub counterparty: Option<Counterparty> = None,
@@ -161,7 +161,7 @@ pub struct VerifyHmacResult {
 key_args! {
     /// Arguments for creating a signature.
     pub struct CreateSignatureArgs {
-        /// The data to sign (will be SHA-256 hashed if hash_to_directly_sign is None).
+        /// The data to sign (will be SHA-256 hashed if `hash_to_directly_sign` is None).
         pub data: Option<Vec<u8>> = None,
         /// A pre-computed hash to sign directly.
         pub hash_to_directly_sign: Option<[u8; 32]> = None,

@@ -1,4 +1,4 @@
-//! Client-side WalletWire message transceiver.
+//! Client-side `WalletWire` message transceiver.
 //!
 //! The [`WalletWireTransceiver`] serializes wallet method calls into binary messages
 //! and deserializes the responses.

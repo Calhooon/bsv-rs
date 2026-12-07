@@ -33,7 +33,7 @@ impl Beef {
         }
     }
 
-    /// Finds a BeefTx by txid: the last entry holding it.
+    /// Finds a `BeefTx` by txid: the last entry holding it.
     ///
     /// The txid is a [`Txid`] since #843b (`beef.find_txid(tx.txid())`, or
     /// from text `beef.find_txid(Txid::from_hex(&text)?)`); until then a

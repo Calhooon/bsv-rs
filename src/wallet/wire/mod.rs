@@ -1,6 +1,6 @@
-//! WalletWire binary protocol for efficient wallet communication.
+//! `WalletWire` binary protocol for efficient wallet communication.
 //!
-//! This module implements the WalletWire protocol, which provides efficient binary
+//! This module implements the `WalletWire` protocol, which provides efficient binary
 //! serialization for wallet operations. The protocol is designed to be binary-compatible
 //! with the TypeScript and Go BSV SDK implementations.
 //!

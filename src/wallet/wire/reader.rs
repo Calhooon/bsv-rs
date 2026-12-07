@@ -1,4 +1,4 @@
-//! The wire's basic reads share ReaderUint8Array's short-read words (#458).
+//! The wire's basic reads share `ReaderUint8Array`'s short-read words (#458).
 //! `ts-stack@edf6e03` `ReaderUint8Array.ts:38-46` checks every fixed-width
 //! read, byte slice and CompactSize read, not only the header's originator.
 

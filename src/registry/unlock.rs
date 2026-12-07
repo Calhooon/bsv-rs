@@ -2,7 +2,7 @@
 //! unlocks it (#548; `ts-stack@edf6e03` `RegistryClient.ts:540-548`,
 //! `:630-639`): `PushDrop.unlock(protocol, '1', 'anyone', 'all', false,
 //! satoshis, lockingScript)` (`PushDrop.ts:217-262`), the record's satoshis
-//! and locking script under SIGHASH_ALL | FORKID, signed by the wallet's
+//! and locking script under `SIGHASH_ALL` | FORKID, signed by the wallet's
 //! `createSignature` for counterparty `anyone`.
 
 use crate::primitives::bsv::sighash::{

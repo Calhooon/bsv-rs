@@ -158,7 +158,7 @@ pub fn verify_message(address: &str, signature: &[u8], message: &[u8]) -> Result
 ///
 /// # Returns
 ///
-/// A tuple of (recovered_public_key, was_compressed)
+/// A tuple of (`recovered_public_key`, `was_compressed`)
 ///
 /// # Example
 ///

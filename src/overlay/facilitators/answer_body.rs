@@ -341,7 +341,7 @@ impl<'de> Deserialize<'de> for OutputsMember {
 
 /// Any value, read through `deserialize_any` as `Value`'s `Deserialize`
 /// reads it (so its depth, strings and numbers are checked alike) and
-/// held as nothing. serde's `IgnoredAny` is not enough: serde_json skips it without
+/// held as nothing. serde's `IgnoredAny` is not enough: `serde_json` skips it without
 /// the depth limit or the string checks `Value` makes.
 struct Checked;
 

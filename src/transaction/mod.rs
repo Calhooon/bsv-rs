@@ -8,11 +8,11 @@
 //! - Fee calculation and change distribution
 //! - Signing with script templates
 //! - Serialization (hex, binary, Extended Format)
-//! - MerklePath (BRC-74 BUMP) for merkle proofs
+//! - `MerklePath` (BRC-74 BUMP) for merkle proofs
 //! - BEEF format (BRC-62/95/96) for SPV proofs
 //! - Fee models for computing transaction fees
 //! - Broadcaster trait for transaction broadcasting
-//! - ChainTracker trait for SPV verification
+//! - `ChainTracker` trait for SPV verification
 //!
 //! # Example
 //!

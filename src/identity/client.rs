@@ -66,7 +66,7 @@ pub struct IdentityClient<W: WalletInterface> {
 }
 
 impl<W: WalletInterface + Clone> IdentityClient<W> {
-    /// Create a new IdentityClient with the given wallet and configuration.
+    /// Create a new `IdentityClient` with the given wallet and configuration.
     ///
     /// The client builds its own resolver. A caller that reads the
     /// resolver's count of lookup outputs whose `txid` hint disagrees with
@@ -78,7 +78,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         Self::with_resolver(wallet, config, resolver)
     }
 
-    /// Create an IdentityClient with a custom resolver.
+    /// Create an `IdentityClient` with a custom resolver.
     pub fn with_resolver(
         wallet: W,
         config: IdentityClientConfig,
@@ -281,7 +281,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         Ok(broadcaster.broadcast(&tx).await)
     }
 
-    /// Simplified version of publicly_reveal_attributes that returns only the transaction ID.
+    /// Simplified version of `publicly_reveal_attributes` that returns only the transaction ID.
     ///
     /// go-sdk's `PubliclyRevealAttributesSimple` (`identity/client.go:218` at
     /// `2ca481c`); the reference has no such door.

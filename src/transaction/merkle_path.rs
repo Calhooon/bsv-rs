@@ -1,6 +1,6 @@
-//! MerklePath (BRC-74 BUMP format) for SPV proofs.
+//! `MerklePath` (BRC-74 BUMP format) for SPV proofs.
 //!
-//! The MerklePath represents a Merkle proof for one or more transactions in a block.
+//! The `MerklePath` represents a Merkle proof for one or more transactions in a block.
 //! It is used for Simplified Payment Verification (SPV) to prove that a transaction
 //! is included in a block without needing the full block data.
 //!
@@ -64,7 +64,7 @@ pub(super) fn offset_at_height(offset: u64, height: usize) -> u64 {
 
 /// Represents a Merkle Path (BRC-74 BUMP format) for SPV verification.
 ///
-/// A MerklePath provides a compact proof that a transaction is included in a block.
+/// A `MerklePath` provides a compact proof that a transaction is included in a block.
 /// It contains the block height and a tree structure of hashes needed to compute
 /// the merkle root from a transaction ID.
 #[derive(Debug, Clone)]
@@ -76,7 +76,7 @@ pub struct MerklePath {
 }
 
 impl MerklePath {
-    /// Creates a new MerklePath from block height and path data.
+    /// Creates a new `MerklePath` from block height and path data.
     ///
     /// Validates that:
     /// - Level 0 is not empty and carries a hashed leaf (#641)
@@ -96,7 +96,7 @@ impl MerklePath {
         Self::new_internal(block_height, path, true)
     }
 
-    /// Creates a new MerklePath as [`new`](Self::new) does but for the legal
+    /// Creates a new `MerklePath` as [`new`](Self::new) does but for the legal
     /// offsets above level 0, the reference's constructor with
     /// `legalOffsetsOnly` false (`MerklePath.ts:185-264`): every root checked,
     /// a level 0 of duplicates alone refused (#641). For a trimmed path.
@@ -183,7 +183,7 @@ impl MerklePath {
         super::merkle_path_legal::rooted(root, merkle_path)
     }
 
-    /// Creates a MerklePath from binary data: the bytes are one BUMP, read
+    /// Creates a `MerklePath` from binary data: the bytes are one BUMP, read
     /// as [`from_reader`](Self::from_reader) reads it, and a byte after its
     /// frame is refused, `TrailingBytes` at that byte's offset (bsv-rs#167).
     ///
@@ -193,12 +193,12 @@ impl MerklePath {
     ///
     /// # Returns
     ///
-    /// The parsed MerklePath.
+    /// The parsed `MerklePath`.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Self::read_bump(bin, true).map(|(path, _)| path)
     }
 
-    /// Creates a MerklePath from a hex string, the bytes one BUMP as
+    /// Creates a `MerklePath` from a hex string, the bytes one BUMP as
     /// [`from_binary`](Self::from_binary) reads them.
     ///
     /// # Arguments
@@ -207,13 +207,13 @@ impl MerklePath {
     ///
     /// # Returns
     ///
-    /// The parsed MerklePath.
+    /// The parsed `MerklePath`.
     pub fn from_hex(hex: &str) -> Result<Self> {
         let bin = from_hex(hex)?;
         Self::from_binary(&bin)
     }
 
-    /// Creates a MerklePath from a Reader: one BUMP, read by the BEEF
+    /// Creates a `MerklePath` from a Reader: one BUMP, read by the BEEF
     /// reader's BUMP decoder (bsv-rs#167), so a BUMP means one thing
     /// wherever this crate reads it. A leaf flag is `00`, `01` or `02`; an
     /// offset lies within its level and appears once there; the tree height
@@ -229,7 +229,7 @@ impl MerklePath {
         Ok(path)
     }
 
-    /// Creates a MerklePath for a coinbase transaction in a block with no other transactions.
+    /// Creates a `MerklePath` for a coinbase transaction in a block with no other transactions.
     ///
     /// This is an edge case for blocks containing only the coinbase.
     ///
@@ -240,7 +240,7 @@ impl MerklePath {
     ///
     /// # Returns
     ///
-    /// A MerklePath for the coinbase.
+    /// A `MerklePath` for the coinbase.
     pub fn from_coinbase_txid(txid: Txid, height: u32) -> Self {
         Self {
             block_height: height,
@@ -248,7 +248,7 @@ impl MerklePath {
         }
     }
 
-    /// Serializes the MerklePath to binary format (BRC-74).
+    /// Serializes the `MerklePath` to binary format (BRC-74).
     ///
     /// # Errors
     ///
@@ -260,7 +260,7 @@ impl MerklePath {
         Ok(writer.into_bytes())
     }
 
-    /// Writes the MerklePath to a Writer (BRC-74), as the reference's
+    /// Writes the `MerklePath` to a Writer (BRC-74), as the reference's
     /// `toWriter` writes it (`ts-stack@edf6e03` `MerklePath.ts:271-293`).
     ///
     /// Every state the format can carry is written, valid or not (validity is
@@ -287,7 +287,7 @@ impl MerklePath {
         Ok(())
     }
 
-    /// Serializes the MerklePath to a hex string.
+    /// Serializes the `MerklePath` to a hex string.
     ///
     /// # Errors
     ///
@@ -392,7 +392,7 @@ impl MerklePath {
         RootWalker::new(&self.path).root_from(txid, index, check_steps)
     }
 
-    /// Combines this MerklePath with another to create a compound proof.
+    /// Combines this `MerklePath` with another to create a compound proof.
     ///
     /// Both paths must have the same block height and compute to the same root.
     ///
@@ -404,7 +404,7 @@ impl MerklePath {
     ///
     /// # Arguments
     ///
-    /// * `other` - Another MerklePath to combine with this one
+    /// * `other` - Another `MerklePath` to combine with this one
     ///
     /// # Errors
     ///

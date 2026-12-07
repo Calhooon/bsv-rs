@@ -30,42 +30,42 @@ use crate::wallet::{
 };
 use crate::Error;
 
-/// Substrate types for WalletClient.
+/// Substrate types for `WalletClient`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SubstrateType {
     /// Auto-detect available substrate.
     ///
     /// Tries substrates in order:
-    /// 1. Secure JSON API (https://localhost:2121)
-    /// 2. JSON API (http://localhost:3321)
-    /// 3. Wire protocol over HTTP (http://localhost:3301)
+    /// 1. Secure JSON API (<https://localhost:2121>)
+    /// 2. JSON API (<http://localhost:3321>)
+    /// 3. Wire protocol over HTTP (<http://localhost:3301>)
     ///
     /// Without `http`, no transport can be discovered; use `with_substrate`.
     Auto,
 
     /// HTTP JSON API (simpler, higher overhead).
     ///
-    /// Default URL: http://localhost:3321
+    /// Default URL: <http://localhost:3321>
     #[cfg(feature = "http")]
     JsonApi,
 
     /// Wallet wire protocol over HTTP (efficient binary).
     ///
-    /// Default URL: http://localhost:3301
+    /// Default URL: <http://localhost:3301>
     #[cfg(feature = "http")]
     Cicada,
 
     /// Secure local JSON API.
     ///
-    /// URL: https://localhost:2121
+    /// URL: <https://localhost:2121>
     #[cfg(feature = "http")]
     SecureJsonApi,
 }
 
 /// Multi-substrate wallet client SDK.
 ///
-/// WalletClient provides a unified interface for communicating with wallets
+/// `WalletClient` provides a unified interface for communicating with wallets
 /// over various transport substrates. When set to [`SubstrateType::Auto`], it
 /// will probe available substrates and use the first that responds.
 ///

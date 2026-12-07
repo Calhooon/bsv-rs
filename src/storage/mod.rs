@@ -10,8 +10,8 @@
 //! ## Components
 //!
 //! - **UHRP URL utilities**: Generate and parse content-addressed URLs
-//! - **StorageDownloader**: Download files from UHRP URLs via overlay lookup
-//! - **StorageUploader**: Upload files to storage services
+//! - **`StorageDownloader`**: Download files from UHRP URLs via overlay lookup
+//! - **`StorageUploader`**: Upload files to storage services
 //!
 //! ## UHRP URL Format
 //!

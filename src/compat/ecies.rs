@@ -84,8 +84,8 @@ const ELECTRUM_MAGIC: &[u8] = b"BIE1";
 /// # Algorithm
 ///
 /// 1. Compute ECDH shared secret
-/// 2. Derive keys: SHA512(compressed_shared) → iv\[0:16\], aes_key\[16:32\], hmac_key\[32:64\]
-/// 3. Encrypt: AES-128-CBC(message, aes_key, iv) with PKCS7 padding
+/// 2. Derive keys: `SHA512(compressed_shared)` → `iv[0:16]`, `aes_key[16:32]`, `hmac_key[32:64]`
+/// 3. Encrypt: `AES-128-CBC(message, aes_key, iv)` with PKCS7 padding
 /// 4. MAC: HMAC-SHA256(hmac_key, "BIE1" || \[pubkey\] || ciphertext)
 /// 5. Output: "BIE1" || \[pubkey\] || ciphertext || mac
 ///
@@ -226,8 +226,8 @@ pub fn electrum_decrypt(data: &[u8], to: &PrivateKey, from: Option<&PublicKey>) 
 /// # Algorithm
 ///
 /// 1. Compute ECDH shared secret
-/// 2. Derive keys: SHA512(shared_secret.x) → key_e\[0:32\], key_m\[32:64\]
-/// 3. Encrypt: AES-256-CBC(message, key_e, iv) with PKCS7 padding
+/// 2. Derive keys: `SHA512(shared_secret.x)` → `key_e[0:32]`, `key_m[32:64]`
+/// 3. Encrypt: `AES-256-CBC(message, key_e, iv)` with PKCS7 padding
 /// 4. MAC: HMAC-SHA256(key_m, iv || ciphertext)
 /// 5. Output: pubkey || iv || ciphertext || mac
 ///

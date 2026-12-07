@@ -1,6 +1,6 @@
 //! Unlocking Script (scriptSig).
 //!
-//! The UnlockingScript class represents an unlocking script in a Bitcoin SV transaction.
+//! The `UnlockingScript` class represents an unlocking script in a Bitcoin SV transaction.
 //! It extends the Script class and is used specifically for input scripts that unlock funds.
 
 use super::chunk::ScriptChunk;
@@ -25,22 +25,22 @@ impl UnlockingScript {
         Self(Script::from_chunks(chunks))
     }
 
-    /// Constructs an UnlockingScript from an ASM formatted string.
+    /// Constructs an `UnlockingScript` from an ASM formatted string.
     pub fn from_asm(asm: &str) -> Result<Self> {
         Ok(Self(Script::from_asm(asm)?))
     }
 
-    /// Constructs an UnlockingScript from a hexadecimal string.
+    /// Constructs an `UnlockingScript` from a hexadecimal string.
     pub fn from_hex(hex: &str) -> Result<Self> {
         Ok(Self(Script::from_hex(hex)?))
     }
 
-    /// Constructs an UnlockingScript from binary data.
+    /// Constructs an `UnlockingScript` from binary data.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Ok(Self(Script::from_binary(bin)?))
     }
 
-    /// Constructs an UnlockingScript from a Script.
+    /// Constructs an `UnlockingScript` from a Script.
     pub fn from_script(script: Script) -> Self {
         Self(script)
     }
@@ -50,7 +50,7 @@ impl UnlockingScript {
         &self.0
     }
 
-    /// Converts this UnlockingScript into its underlying Script.
+    /// Converts this `UnlockingScript` into its underlying Script.
     pub fn into_script(self) -> Script {
         self.0
     }

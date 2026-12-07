@@ -51,10 +51,11 @@
 // `map_or` for `map(..).unwrap_or(..)`, `if let` for a two-arm `match`, a loop over the
 // collection itself, the positive branch of an `if` ahead of the negative, a statement's
 // semicolon, `clone` for an implicit clone, elided lifetime names, no `else` after a diverging
-// branch and nested or-patterns. The unit tests' own code (`cfg(test)`) is outside the
-// denial. The denial and its twelve names are held by
-// `tests/arch_pedantic_style_denied_1359.rs`, which also refuses an allowance of any of them,
-// or of `clippy::pedantic`, under `src/`.
+// branch and nested or-patterns. Beside them `doc_markdown` (#1360): a doc comment writes a
+// name of code in backticks, the proper names that are words listed in `clippy.toml`'s
+// `doc-valid-idents`. The unit tests' own code (`cfg(test)`) is outside the denial. The denial
+// and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also refuses an
+// allowance of any of them, or of `clippy::pedantic`, under `src/`.
 #![cfg_attr(
     not(test),
     deny(
@@ -69,7 +70,8 @@
         clippy::implicit_clone,
         clippy::elidable_lifetime_names,
         clippy::redundant_else,
-        clippy::unnested_or_patterns
+        clippy::unnested_or_patterns,
+        clippy::doc_markdown
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:

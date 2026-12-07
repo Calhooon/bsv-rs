@@ -86,7 +86,7 @@ pub enum Kind {
     /// A repeated outpoint, at the repeating input's previous txid.
     /// \[SRC\] sibling@87f0461 TxRules.lean:108 (#68).
     DuplicateInput,
-    /// An output value or running total outside MoneyRange, at the value field.
+    /// An output value or running total outside `MoneyRange`, at the value field.
     /// \[SRC\] sibling@87f0461 TxRules.lean:25,88-93 (#68).
     ValueOutOfRange,
     /// An element handed to [`BeefIndex::fold`](super::BeefIndex::fold) or
@@ -286,7 +286,7 @@ pub enum Reason {
     /// A repeated outpoint, at the repeating input's previous txid.
     /// \[SRC\] sibling@87f0461 TxRules.lean:108 (#68).
     DuplicateInput,
-    /// An output value or running total outside MoneyRange, at the value field.
+    /// An output value or running total outside `MoneyRange`, at the value field.
     /// \[SRC\] sibling@87f0461 TxRules.lean:25,88-93 (#68).
     ValueOutOfRange,
     /// An element changed or built by hand, at its offset (bsv-rs#1033): a

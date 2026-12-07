@@ -42,7 +42,7 @@
 //! | DISCONNECT     | `1`  |
 //! | EVENT          | `2`  |
 //! | ACK            | `3`  |
-//! | CONNECT_ERROR  | `4`  |
+//! | `CONNECT_ERROR`  | `4`  |
 //!
 //! The namespace is OMITTED when it is the default `/`. When present it
 //! is followed by a single `,` separator. Examples:
@@ -57,7 +57,7 @@
 //! `decodeString` (bsv-rs#110): the run after the namespace is the id on
 //! every type (`00` is a CONNECT with the id 0, written back by
 //! [`SocketIoPacket::encode`]), and the payload must have the type's shape
-//! (`isPayloadValid`: CONNECT an object, DISCONNECT none, CONNECT_ERROR a
+//! (`isPayloadValid`: CONNECT an object, DISCONNECT none, `CONNECT_ERROR` a
 //! string or an object, EVENT an array headed by a number or an unreserved
 //! name, ACK an array), else `invalid payload`. The rules are in
 //! `packet_rules.rs`; the frames the reference reads and this codec refuses
@@ -98,7 +98,7 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::auth::transports::socketio::codec::EngineIoPacket;
 /// One Engine.IO packet in decoded form. The payload (when present) is
 /// kept as `String` because the polling/WS transports always speak text
-/// for the AuthSocket use-case.
+/// for the `AuthSocket` use-case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EngineIoPacket {
@@ -199,7 +199,7 @@ pub fn decode_polling_batch(raw: &str) -> Result<Vec<EngineIoPacket>, CodecError
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::auth::transports::socketio::codec::SocketIoPacket;
 /// Decoded Socket.IO packet. `BINARY_EVENT` / `BINARY_ACK` are
-/// intentionally omitted because the AuthSocket transport never sends
+/// intentionally omitted because the `AuthSocket` transport never sends
 /// binary attachments — the JSON payload carries everything.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -240,7 +240,7 @@ pub enum SocketIoPacket {
         /// The ack JSON array of return arguments.
         data: Vec<Value>,
     },
-    /// CONNECT_ERROR (type 4). Payload is the rejection reason object.
+    /// `CONNECT_ERROR` (type 4). Payload is the rejection reason object.
     ConnectError {
         /// Namespace the connection was rejected on.
         nsp: String,

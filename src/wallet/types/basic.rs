@@ -140,8 +140,8 @@ impl Protocol {
         }
     }
 
-    /// Creates a protocol from a tuple (security_level, protocol_name).
-    /// This matches the TypeScript SDK's WalletProtocol type.
+    /// Creates a protocol from a tuple (`security_level`, `protocol_name`).
+    /// This matches the TypeScript SDK's `WalletProtocol` type.
     pub fn from_tuple(tuple: (u8, &str)) -> Option<Self> {
         let security_level = SecurityLevel::from_u8(tuple.0)?;
         Some(Self {

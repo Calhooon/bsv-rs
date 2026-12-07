@@ -37,7 +37,7 @@ const DEFAULT_MAX_DOWNLOAD_BYTES: usize = 256 * 1024 * 1024;
 #[cfg(feature = "http")]
 const MAX_SAFE_DOWNLOAD_BYTES: u64 = 9_007_199_254_740_991;
 
-/// Configuration for StorageDownloader.
+/// Configuration for `StorageDownloader`.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
 /// crate, a functional update that names no field included:
@@ -172,7 +172,7 @@ pub struct StorageDownloader {
 }
 
 impl StorageDownloader {
-    /// Create a new StorageDownloader with the given configuration.
+    /// Create a new `StorageDownloader` with the given configuration.
     ///
     /// Each file `GET`'s connect phase and idle gap are bounded by
     /// [`DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS`] (change it with

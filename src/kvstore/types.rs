@@ -1,4 +1,4 @@
-//! Core types for KVStore module.
+//! Core types for `KVStore` module.
 //!
 //! This module provides the foundational types used throughout the kvstore module,
 //! including configuration, entries, tokens, queries, and operation options.
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 // Configuration
 // =============================================================================
 
-/// Configuration for KVStore.
+/// Configuration for `KVStore`.
 ///
 /// Controls protocol ID, service names, token amounts, topics, and encryption settings.
 ///
@@ -34,15 +34,15 @@ use serde::{Deserialize, Serialize};
 pub struct KVStoreConfig {
     /// Protocol ID for key derivation (default: "kvstore").
     pub protocol_id: String,
-    /// Service name for overlay lookup (default: "ls_kvstore").
+    /// Service name for overlay lookup (default: `"ls_kvstore"`).
     pub service_name: String,
     /// Token amount in satoshis (default: 1).
     pub token_amount: u64,
-    /// Topics for broadcasting (default: ["tm_kvstore"]).
+    /// Topics for broadcasting (default: `["tm_kvstore"]`).
     pub topics: Vec<String>,
     /// Originator for wallet operations.
     pub originator: Option<String>,
-    /// Whether to encrypt values (LocalKVStore only).
+    /// Whether to encrypt values (`LocalKVStore` only).
     pub encrypt: bool,
 }
 
@@ -437,12 +437,12 @@ use super::local::lookup::LookupValueResult;
 // PushDrop Token Fields
 // =============================================================================
 
-/// Field indices in the KVStore PushDrop token.
+/// Field indices in the `KVStore` PushDrop token.
 ///
-/// KVStore entries use PushDrop tokens with the following field layout:
+/// `KVStore` entries use PushDrop tokens with the following field layout:
 /// - Field 0: Protocol ID
 /// - Field 1: Key
-/// - Field 2: Value (encrypted if LocalKVStore)
+/// - Field 2: Value (encrypted if `LocalKVStore`)
 /// - Field 3: Controller (public key, 33 bytes compressed)
 /// - Field 4: Tags (JSON array, optional)
 /// - Field 5: Signature (controller signs fields 0-4)

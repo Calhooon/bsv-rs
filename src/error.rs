@@ -205,7 +205,7 @@ pub enum Error {
         limit: crate::script::ScriptResourceLimit,
     },
 
-    /// MerklePath error.
+    /// `MerklePath` error.
     #[cfg(feature = "transaction")]
     #[error("merkle path error: {0}")]
     MerklePathError(String),
@@ -359,7 +359,7 @@ pub enum Error {
     ///
     /// The auth transports answer it for a connection error, a timeout and
     /// a handshake answered 429, 502, 503 or 504; the overlay's HTTPS
-    /// facilitators, the storage uploader and downloader, AuthFetch's
+    /// facilitators, the storage uploader and downloader, `AuthFetch`'s
     /// unauthenticated fallback and the live fee policy for a connection
     /// error, a timeout, a body cut and an answer 429, 502, 503 or 504; the
     /// WebSocket transport for a failed connect and a failed frame write
@@ -600,7 +600,7 @@ pub enum Error {
     #[error("kvstore error: {0}")]
     KvStoreError(String),
 
-    /// Local KVStore failure, including action context and inconsistent page refusals.
+    /// Local `KVStore` failure, including action context and inconsistent page refusals.
     #[cfg(feature = "kvstore")]
     #[error("{0}")]
     KvStoreLocalError(String),
@@ -615,7 +615,7 @@ pub enum Error {
     #[error("corrupted kvstore state: {0}")]
     KvStoreCorruptedState(String),
 
-    /// Empty context (protocol_id) provided to kvstore.
+    /// Empty context (`protocol_id`) provided to kvstore.
     #[cfg(feature = "kvstore")]
     #[error("context cannot be empty")]
     KvStoreEmptyContext,

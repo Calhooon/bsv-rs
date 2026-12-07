@@ -90,7 +90,7 @@ pub struct Certificate {
     /// Certifier's public key.
     pub certifier: PublicKey,
 
-    /// Revocation outpoint (txid.output_index). `None` is the binary
+    /// Revocation outpoint (`txid.output_index`). `None` is the binary
     /// form's sentinel, 32 zero bytes and index 0, and its JSON is that
     /// sentinel's string, as the reference's `revocationOutpoint` is always a
     /// string (`Certificate.ts:174`, `:257-258`); the reader takes the
@@ -572,7 +572,7 @@ impl Certificate {
     /// For master certificates (encrypting from certifier to subject),
     /// the key ID is just the field name.
     ///
-    /// Returns (protocol_name, key_id)
+    /// Returns (`protocol_name`, `key_id`)
     pub fn get_field_encryption_key_id_master(field_name: &str) -> String {
         field_name.to_string()
     }
@@ -580,9 +580,9 @@ impl Certificate {
     /// Gets the encryption protocol details for a verifiable certificate field.
     ///
     /// For verifiable certificates (decrypting with verifier keyring),
-    /// the key ID is "{serial_number} {field_name}".
+    /// the key ID is "{`serial_number`} {`field_name`}".
     ///
-    /// Returns (protocol_name, key_id)
+    /// Returns (`protocol_name`, `key_id`)
     pub fn get_field_encryption_key_id_verifiable(
         field_name: &str,
         serial_number: &[u8; 32],

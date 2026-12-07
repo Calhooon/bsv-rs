@@ -528,12 +528,12 @@ static OP_VALUE_TO_NAME: LazyLock<SeededHashMap<u8, &'static str>> = LazyLock::n
     m
 });
 
-/// Converts an opcode name (e.g., "OP_DUP") to its numeric value.
+/// Converts an opcode name (e.g., `"OP_DUP"`) to its numeric value.
 pub fn name_to_opcode(name: &str) -> Option<u8> {
     OP_NAME_TO_VALUE.get(name).copied()
 }
 
-/// Converts an opcode value to its name (e.g., 0x76 -> "OP_DUP").
+/// Converts an opcode value to its name (e.g., 0x76 -> `"OP_DUP"`).
 pub fn opcode_to_name(op: u8) -> Option<&'static str> {
     OP_VALUE_TO_NAME.get(&op).copied()
 }

@@ -158,7 +158,7 @@ pub(super) fn decrypt_args(args: &DecryptArgs) -> Checked {
     crypto::validate_wallet_decrypt_args(args).map_err(Into::into)
 }
 
-/// The four signature/HMAC validators shared with ProtoWallet (#415).
+/// The four signature/HMAC validators shared with `ProtoWallet` (#415).
 pub(super) fn create_hmac_args(args: &CreateHmacArgs) -> Checked {
     crypto::validate_create_hmac_args(args).map_err(Into::into)
 }

@@ -388,7 +388,7 @@ impl Spend {
         Ok(())
     }
 
-    /// The OP_SPLIT position check, separate from slicing so its boundary can
+    /// The `OP_SPLIT` position check, separate from slicing so its boundary can
     /// be tested without allocating the data: bitcoin-sv v1.2.3,
     /// `interpreter.cpp:1708-1721` at `6504a3aff65ba97c0f6c80962b033e35ecbfed4b`.
     #[allow(
@@ -422,7 +422,7 @@ impl Spend {
     /// (`int_serialization.h:61-118`), at
     /// `6504a3aff65ba97c0f6c80962b033e35ecbfed4b`. The era width and minimality
     /// checks precede conversion (`script_num.cpp:62-87`). A failed conversion
-    /// is SCRIPT_ERR_SCRIPTNUM_OVERFLOW (`script_num.cpp:80-91`,
+    /// is `SCRIPT_ERR_SCRIPTNUM_OVERFLOW` (`script_num.cpp:80-91`,
     /// `interpreter.cpp:1807-1809`). `getint` then saturates to the `int` range
     /// (`script_num.cpp:396-422`).
     /// The default mode reads them as the reference head's

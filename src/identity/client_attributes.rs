@@ -204,8 +204,8 @@ fn fold(input: &str) -> String {
 }
 
 /// `identityTextTokens` (`identityUtils.ts:169-174`): the runs of characters
-/// outside Dash, Pattern_Syntax, Quotation_Mark, Terminal_Punctuation and
-/// White_Space (the apostrophe kept), less the stop words.
+/// outside Dash, `Pattern_Syntax`, `Quotation_Mark`, `Terminal_Punctuation` and
+/// `White_Space` (the apostrophe kept), less the stop words.
 fn text_tokens(text: &str) -> Vec<&str> {
     static TOKENS: OnceLock<Option<Regex>> = OnceLock::new();
     let Some(tokens) = pattern(

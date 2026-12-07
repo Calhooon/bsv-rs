@@ -9,7 +9,7 @@
 //! - `register_definition(data)` - single method for all types
 //! - `resolve_basket/protocol/certificate(query)` - separate resolve methods
 //! - `list_own_registry_entries(definition_type)` - takes definition type
-//! - `revoke_own_registry_entry(record)` - takes RegistryRecord
+//! - `revoke_own_registry_entry(record)` - takes `RegistryRecord`
 
 use crate::overlay::{
     LookupAnswer, LookupQuestion, LookupResolver, NetworkPreset, OutputListItem, TopicBroadcaster,
@@ -32,7 +32,7 @@ mod manage;
 // Configuration
 // =============================================================================
 
-/// Configuration for RegistryClient.
+/// Configuration for `RegistryClient`.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
 /// crate, a functional update that names no field included:
@@ -125,7 +125,7 @@ impl RegistryClientConfig {
 /// - `register_definition(data)` - single method for all definition types
 /// - `resolve_basket/protocol/certificate(query)` - separate resolve methods
 /// - `list_own_registry_entries(definition_type)` - takes definition type parameter
-/// - `revoke_own_registry_entry(record)` - takes RegistryRecord
+/// - `revoke_own_registry_entry(record)` - takes `RegistryRecord`
 ///
 /// # Example
 ///
@@ -149,7 +149,7 @@ pub struct RegistryClient<W: WalletInterface> {
 }
 
 impl<W: WalletInterface> RegistryClient<W> {
-    /// Creates a new RegistryClient.
+    /// Creates a new `RegistryClient`.
     pub fn new(wallet: W, config: RegistryClientConfig) -> Self {
         let resolver = config
             .resolver
@@ -200,7 +200,7 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// # Arguments
     ///
-    /// * `data` - The definition data (registry_operator will be set automatically)
+    /// * `data` - The definition data (`registry_operator` will be set automatically)
     ///
     /// # Returns
     ///

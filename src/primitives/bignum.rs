@@ -1,9 +1,9 @@
-//! # BigNumber
+//! # `BigNumber`
 //!
-//! A minimal BigNumber compatibility layer for BSV SDK operations.
+//! A minimal `BigNumber` compatibility layer for BSV SDK operations.
 //!
 //! This module provides arbitrary-precision integer arithmetic compatible with
-//! the TypeScript BSV SDK's BigNumber class. Instead of reimplementing the full
+//! the TypeScript BSV SDK's `BigNumber` class. Instead of reimplementing the full
 //! bn.js API, this follows the Go SDK approach of using standard big integer
 //! operations with BSV-specific serialization methods.
 //!
@@ -37,7 +37,7 @@ use num_traits::{One, Zero};
 use std::cmp::Ordering;
 use std::fmt;
 
-/// BigNumber wrapper for BSV SDK compatibility.
+/// `BigNumber` wrapper for BSV SDK compatibility.
 ///
 /// Its representation is its own (#843d23): no public door takes or returns
 /// another crate's number type. To and from a `num_bigint::BigInt`, by text:
@@ -72,35 +72,35 @@ impl BigNumber {
     // Construction
     // ========================================================================
 
-    /// Creates a BigNumber with value zero.
+    /// Creates a `BigNumber` with value zero.
     pub fn zero() -> Self {
         Self {
             inner: BigInt::zero(),
         }
     }
 
-    /// Creates a BigNumber with value one.
+    /// Creates a `BigNumber` with value one.
     pub fn one() -> Self {
         Self {
             inner: BigInt::one(),
         }
     }
 
-    /// Creates a BigNumber from an i64 value.
+    /// Creates a `BigNumber` from an i64 value.
     pub fn from_i64(val: i64) -> Self {
         Self {
             inner: BigInt::from(val),
         }
     }
 
-    /// Creates a BigNumber from a u64 value.
+    /// Creates a `BigNumber` from a u64 value.
     pub fn from_u64(val: u64) -> Self {
         Self {
             inner: BigInt::from(val),
         }
     }
 
-    /// Parses a BigNumber from a hexadecimal string.
+    /// Parses a `BigNumber` from a hexadecimal string.
     ///
     /// Accepts optional "0x" prefix. Case-insensitive.
     ///
@@ -149,7 +149,7 @@ impl BigNumber {
         Ok(Self { inner: bigint })
     }
 
-    /// Parses a BigNumber from a decimal string.
+    /// Parses a `BigNumber` from a decimal string.
     ///
     /// # Examples
     ///
@@ -173,7 +173,7 @@ impl BigNumber {
         Ok(Self { inner: bigint })
     }
 
-    /// Creates a BigNumber from big-endian bytes (unsigned).
+    /// Creates a `BigNumber` from big-endian bytes (unsigned).
     ///
     /// # Examples
     ///
@@ -192,7 +192,7 @@ impl BigNumber {
         }
     }
 
-    /// Creates a BigNumber from little-endian bytes (unsigned).
+    /// Creates a `BigNumber` from little-endian bytes (unsigned).
     ///
     /// # Examples
     ///
@@ -211,7 +211,7 @@ impl BigNumber {
         }
     }
 
-    /// Creates a BigNumber from big-endian bytes (signed, two's complement).
+    /// Creates a `BigNumber` from big-endian bytes (signed, two's complement).
     ///
     /// The most significant bit indicates the sign.
     pub fn from_signed_bytes_be(bytes: &[u8]) -> Self {

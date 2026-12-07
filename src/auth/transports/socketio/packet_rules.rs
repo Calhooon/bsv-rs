@@ -90,7 +90,7 @@ pub(crate) fn read_payload(type_ch: char, payload: &str) -> Result<Option<Value>
 }
 
 /// `isPayloadValid` (`:256-274`): CONNECT an object, DISCONNECT none,
-/// CONNECT_ERROR a string or an object, EVENT an array whose head is a
+/// `CONNECT_ERROR` a string or an object, EVENT an array whose head is a
 /// number or a string outside [`RESERVED_EVENTS`], ACK an array.
 fn payload_valid(type_ch: char, value: &Value) -> bool {
     match type_ch {

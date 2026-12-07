@@ -359,7 +359,7 @@ pub fn validate_keyring_revealer(kr: &str, name: &str) -> Result<String> {
 // Protocol Validation
 // =============================================================================
 
-/// Validates and creates a Protocol from a tuple (security_level, protocol_name).
+/// Validates and creates a Protocol from a tuple (`security_level`, `protocol_name`).
 pub fn validate_protocol_tuple(tuple: (u8, &str)) -> Result<Protocol> {
     let security_level = SecurityLevel::from_u8(tuple.0).ok_or_else(|| {
         Error::WalletError(format!(

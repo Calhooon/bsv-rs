@@ -1,7 +1,7 @@
 //! Transaction JSON Serialization.
 //!
-//! Provides JSON serialization and deserialization for Transaction, TransactionInput,
-//! and TransactionOutput, matching the Go SDK's JSON format for cross-SDK compatibility.
+//! Provides JSON serialization and deserialization for Transaction, `TransactionInput`,
+//! and `TransactionOutput`, matching the Go SDK's JSON format for cross-SDK compatibility.
 //!
 //! The JSON format uses the following field names:
 //! - Transaction: `txid`, `hex`, `inputs`, `outputs`, `version`, `lockTime`
@@ -29,7 +29,7 @@ struct TxJson {
     lock_time: u32,
 }
 
-/// JSON representation of a TransactionInput, matching Go SDK's inputJSON struct.
+/// JSON representation of a `TransactionInput`, matching Go SDK's inputJSON struct.
 #[derive(Serialize, Deserialize)]
 struct InputJson {
     #[serde(rename = "unlockingScript")]
@@ -39,7 +39,7 @@ struct InputJson {
     sequence: u32,
 }
 
-/// JSON representation of a TransactionOutput, matching Go SDK's outputJSON struct.
+/// JSON representation of a `TransactionOutput`, matching Go SDK's outputJSON struct.
 #[derive(Serialize, Deserialize)]
 struct OutputJson {
     satoshis: u64,
@@ -66,7 +66,7 @@ struct TxJsonOptional {
 impl Transaction {
     /// Serializes this transaction to a JSON string.
     ///
-    /// The JSON format matches the Go SDK's MarshalJSON output, including:
+    /// The JSON format matches the Go SDK's `MarshalJSON` output, including:
     /// - `txid`: The transaction ID (hex, reversed hash)
     /// - `hex`: The full serialized transaction as hex
     /// - `inputs`: Array of input objects with `unlockingScript`, `txid`, `vout`, `sequence`
@@ -161,7 +161,7 @@ impl Transaction {
         ))
     }
 
-    /// Builds the internal TxJson representation for serialization.
+    /// Builds the internal `TxJson` representation for serialization.
     fn to_tx_json(&self) -> TxJson {
         let inputs: Vec<InputJson> = self
             .inputs()
@@ -205,7 +205,7 @@ impl Transaction {
     }
 }
 
-/// Converts a JSON input representation to a TransactionInput.
+/// Converts a JSON input representation to a `TransactionInput`.
 ///
 /// The input's `txid` member is exactly 64 hex digits, held in lower case
 /// (one txid, one string: a BEEF's index keys on the text), else refused
@@ -235,7 +235,7 @@ fn input_from_json(index: usize, ij: &InputJson) -> Result<TransactionInput> {
     })
 }
 
-/// Converts a JSON output representation to a TransactionOutput.
+/// Converts a JSON output representation to a `TransactionOutput`.
 ///
 /// The amount is judged as the byte readers judge it, before the script
 /// (#843d7): one of 2^53 or more is refused in their words, where it was

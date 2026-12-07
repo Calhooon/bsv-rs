@@ -55,7 +55,7 @@ pub struct KeyDeriver {
 }
 
 impl KeyDeriver {
-    /// Creates a new KeyDeriver from a root private key.
+    /// Creates a new `KeyDeriver` from a root private key.
     ///
     /// If `None` is passed, uses the special "anyone" key (derived from SHA256("anyone")).
     ///
@@ -85,7 +85,7 @@ impl KeyDeriver {
     ///
     /// # Returns
     ///
-    /// A tuple of (private_key, public_key) for the "anyone" identity.
+    /// A tuple of (`private_key`, `public_key`) for the "anyone" identity.
     #[allow(clippy::expect_used)] // #134: the scalar 1 is a valid key; an infallible public signature
     pub fn anyone_key() -> (PrivateKey, PublicKey) {
         // In the TypeScript SDK, "anyone" uses PrivateKey(1), but for compatibility

@@ -25,7 +25,7 @@ impl Beef {
         Self::of_rows(version, Vec::new(), Vec::new(), false)
     }
 
-    /// Finds a MerklePath that contains the given txid at level 0: the LAST
+    /// Finds a `MerklePath` that contains the given txid at level 0: the LAST
     /// such BUMP when several hold it, as the reference's `findBump` answers
     /// from its index (`Beef.ts:570-585` at `ts-stack@edf6e03`, a `Map.set`
     /// over the BUMPs in order). Until #732 the earliest. A leaf holds
@@ -38,7 +38,7 @@ impl Beef {
         self.bump_proving(txid)
     }
 
-    /// Merges a MerklePath into this BEEF.
+    /// Merges a `MerklePath` into this BEEF.
     ///
     /// If a path with the same block height and root already exists, combines them.
     ///
@@ -157,7 +157,7 @@ impl Beef {
     /// This is used to trim known transactions from BEEF before returning to caller,
     /// reducing the BEEF size when the recipient already has the full transaction.
     ///
-    /// Returns the modified BeefTx if found, None if txid not in BEEF.
+    /// Returns the modified `BeefTx` if found, None if txid not in BEEF.
     pub fn make_txid_only(&mut self, txid: Txid) -> Option<&BeefTx> {
         let idx = self.position(&txid)?;
 

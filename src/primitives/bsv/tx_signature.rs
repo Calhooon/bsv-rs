@@ -38,7 +38,7 @@ pub use crate::primitives::bsv::sighash::{
 ///
 /// This wraps an ECDSA signature with the sighash type byte that indicates
 /// which parts of the transaction were signed. This is the format used in
-/// Bitcoin OP_CHECKSIG operations.
+/// Bitcoin `OP_CHECKSIG` operations.
 #[derive(Clone, PartialEq, Eq)]
 pub struct TransactionSignature {
     /// The underlying ECDSA signature.

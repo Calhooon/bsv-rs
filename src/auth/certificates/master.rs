@@ -1,4 +1,4 @@
-//! MasterCertificate with field encryption and keyring management.
+//! `MasterCertificate` with field encryption and keyring management.
 //!
 //! The master certificate contains the encryption keys for all fields,
 //! allowing the subject to create keyrings for specific verifiers.
@@ -28,7 +28,7 @@ pub struct MasterCertificate {
     #[serde(flatten)]
     pub certificate: Certificate,
 
-    /// Master keyring: field_name -> the base64 text of the field's
+    /// Master keyring: `field_name` -> the base64 text of the field's
     /// revelation key encrypted from certifier to subject, held as the
     /// reference's `Record<CertificateFieldNameUnder50Bytes, Base64String>`
     /// (`ts-stack@edf6e03` `MasterCertificate.ts:173`) and Go's
@@ -92,7 +92,7 @@ impl MasterCertificate {
     /// reference's `Object.entries` (`:270`; #394).
     ///
     /// # Returns
-    /// Tuple of (encrypted_fields, master_keyring)
+    /// Tuple of (`encrypted_fields`, `master_keyring`)
     pub async fn create_certificate_fields<W: WalletInterface>(
         creator_wallet: &W,
         subject: &PublicKey,
@@ -185,7 +185,7 @@ impl MasterCertificate {
     /// array of at most 2048 bytes`, `:405-411`; bsv-rs#297).
     ///
     /// # Returns
-    /// Keyring for the verifier: field_name -> the base64 text of the
+    /// Keyring for the verifier: `field_name` -> the base64 text of the
     /// encrypted revelation key (`:405`; #268)
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]

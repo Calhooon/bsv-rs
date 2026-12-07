@@ -63,7 +63,7 @@ pub struct SighashCache<'t> {
     hash_sequence: Option<[u8; 32]>,
     /// Cached hashOutputs for the ALL class (base not in {SINGLE, NONE}).
     hash_outputs_all: Option<[u8; 32]>,
-    /// Cached hashOutputs per input index for in-range SIGHASH_SINGLE.
+    /// Cached hashOutputs per input index for in-range `SIGHASH_SINGLE`.
     hash_outputs_single: SeededHashMap<usize, [u8; 32]>,
 }
 

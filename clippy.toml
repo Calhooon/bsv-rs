@@ -17,3 +17,18 @@ disallowed-types = [
     { path = "indexmap::IndexMap", reason = "an insertion-ordered map in `src/` is a `SeededIndexMap`, or a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)", allow-invalid = true },
     { path = "indexmap::IndexSet", reason = "an insertion-ordered set in `src/` keys through `SeededState`, or is a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)", allow-invalid = true },
 ]
+
+# The proper names a doc comment writes as words, not code (#1360): `doc_markdown` takes each as
+# written and asks backticks of every other name in camel case or with an underscore. `..` keeps
+# Clippy's own list beside them. Each entry is a name of a format, a service, a protocol or a
+# certificate brand, or an English word in a mixed case. Some of them are also this crate's own
+# items: `PushDrop` is the template's type as well as its protocol's name, and six of the brands
+# are `KnownCertificateType` variants; a doc comment that means the type or the variant writes it
+# in backticks. Every other type, function or constant of this crate or another is written in
+# backticks.
+doc-valid-idents = [
+    "..",
+    "PushDrop", "Base58Check", "WhatsOnChain", "CompactSize", "VarInt", "SHA256d", "GorillaPool",
+    "ARCade", "SocialCert", "IdentiCert", "DiscordCert", "PhoneCert", "XCert", "EmailCert",
+    "CoolCert", "DoS", "HMACed", "AcKnowledgment",
+]

@@ -1,4 +1,4 @@
-//! WalletInterface trait definition.
+//! `WalletInterface` trait definition.
 //!
 //! This module defines the `WalletInterface` trait which mirrors the TypeScript SDK's
 //! Wallet interface. It provides a standard interface for all 28 wallet operations.
@@ -104,7 +104,7 @@ impl RevealSpecificKeyLinkageArgs {
     }
 }
 
-/// The WalletInterface trait defines all 28 wallet operations.
+/// The `WalletInterface` trait defines all 28 wallet operations.
 ///
 /// This trait is designed to be API-compatible with the TypeScript SDK's `WalletInterface`.
 /// Implementations can support all methods (full wallet) or a subset (crypto-only wallet).
@@ -384,7 +384,7 @@ pub trait CryptoWallet: WalletInterface {}
 
 /// Marker trait for full wallet implementations.
 ///
-/// Full wallets support all 28 WalletInterface methods including:
+/// Full wallets support all 28 `WalletInterface` methods including:
 /// - UTXO storage and management
 /// - Transaction history tracking
 /// - Certificate storage
