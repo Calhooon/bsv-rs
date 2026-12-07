@@ -11,9 +11,9 @@
 //! line it misses: a workflow that is not a workflow's shape or runs an action
 //! not pinned by sha; a `main-in-beta` job that is gone, runs on no PR into or
 //! push to beta, checks out a shallow history, or no longer reads `git cherry`
-//! and the link; a `beta-born` job that is gone, runs on no PR into main, or
-//! lost its release allowance. Since 0.9.0 `main` is the only line, and the
-//! workflow that picked main's commits onto beta is removed (#1357).
+//! and the link. Since 0.9.0 `main` is the only line: the workflow that picked
+//! main's commits onto beta is removed, and so is the job that held each commit
+//! of a pull request into main to a source on beta (#1357).
 //!
 //! The bundled gates (CI speed round 1, cut 2; `docs/lanes/ci-speed-2.md`): `lint` and
 //! `checks` each carry their gates as steps of one runner, one setup each, and are refused
@@ -165,7 +165,7 @@ fn needles(what: &str, job: &str, list: &[(&str, &str)], errors: &mut Vec<String
     }
 }
 
-/// The link reading both guards share: `git cherry`'s `+` lines, the trailer
+/// The link reading of `main-in-beta`: `git cherry`'s `+` lines, the trailer
 /// read off the commit, the trailer looked for in the other line's log, never
 /// a log piped into `grep -q` (under pipefail its writer dies of SIGPIPE).
 const LINK: [(&str, &str); 4] = [
@@ -260,90 +260,6 @@ fn main_in_beta(ci: &str) -> Vec<String> {
     errors
 }
 
-/// The step of `beta-born` that reads each commit's link, by its name's line.
-const BETA_BORN_LINK_STEP: &str =
-    "- name: Every commit of the PR is on origin/beta by sha, patch or cherry-pick link\n";
-
-/// What the `beta-born` job of ci.yml must hold.
-fn beta_born(ci: &str) -> Vec<String> {
-    let mut errors = Vec::new();
-    let Some(job) = block(ci, 2, "beta-born:") else {
-        return vec!["ci.yml: no `beta-born` job".to_owned()];
-    };
-    let job = job.join("\n");
-    needles(
-        "beta-born",
-        &job,
-        &[
-            (
-                "name: beta-born",
-                "the check's context is named `beta-born`",
-            ),
-            (
-                "if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'",
-                "it runs on every PR into main and on every group of main's merge queue",
-            ),
-            ("fetch-depth: 0", "the link reading needs the whole history"),
-            (
-                "persist-credentials: false",
-                "the checkout keeps no credentials",
-            ),
-        ],
-        &mut errors,
-    );
-    // The lines of the link reading are asked of its own step alone: the job's later step
-    // carries copies of five of them (`set -euo pipefail`, the fetch, the ancestor test, the
-    // link's sed, `exit 1`), and a needle found there says nothing of this step.
-    let Some(step_at) = job.find(BETA_BORN_LINK_STEP) else {
-        errors.push(format!(
-            "beta-born: no step `{}`",
-            BETA_BORN_LINK_STEP.trim()
-        ));
-        return errors;
-    };
-    let link_step = job[step_at + 1..]
-        .find("\n      - ")
-        .map_or(&job[step_at..], |end| &job[step_at..=step_at + end]);
-    needles(
-        "beta-born",
-        link_step,
-        &[
-            ("set -euo pipefail", "a failed command fails the check"),
-            ("git fetch --no-tags origin beta", "it reads beta's tip"),
-            (
-                "git cherry origin/beta \"$PR_HEAD\" \"$base\"",
-                "it reads the PR's commits beta lacks by patch",
-            ),
-            (
-                "git merge-base --is-ancestor \"$src\" origin/beta",
-                "a PR commit's beta source is on beta",
-            ),
-            (
-                "case \"$file\" in Cargo.toml | CHANGELOG.md) ;; *) return 1 ;; esac",
-                "a release commit touches Cargo.toml and CHANGELOG.md alone",
-            ),
-            (
-                "^[-+](version = \"[^\"]*\"|## \\[(Unreleased|[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?)\\]( - [0-9]{4}-[0-9]{2}-[0-9]{2})?)?$",
-                "a release commit changes a version and the headings alone",
-            ),
-            (
-                "a release commit, main-born by nature",
-                "the release allowance is said in the log",
-            ),
-            (
-                "born on beta; land each on beta through a PR, then cherry-pick it here with -x\"\n          exit 1",
-                "it fails",
-            ),
-        ],
-        &mut errors,
-    );
-    needles("beta-born", link_step, &LINK, &mut errors);
-    if job.contains("| grep -q") {
-        errors.push("beta-born: a log piped into `grep -q` (SIGPIPE under pipefail)".to_owned());
-    }
-    errors
-}
-
 /// One line (#1357): the workflow that picked main's commits onto beta is removed, and no
 /// workflow names it (a dispatch of it, a `--workflow` wait, a comment that says it runs). Its
 /// name is written in two parts, so the issue's search for it over `.github` and `tests` finds
@@ -373,6 +289,27 @@ fn no_workflow_syncs_main_into_beta_1357() {
         }
     }
     assert!(named.is_empty(), "workflows naming {REMOVED}: {named:?}");
+}
+
+/// One line (#1357): no job of `ci.yml` holds the commits of a pull request into main to a
+/// source on beta, and neither the script it sourced nor its test is in the tree. The job's and
+/// the script's names are written in two parts, so the issue's search over `.github` and `tests`
+/// finds no line here.
+#[test]
+fn no_job_holds_a_pull_request_into_main_to_beta_1357() {
+    let job = concat!("beta", "-born");
+    let script = concat!(".github/scripts/beta", "_born_admitted_merge.sh");
+    let test = concat!("tests/arch_ci_beta", "_born_front_pages_tag_909.rs");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let ci = read(".github/workflows/ci.yml");
+    assert!(
+        block(&ci, 2, &format!("{job}:")).is_none(),
+        "ci.yml has a `{job}` job again"
+    );
+    assert!(!ci.contains(job), "ci.yml names `{job}`");
+    for path in [script, test] {
+        assert!(!root.join(path).exists(), "{path} is back");
+    }
 }
 
 #[test]
@@ -419,51 +356,7 @@ fn main_in_beta_fails_a_beta_tree_without_a_link_to_each_main_commit() {
 }
 
 #[test]
-fn beta_born_fails_a_main_pr_commit_beta_did_not_bear_save_a_release() {
-    let ci = read(".github/workflows/ci.yml");
-    let errors = beta_born(&ci);
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
-    // the link step's own `exit 1` taken out (the job then passes every pull request): the
-    // later step's `exit 1` does not stand in for it
-    let said =
-        "not born on beta; land each on beta through a PR, then cherry-pick it here with -x\"\n";
-    let passing = ci.replacen(&format!("{said}          exit 1\n"), said, 1);
-    assert_ne!(passing, ci);
-    assert_eq!(
-        beta_born(&passing),
-        ["beta-born: it fails; it lacks `born on beta; land each on beta through a PR, then cherry-pick it here with -x\"\n          exit 1`"]
-    );
-    // and each line the later step copies, taken out of the link step alone
-    for (from, to, lacks) in [
-        // the link step opens with the line's reader (.github/scripts/line.sh) before its fetch
-        (
-            "          set -euo pipefail\n          # one line or two (.github/scripts/line.sh), read on origin's main and never on this\n",
-            "          # one line or two (.github/scripts/line.sh), read on origin's main and never on this\n",
-            "set -euo pipefail",
-        ),
-        (
-            "          fi\n          git fetch --no-tags origin beta\n",
-            "          fi\n",
-            "git fetch --no-tags origin beta",
-        ),
-        (
-            "if [ -n \"$src\" ] && git merge-base --is-ancestor \"$src\" origin/beta; then continue; fi   # the PR's",
-            "if [ -n \"$src\" ]; then continue; fi   # the PR's",
-            "git merge-base --is-ancestor \"$src\" origin/beta",
-        ),
-    ] {
-        let planted = ci.replacen(from, to, 1);
-        assert_ne!(planted, ci, "{from}");
-        let errors = beta_born(&planted);
-        assert!(
-            errors.len() == 1 && errors[0].ends_with(&format!("it lacks `{lacks}`")),
-            "{lacks}: {errors:?}"
-        );
-    }
-}
-
-#[test]
-fn a_ci_yml_without_a_job_its_link_or_its_allowance_is_refused() {
+fn a_ci_yml_without_the_job_or_its_link_is_refused() {
     let ci = read(".github/workflows/ci.yml");
     let gone = ci.replace("  main-in-beta:\n", "  main-in-beta-gone:\n");
     assert!(main_in_beta(&gone)
@@ -480,9 +373,6 @@ fn a_ci_yml_without_a_job_its_link_or_its_allowance_is_refused() {
     assert!(main_in_beta(&unlinked)
         .iter()
         .any(|e| e.contains("a link naming the commit")));
-    assert!(beta_born(&unlinked)
-        .iter()
-        .any(|e| e.contains("a link naming the commit")));
     let piped = ci.replace(
         "grep -qF \"(cherry picked from commit ${sha})\" <<< \"$linked\"",
         "git log --format=%B | grep -qF \"(cherry picked from commit ${sha})\"",
@@ -496,32 +386,6 @@ fn a_ci_yml_without_a_job_its_link_or_its_allowance_is_refused() {
     assert!(main_in_beta(&shallow)
         .iter()
         .any(|e| e.contains("fetch-depth: 0")));
-    assert!(beta_born(&shallow)
-        .iter()
-        .any(|e| e.contains("fetch-depth: 0")));
-    let born_gone = ci.replace("  beta-born:\n", "  beta-born-gone:\n");
-    assert_eq!(beta_born(&born_gone), vec!["ci.yml: no `beta-born` job"]);
-    let no_release = ci.replace("Cargo.toml | CHANGELOG.md)", "Cargo.toml)");
-    assert!(beta_born(&no_release)
-        .iter()
-        .any(|e| e.contains("Cargo.toml and CHANGELOG.md alone")));
-    let off_main = ci.replace(
-        "if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'",
-        "if: (github.event_name == 'pull_request' && github.base_ref == 'beta') || github.event_name == 'merge_group'",
-    );
-    assert_ne!(off_main, ci);
-    assert!(beta_born(&off_main)
-        .iter()
-        .any(|e| e.contains("every PR into main")));
-    // off a group of main's merge queue: its required context would never be reported there
-    let off_the_queue = ci.replace(
-        "if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'",
-        "if: github.event_name == 'pull_request' && github.base_ref == 'main'",
-    );
-    assert_ne!(off_the_queue, ci);
-    assert!(beta_born(&off_the_queue)
-        .iter()
-        .any(|e| e.contains("every group of main's merge queue")));
 }
 
 /// What the ritual says of the judge's silences (#958), read from `RELEASING.md` beside the lines

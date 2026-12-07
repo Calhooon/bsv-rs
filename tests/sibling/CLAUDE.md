@@ -189,7 +189,7 @@ the commit `ONE_LINE_COMMIT` (`d3aec0f0fbb38d6e56d51453aef24835d555f548`, the co
 prerelease of the 0.9 line, tagged `v0.9.0-beta.13`, a commit of beta); until then the judge's line
 is `beta`. A pull request whose base is the line is owed a check, judged by the line's copy of the
 judge's files at the line's tip.** The commit is the witness because a pick makes a new commit: no
-landing that `beta-born` admits on main can put it in main's history, only the release's one merge
+landing that main's guard admitted while there were two lines could put it in main's history, only the release's one merge
 of beta's history can; nothing in a tree can be deleted to take it away; and what becomes of beta
 later moves nothing.
 
@@ -230,7 +230,7 @@ takes no word for the line from the workflow that calls it. So the switch needs 
 the day: the merge lands, and the next judgement reads main.
 
 The line's earlier form, `main` once main's tree held `.github/scripts/sibling_judge.py`, is refused
-by a built case: `beta-born` admits a pick of any beta commit by its patch or its link, so a pick
+by a built case: while there were two lines main's guard admitted a pick of any beta commit by its patch or its link, so a pick
 could bring the script to main's tree before the release, switch the line early (and silence the
 judge on pull requests into beta), and a later deletion would switch it back.
 
@@ -246,7 +246,7 @@ re-judge reads the new tip.
 one marked call in `is_owed` and the one in `command_sweep`; its tests are `Transition97` in
 `.github/scripts/test_sibling_judge.py`): while the line is beta, a pull request into main is owed
 a check if and only if its head holds beta's tip and its tree is the tree of beta's tip (the shape
-of the one admitted merge, `.github/scripts/beta_born_admitted_merge.sh`), and it is judged by
+of the one admitted merge: two parents, the second beta's tip, the tree that tip's), and it is judged by
 beta's rules against beta's tip (an empty difference: its class N, and the artifact's verdict still
 decides GREEN or RED). Every other pull request into main stays silent, as before. The block goes
 after the minor's merge: once the line is main it owes nothing, and a pull request removes it whole
@@ -317,7 +317,7 @@ history of refs/heads/main holds the commit `ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d
 landing `main`'s guards admit puts that commit in `main`'s history but the release's merge of
 `beta`'s history; nothing deleted from a tree takes it out again, and what later becomes of `beta`
 does not move it. (An earlier form of this step read whether the tree at `main`'s tip held
-`.github/scripts/sibling_judge.py`; it was set aside before landing because `beta-born` admits a
+`.github/scripts/sibling_judge.py`; it was set aside before landing because main's guard of that time admitted a
 pick of any `beta` commit by its patch or its link, so a pick could bring that file to `main`
 early, and a later deletion could take it back.) Each job reads it before its checkout, in a step
 of its own (`The judge's line`): the history of refs/heads/main and the commit by its id, fetched
