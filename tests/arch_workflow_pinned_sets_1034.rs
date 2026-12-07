@@ -522,7 +522,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 30] = [
+const GROUPS: [(&str, &str, &str); 32] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -551,6 +551,8 @@ const GROUPS: [(&str, &str, &str); 30] = [
     ("sibling-judge.yml", "concurrency/group", "sibling-judge-${{ github.event.workflow_run.head_sha || inputs.run_id }}"),
     ("sibling-run.yml", "concurrency/cancel-in-progress", "true"),
     ("sibling-run.yml", "concurrency/group", "sibling-run-${{ github.event_name }}-${{ github.ref }}"),
+    ("speed-guards.yml", "concurrency/cancel-in-progress", "false"),
+    ("speed-guards.yml", "concurrency/group", "speed-guards ${{ inputs.base }} ${{ inputs.head }}"),
     ("weekly.yml", "concurrency/cancel-in-progress", "false"),
     ("weekly.yml", "concurrency/group", "weekly"),
 ];
@@ -605,7 +607,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 71] = [
+const TRIGGERS: [(&str, &str, &str); 76] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -794,6 +796,27 @@ const TRIGGERS: [(&str, &str, &str); 71] = [
     ),
     ("sibling-run.yml", "on", "pull_request"),
     ("sibling-run.yml", "on", "workflow_dispatch"),
+    ("speed-guards.yml", "on", "workflow_dispatch"),
+    (
+        "speed-guards.yml",
+        "on/workflow_dispatch/inputs/base/required",
+        "true",
+    ),
+    (
+        "speed-guards.yml",
+        "on/workflow_dispatch/inputs/head/required",
+        "true",
+    ),
+    (
+        "speed-guards.yml",
+        "on/workflow_dispatch/inputs/rows/default",
+        "",
+    ),
+    (
+        "speed-guards.yml",
+        "on/workflow_dispatch/inputs/rows/required",
+        "false",
+    ),
     ("release-checks.yml", "on", "workflow_call"),
     ("release-checks.yml", "on", "workflow_dispatch"),
     (
@@ -835,7 +858,7 @@ const TRIGGERS: [(&str, &str, &str); 71] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 77] = [
+const PERMISSIONS: [(&str, &str, &str); 85] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -961,6 +984,34 @@ const PERMISSIONS: [(&str, &str, &str); 77] = [
     ("sibling-judge.yml", "permissions/contents", "read"),
     ("sibling-run.yml", "permissions/contents", "read"),
     (
+        "speed-guards.yml",
+        "jobs/conformance/permissions/contents",
+        "read",
+    ),
+    ("speed-guards.yml", "jobs/fuzz/permissions/contents", "read"),
+    (
+        "speed-guards.yml",
+        "jobs/guards/permissions/contents",
+        "read",
+    ),
+    (
+        "speed-guards.yml",
+        "jobs/mutation-probe/permissions/actions",
+        "write",
+    ),
+    (
+        "speed-guards.yml",
+        "jobs/mutation-probe/permissions/contents",
+        "read",
+    ),
+    (
+        "speed-guards.yml",
+        "jobs/node-oracle/permissions/contents",
+        "read",
+    ),
+    ("speed-guards.yml", "jobs/plan/permissions/contents", "read"),
+    ("speed-guards.yml", "permissions", "{}"),
+    (
         "docs.yml",
         "jobs/release-checks/permissions/contents",
         "read",
@@ -1002,7 +1053,7 @@ const PERMISSIONS: [(&str, &str, &str); 77] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 533] = [
+static EXPRESSIONS: [(&str, &str, &str); 614] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1480,6 +1531,87 @@ static EXPRESSIONS: [(&str, &str, &str); 533] = [
     ("sibling-run.yml", "jobs/raw/steps/[7]/if", "always()"),
     ("sibling-run.yml", "jobs/raw/steps/[7]/with/path", "${{ runner.temp }}"),
     ("sibling-run.yml", "run-name", "${{ github.event.pull_request.head.sha || github.sha }}"),
+    ("speed-guards.yml", "concurrency/group", "${{ inputs.base }}"),
+    ("speed-guards.yml", "concurrency/group", "${{ inputs.head }}"),
+    ("speed-guards.yml", "jobs/conformance/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
+    ("speed-guards.yml", "jobs/conformance/env/BSV_NODE_DIR", "${{ github.workspace }}"),
+    ("speed-guards.yml", "jobs/conformance/env/SHA", "${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}"),
+    ("speed-guards.yml", "jobs/conformance/name", "${{ matrix.side }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[0]/with/ref", "${{ env.SHA }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[1]/with/ref", "${{ github.sha }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[3]/with/ref", "${{ steps.pins.outputs.ts_stack }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[4]/with/ref", "${{ steps.pins.outputs.bitcoin_sv }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[4]/with/sparse-checkout", "${{ steps.pins.outputs.node_fixtures }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[7]/env/OUTCOME", "${{ steps.guard.outcome }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[7]/env/SIDE", "${{ matrix.side }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[7]/if", "always()"),
+    ("speed-guards.yml", "jobs/conformance/steps/[8]/if", "always()"),
+    ("speed-guards.yml", "jobs/conformance/steps/[8]/with/name", "${{ matrix.side }}"),
+    ("speed-guards.yml", "jobs/conformance/steps/[8]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/fuzz/env/CARGO_FUZZ_VERSION", "${{ needs.plan.outputs.cargo_fuzz }}"),
+    ("speed-guards.yml", "jobs/fuzz/env/FUZZ_FEATURES", "${{ matrix.features }}"),
+    ("speed-guards.yml", "jobs/fuzz/env/FUZZ_SANITIZER", "${{ matrix.sanitizer }}"),
+    ("speed-guards.yml", "jobs/fuzz/env/FUZZ_TOOLCHAIN", "${{ needs.plan.outputs.fuzz_toolchain }}"),
+    ("speed-guards.yml", "jobs/fuzz/env/SHA", "${{ needs.plan.outputs.head }}"),
+    ("speed-guards.yml", "jobs/fuzz/env/TARGET", "${{ matrix.target }}"),
+    ("speed-guards.yml", "jobs/fuzz/if", "needs.plan.outputs.fuzz_count != '0'"),
+    ("speed-guards.yml", "jobs/fuzz/name", "${{ matrix.target }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[0]/with/ref", "${{ env.SHA }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[1]/with/ref", "${{ github.sha }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[2]/with/toolchain", "${{ env.FUZZ_TOOLCHAIN }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[5]/if", "always()"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[5]/with/name", "${{ matrix.target }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[5]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[6]/env/OUTCOME", "${{ steps.guard.outcome }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[6]/if", "always()"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[7]/if", "always()"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[7]/with/name", "${{ matrix.target }}"),
+    ("speed-guards.yml", "jobs/fuzz/steps/[7]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/fuzz/strategy/matrix", "${{ fromJSON(needs.plan.outputs.fuzz_matrix) }}"),
+    ("speed-guards.yml", "jobs/guards/if", "${{ always() && needs.plan.result == 'success' }}"),
+    ("speed-guards.yml", "jobs/guards/steps/[0]/with/ref", "${{ github.sha }}"),
+    ("speed-guards.yml", "jobs/guards/steps/[1]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/guards/steps/[2]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/guards/steps/[3]/env/ROWS", "${{ inputs.rows }}"),
+    ("speed-guards.yml", "jobs/guards/steps/[4]/if", "always()"),
+    ("speed-guards.yml", "jobs/guards/steps/[4]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/env/SHA", "${{ needs.plan.outputs.head }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[0]/with/ref", "${{ github.sha }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[1]/env/BASE", "${{ needs.plan.outputs.base }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[1]/env/GH_TOKEN", "${{ github.token }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[1]/env/REF", "${{ github.ref_name }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[2]/env/OUTCOME", "${{ steps.guard.outcome }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[2]/env/RUN", "${{ steps.guard.outputs.run }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[2]/env/URL", "${{ steps.guard.outputs.url }}"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[2]/if", "always()"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[3]/if", "always()"),
+    ("speed-guards.yml", "jobs/mutation-probe/steps/[3]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/node-oracle/env/CARGO_TARGET_DIR", "${{ github.workspace }}"),
+    ("speed-guards.yml", "jobs/node-oracle/env/SHA", "${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}"),
+    ("speed-guards.yml", "jobs/node-oracle/name", "${{ matrix.side }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[0]/with/ref", "${{ env.SHA }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[1]/with/ref", "${{ github.sha }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[3]/with/ref", "${{ steps.pin.outputs.sibling }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[6]/env/PIN", "${{ steps.pin.outputs.sibling }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[7]/env/OUTCOME", "${{ steps.guard.outcome }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[7]/env/SIDE", "${{ matrix.side }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[7]/if", "always()"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[8]/if", "always()"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[8]/with/name", "${{ matrix.side }}"),
+    ("speed-guards.yml", "jobs/node-oracle/steps/[8]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "jobs/plan/outputs/base", "${{ steps.commits.outputs.base }}"),
+    ("speed-guards.yml", "jobs/plan/outputs/cargo_fuzz", "${{ steps.plan.outputs.cargo_fuzz }}"),
+    ("speed-guards.yml", "jobs/plan/outputs/fuzz_count", "${{ steps.plan.outputs.fuzz_count }}"),
+    ("speed-guards.yml", "jobs/plan/outputs/fuzz_matrix", "${{ steps.plan.outputs.fuzz_matrix }}"),
+    ("speed-guards.yml", "jobs/plan/outputs/fuzz_toolchain", "${{ steps.plan.outputs.fuzz_toolchain }}"),
+    ("speed-guards.yml", "jobs/plan/outputs/head", "${{ steps.commits.outputs.head }}"),
+    ("speed-guards.yml", "jobs/plan/steps/[1]/env/BASE", "${{ inputs.base }}"),
+    ("speed-guards.yml", "jobs/plan/steps/[1]/env/HEAD", "${{ inputs.head }}"),
+    ("speed-guards.yml", "jobs/plan/steps/[2]/env/BASE", "${{ steps.commits.outputs.base }}"),
+    ("speed-guards.yml", "jobs/plan/steps/[2]/env/HEAD", "${{ steps.commits.outputs.head }}"),
+    ("speed-guards.yml", "jobs/plan/steps/[3]/with/path", "${{ runner.temp }}"),
+    ("speed-guards.yml", "run-name", "${{ inputs.base }}"),
+    ("speed-guards.yml", "run-name", "${{ inputs.head }}"),
     ("docs.yml", "jobs/release-checks/if", "github.event_name == 'workflow_dispatch'"),
     ("release-checks.yml", "jobs/package/outputs/toolchain", "${{ steps.toolchain.outputs.version }}"),
     ("release-checks.yml", "jobs/package/steps/[5]/env/TAG", "${{ needs.tag.outputs.tag }}"),
@@ -1585,7 +1717,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs (an
 /// action's commit id and version read as `support/action_pins.rs` writes them: the workflow's
 /// alone, held by `arch_ci_scanning_1342.rs`).
-const HOLDERS: [(&str, &str, &str); 19] = [
+const HOLDERS: [(&str, &str, &str); 20] = [
     ("advisories.yml", "jobs/advisories", "79b6ece481fab5dc"),
     ("bench.yml", "jobs/benchmarks", "94ffb1fede3a8cf4"),
     ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
@@ -1597,6 +1729,11 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "e20a4169e1dcea32"),
+    (
+        "speed-guards.yml",
+        "jobs/mutation-probe",
+        "a8afedadad90a98b",
+    ),
     ("weekly.yml", "jobs/bench", "dd4b4ebd56fa7f33"),
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),

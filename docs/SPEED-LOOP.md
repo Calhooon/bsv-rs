@@ -55,7 +55,25 @@ baseline is not a measurement of the current PR").
 7. The guards, green on B: the node-parity vectors and the conformance corpus
    with every verdict and error text unchanged, a differential against the
    code it replaces, the fuzz targets that reach it, and the mutation pass
-   over the changed lines.
+   over the changed lines. One dispatch runs every guard but the
+   differential on the hosted runners,
+   `gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> -f rows='<ids>'`
+   (#1344): the conformance corpus and the node's fixtures (the `vectors`
+   step of each commit's own `ci.yml`) and the node oracle's harness at each
+   commit's own pin, on A and on B; the fuzz targets the diff from A to B
+   reaches, ten minutes each on B; and the nightly's probe of the diff from A
+   to B, dispatched and waited for. Its artifact `guards` holds
+   `guards.json`, every guard with its verdict (B's; A's outcome beside it),
+   and the run is red when a guard is, naming it. The plan reads the fuzz
+   targets from B's tree, and a guard run on both commits is red when A's and
+   B's pins differ (the corpus and fixture commits `ci.yml` names, its
+   `vectors` step, the shared vectors, the conformance census files and
+   every test file either commit's `vectors` step runs, the node oracle's
+   pin and column), naming them: a speed change moves no pin,
+   and a pair that must move one is measured after the pin has landed on its
+   own. The probe's guard is green on complete evidence alone: a missed
+   mutant is listed in the probe's run, linked from `guards.json`, and read
+   before the `KEEP`. The differential is the change's own test.
 
 **What decides.** The tool's rule for a regression is a share and an absolute
 floor in both of two attempts: a median over +5% and over 50 ns. A win is the

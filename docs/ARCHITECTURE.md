@@ -155,6 +155,12 @@ arm64 macOS runner is `macos-arm64.yml` (#792), started by a dispatch alone
 (`weekly.yml`'s, once a week, or by hand). It gates nothing: `release.yml` does
 not call it and no required check is one of its jobs
 (`tests/arch_ci_macos_arm64_leg_792.rs`).
+A speed change's guards run in `speed-guards.yml` (#1344), started by a dispatch
+alone with the change's two commits: the conformance corpus and the node oracle on
+both (red when the two commits' pins differ), the fuzz targets the diff reaches and
+the nightly's probe of the diff on the head. It gates nothing: no pull request, push
+or tag starts it and no required check is one of its jobs
+(`tests/arch_speed_guards_1344.rs`).
 CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measurement
 started by its weekly schedule or a dispatch alone: no pull request runs it and no
 required check is one of its jobs; it analyses without a build and keeps its results as

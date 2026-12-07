@@ -1,0 +1,558 @@
+name: speed-guards
+run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
+
+# The guards of a speed change (#1344; docs/SPEED-LOOP.md, "The rule", item 7), run on its two
+# commits before it is measured: A (`base`, the commit without the change) and B (`head`, the
+# commit with it). Started by a dispatch alone; it gates nothing (no pull request, push or tag
+# starts it, no workflow calls it and no protection requires one of its jobs). Its logic is
+# .github/scripts/speed_guards.py (held by test_speed_guards.py), always the dispatched commit's
+# copy: a commit under test is a tree measured, never the scripts that judge it.
+#
+# - conformance: the `vectors` step of each commit's own ci.yml (the ts-stack corpus and the
+#   node's fixtures at the commits that ci.yml checks out), on A and on B;
+# - node-oracle: the node oracle's harness over its nine corpora at each commit's own pin,
+#   judged against that commit's column (the `sibling` job of ci.yml), on A and on B;
+# - fuzz: the fuzz targets the diff from A to B reaches, ten minutes each on B, as the
+#   nightly's fuzz job builds them;
+# - mutation-probe: the nightly's probe of the diff from A to B (`probe_base` A, `probe_head`
+#   B), dispatched and waited for: the one job holding `actions: write`.
+#
+# The plan reads the fuzz targets, their sanitizer and features, and the toolchain from B's tree,
+# and each commit's pins from its own tree: a guard run on both commits is red when A's and B's
+# pins differ (the corpus and fixture commits, the fixture list and the `vectors` step of ci.yml,
+# the files under tests/vectors/ and tests/conformance_* and every test file either commit's
+# vectors step runs; the node oracle's PIN and column), so B
+# is never judged against a pin it moves. The probe's guard reads that the probe ran to its end
+# with its evidence whole, never that a mutation pass is clean.
+#
+# A guard's verdict is B's (A's outcome is written beside it). The record is the artifact
+# `guards`, one file, guards.json, with every guard and its verdict; the run is red when a
+# guard is, and the last job names each red guard. Each guard job writes its cell (a small
+# JSON) as an artifact kept one day, which the last job reads.
+#
+#   gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> [-f rows='<id> <id>']
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: A, the commit without the change - a full sha, or a branch of this repository
+        required: true
+      head:
+        description: B, the commit with the change - a full sha on a branch of this repository, or such a branch (the probe refuses a head of another repository)
+        required: true
+      rows:
+        description: The rows the change claims, by their ids in run.json, separated by spaces or commas (written into guards.json; the measurement itself is the quiet host's, docs/SPEED-LOOP.md)
+        required: false
+        default: ''
+
+# Every job names its own permissions; only the probe's dispatch writes (actions).
+permissions: {}
+
+# One run at a time per pair, never cancelled in progress: a second dispatch of the same pair
+# waits for the earlier one.
+concurrency:
+  group: speed-guards ${{ inputs.base }} ${{ inputs.head }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+# bash with -eo pipefail on every step, so a command piped into `tee` fails its step
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.commits.outputs.base }}
+      head: ${{ steps.commits.outputs.head }}
+      fuzz_matrix: ${{ steps.plan.outputs.fuzz_matrix }}
+      fuzz_count: ${{ steps.plan.outputs.fuzz_count }}
+      fuzz_toolchain: ${{ steps.plan.outputs.fuzz_toolchain }}
+      cargo_fuzz: ${{ steps.plan.outputs.cargo_fuzz }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # each input read as a branch of this repository, else as a commit the history holds;
+      # a name that is neither ends the run
+      - name: Read the two commits
+        id: commits
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          resolve() {
+            git rev-parse --verify --quiet "refs/remotes/origin/$1^{commit}" \
+              || git rev-parse --verify --quiet "$1^{commit}" \
+              || { echo "::error::$2 \`$1\` names no branch of this repository and no commit it holds" >&2; return 1; }
+          }
+          base="$(resolve "$BASE" base)"
+          head="$(resolve "$HEAD" head)"
+          echo "A: $base; B: $head"
+          printf '%s\n' "base=$base" "head=$head" >> "$GITHUB_OUTPUT"
+
+      # the fuzz targets, their sanitizer and features, and the toolchain read from B's tree, the
+      # pins from each commit's own tree, by the dispatched commit's script
+      - name: Plan the guards
+        id: plan
+        env:
+          BASE: ${{ steps.commits.outputs.base }}
+          HEAD: ${{ steps.commits.outputs.head }}
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/a" "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/b" "$HEAD"
+          python3 -I -B .github/scripts/speed_guards.py plan --base "$BASE" --head "$HEAD" \
+            --root "$RUNNER_TEMP/b" --base-tree "$RUNNER_TEMP/a" --output "$RUNNER_TEMP/plan" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Upload the plan
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: speed-guards-plan
+          path: ${{ runner.temp }}/plan/plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  conformance:
+    name: conformance (${{ matrix.side }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    env:
+      SHA: ${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}
+      BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
+      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # the commits the tree's own ci.yml checks the corpus and the fixtures out at, and its
+      # fixture list (a multi-line output)
+      - name: Read the tree's pins
+        id: pins
+        run: python3 -I -B guards/.github/scripts/speed_guards.py pins --ci tree/.github/workflows/ci.yml | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check out the ts-stack conformance corpus
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bsv-blockchain/ts-stack
+          ref: ${{ steps.pins.outputs.ts_stack }}
+          path: ts-stack
+          sparse-checkout: conformance
+          persist-credentials: false
+
+      - name: Check out the node's fixtures and flag sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: ${{ steps.pins.outputs.bitcoin_sv }}
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ steps.pins.outputs.node_fixtures }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      # the tree's own `vectors` step, read from its ci.yml and run in the tree
+      - name: conformance
+        id: guard
+        working-directory: tree
+        run: |
+          set -euo pipefail
+          test -f Cargo.lock || cargo generate-lockfile
+          python3 -I -B ../guards/.github/scripts/speed_guards.py vectors-step --ci .github/workflows/ci.yml \
+            --output "$RUNNER_TEMP/vectors.sh"
+          bash "$RUNNER_TEMP/vectors.sh"
+
+      - name: Write the cell
+        if: always()
+        env:
+          SIDE: ${{ matrix.side }}
+          OUTCOME: ${{ steps.guard.outcome }}
+        run: |
+          python3 -I -B guards/.github/scripts/speed_guards.py cell --guard conformance --side "$SIDE" \
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --output "$RUNNER_TEMP/cell/conformance-$SIDE.json"
+
+      - name: Upload the cell
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: guard-conformance-${{ matrix.side }}
+          path: ${{ runner.temp }}/cell/
+          if-no-files-found: error
+          retention-days: 1
+
+  node-oracle:
+    name: node-oracle (${{ matrix.side }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    env:
+      SHA: ${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # the tree's pin: 40 lower-case hex digits and a newline, nothing else
+      - name: Read the tree's pin
+        id: pin
+        run: |
+          set -euo pipefail
+          pin="$(cat tree/tests/sibling/PIN)"
+          printf '%s\n' "$pin" | cmp -s - tree/tests/sibling/PIN
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "sibling=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the sibling at the pin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ steps.pin.outputs.sibling }}
+          path: sibling
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /harness/
+            /docs/PROVENANCE.md
+            /corpus/seed/
+            /corpus/flow/
+            /corpus/arith/
+            /corpus/stack/
+            /corpus/crypto/
+            /corpus/bytes/
+            /corpus/eras/
+            /corpus/gen/
+            /corpus/tx/
+
+      # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: 1.95.0
+
+      - name: Restore the harness's build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: sibling
+          workspaces: sibling/harness -> ../../sibling-target
+          save-if: false
+
+      # VERDICTS and REASONS against the tree's own column, by the dispatched harness script
+      - name: node-oracle
+        id: guard
+        env:
+          PIN: ${{ steps.pin.outputs.sibling }}
+        run: |
+          set -euo pipefail
+          test "$(git -C sibling rev-parse HEAD)" = "$PIN"
+          python3 -I -B guards/.github/scripts/sibling_harness.py run --tree tree --sibling sibling \
+            --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \
+            --column tree/tests/sibling/column.json
+
+      - name: Write the cell
+        if: always()
+        env:
+          SIDE: ${{ matrix.side }}
+          OUTCOME: ${{ steps.guard.outcome }}
+        run: |
+          python3 -I -B guards/.github/scripts/speed_guards.py cell --guard node-oracle --side "$SIDE" \
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --output "$RUNNER_TEMP/cell/node-oracle-$SIDE.json"
+
+      - name: Upload the cell
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: guard-node-oracle-${{ matrix.side }}
+          path: ${{ runner.temp }}/cell/
+          if-no-files-found: error
+          retention-days: 1
+
+  # the targets the plan chose from the diff's paths, ten minutes each on B from the checked-in
+  # corpus, built as the nightly's fuzz job builds them (its toolchain, cargo-fuzz's version and
+  # each target's sanitizer and features, read from B's nightly.yml by the plan); a crash, an
+  # out-of-memory or a timeout input, or a run that does not end cleanly, is red
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    needs: plan
+    if: needs.plan.outputs.fuzz_count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # the figure of every matrix that does not read the nightly's plan (#791)
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.fuzz_matrix) }}
+    env:
+      SHA: ${{ needs.plan.outputs.head }}
+      FUZZ_TOOLCHAIN: ${{ needs.plan.outputs.fuzz_toolchain }}
+      CARGO_FUZZ_VERSION: ${{ needs.plan.outputs.cargo_fuzz }}
+      FUZZ_SANITIZER: ${{ matrix.sanitizer }}
+      FUZZ_FEATURES: ${{ matrix.features }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Check out B
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked --root "$RUNNER_TEMP/tools"
+
+      - name: fuzz
+        id: guard
+        working-directory: tree
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET"
+          mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/artifacts" "fuzz/corpus/$TARGET"
+          status=0
+          cargo fuzz run -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET" "$RUNNER_TEMP/new" "fuzz/corpus/$TARGET" -- \
+            -fork=2 -ignore_crashes=1 -max_total_time=600 \
+            -artifact_prefix="$RUNNER_TEMP/artifacts/" > "$RUNNER_TEMP/fuzz.log" 2>&1 || status=$?
+          tail -n 40 "$RUNNER_TEMP/fuzz.log"
+          found="$(find "$RUNNER_TEMP/artifacts" -type f \( -name 'crash-*' -o -name 'oom-*' -o -name 'timeout-*' \) | wc -l)"
+          echo "libFuzzer exited $status; inputs that crashed, ran out of memory or timed out: $found"
+          [ "$status" -eq 0 ] && [ "$found" -eq 0 ]
+
+      - name: Upload the crash inputs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crashes-${{ matrix.target }}
+          path: ${{ runner.temp }}/artifacts
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Write the cell
+        if: always()
+        env:
+          OUTCOME: ${{ steps.guard.outcome }}
+        run: |
+          python3 -I -B guards/.github/scripts/speed_guards.py cell --guard fuzz --side head \
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --detail "target=$TARGET" \
+            --output "$RUNNER_TEMP/cell/fuzz-$TARGET.json"
+
+      - name: Upload the cell
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: guard-fuzz-${{ matrix.target }}
+          path: ${{ runner.temp }}/cell/
+          if-no-files-found: error
+          retention-days: 1
+
+  # the nightly's probe of the diff from A to B, dispatched on this run's ref and waited for:
+  # its run is the bot's, listed after the dispatch (as the nightly's own waits read theirs);
+  # the wait gives up at 230 minutes, inside the job's 240, and a run still in progress then
+  # is a red guard with no verdict
+  mutation-probe:
+    name: mutation-probe
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      actions: write
+      contents: read
+    env:
+      SHA: ${{ needs.plan.outputs.head }}
+    steps:
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: mutation-probe
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch "$REF" \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" \
+            -f mode=incremental -f probe_base="$BASE" -f probe_head="$SHA"
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            count="$(jq length <<<"$new")"
+            if [ "$count" -gt 1 ]; then
+              echo "::warning::$count new nightly.yml dispatch runs by github-actions[bot]: $(jq -c '[.[].databaseId]' <<<"$new"); watching the one created nearest after the dispatch"
+            fi
+            if [ "$count" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "::error::no new nightly.yml dispatch run by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          url="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+          printf '%s\n' "run=$run" "url=$url" >> "$GITHUB_OUTPUT"
+          echo "the probe's run: $run $url"
+          budget="$((230 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0) ;;
+            124) echo "::warning::gave up waiting for the probe's run $run at 230 minutes (exit 124)" ;;
+            *)
+              echo "::error::watching the probe's run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "the probe's run $run: ${conclusion:-in progress}"
+          if [ "$conclusion" != success ]; then
+            echo "::error::the probe's run $run concluded ${conclusion:-nothing (still in progress)}"
+            exit 1
+          fi
+
+      - name: Write the cell
+        if: always()
+        env:
+          OUTCOME: ${{ steps.guard.outcome }}
+          RUN: ${{ steps.guard.outputs.run }}
+          URL: ${{ steps.guard.outputs.url }}
+        run: |
+          python3 -I -B guards/.github/scripts/speed_guards.py cell --guard mutation-probe --side head \
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --detail "run=$RUN" --detail "url=$URL" \
+            --output "$RUNNER_TEMP/cell/mutation-probe.json"
+
+      - name: Upload the cell
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: guard-mutation-probe
+          path: ${{ runner.temp }}/cell/
+          if-no-files-found: error
+          retention-days: 1
+
+  # every guard's cell read into guards.json; a cell missing is a red guard
+  guards:
+    name: guards
+    needs: [plan, conformance, node-oracle, fuzz, mutation-probe]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the dispatched scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: speed-guards-plan
+          path: ${{ runner.temp }}/plan
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: guard-*
+          path: ${{ runner.temp }}/cells
+          merge-multiple: true
+
+      - name: Judge the guards
+        env:
+          ROWS: ${{ inputs.rows }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cells" "$RUNNER_TEMP/guards"
+          python3 -I -B guards/.github/scripts/speed_guards.py verdict --cells "$RUNNER_TEMP/cells" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --rows "$ROWS" --output "$RUNNER_TEMP/guards/guards.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload guards.json
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: guards
+          path: ${{ runner.temp }}/guards/guards.json
+          if-no-files-found: error
+          retention-days: 90
