@@ -56,8 +56,6 @@ use crate::primitives::encoding::to_hex;
 use crate::primitives::hash::sha512_hmac;
 use crate::primitives::BigNumber;
 use crate::primitives::PrivateKey;
-use rand::rngs::OsRng;
-use rand::RngCore;
 
 #[path = "shamir_legacy.rs"]
 mod legacy;
@@ -445,7 +443,9 @@ pub(crate) fn refuse_degenerate_xs(
 ///
 /// In the reference's words, in its order: `threshold must be at least 2`,
 /// `totalShares must be at least 2`, `threshold should be less than or equal
-/// to totalShares`, `threshold and totalShares cannot exceed 255`.
+/// to totalShares`, `threshold and totalShares cannot exceed 255`. A failed
+/// draw of the platform's random source, of a coefficient, the seed or a
+/// coordinate, is `CryptoError` (`the platform random source failed: ...`).
 ///
 /// # Example
 ///
@@ -464,15 +464,33 @@ pub(crate) fn refuse_degenerate_xs(
 pub fn split_private_key(key: &PrivateKey, threshold: usize, total: usize) -> Result<KeyShares> {
     // a_1..a_{t-1}: random scalars, never zero (the `_with` form checks)
     let draws = 1..threshold.clamp(1, MAX_SHARES);
-    let coefficients: Vec<[u8; 32]> = draws.map(|_| PrivateKey::random().to_bytes()).collect();
+    let coefficients: Vec<[u8; 32]> = draws
+        .map(|_| {
+            crate::primitives::random::try_key_by_rejection(|bytes| {
+                PrivateKey::from_bytes(bytes).ok().map(|key| key.to_bytes())
+            })
+        })
+        .collect::<Result<_>>()?;
     let mut seed = [0u8; 64];
-    OsRng.fill_bytes(&mut seed);
+    crate::primitives::random::try_fill(&mut seed)?;
+    // A failed draw ends the procedure (`None`) and is answered as the source's
+    // own error, never as the draws' exhaustion.
+    let failed = std::cell::Cell::new(None);
     let fresh = || {
         let mut draw = [0u8; 32];
-        OsRng.fill_bytes(&mut draw);
-        Some(draw)
+        match crate::primitives::random::try_fill(&mut draw) {
+            Ok(()) => Some(draw),
+            Err(error) => {
+                failed.set(Some(error));
+                None
+            }
+        }
     };
-    split(key, threshold, total, &coefficients, &seed, fresh)
+    let shares = split(key, threshold, total, &coefficients, &seed, fresh);
+    match failed.into_inner() {
+        Some(error) => Err(error),
+        None => shares,
+    }
 }
 
 /// [`split_private_key`] with its draws given: the coefficients `a_1..a_{t-1}`

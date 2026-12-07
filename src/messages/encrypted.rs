@@ -23,6 +23,12 @@ use super::ENCRYPTED_VERSION;
 ///
 /// Where ciphertext is: `[IV: 32] [encrypted_data] [GCM_tag: 16]`
 ///
+/// # Errors
+///
+/// `CryptoError` where the platform's random source refuses a draw: the key
+/// ID's (`the platform random source failed: ...`) or the IV's
+/// (`Failed to generate IV: ...`).
+///
 /// # Example
 ///
 /// ```rust
@@ -36,10 +42,9 @@ use super::ENCRYPTED_VERSION;
 /// ```
 pub fn encrypt(message: &[u8], sender: &PrivateKey, recipient: &PublicKey) -> Result<Vec<u8>> {
     // Generate random 32-byte key ID and IV
-    let key_id: [u8; 32] = rand::random();
+    let key_id: [u8; 32] = crate::primitives::random::try_bytes32()?;
     let mut iv = [0u8; 32];
-    getrandom::getrandom(&mut iv)
-        .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {e}")))?;
+    crate::primitives::random::try_fill_worded(&mut iv, "Failed to generate IV")?;
     encrypt_with(message, sender, recipient, key_id, iv)
 }
 

@@ -6,13 +6,13 @@
 
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::merkle_path_walk::hash_pair;
 
 fn random_hash(rng: &mut StdRng) -> MerkleHash {
-    MerkleHash::from_wire_bytes(rng.gen())
+    MerkleHash::from_wire_bytes(rng.random())
 }
 
 /// A full block tree of `n` leaves, level 0 to the root.

@@ -152,6 +152,11 @@ impl Mnemonic {
     ///
     /// A new `Mnemonic` instance with random entropy.
     ///
+    /// # Errors
+    ///
+    /// `CryptoError` where the platform's random source refuses the draw
+    /// (`failed to generate entropy: ...`).
+    ///
     /// # Example
     ///
     /// ```rust
@@ -163,8 +168,7 @@ impl Mnemonic {
     pub fn new(word_count: WordCount) -> Result<Self> {
         let entropy_len = word_count.entropy_bytes();
         let mut entropy = vec![0u8; entropy_len];
-        getrandom::getrandom(&mut entropy)
-            .map_err(|e| Error::CryptoError(format!("failed to generate entropy: {e}")))?;
+        crate::primitives::random::try_fill_worded(&mut entropy, "failed to generate entropy")?;
         Self::from_entropy(&entropy)
     }
 

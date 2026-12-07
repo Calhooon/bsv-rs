@@ -127,7 +127,7 @@ impl BuildHasher for SeededState {
 }
 
 /// The key a state takes at its first hash: the per-process key pair, drawn
-/// once through `getrandom` and cached for the life of the process, so every
+/// once through the crate's random source (`primitives::random`) and cached for the life of the process, so every
 /// [`SeededState`] keyed after the draw shares it.
 ///
 /// A host whose randomness source refuses the draw is never a panic and never
@@ -146,7 +146,7 @@ fn process_seed() -> (u64, u64) {
 
 /// The draw through the crate's randomness source.
 fn draw_os(bytes: &mut [u8; 16]) -> bool {
-    getrandom::getrandom(bytes).is_ok()
+    crate::primitives::random::try_fill(bytes).is_ok()
 }
 
 /// [`process_seed`] over a given cache and draw, so a test holds a cache of

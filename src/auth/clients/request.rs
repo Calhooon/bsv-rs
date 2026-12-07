@@ -4,11 +4,10 @@
 use super::{auth_fetch::AuthFetchOptions, response::words};
 use crate::primitives::SeededHashMap;
 use crate::{primitives::Writer, Result};
-use rand::RngCore;
 
 pub(super) fn serialize(url: &url::Url, options: &AuthFetchOptions) -> Result<Vec<u8>> {
     let mut id = [0; 32];
-    rand::thread_rng().fill_bytes(&mut id);
+    crate::primitives::random::try_fill(&mut id)?;
     let mut writer = Writer::new();
     writer.write_bytes(&id);
     let method = options.method.as_deref().unwrap_or("GET");

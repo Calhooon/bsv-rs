@@ -21,6 +21,7 @@ pub mod hash;
 pub mod hash_state;
 pub(crate) mod narrow;
 pub mod p256;
+pub(crate) mod random;
 pub mod symmetric;
 pub mod u256;
 

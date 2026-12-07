@@ -10,7 +10,7 @@
 
 use bsv_rs::primitives::hash::{sha256, sha256d, Sha256, Sha256d};
 use rand::rngs::StdRng;
-use rand::{Rng, RngCore, SeedableRng};
+use rand::{Rng, RngExt, SeedableRng};
 use std::path::{Path, PathBuf};
 
 const SEED: u64 = 0x0061_5EED;
@@ -60,7 +60,7 @@ fn chunkings(len: usize, rng: &mut StdRng) -> Vec<(String, Vec<usize>)> {
     let mut random = Vec::new();
     let mut left = len;
     while left > 0 {
-        let take = rng.gen_range(1..=left.min(70_000));
+        let take = rng.random_range(1..=left.min(70_000));
         random.push(take);
         left -= take;
     }
@@ -162,7 +162,7 @@ fn generated_buffers_of_0_to_300000_bytes_hash_the_same_chunked() {
     let mut sizes: Vec<usize> = vec![
         0, 1, 7, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129, 65_535, 65_536, 65_537, 300_000,
     ];
-    sizes.extend((0..40).map(|_| rng.gen_range(0..=300_000)));
+    sizes.extend((0..40).map(|_| rng.random_range(0..=300_000)));
     for size in sizes {
         let mut data = vec![0u8; size];
         rng.fill_bytes(&mut data);

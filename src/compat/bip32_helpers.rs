@@ -14,6 +14,12 @@ use crate::primitives::ec::PublicKey;
 /// # Returns
 ///
 /// A new master extended key generated from random entropy
+///
+/// # Errors
+///
+/// `InvalidExtendedKey` for a seed length outside 16 to 64 bytes; `CryptoError`
+/// where the platform's random source refuses the draw
+/// (`Failed to generate random seed: ...`).
 pub fn generate_hd_key(seed_length: usize, network: Network) -> Result<ExtendedKey> {
     if !(MIN_SEED_BYTES..=MAX_SEED_BYTES).contains(&seed_length) {
         return Err(Error::InvalidExtendedKey(format!(
@@ -22,8 +28,7 @@ pub fn generate_hd_key(seed_length: usize, network: Network) -> Result<ExtendedK
     }
 
     let mut seed = vec![0u8; seed_length];
-    getrandom::getrandom(&mut seed)
-        .map_err(|e| Error::CryptoError(format!("Failed to generate random seed: {e}")))?;
+    crate::primitives::random::try_fill_worded(&mut seed, "Failed to generate random seed")?;
 
     ExtendedKey::new_master(&seed, network)
 }

@@ -13,7 +13,7 @@ mod linear_root_equivalence_tests {
     use super::*;
     use rand::rngs::StdRng;
     use rand::seq::SliceRandom;
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     /// The 0.3.34 `hash_pair` on the typed hashes of #843: the legacy forms
     /// below are the 0.3.34 walks retyped, a leaf one of the three forms a
@@ -184,7 +184,7 @@ mod linear_root_equivalence_tests {
     // ---- the generators ----
 
     fn random_hash(rng: &mut StdRng) -> MerkleHash {
-        MerkleHash::from_display_bytes(rng.gen())
+        MerkleHash::from_display_bytes(rng.random())
     }
 
     /// A leaf holding `hash`, flagged as a transaction id or not.
@@ -203,7 +203,7 @@ mod linear_root_equivalence_tests {
         path[0].push(MerklePathLeaf::new_txid(index, random_hash(rng).as_txid()));
         for (h, level) in path.iter_mut().enumerate() {
             let offset = (index >> h) ^ 1;
-            if offset % 2 == 1 && rng.gen_ratio(1, 6) {
+            if offset % 2 == 1 && rng.random_ratio(1, 6) {
                 level.push(MerklePathLeaf::new_duplicate(offset));
             } else {
                 level.push(MerklePathLeaf::new(offset, random_hash(rng)));
@@ -252,7 +252,7 @@ mod linear_root_equivalence_tests {
         let mut path = vec![Vec::new(); height];
         if flat {
             for (i, hash) in levels[0].iter().enumerate() {
-                path[0].push(hashed(base + i as u64, hash.unwrap(), rng.gen_bool(0.7)));
+                path[0].push(hashed(base + i as u64, hash.unwrap(), rng.random_bool(0.7)));
             }
             return path;
         }
@@ -268,8 +268,8 @@ mod linear_root_equivalence_tests {
                     let is_node = nodes.contains(&o);
                     if h == 0 && is_node {
                         let hash = levels[0][o as usize].unwrap();
-                        level.push(hashed(at(o), hash, rng.gen_bool(0.8)));
-                    } else if !is_node || (extra && rng.gen_ratio(1, 4)) {
+                        level.push(hashed(at(o), hash, rng.random_bool(0.8)));
+                    } else if !is_node || (extra && rng.random_ratio(1, 4)) {
                         if o >= width {
                             level.push(MerklePathLeaf::new_duplicate(at(o)));
                         } else {
@@ -290,13 +290,16 @@ mod linear_root_equivalence_tests {
     /// Damages a path: a lost leaf, a changed hash, a stray leaf, a duplicate
     /// offset, a level-0 hash repeated at another offset, a flipped flag.
     fn damage(rng: &mut StdRng, path: &mut [Vec<MerklePathLeaf>]) {
-        let h = rng.gen_range(0..path.len());
+        let h = rng.random_range(0..path.len());
         if path[h].is_empty() {
-            path[h].push(MerklePathLeaf::new(rng.gen_range(0..64), random_hash(rng)));
+            path[h].push(MerklePathLeaf::new(
+                rng.random_range(0..64),
+                random_hash(rng),
+            ));
             return;
         }
-        let i = rng.gen_range(0..path[h].len());
-        match rng.gen_range(0..7) {
+        let i = rng.random_range(0..path[h].len());
+        match rng.random_range(0..7) {
             0 => {
                 path[h].remove(i);
             }
@@ -317,7 +320,7 @@ mod linear_root_equivalence_tests {
                 path[h].push(copy);
             }
             4 if !path[0].is_empty() => {
-                let hash = path[0][rng.gen_range(0..path[0].len())].hash();
+                let hash = path[0][rng.random_range(0..path[0].len())].hash();
                 let offset = path[0].iter().map(|l| l.offset).max().unwrap() + 1;
                 path[0].push(match hash {
                     Some(hash) => MerklePathLeaf::new_txid(offset, hash.as_txid()),
@@ -345,45 +348,45 @@ mod linear_root_equivalence_tests {
 
     /// A random path of one of the shapes, damaged or not.
     fn random_path(rng: &mut StdRng) -> Vec<Vec<MerklePathLeaf>> {
-        let mut path = match rng.gen_range(0..5) {
+        let mut path = match rng.random_range(0..5) {
             0 => {
-                let height = rng.gen_range(1..=64);
+                let height = rng.random_range(1..=64);
                 let span = height.min(40) as u32;
-                let index = rng.gen_range(0..1u64 << span);
+                let index = rng.random_range(0..1u64 << span);
                 single_path(rng, height, index)
             }
             arm @ (1 | 2) => {
-                let n: usize = rng.gen_range(1..=[80, 32][arm - 1]); // 80 in both until #670
-                let count = rng.gen_range(1..=n);
+                let n: usize = rng.random_range(1..=[80, 32][arm - 1]); // 80 in both until #670
+                let count = rng.random_range(1..=n);
                 let block = usize::BITS - (n - 1).leading_zeros();
                 let height = (block as usize).max(1);
-                let extra = rng.gen_bool(0.3);
+                let extra = rng.random_bool(0.3);
                 compound_path(rng, n, count, height, 0, extra, false)
             }
             3 => {
                 // A block's subtree placed high: offsets up to 2^40, up to 64 levels.
-                let n: usize = rng.gen_range(1..=32); // 64 until #670
-                let count = rng.gen_range(1..=n);
+                let n: usize = rng.random_range(1..=32); // 64 until #670
+                let count = rng.random_range(1..=n);
                 let block = (usize::BITS - (n - 1).leading_zeros()) as usize;
-                let height = rng.gen_range(block.max(1) + 1..=64);
+                let height = rng.random_range(block.max(1) + 1..=64);
                 let span = (height.min(40) - block) as u32;
-                let base = rng.gen_range(0..1u64 << span) << block;
-                let extra = rng.gen_bool(0.3);
+                let base = rng.random_range(0..1u64 << span) << block;
+                let extra = rng.random_bool(0.3);
                 compound_path(rng, n, count, height, base, extra, false)
             }
             _ => {
-                let k = rng.gen_range(0..8);
-                let n = rng.gen_range(1..=1usize << k);
-                let height = rng.gen_range(1..=k + 2);
+                let k = rng.random_range(0..8);
+                let n = rng.random_range(1..=1usize << k);
+                let height = rng.random_range(1..=k + 2);
                 compound_path(rng, n, n, height, 0, false, true)
             }
         };
-        if rng.gen_bool(0.4) {
-            for _ in 0..rng.gen_range(1..=3) {
+        if rng.random_bool(0.4) {
+            for _ in 0..rng.random_range(1..=3) {
                 damage(rng, &mut path);
             }
         }
-        if rng.gen_bool(0.5) {
+        if rng.random_bool(0.5) {
             for level in path.iter_mut() {
                 level.shuffle(rng);
             }

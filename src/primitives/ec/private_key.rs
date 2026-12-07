@@ -11,8 +11,6 @@ use k256::ecdsa::signature::hazmat::PrehashSigner;
 use k256::ecdsa::SigningKey;
 use k256::elliptic_curve::zeroize::Zeroizing;
 use k256::{NonZeroScalar, SecretKey};
-use rand::rngs::OsRng;
-use rand::RngCore;
 
 use super::{PublicKey, Signature};
 
@@ -42,16 +40,20 @@ impl PrivateKey {
     /// let key = PrivateKey::random();
     /// assert_eq!(key.to_bytes().len(), 32);
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// Where the platform's random source refuses the draw, with the message
+    /// `Error: <reason>`: the signature cannot fail, and the key is never drawn
+    /// from another source.
     pub fn random() -> Self {
         // Rejection sampling over the OS CSPRNG, as k256 0.13's `SecretKey::random`
         // sampled: 32 uniform bytes are a key unless they are zero or at least n.
-        loop {
-            let mut bytes = Zeroizing::new([0u8; 32]);
-            OsRng.fill_bytes(&mut bytes[..]);
-            if let Ok(inner) = SecretKey::from_slice(&bytes[..]) {
-                return Self { inner };
-            }
-        }
+        crate::primitives::random::key_by_rejection(|bytes| {
+            SecretKey::from_slice(bytes)
+                .ok()
+                .map(|inner| Self { inner })
+        })
     }
 
     /// Creates a private key from raw 32-byte secret.

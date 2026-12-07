@@ -26,7 +26,6 @@ use crate::wallet::{
     VerifySignatureArgs, WalletInterface,
 };
 use crate::{Error, Result};
-use rand::RngCore;
 use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
@@ -358,10 +357,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
 
         // Use simple random bytes for message nonce (not HMAC-based)
         // This matches TypeScript's behavior: Utils.toBase64(Random(32))
-        let mut random_bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut random_bytes);
-        let msg_nonce = to_base64(&random_bytes);
-        msg.nonce = Some(msg_nonce);
+        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
 
         msg.your_nonce = session.peer_nonce.clone();
         msg.payload = Some(message.to_vec());

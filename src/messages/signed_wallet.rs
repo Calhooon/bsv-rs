@@ -39,6 +39,10 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// verifier cannot be checked without that verifier's private key, so it is
 /// returned as signed.
 ///
+/// A failed draw of the key ID from the platform's random source is
+/// `CryptoError` (`the platform random source failed: ...`), before any
+/// wallet call.
+///
 /// # Example
 ///
 /// ```rust
@@ -60,7 +64,7 @@ pub async fn sign_with_wallet<W: WalletInterface + ?Sized>(
     verifier: Option<&PublicKey>,
     originator: Option<&str>,
 ) -> Result<Vec<u8>> {
-    let key_id: [u8; 32] = rand::random();
+    let key_id: [u8; 32] = crate::primitives::random::try_bytes32()?;
     sign_with_wallet_key_id(message, wallet, verifier, originator, key_id).await
 }
 

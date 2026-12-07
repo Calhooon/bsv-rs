@@ -91,6 +91,9 @@ impl MasterCertificate {
     /// `:292-298`; bsv-rs#297). The fields are taken in the map's order, the
     /// reference's `Object.entries` (`:270`; #394).
     ///
+    /// A failed draw of a field's key from the platform's random source is
+    /// `CryptoError` (`the platform random source failed: ...`).
+    ///
     /// # Returns
     /// Tuple of (`encrypted_fields`, `master_keyring`)
     pub async fn create_certificate_fields<W: WalletInterface>(
@@ -115,7 +118,11 @@ impl MasterCertificate {
                     "Certificate plaintext field {field_name} exceeds the maximum of {MAX_DECRYPTED_FIELD_BYTES} bytes"
                 )));
             }
-            let field_key = SymmetricKey::random();
+            let field_key = {
+                let mut key = k256::elliptic_curve::zeroize::Zeroizing::new([0u8; 32]);
+                crate::primitives::random::try_fill(&mut key[..])?;
+                SymmetricKey::from_bytes(&key[..])?
+            };
             let encrypted_value = dense_bytes(
                 field_key.encrypt(plain_value.as_bytes())?,
                 &format!("Encrypted certificate field {field_name}"),
@@ -345,6 +352,9 @@ impl MasterCertificate {
 
     /// Issues a new certificate for a subject.
     ///
+    /// Without a serial number, a failed draw of one from the platform's random
+    /// source is `CryptoError` (`the platform random source failed: ...`).
+    ///
     /// # Arguments
     /// * `certifier_wallet` - Certifier's wallet for signing and encryption
     /// * `certifier_key` - Certifier's private key for signing
@@ -363,12 +373,10 @@ impl MasterCertificate {
         originator: Option<&str>,
     ) -> Result<Self> {
         // Generate serial number if not provided
-        let serial_number = serial_number.unwrap_or_else(|| {
-            let mut serial = [0u8; 32];
-            use rand::RngCore;
-            rand::thread_rng().fill_bytes(&mut serial);
-            serial
-        });
+        let serial_number = match serial_number {
+            Some(serial) => serial,
+            None => crate::primitives::random::try_bytes32()?,
+        };
 
         // Create encrypted fields and master keyring
         // The reference's issueCertificateForSubject takes no privileged pair

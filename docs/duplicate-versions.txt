@@ -9,8 +9,8 @@
 #
 # `.github/scripts/duplicate_versions.py` (the `deny` step of ci.yml's `lint` job) refuses a
 # duplicate with no row here, a row whose lines moved and a row naming a graph that no longer
-# holds the pair; `tests/arch_duplicate_versions_104.rs` pins the totals (11 rows; 11, 11, 2
-# and 3 a graph; 22 lines over the rows). A row is added only with its reason and the totals moved in the same change;
+# holds the pair; `tests/arch_duplicate_versions_104.rs` pins the totals (12 rows; 12, 12, 1
+# and 2 a graph; 24 lines over the rows). A row is added only with its reason and the totals moved in the same change;
 # the list is meant to shrink. Measured 2026-11-14 at 80532565 (0.9.0-beta.7), the parents by
 # `cargo tree -i`, the newest releases read from crates.io that day; the census of 2026-11-09 is
 # docs/lanes/fix-104.md, this list's record docs/lanes/fix-104-dups.md.
@@ -21,8 +21,9 @@ all, native | core-foundation | 0.9, 0.10 | system-configuration 0.7 (hyper-util
 all, native | cpufeatures | 0.2, 0.3 | sha1 0.10 under tungstenite 0.24 (the `websocket` feature) against aes 0.9, sha1 0.11 and sha2 0.11; ends with tokio-tungstenite 0.30
 all, native | crypto-common | 0.1, 0.2 | digest 0.10 under sha1 0.10 under tungstenite 0.24 (the `websocket` feature) against the ciphers', curves' and hashes' lines; ends with tokio-tungstenite 0.30
 all, native | digest | 0.10, 0.11 | sha1 0.10 under tungstenite 0.24 (the `websocket` feature); ends with tokio-tungstenite 0.30
-all, native | getrandom | 0.2, 0.4 | bsv-rs ("0.2", `js`) and rand_core 0.6 against tempfile 3 under native-tls (native only, in no Worker's build); the owner's question of #104: keep 0.2, or rand 0.10 and the `wasm` feature on getrandom 0.4's `wasm_js`
-all, native, wasm32, default | rand_core | 0.6, 0.10 | rand 0.8 and rand_chacha 0.3 against the curves' 0.14 line; rides with getrandom (rand 0.8 to 0.10), the owner's question of #104
+all, native | getrandom | 0.2, 0.4 | rand_core 0.6 under rand 0.8 under tungstenite 0.24 (the `websocket` feature) against bsv-rs ("0.4", `wasm_js`), rand 0.10 (dev) and tempfile 3; ends with tokio-tungstenite 0.30
+all, native | rand | 0.8, 0.10 | tungstenite 0.24 (the `websocket` feature) against bsv-rs ("0.10", dev); ends with tokio-tungstenite 0.30
+all, native | rand_core | 0.6, 0.10 | rand 0.8 and rand_chacha 0.3 under tungstenite 0.24 (the `websocket` feature) against rand 0.10 (dev) and the curves' 0.14 line; ends with tokio-tungstenite 0.30
 all, native | sha1 | 0.10, 0.11 | tungstenite 0.24 (the `websocket` feature) against bsv-rs; ends with tokio-tungstenite 0.30
 all, native, wasm32, default | syn | 2, 3 | zerocopy-derive 0.8 (under rand 0.8's ppv-lite86 and criterion's half), thiserror-impl 1 and openssl-macros 0.1 (all, native); ends with zerocopy-derive and openssl-macros on syn 3 (each the newest, on syn 2); thiserror 2 alone moves no graph
 all, native, default | windows-sys | 0.52, 0.61 | memory-stats 1.2.0 (dev, Windows) against tokio, mio, rustix and the rest; ends with a memory-stats release past 1.2.0 (the newest, of 2024-06-26)

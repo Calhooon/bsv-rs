@@ -627,26 +627,26 @@ mod tests {
     /// earlier ones (copies, so a txid recurs along several paths) and pays
     /// one to three outputs.
     fn random_ancestry(rng: &mut rand::rngs::StdRng, n: usize) -> Transaction {
-        use rand::Rng;
+        use rand::RngExt;
         let mut made: Vec<Transaction> = Vec::new();
         for k in 0..n {
             let mut tx = Transaction::new();
-            for _ in 0..rng.gen_range(1..=3usize) {
+            for _ in 0..rng.random_range(1..=3usize) {
                 if made.is_empty() {
                     tx.inputs_mut().push(TransactionInput::new(
                         (format!("{k:064x}")).parse().unwrap(),
                         0,
                     ));
                 } else {
-                    let source = made[rng.gen_range(0..made.len())].clone();
+                    let source = made[rng.random_range(0..made.len())].clone();
                     let mut input = TransactionInput::new(source.txid(), 0);
                     input.source_transaction = Some(Box::new(source));
                     tx.inputs_mut().push(input);
                 }
             }
-            for _ in 0..rng.gen_range(1..=3usize) {
+            for _ in 0..rng.random_range(1..=3usize) {
                 tx.outputs_mut().push(TransactionOutput::new(
-                    rng.gen_range(1..1_000u64),
+                    rng.random_range(1..1_000u64),
                     LockingScript::from_asm("OP_TRUE").unwrap(),
                 ));
             }

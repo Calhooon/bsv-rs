@@ -101,6 +101,9 @@ impl Transaction {
     /// output, no amount or one past 21e14, an output total past 21e14; then
     /// inputs that cannot pay the outputs and the fee
     /// (`Transaction inputs are insufficient for the requested outputs and fee.`).
+    /// With [`ChangeDistribution::Random`], a failed draw of the platform's random
+    /// source (`CryptoError`, `the platform random source failed: ...`), drawn before
+    /// any change output is written.
     /// The transaction is unchanged on `Err`.
     pub async fn fee(
         &mut self,
@@ -120,9 +123,7 @@ impl Transaction {
         }
 
         // Distribute change
-        self.distribute_change(change, change_distribution);
-
-        Ok(())
+        self.distribute_change(change, change_distribution)
     }
 
     /// The input total of every source output, each checked as an amount
@@ -188,37 +189,47 @@ impl Transaction {
     /// equal, `floor(change / n)` to each and the remainder to the last; random,
     /// a Benford portion of what remains to each but the last, the rest to the
     /// last. An output may receive 0 satoshis, as there (#868).
-    fn distribute_change(&mut self, change: u64, distribution: ChangeDistribution) {
+    fn distribute_change(&mut self, change: u64, distribution: ChangeDistribution) -> Result<()> {
         let change_outputs: Vec<usize> = (0..self.outputs().len())
             .filter(|&i| self.outputs()[i].change)
             .collect();
         let Some((&last, rest)) = change_outputs.split_last() else {
-            return;
+            return Ok(());
         };
         let per_output = change / change_outputs.len() as u64;
+        // The random digits are drawn before any output is written, so a failed
+        // draw leaves the outputs as they were.
+        let digits: Vec<Option<u8>> = match distribution {
+            ChangeDistribution::Equal => vec![None; rest.len()],
+            ChangeDistribution::Random => rest
+                .iter()
+                .map(|_| crate::primitives::random::try_digit_1_to_9().map(Some))
+                .collect::<std::result::Result<_, _>>()?,
+        };
         let mut remaining = change;
-        for &idx in rest {
-            let portion = match distribution {
-                ChangeDistribution::Equal => per_output,
-                ChangeDistribution::Random => Self::benford_number(remaining),
+        for (&idx, digit) in rest.iter().zip(digits) {
+            let portion = match digit {
+                None => per_output,
+                Some(digit) => Self::benford_number(remaining, digit),
             };
             self.outputs_mut()[idx].satoshis = Some(portion);
             remaining -= portion;
         }
         self.outputs_mut()[last].satoshis = Some(remaining);
+        Ok(())
     }
 
     /// The reference's `#benfordNumber(0, max)`: `floor(max * log10(1 + 1/d) / log10(10))`
     /// for a digit `d` of 1 to 9, never above `max` (the factor is at most log10(2)).
-    /// The digit is drawn by `gen_range`, where the reference takes `Random(1)[0] % 9 + 1`.
+    /// The digit is drawn uniformly by rejection over a byte (`primitives::random`), where the
+    /// reference takes `Random(1)[0] % 9 + 1`.
     /// Until #868 it divided by `log10(1)`, zero.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "scaled float within u64 range"
     )]
-    fn benford_number(max: u64) -> u64 {
-        use rand::Rng;
-        let d: f64 = f64::from(rand::thread_rng().gen_range(1..=9));
+    fn benford_number(max: u64, digit: u8) -> u64 {
+        let d: f64 = f64::from(digit);
         let factor = (1.0 + 1.0 / d).log10() / 10_f64.log10();
         (max as f64 * factor).floor() as u64
     }

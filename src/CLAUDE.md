@@ -170,7 +170,7 @@ websocket (opt-in, not in full)
 
 **Optional features**:
 - `http` - HTTP clients for ARC broadcaster, WhatsOnChain, WalletClient substrate
-- `wasm` - WebAssembly support via `getrandom/js`
+- `wasm` - WebAssembly support (`getrandom/wasm_js`, also set on every build, and the timers' `wasm-bindgen` backend)
 - `websocket` - WebSocket auth transport via `tokio-tungstenite` (opt-in, not included in `full`)
 - `full` - All modules enabled
 - `dhat-profiling` - Memory profiling support for benchmarks

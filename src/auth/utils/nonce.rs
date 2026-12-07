@@ -44,7 +44,6 @@
 use crate::primitives::{from_base64, to_base64};
 use crate::wallet::{Counterparty, CreateHmacArgs, Protocol, SecurityLevel, WalletInterface};
 use crate::{Error, Result};
-use rand::RngCore;
 
 /// Protocol for nonce HMAC computation.
 pub const NONCE_PROTOCOL: &str = "server hmac";
@@ -129,6 +128,10 @@ async fn nonce_tag<W: WalletInterface>(
 /// * `counterparty` - Optional counterparty for HMAC (None = self)
 /// * `originator` - Application originator
 ///
+/// # Errors
+/// `CryptoError` where the platform's random source refuses the draw
+/// (`the platform random source failed: ...`), before any wallet call.
+///
 /// # Returns
 /// Base64-encoded nonce string
 pub async fn create_nonce<W: WalletInterface>(
@@ -138,7 +141,7 @@ pub async fn create_nonce<W: WalletInterface>(
 ) -> Result<String> {
     // Generate 16 random bytes
     let mut random_bytes = [0u8; NONCE_RANDOM_SIZE];
-    rand::thread_rng().fill_bytes(&mut random_bytes);
+    crate::primitives::random::try_fill(&mut random_bytes)?;
 
     // The tag under the reference's inputs (#1098).
     let hmac = nonce_tag(
@@ -341,7 +344,7 @@ mod tests {
             .unwrap(),
         ));
         let mut random = [0u8; NONCE_RANDOM_SIZE];
-        rand::thread_rng().fill_bytes(&mut random);
+        crate::primitives::random::try_fill(&mut random).unwrap();
         let hmac = wallet
             .create_hmac(CreateHmacArgs {
                 data: random.to_vec(),
