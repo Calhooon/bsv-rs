@@ -156,18 +156,24 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
 
 /// The entries the committed baseline holds, by key. A record on a machine
 /// with no entry adds one here in the same pull request.
-const RECORDED_KEYS: [&str; 2] = [
+const RECORDED_KEYS: [&str; 3] = [
     "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
+    "linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores",
     "macos-aarch64 / Apple M1 / 8 cores",
 ];
 
-/// The number benches each committed entry holds, by key: the Linux entry was recorded before
-/// them, the Apple M1 entry with both (#1347). A number bench an entry holds, it holds whole
+/// The number benches each committed entry holds, by key: the AMD EPYC entry was recorded
+/// before them, the Intel Xeon entry with `numbers` (a hosted record skips `numbers_large` by
+/// name), the Apple M1 entry with both (#1347). A number bench an entry holds, it holds whole
 /// (every row `number_rows` names). Recording an entry again moves its row here.
-const NUMBER_BENCHES_HELD: [(&str, &[&str]); 2] = [
+const NUMBER_BENCHES_HELD: [(&str, &[&str]); 3] = [
     (
         "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
         &[],
+    ),
+    (
+        "linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores",
+        &["numbers"],
     ),
     (
         "macos-aarch64 / Apple M1 / 8 cores",

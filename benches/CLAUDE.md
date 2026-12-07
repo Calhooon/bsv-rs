@@ -232,12 +232,15 @@ A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it 
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is
 recorded whole, in one run, by the captain) and what the tests hold of the
-entries (each entry read as a saved run, no number of any), and the two
-entries: CI's Linux one is the record a dispatch of `bench.yml` compares
+entries (each entry read as a saved run, no number of any), and the three
+entries: CI's two Linux ones, one for each hosted CPU model a dispatch of
+`bench.yml` has been recorded on, are the record such a dispatch compares
 with, the Apple M1 one is the quiet local measure (the M1 Max reference was
 removed by the number benches' inventory change, as its row said it would be;
-the Linux entry holds no number row until it is recorded again; the Apple
-M1 entry, recorded again on 2026-12-06, holds every row).
+the AMD EPYC entry holds no number row until it is recorded again; the Intel
+Xeon entry, recorded on 2026-12-07, holds every row but `numbers_large`,
+the one skip a hosted record takes; the Apple M1 entry, recorded again on
+2026-12-06, holds every row).
 The `benchmarks` CI job replaces the old `critcmp` comparison.
 
 ## Output
