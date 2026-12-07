@@ -1,0 +1,707 @@
+//! The guides have a size ceiling and a reading order (#1331).
+//!
+//! A guide is a `CLAUDE.md` anywhere in the repository. `.github/scripts/guides_check.py`
+//! holds what a guide says against the tree (every file and item it names exists, no table
+//! states a line count); this test holds the guides as a set:
+//!
+//! - every guide, and `docs/ARCHITECTURE.md`, is within its ceiling in bytes:
+//!   `GUIDE_CEILING` for each, or the ceiling of its row in `LARGER` with the reason it is
+//!   larger. A row's ceiling stands at most `SLACK` above its file, and a row whose file is
+//!   within `GUIDE_CEILING` fails, so a row falls with its file;
+//! - the root guide opens with `## Reading order`, a list numbered from 1 with no gap whose
+//!   every item opens with a code span naming a file of the tree;
+//! - every top-level module of `src/lib.rs` has a guide at `src/<module>/CLAUDE.md` or is a
+//!   row of `NO_GUIDE` with its reason (a row for a module that has a guide, or that
+//!   `src/lib.rs` does not declare, fails);
+//! - every module guide stands in the reading order, after the guides of the modules it may
+//!   use, as `ORDER` in `tests/arch_module_graph_1331.rs` gives them;
+//! - every other guide is named, by a code span holding its path, by the nearest guide in a
+//!   folder above it, or by the reading order when that guide is the root's.
+//!
+//! What it does not see, stated: whether a guide's words are true (the script holds its
+//! names, a reader the rest), and the size of a document that is neither a guide nor
+//! `docs/ARCHITECTURE.md`.
+#![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const GUIDE: &str = "CLAUDE.md";
+const ROOT_GUIDE: &str = "CLAUDE.md";
+const ARCHITECTURE: &str = "docs/ARCHITECTURE.md";
+const LIB: &str = "src/lib.rs";
+const MODULE_GRAPH: &str = "tests/arch_module_graph_1331.rs";
+const READING_ORDER: &str = "## Reading order";
+
+/// The ceiling of every guide and of `docs/ARCHITECTURE.md`, in bytes, but a row of `LARGER`.
+const GUIDE_CEILING: usize = 80 * 1024;
+
+/// How far a row's ceiling may stand above its file, in bytes: a file that shrinks lowers
+/// its row.
+const SLACK: usize = 32 * 1024;
+
+/// The documents larger than `GUIDE_CEILING`, each `(path, ceiling in bytes, reason)`. A
+/// commit that takes one past its ceiling raises the ceiling beside the text it adds.
+const LARGER: &[(&str, usize, &str)] = &[
+    (
+        "CLAUDE.md",
+        480 * 1024,
+        "the root guide carries the rules and the list of every stated cross-SDK divergence, \
+         one row a divergence",
+    ),
+    (
+        "src/transaction/CLAUDE.md",
+        176 * 1024,
+        "the transaction module's guide covers the transaction, BEEF, the merkle path and \
+         their readers and writers, the largest module of the crate",
+    ),
+    (
+        "tests/CLAUDE.md",
+        144 * 1024,
+        "the integration tests' guide carries the notes of every test binary beside the \
+         rows of `tests/rows/`",
+    ),
+];
+
+/// The top-level modules of `src/lib.rs` with no guide of their own, each `(module, reason)`.
+const NO_GUIDE: &[(&str, &str)] = &[
+    (
+        "error",
+        "the one `Error` enum, described by `src/CLAUDE.md`, the crate root's guide",
+    ),
+    (
+        "util",
+        "crate-private helpers, described by the root guide's layout",
+    ),
+    (
+        "send_rule",
+        "the Send rule's compile-time witnesses, described by `src/CLAUDE.md`",
+    ),
+    (
+        "outward_client",
+        "one file, the outward-request rule, described by `src/CLAUDE.md`",
+    ),
+    (
+        "public_address",
+        "one file, the public-address table, described by `src/CLAUDE.md`",
+    ),
+];
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn read(path: &str) -> String {
+    fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path} is unreadable: {e}"))
+}
+
+/// Every guide of the repository, relative and sorted: a `CLAUDE.md` under any folder but a
+/// hidden one, a build's output and dependencies.
+fn guides() -> Vec<String> {
+    fn walk(base: &Path, rel: &str, out: &mut Vec<String>) {
+        let dir = if rel.is_empty() {
+            base.to_path_buf()
+        } else {
+            base.join(rel)
+        };
+        let entries = fs::read_dir(&dir).unwrap_or_else(|e| panic!("{rel} is unreadable: {e}"));
+        for entry in entries {
+            let entry = entry.expect("a folder entry");
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            let kind = entry.file_type().expect("a file type");
+            if kind.is_dir() {
+                if !name.starts_with('.') && name != "target" && name != "node_modules" {
+                    walk(base, &path, out);
+                }
+            } else if name == GUIDE {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&root(), "", &mut out);
+    out.sort();
+    out
+}
+
+/// The faults of the documents' sizes: `sizes` each `(path, bytes)`.
+fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> Vec<String> {
+    let mut faults = Vec::new();
+    let held: BTreeMap<&str, usize> = sizes.iter().map(|(p, n)| (p.as_str(), *n)).collect();
+    for (path, size) in sizes {
+        let row = larger.iter().find(|(p, _, _)| p == path);
+        let ceiling = row.map_or(GUIDE_CEILING, |(_, c, _)| *c);
+        if *size > ceiling {
+            faults.push(format!(
+                "{path}: {size} bytes, over its ceiling of {ceiling}: move what is history to \
+                 the changelog, or raise its row of LARGER beside the text that needs it"
+            ));
+        }
+    }
+    for (path, ceiling, reason) in larger {
+        if reason.trim().is_empty() {
+            faults.push(format!("LARGER's row for {path} carries no reason"));
+        }
+        match held.get(path) {
+            None => faults.push(format!(
+                "LARGER's row for {path} names no guide and not {ARCHITECTURE}: remove it"
+            )),
+            Some(size) if *size <= GUIDE_CEILING => faults.push(format!(
+                "LARGER's row for {path}: {size} bytes, within the ceiling of every guide \
+                 ({GUIDE_CEILING}): remove the row"
+            )),
+            Some(size) if *ceiling > size + SLACK => faults.push(format!(
+                "LARGER's row for {path}: a ceiling of {ceiling} stands more than {SLACK} \
+                 bytes above its {size}: lower it"
+            )),
+            Some(_) => {}
+        }
+    }
+    faults
+}
+
+/// The text of every single-backtick code span of a line.
+fn spans(line: &str) -> Vec<&str> {
+    line.split('`').skip(1).step_by(2).collect()
+}
+
+/// The reading order of the root guide, as the file each item names, or the faults found.
+fn reading_order(text: &str, exists: &dyn Fn(&str) -> bool) -> Result<Vec<String>, Vec<String>> {
+    let mut faults = Vec::new();
+    let mut lines = text.lines().enumerate();
+    let opened = lines.by_ref().find(|(_, line)| line.starts_with("## "));
+    match opened {
+        Some((_, line)) if line.trim_end() == READING_ORDER => {}
+        Some((number, line)) => {
+            return Err(vec![format!(
+                "{ROOT_GUIDE}:{}: the guide's first section is `{line}`; it opens with \
+                 `{READING_ORDER}`",
+                number + 1
+            )])
+        }
+        None => return Err(vec![format!("{ROOT_GUIDE}: no `{READING_ORDER}` section")]),
+    }
+    let mut files = Vec::new();
+    for (number, line) in lines {
+        if line.starts_with("## ") {
+            break;
+        }
+        let Some((digits, rest)) = line.split_once(". ") else {
+            continue;
+        };
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let at = number + 1;
+        let expected = files.len() + 1;
+        if digits.parse::<usize>().ok() != Some(expected) {
+            faults.push(format!(
+                "{ROOT_GUIDE}:{at}: item `{digits}.` where the list's next number is {expected}"
+            ));
+        }
+        let named = rest
+            .strip_prefix('`')
+            .and_then(|tail| tail.split_once('`'))
+            .map(|(span, _)| span.to_string());
+        match named {
+            Some(file) if exists(&file) => files.push(file),
+            Some(file) => {
+                faults.push(format!(
+                    "{ROOT_GUIDE}:{at}: `{file}` is no file of the tree"
+                ));
+                files.push(file);
+            }
+            None => {
+                faults.push(format!(
+                    "{ROOT_GUIDE}:{at}: the item opens with no code span naming its file"
+                ));
+                files.push(String::new());
+            }
+        }
+    }
+    if files.is_empty() {
+        faults.push(format!(
+            "{ROOT_GUIDE}: `{READING_ORDER}` holds no numbered item"
+        ));
+    }
+    if faults.is_empty() {
+        Ok(files)
+    } else {
+        Err(faults)
+    }
+}
+
+/// The top-level modules `src/lib.rs` declares (`mod name;` at the start of a line, any
+/// visibility).
+fn lib_modules(lib: &str) -> BTreeSet<String> {
+    lib.lines()
+        .filter_map(|line| {
+            let rest = line
+                .strip_prefix("pub mod ")
+                .or_else(|| line.strip_prefix("pub(crate) mod "))
+                .or_else(|| line.strip_prefix("mod "))?;
+            let name = rest.strip_suffix(';')?;
+            name.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                .then(|| name.to_string())
+        })
+        .collect()
+}
+
+/// `ORDER` of the module graph's test: each module with the modules it may use.
+fn module_order(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let start = source
+        .find("const ORDER: &[(&str, &[&str])] = &[")
+        .expect("the module graph's test holds `ORDER`");
+    let body = &source[start..];
+    let end = body.find("\n];").expect("`ORDER` closes");
+    let body = &body[..end];
+    let body = &body[body.find("= &[").expect("`ORDER` opens") + 4..];
+    // A string outside a module's `&[ .. ]` is the module's name; one inside is a use.
+    let mut order: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut current: Option<String> = None;
+    let mut in_list = false;
+    let mut rest = body;
+    while let Some(at) = rest.find(['"', '[', ']']) {
+        let mark = rest.as_bytes()[at];
+        rest = &rest[at + 1..];
+        match mark {
+            b'[' => in_list = true,
+            b']' => in_list = false,
+            _ => {
+                let (text, tail) = rest.split_once('"').expect("a string closes");
+                rest = tail;
+                if in_list {
+                    let name = current.clone().expect("a use follows its module's name");
+                    order.entry(name).or_default().insert(text.to_string());
+                } else {
+                    order.insert(text.to_string(), BTreeSet::new());
+                    current = Some(text.to_string());
+                }
+            }
+        }
+    }
+    order
+}
+
+/// The faults of the module guides: each in the reading order, after the guides of the
+/// modules it may use; each module without a guide a row of `NO_GUIDE`.
+fn module_faults(
+    modules: &BTreeSet<String>,
+    has_guide: &dyn Fn(&str) -> bool,
+    order: &BTreeMap<String, BTreeSet<String>>,
+    reading: &[String],
+    no_guide: &[(&str, &str)],
+) -> Vec<String> {
+    let mut faults = Vec::new();
+    let place = |module: &str| {
+        let guide = format!("src/{module}/{GUIDE}");
+        reading.iter().position(|f| *f == guide)
+    };
+    for module in modules {
+        let row = no_guide.iter().find(|(m, _)| m == module);
+        let guide = format!("src/{module}/{GUIDE}");
+        match (has_guide(module), row) {
+            (true, Some(_)) => faults.push(format!(
+                "NO_GUIDE's row for `{module}`: the module has {guide}: remove the row"
+            )),
+            (false, None) => faults.push(format!(
+                "module `{module}` of {LIB} has no guide: write {guide} and put it in the \
+                 reading order, or make it a row of NO_GUIDE with its reason"
+            )),
+            (false, Some((_, reason))) if reason.trim().is_empty() => {
+                faults.push(format!("NO_GUIDE's row for `{module}` carries no reason"));
+            }
+            _ => {}
+        }
+        if !has_guide(module) {
+            continue;
+        }
+        let Some(at) = place(module) else {
+            faults.push(format!(
+                "{guide} is not in the reading order of {ROOT_GUIDE}: add it after the guides \
+                 of the modules `{module}` may use"
+            ));
+            continue;
+        };
+        let Some(uses) = order.get(module) else {
+            faults.push(format!(
+                "module `{module}` has a guide and no place in ORDER of {MODULE_GRAPH}"
+            ));
+            continue;
+        };
+        for used in uses {
+            if let Some(below) = place(used) {
+                if below > at {
+                    faults.push(format!(
+                        "the reading order puts {guide} (item {}) before src/{used}/{GUIDE} \
+                         (item {}), a module it uses",
+                        at + 1,
+                        below + 1
+                    ));
+                }
+            }
+        }
+    }
+    for (module, _) in no_guide {
+        if !modules.contains(*module) {
+            faults.push(format!(
+                "NO_GUIDE's row for `{module}` names no module of {LIB}: remove it"
+            ));
+        }
+    }
+    faults
+}
+
+/// The folder of a relative path (`""` at the root).
+fn folder(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// A path with `.` and `..` resolved.
+fn normal(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+/// The faults of guides no guide names: each guide but the root's is named by the nearest
+/// guide in a folder above it, by a code span holding its path from that guide's folder or
+/// from the root; when that guide is the root's, by its reading order.
+fn naming_faults(
+    guides: &[String],
+    text_of: &dyn Fn(&str) -> String,
+    reading: &[String],
+) -> Vec<String> {
+    let held: BTreeSet<&str> = guides.iter().map(String::as_str).collect();
+    let mut faults = Vec::new();
+    for guide in guides {
+        if guide == ROOT_GUIDE {
+            continue;
+        }
+        let mut dir = folder(folder(guide));
+        let parent = loop {
+            let candidate = if dir.is_empty() {
+                ROOT_GUIDE.to_string()
+            } else {
+                format!("{dir}/{GUIDE}")
+            };
+            if held.contains(candidate.as_str()) || dir.is_empty() {
+                break candidate;
+            }
+            dir = folder(dir);
+        };
+        let named = if parent == ROOT_GUIDE {
+            reading.iter().any(|f| f == guide)
+        } else {
+            let base = folder(&parent);
+            text_of(&parent).lines().any(|line| {
+                spans(line).iter().any(|span| {
+                    let span = span.trim();
+                    span == guide || normal(&format!("{base}/{span}")) == *guide
+                })
+            })
+        };
+        if !named {
+            let by = if parent == ROOT_GUIDE {
+                format!("the reading order of {ROOT_GUIDE}")
+            } else {
+                format!("{parent}, the guide above it, in a code span")
+            };
+            faults.push(format!("{guide} is named by no guide: name it in {by}"));
+        }
+    }
+    faults
+}
+
+fn tree_reading_order() -> Vec<String> {
+    let exists = |path: &str| !path.is_empty() && root().join(path).is_file();
+    reading_order(&read(ROOT_GUIDE), &exists)
+        .unwrap_or_else(|faults| panic!("the reading order:\n{}", faults.join("\n")))
+}
+
+fn report(faults: Vec<String>) {
+    assert!(faults.is_empty(), "\n{}", faults.join("\n"));
+}
+
+#[test]
+fn every_guide_is_within_its_ceiling_1331() {
+    let mut documents = guides();
+    documents.push(ARCHITECTURE.to_string());
+    let sizes: Vec<(String, usize)> = documents
+        .into_iter()
+        .map(|path| {
+            let size = read(&path).len();
+            (path, size)
+        })
+        .collect();
+    report(ceiling_faults(&sizes, LARGER));
+}
+
+#[test]
+fn the_root_guide_opens_with_a_numbered_reading_order_1331() {
+    let order = tree_reading_order();
+    assert!(order.contains(&ROOT_GUIDE.to_string()));
+}
+
+#[test]
+fn every_module_has_a_guide_in_the_reading_order_or_a_row_1331() {
+    let modules = lib_modules(&read(LIB));
+    assert!(modules.contains("primitives") && modules.contains("identity"));
+    let has_guide = |module: &str| root().join(format!("src/{module}/{GUIDE}")).is_file();
+    let order = module_order(&read(MODULE_GRAPH));
+    report(module_faults(
+        &modules,
+        &has_guide,
+        &order,
+        &tree_reading_order(),
+        NO_GUIDE,
+    ));
+}
+
+#[test]
+fn every_guide_is_named_by_the_guide_above_it_1331() {
+    let guides = guides();
+    assert!(guides.len() > 20, "the walk found {} guides", guides.len());
+    report(naming_faults(&guides, &read, &tree_reading_order()));
+}
+
+#[test]
+fn the_module_order_is_read_from_the_module_graph_1331() {
+    let order = module_order(&read(MODULE_GRAPH));
+    assert_eq!(order.get("primitives"), Some(&BTreeSet::new()));
+    assert!(order["identity"].contains("auth") && order["identity"].contains("overlay"));
+    for module in lib_modules(&read(LIB)) {
+        let named_helper = NO_GUIDE.iter().any(|(m, _)| *m == module);
+        assert!(
+            order.contains_key(&module) || named_helper,
+            "{module} is in neither ORDER nor NO_GUIDE"
+        );
+    }
+}
+
+// Planted faults: each rule red on a fault of its own.
+
+fn sizes(rows: &[(&str, usize)]) -> Vec<(String, usize)> {
+    rows.iter().map(|(p, n)| ((*p).to_string(), *n)).collect()
+}
+
+#[test]
+fn a_guide_past_its_ceiling_fails_naming_it_1331() {
+    let faults = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING + 1)]), &[]);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].starts_with("src/a/CLAUDE.md: "), "{faults:?}");
+    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING)]), &[]).is_empty());
+    let row = [("big/CLAUDE.md", 100_000, "a reason")];
+    assert!(ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_000)]), &row).is_empty());
+    let over = ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_001)]), &row);
+    assert!(over[0].contains("over its ceiling of 100000"), "{over:?}");
+}
+
+#[test]
+fn a_stale_or_loose_row_of_larger_fails_1331() {
+    let gone = ceiling_faults(&[], &[("gone/CLAUDE.md", 100_000, "a reason")]);
+    assert!(gone[0].contains("names no guide"), "{gone:?}");
+    let small = ceiling_faults(
+        &sizes(&[("s/CLAUDE.md", 1_000)]),
+        &[("s/CLAUDE.md", 100_000, "a reason")],
+    );
+    assert!(small[0].contains("remove the row"), "{small:?}");
+    let loose = ceiling_faults(
+        &sizes(&[("l/CLAUDE.md", 90_000)]),
+        &[("l/CLAUDE.md", 90_000 + SLACK + 1, "a reason")],
+    );
+    assert!(loose[0].contains("lower it"), "{loose:?}");
+    let bare = ceiling_faults(
+        &sizes(&[("b/CLAUDE.md", 90_000)]),
+        &[("b/CLAUDE.md", 90_000, " ")],
+    );
+    assert!(bare[0].contains("no reason"), "{bare:?}");
+}
+
+const ORDERED: &str = "# T\n\nintro\n\n## Reading order\n\nprose\n\n1. `a.md`: one.\n2. `CLAUDE.md`: two.\n\n## Next\n\n3. `x.md`\n";
+
+fn every_file(path: &str) -> bool {
+    !path.is_empty()
+}
+
+#[test]
+fn a_reading_order_is_read_to_its_section_end_1331() {
+    assert_eq!(
+        reading_order(ORDERED, &every_file),
+        Ok(vec!["a.md".to_string(), "CLAUDE.md".to_string()])
+    );
+}
+
+#[test]
+fn a_guide_without_a_reading_order_at_its_top_fails_1331() {
+    let later = ORDERED.replace("## Reading order", "## Rules\n\n## Reading order");
+    let faults = reading_order(&later, &every_file).expect_err("a later section");
+    assert!(
+        faults[0].contains("first section is `## Rules`"),
+        "{faults:?}"
+    );
+    let none = reading_order("# T\n\nno sections\n", &every_file).expect_err("none");
+    assert!(none[0].contains("no `## Reading order`"), "{none:?}");
+    let empty = reading_order("## Reading order\n\nprose\n", &every_file).expect_err("empty");
+    assert!(empty[0].contains("no numbered item"), "{empty:?}");
+}
+
+#[test]
+fn a_gap_a_bare_item_or_a_missing_file_in_the_order_fails_1331() {
+    let gap = ORDERED.replace("2. `CLAUDE.md`", "3. `CLAUDE.md`");
+    let faults = reading_order(&gap, &every_file).expect_err("a gap");
+    assert!(
+        faults[0].contains("item `3.` where the list's next number is 2"),
+        "{faults:?}"
+    );
+    let bare = ORDERED.replace("2. `CLAUDE.md`: two.", "2. CLAUDE.md, two.");
+    let faults = reading_order(&bare, &every_file).expect_err("a bare item");
+    assert!(faults[0].contains("no code span"), "{faults:?}");
+    let only_claude = |path: &str| path == "CLAUDE.md";
+    let faults = reading_order(ORDERED, &only_claude).expect_err("a missing file");
+    assert!(
+        faults[0].contains("`a.md` is no file of the tree"),
+        "{faults:?}"
+    );
+}
+
+fn planted_order() -> BTreeMap<String, BTreeSet<String>> {
+    module_order(
+        "const ORDER: &[(&str, &[&str])] = &[\n    (\"util\", &[]),\n    (\"low\", &[]),\n    \
+         (\n        \"high\",\n        &[\"low\"],\n    ),\n];\n",
+    )
+}
+
+fn names(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|s| (*s).to_string()).collect()
+}
+
+fn files(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_string()).collect()
+}
+
+#[test]
+fn the_module_order_is_parsed_with_each_modules_uses_1331() {
+    let order = planted_order();
+    assert_eq!(order["util"], BTreeSet::new());
+    assert_eq!(order["high"], names(&["low"]));
+}
+
+#[test]
+fn a_module_without_a_guide_or_a_row_fails_1331() {
+    let has = |m: &str| m != "util";
+    let reading = files(&["src/low/CLAUDE.md", "src/high/CLAUDE.md"]);
+    let modules = names(&["util", "low", "high"]);
+    let ok = module_faults(
+        &modules,
+        &has,
+        &planted_order(),
+        &reading,
+        &[("util", "a helper")],
+    );
+    assert!(ok.is_empty(), "{ok:?}");
+    let faults = module_faults(&modules, &has, &planted_order(), &reading, &[]);
+    assert!(
+        faults[0].contains("module `util` of src/lib.rs has no guide"),
+        "{faults:?}"
+    );
+    let stale = module_faults(
+        &modules,
+        &has,
+        &planted_order(),
+        &reading,
+        &[
+            ("util", "a helper"),
+            ("low", "a reason"),
+            ("gone", "a reason"),
+        ],
+    );
+    assert!(
+        stale.iter().any(|f| f.contains("`low`: the module has")),
+        "{stale:?}"
+    );
+    assert!(
+        stale.iter().any(|f| f.contains("`gone` names no module")),
+        "{stale:?}"
+    );
+}
+
+#[test]
+fn a_module_guide_out_of_the_order_or_before_its_uses_fails_1331() {
+    let has = |m: &str| m != "util";
+    let modules = names(&["util", "low", "high"]);
+    let rows = [("util", "a helper")];
+    let absent = files(&["src/low/CLAUDE.md"]);
+    let faults = module_faults(&modules, &has, &planted_order(), &absent, &rows);
+    assert!(
+        faults[0].contains("src/high/CLAUDE.md is not in the reading order"),
+        "{faults:?}"
+    );
+    let reversed = files(&["src/high/CLAUDE.md", "src/low/CLAUDE.md"]);
+    let faults = module_faults(&modules, &has, &planted_order(), &reversed, &rows);
+    assert!(
+        faults[0].contains("puts src/high/CLAUDE.md (item 1) before src/low/CLAUDE.md (item 2)"),
+        "{faults:?}"
+    );
+    let unordered = names(&["util", "low", "high", "loose"]);
+    let reading = files(&[
+        "src/low/CLAUDE.md",
+        "src/high/CLAUDE.md",
+        "src/loose/CLAUDE.md",
+    ]);
+    let faults = module_faults(&unordered, &has, &planted_order(), &reading, &rows);
+    assert!(
+        faults[0].contains("`loose` has a guide and no place in ORDER"),
+        "{faults:?}"
+    );
+}
+
+#[test]
+fn a_guide_no_guide_names_fails_1331() {
+    let guides = files(&[
+        "CLAUDE.md",
+        "src/CLAUDE.md",
+        "src/a/CLAUDE.md",
+        "src/a/deep/inner/CLAUDE.md",
+        "tests/CLAUDE.md",
+    ]);
+    let named = |path: &str| match path {
+        "src/CLAUDE.md" => "| `a/` | `a/CLAUDE.md` |".to_string(),
+        "src/a/CLAUDE.md" => "See `deep/inner/CLAUDE.md`.".to_string(),
+        _ => String::new(),
+    };
+    let reading = files(&["CLAUDE.md", "src/CLAUDE.md", "tests/CLAUDE.md"]);
+    assert!(naming_faults(&guides, &named, &reading).is_empty());
+    let unnamed = |path: &str| match path {
+        "src/CLAUDE.md" => "| `a/` | the folder alone |".to_string(),
+        "src/a/CLAUDE.md" => "See `../a/deep/inner/CLAUDE.md`.".to_string(),
+        _ => String::new(),
+    };
+    let short = files(&["CLAUDE.md", "src/CLAUDE.md"]);
+    let faults = naming_faults(&guides, &unnamed, &short);
+    assert_eq!(
+        faults,
+        vec![
+            "src/a/CLAUDE.md is named by no guide: name it in src/CLAUDE.md, the guide above \
+             it, in a code span"
+                .to_string(),
+            "tests/CLAUDE.md is named by no guide: name it in the reading order of CLAUDE.md"
+                .to_string(),
+        ]
+    );
+}

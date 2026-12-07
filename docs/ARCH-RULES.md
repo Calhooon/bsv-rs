@@ -517,6 +517,31 @@ scan) and `other` (a form that is no binary frame: the ASM text, the
 transaction's JSON, the BEEF's log text). A row that matches no door and an
 edge that no door's chain walks fail, as `check_sites` holds every list.
 
+## 15. The guides have a ceiling and a reading order
+
+`.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
+guide says against the tree: every file and item a `CLAUDE.md` names exists,
+and no table states a line count. `tests/arch_guides_1331.rs` holds the
+guides as a set. Every `CLAUDE.md` of the repository and
+`docs/ARCHITECTURE.md` is within its ceiling in bytes, `GUIDE_CEILING` or the
+ceiling of its row in `LARGER`; a commit that takes a document past it moves
+history to the changelog or raises the row beside the text that needs it. The
+root guide opens with `## Reading order`, a list numbered from 1 with no gap,
+each item opening with a code span that names a file of the tree. Every
+top-level module of `src/lib.rs` has a guide at `src/<module>/CLAUDE.md` that
+stands in the reading order after the guides of the modules it may use (as
+`ORDER` of rule 10 gives them), or is a row of `NO_GUIDE`. Every other guide
+is named, in a code span holding its path, by the nearest guide in a folder
+above it, or by the reading order where that guide is the root's.
+**Allowlist:** `LARGER`, each `(path, ceiling, reason)`: the root guide, the
+transaction module's guide and the integration tests' guide; a row whose file
+is within `GUIDE_CEILING`, names no document, or stands more than `SLACK`
+above its file fails. `NO_GUIDE`, each `(module, reason)`: `error`, `util`,
+`send_rule`, `outward_client` and `public_address`, each described by
+`src/CLAUDE.md` (the crate root's guide) or, for `util`, by the root guide's
+layout; a row for a module with a guide, or one
+`src/lib.rs` does not declare, fails.
+
 ## Feature and wasm builds
 
 The `features` job (`features.yml`, on dispatch and before every tag) builds cargo-hack **0.6.45** from source using its release

@@ -2,6 +2,34 @@
 
 The working rules for this crate. `README.md` is the guide for users (what it is, the examples, the contracts, the numbers); this file is for whoever changes it. Read both, then the module's own `CLAUDE.md` before touching that module.
 
+## Reading order
+
+For whoever is new to the crate, in this order. A module's guide comes after the guides of the modules it may use (the order `tests/arch_module_graph_1331.rs` holds), and a guide below a module's names the guides under its folder. `tests/arch_guides_1331.rs` holds this list: it opens the guide, its numbers run from 1, every module guide stands in it, and every other guide is named by the guide above it.
+
+1. `README.md`: what the crate is for its users, the examples and the contracts.
+2. `CLAUDE.md`: this file, the rules for whoever changes the crate, the layout, the features and the divergence list.
+3. `docs/ARCHITECTURE.md`: the module map, the invariants with the test that pins each, the lines and the gates.
+4. `docs/ARCH-RULES.md`: the architecture tests, each with its rule and its list.
+5. `src/CLAUDE.md`: the crate root, the one `Error` enum and the map of the modules.
+6. `src/primitives/CLAUDE.md`: hashes, keys, signatures, encodings and the symmetric cipher.
+7. `src/script/CLAUDE.md`: scripts, the interpreter and the templates.
+8. `src/block/CLAUDE.md`: block headers, proof of work and merkle roots.
+9. `src/compat/CLAUDE.md`: BIP-32, BIP-39 and the older message and encryption forms.
+10. `src/totp/CLAUDE.md`: one-time passwords.
+11. `src/transaction/CLAUDE.md`: transactions, BEEF, merkle paths, fees, broadcasters and chain trackers.
+12. `src/wallet/CLAUDE.md`: key derivation, the wallet interface, its wire and its substrates.
+13. `src/messages/CLAUDE.md`: signed and encrypted messages.
+14. `src/auth/CLAUDE.md`: the authenticated peer, certificates and transports.
+15. `src/overlay/CLAUDE.md`: lookup, topic broadcast and host reputation.
+16. `src/storage/CLAUDE.md`: UHRP storage upload and download.
+17. `src/registry/CLAUDE.md`: the definition registry.
+18. `src/kvstore/CLAUDE.md`: the local and global key-value stores.
+19. `src/identity/CLAUDE.md`: identity resolution and contacts.
+20. `tests/CLAUDE.md`: the integration tests, one row a file.
+21. `fuzz/fuzz_targets/CLAUDE.md`: the fuzz targets.
+22. `benches/CLAUDE.md`: the benchmarks.
+23. `RELEASING.md`: the release, step by step.
+
 ## What this crate is, in one paragraph
 
 A reference-parity port of the TypeScript `@bsv/sdk` (`~/bsv/ts-sdk`; the `ts-stack` monorepo at `~/bsv/ts-stack` carries the newer packages and the conformance corpus), cross-checked against the Go SDK (`~/bsv/go-sdk`). Fourteen feature-gated modules in dependency order (`primitives → {script, block} → transaction → wallet → {messages, auth, overlay} → {storage, registry, kvstore, identity}`; `compat` and `totp` stand on `primitives`; every path between modules held to that order by `tests/arch_module_graph_1331.rs`, a use against it a row with its reason), one `Error` enum (`src/error.rs`, `Clone + PartialEq + Eq` so tests assert on it), and every public behavior pinned by a test that fails when the behavior changes. It ships to crates.io as `bsv-rs` and runs on native and `wasm32-unknown-unknown` (Cloudflare Workers are the production target: the LOW stack's overlay engine, watchtower, relay, app-layer and monitor).
