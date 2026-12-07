@@ -242,7 +242,7 @@ fn main_in_beta(ci: &str) -> Vec<String> {
             ("set -euo pipefail", "a failed command fails the check"),
             ("git fetch --no-tags origin main", "it reads main's tip"),
             (
-                "done < <(git cherry HEAD origin/main)",
+                "git cherry HEAD origin/main",
                 "it reads main's commits the tree lacks by patch",
             ),
             (
@@ -311,7 +311,7 @@ fn beta_born(ci: &str) -> Vec<String> {
             ("set -euo pipefail", "a failed command fails the check"),
             ("git fetch --no-tags origin beta", "it reads beta's tip"),
             (
-                "done < <(git cherry origin/beta \"$PR_HEAD\" \"$base\")",
+                "git cherry origin/beta \"$PR_HEAD\" \"$base\"",
                 "it reads the PR's commits beta lacks by patch",
             ),
             (
@@ -470,8 +470,8 @@ fn a_ci_yml_without_a_job_its_link_or_its_allowance_is_refused() {
         .iter()
         .any(|e| e == "ci.yml: no `main-in-beta` job"));
     let sha_only = ci.replace(
-        "done < <(git cherry HEAD origin/main)",
-        "done < <(git rev-list HEAD..origin/main)",
+        "cherry=\"$(git cherry HEAD origin/main)\"",
+        "cherry=\"$(git rev-list HEAD..origin/main)\"",
     );
     assert!(main_in_beta(&sha_only)
         .iter()

@@ -1475,8 +1475,9 @@ jobs:
           git merge-base --is-ancestor "$ONE_LINE_COMMIT" HEAD \
             || { echo "::error::main-in-beta: ONE_LINE_COMMIT ($ONE_LINE_COMMIT, .github/scripts/line.sh) is not a commit of this tree's history"; exit 1; }
           git fetch --no-tags origin main
-          base="$(git merge-base origin/main HEAD)"
-          linked="$(git log --format=%B "$base..HEAD")"
+          base="$(git merge-base origin/main HEAD)" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
+          linked="$(git log --format=%B "$base..HEAD")" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
+          cherry="$(git cherry HEAD origin/main)" || { echo "::error::the admitted-merge rule: a git command failed; the merge is refused" >&2; exit 1; }
           missing=()
           while read -r mark sha _; do
             [ "$mark" = "+" ] || continue                       # "-": a patch-equivalent commit is on HEAD
@@ -1485,7 +1486,7 @@ jobs:
             if [ -n "$src" ] && git merge-base --is-ancestor "$src" HEAD; then continue; fi   # main's commit names its beta source
             if grep -qF "(cherry picked from commit ${sha})" <<< "$linked"; then continue; fi   # a beta commit names it
             missing+=("$sha")
-          done < <(git cherry HEAD origin/main)
+          done <<< "$cherry"
           if [ "${#missing[@]}" -eq 0 ]; then
             echo "every commit of origin/main $(git rev-parse --short origin/main) is on $(git rev-parse --short HEAD) by sha, patch or cherry-pick link"
             exit 0
@@ -1549,6 +1550,9 @@ jobs:
           }
           base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
           linked="$(git log --format=%B "$(git merge-base origin/beta "$PR_HEAD")..origin/beta")"
+          # git cherry read into a variable so its output is read only once the command has
+          # succeeded; a nonzero exit is a refusal
+          cherry="$(git cherry origin/beta "$PR_HEAD" "$base")" || { echo "::error::the direction rule: a git command failed; this commit is refused" >&2; exit 1; }
           missing=()
           while read -r mark sha _; do
             [ "$mark" = "+" ] || continue                       # "-": a patch-equivalent commit is on beta
@@ -1561,22 +1565,27 @@ jobs:
               continue
             fi
             missing+=("$sha")
-          done < <(git cherry origin/beta "$PR_HEAD" "$base")
-          # git cherry lists no merge commit: each is read here, and only the admitted form passes
-          while read -r sha; do
-            if admitted_merge "$sha"; then
-              echo "the merge of beta's tip, its tree beta's (each commit it brings is judged above): $(git log -1 --oneline "$sha")"
-              continue
-            fi
-            missing+=("$sha")
-            # the merge of beta's tip refused by main-in-beta's rule: each commit of its first
-            # parent that the tip lacks is named beside it
-            if admitted_shape "$sha"; then
-              lacking="$(main_commits_lacking origin/beta "$sha^1")"
-              echo "beta's tip lacks commits of the merge's first parent (main-in-beta's rule): $(git log -1 --oneline "$sha")"
-              while read -r msha; do missing+=("$msha"); done <<< "$lacking"
-            fi
-          done < <(git rev-list --merges "$base..$PR_HEAD")
+          done <<< "$cherry"
+          # git cherry lists no merge commit: each is read here, and only the admitted form
+          # passes. git rev-list read into a variable so its output is read only once the
+          # command has succeeded; a nonzero exit is a refusal
+          merges="$(git rev-list --merges "$base..$PR_HEAD")" || { echo "::error::the direction rule: a git command failed; this commit is refused" >&2; exit 1; }
+          if [ -n "$merges" ]; then
+            while read -r sha; do
+              if admitted_merge "$sha"; then
+                echo "the merge of beta's tip, its tree beta's (each commit it brings is judged above): $(git log -1 --oneline "$sha")"
+                continue
+              fi
+              missing+=("$sha")
+              # the merge of beta's tip refused by main-in-beta's rule: each commit of its first
+              # parent that the tip lacks is named beside it
+              if admitted_shape "$sha"; then
+                lacking="$(main_commits_lacking origin/beta "$sha^1")"
+                echo "beta's tip lacks commits of the merge's first parent (main-in-beta's rule): $(git log -1 --oneline "$sha")"
+                while read -r msha; do missing+=("$msha"); done <<< "$lacking"
+              fi
+            done <<< "$merges"
+          fi
           if [ "${#missing[@]}" -eq 0 ]; then
             echo "every commit of the PR ($(git rev-parse --short "$base")..$(git rev-parse --short "$PR_HEAD")) is on origin/beta $(git rev-parse --short origin/beta) by sha, patch or cherry-pick link, or a release commit"
             exit 0
@@ -1647,31 +1656,36 @@ jobs:
             [ "$(page_jobs "$1^")" != "$(page_jobs "$1")" ]
           }
           base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
+          # git rev-list read into a variable so its output is read only once the command has
+          # succeeded; a nonzero exit is a refusal
+          revlist="$(git rev-list --reverse "$base..$PR_HEAD")" || { echo "::error::the direction rule: a git command failed; this commit is refused" >&2; exit 1; }
           unrun=()
-          while read -r sha; do
-            # the admitted merge of beta's tip; what it brings is read as the range's other commits
-            if admitted_merge "$sha"; then
-              echo "the merge of beta's tip, its tree beta's, read by that parent (each commit it brings is judged): $(git log -1 --oneline "$sha")"
-              continue
-            fi
-            of_the_class "$sha" || continue
-            # every link the commit names (a pick of a pick carries several), else its own sha:
-            # one source on beta at the least, and each source on beta under a v* tag on beta
-            srcs="$(git log -1 --format=%B "$sha" | sed -n 's/.*(cherry picked from commit \([0-9a-f]\{40\}\)).*/\1/p')"
-            [ -n "$srcs" ] || srcs="$sha"
-            on_beta=0
-            untagged=0
-            while read -r src; do
-              git merge-base --is-ancestor "$src" origin/beta || continue
-              on_beta=1
-              [ -n "$(git tag --list 'v*' --merged origin/beta --contains "$src")" ] || untagged=1
-            done <<< "$srcs"
-            if [ "$on_beta" = 1 ] && [ "$untagged" = 0 ]; then
-              echo "run by a tag on beta: $(git log -1 --oneline "$sha")"
-              continue
-            fi
-            unrun+=("$sha")
-          done < <(git rev-list --reverse "$base..$PR_HEAD")
+          if [ -n "$revlist" ]; then
+            while read -r sha; do
+              # the admitted merge of beta's tip; what it brings is read as the range's other commits
+              if admitted_merge "$sha"; then
+                echo "the merge of beta's tip, its tree beta's, read by that parent (each commit it brings is judged): $(git log -1 --oneline "$sha")"
+                continue
+              fi
+              of_the_class "$sha" || continue
+              # every link the commit names (a pick of a pick carries several), else its own sha:
+              # one source on beta at the least, and each source on beta under a v* tag on beta
+              srcs="$(git log -1 --format=%B "$sha" | sed -n 's/.*(cherry picked from commit \([0-9a-f]\{40\}\)).*/\1/p')"
+              [ -n "$srcs" ] || srcs="$sha"
+              on_beta=0
+              untagged=0
+              while read -r src; do
+                git merge-base --is-ancestor "$src" origin/beta || continue
+                on_beta=1
+                [ -n "$(git tag --list 'v*' --merged origin/beta --contains "$src")" ] || untagged=1
+              done <<< "$srcs"
+              if [ "$on_beta" = 1 ] && [ "$untagged" = 0 ]; then
+                echo "run by a tag on beta: $(git log -1 --oneline "$sha")"
+                continue
+              fi
+              unrun+=("$sha")
+            done <<< "$revlist"
+          fi
           if [ "${#unrun[@]}" -eq 0 ]; then
             echo "no commit of the PR changes a workflow file of the front pages that a v* tag on beta has not run"
             exit 0
