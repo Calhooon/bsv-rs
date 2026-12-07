@@ -159,7 +159,7 @@ Test vectors in `tests/vectors/` are shared with the TypeScript and Go SDKs:
 | `symmetric_key.json` | Symmetric encryption test vectors (5 vectors) |
 | `overlay_admin_token.json` | Overlay SHIP/SLAP admin token vectors (4 vectors) |
 | `overlay_admin_token_ts_parity.json` | Overlay admin token parity cases against `@bsv/sdk 1.10.1` (5 cases) |
-| `arc_tx_status_verdicts.json` | ARC `POST /v1/tx` 2xx bodies and the verdict each must produce (17 cases; the reference's rule at `ts-stack@edf6e03 ARC.ts:110-180`; served through wiremock in `broadcaster_http_tests.rs` and replayed through the verdict in `src/transaction/broadcasters/arc.rs`) |
+| `arc_tx_status_verdicts.json` | ARC `POST /v1/tx` 2xx bodies and the verdict each must produce (17 cases; the reference's rule at `ts-stack@edf6e03 ARC.ts:110-180`; served through wiremock in `broadcaster_http_tests.rs` and replayed through the verdict by the unit tests in `src/transaction/broadcasters/arc_tests.rs`) |
 | `overlay_types.json` | Overlay type serialization vectors (18 entries across 6 categories) |
 | `drbg.json` | HMAC-DRBG vectors (15 vectors from NIST SP 800-90A) |
 | `bip39_japanese.json` | BIP-39 Japanese vectors (24), `bip32JP/bip32JP.github.io@5a43706` `test_JP_BIP39.json` byte for byte (public domain; named by `bip-0039.mediawiki:135`), sha256 `780d6a5f21827e5b455fdad35703e2c60ed9dfd47c625daaf50c01600dc4c9e2` |
