@@ -766,6 +766,14 @@ jobs:
         with:
           tool: cargo-deny@0.20.2
 
+      # the Python scripts' two analyzers (#1339): the versions, and each wheel's SHA-256, that
+      # .github/lint-requirements.txt names, in a virtual environment outside the checkout
+      - name: Install ruff 0.17.6 and mypy 2.4.1
+        if: steps.plan.outputs.docs_only != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python-lint"
+          "$RUNNER_TEMP/python-lint/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/lint-requirements.txt
+
       # the cache holds Clippy's --all-targets --all-features build (and each slice's), plus
       # ratchet's measurement build outside the checkout
       - name: Cache the Clippy and ratchet builds
@@ -795,6 +803,23 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path fuzz/Cargo.toml -- --check
           cargo fmt --manifest-path fuzz/corpus-gen/Cargo.toml -- --check
+
+      # The repository's Python scripts, every file under .github/scripts and tools (#1339):
+      # ruff under the rule groups ruff.toml names, and mypy with its defaults. Neither writes a
+      # cache into the checkout.
+      - name: ruff
+        id: ruff
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS ruff"; else echo "FAIL ruff"; fi' EXIT
+          "$RUNNER_TEMP/python-lint/bin/ruff" check --no-cache .github/scripts tools
+
+      - name: mypy
+        id: mypy
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS mypy"; else echo "FAIL mypy"; fi' EXIT
+          "$RUNNER_TEMP/python-lint/bin/mypy" --cache-dir "$RUNNER_TEMP/mypy-cache" .github/scripts tools
 
       # Each published slice alone as well (#115): a function dead under one slice fails every
       # consumer that builds that slice with warnings denied, and --all-features never sees it.
@@ -876,6 +901,8 @@ jobs:
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
           VERDICTS: |
             ${{ steps.fmt.outcome }} Rustfmt
+            ${{ steps.ruff.outcome }} ruff
+            ${{ steps.mypy.outcome }} mypy
             ${{ steps.clippy.outcome }} Clippy
             ${{ steps.deny.outcome }} deny
             ${{ steps.ratchet.outcome }} ratchet

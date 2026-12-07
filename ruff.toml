@@ -1,6 +1,6 @@
-# The linter of the repository's Python scripts (`.github/scripts/`, `tools/`), run as
-# `ruff check --extend-exclude '.github/scripts/*sibling_*' .github/scripts tools` until the judge's own scripts
-# (`.github/scripts/*sibling_*`) pass it in a pull request of their own. Its rules are ruff's default set, named here so that a
-# release of ruff that changes its default changes nothing until this list does.
+# The linter of the repository's Python scripts, run as `ruff check .github/scripts tools` by the
+# `ruff` step of `ci.yml`'s `lint` job (#1339), at the version `.github/lint-requirements.txt`
+# names. Its rules are ruff's default set, named here so that a release of ruff that changes its
+# default changes nothing until this list does.
 [lint]
 select = ["E4", "E7", "E9", "F"]

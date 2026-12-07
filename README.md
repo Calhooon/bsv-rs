@@ -224,7 +224,8 @@ cargo fmt --all -- --check
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) is the required set and
 the only workflow a push or a pull request starts: the tests, `lint`
-(formatting, clippy, deny and the ratchet as steps), `checks` (vectors, the
+(formatting, clippy, deny, the ratchet and the Python scripts' ruff and
+mypy as steps), `checks` (vectors, the
 fixtures, the front page, the Release page script's tests, the secrets scan, Documentation and the combined wasm32 slice as
 steps) and the line checks, exactly the contexts the line's protection
 requires; each gate step prints its own `PASS` or `FAIL` line and the job's

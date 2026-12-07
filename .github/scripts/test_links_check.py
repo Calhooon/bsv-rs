@@ -85,8 +85,8 @@ class TheTree(unittest.TestCase):
             page.write_text(page.read_text().replace(LIVE, "](./missing-page.md)", 1))
             out = subprocess.run(script, capture_output=True, text=True)
             self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
-            added = [l for l in out.stdout.splitlines() if l not in before]
-            self.assertTrue(any("missing-page.md" in l for l in added), out.stdout)
+            added = [line for line in out.stdout.splitlines() if line not in before]
+            self.assertTrue(any("missing-page.md" in line for line in added), out.stdout)
 
     def test_the_script_writes_nothing(self):
         tracked = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
