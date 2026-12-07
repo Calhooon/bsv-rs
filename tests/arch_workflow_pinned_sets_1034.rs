@@ -1236,7 +1236,7 @@ static EXPRESSIONS: [(&str, &str, &str); 533] = [
     ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_NODE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/wasm32-slices/env/SLICE_NAME", "${{ matrix.consumer }}"),
     ("features.yml", "jobs/wasm32-slices/name", "${{ matrix.consumer }}"),
-    ("features.yml", "jobs/wasm32-slices/steps/[6]/with/name", "${{ matrix.consumer }}"),
+    ("features.yml", "jobs/wasm32-slices/steps/[7]/with/name", "${{ matrix.consumer }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/WAIT", "${{ inputs.wait }}"),
     ("machete.yml", "concurrency/group", "${{ github.event_name }}"),

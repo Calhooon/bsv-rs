@@ -1,0 +1,47 @@
+[package]
+name = "bsv-rs-wasm-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+rust-version = "1.95"
+
+# The size a Worker can reach (#96): a consumer-shaped cdylib that exports a named list of
+# this crate's public doors, built for wasm32 in release with dead code removed. A crate of
+# its own outside the package, as tools/ratchet/ is: its own workspace, no lockfile checked
+# in (the library has none: each build resolves as a consumer's first build does). Built and
+# measured by `.github/scripts/wasm_sizes.py probe <slice>`, with the slice's features.
+[workspace]
+
+[lib]
+name = "bsv_rs_wasm_probe"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bsv-rs = { path = "../..", default-features = false }
+serde_json = { version = "1.0.125", optional = true }
+
+# One feature per library feature a slice of docs/wasm-budgets.json names; each turns on
+# the library's feature and the probe's doors for it.
+[features]
+block = ["bsv-rs/block"]
+transaction = ["bsv-rs/transaction", "block"]
+wallet = ["bsv-rs/wallet", "transaction"]
+auth = ["bsv-rs/auth", "wallet"]
+overlay = ["bsv-rs/overlay", "wallet", "dep:serde_json"]
+socketio = ["bsv-rs/socketio", "auth"]
+wasm = ["bsv-rs/wasm"]
+
+# A Worker's release build: size first, the whole program optimized as one unit. The name
+# section stays in the module (the attribution reads it); the size counts the module without
+# its custom sections, which a deploy strips.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = "none"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

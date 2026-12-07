@@ -597,12 +597,58 @@ cargo rustc --release --lib --crate-type cdylib --target wasm32-unknown-unknown 
 It prints the module's raw and `gzip -9` bytes, and in `features.yml` writes
 them with the commit and `rustc -V` to `wasm-sizes.json`, uploaded as the
 artifact `wasm-sizes-<slice>`. The figure is of this crate alone with no
-exported function, so an optimized link may drop most of the library: it is
-not a deployed Worker size, and whether it bounds what a Worker links is for
-#96's later steps to settle. The script's own tests (`test_wasm_sizes.py`, on a
-planted module of known length) run on every pull request, in the plan step of
-`ci.yml`'s `test` job. The budgets and the check against them are later steps
-of [#96](https://github.com/Calhooon/bsv-rs/issues/96).
+exported function, so an optimized link drops most of the library: it is not a
+deployed Worker size.
+
+The size a Worker can reach is the probe's, written beside it in the same
+`wasm-sizes.json` (`probe_raw_bytes`, `probe_gzip_bytes`). `tools/wasm-probe/`
+is a crate of its own outside the package, as `tools/ratchet/` is: a `cdylib`
+that exports a named list of this crate's public doors (its `EXPORTS`, one row
+a door with the feature that brings it), built for wasm32 in release with the
+slice's features and a Worker's profile (`opt-level = "s"`, `lto = true`, one
+codegen unit), so the link keeps what those doors reach and nothing else:
+
+```sh
+python3 -B .github/scripts/wasm_sizes.py probe <slice> \
+  --out wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
+```
+
+The size counts the module less what a deploy removes (its custom sections,
+and the bodies of wasm-bindgen's `__wbindgen_describe` functions, which its
+command-line tool runs and drops). `wasm-attribution.json` gives that module's
+bytes by crate: each function body to the crate of its path (read from the name
+section, v0 or legacy mangling), the data segments and the other sections a
+line each, every byte on one line (the probe's own functions on the `[probe]`
+line). The script refuses a probe module whose `probe_` exports are not exactly
+the slice's rows of `EXPORTS`. Each door's body is a plain function of the
+probe's `door` module, which its `extern "C"` export calls. The probe's own
+test (`tools/wasm-probe/tests/doors.rs`, natively, with every feature a slice
+names) runs every door's export on an input this crate's writers make and holds
+its answer, so a door whose body is hollowed to answer its refusal value turns
+it red, and runs every door's body under `catch_unwind` on an empty and a junk
+input, holding that none panics. The lookup door is built without the library's
+`http` feature (no slice names it), so its resolver's facilitator refuses a
+question before any host is asked; the test runs it on a question and on an
+empty input. A dispatch of `features.yml` uploads both files for each slice:
+the seven cells' as `wasm-sizes-<slice>`, and the combined slice's, with the
+probe's test, from the job `wasm32 (combined) sizes`. A report: no figure is
+checked against a ceiling. The script's own tests (`test_wasm_sizes.py`, on
+planted modules) run on every pull request, in the plan step of `ci.yml`'s
+`test` job.
+
+The probe is built by no pull request's run, so two architecture tests hold
+it from the Test Suite. `tests/arch_wasm_probe_surface_96.rs` reads the probe's
+source for every `bsv_rs::` path and every `Type::function` call on a type it
+imports, and refuses one whose item `docs/public-surface.txt` does not list
+under the path's top-level module: a pull request that renames or removes such
+an item fails on that pull request (a module between the top-level one and the
+item renamed, a re-export removed while the item stays public in its own file,
+and a method called on a value are read by the probe's build alone, at the
+next dispatch, weekly or tag run of `features.yml`). `tests/arch_wasm32_size_steps_96.rs`
+holds the workflow: every cell of `wasm32-slices` and the combined job measure,
+probe and upload both files, in that order, with no condition. The budgets and
+the check against them are later steps of
+[#96](https://github.com/Calhooon/bsv-rs/issues/96).
 
 Baseline finding at `efe12e6`, fixed before this landed: with the workflow's
 `RUSTFLAGS=-Dwarnings`, the native `block`, `compat`, `primitives` and `totp`
