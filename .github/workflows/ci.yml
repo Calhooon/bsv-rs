@@ -1116,8 +1116,10 @@ jobs:
       # The workflows linted on every pull request (#1340): actionlint, with shellcheck reading
       # every `run:` block, each tool at one version, actionlint built from its release source
       # and shellcheck taken from its release binary, each tarball pinned by sha256 (no
-      # third-party action); and every `uses:` of every workflow pinned by a full commit id with
-      # its version beside it. A few seconds beside the build the cache holds.
+      # third-party action); the same shellcheck over the repository's own shell scripts (every
+      # tracked shell file is one of the two paths it names, tests/arch_ci_lines.rs); and every
+      # `uses:` of every workflow pinned by a full commit id with its version beside it. A few
+      # seconds beside the build the cache holds.
       - name: workflows
         id: workflows
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1140,6 +1142,7 @@ jobs:
           (cd "$RUNNER_TEMP/actionlint-${ACTIONLINT_VERSION}" && go build -o "$RUNNER_TEMP/bin/actionlint" ./cmd/actionlint)
           "$RUNNER_TEMP/bin/shellcheck" --version | grep -Fx "version: ${SHELLCHECK_VERSION}"
           "$RUNNER_TEMP/bin/actionlint" -no-color -shellcheck "$RUNNER_TEMP/bin/shellcheck"
+          "$RUNNER_TEMP/bin/shellcheck" .github/scripts/*.sh tools/ratchet/run
           if grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml | grep -vE 'uses: (\./|[^@ ]+@[0-9a-f]{40} # v)'; then
             echo "::error::a uses: line above is not pinned by a 40-hex commit sha with its version"
             exit 1
