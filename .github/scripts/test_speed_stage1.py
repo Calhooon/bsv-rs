@@ -10,7 +10,9 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -106,10 +108,11 @@ def cell(side: str, rows: dict[str, dict[str, list[int]]], bench: str = "script_
     value = {
         "bench": bench,
         "side": side,
-        "sha": A if side == "base" else B,
+        "sha": B if side == "head" else A,
         "repeats": 2,
         "rustc": "rustc 1.100.1 (0000000 2026-11-26)",
         "valgrind": "valgrind-3.22.0",
+        "recipe": "0" * 64,
         "rows": rows,
     }
     value.update(over)
@@ -212,8 +215,13 @@ class RunRow(unittest.TestCase):
             "#!/usr/bin/env python3\n"
             "import sys, shutil\n"
             f"root = {str(self.root)!r}\n"
+            "import os\n"
             "args = sys.argv[1:]\n"
             "assert args[0] == '--quiet', args\n"
+            "assert os.environ.get('SETARCH_SAW') == '-R', 'not run under setarch -R'\n"
+            "assert os.environ['LD_PRELOAD'].endswith('entropy.so'), os.environ\n"
+            "assert 'RUNNER_NAME' not in os.environ, 'the runner environment reached the counted process'\n"
+            "assert os.environ['BSV_SCRIPT_CORPUS'] == '/corpus/seed', os.environ\n"
             "out = [a.split('=', 1)[1] for a in args if a.startswith(('--callgrind-out-file=', '--dhat-out-file='))][0]\n"
             "tool = 'callgrind' if '--tool=callgrind' in args else 'dhat'\n"
             "assert tool == 'dhat' or '--toggle-collect=*criterion::bencher::*Bencher*::iter*' in args, args\n"
@@ -228,6 +236,12 @@ class RunRow(unittest.TestCase):
             encoding="utf-8",
         )
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+        # a stand-in for setarch: the machine, then `-R`, then the command it runs
+        setarch = fake.parent / "setarch"
+        setarch.write_text('#!/bin/sh\n[ "$2" = -R ] || exit 9\nSETARCH_SAW=-R\nexport SETARCH_SAW\nshift 2\nexec "$@"\n', encoding="utf-8")
+        setarch.chmod(setarch.stat().st_mode | stat.S_IXUSR)
+        environ = {"RUNNER_NAME": "GitHub Actions 7", "BSV_SCRIPT_CORPUS": "/corpus/seed", "SIDE": "base"}
+        self.env = speed_stage1.counted_env(environ, self.root / "scratch" / "entropy.so")
         self.path = os.environ["PATH"]
         os.environ["PATH"] = f"{fake.parent}{os.pathsep}{self.path}"
 
@@ -239,17 +253,17 @@ class RunRow(unittest.TestCase):
         exe = self.root / "script_bench"
         scratch = self.root / "scratch"
         scratch.mkdir()
-        got = speed_stage1.run_row(self.root, exe, ROW, scratch, "callgrind")
+        got = speed_stage1.run_row(self.root, exe, ROW, scratch, "callgrind", self.env)
         self.assertEqual(got, ({"instructions": 1873}, False))
-        got = speed_stage1.run_row(self.root, exe, ROW, scratch, "dhat")
+        got = speed_stage1.run_row(self.root, exe, ROW, scratch, "dhat", self.env)
         self.assertEqual(got, ({"blocks": 1, "bytes": 34}, False))
 
     def test_a_batched_row_is_marked_by_both_tools(self) -> None:
         scratch = self.root / "scratch"
         scratch.mkdir()
-        got = speed_stage1.run_row(self.root, self.root / "x", "batched/row", scratch, "callgrind")
+        got = speed_stage1.run_row(self.root, self.root / "x", "batched/row", scratch, "callgrind", self.env)
         self.assertEqual(got, ({"instructions": 1873}, True))
-        got = speed_stage1.run_row(self.root, self.root / "x", "batched/row", scratch, "dhat")
+        got = speed_stage1.run_row(self.root, self.root / "x", "batched/row", scratch, "dhat", self.env)
         self.assertEqual(got, ({"blocks": 2, "bytes": 64}, True))
 
     def test_a_routine_callgrind_never_counted_is_refused(self) -> None:
@@ -258,19 +272,19 @@ class RunRow(unittest.TestCase):
         scratch = self.root / "scratch"
         scratch.mkdir()
         with self.assertRaises(RuntimeError):
-            speed_stage1.run_row(self.root, self.root / "x", ROW, scratch, "callgrind")
+            speed_stage1.run_row(self.root, self.root / "x", ROW, scratch, "callgrind", self.env)
 
     def test_a_row_that_did_not_run_once_is_refused(self) -> None:
         scratch = self.root / "scratch"
         scratch.mkdir()
         with self.assertRaises(RuntimeError):
-            speed_stage1.run_row(self.root, self.root / "x", "broken", scratch, "dhat")
+            speed_stage1.run_row(self.root, self.root / "x", "broken", scratch, "dhat", self.env)
 
     def test_a_row_whose_process_failed_is_refused(self) -> None:
         scratch = self.root / "scratch"
         scratch.mkdir()
         with self.assertRaises(RuntimeError):
-            speed_stage1.run_row(self.root, self.root / "x", "exits", scratch, "dhat")
+            speed_stage1.run_row(self.root, self.root / "x", "exits", scratch, "dhat", self.env)
 
     def test_measure_writes_one_cell_with_every_run(self) -> None:
         tree = self.root / "tree"
@@ -284,17 +298,21 @@ class RunRow(unittest.TestCase):
         argv += ["--repeats", "3", "--scratch", str(self.root / "scratch"), "--output", str(output)]
         with (
             mock.patch.object(speed_stage1, "build", return_value=exe) as build,
+            mock.patch.object(speed_stage1, "build_shim") as shim,
             mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+            mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(speed_stage1.main(argv), 0)
         build.assert_called_once_with(tree, "script_bench")
+        shim.assert_called_once_with(self.root / "scratch")
         got = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual((got["bench"], got["side"], got["sha"], got["repeats"]), ("script_bench", "head", B, 3))
         self.assertEqual((got["rustc"], got["valgrind"]), ("rustc 1", "valgrind 1"))
         self.assertEqual(got["rows"][ROW], counts(1873, 1, 34, runs=3))
         self.assertEqual(got["rows"]["batched/row"], counts(1873, 2, 64, runs=3))
         self.assertEqual(got["setup_counted"], ["batched/row"])
+        self.assertEqual(got["recipe"], speed_stage1.recipe(speed_stage1.counted_env({"BSV_SCRIPT_CORPUS": "/corpus/seed"}, self.root / "scratch" / "entropy.so")))
         self.assertNotIn("absent", got)
 
         argv[argv.index("script_bench")] = "transaction_sign_verify"
@@ -319,7 +337,14 @@ class ClaimedRows(unittest.TestCase):
 
 class Compare(unittest.TestCase):
     def judge(self, base_rows: dict, head_rows: dict, claimed: list[str] | None = None, **cells: dict) -> dict:
-        found = [cells.get("base_cell", cell("base", base_rows)), cells.get("head_cell", cell("head", head_rows))]
+        """A and B as given, and A' reading what A read unless `again_rows` or `again_cell`
+        says otherwise."""
+        again_rows = cells.get("again_rows", base_rows)
+        found = [
+            cells.get("base_cell", cell("base", base_rows)),
+            cells.get("head_cell", cell("head", head_rows)),
+            cells.get("again_cell", cell("again", again_rows)),
+        ]
         return speed_stage1.compare(found, A, B, ["script_bench"], claimed or [])
 
     def test_an_unchanged_pair_names_no_row(self) -> None:
@@ -354,13 +379,13 @@ class Compare(unittest.TestCase):
     def test_a_row_missing_on_one_side_is_refused(self) -> None:
         result = self.judge(UNCHANGED, {ROW: UNCHANGED[ROW]})
         self.assertEqual(result["verdict"], "refused")
-        self.assertIn(f"{OTHER}: read on A alone", result["refused"])
-        result = self.judge({ROW: UNCHANGED[ROW]}, UNCHANGED)
-        self.assertIn(f"{OTHER}: read on B alone", result["refused"])
+        self.assertIn(f"{OTHER}: not read on B", result["refused"])
+        result = self.judge({ROW: UNCHANGED[ROW]}, UNCHANGED, again_rows=UNCHANGED)
+        self.assertIn(f"{OTHER}: not read on A", result["refused"])
         self.assertNotIn(OTHER, result["rows"])
 
     def test_a_bench_absent_on_one_side_refuses_its_rows(self) -> None:
-        result = self.judge({}, UNCHANGED, base_cell=cell("base", {}, absent="true"))
+        result = self.judge({}, UNCHANGED, base_cell=cell("base", {}, absent="true"), again_rows=UNCHANGED)
         self.assertEqual(result["verdict"], "refused")
         self.assertEqual(len(result["refused"]), 2)
 
@@ -375,7 +400,7 @@ class Compare(unittest.TestCase):
         self.assertEqual((result["moved"], result["unstable"]), ([], [ROW]))
 
     def test_two_cells_of_one_bench_and_side_are_refused(self) -> None:
-        found = [cell("base", UNCHANGED), cell("base", UNCHANGED), cell("head", UNCHANGED)]
+        found = [cell("base", UNCHANGED), cell("base", UNCHANGED), cell("head", UNCHANGED), cell("again", UNCHANGED)]
         result = speed_stage1.compare(found, A, B, ["script_bench"], [])
         self.assertIn("script_bench on base: 2 cells, not one", result["refused"])
 
@@ -385,6 +410,8 @@ class Compare(unittest.TestCase):
             cell("head", UNCHANGED),
             cell("base", {ROW: PLANTED[ROW]}, bench="other_bench"),
             cell("head", {ROW: PLANTED[ROW]}, bench="other_bench"),
+            cell("again", UNCHANGED),
+            cell("again", {ROW: PLANTED[ROW]}, bench="other_bench"),
         ]
         result = speed_stage1.compare(found, A, B, ["script_bench", "other_bench"], [])
         self.assertEqual(result["verdict"], "refused")
@@ -400,7 +427,7 @@ class Compare(unittest.TestCase):
         self.assertEqual(result["refused"], [])
 
     def test_a_missing_cell_is_refused(self) -> None:
-        result = speed_stage1.compare([cell("base", UNCHANGED)], A, B, ["script_bench"], [])
+        result = speed_stage1.compare([cell("base", UNCHANGED), cell("again", UNCHANGED)], A, B, ["script_bench"], [])
         self.assertIn("script_bench on head: 0 cells, not one", result["refused"])
 
     def test_a_cell_of_another_commit_is_refused(self) -> None:
@@ -419,6 +446,7 @@ class Compare(unittest.TestCase):
             cells.mkdir()
             (cells / "base.json").write_text(json.dumps(cell("base", UNCHANGED)), encoding="utf-8")
             (cells / "head.json").write_text(json.dumps(cell("head", PLANTED)), encoding="utf-8")
+            (cells / "again.json").write_text(json.dumps(cell("again", UNCHANGED)), encoding="utf-8")
             output = Path(folder) / "out" / "stage1.json"
             args = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]']
             out = io.StringIO()
@@ -441,7 +469,199 @@ class Compare(unittest.TestCase):
             with redirect_stdout(out):
                 code = speed_stage1.main([*args, "--output", str(output)])
             self.assertEqual(code, 1)
-            self.assertIn(f"::error::refused: {OTHER}: read on A alone", out.getvalue())
+            self.assertIn(f"::error::refused: {OTHER}: not read on B", out.getvalue())
+
+
+class OneRecipe(unittest.TestCase):
+    """Every side's counted process is given the same environment, the same command and the
+    same entropy: without them a row whose routine reads a key its process drew counted one
+    of a few values a run, and A against A named rows as moved."""
+
+    def test_the_counted_environment_is_written_whole(self) -> None:
+        environ = {
+            "BSV_SCRIPT_CORPUS": "/w/corpus/seed",
+            "CARGO_TARGET_DIR": "/w/target",
+            "RUNNER_NAME": "GitHub Actions 1000012345",
+            "SIDE": "again",
+            "SHA": A,
+            "PATH": "/opt/hostedtoolcache/x:/usr/bin",
+        }
+        env = speed_stage1.counted_env(environ, Path("/t/scratch/entropy.so"))
+        self.assertEqual(
+            env,
+            {
+                "PATH": "/usr/bin:/bin",
+                "HOME": "/nonexistent",
+                "LC_ALL": "C",
+                "BSV_SCRIPT_CORPUS": "/w/corpus/seed",
+                "CARGO_TARGET_DIR": "/w/target",
+                "LD_PRELOAD": "/t/scratch/entropy.so",
+            },
+        )
+
+    def test_the_counted_command_runs_valgrind_without_address_randomization(self) -> None:
+        command = speed_stage1.counted_command("/usr/bin/setarch", "/usr/bin/valgrind", ["--tool=dhat"], Path("/x/b"), ROW)
+        self.assertEqual(command[0], "/usr/bin/setarch")
+        self.assertEqual(command[2:5], ["-R", "/usr/bin/valgrind", "--quiet"])
+        self.assertEqual(command[-5:], ["/x/b", "--bench", "--test", "--exact", ROW])
+
+    def test_the_recipe_names_the_environment_and_the_entropy(self) -> None:
+        env = speed_stage1.counted_env({}, Path("/t/entropy.so"))
+        self.assertEqual(speed_stage1.recipe(env), speed_stage1.recipe(dict(env)))
+        self.assertNotEqual(speed_stage1.recipe(env), speed_stage1.recipe({**env, "SIDE": "base"}))
+        self.assertNotEqual(speed_stage1.recipe(env), speed_stage1.recipe(env, speed_stage1.ENTROPY_SHIM + " "))
+
+    @unittest.skipIf(shutil.which("cc") is None, "no C compiler")
+    def test_the_entropy_library_gives_every_process_the_same_stream(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            library = speed_stage1.build_shim(Path(folder))
+            probe = (
+                "import ctypes, sys\n"
+                "lib = ctypes.CDLL(sys.argv[1])\n"
+                "out = []\n"
+                "for n in (0, 5, 32, 64):\n"
+                "    buf = ctypes.create_string_buffer(n)\n"
+                "    assert lib.getrandom(buf, ctypes.c_size_t(n), ctypes.c_uint(0)) == n\n"
+                "    out.append(buf.raw.hex())\n"
+                "buf = ctypes.create_string_buffer(32)\n"
+                "assert lib.getentropy(buf, ctypes.c_size_t(32)) == 0\n"
+                "out.append(buf.raw.hex())\n"
+                "assert lib.getentropy(buf, ctypes.c_size_t(257)) == -1\n"
+                "print(' '.join(out))\n"
+            )
+            runs = [
+                subprocess.run([sys.executable, "-I", "-c", probe, str(library)], check=True, stdout=subprocess.PIPE, text=True).stdout
+                for _ in range(2)
+            ]
+        self.assertEqual(runs[0], runs[1])
+        draws = runs[0].split()
+        self.assertEqual([len(d) for d in draws], [10, 64, 128, 64])
+        # one stream: each draw is new bytes, none of them all zero
+        self.assertEqual(len(set(draws)), len(draws))
+        self.assertTrue(all(set(d) != {"0"} for d in draws))
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("cc") is not None, "the preload is read on Linux with a C compiler")
+    def test_the_preloaded_library_answers_a_dlsym_lookup_of_getrandom(self) -> None:
+        probe_source = (
+            "#define _GNU_SOURCE\n"
+            "#include <dlfcn.h>\n"
+            "#include <stdio.h>\n"
+            "#include <sys/types.h>\n"
+            "typedef ssize_t (*draw_fn)(void *, size_t, unsigned int);\n"
+            "int main(void) {\n"
+            "    draw_fn draw = (draw_fn)dlsym(RTLD_DEFAULT, \"getrandom\");\n"
+            "    unsigned char buf[32];\n"
+            "    if (draw == NULL || draw(buf, sizeof buf, 0) != (ssize_t)sizeof buf) return 1;\n"
+            "    for (size_t i = 0; i < sizeof buf; i++) printf(\"%02x\", buf[i]);\n"
+            "    printf(\"\\n\");\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            library = speed_stage1.build_shim(Path(folder))
+            source = Path(folder) / "probe.c"
+            source.write_text(probe_source, encoding="utf-8")
+            probe = Path(folder) / "probe"
+            subprocess.run(["cc", "-o", str(probe), str(source), "-ldl"], check=True)
+            runs = [
+                subprocess.run([str(probe)], check=True, stdout=subprocess.PIPE, text=True, env={"LD_PRELOAD": str(library)}).stdout.strip()
+                for _ in range(2)
+            ]
+            shim = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import ctypes, sys\n"
+                    "lib = ctypes.CDLL(sys.argv[1])\n"
+                    "buf = ctypes.create_string_buffer(32)\n"
+                    "assert lib.getrandom(buf, ctypes.c_size_t(32), ctypes.c_uint(0)) == 32\n"
+                    "print(buf.raw.hex())\n",
+                    str(library),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                text=True,
+            ).stdout.strip()
+        self.assertEqual(runs[0], runs[1])
+        self.assertEqual(runs[0], shim)
+
+
+class SecondCountOfA(unittest.TestCase):
+    """A is counted a second time, A' (`again`), by the same recipe on a runner of its own: a
+    count A and A' read differently is unstable, never moved and never same."""
+
+    def judge(self, base: dict, head: dict, again: dict, claimed: list[str] | None = None) -> dict:
+        found = [cell("base", base), cell("head", head), cell("again", again)]
+        return speed_stage1.compare(found, A, B, ["script_bench"], claimed or [])
+
+    def test_a_count_a_and_a_prime_disagree_on_is_unstable_not_moved(self) -> None:
+        # each side equal to itself over its two runs, A' one block more than A: as A against A
+        # read a row whose routine drew its key in its process
+        again = {ROW: counts(1873, 3, 50), OTHER: UNCHANGED[OTHER]}
+        result = self.judge(UNCHANGED, again, again)
+        self.assertEqual(result["moved"], [])
+        self.assertEqual(result["unstable"], [ROW])
+        self.assertEqual(result["rows"][ROW]["status"]["blocks"], "unstable")
+        self.assertEqual(result["rows"][ROW]["again"], again[ROW])
+        self.assertEqual(result["refused"], [])
+
+    def test_a_count_a_and_a_prime_disagree_on_is_never_same(self) -> None:
+        again = {ROW: counts(1873, 3, 50), OTHER: UNCHANGED[OTHER]}
+        result = self.judge(UNCHANGED, UNCHANGED, again)
+        self.assertEqual(result["rows"][ROW]["status"]["blocks"], "unstable")
+        self.assertEqual(result["unstable"], [ROW])
+
+    def test_a_count_a_prime_disagrees_with_itself_on_is_unstable(self) -> None:
+        again = {ROW: {"instructions": [1873, 1874], "blocks": [2, 2], "bytes": [50, 50]}, OTHER: UNCHANGED[OTHER]}
+        result = self.judge(UNCHANGED, PLANTED, again)
+        self.assertEqual(result["rows"][ROW]["status"]["instructions"], "unstable")
+        self.assertEqual(result["rows"][ROW]["status"]["blocks"], "moved")
+
+    def test_a_planted_change_still_names_its_row_beside_a_prime(self) -> None:
+        result = self.judge(UNCHANGED, PLANTED, UNCHANGED)
+        self.assertEqual(result["moved"], [ROW])
+        self.assertEqual(result["unstable"], [])
+
+    def test_a_claimed_row_that_is_unstable_cannot_be_judged(self) -> None:
+        again = {ROW: counts(1873, 3, 50), OTHER: UNCHANGED[OTHER]}
+        result = self.judge(UNCHANGED, PLANTED, again, claimed=[ROW, OTHER])
+        self.assertEqual(result["cannot_judge"], [ROW])
+        self.assertEqual(result["moved"], [])
+        with tempfile.TemporaryDirectory() as folder:
+            cells = Path(folder) / "cells"
+            cells.mkdir()
+            for side, rows in (("base", UNCHANGED), ("head", PLANTED), ("again", again)):
+                (cells / f"{side}.json").write_text(json.dumps(cell(side, rows)), encoding="utf-8")
+            args = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]']
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = speed_stage1.main([*args, "--rows", f"{ROW}; {OTHER}", "--output", str(Path(folder) / "stage1.json")])
+        self.assertEqual(code, 0)
+        self.assertIn(f"CANNOT JUDGE {ROW}: the change claims this row", out.getvalue())
+        self.assertIn(
+            f"UNSTABLE {ROW}: instructions A [1873, 1873], A' [1873, 1873], B [1960, 1960] (moved); "
+            "blocks A [2, 2], A' [3, 3], B [3, 3] (unstable); bytes A [50, 50], A' [50, 50], B [66, 66] (moved)",
+            out.getvalue(),
+        )
+        self.assertNotIn(f"CANNOT JUDGE {OTHER}", out.getvalue())
+
+    def test_a_prime_missing_or_read_at_another_commit_is_refused(self) -> None:
+        result = speed_stage1.compare([cell("base", UNCHANGED), cell("head", UNCHANGED)], A, B, ["script_bench"], [])
+        self.assertIn("script_bench on again: 0 cells, not one", result["refused"])
+        self.assertEqual(result["verdict"], "refused")
+        found = [cell("base", UNCHANGED), cell("head", UNCHANGED), cell("again", UNCHANGED, sha=B)]
+        result = speed_stage1.compare(found, A, B, ["script_bench"], [])
+        self.assertIn(f"script_bench on again: read at {B}, not {A}", result["refused"])
+
+    def test_a_row_a_prime_lacks_is_refused(self) -> None:
+        result = self.judge(UNCHANGED, UNCHANGED, {ROW: UNCHANGED[ROW]})
+        self.assertIn(f"{OTHER}: not read on A'", result["refused"])
+
+    def test_cells_of_two_recipes_are_refused(self) -> None:
+        found = [cell("base", UNCHANGED), cell("head", UNCHANGED, recipe="1" * 64), cell("again", UNCHANGED)]
+        result = speed_stage1.compare(found, A, B, ["script_bench"], [])
+        self.assertTrue(any("more than one recipe" in r for r in result["refused"]))
 
 
 if __name__ == "__main__":

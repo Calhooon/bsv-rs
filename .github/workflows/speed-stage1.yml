@@ -13,17 +13,24 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # `valgrind --tool=callgrind` (the instructions inside the routine) and `valgrind --tool=dhat`
 # (the blocks and bytes allocated inside it), two runs of each; a row timed through
 # `iter_batched` or `iter_batched_ref` counts its setup too, which Criterion calls inside the
-# frame the counts are taken at, and is named so in the record. Both commits are built by one
-# toolchain on one runner image, with one lockfile (B's, resolved by the plan) and one script
-# corpus (the seed at B's node oracle pin), so a count moves with the code alone.
+# frame the counts are taken at, and is named so in the record. Every side is built and counted
+# by one recipe, so a count moves with the code alone: one job definition (one toolchain, one
+# runner image, one checkout path and target directory, one lockfile, B's, resolved by the plan,
+# and one script corpus, the seed at B's node oracle pin), and the counted process run by the
+# script with one environment written whole, address-space randomization off and one fixed
+# entropy stream, so a bench that draws a key or a seed draws the same one on every side. A is
+# counted twice, as `base` and as `again` (A'), each on a runner of its own: a count A and A'
+# read differently is not exact for that row on this run.
 #
-# The record is the artifact `stage1`, one file, stage1.json: every row's counts on both
-# commits, the rows whose counts moved (and those of them the `rows` input does not claim), the
-# rows whose counts hold their setup, and the rows whose counts are not exact on the runner (a
-# side's own runs disagree), named apart. A moved row is information, never a failure; the run
-# is red when the comparison is refused (a row one commit holds and the other does not, a row
-# two benches of one commit read, a bench's cell missing, doubled or read at another commit,
-# the cells read with more than one toolchain or valgrind).
+# The record is the artifact `stage1`, one file, stage1.json: every row's counts on A, B and
+# A', the rows whose counts moved (and those of them the `rows` input does not claim), the rows
+# whose counts hold their setup, and the rows whose counts are not exact on this run (a side's
+# own runs disagree, or A and A' do), named apart with every reading, never moved and never
+# same; a claimed row among them is named as one the run cannot judge. A moved row is
+# information, never a failure; the run is red when the comparison is refused (a row one side
+# holds and another does not, a row two benches of one side read, a bench's cell missing,
+# doubled or read at another commit, the cells read with more than one toolchain, valgrind or
+# recipe).
 #
 #   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>']
 on:
@@ -118,7 +125,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # one bench on one commit a job: build it, list its rows, run each under both tools
+  # one bench on one side a job (A, B, and A' the second count of A): build it, list its rows,
+  # run each under both tools
   counts:
     name: counts (${{ matrix.bench }}, ${{ matrix.side }})
     needs: plan
@@ -130,9 +138,9 @@ jobs:
       fail-fast: false
       matrix:
         bench: ${{ fromJSON(needs.plan.outputs.matrix).bench }}
-        side: [base, head]
+        side: [base, head, again]
     env:
-      SHA: ${{ matrix.side == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}
+      SHA: ${{ matrix.side == 'head' && needs.plan.outputs.head || needs.plan.outputs.base }}
       BENCH: ${{ matrix.bench }}
       SIDE: ${{ matrix.side }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target

@@ -27,19 +27,38 @@ Each row runs alone, once a process: the bench binary in Criterion's test mode (
 script that runs the tools and the one that compares are this file, always the dispatched
 commit's copy: a commit under test is a tree measured, never the code that judges it.
 
-What the comparison says of a row, for each of its three counts: `same` when every run of A and
-of B read one value; `moved` when each side's runs read one value and the two sides' values
-differ; `unstable` when a side's own runs disagree (the count is not exact for that row on this
-runner: it is named apart and never read as moved). A row is moved when any of its counts is.
-A row that one side holds and the other does not is refused, as is a row id that two benches
-of one side both read, a bench whose cell is missing, doubled or read at another commit, and
-cells read with another toolchain or another valgrind: the run is then red and `stage1.json`
-names why. A moved row is information, never a failure: the workflow gates
-nothing.
+Every side is built and counted by one recipe, so that a count moves with the code alone. The
+build is the workflow's, the same on every side (one toolchain, one lockfile, one checkout path,
+one target directory). The counted process is run with the same arguments, from the same
+directory, under an environment the script writes whole (`counted_env`: a fixed `PATH`, `HOME`
+and locale, and the bench's own variables, `FORWARDED_ENV`, nothing of the runner's), with the
+kernel's address-space randomization off (`setarch -R`) and with a fixed entropy stream: a
+library (`ENTROPY_SHIM`, built by the script on the runner) is preloaded that answers every
+`getrandom` and `getentropy` call with the same bytes in the same order, so a bench that draws a
+key, a nonce or a hasher's seed draws the same ones on every side. Both the standard library
+and the `getrandom` crate find that function by the dynamic linker's lookup, which the preloaded
+library answers first. Without it a row whose routine reads a key drawn by its process counted
+one of a few values each run, and two sides could each read one value twice and differ.
+
+Beside A and B the workflow counts A a second time, A' (`again`): the same commit built and
+counted by the same recipe on a runner of its own. A count that A and A' read differently is
+not exact for that row on this run, whatever the cause.
+
+What the comparison says of a row, for each of its three counts: `same` when every run of A, of
+A' and of B read one value; `moved` when each side's runs read one value, A and A' read the same
+one and B's differs; `unstable` when a side's own runs disagree or A and A' disagree (the count
+is not exact for that row on this run: it is named apart with every reading and never read as
+moved or same). A row is unstable when any of its counts is, and else moved when any of its
+counts is. A claimed row that is unstable is a
+row the run cannot judge, and the run says so of it by name. A row that one side holds and
+another does not is refused, as is a row id that two benches of one side both read, a bench
+whose cell is missing, doubled or read at another commit (A' at A's), and cells read with
+another toolchain, another valgrind or another recipe: the run is then red and `stage1.json`
+names why. A moved row is information, never a failure: the workflow gates nothing.
 
     python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree>
     python3 -B .github/scripts/speed_stage1.py measure --tree <tree> --bench <name>
-        --side <base|head> --sha <sha> --output <cell.json> [--repeats N]
+        --side <base|head|again> --sha <sha> --output <cell.json> [--repeats N]
     python3 -B .github/scripts/speed_stage1.py compare --cells <dir> --base <sha> --head <sha>
         --benches <json list> --output <stage1.json> [--rows '<id>; <id>']
 
@@ -52,17 +71,21 @@ every cell, writes `stage1.json` and exits 1 naming each refusal, 0 otherwise.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-SIDES = ("base", "head")
+# A, B and A' (`again`: A built and counted a second time by the same recipe).
+SIDES = ("base", "head", "again")
 METRICS = ("instructions", "blocks", "bytes")
 
 # The benches of the manifest this stage reads no row of, each with its reason.
@@ -87,6 +110,56 @@ BATCHED_FRAME = re.compile(r"criterion::bencher::(?:Async)?Bencher\b.*::iter_bat
 
 # One row's run under one tool may take this long (seconds) before the row is refused.
 ROW_TIMEOUT = 1800
+
+# The counted process's environment: these fixed values, and the bench's own variables taken
+# from the job's environment (the same paths on every side), nothing else of the runner's.
+FIXED_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "LC_ALL": "C"}
+FORWARDED_ENV = ("BSV_BENCH_ARTIFACT_DIR", "BSV_SCRIPT_CORPUS", "CARGO_TARGET_DIR")
+
+# The counted process's entropy: one stream (splitmix64 from a fixed seed), the same bytes in the
+# same order on every side, answering the two functions the standard library and the
+# `getrandom` crate find by the dynamic linker's lookup. The stream is one per process: draws
+# from several threads take it in the scheduler's order, which A against A' names unstable.
+ENTROPY_SHIM = r"""
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+static uint64_t speed_stage1_state = 0x5eed5eed5eed5eedULL;
+
+static uint64_t speed_stage1_next(void) {
+    uint64_t z = __atomic_add_fetch(&speed_stage1_state, 0x9e3779b97f4a7c15ULL, __ATOMIC_SEQ_CST);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+static void speed_stage1_fill(unsigned char *buf, size_t len) {
+    while (len > 0) {
+        uint64_t value = speed_stage1_next();
+        for (int i = 0; i < 8 && len > 0; i++, len--) {
+            *buf++ = (unsigned char)value;
+            value >>= 8;
+        }
+    }
+}
+
+ssize_t getrandom(void *buf, size_t len, unsigned int flags) {
+    (void)flags;
+    speed_stage1_fill((unsigned char *)buf, len);
+    return (ssize_t)len;
+}
+
+int getentropy(void *buf, size_t len) {
+    if (len > 256) {
+        errno = EIO;
+        return -1;
+    }
+    speed_stage1_fill((unsigned char *)buf, len);
+    return 0;
+}
+"""
 
 
 def bench_names(manifest: str) -> list[str]:
@@ -180,13 +253,48 @@ def build(tree: Path, bench: str) -> Path:
     raise RuntimeError(f"cargo built no executable for the bench {bench}")
 
 
+def build_shim(scratch: Path) -> Path:
+    """The entropy library, built from `ENTROPY_SHIM` by the runner's C compiler."""
+    scratch.mkdir(parents=True, exist_ok=True)
+    source = scratch / "entropy.c"
+    source.write_text(ENTROPY_SHIM, encoding="utf-8")
+    library = scratch / "entropy.so"
+    subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", str(library), str(source)], check=True)
+    return library
+
+
+def counted_env(environ: dict[str, str], shim: Path) -> dict[str, str]:
+    """The whole environment of the counted process: `FIXED_ENV`, the bench's variables of
+    `FORWARDED_ENV` that the job sets, and the entropy library preloaded."""
+    env = dict(FIXED_ENV)
+    env.update({key: environ[key] for key in FORWARDED_ENV if key in environ})
+    env["LD_PRELOAD"] = str(shim)
+    return env
+
+
+def counted_command(setarch: str, valgrind: str, tool_args: list[str], exe: Path, row: str) -> list[str]:
+    """The counted process's command: valgrind under `setarch -R` (no address-space
+    randomization), the bench in Criterion's test mode on the one row."""
+    return [setarch, platform.machine(), "-R", valgrind, "--quiet", *tool_args, str(exe), "--bench", "--test", "--exact", row]
+
+
+def recipe(env: dict[str, str], shim_source: str = ENTROPY_SHIM) -> str:
+    """A digest of what every side's counted process is given beside its commit (the
+    environment, the command's form, the entropy library's source): cells of two recipes are
+    not compared."""
+    form = counted_command("setarch", "valgrind", ["<tool>"], Path("<bench>"), "<row>")
+    text = json.dumps({"env": env, "command": form, "shim": shim_source}, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def version(command: list[str]) -> str:
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def run_row(tree: Path, exe: Path, row: str, scratch: Path, tool: str) -> tuple[dict[str, int], bool]:
-    """One run of one row under one tool: its counts, and whether the row was timed through a
-    batched form (its setup counted with its routine)."""
+def run_row(tree: Path, exe: Path, row: str, scratch: Path, tool: str, env: dict[str, str]) -> tuple[dict[str, int], bool]:
+    """One run of one row under one tool, in the environment `env` (`counted_env`): its
+    counts, and whether the row was timed through a batched form (its setup counted with its
+    routine)."""
     out_file = scratch / f"{tool}.out"
     if out_file.exists():
         out_file.unlink()
@@ -194,9 +302,15 @@ def run_row(tree: Path, exe: Path, row: str, scratch: Path, tool: str) -> tuple[
         tool_args = ["--tool=callgrind", f"--callgrind-out-file={out_file}", f"--toggle-collect={TOGGLE}"]
     else:
         tool_args = ["--tool=dhat", f"--dhat-out-file={out_file}", "--num-callers=500"]
+    # both found on the job's PATH: the counted process's own PATH is `FIXED_ENV`'s
+    setarch = shutil.which("setarch")
+    valgrind = shutil.which("valgrind")
+    if setarch is None or valgrind is None:
+        raise RuntimeError("no setarch or no valgrind on PATH")
     proc = subprocess.run(
-        ["valgrind", "--quiet", *tool_args, str(exe), "--bench", "--test", "--exact", row],
+        counted_command(setarch, valgrind, tool_args, exe, row),
         cwd=tree,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -223,6 +337,10 @@ def cmd_measure(args: argparse.Namespace) -> int:
     manifest = (tree / "Cargo.toml").read_text(encoding="utf-8")
     rows: dict[str, dict[str, list[int]]] = {}
     setup_counted: list[str] = []
+    scratch = Path(args.scratch)
+    scratch.mkdir(parents=True, exist_ok=True)
+    env = counted_env(dict(os.environ), scratch / "entropy.so")
+    cell["recipe"] = recipe(env)
     if args.bench not in bench_names(manifest):
         cell["absent"] = True
     else:
@@ -230,14 +348,13 @@ def cmd_measure(args: argparse.Namespace) -> int:
         ids = listed(
             subprocess.run([str(exe), "--bench", "--list"], cwd=tree, check=True, stdout=subprocess.PIPE, text=True).stdout
         )
-        scratch = Path(args.scratch)
-        scratch.mkdir(parents=True, exist_ok=True)
+        build_shim(scratch)
         for row in ids:
             counts: dict[str, list[int]] = {metric: [] for metric in METRICS}
             batched = False
             for _ in range(args.repeats):
                 for tool in ("callgrind", "dhat"):
-                    values, in_batch = run_row(tree, exe, row, scratch, tool)
+                    values, in_batch = run_row(tree, exe, row, scratch, tool, env)
                     batched = batched or in_batch
                     for metric, value in values.items():
                         counts[metric].append(value)
@@ -261,19 +378,22 @@ def read_cells(folder: Path) -> list[dict[str, Any]]:
     return cells
 
 
-def metric_status(a: list[int], b: list[int]) -> str:
-    if len(set(a)) != 1 or len(set(b)) != 1:
+def metric_status(a: list[int], b: list[int], again: list[int]) -> str:
+    """One count of one row: `unstable` when a side's own runs disagree or A and A' disagree,
+    else `same` or `moved` by A against B. No tolerance: a count is equal or it is not."""
+    if len(set(a)) != 1 or len(set(b)) != 1 or len(set(again)) != 1 or a[0] != again[0]:
         return "unstable"
     return "same" if a[0] == b[0] else "moved"
 
 
 def compare(cells: list[dict[str, Any]], base: str, head: str, benches: list[str], claimed: list[str]) -> dict[str, Any]:
-    """`stage1.json` from the cells: every row's counts on both sides, the moved rows, the
-    unstable rows, the rows whose counts hold their setup, and every refusal."""
+    """`stage1.json` from the cells: every row's counts on A, B and A', the moved rows, the
+    unstable rows, the claimed rows the run cannot judge, the rows whose counts hold their
+    setup, and every refusal."""
     refused: list[str] = []
     with_setup: set[str] = set()
     sides: dict[str, dict[str, dict[str, list[int]]]] = {side: {} for side in SIDES}
-    tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set()}
+    tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set()}
     for bench in benches:
         for side in SIDES:
             found = [c for c in cells if c["bench"] == bench and c["side"] == side]
@@ -281,7 +401,7 @@ def compare(cells: list[dict[str, Any]], base: str, head: str, benches: list[str
                 refused.append(f"{bench} on {side}: {len(found)} cells, not one")
                 continue
             cell = found[0]
-            expected = base if side == "base" else head
+            expected = head if side == "head" else base
             if cell.get("sha") != expected:
                 refused.append(f"{bench} on {side}: read at {cell.get('sha')}, not {expected}")
             for key in tools:
@@ -299,30 +419,35 @@ def compare(cells: list[dict[str, Any]], base: str, head: str, benches: list[str
     rows: dict[str, Any] = {}
     moved: list[str] = []
     unstable: list[str] = []
-    for row in sorted(set(sides["base"]) | set(sides["head"])):
-        a = sides["base"].get(row)
-        b = sides["head"].get(row)
-        if a is None or b is None:
-            refused.append(f"{row}: read on {'B' if a is None else 'A'} alone")
+    names = {"base": "A", "head": "B", "again": "A'"}
+    for row in sorted(set().union(*(set(sides[side]) for side in SIDES))):
+        missing = [names[side] for side in SIDES if row not in sides[side]]
+        if missing:
+            refused.append(f"{row}: not read on {', '.join(missing)}")
             continue
-        status = {m: metric_status(a[m], b[m]) for m in METRICS}
-        entry = {"base": a, "head": b, "status": status, "setup_counted": row in with_setup}
+        a, b, again = (sides[side][row] for side in SIDES)
+        status = {m: metric_status(a[m], b[m], again[m]) for m in METRICS}
+        entry = {"base": a, "head": b, "again": again, "status": status, "setup_counted": row in with_setup}
         rows[row] = entry
-        if "moved" in status.values():
-            moved.append(row)
+        # a row with a count that is not exact on this run is unstable, never moved, whatever
+        # its other counts read
         if "unstable" in status.values():
             unstable.append(row)
+        elif "moved" in status.values():
+            moved.append(row)
     return {
         "base": base,
         "head": head,
         "rustc": sorted(tools["rustc"]),
         "valgrind": sorted(tools["valgrind"]),
+        "recipe": sorted(tools["recipe"]),
         "benches": benches,
         "excluded": EXCLUDED,
         "claimed": claimed,
         "moved": moved,
         "moved_unclaimed": [row for row in moved if row not in claimed],
         "unstable": unstable,
+        "cannot_judge": [row for row in claimed if row in unstable],
         "setup_counted": [row for row in rows if row in with_setup],
         "refused": refused,
         "verdict": "refused" if refused else "read",
@@ -343,7 +468,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     result = compare(read_cells(Path(args.cells)), args.base, args.head, benches, claimed)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"rows read on both commits: {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}")
+    print(f"rows read on A, B and A': {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}")
     for row in result["moved"]:
         changes = ", ".join(
             f"{m} {result['rows'][row]['base'][m][0]} to {result['rows'][row]['head'][m][0]}"
@@ -355,8 +480,15 @@ def cmd_compare(args: argparse.Namespace) -> int:
     for row in result["setup_counted"]:
         print(f"SETUP COUNTED {row}: timed through a batched form, its setup counted with its routine")
     for row in result["unstable"]:
-        names = [m for m in METRICS if result["rows"][row]["status"][m] == "unstable"]
-        print(f"UNSTABLE {row}: {', '.join(names)}")
+        entry = result["rows"][row]
+        readings = "; ".join(
+            f"{m} A {entry['base'][m]}, A' {entry['again'][m]}, B {entry['head'][m]} ({entry['status'][m]})"
+            for m in METRICS
+            if entry["status"][m] != "same"
+        )
+        print(f"UNSTABLE {row}: {readings}")
+    for row in result["cannot_judge"]:
+        print(f"CANNOT JUDGE {row}: the change claims this row, and its counts are not exact on this run (its readings under UNSTABLE)")
     for reason in result["refused"]:
         print(f"::error::refused: {reason}")
     return 1 if result["refused"] else 0
