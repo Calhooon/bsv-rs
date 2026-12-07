@@ -2091,6 +2091,9 @@ const BUNDLES: &[(&str, &[(&str, &str)])] = &[
         "lint",
         &[
             ("fmt", "Rustfmt"),
+            // the repository's Python scripts under ruff and mypy (#1339)
+            ("ruff", "ruff"),
+            ("mypy", "mypy"),
             ("clippy", "Clippy"),
             ("deny", "deny"),
             ("ratchet", "ratchet"),
@@ -2301,6 +2304,239 @@ fn a_bundle_with_a_gate_stopped_unreported_or_unjudged_is_refused() {
         bundle(&lenient, "lint", lint),
         ["lint: the last step is not `Every gate passed` on `!cancelled()`"]
     );
+}
+
+/// The two commands of the `lint` job's Python gates (#1339): every script under
+/// `.github/scripts` and `tools`, the node oracle judge's among them, with no path left out.
+const PYTHON_LINT_LINES: &[&str] = &[
+    "          \"$RUNNER_TEMP/python-lint/bin/ruff\" check --no-cache .github/scripts tools\n",
+    "          \"$RUNNER_TEMP/python-lint/bin/mypy\" --cache-dir \"$RUNNER_TEMP/mypy-cache\" .github/scripts tools\n",
+];
+
+/// The version `.github/lint-requirements.txt` pins for `name` (`name==<version> \`).
+fn pinned_version<'a>(requirements: &'a str, name: &str) -> Option<&'a str> {
+    requirements.lines().find_map(|l| {
+        l.strip_prefix(&format!("{name}=="))
+            .map(|rest| rest.trim_end_matches('\\').trim())
+    })
+}
+
+/// What the Python gates of `lint` must hold (#1339): the install step named by the versions the
+/// requirements file pins and installing them by their hashes alone, each pinned package carrying
+/// a hash, the two commands over both folders whole, and no path excluded in `ruff.toml`.
+fn python_lint(ci: &str, requirements: &str, ruff_toml: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let job = block(ci, 2, "lint:").unwrap_or_default();
+    let steps = steps(&job);
+    match (
+        pinned_version(requirements, "ruff"),
+        pinned_version(requirements, "mypy"),
+    ) {
+        (Some(ruff), Some(mypy)) => {
+            let name = format!("      - name: Install ruff {ruff} and mypy {mypy}\n");
+            match steps.iter().find(|s| s.starts_with(&name)) {
+                Some(step) => {
+                    if !step.contains(" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/lint-requirements.txt\n") {
+                        errors.push("lint: the install step does not install the requirements by their hashes alone".to_owned());
+                    }
+                    if !step.contains("        if: steps.plan.outputs.docs_only != 'true'\n") {
+                        errors.push("lint: the install step does not skip a docs-only change".to_owned());
+                    }
+                }
+                None => errors.push(format!(
+                    "lint: no step `Install ruff {ruff} and mypy {mypy}`, the versions .github/lint-requirements.txt pins"
+                )),
+            }
+        }
+        _ => errors.push(".github/lint-requirements.txt pins no ruff or no mypy".to_owned()),
+    }
+    let pins: Vec<&str> = requirements
+        .lines()
+        .filter(|l| {
+            !l.starts_with('#') && !l.trim_start().starts_with("--hash") && !l.trim().is_empty()
+        })
+        .collect();
+    for pin in pins {
+        if !pin.contains("==") || !pin.ends_with(" \\") {
+            errors.push(format!(
+                ".github/lint-requirements.txt: `{pin}` is no exact version followed by its hashes"
+            ));
+        }
+    }
+    for (line, id) in PYTHON_LINT_LINES.iter().zip(["ruff", "mypy"]) {
+        let held = steps
+            .iter()
+            .any(|s| s.contains(&format!("        id: {id}\n")) && s.contains(line));
+        if !held {
+            errors.push(format!(
+                "lint: the `{id}` step does not run `{}`",
+                line.trim()
+            ));
+        }
+    }
+    for line in ruff_toml.lines() {
+        if !line.starts_with('#') && line.contains("exclude") {
+            errors.push(format!("ruff.toml: `{line}` leaves a path out"));
+        }
+    }
+    errors
+}
+
+/// The configuration files either tool reads beside `ruff.toml`: one of them at the root or in
+/// either folder could leave a path out of a gate.
+const PYTHON_LINT_OTHER_CONFIGS: &[&str] = &[
+    "pyproject.toml",
+    "setup.cfg",
+    "mypy.ini",
+    ".mypy.ini",
+    ".ruff.toml",
+    "tox.ini",
+];
+
+/// What the files the Python gates read must not hold (#1339): no second configuration of
+/// either tool (`ruff.toml` at the root alone), and no file-level suppression that would leave
+/// a script out. `files` is each file's path from the root, with its text for a `.py` file.
+fn python_lint_files(files: &[(String, String)]) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (path, text) in files {
+        let base = path.rsplit('/').next().unwrap_or(path);
+        if PYTHON_LINT_OTHER_CONFIGS.contains(&base) || (base == "ruff.toml" && path != "ruff.toml")
+        {
+            errors.push(format!(
+                "{path}: a second ruff or mypy configuration can leave a path out"
+            ));
+        }
+        if path.ends_with(".py")
+            && text.lines().any(|l| {
+                let t = l.trim();
+                t.starts_with("# ruff: noqa")
+                    || t.starts_with("# mypy: ignore-errors")
+                    || t == "# type: ignore"
+            })
+        {
+            errors.push(format!(
+                "{path}: a file-level suppression leaves the file out"
+            ));
+        }
+    }
+    errors
+}
+
+/// The files at the root and under `.github/scripts` and `tools` (build output and caches
+/// left aside), each with its text when it is a `.py` file.
+fn python_lint_tree() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for entry in fs::read_dir(&root).expect("read the root") {
+        let entry = entry.expect("a root entry");
+        if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            files.push((
+                entry.file_name().to_string_lossy().into_owned(),
+                String::new(),
+            ));
+        }
+    }
+    let mut folders = vec![".github/scripts".to_owned(), "tools".to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(root.join(&folder)).expect("read a folder") {
+            let entry = entry.expect("a folder entry");
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = format!("{folder}/{name}");
+            let kind = entry.file_type().expect("an entry's type");
+            if kind.is_dir() {
+                if !["target", "__pycache__", ".mypy_cache", ".ruff_cache"].contains(&name.as_str())
+                {
+                    folders.push(path);
+                }
+            } else if kind.is_file() {
+                let text = if name.ends_with(".py") {
+                    read(&path)
+                } else {
+                    String::new()
+                };
+                files.push((path, text));
+            }
+        }
+    }
+    files
+}
+
+#[test]
+fn the_python_gates_read_every_script_at_the_pinned_versions_1339() {
+    let mut errors = python_lint(
+        &read(".github/workflows/ci.yml"),
+        &read(".github/lint-requirements.txt"),
+        &read("ruff.toml"),
+    );
+    errors.extend(python_lint_files(&python_lint_tree()));
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn a_second_configuration_or_a_file_level_suppression_is_refused_1339() {
+    let mut files = python_lint_tree();
+    assert!(python_lint_files(&files).is_empty());
+    for config in [
+        "pyproject.toml",
+        "tools/mypy.ini",
+        ".github/scripts/ruff.toml",
+        "setup.cfg",
+    ] {
+        let mut planted = files.clone();
+        planted.push((config.to_owned(), String::new()));
+        assert_eq!(
+            python_lint_files(&planted),
+            [format!(
+                "{config}: a second ruff or mypy configuration can leave a path out"
+            )]
+        );
+    }
+    let script = files
+        .iter()
+        .position(|(path, _)| path.ends_with(".py"))
+        .expect("a script");
+    for suppression in ["# ruff: noqa", "# mypy: ignore-errors", "# type: ignore"] {
+        let mut planted = files.clone();
+        planted[script].1 = format!("{suppression}\n{}", planted[script].1);
+        assert_eq!(
+            python_lint_files(&planted),
+            [format!(
+                "{}: a file-level suppression leaves the file out",
+                planted[script].0
+            )]
+        );
+    }
+    files[script]
+        .1
+        .push_str("x = 1  # type: ignore[assignment]\n");
+    assert!(python_lint_files(&files).is_empty());
+}
+
+#[test]
+fn a_python_gate_with_a_moved_version_a_path_left_out_or_no_hash_is_refused_1339() {
+    let ci = read(".github/workflows/ci.yml");
+    let requirements = read(".github/lint-requirements.txt");
+    let ruff_toml = read("ruff.toml");
+    let moved = requirements.replacen("ruff==", "ruff==9", 1);
+    assert_eq!(python_lint(&ci, &moved, &ruff_toml).len(), 1);
+    let narrowed = ci.replacen(
+        "ruff\" check --no-cache .github/scripts tools\n",
+        "ruff\" check --no-cache --extend-exclude '.github/scripts/*sibling_*' .github/scripts tools\n",
+        1,
+    );
+    assert_eq!(
+        python_lint(&narrowed, &requirements, &ruff_toml),
+        ["lint: the `ruff` step does not run `\"$RUNNER_TEMP/python-lint/bin/ruff\" check --no-cache .github/scripts tools`"]
+    );
+    let excluded = format!("{ruff_toml}extend-exclude = [\".github/scripts/*sibling_*\"]\n");
+    assert_eq!(python_lint(&ci, &requirements, &excluded).len(), 1);
+    let unhashed = ci.replacen(" --require-hashes", "", 1);
+    assert_eq!(
+        python_lint(&unhashed, &requirements, &ruff_toml),
+        ["lint: the install step does not install the requirements by their hashes alone"]
+    );
+    let loose = requirements.replacen("pathspec==1.1.1 \\", "pathspec>=1.1.1", 1);
+    assert_eq!(python_lint(&ci, &loose, &ruff_toml).len(), 1);
 }
 
 /// The cargo-mutants version a workflow names in `CARGO_MUTANTS_VERSION: '<v>'`.

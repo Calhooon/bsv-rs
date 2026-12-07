@@ -269,7 +269,8 @@ cut 2 (`docs/lanes/ci-speed-2.md`). The gates that were each a runner of
 their own, its setup longer than the gate for most of them, are steps of two
 jobs, one checkout, one toolchain setup and one `Swatinem/rust-cache` restore
 each: `lint` carries Rustfmt, Clippy (`--all-targets --all-features`, then
-each published slice alone), deny and ratchet; `checks` carries mutants-entries (#663),
+each published slice alone), deny, ratchet, and ruff and mypy over the repository's
+Python scripts (#1339); `checks` carries mutants-entries (#663),
 front-pages (`.github/scripts/test_front_pages.py` and `test_changelog_breaks.py`), judge-tests (#97: the node oracle's judge and
 its harness, `.github/scripts/test_sibling_*.py`), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, Documentation and wasm32 (combined). `main-in-beta`,
