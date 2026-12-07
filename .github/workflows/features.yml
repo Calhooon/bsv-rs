@@ -1,7 +1,7 @@
 name: Features
 
 # Every feature builds alone (and every test, bench and example under each feature and
-# each slice ci.yml's Clippy step names), the six wasm32 library slices other than the
+# each slice ci.yml's Clippy step names), the seven wasm32 library slices other than the
 # required `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), the unit and
 # integration tests run on a 32-bit target (#96), and the same tests run with the unstable
 # `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
@@ -62,6 +62,7 @@ jobs:
           for slice in primitives block compat totp script transaction wallet full \
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
+                       "auth,wallet,transaction,overlay,wasm" overlay \
                        "transaction,http" "wallet,http" "full,a8-read-in-place"; do
             echo "::group::$slice"
             cargo check --no-default-features --features "$slice" --tests --benches --examples
@@ -69,10 +70,13 @@ jobs:
             echo "::endgroup::"
           done
 
-  # The six library slices the Workers consume beside the combined one, not full applications.
+  # The seven library slices the Workers consume beside the combined one, not full applications.
   # Each cell is the set a consumer line of docs/DEPENDENTS.md links, with default features off
   # (they add nothing to a set that names `transaction`; tests/arch_wasm32_consumer_cells.rs).
   # `storage` is the storage Worker's set; it does not take this crate's `storage` feature.
+  # `app-layer` is `overlay` without `wasm`, a set a dependent builds on wasm32 on its own.
+  # Every wasm32 row of docs/dependents.lock resolves to exactly one cell's set
+  # (tests/arch_wasm_slices.rs).
   # The sets are docs/wasm-budgets.json's, read through .github/scripts/wasm_sizes.py, which
   # also measures each slice's release cdylib (dead code kept) and writes `wasm-sizes.json`,
   # uploaded as `wasm-sizes-<slice>` (#96). The matrix names are held to the file's by that
@@ -83,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        consumer: [watchtower, monitor, chaintracks, overlay, relay, storage]
+        consumer: [watchtower, monitor, chaintracks, overlay, relay, storage, app-layer]
     env:
       SLICE_NAME: ${{ matrix.consumer }}
     steps:

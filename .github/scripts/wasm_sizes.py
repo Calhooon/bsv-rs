@@ -2,7 +2,7 @@
 """Measure the wasm32 slices' release size as data (#96, its record).
 
 The slices are `docs/wasm-budgets.json`: each a name and the feature set a wasm32 consumer
-builds this crate with (`combined`, a step of `ci.yml`'s `checks`, and the six cells of
+builds this crate with (`combined`, a step of `ci.yml`'s `checks`, and the seven cells of
 `features.yml`'s `wasm32-slices`). The file holds no ceiling yet; a ceiling and the check
 against it are a later step of #96.
 

@@ -1868,8 +1868,8 @@ fn the_folds_own_plants_are_refused_or_stated_1034() {
     );
     let matrix = planted(&files, "features.yml", |t| {
         t.replacen(
-            "relay, storage]",
-            "relay, storage, '${{ secrets.ANY }}']",
+            "storage, app-layer]",
+            "storage, app-layer, '${{ secrets.ANY }}']",
             1,
         )
     });
@@ -1880,7 +1880,7 @@ fn the_folds_own_plants_are_refused_or_stated_1034() {
     refused_by(&set_errors(&bare), "EXPRESSIONS");
     // stated: a word with no `${{` added to a matrix an expression reads
     let data = planted(&files, "features.yml", |t| {
-        t.replacen("relay, storage]", "relay, storage, secrets.ANY]", 1)
+        t.replacen("storage, app-layer]", "storage, app-layer, secrets.ANY]", 1)
     });
     assert!(
         set_errors(&data).is_empty(),

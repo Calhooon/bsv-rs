@@ -58,6 +58,9 @@ features = []
 check_args = ["--workspace", "--all-targets"]
 test_args = ["--workspace", "--lib", "--tests"]
 wasm_features = ["wasm"]
+# The features of bsv-rs the row's `wasm_features` turn on (its manifest at `rev`: `wasm = ["bsv-rs/wasm"]`),
+# so the set it builds on wasm32 is a slice of docs/wasm-budgets.json (tests/arch_wasm_slices.rs).
+wasm_sdk_features = ["wasm"]
 wasm_check_args = ["--workspace", "--lib"]
 
 [[consumer]]
