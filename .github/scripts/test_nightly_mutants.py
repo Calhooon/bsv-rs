@@ -1987,11 +1987,57 @@ class SelectionWitnesses685(unittest.TestCase):
         by_surface = {}
         for file, surface in sorted(measured.items()):
             by_surface.setdefault(surface, []).append(file)
-        matrix = nightly.shard_matrix(by_surface, "complete", None, {
-            s: len(nightly.shard_tests(chosen, f)) for s, f in by_surface.items()})
-        self.assertEqual(len(matrix), sum(nightly.COMPLETE_SHARDS.values()))
+        targets = {s: len(nightly.shard_tests(chosen, f)) for s, f in by_surface.items()}
+        matrix = nightly.shard_matrix(by_surface, "complete", None, targets)
+        self.assertEqual(len(matrix), sum(nightly.complete_shards(targets, {
+            s: nightly.surface_minutes(s, by_surface[s], "complete", None, targets[s])
+            for s in nightly.SURFACES}).values()))
         late = [m for m in matrix if m["estimated_minutes"] >= nightly.JOB_MINUTES]
         self.assertEqual(late, [])
+
+    def test_the_complete_run_s_shards_are_derived_from_the_sets_as_they_stand(self):
+        # A complete run's counts follow each surface's set: twenty more test binaries in
+        # every set raise the counts where the estimate needs it and leave every shard under
+        # the ceiling, by the slope and in two parts. RED while the counts were a fixed list:
+        # one binary more in the script surface's set put its shards at the job's minutes.
+        measured = nightly.measured_files()
+        chosen = nightly.selection(measured)
+        by_surface = {}
+        for file, surface in sorted(measured.items()):
+            by_surface.setdefault(surface, []).append(file)
+        targets = {s: len(nightly.shard_tests(chosen, f)) for s, f in by_surface.items()}
+        counts = {}
+        for extra in (0, 1, 20):
+            grown = {s: t + extra for s, t in targets.items()}
+            matrix = nightly.shard_matrix(by_surface, "complete", None, grown)
+            counts[extra] = {s: sum(1 for m in matrix if m["surface"] == s) for s in grown}
+            over = [m for m in matrix if m["estimated_minutes"] > nightly.SHARD_CEILING_MINUTES]
+            self.assertEqual(over, [], extra)
+            two_part = {s: nightly.COMPLETE_RUN_MUTANTS[s]
+                        * nightly.two_part_minutes_per_mutant(s, grown[s]) / counts[extra][s]
+                        for s in grown}
+            self.assertEqual({s: m for s, m in two_part.items()
+                              if m > nightly.SHARD_CEILING_MINUTES}, {}, extra)
+        for surface in targets:
+            self.assertLessEqual(counts[0][surface], counts[1][surface])
+            self.assertLessEqual(counts[1][surface], counts[20][surface])
+        # The night's sample keeps its cap: a night of the same files is not a complete run.
+        night = nightly.shard_matrix(by_surface, "incremental", None, targets)
+        for surface in targets:
+            self.assertLessEqual(sum(1 for m in night if m["surface"] == surface),
+                                 nightly.COMPLETE_SHARDS[surface])
+
+    def test_complete_shards_reads_the_slope_minutes_it_is_given(self):
+        # The slope term counts too: minutes past the two-part estimate raise the count (at
+        # ten targets the two-part rate is below the slope's), and a surface whose minutes
+        # are nothing keeps COMPLETE_SHARDS.
+        ceiling = nightly.SHARD_CEILING_MINUTES
+        self.assertEqual(nightly.complete_shards({"script": 10}, {"script": 20 * ceiling}),
+                         {"script": 20})
+        self.assertEqual(nightly.complete_shards({"script": 10}, {"script": 20 * ceiling + 1}),
+                         {"script": 21})
+        self.assertEqual(nightly.complete_shards({"merkle": 3}, {"merkle": 0}),
+                         {"merkle": nightly.COMPLETE_SHARDS["merkle"]})
 
     def test_703_fold_2_the_complete_split_is_the_record_s_method_over_the_direct_reading(self):
         # The record's largest remainder over the fold's estimate (8, 3, 1, 3, 5), each
@@ -2867,7 +2913,7 @@ class ShardsFromMeasuredMinutes705(unittest.TestCase):
         derived = nightly.derived_shards(sources=sources)
         self.assertEqual((derived["wire"]["per_mutant"], derived["wire"]["fixed"]), (1.0, 10))
         self.assertEqual(derived["wire"]["basis"], "old.json, one pass, times 2.00")
-        self.assertEqual(derived["identity"]["basis"], "no measurement: COMPLETE_SHARDS")
+        self.assertEqual(derived["identity"]["basis"], "no measurement: counted from its set (complete_shards)")
         # A tree with no two-stage measurement keeps COMPLETE_SHARDS.
         self.assertIsNone(nightly.derived_shards(sources=sources[1:]))
 
