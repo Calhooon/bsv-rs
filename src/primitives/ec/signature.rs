@@ -4,18 +4,9 @@
 //! on the secp256k1 curve, including DER and compact encoding/decoding.
 
 use crate::error::{Error, Result};
-use crate::primitives::BigNumber;
-
-/// The secp256k1 curve order divided by 2.
-/// Used to check if S is in low form (BIP 62).
-fn half_order() -> BigNumber {
-    // n/2 = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0
-    BigNumber::from_bytes_be(&[
-        0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-        0xff, 0x5d, 0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b,
-        0x20, 0xa0,
-    ])
-}
+use k256::elliptic_curve::scalar::IsHigh;
+use k256::elliptic_curve::PrimeField;
+use k256::{FieldBytes, Scalar};
 
 /// An ECDSA signature consisting of R and S components.
 ///
@@ -199,40 +190,48 @@ impl Signature {
     /// Checks if S is in low form (S <= n/2).
     ///
     /// BIP 62 requires low-S signatures to prevent transaction malleability.
+    /// S is read on the curve library's scalar field; an S at or past the order
+    /// `n` is not a field scalar and is not low-S.
     ///
     /// # Returns
     ///
-    /// `true` if S <= n/2, `false` otherwise
+    /// `true` if S <= n/2, `false` otherwise (including an S at or past `n`)
     pub fn is_low_s(&self) -> bool {
-        let s = BigNumber::from_bytes_be(&self.s);
-        let half = half_order();
-        s <= half
+        // An S at or past the order `n` is not a field scalar (`from_repr` is
+        // `None`), so it is not low-S; a canonical S is low-S when it is at most
+        // `n/2`, as `IsHigh` reads it against `n >> 1`.
+        Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(self.s)))
+            .is_some_and(|s| !bool::from(s.is_high()))
     }
 
     /// Converts the signature to low-S form if needed.
     ///
-    /// If S > n/2, returns a new signature with S' = n - S.
-    /// Otherwise returns a clone of this signature.
+    /// A canonical high-S (`n/2 < S < n`) returns a new signature with
+    /// `S' = n - S`. A low-S (`S <= n/2`, zero included) or an S at or past the
+    /// order `n` is returned unchanged; low-S normalization is defined only for
+    /// a canonical S, and an S at or past the order is written as given, as the
+    /// reference's `toDER` writes it (`ts-stack@edf6e03`
+    /// `packages/sdk/src/primitives/Signature.ts:201-250`).
     ///
     /// # Returns
     ///
-    /// A signature in low-S form
+    /// A signature in low-S form when S was a canonical high-S, else a clone
     pub fn to_low_s(&self) -> Signature {
-        if self.is_low_s() {
+        // Read S on the curve's scalar field. An S at or past the order `n` is
+        // not a field scalar: it is returned as given, never folded to its
+        // reduction `n - S`. A canonical high-S folds to `n - S` (the
+        // field's `negate`); a low-S is already minimal.
+        let Some(s) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(self.s))) else {
+            return self.clone();
+        };
+        if !bool::from(s.is_high()) {
             return self.clone();
         }
-
-        let s = BigNumber::from_bytes_be(&self.s);
-        let n = BigNumber::secp256k1_order();
-        let new_s = n.sub(&s);
-        let s_bytes = new_s.to_bytes_be(32);
-
-        let mut new_s_arr = [0u8; 32];
-        new_s_arr.copy_from_slice(&s_bytes);
-
+        let mut new_s = [0u8; 32];
+        new_s.copy_from_slice(&s.negate().to_bytes());
         Signature {
             r: self.r,
-            s: new_s_arr,
+            s: new_s,
         }
     }
 
