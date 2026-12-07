@@ -25,8 +25,8 @@
 //!   range (`96:49`, `96:55`), which the reference reads as an infinity.
 //! - `http_wire.rs`: an originator of 250 bytes (`150:27`) and a frame at the
 //!   256 MiB bound (`131:26`).
-//! - `http_json.rs`: a request of exactly 256 MiB is sent (`165:23`, and the
-//!   bound's two products, `98:50`, `98:57`), the reference's `>` at
+//! - `http_json.rs`: a request of exactly 256 MiB is sent (`159:23`, and the
+//!   bound's two products, `77:50`, `77:57`), the reference's `>` at
 //!   `HTTPWalletJSON.ts:304` (not recorded: the reference's argument
 //!   validation refuses a createAction description of that size before its
 //!   size check).

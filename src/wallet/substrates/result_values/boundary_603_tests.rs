@@ -61,7 +61,7 @@ fn array_request(case: &Value) -> (String, Vec<u8>) {
 /// `Wallet result request records must contain only safe string keys`). The
 /// key sits inside an array, so the walk must descend arrays to see it
 /// (`boundary.rs:113:13`'s arm). Unit-level: no typed argument holds a
-/// user-keyed object in an array (`http_json.rs:161-163` serializes the types).
+/// user-keyed object in an array (`http_json.rs:156-157` serializes the types).
 #[test]
 fn an_unsafe_key_inside_a_request_array_is_refused_603() {
     let (case, expected) = reference("unsafe_key_in_outputs");

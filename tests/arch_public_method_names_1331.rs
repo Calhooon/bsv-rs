@@ -104,7 +104,7 @@ const ROWS: &[(&str, &str, &str)] = &[
         "BRC-100's `isAuthenticated`, the reference's wallet call (`packages/sdk/src/wallet/Wallet.interfaces.ts`), answered through the wallet's fallible call",
     ),
     (
-        "wallet/substrates/http_json.rs",
+        "wallet/substrates/http_json/wallet_calls.rs",
         "is_authenticated",
         "BRC-100's `isAuthenticated`, the reference's wallet call (`packages/sdk/src/wallet/Wallet.interfaces.ts`), answered through the wallet's fallible call",
     ),
