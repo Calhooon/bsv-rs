@@ -5,7 +5,7 @@
   "metrics": {
     "files_over_800": 1,
     "unwrap_expect": 39,
-    "functions_over_60": 82,
+    "functions_over_60": 81,
     "cognitive_complexity_over_25": 1,
     "missing_docs": 0,
     "duplicate_windows_40": 7424,
