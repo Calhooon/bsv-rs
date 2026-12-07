@@ -276,7 +276,8 @@ assert_eq!(key.to_bytes(), recovered.to_bytes());
 |------|---------|
 | `mod.rs` | Module exports |
 | `private_key.rs` | PrivateKey: random generation, WIF, signing, BRC-42 derivation, ECDH |
-| `public_key.rs` | PublicKey: verification, addresses, BRC-42 derivation, ECDH, point math |
+| `public_key.rs` | PublicKey: verification, addresses, BRC-42 derivation, ECDH, point math; the module's `#[path]` test child follows |
+| `public_key_tests.rs` | `public_key.rs`'s unit tests; a `#[path]` test child of `public_key.rs`, moved from it for the file-size ratchet (#1187, #1319); compiled only while `public_key.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` |
 | `public_key_forms.rs` | `from_hex`'s reading: the reference's lenient key forms (#498) |
 | `shared_secret.rs` | `SharedSecret`, the ECDH result both `derive_shared_secret` doors and `reveal_counterparty_secret` return; its `Debug` prints no secret (#843d6) |
 | `signature.rs` | Signature: DER/compact encoding, low-S normalization, standalone verify |
