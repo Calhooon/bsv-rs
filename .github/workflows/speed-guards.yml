@@ -77,7 +77,7 @@ jobs:
       fuzz_toolchain: ${{ steps.plan.outputs.fuzz_toolchain }}
       cargo_fuzz: ${{ steps.plan.outputs.cargo_fuzz }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -116,7 +116,7 @@ jobs:
             --root "$RUNNER_TEMP/b" --base-tree "$RUNNER_TEMP/a" --output "$RUNNER_TEMP/plan" | tee -a "$GITHUB_OUTPUT"
 
       - name: Upload the plan
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: speed-guards-plan
           path: ${{ runner.temp }}/plan/plan.json
@@ -140,14 +140,14 @@ jobs:
       BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
     steps:
       - name: Check out the commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           path: tree
           persist-credentials: false
 
       - name: Check out the dispatched scripts
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: guards
@@ -161,7 +161,7 @@ jobs:
         run: python3 -I -B guards/.github/scripts/speed_guards.py pins --ci tree/.github/workflows/ci.yml | tee -a "$GITHUB_OUTPUT"
 
       - name: Check out the ts-stack conformance corpus
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bsv-blockchain/ts-stack
           ref: ${{ steps.pins.outputs.ts_stack }}
@@ -170,7 +170,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out the node's fixtures and flag sources
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bitcoin-sv/bitcoin-sv
           ref: ${{ steps.pins.outputs.bitcoin_sv }}
@@ -180,7 +180,7 @@ jobs:
           sparse-checkout: ${{ steps.pins.outputs.node_fixtures }}
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
 
@@ -206,7 +206,7 @@ jobs:
 
       - name: Upload the cell
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guard-conformance-${{ matrix.side }}
           path: ${{ runner.temp }}/cell/
@@ -229,14 +229,14 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
     steps:
       - name: Check out the commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           path: tree
           persist-credentials: false
 
       - name: Check out the dispatched scripts
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: guards
@@ -254,7 +254,7 @@ jobs:
           echo "sibling=$pin" >> "$GITHUB_OUTPUT"
 
       - name: Check out the sibling at the pin
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Calhooon/bsv-script-lean
           ref: ${{ steps.pin.outputs.sibling }}
@@ -276,7 +276,7 @@ jobs:
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.95.0
 
@@ -310,7 +310,7 @@ jobs:
 
       - name: Upload the cell
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guard-node-oracle-${{ matrix.side }}
           path: ${{ runner.temp }}/cell/
@@ -343,14 +343,14 @@ jobs:
       TARGET: ${{ matrix.target }}
     steps:
       - name: Check out B
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           path: tree
           persist-credentials: false
 
       - name: Check out the dispatched scripts
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: guards
@@ -358,7 +358,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ env.FUZZ_TOOLCHAIN }}
 
@@ -384,7 +384,7 @@ jobs:
 
       - name: Upload the crash inputs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crashes-${{ matrix.target }}
           path: ${{ runner.temp }}/artifacts
@@ -402,7 +402,7 @@ jobs:
 
       - name: Upload the cell
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guard-fuzz-${{ matrix.target }}
           path: ${{ runner.temp }}/cell/
@@ -425,7 +425,7 @@ jobs:
       SHA: ${{ needs.plan.outputs.head }}
     steps:
       - name: Check out the dispatched scripts
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: guards
@@ -502,7 +502,7 @@ jobs:
 
       - name: Upload the cell
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guard-mutation-probe
           path: ${{ runner.temp }}/cell/
@@ -520,19 +520,19 @@ jobs:
       contents: read
     steps:
       - name: Check out the dispatched scripts
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: guards
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: speed-guards-plan
           path: ${{ runner.temp }}/plan
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: guard-*
           path: ${{ runner.temp }}/cells
@@ -550,7 +550,7 @@ jobs:
 
       - name: Upload guards.json
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guards
           path: ${{ runner.temp }}/guards/guards.json
