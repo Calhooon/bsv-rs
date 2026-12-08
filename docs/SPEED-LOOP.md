@@ -342,3 +342,36 @@ host. None of them fills a cell and none decides the entry.
 
 The entry stays `OPEN` until its own A and B are counted by the rule (a
 timing of them on the quiet host, when one is taken, is a confirmation).
+
+## The timing record, A against A
+
+The timing record is `bench.yml`'s A/B: it holds no tag and judges no change
+(the counts do, "The rule" above), save a row whose counts are not exact on
+two runs of a release. Its two trees are built by one recipe
+([#1346](https://github.com/Calhooon/bsv-rs/issues/1346)): each a worktree of
+the checkout beside the other at one depth (`bench-head`, `bench-base`), each
+with a target dir of one shape (`bsv-rs-bench-target-head`, `-base`), both
+under one set of flags (`AB_RUSTFLAGS`, `-Dwarnings --cap-lints=warn`; under
+the cap `-Dwarnings` denies nothing, so neither build stops on a lint), one
+toolchain and one profile, both through the head's tool run from the head's
+tree (`tests/arch_bench_ab_1107.rs`,
+`both_trees_of_the_ab_are_built_by_one_recipe_1346`). Until then the base was
+built in another directory and target dir with `RUSTFLAGS=''` and the head in
+the checkout under `-Dwarnings`.
+
+Whether two builds of one source still time apart on a hosted runner is read
+by five A against A dispatches on the tip, each with a base whose measured
+sources are the tip's (no path under `src/`, `benches/`, `build.rs` or
+`Cargo.toml` differs, which `git diff --quiet <base> <tip> -- src benches build.rs Cargo.toml`
+answers):
+
+```sh
+gh workflow run bench.yml --ref main -f bench_base=<base>
+```
+
+The record is held when the five runs name no row as `FAIL` or `UNRESOLVED`.
+Each run is a row of the table below, with its run id and every row the run
+named over +5% in either attempt (none: `none`).
+
+| Date | Run id | Head | Base | Rows named in attempt 1 | Rows named in attempt 2 | The summary's A/B line |
+|---|---|---|---|---|---|---|

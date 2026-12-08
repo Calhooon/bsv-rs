@@ -81,8 +81,8 @@ fn step<'a>(job: &'a str, name: &str) -> Option<&'a str> {
 
 const ATTEMPT_1: &str = "A/B attempt 1, the base then the head";
 const ATTEMPT_2: &str = "A/B attempt 2, the head then the base";
-const BASE_MEASURE: &str = "--measure --repo \"$RUNNER_TEMP/bench-base\"";
-const HEAD_MEASURE: &str = "\"${tool[@]}\" --measure \"${skip[@]}\" --output";
+const BASE_MEASURE: &str = "measure base \"$RESULTS/base";
+const HEAD_MEASURE: &str = "measure head \"$RESULTS/head";
 
 /// Every way the workflow's text can stop being the A/B gate of #1107, by name.
 fn refusals(text: &str) -> Vec<String> {
@@ -497,8 +497,8 @@ fn a_planted_return_to_the_old_check_is_refused_1107() {
         ),
         (
             planted(
-                "--measure --repo \"$RUNNER_TEMP/bench-base\" \"${skip[@]}\" --output \"$RESULTS/base1\"",
-                "--measure \"${skip[@]}\" --output \"$RESULTS/base1\"",
+                "measure base \"$RESULTS/base1\"",
+                "measure head \"$RESULTS/base1\"",
             ),
             "measure the base, then the head",
         ),
@@ -1146,4 +1146,235 @@ fn a_build_only_dispatch_runs_what_a_tags_call_runs_and_says_what_it_did_not_jud
     assert!(build_only_refusals(&bench, &weekly, &copy)
         .iter()
         .any(|e| e.contains("nightly.yml must dispatch bench.yml once with the comparison on")));
+}
+
+/// The gate's one set of flags for both trees (#1346): `-Dwarnings` kept, the lints capped at
+/// warn, so a lint a newer stable adds since the base's commit stops neither build.
+const AB_ENV: &str = "\n    env:\n      AB_RUSTFLAGS: -Dwarnings --cap-lints=warn\n    outputs:\n";
+
+/// The one recipe each attempt measures both trees by (#1346): the head's tool, run from the
+/// head's tree, the side's target dir, the gate's flags; the base named by `--repo`.
+const MEASURE_FN: &str = "          measure() {\n            local side=$1 output=$2\n            shift 2\n            (cd \"$RUNNER_TEMP/bench-head\" \\\n              && CARGO_TARGET_DIR=\"$RUNNER_TEMP/bsv-rs-bench-target-$side\" RUSTFLAGS=\"$AB_RUSTFLAGS\" \\\n                cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \\\n                --measure \"$@\" \"${skip[@]}\" --output \"$output\")\n          }\n";
+
+/// The two worktrees the base step checks out, side by side at one depth, each given the head's
+/// lockfile.
+const WORKTREES: &str = "          git worktree add --detach \"$RUNNER_TEMP/bench-head\" HEAD\n          git worktree add --detach \"$RUNNER_TEMP/bench-base\" \"$base\"\n          for side in head base; do\n            cp Cargo.lock \"$RUNNER_TEMP/bench-$side/Cargo.lock\"\n            (cd \"$RUNNER_TEMP/bench-$side\" && cargo fetch)\n          done\n";
+
+/// Every way the workflow's text can stop building the A/B's two trees by one recipe (#1346),
+/// by name.
+fn symmetry_refusals(text: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Some(gate) = job(text, "benchmarks") else {
+        return vec!["bench.yml has no job `benchmarks`".into()];
+    };
+    if !gate.contains(AB_ENV) {
+        errors.push("the gate must set AB_RUSTFLAGS to `-Dwarnings --cap-lints=warn`, one set of flags for both trees".into());
+    }
+    for side in [
+        "bench-head",
+        "bench-base",
+        "bsv-rs-bench-target-head",
+        "bsv-rs-bench-target-base",
+    ] {
+        if !gate.contains(side) {
+            errors.push(format!(
+                "the gate must name `{side}`, the two sides of one shape"
+            ));
+        }
+    }
+    match step(gate, BASE_STEP) {
+        Some(s) if s.contains(WORKTREES) => {}
+        _ => errors.push("the base step must check out the head and the base as worktrees side by side, each given the head's lockfile".into()),
+    }
+    for (name, base, head) in [(ATTEMPT_1, "base1", "head1"), (ATTEMPT_2, "base2", "head2")] {
+        let Some(s) = step(gate, name) else {
+            errors.push(format!("no step `{name}`"));
+            continue;
+        };
+        if s.matches(MEASURE_FN).count() != 1 {
+            errors.push(format!(
+                "`{name}` must define the one recipe that measures both trees"
+            ));
+        }
+        let base_line = format!(
+            "          measure base \"$RESULTS/{base}\" --repo \"$RUNNER_TEMP/bench-base\"\n"
+        );
+        let head_line = format!("          measure head \"$RESULTS/{head}\"\n");
+        if s.matches(&base_line).count() != 1 || s.matches(&head_line).count() != 1 {
+            errors.push(format!(
+                "`{name}` must measure each tree once through the recipe"
+            ));
+        }
+        // No measurement, flag or target dir of its own beside the recipe's.
+        for (needle, what) in [
+            ("--measure", "a measurement"),
+            ("RUSTFLAGS=", "a RUSTFLAGS"),
+            ("CARGO_TARGET_DIR=", "a target dir"),
+        ] {
+            if s.matches(needle).count() != 1 {
+                errors.push(format!("`{name}` must set {what} in the recipe alone"));
+            }
+        }
+    }
+    for line in text.lines() {
+        let code = line.trim_start();
+        if code.starts_with('#') {
+            continue;
+        }
+        if code.contains("RUSTFLAGS=''") || code.contains("RUSTFLAGS=\"\"") {
+            errors.push("no tree of the A/B may be built with RUSTFLAGS emptied".into());
+        }
+        if code.contains("BASE_TARGET_DIR") {
+            errors.push("the base's target dir must be the recipe's, of the head's shape".into());
+        }
+    }
+    errors
+}
+
+/// Until #1346 the base was built in another directory and target dir with `RUSTFLAGS=''` and
+/// the head in the checkout under `-Dwarnings`, so the two builds of one source differed in
+/// their flags and their paths. Now both trees are worktrees side by side, each with a target
+/// dir of one shape, both built under one set of flags through one recipe.
+#[test]
+fn both_trees_of_the_ab_are_built_by_one_recipe_1346() {
+    let text = read(".github/workflows/bench.yml");
+    let errors = symmetry_refusals(&text);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let planted = |from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    let cases = [
+        (
+            planted("      AB_RUSTFLAGS: -Dwarnings --cap-lints=warn\n", "      AB_RUSTFLAGS: --cap-lints=warn\n"),
+            "AB_RUSTFLAGS",
+        ),
+        (
+            planted("      AB_RUSTFLAGS: -Dwarnings --cap-lints=warn\n", "      AB_RUSTFLAGS: -Dwarnings\n"),
+            "AB_RUSTFLAGS",
+        ),
+        (
+            // the form before #1346: the base apart, its flags emptied
+            planted(
+                "          measure base \"$RESULTS/base1\" --repo \"$RUNNER_TEMP/bench-base\"\n",
+                "          CARGO_TARGET_DIR=\"$BASE_TARGET_DIR\" RUSTFLAGS='' \"${tool[@]}\" --measure --repo \"$RUNNER_TEMP/bench-base\" \"${skip[@]}\" --output \"$RESULTS/base1\"\n",
+            ),
+            "RUSTFLAGS emptied",
+        ),
+        (
+            planted(
+                "          measure head \"$RESULTS/head2\"\n",
+                "          \"${tool[@]}\" --measure \"${skip[@]}\" --output \"$RESULTS/head2\"\n",
+            ),
+            "measure each tree once through the recipe",
+        ),
+        (
+            planted("RUSTFLAGS=\"$AB_RUSTFLAGS\"", "RUSTFLAGS=''"),
+            "one recipe",
+        ),
+        (
+            planted("bsv-rs-bench-target-$side", "bsv-rs-bench-target-base"),
+            "one recipe",
+        ),
+        (
+            planted(
+                "          git worktree add --detach \"$RUNNER_TEMP/bench-head\" HEAD\n",
+                "",
+            ),
+            "side by side",
+        ),
+        (
+            planted(
+                "            ${{ runner.temp }}/bsv-rs-bench-target-base\n",
+                "            ${{ runner.temp }}/bsv-rs-bench-target-other\n",
+            ),
+            "the two sides of one shape",
+        ),
+        (
+            planted(
+                "            echo \"RESULTS=$RUNNER_TEMP/bench-results\"\n",
+                "            echo \"RESULTS=$RUNNER_TEMP/bench-results\"\n            echo \"BASE_TARGET_DIR=$RUNNER_TEMP/bsv-rs-bench-target-base\"\n",
+            ),
+            "of the head's shape",
+        ),
+    ];
+    for (copy, needle) in cases {
+        let errors = symmetry_refusals(&copy);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
+}
+
+/// The form of the record #1346's exit asks for: five A against A dispatches of `bench.yml` on
+/// the tip, each a row with its run id and the rows it named, in `docs/SPEED-LOOP.md`.
+const AA_HEADING: &str = "\n## The timing record, A against A\n";
+const AA_DISPATCH: &str = "gh workflow run bench.yml --ref main -f bench_base=<base>\n";
+const AA_HEADER: &str = "| Date | Run id | Head | Base | Rows named in attempt 1 | Rows named in attempt 2 | The summary's A/B line |\n";
+
+#[test]
+fn the_speed_record_holds_the_form_of_the_a_against_a_runs_1346() {
+    let doc = read("docs/SPEED-LOOP.md");
+    let errors = aa_refusals(&doc);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let header_and_rule = format!(
+        "{AA_HEADER}{}",
+        doc.split(AA_HEADER)
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .map(|rule| format!("{rule}\n"))
+            .expect("the table's rule under its header")
+    );
+    for (row, why) in [
+        (
+            "| 2026-12-09 | 123 | a | b | none | none |\n",
+            "seven cells",
+        ),
+        (
+            "| 2026-12-09 | run123 | a | b | none | none | PASS |\n",
+            "run id",
+        ),
+    ] {
+        let planted = doc.replacen(&header_and_rule, &format!("{header_and_rule}{row}"), 1);
+        let errors = aa_refusals(&planted);
+        assert!(
+            errors.iter().any(|e| e.contains(why)),
+            "a plant refused for `{why}`: {errors:?}"
+        );
+    }
+}
+
+/// Every way `docs/SPEED-LOOP.md` can stop holding the form of the A against A record, by name.
+fn aa_refusals(doc: &str) -> Vec<String> {
+    let Some(at) = doc.find(AA_HEADING) else {
+        return vec!["docs/SPEED-LOOP.md has no A against A section".into()];
+    };
+    let body = &doc[at + AA_HEADING.len()..];
+    let body = body.split("\n## ").next().unwrap_or(body);
+    let mut errors = Vec::new();
+    for (needle, what) in [
+        (AA_DISPATCH, "the dispatch of an A against A run"),
+        (AA_HEADER, "the table's header"),
+        (
+            "`both_trees_of_the_ab_are_built_by_one_recipe_1346`",
+            "the test that holds the recipe",
+        ),
+        ("no row as `FAIL` or `UNRESOLVED`", "the record's exit"),
+    ] {
+        if !body.contains(needle) {
+            errors.push(format!("the A against A section must hold {what}"));
+        }
+    }
+    // Every row under the header is one run: seven cells, its run id of digits.
+    let rows = body.split(AA_HEADER).nth(1).unwrap_or("");
+    for line in rows.lines().skip(1).take_while(|l| l.starts_with('|')) {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        if cells.len() != 7 {
+            errors.push(format!("a run's row has seven cells: {line}"));
+        } else if cells[1].is_empty() || !cells[1].bytes().all(|b| b.is_ascii_digit()) {
+            errors.push(format!("a run's row names its run id of digits: {line}"));
+        }
+    }
+    errors
 }

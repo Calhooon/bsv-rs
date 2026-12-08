@@ -1096,7 +1096,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 635] = [
+static EXPRESSIONS: [(&str, &str, &str); 636] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1124,7 +1124,8 @@ static EXPRESSIONS: [(&str, &str, &str); 635] = [
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/key", "${{ hashFiles('Cargo.lock', 'tools/bench-compare/Cargo.lock') }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/key", "${{ runner.os }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/path", "${{ env.CARGO_TARGET_DIR }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[5]/with/path", "${{ env.BASE_TARGET_DIR }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[5]/with/path", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[5]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/restore-keys", "${{ runner.os }}"),
     ("bench.yml", "jobs/benchmarks/steps/[7]/if", "inputs.bench_baseline_record == true"),
     ("bench.yml", "jobs/benchmarks/steps/[8]/env/BENCH_BASE", "${{ inputs.bench_base }}"),
@@ -1783,7 +1784,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// alone, held by `arch_ci_scanning_1342.rs`).
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "831604e9c38f9a15"),
-    ("bench.yml", "jobs/benchmarks", "72a69b137d58ff48"),
+    ("bench.yml", "jobs/benchmarks", "238e5df216df7ef9"),
     ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
     ("ci.yml", "jobs/dependents-plan", "4d605c35d09229f9"),
     ("nightly.yml", "jobs/bench", "631262bcd6997126"),
