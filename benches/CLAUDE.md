@@ -16,6 +16,8 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `beef_stream.rs` | 1 MB and 10 MB file-backed streams, script/structure timing and fresh-process RSS; `BSV_BEEF_REVERSED=1` adds `beef_stream_reversed`, the same chains written newest first (#240), outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it) |
 | `beef_stream_memory.rs` | The streaming reader's memory line (#91): dhat's peak for three families of BEEF (`count`, `bytes`, `outputs`) at 1, 10 and 100 MB in two modes each, printed as `BSV_BENCH_MEMORY` rows; times nothing; `tools/bench-compare` judges the rows (`README.md`, "The memory line"); `BSV_BEEF_PLANT=hold` plants a source that holds every byte, which the tool refuses |
 | `support/beef_fixture.rs` | The BEEF fixtures' writer the two benches above share: three families, exactly the bytes asked; a module, not a bench |
+| `beef_payment.rs` | Two payment shapes read through the streaming reader as a payment check reads them (#1183): a payment-sized Atomic BEEF (`common`) and a large payment held under a 600 KiB bound (`large`), its sizes the ones `tests/bench_payment_fixtures.rs` holds, every unproven input's script run in the default mode under a per-input work limit of 1,000,000 and a stack memory budget of 1,000,000 bytes per stack (both, and the reading itself, defined once in `support/payment_fixture.rs`), the roots answered by a tracker of the bench's own; outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it), counted by `speed-stage1.yml`; claims no speed |
+| `support/payment_fixture.rs` | The two payment shapes and the one reading both the bench and the test use (`check`, `WORK_LIMIT`, `MEMORY_LIMIT`), the shapes built at set-up by this crate's writers from fixed keys and a fixed seed; their bytes and counts held by `tests/bench_payment_fixtures.rs`; a module, not a bench |
 | `merkle_path.rs` | 10,000 depth-20 proofs into one synthetic block |
 | `transaction_sign_verify.rs` | Sign and verify a transaction with 100 P2PKH inputs |
 | `wire_codec.rs` | Four field codec operations for each of the 28 wallet calls, on #76's recorded frames (`tests/fixtures/wire/`); the layouts in `wire_codec/support.rs`, pinned by `tests/wire_codec_bench_bytes.rs` (#138) |
@@ -25,7 +27,7 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `support/number_operands.rs` | The two number benches' operands: fixed seeds, xorshift, a positive number of exactly its length |
 | `wallet_http.rs` | 1,000 `getHeight` calls through `HttpWalletJson` against a local stub that counts its connections (#94, `tests/support/wallet_stub_94.rs`): one substrate, a substrate built by `new` for each call (each call takes its runtime's pooled client), and a stub that closes after every answer (a connection a call); needs `wallet` and `http`, so it is outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it); claims no speed |
 
-All eleven timed benches of the inventory, `wallet_http` beside them and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
+All eleven timed benches of the inventory, `wallet_http` and `beef_payment` beside them and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
 
 ## Benchmark Groups
 

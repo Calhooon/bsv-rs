@@ -315,6 +315,15 @@ as A and on as B (`--measure --extra-features <feature>`; `--ab` names the
 feature and judges the rows by the same rule). `numbers_large` is not measured
 on a hosted runner; its rows are the quiet host's.
 
+`beef_payment` (#1183; [benches/README.md](../benches/README.md), "The
+payment rows") reads two payment shapes through the streaming reader as a
+payment check reads them: a payment-sized Atomic BEEF (`beef_payment/common`)
+and a large payment held under a 600 KiB bound (`beef_payment/large`), its sizes
+the ones `tests/bench_payment_fixtures.rs` holds. It
+stands outside `tools/bench-compare`'s inventory and is counted by
+`speed-stage1.yml` with every other bench target, so a release is read on its
+instructions and on its heap blocks and bytes.
+
 ## Measured beside an open entry
 
 Figures that bear on an open entry and are not its A against B on the quiet

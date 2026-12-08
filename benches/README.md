@@ -34,7 +34,7 @@ that reaches `transaction`.
 |---|---|
 | `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` |
 | `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` |
-| `beef_stream`, `beef_stream_memory`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` |
+| `beef_stream`, `beef_stream_memory`, `beef_payment`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` |
 | `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` |
 | `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use |
 
@@ -50,6 +50,7 @@ does not exist, and a top-level module of `src/` this section does not name.
 | bench | one timed operation |
 |---|---|
 | `beef_stream` | Read an entire 1,000,000-byte or 10,000,000-byte BEEF from a file, with script checks or with `verify_stream_structure` |
+| `beef_payment` | Read one in-memory Atomic BEEF through `StreamVerifier` as a payment check reads it, every unproven input's script run: a payment-sized one or a large payment held under a 600 KiB bound ("The payment rows" below); outside the comparison |
 | `merkle_path` | Compute and check 10,000 distinct depth-20 paths against one synthetic block root |
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
@@ -512,6 +513,48 @@ the block word, and the UTXO height chooses its Chronicle marker. The
 transaction's own version is retained. Parsing/preparing the corpus is outside
 timing; constructing `Spend` and executing every input is inside. The run
 records the source bytes' SHA256, row count, input count and block words.
+
+## The payment rows (#1183)
+
+`beef_payment` reads two payment shapes through the streaming reader as a
+payment check reads them: the received bytes, in memory, through
+`StreamVerifier::new` in the default mode (no word), every unproven input's
+script run against the output it spends, a per-input work limit of 1,000,000
+units (`with_work_budget`) and a stack memory budget of 1,000,000 bytes per
+stack (`set_memory_limit`), the three defined once in
+`support/payment_fixture.rs` (`check`, `WORK_LIMIT`, `MEMORY_LIMIT`), the roots answered by a chain tracker of the bench's own
+(`Roots`, which carries exactly the roots the fixture's BUMPs compute).
+
+| row | the shape |
+|---|---|
+| `beef_payment/common` | A payment-sized Atomic BEEF: one unproven subject with a pay-to-public-key-hash payment output and a change output, spending two pay-to-public-key-hash outputs of two parents the BEEF carries, each parent proven by a BUMP of twelve levels |
+| `beef_payment/large` | A large payment held under a 600 KiB bound, its sizes the ones `tests/bench_payment_fixtures.rs` holds: four proven funding transactions, three layers of 100 unproven pay-to-public-key-hash transactions of ten inputs and ten outputs each, and a subject spending one output of each transaction of the last layer; every input of the layers and the subject run |
+
+Both fixtures are built at set-up by this crate's own writers
+(`support/payment_fixture.rs`: `add_input_from`, `Transaction::sign`,
+`MerklePath::new`, `Beef::merge_bump`, `merge_raw_tx`, `to_binary_atomic`)
+from fixed keys and a fixed seed, so their bytes are the same on every host
+and no file is checked in; the signatures are deterministic. Building them,
+and one reading that asserts each valid, are outside the timed routine.
+`tests/bench_payment_fixtures.rs` holds each fixture's bytes, its proven and
+unproven transactions, its inputs and the inputs whose scripts run, and that
+the large one stays under 600 KiB and both read valid through the bench's own
+`check`:
+a change of a fixture's shape is a change of that test.
+
+The bench stands outside `tools/bench-compare`'s inventory: a record
+comparison refuses a run whose inventory differs from its machine's entry of
+`baseline.json`, and an entry is recorded on its own machine. It is counted
+by `speed-stage1.yml`, which reads every bench target of the manifest but the
+ones its script excludes: each row's instructions and the heap blocks and
+bytes allocated inside its routine, on every speed change, function cut on a
+measured path and release. It claims no speed. A peak-heap line beside
+`beef_stream_memory`'s is not added: that bench's rows are its three families
+at three sizes, which the tool's memory line validates whole.
+
+```sh
+cargo bench --features wallet --bench beef_payment
+```
 
 ## The number rows (#514)
 
