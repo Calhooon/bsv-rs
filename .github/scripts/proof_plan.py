@@ -19,10 +19,16 @@ refused, so a flag is never taken for the file to write.
 """
 
 import os
+from pathlib import Path
 import re
 import sys
 
-import cli_paths
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli_paths  # noqa: E402
 
 LINTS = re.compile(r"^\s*Proof-lints:\s*(.*?)\s*$", re.MULTILINE)
 KINDS = re.compile(r"^\s*Proof-mutant-kinds:\s*(.*?)\s*$", re.MULTILINE)

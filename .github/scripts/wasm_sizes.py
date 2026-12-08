@@ -46,7 +46,6 @@ lines; `reach` does the same for a probe module already built.
 from __future__ import annotations
 
 import argparse
-import cli_paths
 import gzip
 import json
 import os
@@ -55,6 +54,13 @@ import re
 import subprocess
 import sys
 import tomllib
+
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BUDGETS = ROOT / "docs" / "wasm-budgets.json"

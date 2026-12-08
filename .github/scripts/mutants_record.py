@@ -17,7 +17,6 @@ score job's own reader, and checked against the run's `mutation-summary.json`.
 """
 
 import argparse
-import cli_paths
 from collections import Counter
 from datetime import datetime
 import io
@@ -29,7 +28,13 @@ import sys
 import zipfile
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the scripts in the tree
+
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli_paths  # noqa: E402
 import nightly_mutants as nightly  # noqa: E402
 
 

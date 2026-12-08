@@ -121,7 +121,12 @@ pass), run on every pull request by the Test Suite's plan step. Among them
 `test_proof_paths_to_write.py` holds every script under `.github/scripts` and
 `tools` that is told where to write: each answers `--help` and `-h` with its
 usage and writes nothing, and refuses a path to write that begins with `-`
-(`cli_paths.py`), so no flag is ever taken for an output file; the extraction
+(`cli_paths.py`), so no flag is ever taken for an output file, and
+`test_proof_workflow_lines_start.py` reads every workflow line that runs a
+script with `python3` and starts that script with the line's own interpreter
+options from an empty folder, and every script under `-I -B` (the isolated
+mode leaves a script's folder off the import path, so a script that imports
+a module beside it puts its own file's folder ahead of every other); the extraction
 check is the tool `tools/extract-check` (#1317), its own crate and lockfile,
 whose format, lints and tests the lint job's ratchet step runs. The `proof` job
 of [proof.yml](../.github/workflows/proof.yml) runs them on a pull request

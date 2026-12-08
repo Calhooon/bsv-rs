@@ -44,7 +44,6 @@ must report it.
 """
 
 import argparse
-import cli_paths
 from collections import defaultdict
 import hashlib
 import os
@@ -54,6 +53,13 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli_paths  # noqa: E402
 
 
 CONFIG = Path(".cargo/mutants.toml")
