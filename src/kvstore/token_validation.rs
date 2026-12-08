@@ -186,14 +186,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedT
     // `Point.fromDER`'s words where it refuses (a `05` tag among them, #550).
     let controller_key = PublicKey::from_bytes(&data[3])
         .map_err(|error| point_message(&data[3]).map_or(error, refused))?;
-    let tags = match data.get(4) {
-        Some(field) => {
-            let parsed: serde_json::Value =
-                serde_json::from_str(&strict_utf8(field)?).map_err(|e| refused(e.to_string()))?;
-            Some(validate_tags(&parsed)?)
-        }
-        None => None,
-    };
+    let tags = read_tags(data)?;
     let counterparty = Counterparty::Other(controller_key);
     let expected =
         KeyDeriver::new(None).derive_public_key(&protocol, &key, &counterparty, false)?;
@@ -227,6 +220,20 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedT
         controller: to_hex(&data[3]),
         tags,
     })
+}
+
+/// The optional tags field: strict UTF-8 holding a JSON array the tag rules
+/// accept, or no tags when the token carries no fifth field.
+fn read_tags(data: &[Vec<u8>]) -> Result<Option<Vec<String>>> {
+    let tags = match data.get(4) {
+        Some(field) => {
+            let parsed: serde_json::Value =
+                serde_json::from_str(&strict_utf8(field)?).map_err(|e| refused(e.to_string()))?;
+            Some(validate_tags(&parsed)?)
+        }
+        None => None,
+    };
+    Ok(tags)
 }
 
 #[cfg(test)]

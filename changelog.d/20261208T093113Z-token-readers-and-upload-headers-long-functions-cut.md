@@ -1,0 +1,6 @@
+### Code health: three long functions of the registry token, the key-value token and the upload headers cut by extraction (#1326)
+
+- **What was wrong.** `decode_and_verify_registry_token`, the key-value store's `decode_and_verify` and the storage uploader's required-header `validate` were each longer than the 60 lines the ratchet counts.
+- **What changed.** A contiguous stretch of each moves into a new private function in the same file, called once from the place it left, with no statement reordered and no visibility widened: the registry token's field count, field bounds and canonical envelope are `check_envelope`, and its operator check and signature verification are `verify_operator_signature`; the key-value token's optional tags field is `read_tags`; a required header's lowercased name and its refusal are `header_name`. No public item, verdict or error text moves. The ratchet's record of functions over 60 lines (`docs/ratchets.json`) is lowered for the functions cut.
+- **Pinned by.** The extraction check (`tools/extract-check`) puts each new function back at its call and finds the base's body token for token for all three. The registry, key-value and storage tests pass unchanged.
+- **Migration.** None: no public item, path or answer changes. Parity: none.
