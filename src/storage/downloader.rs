@@ -298,6 +298,21 @@ impl StorageDownloader {
 
         let mut hosts: Vec<String> = Vec::new();
 
+        self.push_hosts(outputs, requested_hash, current_time, &mut hosts);
+
+        Ok(hosts)
+    }
+
+    /// The location of every advertisement in a lookup's output list that
+    /// authenticates, names the requested file and has not expired, each
+    /// location once, in the answer's order.
+    fn push_hosts(
+        &self,
+        outputs: Vec<crate::overlay::OutputListItem>,
+        requested_hash: [u8; 32],
+        current_time: u64,
+        hosts: &mut Vec<String>,
+    ) {
         for output in outputs {
             // Only this output's own locking script is read below; the input
             // ancestry is never used, so link nothing (#749 fold2, ruling 1).
@@ -328,8 +343,6 @@ impl StorageDownloader {
                 hosts.push(token.hosted_file_location);
             }
         }
-
-        Ok(hosts)
     }
 
     /// Download a file from a UHRP URL.
@@ -493,6 +506,19 @@ impl StorageDownloader {
             Ok((data, mime_type))
         })
         .await;
+        self.checked_download(read, host, expected_hash)
+    }
+
+    /// The file a host's read gave, once its content hash is the URL's: the
+    /// fault of a gap with no byte past the idle bound when the read gave
+    /// nothing, the read's own error, or the hash refusal.
+    #[cfg(feature = "http")]
+    fn checked_download(
+        &self,
+        read: Option<Result<(Vec<u8>, String)>>,
+        host: &str,
+        expected_hash: &[u8; 32],
+    ) -> Result<DownloadResult> {
         let (data, mime_type) = read.unwrap_or_else(|| {
             Err(Error::TransportFault {
                 fault: crate::TransportFault::MayHaveBeenReceived,

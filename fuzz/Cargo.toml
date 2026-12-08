@@ -209,6 +209,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_kvstore_global_query"
+path = "fuzz_targets/fuzz_kvstore_global_query.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_uhrp_url"
 path = "fuzz_targets/fuzz_uhrp_url.rs"
 test = false
