@@ -262,9 +262,157 @@ async fn this_crates_answers_callcode() {
 fn a_call_is_shown_as_its_method_name_705() {
     assert_eq!(WalletCall::CreateAction.to_string(), "createAction");
     assert_eq!(WalletCall::GetVersion.to_string(), "getVersion");
-    for code in 1..=28u8 {
+    for code in (1..=u8::MAX).filter(|c| WalletCall::try_from(*c).is_ok()) {
         let call = WalletCall::try_from(code).unwrap();
         assert_eq!(call.to_string(), call.method_name(), "code {code}");
         assert!(!call.to_string().is_empty(), "code {code}");
+    }
+}
+
+/// The call a method name names, as the wallet's Rust method: `getPublicKey`
+/// is `get_public_key`.
+fn snake_case(method_name: &str) -> String {
+    let mut out = String::new();
+    for c in method_name.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('_');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Each of the 28 call codes is run through the processor's two-level
+/// dispatch (#1324) to its own call: the code's recorded request
+/// (`fixtures/wire/<call>.json`, case 0) is sent to a wallet that records
+/// the method it is asked, and the test asserts that the wallet received the
+/// code's own method or, for a call this processor answers without a wallet,
+/// that the refusal names the code's own call. RED with one call's pattern
+/// moved to another family (the call is refused as undispatched and no
+/// method is recorded) and RED with two arms of one family swapped (the
+/// wallet receives the other call, or the refusal names it).
+#[tokio::test]
+async fn every_call_code_reaches_its_own_call_1324() {
+    let mut reached = 0;
+    let mut refused = 0;
+    for code in (1..=u8::MAX).filter(|c| WalletCall::try_from(*c).is_ok()) {
+        let call = WalletCall::try_from(code).unwrap();
+        let method = call.method_name();
+        let recording: Value = serde_json::from_str(
+            &std::fs::read_to_string(format!(
+                "{}/tests/fixtures/wire/{method}.json",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let case = &recording["cases"][0];
+        let request = hex::decode(case["expected"]["request_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(request[0], code, "{method}: the request carries its code");
+        let stub = Stub::new(case["input"]["result"].clone());
+        let observed = stub.observed.clone();
+        // The stub's reply decoder panics on a reply its type does not read
+        // (a call handed another call's request): a spawned task keeps the
+        // method it recorded before that for the assertion below.
+        let response = tokio::spawn(async move {
+            WalletWireProcessor::new(stub)
+                .process_message(&request)
+                .await
+                .unwrap()
+        })
+        .await;
+        let asked = observed.lock().unwrap().clone();
+        match asked {
+            Some(asked) => {
+                assert_eq!(asked["method"], json!(snake_case(method)), "code {code}");
+                assert!(response.is_ok(), "code {code}: answered");
+                reached += 1;
+            }
+            None => {
+                let response = response.unwrap();
+                let mut expected = WireWriter::new();
+                expected.write_u8(1);
+                expected.write_string(&format!("{method} requires a full wallet implementation"));
+                expected.write_var_int(0);
+                assert_eq!(
+                    hex::encode(&response),
+                    hex::encode(expected.as_bytes()),
+                    "code {code}"
+                );
+                refused += 1;
+            }
+        }
+    }
+    assert_eq!((reached, refused), (16, 12));
+}
+
+/// The text of a private method of the processor's handlers, from its `fn`
+/// header to its close (the next line that is `    }` alone).
+fn handler_method(source: &'static str, header: &str) -> &'static str {
+    let start = source
+        .find(header)
+        .unwrap_or_else(|| panic!("{header} must exist in handlers.rs"));
+    let end = start + source[start..].find("\n    }\n").unwrap();
+    &source[start..end]
+}
+
+/// The three family functions of the processor's dispatch (#1324) handle a
+/// frame read from outside and hold no panic site: a call outside a family is
+/// answered as undispatched, never by a panic; nor do the outer dispatch
+/// (`process_message_inner`) and the two free functions it calls
+/// (`assert_parameterless_call_consumed`, `undispatched`). A lexical pin over
+/// `src/wallet/wire/processor/handlers.rs`, claiming only what it enumerates.
+#[test]
+fn the_family_dispatch_holds_no_panic_1324() {
+    const HANDLERS: &str = include_str!("../src/wallet/wire/processor/handlers.rs");
+    for family in [
+        "async fn dispatch_key_and_status_call(",
+        "async fn dispatch_action_and_output_call(",
+        "async fn dispatch_certificate_and_discovery_call(",
+    ] {
+        let body = handler_method(HANDLERS, family);
+        for forbidden in [
+            "unreachable!",
+            "panic!",
+            "todo!",
+            "unimplemented!",
+            ".unwrap()",
+            ".expect(",
+        ] {
+            assert!(!body.contains(forbidden), "{family} holds `{forbidden}`");
+        }
+        assert!(
+            body.contains("_ => undispatched(call),"),
+            "{family} answers a call outside it as undispatched"
+        );
+    }
+    let entry = handler_method(HANDLERS, "pub(super) async fn process_message_inner(");
+    let free = |header: &str| {
+        let start = HANDLERS
+            .find(header)
+            .unwrap_or_else(|| panic!("{header} must exist in handlers.rs"));
+        let end = start + HANDLERS[start..].find("\n}\n").unwrap();
+        &HANDLERS[start..end]
+    };
+    for (name, body) in [
+        ("process_message_inner", entry),
+        (
+            "assert_parameterless_call_consumed",
+            free("fn assert_parameterless_call_consumed("),
+        ),
+        ("undispatched", free("fn undispatched(")),
+    ] {
+        for forbidden in [
+            "unreachable!",
+            "panic!",
+            "todo!",
+            "unimplemented!",
+            ".unwrap()",
+            ".expect(",
+        ] {
+            assert!(!body.contains(forbidden), "{name} holds `{forbidden}`");
+        }
     }
 }
