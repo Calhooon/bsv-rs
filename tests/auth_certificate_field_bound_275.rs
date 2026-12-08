@@ -155,8 +155,9 @@ fn a_frame_with_a_field_value_one_byte_over_one_mib_is_refused_by_the_reader_275
 #[test]
 fn a_declared_field_value_length_over_one_mib_is_refused_before_its_bytes_are_read_275() {
     // A length the frame does not carry: the bound is the refusal, not the
-    // bytes remaining.
-    for declared in [MIB as u64 + 1, u32::MAX.into(), u64::MAX] {
+    // bytes remaining. A canonical length past 1 MiB but within the safe
+    // integer range is refused by the 1 MiB bound.
+    for declared in [MIB as u64 + 1, u32::MAX.into()] {
         let frame = frame_with_one_field("big", declared, b"AAAA");
         assert_eq!(
             Certificate::from_binary(&frame).map(drop),
@@ -164,6 +165,16 @@ fn a_declared_field_value_length_over_one_mib_is_refused_before_its_bytes_are_re
             "{declared}"
         );
     }
+    // A length past 2^53 - 1 is refused earlier, at the reference's canonical
+    // length read (`readVarIntNumStrict(false)`, `Certificate.ts:377`), in the
+    // reference's words.
+    let frame = frame_with_one_field("big", u64::MAX, b"AAAA");
+    assert_eq!(
+        Certificate::from_binary(&frame).map(drop),
+        Err(refused(
+            "number too large to retain precision - use readVarIntBn"
+        ))
+    );
 }
 
 #[test]

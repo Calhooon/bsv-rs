@@ -47,6 +47,18 @@ fn a_certificate_length_that_wraps_the_bounds_check_is_refused() {
 
 #[test]
 fn a_certificate_field_length_of_usize_max_minus_k_is_refused() {
+    // The reference reads every length with `readVarIntNumStrict(false)`
+    // (`Certificate.ts:367`), refusing a length near `usize::MAX` at the read,
+    // before the 1 to 50 byte bound is reached: a refusal, never a wrap, as
+    // #108 asks, now in the reference's words. The exact word is the target's:
+    // a 64-bit `usize::MAX` exceeds `2^53 - 1` (the precision refusal); a 32-bit
+    // `usize::MAX` is `0xffff_ffff`, which the 8-byte form encodes non-canonically.
+    #[cfg(target_pointer_width = "64")]
+    let expected = "number too large to retain precision - use readVarIntBn";
+    #[cfg(target_pointer_width = "32")]
+    let expected = "non-canonical varInt";
+    #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
+    compile_error!("unsupported target pointer width for this bound test");
     for k in [0u64, 1, 7, 64] {
         let mut data = certificate_head();
         data.pop();
@@ -56,15 +68,9 @@ fn a_certificate_field_length_of_usize_max_minus_k_is_refused() {
         data.extend_from_slice(b"name");
         let result = std::panic::catch_unwind(|| Certificate::from_binary(&data));
         let result = result.unwrap_or_else(|_| panic!("panicked at usize::MAX - {k}"));
-        // Since #297 the reference's 1 to 50 byte bound refuses the name's
-        // length before the bytes remaining are asked (`Certificate.ts:367-370`):
-        // a refusal, never a wrap, as #108 asks.
         assert_eq!(
             result.map(drop),
-            Err(Error::CertificateValidationError(format!(
-                "Invalid certificate field name length: received {}",
-                usize::MAX as u64 - k
-            ))),
+            Err(Error::CertificateValidationError(expected.into())),
             "usize::MAX - {k}"
         );
     }
@@ -77,13 +83,14 @@ fn a_certificate_value_length_of_usize_max_is_refused() {
     data.extend_from_slice(&[1, 1, b'a', 0xff]); // one field "a", then its value length
     data.extend_from_slice(&u64::MAX.to_le_bytes());
     let result = std::panic::catch_unwind(|| Certificate::from_binary(&data)).unwrap();
-    // Since #275 the reference's 1 MiB bound refuses the length before the
-    // bytes remaining are asked (`Certificate.ts:377-381`): a refusal, never
-    // a wrap, as #108 asks.
+    // The reference reads the value length with `readVarIntNumStrict(false)`
+    // (`Certificate.ts:377`), which refuses a value past `2^53 - 1` at the
+    // read, before the 1 MiB bound is reached: a refusal, never a wrap, as
+    // #108 asks, now in the reference's words.
     assert_eq!(
         result.map(drop),
         Err(Error::CertificateValidationError(
-            "Certificate field a exceeds the maximum of 1048576 bytes".into()
+            "number too large to retain precision - use readVarIntBn".into()
         ))
     );
 }
