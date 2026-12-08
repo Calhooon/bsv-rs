@@ -754,7 +754,7 @@ jobs:
       # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
       # (every changed path a *.md other than README.md, which the ratchet measures, and
       # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
-      # is never docs only: docs/ratchets.json is the ratchet's record, the #688 fold; no unit
+      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
       # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
       # which carries it; `secrets` still scans its commits. Only a checkout runs before the
@@ -996,7 +996,7 @@ jobs:
       # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
       # (every changed path a *.md other than README.md, which the ratchet measures, and
       # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
-      # is never docs only: docs/ratchets.json is the ratchet's record, the #688 fold; no unit
+      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
       # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
       # which carries it; `secrets` still scans its commits. Only a checkout runs before the

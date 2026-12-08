@@ -1,0 +1,13 @@
+{
+  "module": "kvstore",
+  "metrics": {
+    "files_over_800": 0,
+    "unwrap_expect": 0,
+    "functions_over_60": 1,
+    "cognitive_complexity_over_25": 0,
+    "missing_docs": 0,
+    "duplicate_windows_40": 166,
+    "pedantic_warnings": 79
+  },
+  "files_over_800": []
+}

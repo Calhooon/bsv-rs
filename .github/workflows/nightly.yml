@@ -907,7 +907,7 @@ jobs:
             --input "$RUNNER_TEMP/mutation-results" --plan "$RUNNER_TEMP/plan/plan.json" \
             --base-record "$RUNNER_TEMP/plan/base" --lockfile "$RUNNER_TEMP/plan/Cargo.lock" \
             --record-output "$RUNNER_TEMP/record/record.json" \
-            --floors docs/ratchets.json --commit "$SOURCE_COMMIT" \
+            --floors docs/ratchets/tree.json --commit "$SOURCE_COMMIT" \
             --output "$RUNNER_TEMP/mutation-summary.json"
 
       # 90 days, the longest an artifact is kept: a night re-uploads the whole

@@ -1,0 +1,13 @@
+{
+  "module": "wallet",
+  "metrics": {
+    "files_over_800": 0,
+    "unwrap_expect": 1,
+    "functions_over_60": 2,
+    "cognitive_complexity_over_25": 0,
+    "missing_docs": 0,
+    "duplicate_windows_40": 875,
+    "pedantic_warnings": 331
+  },
+  "files_over_800": []
+}

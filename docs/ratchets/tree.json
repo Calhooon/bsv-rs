@@ -1,17 +1,7 @@
 {
-  "schema": 1,
-  "source_commit": "a4dc7a723ded368cfc50e31e2960aadf02360694",
+  "schema": 2,
   "toolchain": "1.95.0",
-  "metrics": {
-    "files_over_800": 0,
-    "unwrap_expect": 6,
-    "functions_over_60": 23,
-    "cognitive_complexity_over_25": 0,
-    "missing_docs": 0,
-    "duplicate_windows_40": 6784,
-    "pedantic_warnings": 1407
-  },
-  "files_over_800": [],
+  "duplicate_windows_40_across_modules": 584,
   "mutation_floors": {
     "src/identity/client_attributes.rs": {
       "percent": 93,
