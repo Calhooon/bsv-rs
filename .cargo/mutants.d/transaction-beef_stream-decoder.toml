@@ -16,6 +16,7 @@ exclude_re = [
   # and the mutant's tables with the same SHA-256 and 10,773 reaching the arm with identical
   # errors (EQUIVALENT, 0.96), the rule read (EQUIVALENT, 0.96). In beef_stream/decoder.rs since
   # the file's split (#1187), the function moved as it stood; at line 78 since the decoder's typed
-  # state (#1320).
-  '^src/transaction/beef_stream/decoder\.rs:78:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
+  # state (#1320), at line 68 since the terminal-after-refusal guard moved `Step` to element.rs
+  # (#1483).
+  '^src/transaction/beef_stream/decoder\.rs:68:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
 ]

@@ -3103,8 +3103,7 @@ transaction/beef_stream.rs			pub struct StreamVerifier<R, H>
 transaction/beef_stream.rs			pub use async_verifier::{verify_stream_async, AsyncByteSource, AsyncVerifyError}
 transaction/beef_stream.rs			pub use crate::primitives::Hash32
 transaction/beef_stream.rs			pub use cursor_tip::{CursorTip, TipProof}
-transaction/beef_stream.rs			pub use decoder::Step
-transaction/beef_stream.rs			pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, TxBody}
+transaction/beef_stream.rs			pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, Step, TxBody}
 transaction/beef_stream.rs			pub use evaluation::verify_stream_two_pass_with_chain_params
 transaction/beef_stream.rs			pub use headers::{Headers, HeadersFn}
 transaction/beef_stream.rs			pub use reason::{Kind, Reason}
@@ -3162,10 +3161,6 @@ transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn offset(&self) -> u6
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn proof(&self) -> TipProof
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn txid(&self) -> Hash32
 transaction/beef_stream/decoder.rs			impl Default for BeefDecoder
-transaction/beef_stream/decoder.rs		#[derive(Debug)]	pub enum Step
-transaction/beef_stream/decoder.rs	enum Step		Done
-transaction/beef_stream/decoder.rs	enum Step		Element(Element)
-transaction/beef_stream/decoder.rs	enum Step		NeedMore
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn elements_read(&self) -> u64
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn finish(&mut self) -> Result<(), Refusal>
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn new() -> Self
@@ -3177,6 +3172,7 @@ transaction/beef_stream/deferred.rs			impl TxFields for HeldTx
 transaction/beef_stream/deferred.rs			impl TxFields for TxBody
 transaction/beef_stream/element.rs			impl fmt::Display for Refusal
 transaction/beef_stream/element.rs			impl std::error::Error for Refusal
+transaction/beef_stream/element.rs		#[derive(Debug)]	pub enum Step
 transaction/beef_stream/element.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub enum Node
 transaction/beef_stream/element.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub struct Leaf
 transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Element
@@ -3190,6 +3186,9 @@ transaction/beef_stream/element.rs	enum Element		Tx { offset: u64, txid: Hash32,
 transaction/beef_stream/element.rs	enum Element		TxidOnly { offset: u64, txid: Hash32}
 transaction/beef_stream/element.rs	enum Node		Duplicate
 transaction/beef_stream/element.rs	enum Node		Hash(Hash32)
+transaction/beef_stream/element.rs	enum Step		Done
+transaction/beef_stream/element.rs	enum Step		Element(Element)
+transaction/beef_stream/element.rs	enum Step		NeedMore
 transaction/beef_stream/element.rs	impl Bump		pub fn proven(&self) -> impl Iterator<Item = &Hash32>
 transaction/beef_stream/element.rs	impl Element		pub fn offset(&self) -> u64
 transaction/beef_stream/element.rs	impl Element		pub fn wire_len(&self) -> u64
@@ -3306,6 +3305,7 @@ transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
 transaction/beef_stream/stream.rs			impl<R: Read> Iterator for BeefStream<R>
+transaction/beef_stream/stream.rs			impl<R: Read> std::iter::FusedIterator for BeefStream<R>
 transaction/beef_stream/stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum StreamError
 transaction/beef_stream/stream.rs	enum StreamError		Io(std::io::Error)
 transaction/beef_stream/stream.rs	enum StreamError		Refused(Refusal)
