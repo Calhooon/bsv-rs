@@ -4,8 +4,20 @@ The ratchet step of the `lint` job in [.github/workflows/ci.yml](../.github/work
 measures the library and compares it with [ratchets.json](ratchets.json).
 An increase fails with the counter, its limit and the excess. Each existing
 oversized file also has its own line limit; a new oversized file is refused
-even when another one disappears. Smaller results pass. This records debt
-without permitting new debt to hide inside the same total.
+even when another one disappears. This records debt without permitting new
+debt to hide inside the same total.
+
+The record holds what the tree measures. `--check` refuses a record that stands
+above the measurement as it refuses a measurement above the record, for every
+counter and every oversized file's limit, naming the counter, the record and the
+measurement (`lower the record to what the tree measures`): room under a record
+would let a counter grow back unseen. So a change that lowers a counter lowers
+the record in the same commit, by the recipe below, never by arithmetic on the
+JSON. Every counter is measured exactly on every host the gate runs on: the
+source counters read the text, and the compiler counters read the library at
+the record's `toolchain`, built for a 64-bit host (CI's Linux and a developer's
+macOS read the same counts); a 32-bit host would compile other code under its
+`cfg`, so the tool refuses to measure the compiler counters there.
 
 ## Run and record
 
@@ -20,7 +32,7 @@ export CARGO_TARGET_DIR="$HOME/bsv/targets/oracle-ratchet"
 mkdir -p "$CARGO_TARGET_DIR"
 # Set TMPDIR to an existing external scratch directory if it is not set.
 tools/ratchet/run             # one JSON object on stdout; progress on stderr
-tools/ratchet/run --check     # exit 1 for increases, exit 2 for tool errors
+tools/ratchet/run --check     # exit 1 for an increase or a record above the tree, exit 2 for tool errors
 tools/ratchet/run --check --against COMMIT # also protect the baseline itself
 tools/ratchet/run --revision COMMIT  # measure the committed tree
 tools/ratchet/run --details DIR      # also write the sites behind each counter
@@ -57,9 +69,28 @@ the external target directory, separate from the tool's own build.
 Ordinary measurement reads current tracked and untracked, nonignored source
 files, including uncommitted edits. `--revision` uses `git archive` instead.
 
-To lower a bound, land the source improvement on its own. Then, in a pull
-request of its own whose base is the line's tip (which holds the improvement),
-run:
+A change that lowers a counter re-makes the record in its own commit. On a
+branch from the line's tip, with the change in the working tree and not yet
+committed, run:
+
+```sh
+git fetch origin main
+tools/ratchet/run --record --uncommitted
+tools/ratchet/run --check
+git add docs/ratchets.json <the changed sources>
+git commit
+```
+
+`--uncommitted` measures the working tree's uncommitted sources and names
+`HEAD`, the commit they stand on, as the record's `source_commit`. When the
+line moves under the branch, rebase, put the change back in the working tree
+uncommitted (`git reset --soft origin/main`), and write the record again the
+same way: `--uncommitted` then names the line's tip the rebased change stands
+on, a commit the line holds, where a record naming the branch's own commit
+names a commit the line will not hold.
+A record that is behind the tree with no source change of its own (the line
+already holds the improvement) is written in a pull request whose base is the
+line's tip:
 
 ```sh
 git fetch origin main
@@ -72,10 +103,11 @@ git commit -m "ratchet: record the reduced code-health bounds"
 A pull request lands as one commit placed on the line's tip, so its own commit
 id is not the one the line will hold; the record names the commit under it, the
 line's tip when it is written, which every later commit of the line keeps in
-its history. Use `--record` only in a PR that explicitly says it records a new
-baseline. Keep that baseline update in its own pull request. `--record`
-requires committed sources, unless `--revision COMMIT` explicitly selects a
-committed snapshot. It replaces the whole baseline and records the measured
+its history. Use `--record` only in a pull request that says it writes the
+record again.
+`--record` requires committed sources, unless `--revision COMMIT` explicitly
+selects a committed snapshot or `--uncommitted` names the commit the
+uncommitted sources stand on. It replaces the whole baseline and records the measured
 commit, rather than editing individual limits. The record names a commit the
 line already holds: a landing prepared ahead of the one before it writes the
 record again once that one has merged. `--check` refuses a record whose
@@ -105,7 +137,7 @@ bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
 had taken 27 of those files under 800 lines (the record of #1372 named a commit
 with the same tree that the line does not hold): 2 files over 800 lines
 (`src/auth/transports/http.rs`, `src/wallet/substrates/http_json.rs`, each at
-its limit), the other six counters as before. It was lowered again at `ec8ce7c18d6abf36d4f704966e4dfac8dbdcf8c9` (#1316): one file over 800 lines (`src/wallet/substrates/http_json.rs`, at its limit), and `functions_over_60`, `duplicate_windows_40` and `pedantic_warnings` at the tree's counts; the other three counters as before. Where each counter's weight sits
+its limit), the other six counters as before. It was lowered again at `ec8ce7c18d6abf36d4f704966e4dfac8dbdcf8c9` (#1316): one file over 800 lines (`src/wallet/substrates/http_json.rs`, at its limit), and `functions_over_60`, `duplicate_windows_40` and `pedantic_warnings` at the tree's counts; the other three counters as before. It was written again at `0ba6557e3346f864fb5a87b77e13650ba4d11bee` (#1332), when `--check` began to refuse a record above the tree: no file over 800 lines, and every counter at the tree's counts. Where each counter's weight sits
 by module, the 56
 pedantic lints by name with a proposed verdict for each, the duplicate runs
 and a proposed target for them, and an open point about how
@@ -337,7 +369,7 @@ lands with its line in `ANALYZERS` too.
 | duplicate versions | `ci.yml` `lint` `deny` | `python3 -B .github/scripts/duplicate_versions.py` | `python3` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | that a crate held in two versions is needed twice; only that it is a pair `docs/duplicate-versions.txt` holds |
 | rustfmt | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 fmt --manifest-path tools/ratchet/Cargo.toml -- --check` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | the format of anything but the ratchet's own crate |
 | Clippy | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 clippy --locked --manifest-path tools/ratchet/Cargo.toml --all-targets -- -D warnings` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | the lints of anything but the ratchet's own crate |
-| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | that a counter is low, only that none rose against the record or the base and that the record names a commit of the history checked; the counters are measured on the library at the record's toolchain |
+| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | that a counter is low, only that none rose against the record or the base, that the record stands at what the tree measures, and that the record names a commit of the history checked; the counters are measured on the library at the record's toolchain |
 | rustdoc | `ci.yml` `checks` `Documentation` | `cargo doc --no-deps --all-features`, under `RUSTDOCFLAGS: -Dwarnings`, then the same with `--document-private-items` under `-D rustdoc::all` (private doc tests allowed) | `stable` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`checks`) | that a doc's words describe its item; a doc test's result, which the Test Suite runs |
 | gitleaks | `ci.yml` `checks` `Scan the commits the event brings` | `"$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --exit-code 1 -v --log-opts="${log_opts}" .` | `8.30.1` | every pull request, push to a line, group of the merge queue, a dispatch and a tag | required (`checks`) | a secret its rules do not match; a secret in a commit outside the range the event brings |
 | actionlint | `ci.yml` `checks` `workflows` | `"$RUNNER_TEMP/bin/actionlint" -no-color -shellcheck "$RUNNER_TEMP/bin/shellcheck"` | `1.7.12` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`checks`) | a workflow's meaning (what a job is allowed to do, what it runs) beyond its syntax, its expressions and the shell its steps run |

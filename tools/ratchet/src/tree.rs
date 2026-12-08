@@ -78,6 +78,10 @@ pub fn outside_checkout(path: &Path, root: &Path) -> Result<PathBuf> {
     Ok(resolved.canonicalize()?)
 }
 
+/// The refusal of `--record` over uncommitted sources, naming both ways out.
+const UNCLEAN_SOURCES: &str =
+    "--record requires committed sources; commit them, or use --revision COMMIT or --uncommitted";
+
 pub fn require_clean_sources(root: &Path) -> Result<()> {
     let changed = git(
         root,
@@ -93,9 +97,7 @@ pub fn require_clean_sources(root: &Path) -> Result<()> {
         ],
     )?;
     if !changed.is_empty() {
-        return Err(
-            "--record requires committed sources; commit them or use --revision COMMIT".into(),
-        );
+        return Err(UNCLEAN_SOURCES.into());
     }
     Ok(())
 }
@@ -422,6 +424,25 @@ pub fn lock_for_package(lock: &str, name: &str, version: &str) -> Result<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_unclean_sources_refusal_names_both_ways_out() -> Result<()> {
+        assert!(
+            UNCLEAN_SOURCES.ends_with("use --revision COMMIT or --uncommitted"),
+            "{UNCLEAN_SOURCES}"
+        );
+        let repository = new_repository(None)?;
+        let dir = repository.folder.0.as_path();
+        std::fs::write(dir.join("src/lib.rs"), "// changed\n")?;
+        assert_eq!(
+            require_clean_sources(dir)
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
+            Some(UNCLEAN_SOURCES)
+        );
+        Ok(())
+    }
 
     #[test]
     fn refused_output_paths_create_nothing_in_the_checkout() -> Result<()> {
