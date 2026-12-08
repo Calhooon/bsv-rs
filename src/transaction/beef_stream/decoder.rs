@@ -134,7 +134,8 @@ impl BeefDecoder {
     /// The stream has ended: the frame is complete, or the refusal names the
     /// field the bytes ran out in. A refusal is kept, this call's own
     /// included: once a call has refused, this and every later `next` answer
-    /// that same refusal, so `finish` is called once the source has ended.
+    /// that same refusal. Call `finish` once the source has ended: a `finish`
+    /// before then that refuses ends the decoder too.
     pub fn finish(&mut self) -> Result<(), Refusal> {
         self.if_refused()?;
         loop {

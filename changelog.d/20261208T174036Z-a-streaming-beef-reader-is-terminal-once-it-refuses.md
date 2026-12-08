@@ -18,3 +18,10 @@ truncated and corrupted into refusals, through both the raw decoder and the
 stream and checks each path against an independent walk of the bytes and that
 every later drive is terminal. `Step` moves beside the elements it accompanies
 in `beef_stream/element.rs`; no public path changes.
+
+### Notes: cross-SDK parity
+
+The streaming reader is this crate's own (bsv-rs#86); the reference's
+`Beef.fromBinary` (`ts-stack@edf6e03` `packages/sdk/src/transaction/Beef.ts:1286-1309`)
+is a whole-buffer reader with no streaming or re-drive surface, so there is no
+reference twin for this contract and no reference behaviour changes.
