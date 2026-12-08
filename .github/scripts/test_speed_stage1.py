@@ -196,6 +196,140 @@ class Benches(unittest.TestCase):
         self.assertEqual(int(lines["count"]), len(json.loads(lines["benches"])))
 
 
+MANIFEST = """
+[[bench]]
+name = "hash_bench"
+
+[[bench]]
+name = "beef_stream"
+
+[[bench]]
+name = "merkle_path"
+
+[[bench]]
+name = "numbers_large"
+"""
+
+
+class BenchesInput(unittest.TestCase):
+    """The `benches` input: the named bench targets alone, empty every one, an unknown name
+    refused before any job starts in words naming the targets that exist."""
+
+    def plan(self, only: str) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "Cargo.toml").write_text(MANIFEST, encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), mock.patch.object(sys, "stderr", err):
+                code = speed_stage1.main(["benches", "--tree", folder, "--only", only])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_filter_keeps_exactly_the_named_targets(self) -> None:
+        self.assertEqual(
+            speed_stage1.selected_benches(MANIFEST, "merkle_path;beef_stream"),
+            (["beef_stream", "merkle_path"], ["hash_bench"]),
+        )
+        self.assertEqual(
+            speed_stage1.selected_benches(MANIFEST, " merkle_path ;\nmerkle_path; "),
+            (["merkle_path"], ["hash_bench", "beef_stream"]),
+        )
+        code, out, _ = self.plan("merkle_path;beef_stream")
+        self.assertEqual(code, 0)
+        lines = dict(line.split("=", 1) for line in out.splitlines())
+        self.assertEqual(json.loads(lines["matrix"]), {"bench": ["beef_stream", "merkle_path"]})
+        self.assertEqual(json.loads(lines["benches"]), ["beef_stream", "merkle_path"])
+        self.assertEqual(json.loads(lines["not_run"]), ["hash_bench"])
+        self.assertEqual(lines["count"], "2")
+
+    def test_a_line_break_separates_the_names(self) -> None:
+        self.assertEqual(
+            speed_stage1.selected_benches(MANIFEST, "merkle_path\nbeef_stream"),
+            (["beef_stream", "merkle_path"], ["hash_bench"]),
+        )
+
+    def test_a_name_given_twice_is_refused_once(self) -> None:
+        with self.assertRaises(ValueError) as refusal:
+            speed_stage1.selected_benches(MANIFEST, "nope;nope")
+        self.assertEqual(str(refusal.exception).count("`nope`"), 1)
+
+    def test_a_name_opening_with_a_dash_is_refused_in_the_workflows_words(self) -> None:
+        # the plan passes the input as `--only="$ONLY"`, so a value opening with a dash reaches
+        # the refusal and not the argument parser
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "Cargo.toml").write_text(MANIFEST, encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), mock.patch.object(sys, "stderr", err):
+                code = speed_stage1.main(["benches", "--tree", folder, "--only=-merkle_path"])
+        self.assertEqual(code, 1)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("::error::the benches input is refused: `-merkle_path` names no bench target", err.getvalue())
+
+    def test_an_unknown_name_is_refused_naming_the_targets(self) -> None:
+        with self.assertRaises(ValueError) as refusal:
+            speed_stage1.selected_benches(MANIFEST, "merkle_path;merkle_paths")
+        self.assertIn("`merkle_paths` names no bench target of the manifest", str(refusal.exception))
+        self.assertIn("The bench targets are: hash_bench, beef_stream, merkle_path", str(refusal.exception))
+        code, out, err = self.plan("merkle_paths")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("::error::the benches input is refused: `merkle_paths` names no bench target", err)
+        self.assertIn("hash_bench, beef_stream, merkle_path", err)
+
+    def test_an_excluded_bench_is_refused_with_its_reason(self) -> None:
+        code, out, err = self.plan("numbers_large")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn(f"`numbers_large` is a bench this stage reads no row of: {speed_stage1.EXCLUDED['numbers_large']}", err)
+
+    def test_empty_means_every_target(self) -> None:
+        for only in ("", " ; \n"):
+            self.assertEqual(
+                speed_stage1.selected_benches(MANIFEST, only),
+                (speed_stage1.chosen_benches(MANIFEST), []),
+            )
+        code, out, _ = self.plan("")
+        self.assertEqual(code, 0)
+        lines = dict(line.split("=", 1) for line in out.splitlines())
+        self.assertEqual(json.loads(lines["benches"]), ["hash_bench", "beef_stream", "merkle_path"])
+        self.assertEqual(json.loads(lines["not_run"]), [])
+
+    def test_the_comparison_names_the_targets_it_did_not_run(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cells = Path(folder) / "cells"
+            cells.mkdir()
+            for side in speed_stage1.SIDES:
+                (cells / f"{side}.json").write_text(json.dumps(cell(side, UNCHANGED)), encoding="utf-8")
+            output = Path(folder) / "stage1.json"
+            argv = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]']
+            argv += ["--not-run", '["hash_bench","merkle_path"]', "--output", str(output)]
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(speed_stage1.main(argv), 0)
+            self.assertIn("NOT RUN hash_bench: the benches input does not name it", out.getvalue())
+            self.assertIn("NOT RUN merkle_path: the benches input does not name it", out.getvalue())
+            record = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(record["not_run"], ["hash_bench", "merkle_path"])
+            self.assertEqual(record["benches"], ["script_bench"])
+            self.assertEqual(record["refused"], [])
+
+    def test_a_claimed_row_of_a_bench_not_run_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cells = Path(folder) / "cells"
+            cells.mkdir()
+            for side in speed_stage1.SIDES:
+                (cells / f"{side}.json").write_text(json.dumps(cell(side, UNCHANGED)), encoding="utf-8")
+            output = Path(folder) / "stage1.json"
+            elsewhere = "merkle_path/compute_root (depth 20)"
+            argv = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]']
+            argv += ["--not-run", '["merkle_path"]', "--rows", f"{ROW}; {elsewhere}", "--output", str(output)]
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(speed_stage1.main(argv), 0)
+            self.assertIn(f"NOT READ {elsewhere}: the rows input claims it and no counted bench holds it", out.getvalue())
+            self.assertNotIn(f"NOT READ {ROW}", out.getvalue())
+            record = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(record["claimed_not_read"], [elsewhere])
+
+
 class RunRow(unittest.TestCase):
     """One row run under a stand-in for valgrind on PATH, which writes the tool's documented
     output where it is told to and prints what Criterion's test mode prints."""

@@ -56,16 +56,20 @@ whose cell is missing, doubled or read at another commit (A' at A's), and cells 
 another toolchain, another valgrind or another recipe: the run is then red and `stage1.json`
 names why. A moved row is information, never a failure: the workflow gates nothing.
 
-    python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree>
+    python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree> [--only '<bench>; <bench>']
     python3 -B .github/scripts/speed_stage1.py measure --tree <tree> --bench <name>
         --side <base|head|again> --sha <sha> --output <cell.json> [--repeats N]
     python3 -B .github/scripts/speed_stage1.py compare --cells <dir> --base <sha> --head <sha>
-        --benches <json list> --output <stage1.json> [--rows '<id>; <id>']
+        --benches <json list> --output <stage1.json> [--rows '<id>; <id>'] [--not-run <json list>]
 
 `benches` prints the workflow's outputs (`key=value`, one a line): the bench matrix read from the
-tree's manifest, less the benches `EXCLUDED` names with their reasons. `measure` builds one bench
-of the tree, lists its rows and runs each under both tools, writing one cell. `compare` reads
-every cell, writes `stage1.json` and exits 1 naming each refusal, 0 otherwise.
+tree's manifest, less the benches `EXCLUDED` names with their reasons, and, when `--only` (the
+workflow's `benches` input) names bench targets, those alone, the others printed as `not_run`; a
+name that is no bench target the stage reads is refused, exit 1, naming the targets that exist.
+`measure` builds one bench of the tree, lists its rows and runs each under both tools, writing
+one cell. `compare` reads every cell of the planned benches, writes `stage1.json` (the benches
+left out under `not_run`, the claimed rows no counted bench holds under `claimed_not_read`) and
+exits 1 naming each refusal, 0 otherwise.
 """
 
 from __future__ import annotations
@@ -179,11 +183,41 @@ def chosen_benches(manifest: str) -> list[str]:
     return [name for name in bench_names(manifest) if name not in EXCLUDED]
 
 
+def split_list(text: str | None) -> list[str]:
+    """The entries of a list input, separated by `;` or a line break, each trimmed, the empty
+    ones dropped."""
+    return [r.strip() for r in re.split(r"[;\n]", text or "") if r.strip()]
+
+
+def selected_benches(manifest: str, only: str | None) -> tuple[list[str], list[str]]:
+    """The benches the run counts and the chosen benches it leaves out, by the `benches` input:
+    empty, every chosen bench; else the named ones alone, in the manifest's order. A name that
+    is no chosen bench is refused (`ValueError`), in words that name the benches that exist."""
+    chosen = chosen_benches(manifest)
+    named = split_list(only)
+    if not named:
+        return chosen, []
+    faults = []
+    for name in dict.fromkeys(named):
+        if name in EXCLUDED:
+            faults.append(f"`{name}` is a bench this stage reads no row of: {EXCLUDED[name]}")
+        elif name not in chosen:
+            faults.append(f"`{name}` names no bench target of the manifest")
+    if faults:
+        raise ValueError("; ".join(faults) + ". The bench targets are: " + ", ".join(chosen))
+    return [n for n in chosen if n in named], [n for n in chosen if n not in named]
+
+
 def cmd_benches(args: argparse.Namespace) -> int:
     manifest = (Path(args.tree) / "Cargo.toml").read_text(encoding="utf-8")
-    benches = chosen_benches(manifest)
+    try:
+        benches, not_run = selected_benches(manifest, args.only)
+    except ValueError as refusal:
+        print(f"::error::the benches input is refused: {refusal}", file=sys.stderr)
+        return 1
     print("matrix=" + json.dumps({"bench": benches}, separators=(",", ":")))
     print("benches=" + json.dumps(benches, separators=(",", ":")))
+    print("not_run=" + json.dumps(not_run, separators=(",", ":")))
     print(f"count={len(benches)}")
     return 0
 
@@ -393,10 +427,17 @@ def metric_status(a: list[int], b: list[int], again: list[int]) -> str:
     return "same" if a[0] == b[0] else "moved"
 
 
-def compare(cells: list[dict[str, Any]], base: str, head: str, benches: list[str], claimed: list[str]) -> dict[str, Any]:
+def compare(
+    cells: list[dict[str, Any]],
+    base: str,
+    head: str,
+    benches: list[str],
+    claimed: list[str],
+    not_run: list[str] | None = None,
+) -> dict[str, Any]:
     """`stage1.json` from the cells: every row's counts on A, B and A', the moved rows, the
-    unstable rows, the claimed rows the run cannot judge, the rows whose counts hold their
-    setup, and every refusal."""
+    unstable rows, the claimed rows the run cannot judge, the claimed rows no counted bench
+    holds, the rows whose counts hold their setup, and every refusal."""
     refused: list[str] = []
     with_setup: set[str] = set()
     sides: dict[str, dict[str, dict[str, list[int]]]] = {side: {} for side in SIDES}
@@ -423,11 +464,12 @@ def compare(cells: list[dict[str, Any]], base: str, head: str, benches: list[str
         if len(seen) > 1:
             refused.append(f"the cells were read with more than one {key}: {sorted(seen)}")
 
+    read = set().union(*(set(sides[side]) for side in SIDES))
     rows: dict[str, Any] = {}
     moved: list[str] = []
     unstable: list[str] = []
     names = {"base": "A", "head": "B", "again": "A'"}
-    for row in sorted(set().union(*(set(sides[side]) for side in SIDES))):
+    for row in sorted(read):
         missing = [names[side] for side in SIDES if row not in sides[side]]
         if missing:
             refused.append(f"{row}: not read on {', '.join(missing)}")
@@ -449,12 +491,14 @@ def compare(cells: list[dict[str, Any]], base: str, head: str, benches: list[str
         "valgrind": sorted(tools["valgrind"]),
         "recipe": sorted(tools["recipe"]),
         "benches": benches,
+        "not_run": list(not_run or []),
         "excluded": EXCLUDED,
         "claimed": claimed,
         "moved": moved,
         "moved_unclaimed": [row for row in moved if row not in claimed],
         "unstable": unstable,
         "cannot_judge": [row for row in claimed if row in unstable],
+        "claimed_not_read": [row for row in claimed if row not in read],
         "setup_counted": [row for row in rows if row in with_setup],
         "refused": refused,
         "verdict": "refused" if refused else "read",
@@ -466,16 +510,19 @@ def claimed_rows(text: str | None) -> list[str]:
     """The claimed row ids of the `rows` input, separated by `;` or a line break: a Criterion
     id holds spaces and commas (`Script Parsing/...`, `compute_sighash (5 inputs, 5 outputs)`),
     and no id of the tree holds a semicolon."""
-    return [r.strip() for r in re.split(r"[;\n]", text or "") if r.strip()]
+    return split_list(text)
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
     claimed = claimed_rows(args.rows)
     benches = json.loads(args.benches)
-    result = compare(read_cells(Path(args.cells)), args.base, args.head, benches, claimed)
+    not_run = json.loads(args.not_run) if args.not_run else []
+    result = compare(read_cells(Path(args.cells)), args.base, args.head, benches, claimed, not_run)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"rows read on A, B and A': {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}")
+    for bench in result["not_run"]:
+        print(f"NOT RUN {bench}: the benches input does not name it, so none of its rows is read")
     for row in result["moved"]:
         changes = ", ".join(
             f"{m} {result['rows'][row]['base'][m][0]} to {result['rows'][row]['head'][m][0]}"
@@ -496,6 +543,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"UNSTABLE {row}: {readings}")
     for row in result["cannot_judge"]:
         print(f"CANNOT JUDGE {row}: the change claims this row, and its counts are not exact on this run (its readings under UNSTABLE)")
+    for row in result["claimed_not_read"]:
+        print(f"NOT READ {row}: the rows input claims it and no counted bench holds it")
     for reason in result["refused"]:
         print(f"::error::refused: {reason}")
     return 1 if result["refused"] else 0
@@ -507,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
 
     benches = sub.add_parser("benches")
     benches.add_argument("--tree", default=str(ROOT))
+    benches.add_argument("--only", default="", help="the bench targets to count, separated by semicolons; empty, every one")
     benches.set_defaults(func=cmd_benches)
 
     measure = sub.add_parser("measure")
@@ -525,6 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     comp.add_argument("--head", required=True)
     comp.add_argument("--benches", required=True, help="the bench list the plan chose, as JSON")
     comp.add_argument("--rows", default="")
+    comp.add_argument("--not-run", default="", help="the bench targets the plan left out, as JSON")
     comp.add_argument("--output", required=True, type=cli_paths.output_text)
     comp.set_defaults(func=cmd_compare)
 

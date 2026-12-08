@@ -3,7 +3,9 @@
 //! This file pins what the workflow is:
 //!
 //! - its trigger: `workflow_dispatch` alone, with the inputs `base` and `head` required and
-//!   `rows` beside them, so no pull request, push, tag, schedule or call starts it;
+//!   `rows` and `benches` beside them, so no pull request, push, tag, schedule or call starts
+//!   it; the plan hands `benches` to the script, and the comparison is told the benches the
+//!   plan left out;
 //! - its permissions: none at the workflow's level, and in each job `contents: read` alone; no
 //!   line reads a secret and no job dispatches a workflow;
 //! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure` on three
@@ -36,7 +38,7 @@ const JOBS: [&str; 3] = ["plan", "counts", "stage1"];
 const DECIDING: &[(&str, &str)] = &[
     (
         "plan",
-        ".github/scripts/speed_stage1.py benches --tree \"$RUNNER_TEMP/b\"",
+        ".github/scripts/speed_stage1.py benches --tree \"$RUNNER_TEMP/b\" --only=\"$ONLY\"",
     ),
     (
         "counts",
@@ -48,6 +50,7 @@ const DECIDING: &[(&str, &str)] = &[
     ),
     ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
+    ("stage1", "--not-run \"$NOT_RUN\""),
 ];
 
 /// The tools the script runs each row under.
@@ -99,8 +102,10 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
             ));
         }
     }
-    if !text.contains("      rows:\n") {
-        errors.push(format!("{FILE}: no input `rows`"));
+    for input in ["rows", "benches"] {
+        if !text.contains(&format!("      {input}:\n")) {
+            errors.push(format!("{FILE}: no input `{input}`"));
+        }
     }
 
     // the permissions, the secrets, the dispatches and the scripts that judge
@@ -242,6 +247,18 @@ fn a_trigger_or_an_input_changed_is_refused_1345() {
     refused(
         &planted(|t| t.replacen("      rows:\n", "      claims:\n", 1)),
         "no input `rows`",
+    );
+    refused(
+        &planted(|t| t.replacen("      benches:\n", "      targets:\n", 1)),
+        "no input `benches`",
+    );
+    refused(
+        &planted(|t| t.replacen(" --only=\"$ONLY\"", "", 1)),
+        "plan: no longer runs",
+    );
+    refused(
+        &planted(|t| t.replacen(" --not-run \"$NOT_RUN\"", "", 1)),
+        "stage1: no longer runs",
     );
 }
 

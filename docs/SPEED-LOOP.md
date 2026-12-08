@@ -87,7 +87,11 @@ baseline is not a measurement of the current PR").
 dispatch reads on a hosted runner two counts of every bench row that a
 machine's load does not move, on A and on B (#1345):
 `gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> -f rows='<id>; <id>'`
-(the ids separated by semicolons, as an id holds spaces and commas).
+(the ids separated by semicolons, as an id holds spaces and commas); the
+input `benches` (`-f benches='<bench>; <bench>'`, empty for every target)
+counts the named bench targets alone, refuses a name that is no target before
+any job starts, and the record names the targets it did not run and every
+claimed row no counted bench holds (`claimed_not_read`).
 Each row runs alone, its routine once, in Criterion's test mode under
 `valgrind --tool=callgrind` (the instructions retired inside the routine) and
 `valgrind --tool=dhat` (the blocks and bytes allocated inside it), twice under

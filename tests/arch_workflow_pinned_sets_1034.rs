@@ -609,7 +609,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 81] = [
+const TRIGGERS: [(&str, &str, &str); 83] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -824,6 +824,16 @@ const TRIGGERS: [(&str, &str, &str); 81] = [
         "speed-stage1.yml",
         "on/workflow_dispatch/inputs/base/required",
         "true",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/benches/default",
+        "",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/benches/required",
+        "false",
     ),
     (
         "speed-stage1.yml",
@@ -1086,7 +1096,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 632] = [
+static EXPRESSIONS: [(&str, &str, &str); 635] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1663,9 +1673,11 @@ static EXPRESSIONS: [(&str, &str, &str); 632] = [
     ("speed-stage1.yml", "jobs/plan/outputs/corpus", "${{ steps.plan.outputs.corpus }}"),
     ("speed-stage1.yml", "jobs/plan/outputs/head", "${{ steps.commits.outputs.head }}"),
     ("speed-stage1.yml", "jobs/plan/outputs/matrix", "${{ steps.plan.outputs.matrix }}"),
+    ("speed-stage1.yml", "jobs/plan/outputs/not_run", "${{ steps.plan.outputs.not_run }}"),
     ("speed-stage1.yml", "jobs/plan/steps/[1]/env/BASE", "${{ inputs.base }}"),
     ("speed-stage1.yml", "jobs/plan/steps/[1]/env/HEAD", "${{ inputs.head }}"),
     ("speed-stage1.yml", "jobs/plan/steps/[2]/env/HEAD", "${{ steps.commits.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/plan/steps/[2]/env/ONLY", "${{ inputs.benches }}"),
     ("speed-stage1.yml", "jobs/plan/steps/[3]/with/path", "${{ runner.temp }}"),
     ("speed-stage1.yml", "jobs/stage1/if", "${{ always() && needs.plan.result == 'success' }}"),
     ("speed-stage1.yml", "jobs/stage1/steps/[0]/with/ref", "${{ github.sha }}"),
@@ -1673,6 +1685,7 @@ static EXPRESSIONS: [(&str, &str, &str); 632] = [
     ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/BASE", "${{ needs.plan.outputs.base }}"),
     ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/BENCHES", "${{ needs.plan.outputs.benches }}"),
     ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/HEAD", "${{ needs.plan.outputs.head }}"),
+    ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/NOT_RUN", "${{ needs.plan.outputs.not_run }}"),
     ("speed-stage1.yml", "jobs/stage1/steps/[2]/env/ROWS", "${{ inputs.rows }}"),
     ("speed-stage1.yml", "jobs/stage1/steps/[3]/if", "always()"),
     ("speed-stage1.yml", "jobs/stage1/steps/[3]/with/path", "${{ runner.temp }}"),
