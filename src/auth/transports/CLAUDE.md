@@ -216,7 +216,9 @@ impl HttpResponse {
 
 Payload format: `[request_id: 32][status: varint][headers: varint+pairs][body: varint+bytes]`
 
-`from_payload`, the transport payload decoder, reads the status varint into the `u16` status field through a checked conversion, refusing a value past `u16` with an `authenticated response status out of range` `AuthError` rather than folding it to its low 16 bits (#1244). It reads the field width alone; the HTTP status range 200 to 599 is the authenticated-response reader's (`HttpResponse::from_authenticated_payload`, `src/auth/clients/response.rs`), which matches the reference's `AuthFetch` bound.
+`from_payload`, the transport payload decoder, reads the status varint into the `u16` status field through a checked conversion, refusing a value past `u16` with an `authenticated response status out of range` `AuthError` rather than folding it to its low 16 bits (#1244). It reads the field width alone; the HTTP status range 200 to 599 is the authenticated-response reader's (`Response::from_authenticated_payload`, `src/auth/clients/response.rs`), which matches the reference's `AuthFetch` bound.
+
+`from_payload` reads every length prefix (the status, the header count, each header name and value length and the body length) as a plain Bitcoin varint (`read_varint`): a non-minimal encoding is read for its value and the all-ones form is read as the empty sentinel. The reference's strict response reader reads each with `readVarIntNumStrict` and refuses a non-canonical length and one past `2^53 - 1`, and this crate's `Response::from_authenticated_payload` reads them that strict way through `crate::auth::compact_size`, as the request reader (`read_strict_len`) and the certificate reader do; the difference is stated in the root `CLAUDE.md` divergence list, pinned by `tests/auth_response_payload_varint_1489.rs` (#1489).
 
 ### BRC-104 HTTP Headers
 
