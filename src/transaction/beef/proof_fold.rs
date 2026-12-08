@@ -289,16 +289,7 @@ fn exact(
     for (g, group) in groups.iter().enumerate() {
         let mut node: SeededHashMap<(usize, u64), Option<MerkleHash>> = SeededHashMap::default();
         for path in group {
-            let whole = MerklePath::new_unchecked(path.block_height, path.path.clone());
-            // A path flagging no txid: once trimmed, its compound can hold no
-            // level-0 leaf, its root then computes from nothing and the
-            // per-proof fold keeps its group's next proof apart. Defensive
-            // beside the trim check below, which refuses such a path too: no
-            // generated bundle or directed cell parts without this clause.
-            let proves = path
-                .level0()
-                .iter()
-                .any(crate::transaction::MerklePathLeaf::is_txid);
+            let (whole, proves) = whole_and_proving(path);
             // The whole-path test keeps a path the reader would refuse (a
             // plain level-0 leaf that climbs to another root) with the
             // per-proof fold: its own trim can drop that leaf and pass the
@@ -342,6 +333,32 @@ fn exact(
             }
         }
     }
+    entry_txids_flagged(&placed, entry_txids, &flagged)
+}
+
+/// [`exact`]'s two readings of one path: the path as `MerklePath::new_unchecked`
+/// answers it (whole where `Ok`), and whether it flags a txid at level 0.
+fn whole_and_proving(path: &MerklePath) -> (Result<MerklePath>, bool) {
+    let whole = MerklePath::new_unchecked(path.block_height, path.path.clone());
+    // A path flagging no txid: once trimmed, its compound can hold no
+    // level-0 leaf, its root then computes from nothing and the
+    // per-proof fold keeps its group's next proof apart. Defensive
+    // beside `exact`'s trim check, which refuses such a path too: no
+    // generated bundle or directed cell parts without this clause.
+    let proves = path
+        .level0()
+        .iter()
+        .any(crate::transaction::MerklePathLeaf::is_txid);
+    (whole, proves)
+}
+
+/// [`exact`]'s last condition: every level-0 hash `placed` that is an entry's
+/// txid (`entry_txids`) is among the `flagged`.
+fn entry_txids_flagged(
+    placed: &SeededHashMap<MerkleHash, (usize, u64)>,
+    entry_txids: &SeededHashSet<MerkleHash>,
+    flagged: &SeededHashSet<MerkleHash>,
+) -> bool {
     // A hash sits in one group alone, so the flags gathered over every group
     // are its group's.
     !placed

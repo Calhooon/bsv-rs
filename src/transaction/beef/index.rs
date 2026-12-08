@@ -132,6 +132,21 @@ impl Beef {
         } else {
             tx
         };
+        self.store_edited(idx, txid, tx, same)?;
+        Ok(value)
+    }
+
+    /// [`edit_tx`](Self::edit_tx)'s store of the edited transaction `tx` in
+    /// the entry at `idx`, held under `txid` until the edit: the entry
+    /// rebuilt in the form it was held in, with its BUMP index, and re-keyed
+    /// under the edited transaction's txid (`txid` itself where `same`, the
+    /// bytes unchanged).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BeefError`], the BEEF unchanged, when another entry holds
+    /// the edited transaction's txid.
+    fn store_edited(&mut self, idx: usize, txid: Txid, tx: Transaction, same: bool) -> Result<()> {
         let entry = &self.txs()[idx];
         let (bump, held_raw) = (entry.bump_index_as_written(), entry.held_raw());
         let (new_txid, is_valid) = if same {
@@ -156,6 +171,6 @@ impl Beef {
         // index rebuilt after the edit finds it (`Beef.ts:342-352,516-524`;
         // #817's second fold kept a stale key for it).
         self.replace_entry(idx, edited.with_txid(new_txid).with_valid(is_valid));
-        Ok(value)
+        Ok(())
     }
 }
