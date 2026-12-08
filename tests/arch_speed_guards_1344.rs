@@ -1,5 +1,5 @@
 //! The guards of a speed change run in one hosted workflow, `speed-guards.yml` (#1344;
-//! `docs/SPEED-LOOP.md`, "The rule", item 7). This file pins what the workflow is:
+//! `docs/SPEED-LOOP.md`, "The rule", item 5). This file pins what the workflow is:
 //!
 //! - its trigger: `workflow_dispatch` alone, with the inputs `base` and `head` required and
 //!   `rows` beside them, so no pull request, push, tag, schedule or call starts it;

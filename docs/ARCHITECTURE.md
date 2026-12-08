@@ -171,7 +171,12 @@ bench targets it names, the record naming the targets it did not run and the
 claimed rows no counted bench holds; a count that A's two counts disagree on is
 unstable, never moved. It gates nothing: no pull request, push or
 tag starts it and no required check is one of its jobs
-(`tests/arch_speed_stage1_1345.rs`).
+(`tests/arch_speed_stage1_1345.rs`). Its counts are the judge of a speed
+change, of a function cut on a measured path and of a release (#1348): the
+rule of `docs/SPEED-LOOP.md` reads a row as slower, faster or level by them,
+and `RELEASING.md` step 4 holds a tag on a slower row, the last published
+release (`.github/scripts/published_base.py`) against the release's head;
+`bench.yml`'s timing comparisons are the record.
 CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measurement
 started by its weekly schedule or a dispatch alone: no pull request runs it and no
 required check is one of its jobs; it analyses without a build and keeps its results as

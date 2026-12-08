@@ -210,8 +210,11 @@ whose two runs report other script corpora is `NOT COMPARABLE (the input
 differs)`, named after the verdict and counted in its line, never judged; the
 other rows are judged, an A/B with no row left to compare is exit 2, and a
 pass that set rows apart leaves `A/B every row resolved` skipped. The
-workflow's default base is the newest `v*` tag by version among the head's
-ancestors, a tag on the head excepted. The record comparison refuses
+workflow's default base is the last published release among the head's
+ancestors, a tag on the head excepted: the newest `v*` tag by version of the
+head's kind (a stable head's a stable tag) whose version crates.io serves
+unyanked, named by `.github/scripts/published_base.py`
+(#1348), so a tag never published is no base. The record comparison refuses
 missing samples, missing corpus input, changed workload inventory and
 different hardware.
 `--record` is an explicit baseline update for a run that requests it (a dispatch of `bench.yml` with `bench_baseline_record`; the job runs on no pull request and no push, only on a dispatch and before every tag, 2026-10-27).
@@ -227,7 +230,7 @@ A runner whose platform/CPU/cores key has no baseline entry exits 3 against
 the record: nothing was compared, so the `baseline` job is skipped, its name
 carrying the key, never green (#1107); the A/B gate does not depend on it.
 
-A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B twice on the quiet host, and its verdict. Each side is measured there in three link layouts, a row read at the least of its three (#1346): on the quiet host `python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/<side><attempt>` (with `--repo <A worktree>` for A, `--only <id>` as for any run) for each of the four sides in the interleaved order, then `bench-compare --layouts 3` with the six `--ab` pairs, pair k holding layout k of A and of B (README.md, "Layouts", gives the commands and the recipe of a layout; macOS alone, the order file being ld64's). Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
+A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B by the counts of `speed-stage1.yml` on hosted runners (instructions and heap; #1348), and its verdict; the same counts judge a function cut on a measured path and a release before its tag (`RELEASING.md` step 4), and `README.md`, "Which benches reach which modules", names the targets that can reach a change. A timing on the quiet host is a confirmation, never a gate. When one is taken, each side is measured there in three link layouts, a row read at the least of its three (#1346): on the quiet host `python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/<side><attempt>` (with `--repo <A worktree>` for A, `--only <id>` as for any run) for each of the four sides in the interleaved order, then `bench-compare --layouts 3` with the six `--ab` pairs, pair k holding layout k of A and of B (README.md, "Layouts", gives the commands and the recipe of a layout; macOS alone, the order file being ld64's). Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
 
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is

@@ -6,6 +6,47 @@ to the sibling evaluator and this crate's witness tests.
 
 A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), the record of every such change with the rule that decides a keep or a revert (#1183).
 
+A speed change, a function cut on a measured path and a release are judged by
+the counts `speed-stage1.yml` reads on hosted runners (instructions and heap,
+A against B), not by a timing (#1348; the rule in
+[docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), the release in `RELEASING.md` step
+4). The timings below are the scoreboard and the record; a timing on the quiet
+host is a confirmation a change may bring, never a gate.
+
+## Which benches reach which modules (#1348)
+
+A change is screened by the bench targets that can reach the code it changes.
+The table gives, for each target, the top-level subtrees of `src/` its timed
+code can reach. It is derived in two steps, by reading the benches: the
+modules each target and the support files it includes name (`bsv_rs::<module>`
+in `benches/<target>.rs`, `benches/support/` and `benches/wire_codec/`), then
+every module those may use by the crate's module order
+(`primitives -> {script, block} -> transaction -> wallet`, held by
+`tests/arch_module_graph_1331.rs`). It is a bound, not a call graph: a target
+can reach every subtree listed and no other, and a change under none of a
+target's subtrees cannot move its counts. `src/util/`, `src/error.rs`,
+`src/error/` and `src/lib.rs` stand under every module, so a change there
+reaches every target; `src/outward_client.rs` stands under `transaction` (its
+broadcasters, trackers and fee policy), so a change there reaches every target
+that reaches `transaction`.
+
+| target | subtrees of `src/` it can reach |
+|---|---|
+| `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` |
+| `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` |
+| `beef_stream`, `beef_stream_memory`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` |
+| `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` |
+| `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use |
+
+No target reaches `auth`, `messages`, `overlay`, `storage`, `registry`,
+`kvstore`, `identity`, `compat`, `totp`, `public_address.rs` or `send_rule`
+(the `Send` rule's witnesses, built and never called): a change confined to
+those moves no count, and its speed, where it claims one, needs a bench of its own first
+(`docs/SPEED-LOOP.md`, "Rows added for a later entry"). A target added, or a
+module a target starts to name, changes this table in the same pull request;
+`tests/arch_speed_stage1_1345.rs` refuses a target with no row, a path that
+does not exist, and a top-level module of `src/` this section does not name.
+
 | bench | one timed operation |
 |---|---|
 | `beef_stream` | Read an entire 1,000,000-byte or 10,000,000-byte BEEF from a file, with script checks or with `verify_stream_structure` |
@@ -175,8 +216,10 @@ count by the same reckoning is 0. So the gate fails any row of a microsecond or
 more at +5% and a smaller row once it slows by 50 ns (a 100 ns row at +50%, a
 550 ns row at +9.1%), and names, never passes, a smaller row between the two.
 To read an `UNRESOLVED` row: its four numbers are the two attempts' changes;
-measure the two commits on the quiet host (the entry below) and compare that
-row's medians there, where a build's repeats agree to under 1% on most rows.
+read the two commits' counts by `speed-stage1.yml`, the judge of a speed change
+and of a release (`docs/SPEED-LOOP.md`, "The rule"; #1348), and, where a timing
+is wanted as a confirmation, time that row on the quiet host (the entry below),
+where a build's repeats agree to under 1% on most rows.
 In CI the job's warning gives the count, the run's summary lists the rows,
 and the `A/B every row resolved` job is skipped (never green); it runs, green,
 only where the gate succeeded and no row is unresolved; a pass that set rows
@@ -467,7 +510,7 @@ records the source bytes' SHA256, row count, input count and block words.
 `numbers` and `numbers_large` measure the script numbers' arithmetic, so that
 a later change to the number type has rows to stand on. They claim no speed:
 a speed change is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md) and
-decided there, A against B on the quiet host.
+decided there, A against B by the counts of `speed-stage1.yml`.
 
 | rows | one timed operation |
 |---|---|
@@ -575,16 +618,26 @@ green), so the week's leg was red or warning by the runner and not by the
 line. The comparison still runs on a plain dispatch (before a tag,
 `RELEASING.md` step 4) and on `nightly.yml`'s bench leg (its `weekly` input),
 which exercise its plumbing (the base's choice, the corpus rule); a claim or
-a loss of speed is decided on the quiet host (`docs/SPEED-LOOP.md`).
+a loss of speed is decided by the counts of `speed-stage1.yml`
+(`docs/SPEED-LOOP.md`, "The rule"), and so is a release before its tag
+(`RELEASING.md` step 4, #1348): this A/B is the scoreboard's timing, the
+record, and holds no tag but for a row of the rule's case (b), not exact on
+both stage-1 runs of a release, read by its own line of this record.
 The job is the A/B above (#1107): its base is the dispatch's `bench_base`
 input (`gh workflow run bench.yml --ref <line> -f bench_base=<rev>`), else a
-pull request's merge base, else the newest `v*` tag by version among the
-head's ancestors, a tag on the head itself excepted
-(`git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname`,
-the line at the top; a prerelease sorts before its release), so the default
-base is the last release of the head's own line, a tree that holds the head's
-benches: `v0.9.0-beta.13` for the commit `v0.9.0` tags, `v0.9.0` for every
-commit after it until `v0.9.1`. Until #1247 the default was
+pull request's merge base, else the last published release among the
+head's ancestors (#1348): the newest `v*` tag by version of the head's
+kind (a stable head's a stable tag, a prerelease tag passed over; a prerelease
+head's a prerelease tag) that the head descends from, a tag on the head itself
+excepted, whose version crates.io's index lists and does not mark yanked,
+named by `python3 -B .github/scripts/published_base.py --head HEAD --index <file>`
+over the index the step fetches, the script `RELEASING.md` step 4 names the
+counts' base with. So the default base is the last release of the head's own
+line that reached the registry, a tree that holds the head's benches: a tag
+made and never published, as `v0.9.2`, is skipped for the version before it.
+From #1247 until #1348 the default was the top of
+`git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname`
+alone, which named such a tag. Until #1247 the default was
 `git describe --tags --abbrev=0 --match 'v*' HEAD^`, the nearest tag of the
 parent `HEAD^` names, which on `main`'s merge of the 0.9 line named `v0.8.17`.
 A head with no `v*` tag among its ancestors is refused (name a base). The base
@@ -595,7 +648,7 @@ the head then the base, so a run costs two measurements of the suite, four
 when a row is over the threshold. The record comparison is the workflow's
 `baseline` job: it reads the head's saved run and runs only where the
 runner's key has an entry in `benches/baseline.json`; a p99 over +5% there is
-a warning, since the A/B is the gate. Its tool run names an output directory
+a warning, since the A/B is the comparison the job makes. Its tool run names an output directory
 under `$RUNNER_TEMP` (`--output`), as the tool requires of every run (a
 measuring run checks it is outside the checkout); a hosted runner sets none of `BSV_BENCH_ARTIFACT_DIR`,
 `CARGO_TARGET_DIR` or `TMPDIR` for that job, so until it named one the job ended

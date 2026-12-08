@@ -1,7 +1,7 @@
 # The speed loop's record
 
-Every change made to this crate for speed is entered here, measured A against
-B on a quiet host, and kept or not by the rule below
+Every change made to this crate for speed is entered here, read A against B
+by its counts on hosted runners, and kept or not by the rule below
 ([#1183](https://github.com/Calhooon/bsv-rs/issues/1183)). The pieces it
 points at are older than it: the benches and the comparison tool
 ([benches/README.md](../benches/README.md), `tools/bench-compare`), the record
@@ -25,41 +25,94 @@ baseline is not a measurement of the current PR").
 
 ## The rule
 
+**The judge is the counts** ([#1348](https://github.com/Calhooon/bsv-rs/issues/1348)).
+A speed change, a function cut on a measured path and a release are each
+judged by the counts `speed-stage1.yml` reads on hosted runners, A against B,
+and by no timing: a timing waits for a quiet machine, the hosted counts gave
+the timing's answer on the cuts read both ways, and a machine that is never
+idle must not decide when a change can be read. One dispatch reads them:
+`gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> -f rows='<id>; <id>'`
+(the ids separated by semicolons, as an id holds spaces and commas; #1345);
+the input `benches` (`-f benches='<bench>; <bench>'`, empty for every target)
+counts the named bench targets alone, refuses a name that is no target before
+any job starts, and the record names the targets it did not run and every
+claimed row no counted bench holds (`claimed_not_read`).
+Each row runs alone, its routine once, in Criterion's test mode under
+`valgrind --tool=callgrind` (the instructions retired inside the routine) and
+`valgrind --tool=dhat` (the blocks and bytes allocated inside it), twice under
+each tool (a row timed through `iter_batched` or `iter_batched_ref` counts its
+setup closure too, which Criterion calls inside the frame the counts are taken
+at, and is named so in the record). Every side is built and counted by one
+recipe: one toolchain on one runner image with one checkout path, one lockfile
+and one script corpus, and the counted process run with one environment written
+whole by the script, address-space randomization off and a preloaded library
+that answers every entropy call with one fixed stream, so a bench that draws a
+key or a hasher's seed in its process draws the same one on every side. A is
+counted a second time, A', on a runner of its own. The artifact `stage1`
+holds `stage1.json`: every row's counts on A, B and A', the rows whose counts
+moved and those of them the `rows` input does not claim, the rows whose counts
+hold their setup (each also read as moved or not by its counts, as any row),
+and, named apart with every reading and never read as moved or same, the rows
+whose count a side's own two runs disagree on or A and A' read differently; a
+claimed row among those is one the run says it cannot judge. The benches
+`numbers_large`, `beef_stream_memory` and `wallet_http` are not read there,
+each for the reason the script names.
+
+**Each row's reading.** The script reads a count as moved by any difference,
+with no tolerance. The rule reads each row of `stage1.json` whose counts are
+exact on the run:
+
+- `SLOWER`: its instructions at B rise over A's by more than 1 percent and by
+  more than 50 instructions, or its heap blocks or its heap bytes rise at all;
+- `FASTER`: it is not `SLOWER`, and its instructions fall by more than 1
+  percent and by more than 50 instructions, or its heap blocks or its heap
+  bytes fall;
+- `LEVEL`: anything else.
+
+The two bounds on instructions are the rule's own, set here: neither the script
+nor a measurement states a noise figure for a count (a count read on two
+runners of one recipe repeats, which is why a side is read twice and A again as
+A'). A heap count has no bound, since an allocation is never noise.
+
+**Rows one side holds, and rows not exact.** Every row of a run is read by one
+of three cases, so that no row holds a change or a release for ever:
+
+- (a) A row that B holds alone is new, and a row that A holds alone is
+  removed: neither is compared, neither reads `SLOWER` and neither holds a
+  tag. The script names each such row as a refusal (`<row>: not read on ...`,
+  beside its target's empty cell where the target is on one side alone), and a
+  run whose refusals name such rows alone is read for every other row. A bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list. A
+  release's changelog entry names both lists when they are not empty; a
+  change's own text names them the same way.
+- (b) A row whose counts are not exact on the run is read once more by the
+  run's own repeat, the same dispatch made again. For a change, a row not
+  exact on both runs is named in the entry with every reading and is not read
+  as level. For a release, a row not exact on both runs is judged for that
+  release by the timing record of `bench.yml`'s A/B for that row alone, slower
+  only past that record's own bounds in both of its attempts, and the
+  release's changelog entry names it as read by the timing (`RELEASING.md`
+  step 4). Where that record holds no verdict of the row (a row the
+  timing comparison does not measure), the entry names it with every reading.
+- (c) Every other row is read by the counts, as above.
+
+**A narrowed run.** A release's run counts every bench target: it is
+dispatched with no `benches` input (`RELEASING.md` step 4). A change's screen
+may be narrowed to the targets that can reach the change, by the map of
+[benches/README.md](../benches/README.md), "Which benches reach which
+modules". A narrowed run is never read as level for a row it did not count:
+its `stage1.json` names the targets it left out under `not_run`, and a row not
+counted has no verdict.
+
 **What a change brings before it is read.**
 
-1. The row or rows it claims to move, by their ids in `run.json` (a bench row,
-   a memory row, an allocation pin of `tests/memory_profiling.rs`). A change
-   that names no row is not read.
+1. The row or rows it claims to move, by their ids in `stage1.json` (the
+   Criterion ids `run.json` uses too: a bench row, a memory row, an allocation
+   pin of `tests/memory_profiling.rs`). A change that names no row is not read.
 2. A and B: the commit without the change and the commit with it.
-3. The quiet host (the `macos-aarch64 / Apple M1 / 8 cores` entry of
-   [benches/README.md](../benches/README.md), which runs nothing else) and its
-   one-minute load read before each run. A run starts only under a load of 2
-   with no other build running. A measurement taken at load is not a
-   measurement and enters no cell of the table.
-4. Two attempts, interleaved, each side in three layouts: A then B, then B
-   then A, each side by `tools/layouts/measure.py --layouts 3` on its tree
-   (three `tools/bench-compare --measure --layout <k>` runs, one a layout,
-   one after another), and `tools/bench-compare --layouts 3 --ab` over the
-   six pairs, one lockfile and one corpus for all four sides. A layout is the
-   tree as cargo builds it (layout 0), or the same objects relinked in the
-   order `tools/layouts/mkorder.py` draws from seed 1 or seed 2 (its recipe in
-   [benches/README.md](../benches/README.md), "Layouts"), and a side's median
-   for a row is the least of its three. The claimed rows may be
-   measured alone, `--only <id>` (repeatable) on each of the four
-   sides with the same ids: each run then takes seconds and not the whole nine
-   benches' minutes, and `--ab` judges the named rows alone and says so after
-   its verdict. Item 3 holds for each of the four sides whatever their length:
-   a narrowed run taken at load is no measurement either and enters no cell of
-   the table. The clause "no other row regresses" of `KEEP` is then read from
-   one whole A/B of the two commits, since a narrowed run measures no other
-   row.
-5. For each claimed row, both medians (`p50_ns`, each side's least over its
-   three layouts) of each attempt and the spread of each side's two attempts
-   (the greater over the lesser).
-6. The memory rows of the four sides (of the whole A/B where the four were
-   narrowed by `--only`, which holds no memory row), and the allocation pins,
-   if the change allocates differently.
-7. The guards, green on B: the node-parity vectors and the conformance corpus
+3. The counts of A against B, one dispatch of `speed-stage1.yml` above, and
+   each row's reading.
+4. The memory rows, the allocation pins, if the change allocates differently.
+5. The guards, green on B: the node-parity vectors and the conformance corpus
    with every verdict and error text unchanged, a differential against the
    code it replaces, the fuzz targets that reach it, and the mutation pass
    over the changed lines. One dispatch runs every guard but the
@@ -83,48 +136,74 @@ baseline is not a measurement of the current PR").
    mutant is listed in the probe's run, linked from `guards.json`, and read
    before the `KEEP`. The differential is the change's own test.
 
-**The counts before the timing.** Before the quiet host times a change, one
-dispatch reads on a hosted runner two counts of every bench row that a
-machine's load does not move, on A and on B (#1345):
-`gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> -f rows='<id>; <id>'`
-(the ids separated by semicolons, as an id holds spaces and commas); the
-input `benches` (`-f benches='<bench>; <bench>'`, empty for every target)
-counts the named bench targets alone, refuses a name that is no target before
-any job starts, and the record names the targets it did not run and every
-claimed row no counted bench holds (`claimed_not_read`).
-Each row runs alone, its routine once, in Criterion's test mode under
-`valgrind --tool=callgrind` (the instructions retired inside the routine) and
-`valgrind --tool=dhat` (the blocks and bytes allocated inside it), twice under
-each tool (a row timed through `iter_batched` or `iter_batched_ref` counts its
-setup closure too, which Criterion calls inside the frame the counts are taken
-at, and is named so in the record). Every side is built and counted by one
-recipe: one toolchain on one runner image with one checkout path, one lockfile
-and one script corpus, and the counted process run with one environment written
-whole by the script, address-space randomization off and a preloaded library
-that answers every entropy call with one fixed stream, so a bench that draws a
-key or a hasher's seed in its process draws the same one on every side. A is
-counted a second time, A', on a runner of its own. The artifact `stage1`
-holds `stage1.json`: every row's counts on A, B and A', the rows whose counts
-moved and those of them the `rows` input does not claim, the rows whose counts
-hold their setup (each also read as moved or not by its counts, as any row),
-and, named apart with every reading and never read as moved or same, the rows
-whose count a side's own two runs disagree on or A and A' read differently; a
-claimed row among those is one the run says it cannot judge. A count is equal
-or it is not: no tolerance is read. A change whose
-counts move on no row it claims is not worth the quiet host's minutes; a row
-whose counts moved, or a row whose counts are not exact on the run, that the
-change does not claim is added to its measurement. The counts decide no verdict of the table: a `KEEP` is still the
-quiet host's timing. The benches `numbers_large`, `beef_stream_memory` and
-`wallet_http` are not read there, each for the reason the script names.
+| Verdict | When |
+|---|---|
+| `KEEP` | The change claims speed; every claimed row reads `FASTER` by its counts; no row of the run reads `SLOWER`; every claimed row's counts are exact on the run; the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the counts |
+| `REVERT` | The change had landed and its counts do not meet `KEEP`. The entry names the pull request that takes it out |
+| `DECLINE` | The change had not landed and its counts do not meet `KEEP`, or it is not a speed change (below). What was tried and its counts stay in the table |
+| `OPEN` | Entered and not yet decided: not counted, or counted with a claimed row the run cannot judge (its counts not exact), which holds the entry open until a run reads it exact and the entry says how |
 
-**What decides.** The tool's rule for a regression is a share and an absolute
-floor in both of two attempts: a median over +5% and over 50 ns, a side's
-median being the least over its three layouts. A win is the same rule read the
-other way. Two builds of one source time differently by their link layout
-alone ([#1346](https://github.com/Calhooon/bsv-rs/issues/1346)), so one build a
-side judges the layout it drew as much as the change: the least of three takes
-out a slow layout on either side, and three layouts of one tree judged against
-three others name no row.
+There is no appeal to a run chosen after one is read: a count repeats, so a
+second dispatch is taken only where the first could not judge a row. A change
+that does not win is recorded and dropped that day, and may be entered again as
+a new entry when the change itself is different.
+
+**A change that claims no speed.** A function cut, a lint slice or any other
+change on a measured path that claims no speed is read by the same counts and
+is no entry of the table: it is `LEVEL` when no row of the run reads `SLOWER`
+(of a narrowed run, the rows it counted alone).
+A row that reads `SLOWER` is mended until it reads level, or its rise is stated
+in the change's own text (its pull request's body and its changelog fragment)
+with its cause and its counts on A and on B.
+
+**What the counts cannot see.** A count is the work the code asks of a
+processor that callgrind emulates, not the time a real one takes. It does not
+see a backend the processor picks at run time that callgrind does not emulate
+(a hash or an elliptic-curve routine chosen by the processor's features), time
+spent in the kernel (a system call, a page fault, a thread's wait), or the
+effects of caches, branch prediction and link layout. A change whose claim
+rests on such an effect brings a timing as its evidence, taken where it can be
+taken (below); that timing is the change's statement, written in its entry's
+figures beside its counts, and never a gate.
+
+**A timing, when one is taken.** A timing on the quiet host is a confirmation,
+never a gate: no step of the loop, no landing and no release waits for one.
+When one is taken it is taken so:
+
+- (a) The quiet host (the `macos-aarch64 / Apple M1 / 8 cores` entry of
+  [benches/README.md](../benches/README.md), which runs nothing else) and its
+  one-minute load read before each run. A run starts only under a load of 2
+  with no other build running. A timing taken at load is not a timing and
+  enters no cell of the table.
+- (b) Two attempts, interleaved, each side in three layouts: A then B, then B
+  then A, each side by `tools/layouts/measure.py --layouts 3` on its tree
+  (three `tools/bench-compare --measure --layout <k>` runs, one a layout,
+  one after another), and `tools/bench-compare --layouts 3 --ab` over the
+  six pairs, one lockfile and one corpus for all four sides. A layout is the
+  tree as cargo builds it (layout 0), or the same objects relinked in the
+  order `tools/layouts/mkorder.py` draws from seed 1 or seed 2 (its recipe in
+  [benches/README.md](../benches/README.md), "Layouts"), and a side's median
+  for a row is the least of its three. The claimed rows may be
+  timed alone, `--only <id>` (repeatable) on each of the four
+  sides with the same ids: each run then takes seconds and not the whole nine
+  benches' minutes, and `--ab` judges the named rows alone and says so after
+  its verdict. Item (a) holds for each of the four sides whatever their length.
+- (c) For each claimed row, both medians (`p50_ns`, each side's least over its
+  three layouts) of each attempt and the spread of each side's two attempts
+  (the greater over the lesser).
+
+The tool's rule for a timing is a share and an absolute floor in both of two
+attempts: a median over +5% and over 50 ns is a slowdown, a side's median
+being the least over its three layouts, and a median under A's
+by more than 5% and by more than 50 ns in both attempts is a win. Two builds of one source time
+differently by their link layout alone
+([#1346](https://github.com/Calhooon/bsv-rs/issues/1346)), so one build a side
+judges the layout it drew as much as the change: the least of three takes out a
+slow layout on either side, and three layouts of one tree judged against three
+others name no row. A row whose whole median is under 50 ns cannot lose 50 ns,
+so a timing of it shows nothing. A row flagged in one attempt alone is noise,
+as the tool reads it; there is no appeal to a third attempt, nor to a fourth
+layout chosen after the three are read.
 
 **The measurement the layouts rest on.** On 2026-12-07 the quiet host timed
 the commit `156d4aa0` in five layouts (as built, and seeds 1 to 4 of
@@ -144,24 +223,9 @@ entries of the table measured before that day stand as measured, under the
 rule of one build a side. The measurement's parameters and tables are
 [SPEED-LOOP-LAYOUTS.md](SPEED-LOOP-LAYOUTS.md).
 
-| Verdict | When |
-|---|---|
-| `KEEP` | In both attempts every claimed row's median at B (the least over B's three layouts) is under its median at A (the least over A's) by more than 5% and by more than 50 ns; no other row regresses by the tool's rule (`--ab` over both attempts does not exit 1); the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the figures |
-| `REVERT` | The change had landed and its measurement does not meet `KEEP`. The entry names the pull request that takes it out |
-| `DECLINE` | The change had not landed and its measurement does not meet `KEEP`, or it is not a speed change (below). What was tried and its figures stay in the table |
-| `OPEN` | Entered and not yet decided: not measured, or measured with a row the tool answers `UNRESOLVED` (exit 5), which holds the entry open until more interleaved repeats on the quiet host settle that row and the entry says how |
-
-A row whose whole median is under 50 ns cannot lose 50 ns, so it is never kept
-on its own figure: the change claims a row large enough to show it. A row
-flagged in one attempt alone is noise, as the tool reads it. There is no
-appeal to a third attempt chosen after the two are read: a change that does
-not win in both is recorded and dropped that day, and may be entered again as
-a new entry when the change itself is different. Nor is there an appeal to a
-fourth layout chosen after the three are read.
-
-**A memory row.** The table above decides a time row; a `Memory/...` row of
-`memory_bench` is a time row. The two other kinds a change can claim (item 1,
-item 6) are decided so:
+**A memory row.** Every row the counts read carries its heap blocks and bytes,
+read by the rule above. The two other kinds a change can claim (item 1,
+item 4) are decided so:
 
 - An allocation pin (a count of blocks or bytes that a test asserts, as
   `tests/memory_profiling.rs` does): a run repeats the count exactly, so it
@@ -170,12 +234,14 @@ item 6) are decided so:
   on a pin alone writes both counts and the count's change as a percent (the
   forms the test reads, under "The table").
 - A sampled memory observation (the resident-set high water `run.json` keeps
-  for `beef_stream`): the sampler does not repeat it exactly. It is kept when
-  its value at B is under its value at A by more than 5% in both attempts.
+  for `beef_stream`): the sampler does not repeat it exactly, and the counts do
+  not read it. It is a timing's kind: kept when its value at B is under its
+  value at A by more than 5% in both attempts of a timing taken as above, and
+  stated as such.
 
 An entry is `KEEP` when every row it claims is kept by its own kind's line, no
-time row regresses by the tool's rule, and the guards are green. An entry that
-claims a time row and a memory row is not kept on the memory row alone.
+row of the counts reads `SLOWER`, and the guards are green. An entry that
+claims a count row and a memory row is not kept on the memory row alone.
 
 **What is not a speed change.** A change that gives up a check, a bound, a
 refusal, a typed shape or one of the reference's answers for time is a design
@@ -189,6 +255,11 @@ here its verdict is `DECLINE` and its figures cell opens with
 One row an entry, oldest at the top. A cell with no value yet reads
 `not measured`. Figures are copied from the record named in the last column
 and are never measured again to fill a cell.
+
+The entries entered before 2026-12-08 were decided, or left open, under the
+rule of that day, which judged by the quiet host's timing; their figures are
+their history and stay as recorded. An entry from that day on carries the
+counts of its A and B, and a timing only where it brings one.
 
 The record opens on 2026-12-02 and holds every change made for speed that
 landed or was entered from that day on. A change made for speed before that
@@ -255,8 +326,8 @@ host. None of them fills a cell and none decides the entry.
   (`docs/lanes/fix-pushdrop-alloc.md`, "Measured on this host") gives three
   interleaved runs of each tree on an Apple M5 Max at a one-minute load of 4.1
   to 5.3, Criterion's median of each run: A 169.99, 174.55 and 172.99 ns; B
-  118.27, 126.38 and 117.01 ns. By item 3 of the rule a measurement taken at
-  load is not a measurement, and that record calls its host not quiet and leaves
+  118.27, 126.38 and 117.01 ns. By item (a) of a timing a timing taken at
+  load is not a timing, and that record calls its host not quiet and leaves
   the quiet host's figure to be taken from the pushed head.
 - Between two other trees. The record of the baseline entry's recording
   (`docs/lanes/fix-bench-entry.md`, "Not open") read the row at 228.4 ns on
@@ -269,5 +340,5 @@ host. None of them fills a cell and none decides the entry.
   and not by this one alone, so neither pair is the entry's A (`8674d132`, the
   commit before the change) and B (`7490f03e`).
 
-The entry stays `OPEN` until its own A and B are run twice, interleaved, on
-the quiet host.
+The entry stays `OPEN` until its own A and B are counted by the rule (a
+timing of them on the quiet host, when one is taken, is a confirmation).

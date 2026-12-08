@@ -631,9 +631,16 @@ fn the_dispatchers_read_an_unresolved_bench_run_as_a_warning_1107() {
 }
 
 const BASE_STEP: &str = "Choose the base and check it out beside the head";
-const BASE_RULE: &str = "tag=$(git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname | sed -n 1p)\n";
+/// The default base's reading (#1348): the last published release behind the head, named by the
+/// script `RELEASING.md` step 4 reads it with, over the registry's index (#1247 chose the newest
+/// `v*` tag among the head's ancestors, which a tag never published could be).
+const BASE_RULE: &str = "tag=$(python3 -I -B .github/scripts/published_base.py --head HEAD --index \"$RUNNER_TEMP/index.jsonl\") || status=$?\n";
+/// The index the base is read against.
+const BASE_INDEX: &str = "curl -fsS --retry 3 --max-time 60 -o \"$RUNNER_TEMP/index.jsonl\" https://index.crates.io/bs/v-/bsv-rs\n";
+/// The tag listing #1247 read the base from alone, which names a tag the registry never served.
+const UNPUBLISHED_RULE: &str = "--sort=-v:refname | sed -n 1p)";
 
-/// Every way the workflow's text can stop choosing the A/B's default base by #1247's rule, or
+/// Every way the workflow's text can stop choosing the A/B's default base by #1348's rule, or
 /// stop naming the rows whose input differs, by name.
 fn base_refusals(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
@@ -644,14 +651,23 @@ fn base_refusals(text: &str) -> Vec<String> {
         None => errors.push(format!("no step `{BASE_STEP}`")),
         Some(s) => {
             if !s.contains(BASE_RULE) {
-                errors.push("the default base must be the newest v* tag by version among the head's ancestors, a tag on the head excepted".into());
+                errors.push("the default base must be the last published release among the head's ancestors, named by published_base.py, a tag on the head excepted".into());
+            }
+            match (s.find(BASE_INDEX), s.find(BASE_RULE)) {
+                (Some(i), Some(r)) if i < r => {}
+                _ => errors.push("the default base must be read against the registry's index, fetched before the script runs".into()),
+            }
+            if s.lines()
+                .any(|l| !l.trim_start().starts_with('#') && l.contains(UNPUBLISHED_RULE))
+            {
+                errors.push("the default base must not be the top of the tag listing alone, which can name a tag the registry never served (#1348)".into());
             }
             if s.lines()
                 .any(|l| !l.trim_start().starts_with('#') && l.contains("git describe"))
             {
                 errors.push("the default base must not be read by `git describe`, which names the nearest tag of one parent".into());
             }
-            if !s.contains("if [ -z \"$tag\" ]; then\n") {
+            if !s.contains("if [ \"$status\" -ne 0 ] || [ -z \"$tag\" ]; then\n") {
                 errors.push("a head with no v* tag among its ancestors must be refused".into());
             }
         }
@@ -678,20 +694,23 @@ fn base_refusals(text: &str) -> Vec<String> {
         _ => errors.push("the A/B's summary must name the rows not comparable".into()),
     }
     if !text.contains(
-        "description: The A/B's base revision (default the newest v* tag by version among the head's ancestors, the head's own excepted)\n",
+        "description: The A/B's base revision (default the last published release among the head's ancestors - the newest v* tag by version of the head's kind, stable or prerelease, whose version crates.io serves, the head's own excepted)\n",
     ) {
-        errors.push("the bench_base input must describe the default base by #1247's rule".into());
+        errors.push("the bench_base input must describe the default base by #1348's rule".into());
     }
     errors
 }
 
 /// The weekly run of 2026-12-04 (47413033109): on `main`'s merge of the 0.9 line `git describe
 /// --tags --abbrev=0 --match 'v*' HEAD^` named `v0.8.17`, a tree with four of the nine benches,
-/// and the tool refused the whole A/B. The default base is the newest `v*` tag by version among
-/// the head's ancestors, the head's own excepted; a pass that set rows apart as not comparable
-/// writes no `unresolved=0`, and the summary names those rows (#1247).
+/// and the tool refused the whole A/B. The default base was then the newest `v*` tag by version
+/// among the head's ancestors, the head's own excepted (#1247); since #1348 it is the last
+/// published release among them, named by `published_base.py` over the registry's index (a tag
+/// the registry never served, as `v0.9.2`, is no base; the script's own tests hold the choice,
+/// the head's own tag excepted among them); a pass that set rows apart as not comparable writes
+/// no `unresolved=0`, and the summary names those rows (#1247).
 #[test]
-fn the_default_base_is_the_newest_version_tag_among_the_heads_ancestors_1247() {
+fn the_default_base_is_the_last_published_release_among_the_heads_ancestors_1348() {
     let text = read(".github/workflows/bench.yml");
     let errors = base_refusals(&text);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
@@ -708,11 +727,22 @@ fn the_default_base_is_the_newest_version_tag_among_the_heads_ancestors_1247() {
             "git describe",
         ),
         (
-            planted(" --no-contains HEAD", ""),
-            "a tag on the head excepted",
+            // #1247's rule, the top of the tag listing alone: a tag never published is named
+            planted(
+                BASE_RULE,
+                "tag=$(git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname | sed -n 1p)\n",
+            ),
+            "the registry never served",
         ),
         (
-            planted("if [ -z \"$tag\" ]; then\n", "if false; then\n"),
+            planted(BASE_INDEX, ""),
+            "against the registry's index",
+        ),
+        (
+            planted(
+                "if [ \"$status\" -ne 0 ] || [ -z \"$tag\" ]; then\n",
+                "if false; then\n",
+            ),
             "must be refused",
         ),
         (
