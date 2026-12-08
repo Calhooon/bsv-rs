@@ -125,6 +125,22 @@ fn teranode_rejection(
 
     // Teranode.ts:119-129: `more` carries the word, the body's number and the
     // competing list as they were read.
+    let more = teranode_more(status_word, arc_status, competing_txs);
+    Some(BroadcastFailure {
+        status: BroadcastStatus::Error,
+        code: status_word.to_string(),
+        txid: Some(expected_txid),
+        description,
+        more: Some(Value::Object(more)),
+    })
+}
+
+/// A rejection's `more` members (`Teranode.ts:119-129`).
+fn teranode_more(
+    status_word: &str,
+    arc_status: Option<i64>,
+    competing_txs: Option<&[String]>,
+) -> serde_json::Map<String, Value> {
     let mut more = serde_json::Map::new();
     more.insert(
         "txStatus".to_string(),
@@ -139,13 +155,7 @@ fn teranode_rejection(
             Value::Array(list.iter().cloned().map(Value::String).collect()),
         );
     }
-    Some(BroadcastFailure {
-        status: BroadcastStatus::Error,
-        code: status_word.to_string(),
-        txid: Some(expected_txid),
-        description,
-        more: Some(Value::Object(more)),
-    })
+    more
 }
 
 /// Teranode broadcaster configuration.
@@ -347,49 +357,7 @@ impl Broadcaster for TeranodeBroadcaster {
         .await
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
 
-        if status_code.is_success() {
-            // Teranode.ts:100-121 at ts-stack@57c5f13: an ARC-style body's
-            // status word, number and competing list (#1065); a bare 2xx
-            // carries none of them.
-            let members = status_word::teranode_status_members(&body);
-            let (tx_status, arc_status, competing_txs) = members
-                .as_ref()
-                .map_or((None, None, None), status_word::teranode_fields_of);
-            // The reference's head returns a failure when a 2xx body names a
-            // rejection (Teranode.ts:100-135 at ts-stack@57c5f13, #1161); an
-            // unknown or unreadable body stays a success.
-            if let (Some(members), Some(word)) = (members.as_ref(), tx_status.as_deref()) {
-                if let Some(failure) =
-                    teranode_rejection(members, word, arc_status, competing_txs.as_deref(), txid)
-                {
-                    return Err(failure);
-                }
-            }
-            Ok(BroadcastResponse {
-                status: BroadcastStatus::Success,
-                txid,
-                message: if body.is_empty() {
-                    "Success".to_string()
-                } else {
-                    body
-                },
-                competing_txs,
-                tx_status,
-                arc_status,
-            })
-        } else {
-            Err(BroadcastFailure {
-                status: BroadcastStatus::Error,
-                code: status_code.as_u16().to_string(),
-                txid: Some(txid),
-                description: if body.is_empty() {
-                    format!("HTTP {status_code}")
-                } else {
-                    body
-                },
-                more: None,
-            })
-        }
+        teranode_verdict(body, status_code, txid)
     }
 
     #[cfg(not(feature = "http"))]
@@ -399,6 +367,55 @@ impl Broadcaster for TeranodeBroadcaster {
             code: "NO_HTTP".to_string(),
             txid: Some(tx.txid()),
             description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
+            more: None,
+        })
+    }
+}
+
+/// The verdict on a Teranode answer once its body is read: a 2xx is a success
+/// unless its body names a rejection; any other status is a failure.
+#[cfg(feature = "http")]
+fn teranode_verdict(body: String, status_code: reqwest::StatusCode, txid: Txid) -> BroadcastResult {
+    if status_code.is_success() {
+        // Teranode.ts:100-121 at ts-stack@57c5f13: an ARC-style body's
+        // status word, number and competing list (#1065); a bare 2xx
+        // carries none of them.
+        let members = status_word::teranode_status_members(&body);
+        let (tx_status, arc_status, competing_txs) = members
+            .as_ref()
+            .map_or((None, None, None), status_word::teranode_fields_of);
+        // The reference's head returns a failure when a 2xx body names a
+        // rejection (Teranode.ts:100-135 at ts-stack@57c5f13, #1161); an
+        // unknown or unreadable body stays a success.
+        if let (Some(members), Some(word)) = (members.as_ref(), tx_status.as_deref()) {
+            if let Some(failure) =
+                teranode_rejection(members, word, arc_status, competing_txs.as_deref(), txid)
+            {
+                return Err(failure);
+            }
+        }
+        Ok(BroadcastResponse {
+            status: BroadcastStatus::Success,
+            txid,
+            message: if body.is_empty() {
+                "Success".to_string()
+            } else {
+                body
+            },
+            competing_txs,
+            tx_status,
+            arc_status,
+        })
+    } else {
+        Err(BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: status_code.as_u16().to_string(),
+            txid: Some(txid),
+            description: if body.is_empty() {
+                format!("HTTP {status_code}")
+            } else {
+                body
+            },
             more: None,
         })
     }

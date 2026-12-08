@@ -221,43 +221,39 @@ mod verdict {
             },
         };
 
+        arc_status_verdict(
+            &invalid,
+            tx_status,
+            extra_info,
+            competing_txs,
+            body.txid.as_deref(),
+            body.status.as_ref(),
+            expected_txid,
+        )
+    }
+
+    /// The verdict on a 2xx answer once its status metadata is read: the
+    /// failure set and the ORPHAN rule, then an unknown word, then the success.
+    fn arc_status_verdict(
+        invalid: &dyn Fn(&str) -> BroadcastFailure,
+        tx_status: String,
+        extra_info: Option<String>,
+        competing_txs: Option<Vec<String>>,
+        txid: Option<&str>,
+        status: Option<&Value>,
+        expected_txid: Txid,
+    ) -> BroadcastResult {
         // ARC.ts:133-155: the failure set and the ORPHAN rule, even on a 2xx.
-        let upper_status = tx_status.to_uppercase();
-        let is_orphan = upper_status.contains("ORPHAN")
-            || extra_info
-                .as_deref()
-                .is_some_and(|info| info.to_uppercase().contains("ORPHAN"));
+        let (upper_status, is_orphan) = arc_status_word(&tx_status, extra_info.as_deref());
         if ARC_FAILURE_STATUSES.contains(&upper_status.as_str()) || is_orphan {
-            if body
-                .txid
-                .as_deref()
-                .is_some_and(|echoed| is_txid(echoed) && expected_txid != echoed)
-            {
+            if txid.is_some_and(|echoed| is_txid(echoed) && expected_txid != echoed) {
                 return Err(failure(
                     "ERR_TXID_MISMATCH",
                     expected_txid,
                     "ARC returned a failure for another transaction.",
                 ));
             }
-            // ARC.ts:95 (ts-stack@57c5f130): `${txStatus} ${extraInfo ?? ''}`
-            // .trim(), so the word is trimmed by ECMAScript's `trim` with
-            // `extraInfo` absent too.
-            let description = crate::util::js_trim(&format!(
-                "{} {}",
-                tx_status,
-                extra_info.as_deref().unwrap_or("")
-            ))
-            .to_string();
-            let mut more = serde_json::Map::new();
-            if let Some(info) = extra_info.filter(|info| !info.is_empty()) {
-                more.insert("extraInfo".to_string(), Value::String(info));
-            }
-            if let Some(list) = competing_txs {
-                more.insert(
-                    "competingTxs".to_string(),
-                    Value::Array(list.into_iter().map(Value::String).collect()),
-                );
-            }
+            let (description, more) = arc_failure_text(&tx_status, extra_info, competing_txs);
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: tx_status,
@@ -278,7 +274,7 @@ mod verdict {
 
         // A success answers the submitted transaction's id (`acknowledged`).
         let txid = acknowledged_txid(
-            body.txid.as_deref(),
+            txid,
             expected_txid,
             "ARC acknowledged a transaction other than the submitted transaction.",
         )?;
@@ -298,8 +294,45 @@ mod verdict {
             message,
             competing_txs,
             tx_status: Some(tx_status),
-            arc_status: body.status.as_ref().and_then(safe_integer),
+            arc_status: status.and_then(safe_integer),
         })
+    }
+
+    /// The status word in upper case, and whether the word or `extraInfo`
+    /// names an orphan.
+    fn arc_status_word(tx_status: &str, extra_info: Option<&str>) -> (String, bool) {
+        let upper_status = tx_status.to_uppercase();
+        let is_orphan = upper_status.contains("ORPHAN")
+            || extra_info.is_some_and(|info| info.to_uppercase().contains("ORPHAN"));
+        (upper_status, is_orphan)
+    }
+
+    /// A failure-set answer's description and its `more` members.
+    fn arc_failure_text(
+        tx_status: &str,
+        extra_info: Option<String>,
+        competing_txs: Option<Vec<String>>,
+    ) -> (String, serde_json::Map<String, Value>) {
+        // ARC.ts:95 (ts-stack@57c5f130): `${txStatus} ${extraInfo ?? ''}`
+        // .trim(), so the word is trimmed by ECMAScript's `trim` with
+        // `extraInfo` absent too.
+        let description = crate::util::js_trim(&format!(
+            "{} {}",
+            tx_status,
+            extra_info.as_deref().unwrap_or("")
+        ))
+        .to_string();
+        let mut more = serde_json::Map::new();
+        if let Some(info) = extra_info.filter(|info| !info.is_empty()) {
+            more.insert("extraInfo".to_string(), Value::String(info));
+        }
+        if let Some(list) = competing_txs {
+            more.insert(
+                "competingTxs".to_string(),
+                Value::Array(list.into_iter().map(Value::String).collect()),
+            );
+        }
+        (description, more)
     }
 }
 

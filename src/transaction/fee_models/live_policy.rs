@@ -340,30 +340,7 @@ impl LivePolicy {
     /// refused are [`crate::Error::FeeModelError`].
     #[cfg(feature = "http")]
     pub async fn refresh(&self) -> Result<u64> {
-        use serde::Deserialize;
-
-        #[derive(Deserialize)]
-        struct Policy {
-            #[serde(rename = "miningFee")]
-            mining_fee: Option<MiningFee>,
-            policy: Option<InnerPolicy>,
-        }
-
-        #[derive(Deserialize)]
-        struct InnerPolicy {
-            #[serde(rename = "miningFee")]
-            mining_fee: Option<MiningFee>,
-        }
-
-        #[derive(Deserialize)]
-        struct MiningFee {
-            satoshis: Option<u64>,
-            bytes: Option<u64>,
-        }
-
-        if self.config.policy_url.is_empty() {
-            return Err(crate::Error::FeeModelError(NO_POLICY_URL.to_string()));
-        }
+        self.require_policy_url()?;
 
         let mut request = self.client.get(&self.config.policy_url);
 
@@ -419,7 +396,44 @@ impl LivePolicy {
             },
         )
         .await?;
-        let policy: Policy = serde_json::from_slice(&bytes)
+        self.policy_rate_of(&bytes)
+    }
+
+    /// The refusal of a `LivePolicy` with no policy URL, before any request.
+    #[cfg(feature = "http")]
+    fn require_policy_url(&self) -> Result<()> {
+        if self.config.policy_url.is_empty() {
+            return Err(crate::Error::FeeModelError(NO_POLICY_URL.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The fee rate a policy body states, kept in the cache: the body read as
+    /// the policy, its mining fee found, its rate judged.
+    #[cfg(feature = "http")]
+    fn policy_rate_of(&self, bytes: &[u8]) -> Result<u64> {
+        use serde::Deserialize;
+
+        #[derive(Deserialize)]
+        struct Policy {
+            #[serde(rename = "miningFee")]
+            mining_fee: Option<MiningFee>,
+            policy: Option<InnerPolicy>,
+        }
+
+        #[derive(Deserialize)]
+        struct InnerPolicy {
+            #[serde(rename = "miningFee")]
+            mining_fee: Option<MiningFee>,
+        }
+
+        #[derive(Deserialize)]
+        struct MiningFee {
+            satoshis: Option<u64>,
+            bytes: Option<u64>,
+        }
+
+        let policy: Policy = serde_json::from_slice(bytes)
             .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {e}")))?;
 
         // Try to extract the fee rate from various possible locations

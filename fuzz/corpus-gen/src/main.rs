@@ -36,6 +36,8 @@ mod bump_valid;
 mod arguments;
 // `fuzz_beef_async_reader`'s seeds.
 mod beef_async_reader;
+// `fuzz_broadcast_answers`' seeds for its WhatsOnChain and fee policy doors (#1322).
+mod broadcast_answers;
 // `fuzz_overlay_admin_token`'s seeds (#1077).
 mod overlay_admin_token;
 #[path = "../../../tests/transaction/vectors/tx_valid.rs"]
@@ -1567,9 +1569,10 @@ fn ef_two_sources() -> Vec<u8> {
 }
 
 /// The broadcasters' answer seeds (#1065): every 2xx body of
-/// `arc_tx_status_verdicts.json` to the ARC door (byte 0 even) and to the
-/// Teranode door (byte 0 odd), at its status (byte 1 the target's index of
-/// it), and Teranode's bare answers and the status number's shapes.
+/// `arc_tx_status_verdicts.json` to the ARC door (byte 0 is 0) and to the
+/// Teranode door (byte 0 is 1), at its status (byte 1 the target's index of
+/// it), and Teranode's bare answers and the status number's shapes; then the
+/// WhatsOnChain and fee policy doors' seeds (`broadcast_answers.rs`, #1322).
 fn broadcast_corpus(base: &Path) {
     let mut answers = Corpus::new(base, "fuzz_broadcast_answers");
     let index = |status: u64| match status {
@@ -1610,6 +1613,7 @@ fn broadcast_corpus(base: &Path) {
         seed.extend_from_slice(body.as_bytes());
         answers.add(name, &seed);
     }
+    broadcast_answers::add_seeds(&mut answers);
     answers.report("fuzz_broadcast_answers");
 }
 
