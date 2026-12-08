@@ -133,7 +133,7 @@ Features:
 - Background receive loop: spawns a tokio task that reads incoming messages and dispatches to all registered callbacks
 - JSON-serialized `AuthMessage` payloads over WebSocket text frames (also accepts binary frames); written with `to_string` and read with `from_str`, so the signed certificate texts pass through as transmitted (#280)
 - Connection dropped on send/receive errors (matches Go SDK behavior); a receive loop clears the stored sink only while it is still its own connection's, so an earlier connection's loop, ending at its deadline, its close or its error, leaves a later connection's sink in place (#1162)
-- Read deadline (`read_deadline_secs`, 30 s by default, Go's figure): the receive loop drops the connection once no frame arrives for it, the timer reset by each inbound frame, where Go's deadline is set at each send (#1162)
+- Read deadline (`read_deadline_secs`, 30 s by default, Go's figure): the receive loop drops the connection once no inbound message or control frame arrives for it, the timer reset by each inbound message or control frame, where Go's deadline is set at each send (#1162)
 - The Socket.IO dispatch (`socketio/mod.rs`, `run_dispatch`): an idle read bound, `DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS` (45 s) by default and `run_dispatch_with_idle_timeout_secs` to change it, reset by each frame, through `crate::auth::peer::wait_with_timeout` (a Tokio timer on native, so it runs inside a Tokio runtime with time enabled; `futures_timer` under `wasm`, a bound past 2^31 - 1 ms no bound there) (#1162)
 - Requires at least one callback registered before sending (returns `TransportError` otherwise)
 - URL validation: rejects non-`ws://`/`wss://` schemes and empty hosts

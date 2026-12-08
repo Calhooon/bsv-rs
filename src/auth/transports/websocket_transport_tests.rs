@@ -564,7 +564,7 @@ async fn sink_cleared_within(transport: &WebSocketTransport, window: std::time::
     false
 }
 
-// The read deadline is reset by each inbound frame: a server pinging every
+// The read deadline is reset by each inbound message or control frame: a server pinging every
 // 100 ms under a 1 s deadline keeps the connection past two deadlines (a timer
 // set once would drop it at 1 s), and once it falls silent the connection is
 // dropped. The server pings from a thread of its own until it is told to
