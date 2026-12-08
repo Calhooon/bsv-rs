@@ -154,91 +154,11 @@ impl<W: WalletInterface> RegistryClient<W> {
         let def_type = record.get_definition_type();
 
         // Get item identifier for description
-        let item_identifier = match &record.definition {
-            DefinitionData::Basket(d) => d.basket_id.clone(),
-            DefinitionData::Protocol(d) => d.name.clone(),
-            DefinitionData::Certificate(d) => {
-                if d.name.is_empty() {
-                    d.cert_type.clone()
-                } else {
-                    d.name.clone()
-                }
-            }
-        };
+        let item_identifier = item_identifier_of(record);
 
-        // Parse outpoint
-        let txid = record.txid();
-
-        // Create the revocation transaction (spend with no outputs)
-        let create_result = self
-            .wallet
-            .create_action(
-                CreateActionArgs {
-                    description: format!("Revoke {} item: {}", def_type.as_str(), item_identifier),
-                    inputs: Some(vec![CreateActionInput {
-                        outpoint: Outpoint {
-                            txid,
-                            vout: record.output_index(),
-                        },
-                        unlocking_script: None,
-                        unlocking_script_length: Some(74), // Estimated signature length (matches TypeScript SDK)
-                        input_description: format!("Revoking {} token", def_type.as_str()),
-                        sequence_number: None,
-                    }]),
-                    input_beef: record.token.beef.as_deref().map(<[u8]>::to_vec),
-                    outputs: None, // No outputs - just spending the token
-                    lock_time: None,
-                    version: None,
-                    labels: Some(vec![
-                        "registry".to_string(),
-                        "revoke".to_string(),
-                        def_type.as_str().to_string(),
-                    ]),
-                    options: None,
-                },
-                self.originator(),
-            )
-            .await?;
-
-        // Check for signable transaction
-        if create_result.signable_transaction.is_none() {
-            return Err(Error::RegistryError(
-                "Failed to create signable transaction".to_string(),
-            ));
-        }
-
-        // Sign the transaction
-        if let Some(ref signable_tx) = create_result.signable_transaction {
-            // The token's spend, unlocked as RegistryClient.ts:540-548 and :630-639 do (#548)
-            let spends =
-                unlock::token_spends(&self.wallet, &signable_tx.tx, record, self.originator())
-                    .await?;
-
-            let sign_result = self
-                .wallet
-                .sign_action(
-                    SignActionArgs {
-                        reference: to_base64(&signable_tx.reference),
-                        spends,
-                        options: None,
-                    },
-                    self.originator(),
-                )
-                .await?;
-
-            let Some(tx_bytes) = sign_result.tx else {
-                return Err(Error::RegistryError(
-                    "Failed to get signed transaction".to_string(),
-                ));
-            };
-
-            // Broadcast the revocation to the type's topic; the broadcaster's answer is returned
-            return self.broadcast_definition(def_type, &tx_bytes).await;
-        }
-
-        Err(Error::RegistryError(
-            "Failed to sign revocation transaction".to_string(),
-        ))
+        // Spend the token with no outputs, sign and broadcast the revocation
+        self.spend_token(record, def_type, &item_identifier, &REVOKE, None)
+            .await
     }
 
     /// Updates an existing registry entry by spending its UTXO and creating
@@ -313,17 +233,7 @@ impl<W: WalletInterface> RegistryClient<W> {
         let def_type = record.get_definition_type();
 
         // Get item identifier for description
-        let item_identifier = match &record.definition {
-            DefinitionData::Basket(d) => d.basket_id.clone(),
-            DefinitionData::Protocol(d) => d.name.clone(),
-            DefinitionData::Certificate(d) => {
-                if d.name.is_empty() {
-                    d.cert_type.clone()
-                } else {
-                    d.name.clone()
-                }
-            }
-        };
+        let item_identifier = item_identifier_of(record);
 
         // Set registry operator on updated data
         updated_data.set_registry_operator(identity_key.clone());
@@ -333,42 +243,67 @@ impl<W: WalletInterface> RegistryClient<W> {
         let new_locking_script =
             token::lock_definition(&self.wallet, def_type, fields, self.originator()).await?;
 
+        // Spend the old token into the new one, sign and broadcast the update
+        let output = CreateActionOutput {
+            locking_script: new_locking_script.to_binary(),
+            satoshis: REGISTRANT_TOKEN_AMOUNT,
+            output_description: format!("Updated {} registration token", def_type.as_str()),
+            basket: Some(def_type.wallet_basket().to_string()),
+            custom_instructions: None,
+            tags: None,
+        };
+        self.spend_token(
+            record,
+            def_type,
+            &item_identifier,
+            &UPDATE,
+            Some(vec![output]),
+        )
+        .await
+    }
+
+    /// The token spend `revoke_own_registry_entry` and `update_definition`
+    /// share: one action spending the record's token (with `outputs`, the
+    /// update's new token, or none for a revocation), described and labelled
+    /// by `words`, then signed and broadcast by `sign_and_broadcast`.
+    async fn spend_token(
+        &self,
+        record: &RegistryRecord,
+        def_type: DefinitionType,
+        item_identifier: &str,
+        words: &SpendWords,
+        outputs: Option<Vec<CreateActionOutput>>,
+    ) -> Result<BroadcastResult> {
         // Parse outpoint
         let txid = record.txid();
 
-        // Create the update transaction (spend old UTXO, create new one)
         let create_result = self
             .wallet
             .create_action(
                 CreateActionArgs {
-                    description: format!("Update {} item: {}", def_type.as_str(), item_identifier),
+                    description: format!(
+                        "{} {} item: {}",
+                        words.action,
+                        def_type.as_str(),
+                        item_identifier
+                    ),
                     inputs: Some(vec![CreateActionInput {
                         outpoint: Outpoint {
                             txid,
                             vout: record.output_index(),
                         },
                         unlocking_script: None,
-                        unlocking_script_length: Some(74), // Matches TypeScript SDK
-                        input_description: format!("Updating {} token", def_type.as_str()),
+                        unlocking_script_length: Some(74), // Estimated signature length (matches TypeScript SDK)
+                        input_description: format!("{} {} token", words.input, def_type.as_str()),
                         sequence_number: None,
                     }]),
                     input_beef: record.token.beef.as_deref().map(<[u8]>::to_vec),
-                    outputs: Some(vec![CreateActionOutput {
-                        locking_script: new_locking_script.to_binary(),
-                        satoshis: REGISTRANT_TOKEN_AMOUNT,
-                        output_description: format!(
-                            "Updated {} registration token",
-                            def_type.as_str()
-                        ),
-                        basket: Some(def_type.wallet_basket().to_string()),
-                        custom_instructions: None,
-                        tags: None,
-                    }]),
+                    outputs,
                     lock_time: None,
                     version: None,
                     labels: Some(vec![
                         "registry".to_string(),
-                        "update".to_string(),
+                        words.label.to_string(),
                         def_type.as_str().to_string(),
                     ]),
                     options: None,
@@ -377,6 +312,20 @@ impl<W: WalletInterface> RegistryClient<W> {
             )
             .await?;
 
+        self.sign_and_broadcast(record, def_type, &create_result, words)
+            .await
+    }
+
+    /// Signs the token's spend in the action `spend_token` created and
+    /// broadcasts the signed transaction to the type's topic, returning the
+    /// broadcaster's answer.
+    async fn sign_and_broadcast(
+        &self,
+        record: &RegistryRecord,
+        def_type: DefinitionType,
+        create_result: &crate::wallet::CreateActionResult,
+        words: &SpendWords,
+    ) -> Result<BroadcastResult> {
         // Check for signable transaction
         if create_result.signable_transaction.is_none() {
             return Err(Error::RegistryError(
@@ -409,12 +358,56 @@ impl<W: WalletInterface> RegistryClient<W> {
                 ));
             };
 
-            // Broadcast the update to the type's topic; the broadcaster's answer is returned
+            // Broadcast to the type's topic; the broadcaster's answer is returned
             return self.broadcast_definition(def_type, &tx_bytes).await;
         }
 
-        Err(Error::RegistryError(
-            "Failed to sign update transaction".to_string(),
-        ))
+        Err(Error::RegistryError(words.failure.to_string()))
+    }
+}
+
+/// The words of a token spend: the action's description and the input's
+/// (`Revoke`/`Revoking`, `Update`/`Updating`), the action's label and the
+/// error a spend whose action cannot be signed answers.
+struct SpendWords {
+    /// The verb opening the action's description.
+    action: &'static str,
+    /// The verb opening the input's description.
+    input: &'static str,
+    /// The action's label beside `registry` and the type.
+    label: &'static str,
+    /// The error's words after the signable check; never reached, as on the base.
+    failure: &'static str,
+}
+
+/// The words of `revoke_own_registry_entry`'s spend.
+const REVOKE: SpendWords = SpendWords {
+    action: "Revoke",
+    input: "Revoking",
+    label: "revoke",
+    failure: "Failed to sign revocation transaction",
+};
+
+/// The words of `update_definition`'s spend.
+const UPDATE: SpendWords = SpendWords {
+    action: "Update",
+    input: "Updating",
+    label: "update",
+    failure: "Failed to sign update transaction",
+};
+
+/// The item a record names, for the action's description: a basket's ID, a
+/// protocol's name, a certificate's name or, without one, its type.
+fn item_identifier_of(record: &RegistryRecord) -> String {
+    match &record.definition {
+        DefinitionData::Basket(d) => d.basket_id.clone(),
+        DefinitionData::Protocol(d) => d.name.clone(),
+        DefinitionData::Certificate(d) => {
+            if d.name.is_empty() {
+                d.cert_type.clone()
+            } else {
+                d.name.clone()
+            }
+        }
     }
 }

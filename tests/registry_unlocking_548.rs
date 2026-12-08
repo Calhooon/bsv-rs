@@ -185,3 +185,79 @@ async fn a_revoke_and_an_update_send_sign_action_the_base64_reference_548() {
         assert_eq!(signs[0].reference, expected, "{name}");
     }
 }
+
+/// Each door's createAction carries its own words and the item the record
+/// names: the description (`Revoke` or `Update`, the type, the basket's ID or
+/// the protocol's or certificate's name), the input's description (`Revoking`
+/// or `Updating`), the labels (`registry`, the operation, the type) and the
+/// outputs (none for a revocation, the new token in the type's basket for an
+/// update), one input spending the token at its outpoint.
+#[tokio::test]
+async fn a_revoke_and_an_update_send_create_action_their_own_words_1326() {
+    let vector = vector();
+    let operator = vector["operator"].as_str().unwrap();
+    for case in vector["cases"].as_array().unwrap() {
+        let kind = case["definition_type"].as_str().unwrap();
+        let operation = case["operation"].as_str().unwrap();
+        let name = format!("{kind} {operation}");
+        let item = match kind {
+            "basket" => case["definition"]["basketID"].as_str().unwrap(),
+            _ => case["definition"]["name"].as_str().unwrap(),
+        };
+        let basket = match kind {
+            "basket" => "basketmap",
+            "protocol" => "protomap",
+            _ => "certmap",
+        };
+        let (verb, input_verb) = match operation {
+            "revoke" => ("Revoke", "Revoking"),
+            _ => ("Update", "Updating"),
+        };
+        let (_, wallet) = spend(case, operator).await;
+        let creates = wallet.creates.lock().unwrap().clone();
+        assert_eq!(creates.len(), 1, "{name}");
+        let args = &creates[0];
+        assert_eq!(
+            args.description,
+            format!("{verb} {kind} item: {item}"),
+            "{name}"
+        );
+        assert_eq!(
+            args.labels,
+            Some(vec![
+                "registry".to_string(),
+                operation.to_string(),
+                kind.to_string()
+            ]),
+            "{name}"
+        );
+        let inputs = args.inputs.as_ref().unwrap();
+        assert_eq!(inputs.len(), 1, "{name}");
+        assert_eq!(
+            inputs[0].input_description,
+            format!("{input_verb} {kind} token"),
+            "{name}"
+        );
+        assert_eq!(
+            inputs[0].outpoint.txid.to_string(),
+            case["txid"].as_str().unwrap(),
+            "{name}"
+        );
+        assert_eq!(inputs[0].outpoint.vout, 0, "{name}");
+        assert_eq!(inputs[0].unlocking_script_length, Some(74), "{name}");
+        match operation {
+            "revoke" => assert!(args.outputs.is_none(), "{name}"),
+            _ => {
+                let outputs = args.outputs.as_ref().unwrap();
+                assert_eq!(outputs.len(), 1, "{name}");
+                assert_eq!(outputs[0].satoshis, 1, "{name}");
+                assert_eq!(
+                    outputs[0].output_description,
+                    format!("Updated {kind} registration token"),
+                    "{name}"
+                );
+                assert_eq!(outputs[0].basket.as_deref(), Some(basket), "{name}");
+            }
+        }
+    }
+}
