@@ -88,7 +88,7 @@ type WsSink = futures_util::stream::SplitSink<
 /// - JSON-serialized `AuthMessage` payloads
 /// - Connection dropped on send/receive errors
 /// - A read deadline (`read_deadline_secs`, 30 s by default, Go's figure),
-///   reset here by each inbound frame where Go's is set at each send
+///   reset here by each inbound message or control frame where Go's is set at each send
 pub struct WebSocketTransport {
     /// WebSocket URL.
     base_url: String,
@@ -366,18 +366,18 @@ async fn receive_loop(
         // Bound the inbound read: honour the documented read deadline
         // (`read_deadline_secs`, default 30 s, the figure of Go's
         // `WebSocketTransport` option, whose deadline is set at each send and
-        // is not moved by a received frame). The timer is reset each iteration, so any
-        // inbound frame (including an auto-handled Ping, which tungstenite
-        // surfaces to the stream) keeps the connection; the loop drops the
-        // connection once the deadline elapses with no frame. Native-only: the
-        // `websocket` feature does not build for wasm32, so `tokio::time` here
-        // never compiles for that target.
+        // is not moved by a received frame). The timer is reset each iteration,
+        // so each inbound message or control frame (including an auto-handled
+        // Ping, which tungstenite surfaces to the stream) keeps the connection;
+        // the loop drops the connection once the deadline elapses with no such
+        // item. Native-only: the `websocket` feature does not build for wasm32,
+        // so `tokio::time` here never compiles for that target.
         let Ok(frame) =
             tokio::time::timeout(std::time::Duration::from_secs(deadline), stream.next()).await
         else {
-            // Read deadline elapsed with no inbound frame: drop the connection
-            // (clear the stored sink, as the stream-end and error arms below
-            // do) and exit the loop.
+            // Read deadline elapsed with no message or control frame: drop the
+            // connection (clear the stored sink, as the stream-end and error
+            // arms below do) and exit the loop.
             ends.drop_connection().await;
             return;
         };
