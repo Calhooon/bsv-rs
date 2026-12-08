@@ -397,8 +397,9 @@ fuzz_target!(|data: &[u8]| {
                     && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))));
             }
             // A 204 carries no body (RFC 9110 15.3.5): the client reads none.
+            // The message is the body as answered: the reader keeps every byte
+            // of it, and "Success" stands only for an empty body.
             if let (false, Ok(text)) = (status == 204, std::str::from_utf8(body)) {
-                let text = text.strip_prefix('\u{feff}').unwrap_or(text);
                 let expected = if text.is_empty() { "Success" } else { text };
                 assert_eq!(response.message, expected);
             }

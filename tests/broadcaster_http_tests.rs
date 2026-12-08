@@ -647,6 +647,45 @@ async fn test_teranode_broadcast_empty_success_body() {
     assert_eq!(response.message, "Success");
 }
 
+/// The Teranode success message is the body as answered, "Success" only on an
+/// empty body: the reader keeps every byte of the body, a leading U+FEFF
+/// included. A small alphabet of 2xx body shapes served through the real
+/// broadcaster over wiremock, each message compared with a plain oracle that
+/// shares no code with the reader (#1479).
+#[tokio::test]
+async fn teranode_success_message_is_the_body_as_answered_1479() {
+    // Empty, a lone U+FEFF, a U+FEFF then text, plain text, text then a U+FEFF,
+    // two leading U+FEFFs, and a word with an interior U+FEFF.
+    let bodies = [
+        "",
+        "\u{feff}",
+        "\u{feff}Transaction accepted",
+        "Transaction accepted",
+        "Transaction accepted\u{feff}",
+        "\u{feff}\u{feff}",
+        "block\u{feff}hash",
+    ];
+    for body in bodies {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/tx"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+        let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
+        let tx = ef_capable_transaction();
+        let response = broadcaster
+            .broadcast(&tx)
+            .await
+            .unwrap_or_else(|e| panic!("a success over {body:?}, got {e:?}"));
+        // The oracle, in its plainest form: the body kept whole, "Success" only
+        // for an empty body; no byte of a non-empty body is dropped.
+        let expected = if body.is_empty() { "Success" } else { body };
+        assert_eq!(response.message, expected, "the message over {body:?}");
+    }
+}
+
 #[tokio::test]
 async fn test_teranode_broadcast_timeout() {
     let mock_server = MockServer::start().await;
