@@ -1,9 +1,10 @@
-### Code health: a streaming BEEF reader is terminal once it refuses (#1483)
+### Changed: a streaming BEEF reader is terminal once it refuses (#1483)
 
-The streaming `BeefDecoder` keeps the refusal of a decode call and answers that
-same refusal to every later `next`, `next_raw` or `finish`, reading no more, so
-a caller that drives the raw decoder again after it has refused gets a stable
-terminal result. The `BeefStream` iterator on it is a `FusedIterator`,
+The streaming `BeefDecoder` keeps the refusal of a decode call, `finish` included,
+and answers that same refusal to every later `next` or `finish`, reading no
+more, so a caller that drives the decoder again after it has refused gets a
+stable terminal result; a call of `finish` before the source's end that refuses
+ends the decoder as well. The `BeefStream` iterator on it is a `FusedIterator`,
 returning `None` after it yields a refusal or reaches the source's end, so a
 loop that does not break on `Some(Err(StreamError::Refused(..)))` cannot drive
 the decoder again; a transport `Io` error is not terminal and the read may be
