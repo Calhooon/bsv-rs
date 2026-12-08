@@ -139,6 +139,102 @@ class HonestChanges(unittest.TestCase):
         )
 
 
+# Every operator mutation text `cargo mutants --list` (27.1.0, the version the `proof` job pins)
+# prints for this tree: the binary and unary replacements, each read as `TEXT in FUNCTION`.
+OPERATOR_MUTATIONS = (
+    "delete !", "delete -",
+    "replace != with ==", "replace % with +", "replace % with /", "replace & with ^",
+    "replace & with |", "replace && with ||", "replace &= with |=", "replace * with +",
+    "replace * with /", "replace *= with +=", "replace *= with /=", "replace + with *",
+    "replace + with -", "replace += with *=", "replace += with -=", "replace - with +",
+    "replace - with /", "replace -= with +=", "replace -= with /=", "replace / with %",
+    "replace / with *", "replace /= with %=", "replace /= with *=", "replace < with <=",
+    "replace < with ==", "replace < with >", "replace << with >>", "replace <= with >",
+    "replace == with !=", "replace > with <", "replace > with ==", "replace > with >=",
+    "replace >= with <", "replace >> with <<", "replace >>= with <<=", "replace ^ with &",
+    "replace ^ with |", "replace ^= with &=", "replace ^= with |=", "replace | with &",
+    "replace | with ^", "replace |= with &=", "replace || with &&",
+)
+
+
+class OperatorsAndTheirFunction(unittest.TestCase):
+    """The normalizer never changes a mutation's operators or its ` in FUNCTION` tail."""
+
+    def test_every_operator_mutation_reads_back_with_its_function(self):
+        self.assertEqual(len(set(OPERATOR_MUTATIONS)), 45)
+        for mutation in OPERATOR_MUTATIONS:
+            for function in ("outputs", "Beef::atomic_closure", "WalletWireTransceiver<T>::create_action"):
+                text = f"{mutation} in {function}"
+                with self.subTest(text=text):
+                    self.assertEqual(p3.normalize_text(text), text)
+                    self.assertEqual(p3.split_function(p3.normalize_text(text)), (mutation, function))
+
+    def test_every_operator_beside_an_ampersand_reads_back_with_its_function(self):
+        ampersand = [m for m in OPERATOR_MUTATIONS if "&" in m]
+        self.assertEqual(len(ampersand), 9)
+        for mutation in ampersand:
+            line = f"src/a.rs:3:9: {mutation} in helper"
+            with self.subTest(line=line):
+                self.assertEqual(p3.read_listing(line), {("src/a.rs", f"{mutation} in helper"): 1})
+
+    def test_a_match_guards_code_keeps_its_operators(self):
+        text = "replace match guard a > 0 && b & 0x80 == 0 with true in check"
+        self.assertEqual(p3.normalize_text(text), text)
+
+    def test_the_reference_spellings_still_normalize(self):
+        for before, after in (
+            ("replace f -> &'a str with \"\" in g", "replace f -> &str with \"\" in g"),
+            ("replace f -> &'a mut Beef with Box::leak(x)", "replace f -> &mut Beef with Box::leak(x)"),
+            ("replace f -> Option<&'a str> with None", "replace f -> Option<&str> with None"),
+            ("replace f -> &'static str with \"\"", "replace f -> &'static str with \"\""),
+            ("replace Beef::parse<'a> -> Result<Beef<'a>, Error> with Ok(x)", "replace Beef::parse -> Result<Beef, Error> with Ok(x)"),
+            ("replace f -> Cow<'a, str> with x", "replace f -> Cow<str> with x"),
+            ("replace f -> Map<T, 'a> with x", "replace f -> Map<T> with x"),
+        ):
+            with self.subTest(before=before):
+                self.assertEqual(p3.normalize_text(before), after)
+
+    def test_a_reference_and_its_lifetime_elided_read_as_one(self):
+        base = "src/a.rs:3:9: replace f -> &'a str with \"\"\n"
+        head = "src/a.rs:5:9: replace f -> &str with \"\"\n"
+        self.assertEqual(p3.judge(listing(base), listing(head), [])[0], [])
+
+
+class TheCutsMovedOperators(unittest.TestCase):
+    """Two cuts whose `||` to `&&` mutant moved with its code into an added function."""
+
+    PAIRS = (
+        ("src/wallet/substrates/result_values/action_binding.rs", "outputs", "output_at_position"),
+        ("src/transaction/beef_atomic.rs", "Beef::atomic_closure", "closure_positions"),
+    )
+
+    def test_a_moved_operator_mutant_is_explained_as_moved_to_helper(self):
+        for path, old, new in self.PAIRS:
+            base = f"{path}:321:54: replace || with && in {old}\n"
+            head = f"{path}:340:30: replace || with && in {new}\n"
+            with self.subTest(path=path):
+                refusals, explained = p3.judge(
+                    listing(base), listing(head), ["moved-to-helper", "new-function"], {path}
+                )
+                self.assertEqual(refusals, [])
+                self.assertEqual(
+                    explained, [f"moved-to-helper: {path}: replace || with &&: {old} -> {new}"]
+                )
+
+    def test_an_operator_mutant_that_vanished_and_did_not_move_is_refused(self):
+        path = "src/wallet/substrates/result_values/action_binding.rs"
+        base = f"{path}:321:54: replace || with && in outputs\n"
+        head = f"{path}:340:5: replace output_at_position -> Result<()> with Ok(())\n"
+        refusals, explained = p3.judge(
+            listing(base), listing(head), ["moved-to-helper", "new-function"], {path}
+        )
+        self.assertEqual(refusals, [f"vanished: {path}: replace || with && in outputs"])
+        self.assertEqual(
+            explained,
+            [f"new-function: {path}: replace output_at_position -> Result<()> with Ok(())"],
+        )
+
+
 class Reading(unittest.TestCase):
     def test_a_line_that_is_no_listing_line_exits_2(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -151,6 +247,10 @@ class Reading(unittest.TestCase):
                 self.assertEqual(p3.main([base, head]), 2)
                 self.assertEqual(p3.main([base, base]), 0)
                 self.assertEqual(p3.main([base, base, "--declare", "no-such-kind"]), 1)
+
+    def test_a_line_with_no_position_stays_unreadable(self):
+        with self.assertRaises(p3.Unreadable):
+            p3.read_listing("src/a.rs: replace || with && in outputs\n")
 
 
 class TheWorkflowsListings(unittest.TestCase):

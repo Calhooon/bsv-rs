@@ -148,7 +148,9 @@ What each does not prove is in its header: P2 no behaviour and no site's
 line; P3 no expression's meaning (two rewrites with one listing) and no kill,
 and it has no kind for a function moved to another file. P3 reads a mutant's
 text with its position, its lifetime names and a number literal's `_`
-separators dropped, so `0xffff_ffff` and `0xffffffff` are one listing line.
+separators dropped, so `0xffff_ffff` and `0xffffffff` are one listing line,
+and `&'a str` and `&str` are one; no part of that reading changes an operator
+(`&`, `&&` and `&=` among them) or the ` in ` before a mutant's function.
 
 The extraction check, by hand (ten lines):
 
