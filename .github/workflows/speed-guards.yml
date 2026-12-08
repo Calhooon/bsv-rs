@@ -320,7 +320,9 @@ jobs:
   # the targets the plan chose from the diff's paths, ten minutes each on B from the checked-in
   # corpus, built as the nightly's fuzz job builds them (its toolchain, cargo-fuzz's version and
   # each target's sanitizer and features, read from B's nightly.yml by the plan); a crash, an
-  # out-of-memory or a timeout input, or a run that does not end cleanly, is red
+  # out-of-memory, a timeout or a leak input, or a run that does not end cleanly, is red
+  # (a failure's input is not published by a public run: no artifact of them, and the log
+  # printed through the filter that keeps libFuzzer's stat and INFO lines alone)
   fuzz:
     name: fuzz (${{ matrix.target }})
     needs: plan
@@ -377,19 +379,10 @@ jobs:
           cargo fuzz run -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET" "$RUNNER_TEMP/new" "fuzz/corpus/$TARGET" -- \
             -fork=2 -ignore_crashes=1 -max_total_time=600 \
             -artifact_prefix="$RUNNER_TEMP/artifacts/" > "$RUNNER_TEMP/fuzz.log" 2>&1 || status=$?
-          tail -n 40 "$RUNNER_TEMP/fuzz.log"
-          found="$(find "$RUNNER_TEMP/artifacts" -type f \( -name 'crash-*' -o -name 'oom-*' -o -name 'timeout-*' \) | wc -l)"
-          echo "libFuzzer exited $status; inputs that crashed, ran out of memory or timed out: $found"
+          { grep -E '^(#[0-9]+|INFO: |Done [0-9])' "$RUNNER_TEMP/fuzz.log" || true; } | sed 's/ MS: .*//' | tail -n 40
+          found="$(find "$RUNNER_TEMP/artifacts" -type f \( -name 'crash-*' -o -name 'oom-*' -o -name 'timeout-*' -o -name 'leak-*' \) | wc -l)"
+          echo "libFuzzer exited $status; inputs that crashed, ran out of memory, timed out or leaked: $found"
           [ "$status" -eq 0 ] && [ "$found" -eq 0 ]
-
-      - name: Upload the crash inputs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: crashes-${{ matrix.target }}
-          path: ${{ runner.temp }}/artifacts
-          if-no-files-found: ignore
-          retention-days: 30
 
       - name: Write the cell
         if: always()
