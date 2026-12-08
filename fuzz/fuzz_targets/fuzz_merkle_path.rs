@@ -12,7 +12,8 @@
 //! BUMP read alone (`invalid BUMP at byte N: Reason`). And the TSC proof
 //! door (#101): the input read as a txid, an index, a height and nodes, the
 //! door's answer a path whose own bytes read back, holding the txid, its
-//! root computed, or a `MerklePathError`, never a panic.
+//! structural root computed and its named root that root or the step rule's
+//! refusal (BRC-240 section 3.2), or a `MerklePathError`, never a panic.
 use bsv_rs::primitives::Reader;
 use bsv_rs::transaction::{Beef, BeefStream, Element, MerkleHash, MerklePath, Txid};
 use libfuzzer_sys::fuzz_target;
@@ -67,21 +68,54 @@ fn both_readers_agree(data: &[u8]) {
             assert_eq!(path.block_height, beef.bumps()[0].block_height);
             assert_eq!(path.path, beef.bumps()[0].path, "the levels");
             let root = MerkleHash::from_wire_bytes(bump.root);
+            // The structural root (no named subject, so no BRC-240 3.2 step
+            // check) is the stream's optimistic root; both readers fold it the
+            // same way. A named subject's own-path fold additionally applies the
+            // step rule, so it gives that same root or refuses a step that
+            // decodes as a transaction (`tests/merkle_path_step_rule.rs`); it
+            // never hands back another root.
+            assert_eq!(
+                path.compute_root(None).ok(),
+                Some(root),
+                "the structural root"
+            );
             for leaf in &path.path[0] {
                 if let Some(hash) = leaf.hash() {
                     let txid = Txid::from_wire_bytes(*hash.as_wire_bytes());
-                    assert_eq!(path.compute_root(Some(txid)).ok(), Some(root));
+                    match path.compute_root(Some(txid)) {
+                        Ok(named) => assert_eq!(named, root),
+                        Err(e) => assert!(
+                            e.to_string().contains("step decodes as a transaction"),
+                            "a named fold refuses only a decoding own-path step: {e}"
+                        ),
+                    }
                 }
             }
         }
-        (Err(a), Err(b)) => assert_eq!(
-            a.to_string()
+        (Err(a), Err(b)) => {
+            let a = a
+                .to_string()
                 .split_once("error: ")
-                .map(|(_, t)| t.to_string()),
-            b.to_string()
+                .map(|(_, t)| t.to_string());
+            let b = b
+                .to_string()
                 .split_once("error: ")
-                .map(|(_, t)| moved(t, HEADER.len() as u64))
-        ),
+                .map(|(_, t)| moved(t, HEADER.len() as u64));
+            // A BUMP whose block height exceeds a `u32` cannot be held as a
+            // `MerklePath` and is refused by the standalone reader at that bound
+            // (`RootNotCarried`); the whole-BEEF reader holds the height as read
+            // and, when such a BUMP's own-path step also decodes as a
+            // transaction, names the step (`StepIsTransaction`) before the
+            // height is narrowed. Both refuse; the words differ only in this
+            // pair (bsv-rs#167, BRC-240 section 3.2).
+            let documented = a.as_deref().is_some_and(|t| t.contains("RootNotCarried"))
+                && b.as_deref()
+                    .is_some_and(|t| t.contains("StepIsTransaction"));
+            assert!(
+                documented || a == b,
+                "the readers refuse differently: {a:?} / {b:?}"
+            );
+        }
         (a, b) => panic!("the readers disagree: {a:?} / {b:?}"),
     }
 }
@@ -112,13 +146,25 @@ fn tsc_proof(data: &[u8]) {
     match MerklePath::from_tsc_proof(txid, index, &nodes, height) {
         Ok(path) => {
             assert!(path.contains(txid), "the path holds its txid");
-            let root = path
-                .compute_root(Some(txid))
-                .expect("a built path computes");
             let bytes = path.to_binary().expect("a built path writes");
             let read = MerklePath::from_binary(&bytes).expect("its bytes read back");
             assert_eq!(read.to_binary().expect("writes"), bytes);
-            assert_eq!(read.compute_root(Some(txid)).ok(), Some(root));
+            // A built path has a structural root (no named subject). A named
+            // subject's own-path fold applies BRC-240 section 3.2: that same
+            // root, or a refusal of a step that decodes as a transaction; the
+            // re-read path answers the same (`tests/merkle_path_step_rule.rs`).
+            path.compute_root(None)
+                .expect("a built path has a structural root");
+            match path.compute_root(Some(txid)) {
+                Ok(root) => assert_eq!(read.compute_root(Some(txid)).ok(), Some(root)),
+                Err(e) => {
+                    assert!(e.to_string().contains("step decodes as a transaction"));
+                    assert_eq!(
+                        read.compute_root(Some(txid)).unwrap_err().to_string(),
+                        e.to_string()
+                    );
+                }
+            }
         }
         Err(bsv_rs::Error::MerklePathError(_)) => {}
         Err(other) => panic!("a TSC refusal of another kind: {other:?}"),
