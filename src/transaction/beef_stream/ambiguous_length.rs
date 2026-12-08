@@ -3,8 +3,9 @@
 //! readers that fold the rule or read the index as written
 //! ([`BeefStream::next_element`], [`BeefStream::next_element_raw`]) live here,
 //! out of line from `beef_stream.rs`. Each function is the one that stood in
-//! `beef_stream.rs`, unchanged but for the module it sits in and the
-//! `pub(super)` the parent's callers need.
+//! `beef_stream.rs`, unchanged but for the module it sits in, the
+//! `pub(super)` the parent's callers need, and the stream's end latched on a
+//! refusal (`end_with`, #1483).
 
 use std::io::Read;
 
