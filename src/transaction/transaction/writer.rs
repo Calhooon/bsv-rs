@@ -72,27 +72,7 @@ impl Transaction {
 
             writer.write_u32_le(input.sequence);
 
-            // The output held aside, or the one at `source_output_index` of a
-            // linked source (source wins); an input with a linked source whose
-            // output index is out of bounds keeps its own refusal.
-            let source_output = match (&input.source_transaction, &input.source_output) {
-                (Some(_), _) => input.spent_output().ok_or_else(|| {
-                    crate::Error::TransactionError("Source output index out of bounds".to_string())
-                })?,
-                (None, Some(output)) => output,
-                (None, None) => {
-                    return Err(crate::Error::TransactionError(
-                        "All inputs must have source transactions when serializing to EF format"
-                            .to_string(),
-                    ))
-                }
-            };
-
-            writer.write_u64_le(written_amount(source_output.satoshis.unwrap_or(0))?);
-
-            let locking_script = source_output.locking_script.to_binary();
-            writer.write_var_int(locking_script.len() as u64);
-            writer.write_bytes(&locking_script);
+            write_ef_spent_output(&mut writer, input)?;
         }
 
         // Write outputs
@@ -148,4 +128,37 @@ impl Transaction {
     pub fn hash_hex(&self) -> String {
         to_hex(&self.hash())
     }
+}
+
+/// The amount and locking script of the output an input spends, the last
+/// part of the input in the Extended Format (BRC-30): the output held aside,
+/// or the one at `source_output_index` of a linked source, refused as
+/// [`Transaction::to_ef`] documents.
+fn write_ef_spent_output(
+    writer: &mut Writer,
+    input: &crate::transaction::TransactionInput,
+) -> Result<()> {
+    // The output held aside, or the one at `source_output_index` of a
+    // linked source (source wins); an input with a linked source whose
+    // output index is out of bounds keeps its own refusal.
+    let source_output = match (&input.source_transaction, &input.source_output) {
+        (Some(_), _) => input.spent_output().ok_or_else(|| {
+            crate::Error::TransactionError("Source output index out of bounds".to_string())
+        })?,
+        (None, Some(output)) => output,
+        (None, None) => {
+            return Err(crate::Error::TransactionError(
+                "All inputs must have source transactions when serializing to EF format"
+                    .to_string(),
+            ))
+        }
+    };
+
+    writer.write_u64_le(written_amount(source_output.satoshis.unwrap_or(0))?);
+
+    let locking_script = source_output.locking_script.to_binary();
+    writer.write_var_int(locking_script.len() as u64);
+    writer.write_bytes(&locking_script);
+
+    Ok(())
 }

@@ -330,57 +330,11 @@ impl Transaction {
         ancestors: &mut Vec<Transaction>,
         proofs: &mut Vec<(Txid, MerklePath)>,
     ) -> Result<()> {
-        /// An unproven or set-aside (64-byte) transaction whose sources are
-        /// being collected, and how many of its inputs (counted from the last)
-        /// are left to visit.
-        struct Frame<'a> {
-            tx: &'a Transaction,
-            txid: String,
-            inputs_left: usize,
-        }
-
         let mut stack: Vec<Frame> = Vec::new();
         let mut entering: Option<&Transaction> = Some(self);
         loop {
             if let Some(tx) = entering.take() {
-                let txid = tx.id();
-                if seen_txids.contains(&txid) {
-                    // Already collected: skip it.
-                } else if let Some(ref merkle_path) = tx.merkle_path {
-                    // A proof is claimed: its path is merged as a BUMP
-                    // (`Beef::merge_ancestry`, by block height and computed
-                    // root); the entry later takes the index of the BUMP
-                    // holding its txid (none for a claim that does not hold
-                    // it). A 64-byte transaction's path is set aside
-                    // (CVE-2017-12842, `is_ambiguous_merkle_leaf`): the walk
-                    // descends its inputs and keeps its sources; any other
-                    // length is not descended.
-                    proofs.push((tx.txid(), merkle_path.clone()));
-
-                    if crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(
-                        tx.to_binary().len(),
-                    ) {
-                        // Set aside: descend its inputs as an unproven
-                        // transaction's; the Frame adds it to `ancestors` once
-                        // its sources are collected, so it is added exactly once.
-                        stack.push(Frame {
-                            tx,
-                            txid,
-                            inputs_left: tx.inputs().len(),
-                        });
-                    } else {
-                        seen_txids.insert(txid);
-                        ancestors.push(tx.clone_for_beef());
-                    }
-                } else {
-                    // Not proven: collect its sources first, last input first
-                    // (like the TypeScript SDK) for the dependency order.
-                    stack.push(Frame {
-                        tx,
-                        txid,
-                        inputs_left: tx.inputs().len(),
-                    });
-                }
+                enter_ancestor(tx, seen_txids, ancestors, proofs, &mut stack);
             }
 
             let Some(top) = stack.last_mut() else {
@@ -412,5 +366,63 @@ impl Transaction {
             }
             // If allow_partial and source_transaction is None, just skip this input
         }
+    }
+}
+
+/// An unproven or set-aside (64-byte) transaction whose sources are being
+/// collected by `Transaction::collect_ancestors`, and how many of its inputs
+/// (counted from the last) are left to visit.
+struct Frame<'a> {
+    tx: &'a Transaction,
+    txid: String,
+    inputs_left: usize,
+}
+
+/// The step of `Transaction::collect_ancestors` that enters one transaction:
+/// skipped when its txid is already collected; a claimed proof kept and the
+/// transaction collected, or (a 64-byte transaction's path set aside) stacked
+/// to have its sources collected; an unproven one stacked the same way.
+fn enter_ancestor<'a>(
+    tx: &'a Transaction,
+    seen_txids: &mut SeededHashSet<String>,
+    ancestors: &mut Vec<Transaction>,
+    proofs: &mut Vec<(Txid, MerklePath)>,
+    stack: &mut Vec<Frame<'a>>,
+) {
+    let txid = tx.id();
+    if seen_txids.contains(&txid) {
+        // Already collected: skip it.
+    } else if let Some(ref merkle_path) = tx.merkle_path {
+        // A proof is claimed: its path is merged as a BUMP
+        // (`Beef::merge_ancestry`, by block height and computed
+        // root); the entry later takes the index of the BUMP
+        // holding its txid (none for a claim that does not hold
+        // it). A 64-byte transaction's path is set aside
+        // (CVE-2017-12842, `is_ambiguous_merkle_leaf`): the walk
+        // descends its inputs and keeps its sources; any other
+        // length is not descended.
+        proofs.push((tx.txid(), merkle_path.clone()));
+
+        if crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(tx.to_binary().len()) {
+            // Set aside: descend its inputs as an unproven
+            // transaction's; the Frame adds it to `ancestors` once
+            // its sources are collected, so it is added exactly once.
+            stack.push(Frame {
+                tx,
+                txid,
+                inputs_left: tx.inputs().len(),
+            });
+        } else {
+            seen_txids.insert(txid);
+            ancestors.push(tx.clone_for_beef());
+        }
+    } else {
+        // Not proven: collect its sources first, last input first
+        // (like the TypeScript SDK) for the dependency order.
+        stack.push(Frame {
+            tx,
+            txid,
+            inputs_left: tx.inputs().len(),
+        });
     }
 }

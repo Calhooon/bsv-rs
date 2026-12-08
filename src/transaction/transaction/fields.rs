@@ -732,14 +732,14 @@ impl Clone for Transaction {
     /// A deep copy, ancestry included, as the derived `Clone` made: every
     /// linked `source_transaction` is copied, and every input's
     /// `unlocking_script_template` is left `None` (templates hold closures).
-    /// The ancestry is copied depth first with an explicit stack, so a deep
+    /// The ancestry is copied depth first: the transaction being copied is a
+    /// local and the ones waiting on its copy are an explicit stack, so a deep
     /// chain costs heap, not stack. Each copy's caches are copied from its
     /// original, which held the same link at the same input, so linking the
     /// copied source back moves no byte.
     // Since #869's sixth fold each copy is built after its sources' copies
     // by `Fields::copy_relinked`, which copies the caches exactly when each
     // copied source's cached hash is its original's.
-    #[allow(clippy::expect_used)] // #134: the loop pops only what it pushed and returns at the root; Clone has no Result
     fn clone(&self) -> Self {
         /// One transaction being copied, and the copies of its inputs'
         /// sources so far, one per input looked at.
@@ -755,25 +755,28 @@ impl Clone for Transaction {
             }
         }
 
-        let mut stack = Vec::from([frame(self)]);
+        let mut current = frame(self);
+        let mut waiting: Vec<Frame<'_>> = Vec::new();
         loop {
-            let top = stack.last_mut().expect("the stack is not empty");
-            let original = top.original;
-            if let Some(input) = original.inputs().get(top.sources.len()) {
+            let original = current.original;
+            if let Some(input) = original.inputs().get(current.sources.len()) {
                 match input.source_transaction.as_deref() {
-                    Some(source) => stack.push(frame(source)),
-                    None => top.sources.push(None),
+                    Some(source) => waiting.push(std::mem::replace(&mut current, frame(source))),
+                    None => current.sources.push(None),
                 }
                 continue;
             }
-            let Frame { original, sources } = stack.pop().expect("the stack is not empty");
+            let Frame { original, sources } = current;
             let done = Transaction {
                 fields: original.fields.copy_relinked(sources),
                 metadata: original.metadata.clone(),
                 merkle_path: original.merkle_path.clone(),
             };
-            match stack.last_mut() {
-                Some(parent) => parent.sources.push(Some(Box::new(done))),
+            match waiting.pop() {
+                Some(mut parent) => {
+                    parent.sources.push(Some(Box::new(done)));
+                    current = parent;
+                }
                 None => return done,
             }
         }
