@@ -1,1 +1,1 @@
-| `arch_no_system_time.rs` | 3 | default | none | Native time and threads cannot leak into code compiled for wasm32: a walk of `src/` |
+| `arch_no_system_time.rs` | 5 | default | none | Native time and threads cannot leak into code compiled for wasm32: a walk of `src/`; it holds the tables and counts that section 5 of `docs/ARCH-RULES.md` restates of its lists equal to them, naming the first that differs |

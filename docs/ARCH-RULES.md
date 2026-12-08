@@ -45,10 +45,11 @@ lines until #323's fold removed them by hand; that is what this refuses.
 - `src/auth/transports/`
 - `src/transaction/broadcasters/`
 - `src/transaction/chain_trackers/`
+- `src/util/idle_gap` (the file and its tests, by that prefix): the idle-gap bound of an HTTP exchange the storage uploader, the storage downloader and the auth fallback share (#1162); it holds no client, it sends the request it is handed
 - `src/overlay/facilitators.rs`
-- `src/util/idle_gap.rs` (and its tests): the idle-gap bound of an HTTP exchange the storage uploader, the storage downloader and the auth fallback share (#1162); it holds no client, it sends the request it is handed
+- `src/outward_client.rs`: the shared outward-request client builder (bsv-rs#1244), the one place the outward doors are given a client that follows no redirect
 
-The overlay facilitator file is the fifth home: its concrete SHIP and SLAP
+The overlay facilitator file is a home of its own: its concrete SHIP and SLAP
 adapters own the HTTP clients. The resolver, historian, retry logic and host
 reputation tracker are consumers of those adapters; granting all of
 `src/overlay/` permission would erase that boundary.
@@ -58,15 +59,19 @@ client crates, `web_sys`, `Fetch`, and TCP, UDP and WebSocket client types.
 An import using an alias is caught at its import. Comments and documentation
 about transports do not count.
 
-Existing exceptions at `efe12e6`: **6 sites in 3 files**, and one parameter type since #843dforeign. Each exact source line
-has a multiplicity ceiling, so another client in that file is refused.
+The exceptions at `efe12e6` were 6 sites in 3 files. Each exact source line
+has a multiplicity ceiling, so another client in that file is refused. Each
+file's sites today, **7 sites in 4 files**, in the order `ALLOWED` names them:
 
 | File | Sites | Reason |
 | --- | ---: | --- |
-| `src/storage/downloader.rs` | 3 | Existing UHRP client parameter type; since #1162 its builder function's return type and its builder |
-| `src/storage/uploader.rs` | 4 | Existing UHRP client field; since #1162 its builder function, the builder and the builder's fallback |
-| `src/transaction/fee_models/live_policy.rs` | 2 | Existing policy endpoint client field and construction |
 | `src/auth/clients/auth_fetch.rs` | 1 | Since #843dforeign: `AuthFetch::with_client`'s parameter names the caller's own client by its type (the public alias `NativeFetchClient` named it until then); handed to the transport home as given, none built or used here |
+| `src/storage/downloader.rs` | 3 | The builder function's return type (#1162) and the client parameter of `try_hosts` and `try_download` (bsv-rs#1244); the client is built by the shared builder |
+| `src/storage/uploader.rs` | 2 | Existing UHRP client field and its builder function's return type (#1162); the client is built by the shared builder |
+| `src/transaction/fee_models/live_policy.rs` | 1 | Existing policy endpoint client field; the client is built by the shared builder |
+
+`tests/arch_network_sites.rs` holds the homes above, this table and its count
+equal to its own lists, row for row.
 
 [#87](https://github.com/Calhooon/bsv-rs/issues/87) audits the substrate and
 client boundaries. These exceptions need relocation into a permitted adapter
@@ -82,7 +87,7 @@ When a cleanup reduces a count, reduce its ceiling in the same change; remove
 the entry at 0. A ceiling above its file's count, or an entry for a file with
 no site, is red (#347). Moving a site to another file requires reviewing both entries.
 
-The executable baseline at `efe12e6` was **40 sites in 8 files**; each file's ceiling today:
+The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **6 sites in 4 files**:
 
 | File | Ceiling | Cleanup owner |
 | --- | ---: | --- |
@@ -93,7 +98,7 @@ The executable baseline at `efe12e6` was **40 sites in 8 files**; each file's ce
 
 `Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone. `src/transaction/beef_stream/decoder.rs` held 23 sites (24 at `efe12e6`) until #1320 typed the decoder's state, so its entry is gone.
 
-`tests/arch_no_unwrap.rs` holds this table equal to its ceilings, row for row.
+`tests/arch_no_unwrap.rs` holds this table and its count equal to its ceilings, row for row.
 
 The streaming BEEF reader's files (`src/transaction/beef_stream.rs` and every
 file under `src/transaction/beef_stream/` outside its tests) are held to their
@@ -129,29 +134,41 @@ equality on either side, `Some(literal)` comparisons, and equality involving
 `to_string`/`to_owned`. It intentionally checks more than variables named
 `error`: renaming an error to `message` must not bypass the guard.
 
-The conservative scan needs **21 protocol comparisons in 9 files** allowed
+The conservative scan needs **52 protocol comparisons in 25 files** allowed
 as whole source lines, with duplicate-count ceilings. An entry that matches no
 line, or a ceiling above its line's copies, is red (#347): delete the entry
-with its line.
+with its line. Each file's comparisons, in the order `ALLOWED` names them:
 
 | File | Sites | Existing purpose |
 | --- | ---: | --- |
+| `src/wallet/substrates/result_values.rs` | 1 | The result decoder's ECMAScript array-index key order (#432) |
+| `src/wallet/substrates/result_values/actions.rs` | 3 | The requested call, createAction or signAction, selecting its result's members (#432) |
+| `src/wallet/substrates/result_values/boundary.rs` | 1 | The requested call is createAction, selecting its request's sources (#432) |
+| `src/wallet/substrates/result_values/raw_tree.rs` | 1 | The canonical JSON index spelling of a byte member (#432) |
+| `src/wallet/substrates/result_values/certificates.rs` | 4 | The requested certificate or discovery call, and the `certifier` member (#432) |
+| `src/wallet/substrates/result_values/identity.rs` | 1 | The `userName` member of an identity search (#432) |
+| `src/wallet/substrates/result_values/lists.rs` | 3 | The listOutputs request's `include` and the query's mode (#432) |
+| `src/wallet/substrates/result_values/scalars.rs` | 3 | The two linkage calls and the specific linkage's counterparty, selecting the result's shape (#408, #432) |
 | `src/wallet/substrates/origin.rs` | 5 | The constructors' base URL path, scheme and loopback hosts (#323) |
-| `src/wallet/substrates/http_json/result_values.rs` | 1 | The requested call is revealSpecificKeyLinkage, selecting its tuple shape (#408) |
-| `src/wallet/substrates/http_json/result_values/shapes.rs` | 1 | The schema member is outputs, selecting output tags (#408) |
+| `src/auth/transports/websocket_transport.rs` | 2 | WebSocket URL schemes |
 | `src/auth/transports/http/general.rs` | 5 | Auth header names and the certificateRequest message type (#416) |
 | `src/auth/transports/http/response_bounds.rs` | 3 | Auth response header names (#416) |
 | `src/auth/transports/http/unauthenticated.rs` | 1 | The answer's `Content-Type` `charset=`, for the refusal's body preview (#354) |
 | `src/auth/transports/socketio/mod.rs` | 1 | Socket.IO event name |
-| `src/auth/transports/websocket_transport.rs` | 2 | WebSocket URL schemes |
 | `src/transaction/broadcasters/arc.rs` | 2 | Structured ARC status values |
+| `src/transaction/broadcasters/teranode.rs` | 1 | The `ORPHAN` word of a Teranode status, read on the status word alone (#1161) |
+| `src/overlay/facilitators.rs` | 2 | The caller's own URL scheme at both HTTPS facilitators (`allow_http`, #98) |
+| `src/overlay/facilitators/answer_body.rs` | 2 | The answer's `Content-Type` base (#815) and the lookup answer's JSON `type` member (#768) |
+| `src/overlay/facilitators/steak_body.rs` | 1 | The STEAK answer's declared `Content-Length` text (#815) |
+| `src/overlay/facilitators/answer_body_tests.rs` | 2 | A recorded vector's cell selectors in the unit tests |
+| `src/auth/clients/fallback.rs` | 1 | The fallback's claimed-authentication header names (#98) |
+| `src/storage/storage_host.rs` | 1 | The caller's storage URL path (#1066) |
+| `src/storage/types.rs` | 1 | A storage answer's `status` member |
+| `src/storage/upload_headers.rs` | 3 | The upload route's required header names and the length text (#1068) |
+| `src/storage/uploader_send.rs` | 2 | The upload's `content-type` and `content-length` header names (#1068) |
 
-Recounted after #416 and #408: #416 split the comparisons formerly in
-`src/auth/transports/http.rs` between `http/general.rs` and
-`http/response_bounds.rs`, including the `certificateRequest` comparison in
-`general.rs`. #408 adds one selector each in
-`src/wallet/substrates/http_json/result_values.rs` and its `shapes.rs` module.
-The combined count is beta's 19 comparisons plus those two selectors.
+`tests/arch_no_string_errors.rs` holds this table and its count equal to its
+`ALLOWED`, summed by file, row for row.
 
 These are protocol fields, not error-message exceptions. No file is exempt
 as a whole. Legitimate protocol comparisons need not be rewritten into
@@ -196,7 +213,8 @@ kind of read.
 `tests/arch_no_env.rs` forbids `std::env` in production library code, including
 direct, grouped and aliased imports of that module. **Allowlist: empty.**
 Callers supply configuration. Tests may locate the external corpus with
-`BSV_CONFORMANCE_DIR`. No cleanup issue is needed for this empty baseline.
+`BSV_CONFORMANCE_DIR`. No cleanup issue is needed for this empty baseline. The
+test holds the allowlist stated here equal to its `ALLOWED`.
 
 ## 5. Time and threads must be portable
 
@@ -205,7 +223,8 @@ outside `src/util/` and code that cannot compile on wasm32. It also catches
 direct aliased imports of the native thread module. **Allowlist: empty.**
 The util module is the existing portability boundary. A native cfg applies
 only to its item or block, not to the rest of the file. No cleanup issue is
-needed for this empty baseline.
+needed for this empty baseline. The test holds the allowlist stated here equal
+to its `ALLOWED`.
 
 ## 6. CI runs every integration test binary
 
@@ -239,12 +258,14 @@ an OS) is a finding, never a pass. The guard refuses, naming the file:
 - a `[[test]]` or `autotests` in `Cargo.toml` (the file list would no longer
   be the binary list).
 
-**Allowlist: two entries.**
+**Allowlist: four entries.**
 
 | File | Step | Reason |
 | --- | --- | --- |
 | `tests/memory_profiling.rs` | `--test memory_profiling --all-features` (nextest, `RUST_TEST_THREADS=1` on the step) | `dhat-profiling` installs a global allocator; its step runs it alone, nextest giving each test a process of its own and `RUST_TEST_THREADS=1` keeping libtest single-threaded |
 | `tests/wire_tracing_sink.rs` | `--all-features --test wire_tracing_sink` (since speed loop three, #672: the memory and doc steps' feature set, one library build) | the `tracing` feature is a diagnostics sink outside `full` (#212); its step adds it |
+| `tests/script_read_in_place_peak_601.rs` | `--test memory_profiling --test script_read_in_place_peak_601 --all-features` (the memory step) | gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it |
+| `tests/script_read_in_place_differential_601.rs` | `--all-features --test wire_tracing_sink ... --test script_read_in_place_differential_601` (the all-features step) | gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; the all-features step runs it |
 
 To add a test file: nothing. The `cargo nextest run --features
 "full,http,websocket" --test '*'` step runs every file that feature set compiles, this guard included.
@@ -253,6 +274,8 @@ To run a file apart as well (the `vectors` step's `--nocapture` runs, the
 `fixtures` step, both of the `checks` job): name it in that step AND leave it covered by the whole suite.
 Only a file that cannot run in the whole suite belongs in the allowlist, with
 its reason and its step.
+`tests/arch_ci_runs_every_test.rs` holds this table (each file and its
+`--test` name) and its count equal to `RUN_APART`, row for row.
 
 Since cut 4 (#667, `docs/lanes/ci-speed-4.md`) a pull request runs the
 binaries its changed files reach (`.github/scripts/affected_tests.py`, its
@@ -290,8 +313,10 @@ pinned by a full commit id, and zizmor with two audits adopted, a checkout that 
 its credentials and what a workflow grants to all its jobs, `write-all` and permissions left to the default,
 both held for every workflow, the judge's two among them, by
 `no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340`), vectors, fixtures, front page
-(`tests/front_page.rs`), secrets, Documentation, wasm32 (combined) and package size (#1458:
-the `.crate` file `cargo package` writes from a clean copy of the commit is at most the ceiling
+(`tests/front_page.rs`), secrets, landing commit (a group of `main`'s merge
+queue held to one commit, `.github/scripts/landing_commit.py`), Documentation,
+wasm32 (combined) and package size (#1458: the `.crate` file `cargo package`
+writes from a clean copy of the commit is at most the ceiling
 `.github/scripts/package_size.py` keeps below the registry's upload limit).
 `semver` and the dependents jobs stay jobs of their own, on their own
 events. The guard refuses, naming the job and the gate:
@@ -390,7 +415,9 @@ hangs would hold the release.
 
 The required contexts become `lint` and `checks` in place of the nine;
 `tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_BETA` (five) and
-`REQUIRED_ON_MAIN` (six) carry them.
+`REQUIRED_ON_MAIN` (five) carry them, the contexts `ci.yml` reports. The
+gates above and these two counts are held to `BUNDLES` and to the two
+constants by `tests/arch_ci_lines.rs` and that file.
 
 ## 8. A heavy run holds the runners of its window
 
@@ -421,7 +448,9 @@ and none names `beta`, `main` the only line (#1357).
 `max-parallel` at most 6, which a dispatch reads (the keeper's word (a),
 #682's second fold), as do a tag, a push to main and a pull request into
 main for the dependents. A matrix cap does not bound a run's singleton jobs:
-main's dispatched run holds up to 22 for about a minute and a half.
+main's dispatched run holds up to 22 for about a minute and a half. The
+figures of the account's runners above are held to the constants of
+`tests/arch_nightly_cap.rs` by that file.
 
 ## 9. Every file under `src/` is compiled
 
@@ -437,7 +466,8 @@ above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
 (`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
 with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the three
 forms `all(test, feature = "http")`, `all(test, feature = "websocket")` and
-`all(test, feature = "a8-read-in-place")` the tree uses today. It replaces the one-file
+`all(test, feature = "a8-read-in-place")` the tree uses today, held to
+`TEST_CFGS`, in order, by the test. It replaces the one-file
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.
 
@@ -466,7 +496,8 @@ and `ROWS`, each `(file, line text, ceiling, reason)`: the one `Error` enum's ty
 payloads of the modules whose refusals it unifies, the block's merkle root
 over transactions, the script flag words' chain parameters, the
 wallet-aware PushDrop template and the idle-gap exchange's `Retry-After`
-reading. A row dies with its line, as `check_sites` holds every list.
+reading. A row dies with its line, as `check_sites` holds every list. The
+test holds the inner modules named here equal to `SHADOWS`, in order.
 
 ## 11. A public method's prefix keeps Rust's convention
 
@@ -558,14 +589,16 @@ stands in the reading order after the guides of the modules it may use (as
 `ORDER` of rule 10 gives them), or is a row of `NO_GUIDE`. Every other guide
 is named, in a code span holding its path, by the nearest guide in a folder
 above it, or by the reading order where that guide is the root's.
-**Allowlist:** `LARGER`, each `(path, ceiling, reason)`: the root guide, the
-transaction module's guide and the integration tests' guide; a row whose file
+**Allowlist:** `LARGER`, each `(path, ceiling, reason)`: the root guide
+`CLAUDE.md`, the transaction module's guide `src/transaction/CLAUDE.md` and the
+integration tests' guide `tests/CLAUDE.md`; a row whose file
 is within `GUIDE_CEILING`, names no document, or stands more than `SLACK`
 above its file fails. `NO_GUIDE`, each `(module, reason)`: `error`, `util`,
 `send_rule`, `outward_client` and `public_address`, each described by
 `src/CLAUDE.md` (the crate root's guide) or, for `util`, by the root guide's
 layout; a row for a module with a guide, or one
-`src/lib.rs` does not declare, fails.
+`src/lib.rs` does not declare, fails. The test holds the two lists named here
+equal to `LARGER` and `NO_GUIDE`, in order.
 
 ## Feature and wasm builds
 
@@ -576,8 +609,9 @@ lockfile into `$RUNNER_TEMP/tools`, then runs:
 cargo hack check --each-feature --no-dev-deps
 ```
 
-It checks all 21 declared features, plus cargo-hack's empty and all-feature
-cases, without dev-dependency feature unification. The eight `wasm32` slices
+It checks all 24 declared features (every key of `Cargo.toml`'s `[features]`
+table but `default`), plus cargo-hack's empty and all-feature cases, without
+dev-dependency feature unification. The eight `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
 `full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
 build step 5; the other seven in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
@@ -595,7 +629,8 @@ build step 5; the other seven in `features.yml`) use `--target wasm32-unknown-un
 
 The table is data, `docs/wasm-budgets.json`, which both workflows read through
 `.github/scripts/wasm_sizes.py` (`tests/arch_wasm32_consumer_cells.rs` holds the
-file, the matrix and this table to one set of names and sets). Every wasm32 build a
+file, the matrix and this table to one set of names and sets, and the counts of
+features and slices above to `Cargo.toml` and its cells). Every wasm32 build a
 dependent makes is one of these slices: `tests/arch_wasm_slices.rs` resolves each
 row of `docs/dependents.lock` whose `targets` name `wasm32-unknown-unknown`
 (its `sdk_features`, its `sdk_default_features`, and `wasm_sdk_features`, the
@@ -677,7 +712,8 @@ feature builds alone since.
 
 ## Verification and review
 
-Run the six `arch_*` integration tests with `cargo test --test <name>`.
+Run the `arch_*` integration tests with `cargo test --test 'arch_*'`, or one
+with `cargo test --test <name>`.
 Their scanner regression cases cover comments, raw strings, compound cfgs,
 production code after test modules, aliases, and native block boundaries.
 A source violation planted in a scratch copy must fail the corresponding

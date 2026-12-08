@@ -37,6 +37,8 @@
 
 #[path = "support/grown_909.rs"]
 mod grown;
+#[path = "arch_support/rules.rs"]
+mod rules;
 
 use std::fs;
 use std::path::PathBuf;
@@ -1832,4 +1834,50 @@ fn one_surface_alone_runs_its_shards_and_no_heavy_job_after_them() {
         1,
     );
     assert_eq!(surface_errors(&nightly, &deaf).len(), 1);
+}
+
+/// The figures section 8 of `docs/ARCH-RULES.md` states of the account's runners, written from
+/// the constants that hold them.
+fn rules_figures() -> Vec<String> {
+    let words = |n: u32| rules::words(n as usize);
+    vec![
+        format!("at the account's {} slots", words(ACCOUNT_SLOTS)),
+        format!(
+            "{} of the {} inside the run's own window",
+            words(WINDOW_MAX_PARALLEL),
+            words(ACCOUNT_SLOTS)
+        ),
+        format!("{} otherwise", words(SHARED_MAX_PARALLEL)),
+        format!(
+            "so {} are always left to pull requests",
+            words(RESERVED_SLOTS)
+        ),
+        format!("over both, 1 to {INPUT_MAX_PARALLEL}"),
+        format!("any other a literal at most {LITERAL_MAX_PARALLEL}"),
+        format!("carry `max-parallel` at most {LITERAL_MAX_PARALLEL}"),
+    ]
+}
+
+#[test]
+fn the_rules_figures_of_the_runners_equal_the_tests() {
+    let rules = rules::document();
+    let section = rules::section(&rules, "8.");
+    assert_eq!(
+        rules::first_missing_phrase("8.", section, &rules_figures()),
+        None
+    );
+}
+
+#[test]
+fn a_rules_figure_of_the_runners_that_differs_is_named() {
+    let rules = rules::document();
+    let section = rules::section(&rules, "8.");
+    let held = format!("over both, 1 to {INPUT_MAX_PARALLEL}");
+    let planted = rules::flatten(section).replacen(&held, "over both, 1 to 41", 1);
+    assert_eq!(
+        rules::first_missing_phrase("8.", &planted, &rules_figures()),
+        Some(format!(
+            "docs/ARCH-RULES.md section 8: the document does not read `{held}`"
+        ))
+    );
 }

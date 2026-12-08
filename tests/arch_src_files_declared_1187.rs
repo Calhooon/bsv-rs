@@ -39,6 +39,8 @@
 
 mod arch_support;
 
+use arch_support::rules;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// The folder of a crate-relative path (`src/a/b.rs` is `src/a`).
@@ -651,4 +653,40 @@ fn a_form_the_walk_does_not_resolve_fails_with_its_line_1187() {
             "{text}: {found:?}"
         );
     }
+}
+
+/// The first form or count where section 9 of `docs/ARCH-RULES.md` differs from `TEST_CFGS`:
+/// the forms it lists in order, read with their spaces removed, then the count it states, or
+/// `None`.
+fn first_differing_rules_form(rules: &str) -> Option<String> {
+    let section = rules::flatten(rules::section(rules, "9."));
+    let listed: Vec<String> = rules::spans(rules::between(
+        &section,
+        "`TEST_CFGS`,",
+        "the tree uses today",
+    ))
+    .iter()
+    .map(|form| form.replace(' ', ""))
+    .collect();
+    let held: Vec<String> = TEST_CFGS.iter().map(|form| (*form).to_owned()).collect();
+    let count = format!("`TEST_CFGS`, the {} forms", rules::words(TEST_CFGS.len()));
+    rules::first_differing_row("9.", &listed, &held)
+        .or_else(|| rules::first_missing_phrase("9.", &section, &[count]))
+}
+
+#[test]
+fn the_rules_forms_of_a_test_cfg_equal_the_tests() {
+    assert_eq!(first_differing_rules_form(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_form_of_a_test_cfg_that_differs_is_named() {
+    let rules = rules::document();
+    let form = "`all(test, feature = \"websocket\")`";
+    assert!(rules.contains(form), "the plant found no websocket form");
+    let changed = rules.replacen(form, "`all(test, feature = \"tracing\")`", 1);
+    assert_eq!(
+        first_differing_rules_form(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 9, row 2: the document reads all(test,feature=\"tracing\"), the test holds all(test,feature=\"websocket\")")
+    );
 }

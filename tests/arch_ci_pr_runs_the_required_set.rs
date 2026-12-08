@@ -44,6 +44,8 @@
 mod action_pins;
 #[path = "support/grown_909.rs"]
 mod grown;
+#[path = "arch_support/rules.rs"]
+mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -2154,5 +2156,46 @@ fn every_scripts_test_file_is_run_by_a_job_of_a_pull_request() {
     assert_eq!(
         unrun_scripts_tests(&without, &files),
         ["test_nightly_mutants.py"]
+    );
+}
+
+/// The count of either line's required contexts section 7 of `docs/ARCH-RULES.md` does not
+/// state as the constants hold it, or `None`.
+fn first_differing_rules_count(rules: &str) -> Option<String> {
+    let counts = [
+        format!(
+            "`REQUIRED_ON_BETA` ({})",
+            rules::words(REQUIRED_ON_BETA.len())
+        ),
+        format!(
+            "`REQUIRED_ON_MAIN` ({})",
+            rules::words(REQUIRED_ON_MAIN.len())
+        ),
+    ];
+    rules::first_missing_phrase("7.", rules::section(rules, "7."), &counts)
+}
+
+#[test]
+fn the_rules_count_the_required_contexts_as_the_tests() {
+    assert_eq!(first_differing_rules_count(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_count_of_required_contexts_that_differs_is_named() {
+    let rules = rules::document();
+    let held = format!(
+        "`REQUIRED_ON_MAIN` ({})",
+        rules::words(REQUIRED_ON_MAIN.len())
+    );
+    assert!(
+        rules.contains(&held),
+        "the plant found no count of main's contexts"
+    );
+    let changed = rules.replacen(&held, "`REQUIRED_ON_MAIN` (nine)", 1);
+    assert_eq!(
+        first_differing_rules_count(&changed),
+        Some(format!(
+            "docs/ARCH-RULES.md section 7: the document does not read `{held}`"
+        ))
     );
 }

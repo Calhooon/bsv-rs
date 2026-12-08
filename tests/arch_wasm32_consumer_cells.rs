@@ -19,6 +19,8 @@ use std::path::Path;
 
 #[path = "support/cargo_features.rs"]
 mod cargo_features;
+#[path = "arch_support/rules.rs"]
+mod rules;
 use cargo_features::{closure, features};
 
 /// The cells of `features.yml`'s `wasm32-slices` job, in matrix order, with their sets.
@@ -285,4 +287,44 @@ fn the_documents_name_each_cell_with_its_set() {
         }
     }
     assert_eq!(missing, Vec::<String>::new());
+}
+
+/// The counts the section "Feature and wasm builds" of `docs/ARCH-RULES.md` states, written
+/// from `Cargo.toml`'s `[features]` table (every feature but `default`) and from `CELLS` with the
+/// combined slice.
+fn rules_counts() -> Vec<String> {
+    let declared = features(&read("Cargo.toml"))
+        .keys()
+        .filter(|name| *name != "default")
+        .count();
+    vec![
+        format!("It checks all {declared} declared features"),
+        format!("The {} `wasm32` slices", rules::words(CELLS.len() + 1)),
+        format!("the other {} in `features.yml`", rules::words(CELLS.len())),
+    ]
+}
+
+#[test]
+fn the_rules_counts_of_features_and_slices_equal_the_tests() {
+    let rules = rules::document();
+    let section = rules::section(&rules, "Feature");
+    assert_eq!(
+        rules::first_missing_phrase("Feature", section, &rules_counts()),
+        None
+    );
+}
+
+#[test]
+fn a_rules_count_of_slices_that_differs_is_named() {
+    let rules = rules::document();
+    let section = rules::flatten(rules::section(&rules, "Feature"));
+    let held = format!("The {} `wasm32` slices", rules::words(CELLS.len() + 1));
+    let planted = section.replacen(&held, "The nine `wasm32` slices", 1);
+    assert_ne!(planted, section, "the plant found no count of slices");
+    assert_eq!(
+        rules::first_missing_phrase("Feature", &planted, &rules_counts()),
+        Some(format!(
+            "docs/ARCH-RULES.md section Feature: the document does not read `{held}`"
+        ))
+    );
 }

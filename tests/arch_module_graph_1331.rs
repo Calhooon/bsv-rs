@@ -27,6 +27,8 @@
 
 mod arch_support;
 
+use arch_support::rules;
+
 use arch_support::{Source, Token};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -823,4 +825,44 @@ fn a_row_that_matches_no_use_fails_1331() {
     );
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("matches no"), "{errors:?}");
+}
+
+/// The first inner module where section 10 of `docs/ARCH-RULES.md` differs from `SHADOWS`: the
+/// paths it lists after `SHADOWS`, each read as its top-level module and its last name, or `None`.
+fn first_differing_rules_shadow(rules: &str) -> Option<String> {
+    let section = rules::flatten(rules::section(rules, "10."));
+    let listed: Vec<String> = rules::spans(rules::between(
+        &section,
+        "the inner modules",
+        "; and `ROWS`",
+    ))
+    .iter()
+    .map(|path| {
+        let mut parts = path.split("::");
+        let top = parts.next().unwrap_or("");
+        format!("{top} {}", parts.last().unwrap_or(""))
+    })
+    .collect();
+    let held: Vec<String> = SHADOWS
+        .iter()
+        .map(|(top, name, _)| format!("{top} {name}"))
+        .collect();
+    rules::first_differing_row("10.", &listed, &held)
+}
+
+#[test]
+fn the_rules_inner_modules_equal_the_tests() {
+    assert_eq!(first_differing_rules_shadow(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_inner_module_that_differs_is_named() {
+    let rules = rules::document();
+    let path = "`identity::contacts::auth`";
+    assert!(rules.contains(path), "the plant found no contacts module");
+    let changed = rules.replacen(path, "`identity::contacts::wallet`", 1);
+    assert_eq!(
+        first_differing_rules_shadow(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 10, row 1: the document reads identity wallet, the test holds identity auth")
+    );
 }
