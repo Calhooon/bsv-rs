@@ -1,7 +1,8 @@
 """The package size gate (#1458): the ceiling below the registry's limit, the gate red over it
 and green under it, judged on a stand-in file; the docs folder out of the manifest's package;
 and the gate's package the commit's, an untracked file of a small repository of the test's own
-left out of it. The crate is never built."""
+left out of it, its name and version the commit's manifest's and its lockfile the workspace's.
+The crate is never built."""
 
 import io
 import os
@@ -75,6 +76,10 @@ class Gate(unittest.TestCase):
         self.assertEqual(code, 1)
 
 
+MANIFEST = ('[package]\nname = "size-probe"\nversion = "{version}"\nedition = "2021"\n'
+            'description = "a probe"\nlicense = "MIT"\n')
+
+
 def git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                     "-c", "commit.gpgsign=false", *args],
@@ -86,23 +91,53 @@ class TheCommitIsMeasured(unittest.TestCase):
     """The gate packages the commit: a file the workspace holds and the commit does not (CI's
     checkouts of other repositories beside the crate) is no part of what it measures."""
 
+    @staticmethod
+    def probe(directory: str) -> Path:
+        """A small crate committed at version 0.1.0, its lockfile left out of the commit as the
+        crate's is."""
+        root = Path(directory) / "repo"
+        (root / "src").mkdir(parents=True)
+        (root / "Cargo.toml").write_text(MANIFEST.format(version="0.1.0"), encoding="utf-8")
+        (root / "src" / "lib.rs").write_text("pub fn probe() {}\n", encoding="utf-8")
+        (root / ".gitignore").write_text("/target/\nCargo.lock\n", encoding="utf-8")
+        git(root, "init", "--quiet")
+        git(root, "add", "-A")
+        git(root, "commit", "--quiet", "-m", "probe")
+        return root
+
+    @staticmethod
+    def build(root: Path) -> Path:
+        environment = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            return package_size.built_package(root)
+
+    def test_the_workspace_lockfile_is_the_packaged_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.probe(directory)
+            (root / "Cargo.lock").write_text(
+                "# the workspace lockfile\nversion = 4\n\n[[package]]\nname = \"size-probe\"\n"
+                "version = \"0.1.0\"\n", encoding="utf-8")
+            crate = self.build(root)
+            with tarfile.open(crate, "r:gz") as archive:
+                member = archive.extractfile("size-probe-0.1.0/Cargo.lock")
+                assert member is not None
+                lock = member.read().decode("utf-8")
+        self.assertIn("# the workspace lockfile", lock)
+
+    def test_the_name_and_version_are_the_commits_manifests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.probe(directory)
+            (root / "Cargo.toml").write_text(MANIFEST.format(version="0.2.0"), encoding="utf-8")
+            crate = self.build(root)
+            self.assertEqual(crate.name, "size-probe-0.1.0.crate")
+            self.assertTrue(crate.is_file(), crate)
+
     def test_an_untracked_file_in_the_workspace_is_no_part_of_the_package(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "repo"
-            (root / "src").mkdir(parents=True)
-            (root / "Cargo.toml").write_text(
-                '[package]\nname = "size-probe"\nversion = "0.1.0"\nedition = "2021"\n'
-                'description = "a probe"\nlicense = "MIT"\n', encoding="utf-8")
-            (root / "src" / "lib.rs").write_text("pub fn probe() {}\n", encoding="utf-8")
-            (root / ".gitignore").write_text("/target/\n", encoding="utf-8")
-            git(root, "init", "--quiet")
-            git(root, "add", "-A")
-            git(root, "commit", "--quiet", "-m", "probe")
+            root = self.probe(directory)
             (root / "corpus").mkdir()
             (root / "corpus" / "large.bin").write_bytes(os.urandom(256 * 1024))
-            environment = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"}
-            with mock.patch.dict(os.environ, environment, clear=True):
-                crate = package_size.built_package(root)
+            crate = self.build(root)
             with tarfile.open(crate, "r:gz") as archive:
                 names = archive.getnames()
             worktrees = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=root,

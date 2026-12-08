@@ -20,8 +20,9 @@ publishes; with `--crate` it judges the file given (the release's checks judge t
 publish). It prints one line, `<file>: <bytes> bytes, ceiling <ceiling> (<room> bytes under
 it)`, and exits 0; over the ceiling it prints the excess and exits 1. Nothing is written inside
 the repository's folder but cargo's own package. `test_package_size.py` holds the ceiling below
-the limit, the gate red over it and green under it on a stand-in file, and an untracked file of
-a small repository of its own out of the package; it never builds the crate.
+the limit, the gate red over it and green under it on a stand-in file, and, on a small
+repository of its own, an untracked file out of the package, the package named by the commit's
+manifest and the workspace's lockfile packaged; it never builds the crate.
 """
 
 from __future__ import annotations
@@ -58,9 +59,9 @@ def built_package(root: Path) -> Path:
 
     The package is built from a clean worktree of `HEAD` in a temporary folder, never from the
     workspace: files a job leaves untracked in the checkout (a corpus checked out beside the
-    crate) are no part of the package a tag publishes."""
-    manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    package = manifest["package"]
+    crate) are no part of the package a tag publishes. The package's name and version are read
+    from that worktree's manifest, the commit's, and the workspace's lockfile is copied into it
+    (the crate's lockfile is not tracked)."""
     metadata = subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         cwd=root, check=True, capture_output=True, text=True,
@@ -76,6 +77,9 @@ def built_package(root: Path) -> Path:
             lock = root / "Cargo.lock"
             if lock.is_file():
                 shutil.copyfile(lock, tree / "Cargo.lock")
+            # the package's name and version are the commit's manifest's, never the workspace's
+            manifest = tomllib.loads((tree / "Cargo.toml").read_text(encoding="utf-8"))
+            package = manifest["package"]
             subprocess.run(["cargo", "package", "--no-verify", "--allow-dirty",
                             "--target-dir", str(target)], cwd=tree, check=True)
         finally:
