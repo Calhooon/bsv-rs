@@ -98,6 +98,7 @@ OUTSIDE = {
                                           "judge alone; its `--help` is held below",
     ".github/scripts/sibling_judge.py": "the node oracle judge's own file, changed only by a pull request of the "
                                         "judge alone; its `--help` is held below",
+    "tools/gates/gates.py": "writes under the folder BSV_RS_GATES_HOME names (default outside the checkout), no path given on its command line",
     "tools/layouts/rustc_order.py": "a compiler wrapper: runs the compiler it is given and writes nothing",
 }
 

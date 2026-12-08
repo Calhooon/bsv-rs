@@ -1,0 +1,412 @@
+# The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
+# `.github/workflows/ci.yml` named by `jobs` below (`test`, the Test Suite's Linux stable cell;
+# `lint`; `checks`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
+# with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
+# reason: `dependents` builds other repositories against the tree on hosted runners, and
+# `sibling-judge` is another workflow's. `tests/arch_gates_table.rs` holds both classes, the
+# second against the list of the line's required checks the tree already holds.
+#
+# A gate's `source` says where its command is read from:
+#   "ci"     the step's `run:` block, read from `ci.yml` as it stands, with the lines that
+#            begin with a prefix of `drop` left out (each a line that fetches or installs a
+#            tool the gate's `needs` finds on the machine instead);
+#   "lines"  the lines of the step's block that begin with a prefix of `match` and with none
+#            of `drop`, so a line added to the step under one of those prefixes is run here
+#            the day it lands; a line under another prefix is not run until a gate names it;
+#   "table"  the `run` text below, for a step whose block reads the event, a token or the
+#            runner's own tools.
+# `needs` names what the gate needs from the machine: `venv <name> <requirements file>` (a
+# virtual environment the tool makes outside the checkout, at `$RUNNER_TEMP/<name>`),
+# `tool <binary> <version> <command that prints the version>` (on PATH, linked into
+# `$RUNNER_TEMP/bin`), `env <NAME>` (set by the caller), `target <triple>` (installed for the
+# gate's toolchain). `env` sets a variable for the gate, overriding the workflow's, the job's
+# and the step's; `{base}` is the commit the line and the working tree share.
+# `BSV_RS_GATES_PYTHON` names the Python the virtual environments are made with (default: the
+# newest `python3.N` on PATH).
+
+# The line a change is judged against.
+line = "main"
+
+# The jobs of `ci.yml` that report a required check of the line and whose `run:` steps this
+# table covers, each step a gate or a not-local row.
+jobs = ["test", "lint", "checks", "semver"]
+
+# The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
+# the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
+# under this number, never the machine's default.
+stable = "1.100.1"
+
+# -- the plan ----------------------------------------------------------------------------------
+
+[[gate]]
+name = "plan"
+job = "test"
+step = "Plan the targets the change reaches"
+also = [
+  "lint/Plan whether the change is docs only",
+  "checks/Plan whether the change is docs only",
+  "semver/Plan whether the change is docs only",
+]
+cargo = false
+source = "table"
+run = '''
+python3 -B .github/scripts/affected_tests.py plan $GATES_PLAN_RANGE --runs "$GATES_PLAN_RUNS" --output "$RUNNER_TEMP/affected.json"
+'''
+
+[[gate]]
+name = "plan-checks"
+job = "test"
+step = "Plan the targets the change reaches"
+cargo = false
+source = "lines"
+match = ["python3 -B "]
+# the plan itself is the gate `plan`
+drop = ["python3 -B .github/scripts/affected_tests.py plan "]
+
+[[gate]]
+name = "typos"
+job = "test"
+step = "Plan the targets the change reaches"
+cargo = false
+source = "lines"
+match = ['"$RUNNER_TEMP/typos/', "TYPOS="]
+drop = ['"$RUNNER_TEMP/typos/bin/python" -m pip ']
+needs = ["venv typos .github/typos-requirements.txt"]
+
+[[gate]]
+name = "taplo"
+job = "test"
+step = "Plan the targets the change reaches"
+cargo = false
+source = "lines"
+match = ["mapfile -t toml", '"$RUNNER_TEMP/taplo/', "TAPLO="]
+drop = ['"$RUNNER_TEMP/taplo/bin/python" -m pip ']
+needs = ["venv taplo .github/taplo-requirements.txt"]
+
+[[gate]]
+name = "judge-class"
+workflow = "sibling-judge.yml"
+job = "judge"
+step = "the classes of the changed paths"
+cargo = false
+source = "table"
+run = '''
+python3 -B tools/gates/gates.py judge-class --base "$GATES_BASE"
+'''
+
+# -- the Test Suite ----------------------------------------------------------------------------
+
+[[gate]]
+name = "lockfile"
+job = "test"
+step = "Resolve dependencies when no lock is committed"
+also = ["checks/Resolve dependencies when no lock is committed", "lint/Resolve the lockfile"]
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "reached-set"
+job = "test"
+step = "Check the reached set within the whole"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "unit-tests"
+job = "test"
+step = "Run unit tests"
+cargo = true
+source = "ci"
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+
+[[gate]]
+name = "unit-tests-shipped"
+job = "test"
+step = "Run unit tests on the shipped feature set"
+cargo = true
+source = "ci"
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+
+[[gate]]
+name = "integration"
+job = "test"
+step = "Run every integration test"
+cargo = true
+source = "ci"
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+
+[[gate]]
+name = "integration-reached"
+job = "test"
+step = "Run the integration tests the change reaches"
+cargo = true
+source = "ci"
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+
+[[gate]]
+name = "memory-profiling"
+job = "test"
+step = "Run the memory profiling tests"
+cargo = true
+source = "ci"
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+
+[[gate]]
+name = "tracing-sink"
+job = "test"
+step = "Run the tracing sink tests"
+cargo = true
+source = "ci"
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+
+[[gate]]
+name = "doc-tests"
+job = "test"
+step = "Run doc tests"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "doc-pins"
+job = "test"
+step = "Read every pin's lines in the doc suite"
+cargo = true
+source = "ci"
+
+# -- lint --------------------------------------------------------------------------------------
+
+[[gate]]
+name = "rustfmt"
+job = "lint"
+step = "Rustfmt"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "ruff"
+job = "lint"
+step = "ruff"
+also = ["lint/Install ruff 0.17.6 and mypy 2.4.1"]
+cargo = false
+source = "ci"
+needs = ["venv python-lint .github/lint-requirements.txt"]
+
+[[gate]]
+name = "mypy"
+job = "lint"
+step = "mypy"
+cargo = false
+source = "ci"
+needs = ["venv python-lint .github/lint-requirements.txt"]
+
+[[gate]]
+name = "clippy"
+job = "lint"
+step = "Clippy"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "deny"
+job = "lint"
+step = "deny"
+cargo = true
+source = "ci"
+needs = ["tool cargo-deny 0.20.2 cargo-deny --version"]
+
+[[gate]]
+name = "ratchet"
+job = "lint"
+step = "ratchet"
+cargo = true
+source = "ci"
+prepare = ['mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"']
+env = ["BASE_REF={base}"]
+
+# -- checks ------------------------------------------------------------------------------------
+
+[[gate]]
+name = "mutants-entries"
+job = "checks"
+step = "mutants-entries"
+cargo = true
+source = "ci"
+drop = ["cargo install "]
+needs = ["tool cargo-mutants {env:CARGO_MUTANTS_VERSION} cargo-mutants mutants --version"]
+
+[[gate]]
+name = "front-pages"
+job = "checks"
+step = "front-pages"
+cargo = false
+source = "ci"
+
+[[gate]]
+name = "judge-tests"
+job = "checks"
+step = "judge-tests"
+cargo = false
+source = "ci"
+
+[[gate]]
+name = "workflows"
+job = "checks"
+step = "workflows"
+cargo = false
+source = "ci"
+drop = [
+  "mkdir -p ",
+  "curl ",
+  'echo "${',
+  "tar ",
+  "install ",
+  "(cd ",
+  'python3 -m venv "$RUNNER_TEMP/zizmor"',
+  '"$RUNNER_TEMP/zizmor/bin/python" -m pip ',
+]
+needs = [
+  "tool shellcheck {env:SHELLCHECK_VERSION} shellcheck --version",
+  "tool actionlint {env:ACTIONLINT_VERSION} actionlint --version",
+  "venv zizmor .github/zizmor-requirements.txt",
+]
+
+[[gate]]
+name = "vectors"
+job = "checks"
+step = "vectors"
+cargo = true
+source = "ci"
+needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR"]
+
+[[gate]]
+name = "fixtures"
+job = "checks"
+step = "fixtures"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "front-page"
+job = "checks"
+step = "front page"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "secrets"
+job = "checks"
+step = "Scan the commits the event brings"
+cargo = false
+source = "ci"
+drop = ["curl ", 'echo "${', "tar ", "(cd "]
+needs = ["tool gitleaks {env:GITLEAKS_VERSION} gitleaks version"]
+env = ["PR_BASE_SHA={base}", "GROUP_BASE_SHA="]
+
+[[gate]]
+name = "landing-commit"
+job = "checks"
+step = "The queued pull request is one commit carrying its landing message"
+cargo = false
+source = "ci"
+# the check reads the merge queue's event; on a pull request it judges nothing
+drop = ["python3 -B .github/scripts/landing_commit.py check "]
+env = ["GH_TOKEN=", "REPOSITORY="]
+
+[[gate]]
+name = "documentation"
+job = "checks"
+step = "Documentation"
+cargo = true
+source = "ci"
+
+[[gate]]
+name = "wasm32"
+job = "checks"
+step = "wasm32 (combined)"
+cargo = true
+source = "ci"
+needs = ["target wasm32-unknown-unknown"]
+
+[[gate]]
+name = "package-size"
+job = "checks"
+step = "package size"
+cargo = true
+source = "ci"
+
+# -- semver ------------------------------------------------------------------------------------
+
+[[gate]]
+name = "semver"
+job = "semver"
+step = "Check the public API against the base line's baseline"
+also = ["semver/Install cargo-semver-checks 0.51.0"]
+cargo = true
+source = "table"
+needs = [
+  "tool cargo-semver-checks 0.51.0 cargo-semver-checks --version",
+  "target wasm32-unknown-unknown",
+]
+env = ["WASM_FEATURES=auth,wallet,transaction,overlay,socketio,wasm"]
+# the step's rule for a base on the line (`main`): the newest stable tag behind the base, a
+# version of its major.minor held to a patch; on the working tree, not a clone of a commit
+run = '''
+set -euo pipefail
+. .github/scripts/semver_rule.sh
+baseline="$(stable_baseline "$GATES_BASE")"
+version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json, sys; print([p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "bsv-rs"][0])')"
+release_type=()
+if [ "$(stable_release_type "$version" "$baseline")" = patch ]; then
+  release_type=(--release-type patch)
+fi
+echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
+cargo-semver-checks check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}
+RUSTFLAGS=--cap-lints=warn cargo-semver-checks check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}
+'''
+
+# -- the required checks no gate of this table runs --------------------------------------------
+
+[[left-to-ci]]
+check = "dependents"
+reason = "builds other repositories at their locked revisions on hosted runners"
+
+[[left-to-ci]]
+check = "sibling-judge"
+reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
+
+# -- the steps no machine but a hosted runner can run ------------------------------------------
+
+[[not-local]]
+job = "semver"
+step = "Keep build output in runner scratch"
+reason = "writes the runner's environment file; the tool keeps every target dir outside the checkout itself"
+
+[[not-local]]
+job = "semver"
+step = "No API to check"
+reason = "prints one line on a change of documents alone; it judges nothing"
+
+[[not-local]]
+job = "test"
+step = "Make the cargo home"
+reason = "makes the hosted runner's cargo home; a contributor's is their own"
+
+[[not-local]]
+job = "test"
+step = "Optimize the dependencies in the test profile"
+reason = "writes the hosted runner's cargo configuration for build speed; no verdict moves"
+
+[[not-local]]
+job = "test"
+step = "Nothing to build"
+reason = "prints one line when the plan reaches nothing; it judges nothing"
+
+[[not-local]]
+job = "lint"
+step = "Every gate passed"
+reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"
+
+[[not-local]]
+job = "checks"
+step = "Every gate passed"
+reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"

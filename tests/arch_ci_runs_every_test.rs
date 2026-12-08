@@ -516,6 +516,10 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "the full-suite label selecting the whole suite",
         ),
         (
+            "python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'",
+            "the local gates' tool's own tests on a stub workflow, table and plan",
+        ),
+        (
             "affected_tests.py check",
             "the check that the reached set lies within the whole",
         ),
@@ -1363,6 +1367,7 @@ const REACHED_CI: &str = r#"
           python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
           python3 -B .github/scripts/links_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
           python3 -m venv "$RUNNER_TEMP/typos"
           "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
           "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml

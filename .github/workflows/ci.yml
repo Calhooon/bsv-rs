@@ -558,6 +558,9 @@ jobs:
           # only, before that exit
           python3 -B .github/scripts/links_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          # the local gates' tool (tools/gates/run, which runs this workflow's required steps on
+          # a contributor's machine) on a stub workflow, table and plan; nothing built
+          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
           # the spelling of every file but the crate's sources and the paths _typos.toml
           # leaves out (#1341): typos 1.53.0, the wheel .github/typos-requirements.txt pins
           # by its SHA-256, in a virtual environment outside the checkout, and the check's
