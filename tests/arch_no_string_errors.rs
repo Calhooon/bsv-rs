@@ -196,7 +196,7 @@ const ALLOWED: &[(&str, &str, usize)] = &[
     ),
     (
         "src/transaction/broadcasters/arc.rs",
-        ".is_some_and(|info| info.to_uppercase().contains(\"ORPHAN\"));",
+        "|| extra_info.is_some_and(|info| info.to_uppercase().contains(\"ORPHAN\"));",
         1,
     ),
     // #1161: the Teranode 2xx verdict reads the orphan rule on the status word

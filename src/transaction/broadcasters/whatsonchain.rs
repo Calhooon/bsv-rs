@@ -326,32 +326,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
         .await
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
 
-        if status_code.is_success() {
-            // WhatsOnChain names the txid it accepted; a success answers the
-            // submitted transaction's id (`acknowledged`).
-            let named = body.trim().trim_matches('"');
-            let txid = acknowledged_txid(
-                (!named.is_empty()).then_some(named),
-                txid,
-                "Broadcaster acknowledged a transaction other than the submitted transaction",
-            )?;
-            Ok(BroadcastResponse {
-                status: BroadcastStatus::Success,
-                txid,
-                message: "Transaction broadcast successfully".to_string(),
-                competing_txs: None,
-                tx_status: None,
-                arc_status: None,
-            })
-        } else {
-            Err(BroadcastFailure {
-                status: BroadcastStatus::Error,
-                code: status_code.as_u16().to_string(),
-                txid: Some(txid),
-                description: body,
-                more: None,
-            })
-        }
+        whatsonchain_verdict(body, status_code, txid)
     }
 
     #[cfg(not(feature = "http"))]
@@ -361,6 +336,42 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             code: "NO_HTTP".to_string(),
             txid: Some(tx.txid()),
             description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
+            more: None,
+        })
+    }
+}
+
+/// The verdict on a WhatsOnChain answer once its body is read: a 2xx names the
+/// accepted txid, which must be the submitted one; any other status is a failure.
+#[cfg(feature = "http")]
+fn whatsonchain_verdict(
+    body: String,
+    status_code: reqwest::StatusCode,
+    txid: crate::transaction::Txid,
+) -> BroadcastResult {
+    if status_code.is_success() {
+        // WhatsOnChain names the txid it accepted; a success answers the
+        // submitted transaction's id (`acknowledged`).
+        let named = body.trim().trim_matches('"');
+        let txid = acknowledged_txid(
+            (!named.is_empty()).then_some(named),
+            txid,
+            "Broadcaster acknowledged a transaction other than the submitted transaction",
+        )?;
+        Ok(BroadcastResponse {
+            status: BroadcastStatus::Success,
+            txid,
+            message: "Transaction broadcast successfully".to_string(),
+            competing_txs: None,
+            tx_status: None,
+            arc_status: None,
+        })
+    } else {
+        Err(BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: status_code.as_u16().to_string(),
+            txid: Some(txid),
+            description: body,
             more: None,
         })
     }

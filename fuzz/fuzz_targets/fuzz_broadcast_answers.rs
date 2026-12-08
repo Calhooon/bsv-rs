@@ -1,34 +1,56 @@
 #![no_main]
 //! A broadcaster's reading of a service's answer: ARC's verdict on a 2xx
-//! body and Teranode's success, on arbitrary bytes (#1065). The answer comes
-//! from a loopback listener in this process (hermetic: no route leaves the
-//! host), so each broadcaster's whole decoding runs as it runs against its
-//! service, through `reqwest`.
+//! body, Teranode's success and WhatsOnChain's verdict, and the fee policy's
+//! reading of a policy body (`LivePolicy::refresh`), on arbitrary bytes
+//! (#1065, #1322). The answer comes from a loopback listener in this process
+//! (hermetic: no route leaves the host), so each door's whole decoding runs
+//! as it runs against its service, through `reqwest`. The four doors are
+//! built once for the process, so a connection is kept alive and reused from
+//! one input to the next (a 204 is answered `Connection: close`: the client
+//! reads no body there, and the bytes after the head would be read as the
+//! next answer's).
 //!
-//! The input: byte 0's low bit picks the broadcaster (0 ARC, 1 Teranode),
-//! byte 1 the status; the rest is the body. The assertions: each call
+//! The input: byte 0's low two bits pick the door (0 ARC, 1 Teranode,
+//! 2 WhatsOnChain, 3 the fee policy), byte 1 the status; the rest is the
+//! body. The assertions: each call
 //! returns; a success's `tx_status` is a status word the reference's
 //! `boundedText` admits (1 to 128 bytes, no control character), ARC's
-//! `message` that word and the body's `extraInfo` trimmed (#1161); an `arc_status` is a safe integer and comes only with
+//! `message` that word and the body's `extraInfo` trimmed (#1161), where
+//! the body is JSON to the target's own reader too (the typed reader passes
+//! over an unread member's bytes that are not UTF-8 or its number past the
+//! double range, which a `serde_json::Value` refuses); an `arc_status` is a
+//! safe integer and comes only with
 //! a `tx_status`; Teranode's `message` is the body as answered (none at a 204),
 //! and its `competing_txs` comes only with a `tx_status`, each a lower-case
 //! transaction id; a Teranode success never carries a rejection word (#1161:
 //! the ARC failure set or an orphan, after ECMAScript's trim and upper-casing),
 //! and a Teranode 2xx failure that is no transport fault is a mismatch, a body
 //! the client could not read, or a rejection whose `code` is its word and whose
-//! `more` carries that word.
+//! `more` carries that word. WhatsOnChain: a 2xx whose body is read is a
+//! success exactly when the body, trimmed and out of its quotes, is empty or
+//! the submitted id in either case (the target's own reading of the bytes),
+//! and names no status word, number or competing list; a 204 is a success;
+//! any other failure that is no transport fault carries the status as its
+//! `code` and the body as its `description`. The fee policy: an error is a
+//! `FeeModelError` or a transport fault and leaves the cached rate as it was;
+//! a rate is at most 1,000,000,000, is the cached rate after the call, comes
+//! only from a 2xx whose body is read, and where that body is an object whose
+//! mining fee (its own, else its `policy`'s) is an object, is that fee's
+//! `satoshis` (1 when absent) times 1000 over its `bytes` (1 when absent),
+//! floored, by the target's own arithmetic.
 use bsv_rs::script::{LockingScript, UnlockingScript};
 #[allow(deprecated)] // ARC's wire: the deprecated broadcaster's own reading (#350)
 use bsv_rs::transaction::ArcBroadcaster;
 use bsv_rs::transaction::{
-    BroadcastResponse, Broadcaster, TeranodeBroadcaster, Transaction, TransactionInput,
-    TransactionOutput,
+    BroadcastResponse, Broadcaster, LivePolicy, LivePolicyConfig, TeranodeBroadcaster, Transaction,
+    TransactionInput, TransactionOutput, WhatsOnChainBroadcaster, WocBroadcastNetwork,
 };
 use libfuzzer_sys::fuzz_target;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
+use std::time::Duration;
 
 const STATUSES: [u16; 6] = [200, 200, 201, 202, 204, 400];
 
@@ -57,9 +79,15 @@ fn names_a_rejection(word: &str) -> bool {
 /// The response the listener writes next, whole (status line to body).
 static ANSWER: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
+/// The runtime and the four doors, built once: each door keeps its client,
+/// so its connection to the listener is reused across inputs.
 struct Harness {
     runtime: tokio::runtime::Runtime,
-    url: String,
+    #[allow(deprecated)] // ARC's wire (#350)
+    arc: ArcBroadcaster,
+    teranode: TeranodeBroadcaster,
+    whatsonchain: WhatsOnChainBroadcaster,
+    policy: LivePolicy,
 }
 
 fn serve(stream: TcpStream) {
@@ -93,7 +121,7 @@ fn serve(stream: TcpStream) {
     }
 }
 
-/// A transaction with its source linked, so both doors can write it.
+/// A transaction with its source linked, so each broadcaster's door can write it.
 fn transaction() -> Transaction {
     let source_script =
         LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac")
@@ -125,9 +153,26 @@ fn harness() -> &'static Harness {
             .enable_all()
             .build()
             .expect("a runtime");
+        let url = format!("http://127.0.0.1:{port}");
+        #[allow(deprecated)] // ARC's wire (#350)
+        let arc = ArcBroadcaster::new(&url, None).expect("a bounded URL");
+        // The cached rate never expires, so no read of the cache below depends on the clock.
+        let policy = LivePolicy::with_config(
+            LivePolicyConfig::default()
+                .with_policy_url(format!("{url}/v1/policy"))
+                .with_cache_ttl(Duration::MAX),
+        )
+        .expect("an http URL");
         Harness {
             runtime,
-            url: format!("http://127.0.0.1:{port}"),
+            arc,
+            teranode: TeranodeBroadcaster::new(&url, None).expect("a bounded URL"),
+            whatsonchain: WhatsOnChainBroadcaster::with_base_url(
+                &url,
+                WocBroadcastNetwork::Mainnet,
+                None,
+            ),
+            policy,
         }
     })
 }
@@ -151,13 +196,130 @@ fn check_fields(response: &BroadcastResponse) {
     }
 }
 
+/// WhatsOnChain's door: the verdict on the answer against the target's own
+/// reading of the body's bytes.
+async fn whatsonchain_door(harness: &Harness, tx: &Transaction, status: u16, body: &[u8]) {
+    let text = String::from_utf8_lossy(body);
+    let answered = harness.whatsonchain.broadcast(tx).await;
+    match answered {
+        Ok(response) => {
+            assert!((200..300).contains(&status), "a success at {status}");
+            assert_eq!(response.txid, tx.txid());
+            assert_eq!(response.message, "Transaction broadcast successfully");
+            assert_eq!(response.tx_status, None);
+            assert_eq!(response.arc_status, None);
+            assert_eq!(response.competing_txs, None);
+            // A 204 carries no body (RFC 9110 15.3.5): the client reads none.
+            if status != 204 {
+                assert!(
+                    names_the_submitted_id_or_none(&text, tx),
+                    "a success over a body naming another id {text:?}"
+                );
+            }
+        }
+        Err(failure) => {
+            assert!(failure.txid.is_none_or(|id| id == tx.txid()));
+            if failure.transport_fault().is_some() || failure.code == "PARSE_ERROR" {
+                return;
+            }
+            if (200..300).contains(&status) {
+                assert_eq!(failure.code, "ERR_TXID_MISMATCH");
+                assert!(
+                    status != 204 && !names_the_submitted_id_or_none(&text, tx),
+                    "a mismatch over a body naming the submitted id or none {text:?}"
+                );
+            } else {
+                assert_eq!(failure.code, status.to_string());
+                assert_eq!(failure.description, text);
+            }
+        }
+    }
+}
+
+/// Whether a WhatsOnChain 2xx body acknowledges the submitted transaction:
+/// trimmed and out of its quotes it is empty, or the id in either case.
+fn names_the_submitted_id_or_none(text: &str, tx: &Transaction) -> bool {
+    let named = text.trim().trim_matches('"');
+    named.is_empty() || named.eq_ignore_ascii_case(&tx.txid().to_string())
+}
+
+/// A member of a mining fee as the policy reader takes it: absent or `null`
+/// is 1.
+fn fee_member(fee: &serde_json::Value, name: &str) -> u128 {
+    match fee.get(name) {
+        None | Some(serde_json::Value::Null) => 1,
+        Some(number) => u128::from(number.as_u64().expect("a u64 the reader took")),
+    }
+}
+
+/// The fee policy's door: `refresh` on the answer, against the cache and the
+/// target's own arithmetic on the body.
+async fn policy_door(harness: &Harness, status: u16, body: &[u8]) {
+    let before = harness.policy.cached_rate();
+    let rate = match harness.policy.refresh().await {
+        Ok(rate) => rate,
+        Err(error) => {
+            assert!(
+                matches!(
+                    error,
+                    bsv_rs::Error::FeeModelError(_) | bsv_rs::Error::TransportFault { .. }
+                ),
+                "another class of error {error:?}"
+            );
+            assert_eq!(
+                harness.policy.cached_rate(),
+                before,
+                "a refusal moved the cache"
+            );
+            return;
+        }
+    };
+    assert!(
+        (200..300).contains(&status) && status != 204,
+        "a rate at {status}"
+    );
+    assert!(rate <= 1_000_000_000, "a rate past the ceiling {rate}");
+    assert_eq!(harness.policy.cached_rate(), Some(rate));
+    // A body the reader takes may still be no `Value` (bytes that are not
+    // UTF-8, or a number past the double range, under a member the reader
+    // does not read): no claim there.
+    let Ok(policy) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return;
+    };
+    let own = policy.get("miningFee").filter(|fee| !fee.is_null());
+    let nested = policy.get("policy").filter(|inner| inner.is_object());
+    let fee = match (policy.is_object(), own, nested) {
+        (true, Some(fee), _) => fee,
+        (true, None, Some(inner)) => match inner.get("miningFee") {
+            Some(fee) => fee,
+            None => panic!("a rate from a policy with no mining fee"),
+        },
+        _ => return,
+    };
+    if fee.is_object() {
+        let (satoshis, bytes) = (fee_member(fee, "satoshis"), fee_member(fee, "bytes"));
+        assert!(
+            (1..=1_000_000_000).contains(&bytes),
+            "a rate over {bytes} bytes"
+        );
+        assert_eq!(u128::from(rate), satoshis * 1000 / bytes);
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let [door, status, body @ ..] = data else {
         return;
     };
     let status = STATUSES[*status as usize % STATUSES.len()];
+    // A 204's body is never read by a client: the connection is not kept, so
+    // the bytes after the head are no part of the next answer.
+    let close = if status == 204 {
+        "Connection: close\r\n"
+    } else {
+        ""
+    };
     let mut answer = format!(
-        "HTTP/1.1 {status} Fuzz\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        "HTTP/1.1 {status} Fuzz\r\nContent-Type: application/json\r\n{close}Content-Length: {}\r\n\r\n",
         body.len()
     )
     .into_bytes();
@@ -168,10 +330,13 @@ fuzz_target!(|data: &[u8]| {
     // One transaction per input.
     let tx = transaction();
     harness.runtime.block_on(async {
-        if door & 1 == 0 {
-            #[allow(deprecated)] // ARC's wire (#350)
-            let arc = ArcBroadcaster::new(&harness.url, None).expect("a bounded URL");
-            let answered = arc.broadcast(&tx).await;
+        let door = door & 3;
+        if door == 2 {
+            whatsonchain_door(harness, &tx, status, body).await;
+        } else if door == 3 {
+            policy_door(harness, status, body).await;
+        } else if door == 0 {
+            let answered = harness.arc.broadcast(&tx).await;
             // The id an answer carries is the submitted transaction's (#843):
             // whatever the service wrote, never another id, never a zero one.
             if let Err(failure) = &answered {
@@ -185,19 +350,19 @@ fuzz_target!(|data: &[u8]| {
                     .tx_status
                     .as_deref()
                     .expect("ARC's success has a word");
-                let extra = serde_json::from_slice::<serde_json::Value>(body)
-                    .ok()
-                    .and_then(|v| {
-                        v.get("extraInfo")
-                            .and_then(|e| e.as_str())
-                            .map(str::to_owned)
-                    })
-                    .unwrap_or_default();
-                assert_eq!(response.message, js_trim(&format!("{word} {extra}")));
+                // A body the reader takes may still be no `Value` (bytes that
+                // are not UTF-8, or a number past the double range, under a
+                // member the reader does not read): no claim on the message there.
+                if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
+                    let extra = value
+                        .get("extraInfo")
+                        .and_then(|e| e.as_str())
+                        .unwrap_or_default();
+                    assert_eq!(response.message, js_trim(&format!("{word} {extra}")));
+                }
             }
         } else {
-            let teranode = TeranodeBroadcaster::new(&harness.url, None).expect("a bounded URL");
-            let response = match teranode.broadcast(&tx).await {
+            let response = match harness.teranode.broadcast(&tx).await {
                 Ok(response) => response,
                 Err(failure) => {
                     assert!(failure.txid.is_none_or(|id| id == tx.txid()));
