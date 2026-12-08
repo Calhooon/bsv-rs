@@ -2,7 +2,7 @@ name: speed-stage1
 run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 
 # The counts of every bench row on a speed change's two commits (#1345; docs/SPEED-LOOP.md,
-# "The counts before the timing"): A (`base`, the commit without the change) and B (`head`, the
+# "The judge is the counts"): A (`base`, the commit without the change) and B (`head`, the
 # commit with it). Started by a dispatch alone; it gates nothing (no pull request, push or tag
 # starts it, no workflow calls it and no protection requires one of its jobs). Its logic is
 # .github/scripts/speed_stage1.py (held by test_speed_stage1.py), always the dispatched commit's

@@ -18,9 +18,16 @@
 //!   one carries its figures or opens them with `not a speed change`;
 //! - the share and the floor the rule states are the comparison tool's
 //!   constants (`MARGIN`, `FLOOR_NS` of `tools/bench-compare/src/main.rs`);
-//! - the rule judges each side by the least of its three link layouts,
-//!   naming `tools/bench-compare --layouts 3 --ab`, and the tool parses
-//!   `--layouts` (#1346);
+//! - the rule names the counts of `speed-stage1.yml` as its judge, defines
+//!   a row's readings `SLOWER`, `FASTER` and `LEVEL` by their bounds on
+//!   instructions and heap, reads every row by one of three cases (a row one
+//!   side holds, a row not exact, every other row), counts every target for
+//!   a release and never reads a narrowed run as level for a row it did not
+//!   count, says what the counts cannot see, reads a change that claims no
+//!   speed, and says a timing on the quiet host is no gate (#1348);
+//! - a timing, when one is taken, judges each side by the least of its three
+//!   link layouts, naming `tools/bench-compare --layouts 3 --ab`, and the tool
+//!   parses `--layouts` (#1346);
 //! - each of the six issues the loop opens with has an entry whose Change
 //!   cell opens with its number (an entry that names the issue in passing
 //!   is not that issue's entry);
@@ -65,6 +72,54 @@ const ABSENT: &str = "not measured";
 const NOT_SPEED: &str = "not a speed change";
 /// The judgement over layouts the rule names (#1346).
 const LAYOUTS_AB: &str = "`tools/bench-compare --layouts 3 --ab`";
+
+/// The counts that judge a change (#1348): the workflow named in the rule.
+const JUDGE: &str = "**The judge is the counts**";
+/// The rule's bounds on a row's instructions and heap, as each reading states them (#1348).
+const COUNT_BOUNDS: [&str; 2] = [
+    "rise over A's by more than 1 percent and by\n  more than 50 instructions, or its heap blocks or its heap bytes rise at all",
+    "its instructions fall by more than 1\n  percent and by more than 50 instructions",
+];
+/// What the rule says of a timing on the quiet host (#1348).
+const TIMING_NO_GATE: &str = "A timing on the quiet host is a confirmation,\nnever a gate";
+/// What the rule says the counts cannot see (#1348).
+const UNSEEN: &str = "**What the counts cannot see.**";
+/// The three cases every row of a run is read by, and a narrowed run, each a phrase of the rule
+/// with the refusal its absence gives (#1348).
+const CASES: [(&str, &str); 8] = [
+    (
+        "- (a) A row that B holds alone is new, and a row that A holds alone is\n  removed: neither is compared, neither reads `SLOWER` and neither holds a\n  tag.",
+        "the rule does not set apart a row one side holds",
+    ),
+    (
+        "A\n  release's changelog entry names both lists when they are not empty",
+        "the rule does not name the new and removed rows",
+    ),
+    (
+        "For a release, a row not exact on both runs is judged for that\n  release by the timing record of `bench.yml`'s A/B for that row alone",
+        "the rule does not judge a release's row not exact on both runs by the timing",
+    ),
+    (
+        "Where that record holds no verdict of the row (a row the\n  timing comparison does not measure), the entry names it with every reading.",
+        "the rule does not say what a row the timing record holds no verdict of is",
+    ),
+    (
+        "A bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list.",
+        "the rule does not say how a removed bench target's rows are named",
+    ),
+    (
+        "- (c) Every other row is read by the counts",
+        "the rule does not read every other row by the counts",
+    ),
+    (
+        "A release's run counts every bench target",
+        "the rule does not count every target for a release",
+    ),
+    (
+        "A narrowed run is never read as level for a row it did not count",
+        "the rule reads a narrowed run as level for a row it did not count",
+    ),
+];
 
 /// How the table's section says the day the record holds entries from.
 const OPENS: &str = "The record opens on ";
@@ -185,7 +240,7 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
             }
             let win = format!("by more than {share} and by more than {floor}");
             if !rule.contains(&win) {
-                out.push(format!("the rule's `KEEP` does not read: {win}"));
+                out.push(format!("a timing's win does not read: {win}"));
             }
             // Each side in three layouts, a row read at its least (#1346), by the tool's option.
             if !rule.contains(LAYOUTS_AB) || !rule.contains("the least of its three") {
@@ -195,6 +250,42 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
             }
             if !tool.contains("\"--layouts\" =>") {
                 out.push("the comparison tool takes no `--layouts`".to_string());
+            }
+            // The counts are the judge, read by their bounds; a timing is no gate (#1348).
+            if !rule.contains(JUDGE) || !rule.contains("`gh workflow run speed-stage1.yml") {
+                out.push(
+                    "the rule does not name the counts of `speed-stage1.yml` as its judge"
+                        .to_string(),
+                );
+            }
+            for bound in COUNT_BOUNDS {
+                if !rule.contains(bound) {
+                    out.push(format!(
+                        "the rule does not read a row's counts by its bounds: {bound}"
+                    ));
+                }
+            }
+            for word in ["`SLOWER`", "`FASTER`", "`LEVEL`"] {
+                if !rule.contains(&format!("- {word}:")) {
+                    out.push(format!("the rule does not define the reading {word}"));
+                }
+            }
+            if !rule.contains(TIMING_NO_GATE) {
+                out.push("the rule does not say a timing on the quiet host is no gate".to_string());
+            }
+            if !rule.contains(UNSEEN) {
+                out.push("the rule does not say what the counts cannot see".to_string());
+            }
+            for (phrase, why) in CASES {
+                if !rule.contains(phrase) {
+                    out.push(why.to_string());
+                }
+            }
+            if rule.contains("is no reading: the pair is dispatched again") {
+                out.push("the rule still dispatches a row not exact again for ever".to_string());
+            }
+            if !rule.contains("**A change that claims no speed.**") {
+                out.push("the rule does not read a change that claims no speed".to_string());
             }
             if !rule.contains("rule 13") {
                 out.push("the rule does not send a trade of safety to rule 13".to_string());
@@ -495,7 +586,7 @@ fn a_record_out_of_form_is_refused_1183() {
                 "by more than 5% and by more than 50 ns",
                 "by more than 5%",
             ),
-            "the rule's `KEEP` does not read",
+            "a timing's win does not read",
         ),
         (
             planted(&doc, "| `REVERT` |", "| `UNDO` |"),
@@ -595,7 +686,7 @@ fn a_record_out_of_form_is_refused_1183() {
         let found = refusals(&doc, &moved);
         for words in [
             "does not state the tool's rule",
-            "the rule's `KEEP` does not read",
+            "a timing's win does not read",
         ] {
             assert!(
                 found.iter().any(|r| r.contains(words)),
@@ -645,5 +736,57 @@ fn the_bench_guide_and_the_root_guide_point_at_the_speed_record_1183() {
         ),
     ] {
         assert!(read(file).contains(name), "{file} names {name}");
+    }
+}
+
+/// The rule judges by the counts (#1348): `speed-stage1.yml` named as the judge, a row's three
+/// readings and their bounds, the three cases every row is read by (a row one side holds, a row
+/// not exact, every other row) and a narrowed run, what the counts cannot see, a change that
+/// claims no speed, and a timing on the quiet host no gate. Each is refused when taken out of the tree's own document.
+#[test]
+fn the_rule_judges_by_the_counts_and_a_timing_is_no_gate_1348() {
+    let doc = read(RECORD);
+    let tool = tool();
+    let found = refusals(&doc, &tool);
+    assert!(found.is_empty(), "{found:?}");
+    let mut plants: Vec<(&str, &str, &str)> = vec![
+        (JUDGE, "**The judge**", "as its judge"),
+        (
+            "`gh workflow run speed-stage1.yml",
+            "`gh workflow run bench.yml",
+            "as its judge",
+        ),
+        ("- `SLOWER`:", "- slower:", "the reading `SLOWER`"),
+        ("- `FASTER`:", "- faster:", "the reading `FASTER`"),
+        ("- `LEVEL`:", "- level:", "the reading `LEVEL`"),
+        (
+            TIMING_NO_GATE,
+            "A timing on the quiet host is the gate",
+            "is no gate",
+        ),
+        (UNSEEN, "**What a timing sees.**", "cannot see"),
+        (
+            "**A change that claims no speed.**",
+            "**A change.**",
+            "claims no speed",
+        ),
+    ];
+    for bound in COUNT_BOUNDS {
+        plants.push((bound, "rise", "by its bounds"));
+    }
+    for (phrase, why) in CASES {
+        plants.push((phrase, "a row", why));
+    }
+    plants.push((
+        "A heap count has no bound, since an allocation is never noise.",
+        "A heap count has no bound, since an allocation is never noise. A row whose\ncounts are not exact on the run is no reading: the pair is dispatched again.",
+        "dispatches a row not exact again for ever",
+    ));
+    for (from, to, words) in plants {
+        let found = refusals(&planted(&doc, from, to), &tool);
+        assert!(
+            found.iter().any(|r| r.contains(words)),
+            "`{from}` replaced: `{words}` not among {found:?}"
+        );
     }
 }

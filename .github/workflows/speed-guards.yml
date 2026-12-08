@@ -1,7 +1,7 @@
 name: speed-guards
 run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 
-# The guards of a speed change (#1344; docs/SPEED-LOOP.md, "The rule", item 7), run on its two
+# The guards of a speed change (#1344; docs/SPEED-LOOP.md, "The rule", item 5), run on its two
 # commits before it is measured: A (`base`, the commit without the change) and B (`head`, the
 # commit with it). Started by a dispatch alone; it gates nothing (no pull request, push or tag
 # starts it, no workflow calls it and no protection requires one of its jobs). Its logic is
@@ -41,7 +41,7 @@ on:
         description: B, the commit with the change - a full sha on a branch of this repository, or such a branch (the probe refuses a head of another repository)
         required: true
       rows:
-        description: The rows the change claims, by their Criterion ids (as run.json names them), separated by semicolons, an id holding spaces and commas (written into guards.json; the measurement itself is the quiet host's, docs/SPEED-LOOP.md)
+        description: The rows the change claims, by their Criterion ids (as run.json names them), separated by semicolons, an id holding spaces and commas (written into guards.json; the judge of the change is its counts on hosted runners, docs/SPEED-LOOP.md, "The rule")
         required: false
         default: ''
 

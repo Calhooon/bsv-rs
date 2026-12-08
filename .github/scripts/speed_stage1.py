@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """The counts of every bench row on a speed change's two commits (#1345).
 
-The quiet host's timing is the speed loop's scarce resource (`docs/SPEED-LOOP.md`). Before a
-change is timed, `.github/workflows/speed-stage1.yml` reads, on a hosted runner and for both
-commits, A (`base`) and B (`head`), two counts of every bench row that a machine's load does
+The counts are the speed loop's judge (`docs/SPEED-LOOP.md`, "The rule"; #1348), and no timing
+is: `.github/workflows/speed-stage1.yml` reads, on a hosted runner and for both commits, A (`base`) and B (`head`), two counts of every bench row that a machine's load does
 not move:
 
 - `instructions`: the instructions retired inside the row's timed routine, by `valgrind

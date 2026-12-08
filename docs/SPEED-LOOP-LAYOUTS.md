@@ -1,7 +1,8 @@
 # The measurement the speed loop's layouts rest on (#1346)
 
-[SPEED-LOOP.md](SPEED-LOOP.md), "The rule", judges each side of an A against
-B by the least of its three link layouts. This page holds the measurement of
+[SPEED-LOOP.md](SPEED-LOOP.md), "The rule", judges a change by its counts and
+takes a timing, when one is taken as a confirmation, as A against B with each
+side read at the least of its three link layouts. This page holds the measurement of
 2026-12-07 that rule rests on: its parameters and its tables, copied from the
 measurement's own record. The recipe of a layout is
 [benches/README.md](../benches/README.md), "Layouts"; the scripts are

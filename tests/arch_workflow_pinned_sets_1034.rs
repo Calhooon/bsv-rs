@@ -1783,7 +1783,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// alone, held by `arch_ci_scanning_1342.rs`).
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "831604e9c38f9a15"),
-    ("bench.yml", "jobs/benchmarks", "94ffb1fede3a8cf4"),
+    ("bench.yml", "jobs/benchmarks", "72a69b137d58ff48"),
     ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
     ("ci.yml", "jobs/dependents-plan", "4d605c35d09229f9"),
     ("nightly.yml", "jobs/bench", "631262bcd6997126"),

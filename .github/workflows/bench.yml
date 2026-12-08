@@ -8,7 +8,10 @@ name: Bench
 # tag before it publishes (build and scoreboard only; comparisons skip tag refs). A dispatch
 # with `-f bench_build_only=true` runs what a tag's call runs, on a branch: the benches are built
 # and the scoreboard runs, no benchmark is measured and no speed is compared, and the summary
-# says so in one sentence (the weekly run's dispatch, weekly.yml; #1247).
+# says so in one sentence (the weekly run's dispatch, weekly.yml; #1247). The A/B is the
+# scoreboard's timing and no gate: a speed change, and a release before its tag, are judged by
+# the counts of speed-stage1.yml (docs/SPEED-LOOP.md, "The rule"; RELEASING.md step 4, #1348);
+# its default base is the last published release, the base those counts read too.
 on:
   workflow_dispatch:
     inputs:
@@ -17,7 +20,7 @@ on:
         type: boolean
         default: false
       bench_base:
-        description: The A/B's base revision (default the newest v* tag by version among the head's ancestors, the head's own excepted)
+        description: The A/B's base revision (default the last published release among the head's ancestors - the newest v* tag by version of the head's kind, stable or prerelease, whose version crates.io serves, the head's own excepted)
         type: string
         default: ''
       bench_build_only:
@@ -85,9 +88,10 @@ jobs:
     # call, where it reads as not set, so only a dispatch that sets it turns the comparison off).
     if: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.bench_build_only != true }}
     runs-on: ubuntu-24.04
-    # The gate is an A/B on this one runner (#1107): the base (the bench_base input, a pull
-    # request's merge base, else the newest v* tag by version among the head's ancestors, a tag
-    # on the head itself excepted) and the head measured back
+    # The comparison is an A/B on this one runner (#1107), a timing record that holds no tag
+    # (the counts of speed-stage1.yml judge, #1348): the base (the bench_base input, a pull
+    # request's merge base, else the last published release among the head's ancestors, named by
+    # .github/scripts/published_base.py, #1348) and the head measured back
     # to back, medians compared, so the CPU model and the runner's load cancel. A row over +5%
     # in attempt 1 is measured again, the head before the base; it fails only over +5% and over 50 ns
     # in both, and over +5% in both but not over 50 ns in both it is unresolved (exit 5, named).
@@ -189,18 +193,21 @@ jobs:
             base=$(git merge-base "$PR_BASE" HEAD)
             why="the pull request's merge base"
           else
-            # The newest v* tag by version (a prerelease before its release) that is an ancestor
-            # of the head and not on the head: the last release of the head's own line, whose
-            # tree holds the head's benches. `git describe HEAD^` named the nearest tag behind
-            # one parent instead: on main's merge of the 0.9 line that was v0.8.17, a tree with
-            # four of the nine benches (#1247).
-            tag=$(git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname | sed -n 1p)
-            if [ -z "$tag" ]; then
-              echo "::error::no v* tag among the head's ancestors: nothing to compare (name a base with -f bench_base=<rev>)"
+            # The last published release behind the head (#1348): the newest v* tag by version
+            # of the head's kind (a stable head's a stable tag) that is an ancestor of the head
+            # and not on the head, and whose version crates.io serves unyanked, the base RELEASING.md step 4's
+            # counts read too, by the one script. A tag never published (v0.9.2) is no base.
+            # `git describe HEAD^` named the nearest tag behind one parent instead: on main's
+            # merge of the 0.9 line that was v0.8.17, a tree with four of the nine benches (#1247).
+            curl -fsS --retry 3 --max-time 60 -o "$RUNNER_TEMP/index.jsonl" https://index.crates.io/bs/v-/bsv-rs
+            status=0
+            tag=$(python3 -I -B .github/scripts/published_base.py --head HEAD --index "$RUNNER_TEMP/index.jsonl") || status=$?
+            if [ "$status" -ne 0 ] || [ -z "$tag" ]; then
+              echo "::error::no published release among the head's ancestors could be named (exit $status): nothing to compare (name a base with -f bench_base=<rev>)"
               exit 2
             fi
             base=$(git rev-parse --verify "$tag^{commit}")
-            why="the newest v* tag by version among the head's ancestors, $tag"
+            why="the last published release among the head's ancestors, $tag"
           fi
           if [ "$base" = "$(git rev-parse HEAD)" ]; then
             echo "::error::the base $base is the head: nothing to compare (name another with -f bench_base=<rev>)"
@@ -414,9 +421,9 @@ jobs:
           PY
 
   # The head's p99 against this runner's entry in benches/baseline.json (the scoreboard's
-  # record), from the saved run: informational, since the A/B above is the gate (#1107). It
-  # runs only where the entry exists; on any other runner it shows skipped, its name carrying
-  # the runner's key, never green.
+  # record), from the saved run: informational, as the A/B above is (#1107; the counts of
+  # speed-stage1.yml judge, #1348). It runs only where the entry exists; on any other runner it
+  # shows skipped, its name carrying the runner's key, never green.
   baseline:
     name: "Baseline comparison (${{ needs.benchmarks.outputs.machine || 'no run measured' }})"
     needs: benchmarks
@@ -474,7 +481,7 @@ jobs:
           echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "said=true" >> "$GITHUB_OUTPUT"
           if [ "$status" -eq 1 ]; then
-            echo "::warning::$over p99 rows over +5% against the record; memory line failed: $memory; the A/B is the gate, this comparison is informational"
+            echo "::warning::$over p99 rows over +5% against the record; memory line failed: $memory; the A/B is the comparison, this one is informational"
             exit 0
           fi
           exit "$status"

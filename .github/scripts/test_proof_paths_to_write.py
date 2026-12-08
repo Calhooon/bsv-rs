@@ -90,6 +90,7 @@ OUTSIDE = {
     ".github/scripts/links_check.py": "reads the tree and writes nothing",
     ".github/scripts/package_size.py": "reads the package cargo writes and writes nothing of its own",
     ".github/scripts/proof_lint_cells.py": "reads two commits and writes nothing",
+    ".github/scripts/published_base.py": "reads the tags and the registry's index and prints a tag, writing nothing",
     ".github/scripts/proof_mutant_listing.py": "reads two commits and writes nothing",
     ".github/scripts/line.sh": "prints the line and writes nothing",
     ".github/scripts/semver_rule.sh": "prints the rule and writes nothing",
