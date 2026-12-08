@@ -188,6 +188,29 @@ fn an_x_bsv_payment_value_over_the_ordinary_cap_is_read_1489() {
 }
 
 #[test]
+fn the_payment_header_ceiling_applies_in_any_case_of_its_name_1489() {
+    // The larger ceiling keys on the payment header's name without regard to
+    // case; a value over the ordinary 32 KiB cap under `X-BSV-Payment` reads,
+    // while the same value under a near name takes the ordinary cap and is
+    // refused.
+    let payment = HttpRequest {
+        headers: vec![("X-BSV-Payment".into(), "A".repeat(40_000))],
+        ..base()
+    };
+    let read = HttpRequest::from_payload(&payment.to_payload()).unwrap();
+    assert_eq!(read.headers, payment.headers);
+
+    let near = HttpRequest {
+        headers: vec![("x-bsv-paymenx".into(), "A".repeat(40_000))],
+        ..base()
+    };
+    assert_eq!(
+        words(HttpRequest::from_payload(&near.to_payload())),
+        "Authenticated request header value exceeds its byte limit"
+    );
+}
+
+#[test]
 fn the_aggregate_header_bytes_cap_is_refused_1489() {
     // Nine headers, each value within the per-value cap, together past 256 KiB.
     let headers = (0..9)

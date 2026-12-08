@@ -5,7 +5,7 @@ use crate::primitives::bounded_capacity;
 use crate::{Error, Result};
 
 // The request reader's caps, the reference's constants
-// (ts-stack SimplifiedFetchTransport.ts:25-33, used at :595-676).
+// (ts-stack@edf6e03 SimplifiedFetchTransport.ts:25-33, used at :595-676).
 const MAX_REQUEST_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 const MAX_REQUEST_BODY_BYTES: i64 = 16 * 1024 * 1024;
 const MAX_REQUEST_METHOD_BYTES: i64 = 32;
