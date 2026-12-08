@@ -144,6 +144,13 @@ impl LinkMeter<'_> {
     /// #749 fold-c); the form dimension is the opt-in `max_linked_form_heap_bytes`
     /// (every link counted, a distinct parent included), `form` zero and unchecked
     /// unless the caller set that bound.
+    ///
+    /// On a shared pool the opt-in whole-form ceiling is a per-link cap beside
+    /// the pool (`form` is zero unless the caller set it on the budget), so a
+    /// deep chain of distinct parents is bounded through the budget door too
+    /// (bsv-rs #749); the pool bounds the TOTAL heap of every link sharing it,
+    /// so a service linking many untrusted answers at once caps its peak heap
+    /// against one handle, not each link alone.
     pub(super) fn charge(&mut self, wire: u64, heap: u64, form: u64) -> Result<()> {
         match self {
             LinkMeter::PerLink {
@@ -154,24 +161,9 @@ impl LinkMeter<'_> {
                 heap_used,
                 form_used,
             } => {
-                *wire_used = wire_used.saturating_add(wire);
-                if let Some(b) = wire_budget {
-                    if *wire_used > *b {
-                        return Err(wire_limit_error(*b));
-                    }
-                }
-                *heap_used = heap_used.saturating_add(heap);
-                if let Some(b) = heap_budget {
-                    if *heap_used > *b {
-                        return Err(heap_limit_error(*b));
-                    }
-                }
-                *form_used = form_used.saturating_add(form);
-                if let Some(b) = form_budget {
-                    if *form_used > *b {
-                        return Err(form_limit_error(*b));
-                    }
-                }
+                charge_wire(wire_budget, wire_used, wire)?;
+                charge_heap(heap_budget, heap_used, heap)?;
+                charge_form(form_budget, form_used, form)?;
                 Ok(())
             }
             LinkMeter::Shared {
@@ -183,33 +175,47 @@ impl LinkMeter<'_> {
                 form_used,
                 reservation,
             } => {
-                *wire_used = wire_used.saturating_add(wire);
-                if let Some(cap) = per_link_wire {
-                    if *wire_used > *cap {
-                        return Err(wire_limit_error(*cap));
-                    }
-                }
-                *heap_used = heap_used.saturating_add(heap);
-                if let Some(cap) = per_link_heap {
-                    if *heap_used > *cap {
-                        return Err(heap_limit_error(*cap));
-                    }
-                }
-                // The opt-in whole-form ceiling, a per-link cap beside the pool
-                // (`form` is zero unless the caller set it on the budget), so a
-                // deep chain of distinct parents is bounded through the budget
-                // door too (bsv-rs #749).
-                *form_used = form_used.saturating_add(form);
-                if let Some(cap) = per_link_form {
-                    if *form_used > *cap {
-                        return Err(form_limit_error(*cap));
-                    }
-                }
-                // The pool bounds the TOTAL heap of every link sharing it, so a
-                // service linking many untrusted answers at once caps its peak
-                // heap against one handle, not each link alone.
+                charge_wire(per_link_wire, wire_used, wire)?;
+                charge_heap(per_link_heap, heap_used, heap)?;
+                charge_form(per_link_form, form_used, form)?;
                 reservation.charge(heap)
             }
         }
     }
+}
+
+/// A link's wire dimension in [`LinkMeter::charge`]: its use grows
+/// by `wire` and is refused the moment it passes `wire_budget`.
+fn charge_wire(wire_budget: &mut Option<u64>, wire_used: &mut u64, wire: u64) -> Result<()> {
+    *wire_used = wire_used.saturating_add(wire);
+    if let Some(b) = wire_budget {
+        if *wire_used > *b {
+            return Err(wire_limit_error(*b));
+        }
+    }
+    Ok(())
+}
+
+/// A link's heap dimension in [`LinkMeter::charge`]: its use grows
+/// by `heap` and is refused the moment it passes `heap_budget`.
+fn charge_heap(heap_budget: &mut Option<u64>, heap_used: &mut u64, heap: u64) -> Result<()> {
+    *heap_used = heap_used.saturating_add(heap);
+    if let Some(b) = heap_budget {
+        if *heap_used > *b {
+            return Err(heap_limit_error(*b));
+        }
+    }
+    Ok(())
+}
+
+/// A link's opt-in form dimension in [`LinkMeter::charge`]: its use
+/// grows by `form` and is refused the moment it passes `form_budget`.
+fn charge_form(form_budget: &mut Option<u64>, form_used: &mut u64, form: u64) -> Result<()> {
+    *form_used = form_used.saturating_add(form);
+    if let Some(b) = form_budget {
+        if *form_used > *b {
+            return Err(form_limit_error(*b));
+        }
+    }
+    Ok(())
 }

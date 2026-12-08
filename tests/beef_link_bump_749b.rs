@@ -204,3 +204,89 @@ fn an_honest_single_proven_parent_links_under_the_default_bound_749b() {
         .expect("an honest single-proof BEEF links under the default bound");
     assert_eq!(tx.id(), subject_txid);
 }
+
+/// One parent with `outputs` outputs, proven by its own BUMP when `proven`,
+/// and an unproven subject spending every one of them (the parent, one empty
+/// input and `outputs` one-byte-locked outputs, is never of the length
+/// `is_ambiguous_merkle_leaf` sets aside, so its proof is always attached):
+/// the parent is linked in full once and handed to each later input as a stub.
+/// Returns the BEEF's bytes and the subject's txid.
+fn repeat_parent_beef(outputs: u32, proven: bool) -> (Vec<u8>, String) {
+    let mut parent = Transaction::new();
+    let mut pin = TransactionInput::new("22".repeat(32).parse().unwrap(), 0);
+    pin.unlocking_script = Some(UnlockingScript::new());
+    parent.inputs_mut().push(pin);
+    for _ in 0..outputs {
+        parent
+            .outputs_mut()
+            .push(TransactionOutput::new(SATS, op_true()));
+    }
+    let mut beef = Beef::new();
+    let bump_index =
+        proven.then(|| beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 800_000)));
+    beef.merge_raw_tx(parent.to_binary(), bump_index)
+        .expect("the parent is one transaction");
+    let mut subject = Transaction::new();
+    for vout in 0..outputs {
+        let mut input = TransactionInput::new(parent.txid(), vout);
+        input.unlocking_script = Some(UnlockingScript::new());
+        subject.inputs_mut().push(input);
+    }
+    subject
+        .outputs_mut()
+        .push(TransactionOutput::new(SATS, op_true()));
+    let subject_txid = subject.id();
+    beef.merge_raw_tx(subject.to_binary(), None)
+        .expect("the subject is one transaction");
+    (
+        beef.to_binary().expect("the BEEF is writable"),
+        subject_txid,
+    )
+}
+
+/// The least heap budget under which the BEEF links: the heap its link charges.
+fn heap_charged(bytes: &[u8], subject: &str) -> u64 {
+    let links = |budget: u64| {
+        let limits = BeefLinkLimits::unbounded().with_max_link_heap_bytes(Some(budget));
+        Transaction::from_beef_with_limits(bytes, Some(subject.parse().unwrap()), &limits).is_ok()
+    };
+    let (mut refused, mut linked) = (0u64, 1u64 << 24);
+    assert!(links(linked), "the fixture links under 16 MiB of heap");
+    if links(refused) {
+        return 0;
+    }
+    while linked - refused > 1 {
+        let middle = refused + (linked - refused) / 2;
+        if links(middle) {
+            linked = middle;
+        } else {
+            refused = middle;
+        }
+    }
+    linked
+}
+
+#[test]
+fn a_stub_is_charged_the_proof_it_carries_at_the_map_and_at_every_repeat_1321() {
+    // A proven parent spent once holds its proof twice (the parent linked in
+    // full and the stub kept for later inputs), so that link charges two
+    // proofs. Spent three times, it holds it four times: the two repeat inputs
+    // each clone the stub with its proof. The same three inputs over an
+    // unproven parent charge the two repeat stubs alone. So the proofs in the
+    // three-input link are its charge less the unproven one's, and they are
+    // twice the one-input link's: a stub charged without its proof gives one
+    // proof there, the equal of the one-input link's.
+    let (once, once_subject) = repeat_parent_beef(1, true);
+    let (thrice, thrice_subject) = repeat_parent_beef(3, true);
+    let (bare, bare_subject) = repeat_parent_beef(3, false);
+    let two_proofs = heap_charged(&once, &once_subject);
+    let four_proofs_and_stubs = heap_charged(&thrice, &thrice_subject);
+    let stubs = heap_charged(&bare, &bare_subject);
+    assert!(two_proofs > 0, "a proven parent's proof is charged");
+    assert!(stubs > 0, "a repeat input's stub is charged");
+    assert_eq!(
+        four_proofs_and_stubs - stubs,
+        2 * two_proofs,
+        "each repeat stub and the kept stub are charged the proof they carry"
+    );
+}
