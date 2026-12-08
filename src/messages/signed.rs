@@ -150,13 +150,7 @@ pub fn sign_with(
 /// assert!(valid);
 /// ```
 pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Result<bool> {
-    // Minimum length check: version(4) + sender(33) + recipient_marker(1) + keyID(32) + min_sig(8)
-    if sig.len() < 78 {
-        return Err(Error::MessageError(format!(
-            "signature too short: expected at least 78 bytes, got {}",
-            sig.len()
-        )));
-    }
+    check_signature_length(sig)?;
 
     let mut offset = 0;
 
@@ -164,12 +158,7 @@ pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Res
     let version = &sig[offset..offset + 4];
     offset += 4;
 
-    if version != SIGNED_VERSION {
-        return Err(Error::MessageVersionMismatch {
-            expected: hex::encode(SIGNED_VERSION),
-            actual: hex::encode(version),
-        });
-    }
+    check_signed_version(version)?;
 
     // Parse sender public key (33 bytes)
     let sender_pubkey = PublicKey::from_bytes(&sig[offset..offset + 33])?;
@@ -202,23 +191,75 @@ pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Res
         let expected_pubkey_rest = &sig[offset..offset + 32];
         offset += 32;
 
-        // Reconstruct full expected public key
-        let mut expected_pubkey_bytes = [0u8; 33];
-        expected_pubkey_bytes[0] = recipient_first_byte;
-        expected_pubkey_bytes[1..].copy_from_slice(expected_pubkey_rest);
-
-        // Verify the recipient matches: the bytes against the verifier's
-        // compressed key, as the reference compares their hex
-        // (`SignedMessage.ts:85-97`), so bytes that are no key are a mismatch
-        // there and here (#550)
-        if verifier_pubkey.to_compressed() != expected_pubkey_bytes {
-            return Err(Error::MessageRecipientMismatch {
-                expected: hex::encode(expected_pubkey_bytes),
-                actual: hex::encode(verifier_pubkey.to_compressed()),
-            });
-        }
+        check_recipient(recipient_first_byte, expected_pubkey_rest, &verifier_pubkey)?;
     }
 
+    check_form_length(sig, offset)?;
+
+    // Parse key ID (32 bytes)
+    let key_id = &sig[offset..offset + 32];
+    offset += 32;
+
+    // Parse the signature (remaining bytes) and the invoice number, derive the
+    // expected signing public key, then hash the message and verify
+    let (signature, invoice_number) = read_signature_part(sig, offset, key_id)?;
+    let signing_pubkey = sender_pubkey.derive_child(&verifier_privkey, &invoice_number)?;
+    let message_hash = sha256(message);
+    Ok(signing_pubkey.verify(&message_hash, &signature))
+}
+
+/// Refuses a signature shorter than the shortest wire form: version(4) +
+/// sender(33) + recipient marker(1) + key ID(32) + a DER of 8 bytes.
+fn check_signature_length(sig: &[u8]) -> Result<()> {
+    // Minimum length check: version(4) + sender(33) + recipient_marker(1) + keyID(32) + min_sig(8)
+    if sig.len() < 78 {
+        return Err(Error::MessageError(format!(
+            "signature too short: expected at least 78 bytes, got {}",
+            sig.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses a signature whose version bytes are not BRC-77's.
+fn check_signed_version(version: &[u8]) -> Result<()> {
+    if version != SIGNED_VERSION {
+        return Err(Error::MessageVersionMismatch {
+            expected: hex::encode(SIGNED_VERSION),
+            actual: hex::encode(version),
+        });
+    }
+    Ok(())
+}
+
+/// Rebuilds the recipient key a signature names from its prefix byte and the
+/// 32 bytes after it, and refuses one that is not the verifier's.
+fn check_recipient(
+    recipient_first_byte: u8,
+    expected_pubkey_rest: &[u8],
+    verifier_pubkey: &PublicKey,
+) -> Result<()> {
+    // Reconstruct full expected public key
+    let mut expected_pubkey_bytes = [0u8; 33];
+    expected_pubkey_bytes[0] = recipient_first_byte;
+    expected_pubkey_bytes[1..].copy_from_slice(expected_pubkey_rest);
+
+    // Verify the recipient matches: the bytes against the verifier's
+    // compressed key, as the reference compares their hex
+    // (`SignedMessage.ts:85-97`), so bytes that are no key are a mismatch
+    // there and here (#550)
+    if verifier_pubkey.to_compressed() != expected_pubkey_bytes {
+        return Err(Error::MessageRecipientMismatch {
+            expected: hex::encode(expected_pubkey_bytes),
+            actual: hex::encode(verifier_pubkey.to_compressed()),
+        });
+    }
+    Ok(())
+}
+
+/// Refuses a signature too short to hold the key ID and a DER of at least 8
+/// bytes after the recipient form read up to `offset`.
+fn check_form_length(sig: &[u8], offset: usize) -> Result<()> {
     // The recipient form is read: the key ID and a DER of at least 8 bytes
     // must follow (78 bytes for the anyone form, 110 for a named recipient)
     let min_len = offset + 32 + 8;
@@ -229,25 +270,23 @@ pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Res
             sig.len()
         )));
     }
+    Ok(())
+}
 
-    // Parse key ID (32 bytes)
-    let key_id = &sig[offset..offset + 32];
-    offset += 32;
-
-    // Parse signature (remaining bytes)
+/// Reads the DER signature after `offset` and the invoice number of the key
+/// ID that derives the signing key.
+fn read_signature_part(
+    sig: &[u8],
+    offset: usize,
+    key_id: &[u8],
+) -> Result<(crate::primitives::Signature, String)> {
     let signature_der = &sig[offset..];
     let signature = crate::primitives::Signature::from_der(signature_der)?;
 
     // Recreate invoice number and derive signing key
     let key_id_base64 = to_base64(key_id);
     let invoice_number = format!("2-message signing-{key_id_base64}");
-
-    // Derive the expected signing public key
-    let signing_pubkey = sender_pubkey.derive_child(&verifier_privkey, &invoice_number)?;
-
-    // Hash message and verify
-    let message_hash = sha256(message);
-    Ok(signing_pubkey.verify(&message_hash, &signature))
+    Ok((signature, invoice_number))
 }
 
 #[cfg(test)]

@@ -155,15 +155,7 @@ pub fn encrypt_with(
 /// assert_eq!(plaintext, b"Secret");
 /// ```
 pub fn decrypt(ciphertext: &[u8], recipient: &PrivateKey) -> Result<Vec<u8>> {
-    // Minimum length: version(4) + sender(33) + recipient(33) + keyID(32) + IV(32) + tag(16) = 150
-    let min_length = 4 + 33 + 33 + 32 + 32 + 16;
-    if ciphertext.len() < min_length {
-        return Err(Error::MessageError(format!(
-            "message too short: expected at least {} bytes, got {} bytes",
-            min_length,
-            ciphertext.len()
-        )));
-    }
+    check_message_length(ciphertext)?;
 
     let mut offset = 0;
 
@@ -171,12 +163,7 @@ pub fn decrypt(ciphertext: &[u8], recipient: &PrivateKey) -> Result<Vec<u8>> {
     let version = &ciphertext[offset..offset + 4];
     offset += 4;
 
-    if version != ENCRYPTED_VERSION {
-        return Err(Error::MessageVersionMismatch {
-            expected: hex::encode(ENCRYPTED_VERSION),
-            actual: hex::encode(version),
-        });
-    }
+    check_encrypted_version(version)?;
 
     // Parse sender public key (33 bytes)
     let sender_pubkey = PublicKey::from_bytes(&ciphertext[offset..offset + 33])?;
@@ -224,6 +211,32 @@ pub fn decrypt(ciphertext: &[u8], recipient: &PrivateKey) -> Result<Vec<u8>> {
 
     // Decrypt the message
     symmetric_key.decrypt(encrypted)
+}
+
+/// Refuses a message shorter than 150 bytes: its fixed fields and the IV
+/// and tag of an empty AES-GCM payload.
+fn check_message_length(ciphertext: &[u8]) -> Result<()> {
+    // Minimum length: version(4) + sender(33) + recipient(33) + keyID(32) + IV(32) + tag(16) = 150
+    let min_length = 4 + 33 + 33 + 32 + 32 + 16;
+    if ciphertext.len() < min_length {
+        return Err(Error::MessageError(format!(
+            "message too short: expected at least {} bytes, got {} bytes",
+            min_length,
+            ciphertext.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses a message whose version bytes are not BRC-78's.
+fn check_encrypted_version(version: &[u8]) -> Result<()> {
+    if version != ENCRYPTED_VERSION {
+        return Err(Error::MessageVersionMismatch {
+            expected: hex::encode(ENCRYPTED_VERSION),
+            actual: hex::encode(version),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

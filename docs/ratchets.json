@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "source_commit": "cc2c2e959316914133c0f3b3c1631039cd896693",
+  "source_commit": "c2f1d3348fc23cc07186d68243af83671932a568",
   "toolchain": "1.95.0",
   "metrics": {
     "files_over_800": 0,
     "unwrap_expect": 6,
-    "functions_over_60": 39,
+    "functions_over_60": 35,
     "cognitive_complexity_over_25": 0,
     "missing_docs": 0,
     "duplicate_windows_40": 7029,
