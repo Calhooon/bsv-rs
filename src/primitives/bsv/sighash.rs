@@ -176,6 +176,33 @@ pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
     // Version (4 bytes, signed LE)
     let version = reader.read_i32_le()?;
 
+    let inputs = read_inputs(&mut reader)?;
+    let outputs = read_outputs(&mut reader)?;
+
+    // Locktime (4 bytes LE)
+    let locktime = reader.read_u32_le()?;
+
+    // Consume the whole buffer or refuse: a trailing byte means the input is
+    // not exactly one transaction. The sibling transaction readers already
+    // refuse trailing bytes; this door did not (bsv-rs #843).
+    if !reader.is_empty() {
+        return Err(Error::CryptoError(format!(
+            "trailing bytes after transaction: {} byte(s) remain",
+            reader.remaining()
+        )));
+    }
+
+    Ok(RawTransaction {
+        version,
+        inputs,
+        outputs,
+        locktime,
+    })
+}
+
+/// The inputs of a transaction, read from their count on, as
+/// [`parse_transaction`] reads them.
+fn read_inputs(reader: &mut Reader<'_>) -> Result<Vec<TxInput>> {
     // Input count (varint)
     let input_count = reader.read_var_int_num()?;
     // Each input is >= 41 bytes (txid 32 + vout 4 + script len 1 + sequence 4);
@@ -205,6 +232,12 @@ pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
         });
     }
 
+    Ok(inputs)
+}
+
+/// The outputs of a transaction, read from their count on, as
+/// [`parse_transaction`] reads them.
+fn read_outputs(reader: &mut Reader<'_>) -> Result<Vec<TxOutput>> {
     // Output count (varint)
     let output_count = reader.read_var_int_num()?;
     // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
@@ -221,25 +254,7 @@ pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
         outputs.push(TxOutput { satoshis, script });
     }
 
-    // Locktime (4 bytes LE)
-    let locktime = reader.read_u32_le()?;
-
-    // Consume the whole buffer or refuse: a trailing byte means the input is
-    // not exactly one transaction. The sibling transaction readers already
-    // refuse trailing bytes; this door did not (bsv-rs #843).
-    if !reader.is_empty() {
-        return Err(Error::CryptoError(format!(
-            "trailing bytes after transaction: {} byte(s) remain",
-            reader.remaining()
-        )));
-    }
-
-    Ok(RawTransaction {
-        version,
-        inputs,
-        outputs,
-        locktime,
-    })
+    Ok(outputs)
 }
 
 // ============================================================================

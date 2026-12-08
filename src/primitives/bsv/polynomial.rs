@@ -267,26 +267,7 @@ impl Polynomial {
     /// assert_eq!(y, BigNumber::zero());
     /// ```
     pub fn value_at(&self, x: &BigNumber) -> BigNumber {
-        let p = BigNumber::secp256k1_prime();
-
-        // Use only threshold points
-        let used = &self.points[..std::cmp::min(self.points.len(), self.threshold)];
-        let n = used.len();
-
-        // The numerators N_i = Π(j≠i) (x - x_j) mod P, by the products of
-        // the factors before i and after i (a zero factor needs no inverse).
-        let factors: Vec<BigNumber> = used.iter().map(|pt| x.sub(&pt.x).modulo(&p)).collect();
-        let mut numerators = Vec::with_capacity(n);
-        let mut before = BigNumber::one();
-        for factor in &factors {
-            numerators.push(before.clone());
-            before = before.mul(factor).modulo(&p);
-        }
-        let mut after = BigNumber::one();
-        for (numerator, factor) in numerators.iter_mut().zip(&factors).rev() {
-            *numerator = numerator.mul(&after).modulo(&p);
-            after = after.mul(factor).modulo(&p);
-        }
+        let (p, used, n, numerators) = self.numerators_at(x);
 
         // The denominators D_i = Π(j≠i) (x_i - x_j) mod P: of the x
         // coordinates alone. Zero exactly when x_i repeats among the points.
@@ -331,6 +312,37 @@ impl Polynomial {
         }
 
         y
+    }
+
+    /// The field's prime, the points used (the leading `threshold` of them),
+    /// their count and the numerators of the Lagrange terms at `x`, as
+    /// [`value_at`](Self::value_at) reads them.
+    fn numerators_at(
+        &self,
+        x: &BigNumber,
+    ) -> (BigNumber, &[PointInFiniteField], usize, Vec<BigNumber>) {
+        let p = BigNumber::secp256k1_prime();
+
+        // Use only threshold points
+        let used = &self.points[..std::cmp::min(self.points.len(), self.threshold)];
+        let n = used.len();
+
+        // The numerators N_i = Π(j≠i) (x - x_j) mod P, by the products of
+        // the factors before i and after i (a zero factor needs no inverse).
+        let factors: Vec<BigNumber> = used.iter().map(|pt| x.sub(&pt.x).modulo(&p)).collect();
+        let mut numerators = Vec::with_capacity(n);
+        let mut before = BigNumber::one();
+        for factor in &factors {
+            numerators.push(before.clone());
+            before = before.mul(factor).modulo(&p);
+        }
+        let mut after = BigNumber::one();
+        for (numerator, factor) in numerators.iter_mut().zip(&factors).rev() {
+            *numerator = numerator.mul(&after).modulo(&p);
+            after = after.mul(factor).modulo(&p);
+        }
+
+        (p, used, n, numerators)
     }
 }
 

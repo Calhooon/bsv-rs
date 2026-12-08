@@ -144,17 +144,7 @@ impl TxSighashCache {
             };
             // Exactly the bytes write_script_code_original writes, including
             // its declared length prefix on a truncated push.
-            let mut separators = 0;
-            let mut pc = 0;
-            loop {
-                let (op, next) = get_op(subscript, pc);
-                pc = next;
-                match op {
-                    Some(0xab) => separators += 1,
-                    Some(_) => {}
-                    None => break,
-                }
-            }
+            let (separators, pc) = original_script_code_walk(subscript);
             let script_bytes =
                 varint_size((subscript.len() - separators) as u64) + (pc - separators) as u64;
             let outputs = match base {
@@ -414,6 +404,25 @@ pub(crate) fn after_last_code_separator(script: &[u8]) -> &[u8] {
         pc = next;
     }
     script.get(begin..).unwrap_or(&[])
+}
+
+/// The code separators in `subscript` and the position its opcode walk
+/// stops at, from which [`TxSighashCache::hashing_work`] counts the
+/// scriptCode bytes of the original digest.
+#[cfg(any(feature = "script", test))]
+fn original_script_code_walk(subscript: &[u8]) -> (usize, usize) {
+    let mut separators = 0;
+    let mut pc = 0;
+    loop {
+        let (op, next) = get_op(subscript, pc);
+        pc = next;
+        match op {
+            Some(0xab) => separators += 1,
+            Some(_) => {}
+            None => break,
+        }
+    }
+    (separators, pc)
 }
 
 /// `CScript::GetOp2` (`script.h:164-195`): the opcode at `pc` and the
