@@ -1,7 +1,8 @@
 //! The reference's canonical CompactSize read (`readVarIntNumStrict`,
 //! ts-stack `packages/sdk/src/primitives/readVarIntNumStrict.ts`), shared by the
-//! BRC-104 request reader (`transports::http::payload`) and the authenticated
-//! response reader (`clients::response`): the minimal form for the value, the
+//! BRC-104 request reader (`transports::http::payload`), the authenticated
+//! response reader (`clients::response`) and the BRC-52 certificate reader
+//! (`certificates::certificate_binary`): the minimal form for the value, the
 //! legacy `-1` sentinel only when `signed`, and a value past `2^53 - 1` refused
 //! in the reference's words.
 
