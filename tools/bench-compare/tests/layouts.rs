@@ -137,7 +137,8 @@ fn the_binary_refuses_mixed_layout_counts_and_misplaced_options_1346() {
 /// of this tool's tests runs them: each script parses as Python 3.9 and refuses an older one in
 /// words, a bad argument is refused in words, and a layout run, ended or failed, leaves the
 /// bench sources newer than every binary it relinked, so a later plain `--measure` in that
-/// target folder times the tree as cargo builds it.
+/// target folder times the tree as cargo builds it; and the bench executables and the
+/// comparison tool are the ones cargo's JSON answer names, wherever cargo wrote them.
 #[test]
 fn the_layout_scripts_own_tests_pass_1346() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../layouts");
@@ -149,5 +150,5 @@ fn the_layout_scripts_own_tests_pass_1346() {
         .expect("python3 runs");
     let text = String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("Ran 7 tests"), "{text}");
+    assert!(text.contains("Ran 19 tests"), "{text}");
 }

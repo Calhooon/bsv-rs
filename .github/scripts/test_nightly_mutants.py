@@ -303,6 +303,30 @@ class ScoreTests(unittest.TestCase):
             nightly.run(argparse.Namespace(output=self.root))
 
 
+class TheTestBinaryWhereverCargoWroteIt1346(unittest.TestCase):
+    """A log's test binary is read from cargo's `Running` line in both folders cargo writes
+    test executables to: `debug/deps` before cargo 1.100, `debug/build/<package>/<hash>/out`
+    since; a build script and the compiler's own lines name none."""
+
+    def names(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "0.log"
+            path.write_text(text)
+            return nightly.log_names(path)
+
+    def test_the_binary_under_deps_and_under_the_build_folder_1346(self):
+        for log in (
+            "     Running `/home/runner/target/debug/build/x-1/build-script-build`\n"
+            "     Running `/home/runner/target/debug/deps/wire_codec-1a2b '--skip=x'`\n",
+            "     Running `/home/runner/.rustup/toolchains/x/bin/rustc --crate-name wire_codec "
+            "--out-dir /home/runner/target/debug/build/bsv-rs/1a2b/out`\n"
+            "     Running `/home/runner/target/debug/build/bsv-rs/1a2b/out/wire_codec-1a2b '--skip=x'`\n"
+            "     Running `/home/runner/target/debug/build/bsv-rs/3c4d/out/build_script_build`\n",
+        ):
+            with self.subTest(log=log):
+                self.assertEqual(self.names(log)["binary"], "wire_codec-1a2b")
+
+
 class TimeoutReRun781(unittest.TestCase):
     """#781 (the keeper's word of 2026-11-04 15:2xZ): a mutant that times out is re-run
     once alone; a second timeout is a row outside the denominator, never a survivor nor a

@@ -20,7 +20,7 @@
 //! The tool's verdicts (median, threshold, two attempts, both sides slowed alike) are pinned by
 //! `tools/bench-compare`'s own tests (`src/tests.rs`, `src/memory_tests.rs`, `src/only_tests.rs`,
 //! `src/layouts_tests.rs`, `tests/ab.rs`, `tests/from_run.rs`, `tests/layouts.rs`,
-//! `tests/memory_line.rs`, `tests/only.rs`, `tests/summary.rs`),
+//! `tests/measure_cargo_args.rs`, `tests/memory_line.rs`, `tests/only.rs`, `tests/path_to_write.rs`, `tests/summary.rs`),
 //! which `bench.yml` runs
 //! and, since #1247, the `lint` job of `ci.yml` on every pull request;
 //! this file holds the workflow's shape on every pull request. Read at the string level; no
