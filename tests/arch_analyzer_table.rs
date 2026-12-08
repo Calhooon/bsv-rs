@@ -131,6 +131,7 @@ const ANALYZERS: &[(&str, &[Program])] = &[
     ("guides", &[Program::Python("guides_check.py")]),
     ("links", &[Program::Python("links_check.py")]),
     ("landing commit", &[Program::Python("landing_commit.py")]),
+    ("package size", &[Program::Python("package_size.py")]),
     ("ratchet", &[Program::PathSuffix("tools/ratchet/run")]),
 ];
 

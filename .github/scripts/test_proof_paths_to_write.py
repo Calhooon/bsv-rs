@@ -88,6 +88,7 @@ OUTSIDE = {
     ".github/scripts/landing_commit.py": "reads an event file and writes nothing",
     ".github/scripts/line_summary.py": "writes CHANGELOG.md at the repository's root, no path given",
     ".github/scripts/links_check.py": "reads the tree and writes nothing",
+    ".github/scripts/package_size.py": "reads the package cargo writes and writes nothing of its own",
     ".github/scripts/proof_lint_cells.py": "reads two commits and writes nothing",
     ".github/scripts/proof_mutant_listing.py": "reads two commits and writes nothing",
     ".github/scripts/line.sh": "prints the line and writes nothing",
