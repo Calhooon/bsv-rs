@@ -32,7 +32,11 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # doubled or read at another commit, the cells read with more than one toolchain, valgrind or
 # recipe).
 #
-#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>']
+# The input `benches` narrows the run to the bench targets it names (empty, every one): the plan
+# refuses a name that is no target it reads, before any job starts, naming the targets; the
+# comparison judges the named targets' rows alone and names the targets it did not run.
+#
+#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>']
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +48,10 @@ on:
         required: true
       rows:
         description: The rows the change claims, by their Criterion ids (as stage1.json names them), separated by semicolons, an id holding spaces and commas (stage1.json names every moved row these leave out)
+        required: false
+        default: ''
+      benches:
+        description: The bench targets to count, by their names in the manifest, separated by semicolons; empty counts every target (the comparison names the targets it did not run)
         required: false
         default: ''
 
@@ -75,6 +83,7 @@ jobs:
       head: ${{ steps.commits.outputs.head }}
       matrix: ${{ steps.plan.outputs.matrix }}
       benches: ${{ steps.plan.outputs.benches }}
+      not_run: ${{ steps.plan.outputs.not_run }}
       corpus: ${{ steps.plan.outputs.corpus }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,10 +116,11 @@ jobs:
         id: plan
         env:
           HEAD: ${{ steps.commits.outputs.head }}
+          ONLY: ${{ inputs.benches }}
         run: |
           set -euo pipefail
           git worktree add --detach "$RUNNER_TEMP/b" "$HEAD"
-          python3 -I -B .github/scripts/speed_stage1.py benches --tree "$RUNNER_TEMP/b" | tee -a "$GITHUB_OUTPUT"
+          python3 -I -B .github/scripts/speed_stage1.py benches --tree "$RUNNER_TEMP/b" --only="$ONLY" | tee -a "$GITHUB_OUTPUT"
           pin="$(cat "$RUNNER_TEMP/b/tests/sibling/PIN")"
           [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
           echo "corpus=$pin" | tee -a "$GITHUB_OUTPUT"
@@ -237,12 +247,13 @@ jobs:
           BASE: ${{ needs.plan.outputs.base }}
           HEAD: ${{ needs.plan.outputs.head }}
           BENCHES: ${{ needs.plan.outputs.benches }}
+          NOT_RUN: ${{ needs.plan.outputs.not_run }}
           ROWS: ${{ inputs.rows }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/cells" "$RUNNER_TEMP/stage1"
           python3 -I -B guards/.github/scripts/speed_stage1.py compare --cells "$RUNNER_TEMP/cells" \
-            --base "$BASE" --head "$HEAD" --benches "$BENCHES" --rows "$ROWS" \
+            --base "$BASE" --head "$HEAD" --benches "$BENCHES" --not-run "$NOT_RUN" --rows "$ROWS" \
             --output "$RUNNER_TEMP/stage1/stage1.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload stage1.json
