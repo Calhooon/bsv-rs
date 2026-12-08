@@ -382,9 +382,7 @@ pub fn hash160(data: &[u8]) -> [u8; 20] {
 pub fn sha1_hmac(key: &[u8], data: &[u8]) -> [u8; 20] {
     type HmacSha1 = Hmac<Sha1>;
 
-    #[allow(clippy::expect_used)]
-    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
-    let mut mac = HmacSha1::new_from_slice(key).expect("HMAC can take key of any size");
+    let mut mac = keyed_mac::<HmacSha1>(key);
     mac.update(data);
     mac.finalize().into_bytes().into()
 }
@@ -413,9 +411,7 @@ pub fn sha1_hmac(key: &[u8], data: &[u8]) -> [u8; 20] {
 pub fn sha256_hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
     type HmacSha256 = Hmac<sha2::Sha256>;
 
-    #[allow(clippy::expect_used)]
-    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC can take key of any size");
+    let mut mac = keyed_mac::<HmacSha256>(key);
     mac.update(data);
     mac.finalize().into_bytes().into()
 }
@@ -444,9 +440,7 @@ pub fn sha256_hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
 pub fn sha512_hmac(key: &[u8], data: &[u8]) -> [u8; 64] {
     type HmacSha512 = Hmac<Sha512>;
 
-    #[allow(clippy::expect_used)]
-    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
-    let mut mac = HmacSha512::new_from_slice(key).expect("HMAC can take key of any size");
+    let mut mac = keyed_mac::<HmacSha512>(key);
     mac.update(data);
     mac.finalize().into_bytes().into()
 }
@@ -497,14 +491,25 @@ pub const HKDF_SHA256_MAX_OKM: usize = 255 * 32;
 /// The longest HKDF-SHA512 output, `255 * 64` bytes (RFC 5869 §2.3).
 pub const HKDF_SHA512_MAX_OKM: usize = 255 * 64;
 
+/// An HMAC keyed with `key`, the one construction every HMAC and HKDF of this
+/// module goes through.
+///
+/// `M` is always `Hmac<D>` here, whose `KeyInit::new_from_slice` takes a key of
+/// any length: a key longer than the block size is hashed, a shorter one padded
+/// with zeros (RFC 2104 §2), so the call never fails. hmac 0.13 offers no
+/// infallible constructor from a slice, so the invariant is written here once.
+fn keyed_mac<M: Mac + KeyInit>(key: &[u8]) -> M {
+    #[allow(clippy::expect_used)]
+    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
+    <M as KeyInit>::new_from_slice(key).expect("HMAC can take key of any size")
+}
+
 /// HKDF-Extract over any HMAC (RFC 5869 §2.2): `PRK = HMAC-Hash(salt, IKM)`.
 ///
 /// An empty `salt` is the RFC's "not provided": HMAC pads its key with zeros to
 /// the block size, so the empty key and `HashLen` zero bytes are the same key.
 fn hkdf_extract_with<M: Mac + KeyInit>(salt: &[u8], ikm: &[u8]) -> hmac::digest::Output<M> {
-    #[allow(clippy::expect_used)]
-    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
-    let mut mac = <M as KeyInit>::new_from_slice(salt).expect("HMAC can take key of any size");
+    let mut mac = keyed_mac::<M>(salt);
     Mac::update(&mut mac, ikm);
     mac.finalize().into_bytes()
 }
@@ -532,9 +537,7 @@ fn hkdf_expand_with<M: Mac + KeyInit + Clone>(
             actual: okm.len(),
         });
     }
-    #[allow(clippy::expect_used)]
-    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
-    let base = <M as KeyInit>::new_from_slice(prk).expect("HMAC can take key of any size");
+    let base = keyed_mac::<M>(prk);
     let mut previous: Option<hmac::digest::Output<M>> = None;
     for (i, chunk) in okm.chunks_mut(hash_len).enumerate() {
         let mut mac = base.clone();

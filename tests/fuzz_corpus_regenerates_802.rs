@@ -171,6 +171,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_messages_sign_with_wallet", 9, 0),
     ("fuzz_messages_signed", 6, 0),
     ("fuzz_overlay_admin_token", 14, 0),
+    ("fuzz_p256_public_key", 22, 0),
     ("fuzz_pushdrop_lock_with_wallet", 19, 0),
     ("fuzz_pushdrop_unlock_owned_wallet", 22, 0),
     ("fuzz_registry_record", 37, 0),

@@ -43,16 +43,6 @@ fn half_order() -> [u8; 32] {
     ]
 }
 
-/// The P-256 curve order.
-/// n = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
-fn curve_order() -> [u8; 32] {
-    [
-        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-        0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63,
-        0x25, 0x51,
-    ]
-}
-
 /// A P-256 (secp256r1) private key.
 ///
 /// This key can be used for ECDSA signing on the P-256 curve.
@@ -198,9 +188,17 @@ impl P256PrivateKey {
     /// # Returns
     ///
     /// The signature
+    ///
+    /// # Panics
+    ///
+    /// Never for a valid key: the deterministic (RFC 6979) prehash signer
+    /// answers `Ok` for every 32-byte hash. The trait's signature is fallible,
+    /// and a `Result` here would change this public signature within 0.9.
     #[allow(clippy::expect_used)] // #134: an infallible public signature; a Result here is a breaking change
     pub fn sign_hash(&self, hash: &[u8; 32]) -> P256Signature {
-        // Use prehash signing (sign a hash directly)
+        // Use prehash signing (sign a hash directly). The RFC 6979 prehash
+        // signer of the `ecdsa` crate returns `Ok` whatever the hash, so the
+        // `expect` below is unreachable.
         let signature: P256EcdsaSignature = self.inner.sign_prehash(hash).expect("signing failed");
 
         let sig = P256Signature { inner: signature };
@@ -278,14 +276,13 @@ impl P256PublicKey {
         }
         let encoded = p256::Sec1Point::from_bytes(bytes)
             .map_err(|e| Error::InvalidPublicKey(format!("invalid encoded point: {e}")))?;
-        let public_key = P256InternalPublicKey::from_sec1_point(&encoded);
-        if public_key.is_none().into() {
-            return Err(Error::InvalidPublicKey(
-                "point not on curve or at infinity".to_string(),
-            ));
-        }
+        let public_key = P256InternalPublicKey::from_sec1_point(&encoded)
+            .into_option()
+            .ok_or_else(|| {
+                Error::InvalidPublicKey("point not on curve or at infinity".to_string())
+            })?;
         Ok(Self {
-            inner: VerifyingKey::from(public_key.unwrap()),
+            inner: VerifyingKey::from(public_key),
         })
     }
 
@@ -539,40 +536,13 @@ impl P256Signature {
     ///
     /// If S > n/2, returns a new signature with S' = n - S.
     /// Otherwise returns a clone of this signature.
-    #[allow(clippy::expect_used)] // #134: an infallible public signature; a Result here is a breaking change
     pub fn to_low_s(&self) -> P256Signature {
-        if self.is_low_s() {
-            return self.clone();
-        }
-
-        // Compute n - S
-        let s = self.s();
-        let n = curve_order();
-        let new_s = subtract_mod_n(&n, &s);
-
-        // Create new signature with same R, new S
-        let r = self.r();
-        P256Signature::new(r, new_s).expect("valid signature")
-    }
-}
-
-/// Subtract two 256-bit numbers: a - b (assuming a >= b)
-fn subtract_mod_n(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
-    let mut result = [0u8; 32];
-    let mut borrow: i16 = 0;
-
-    for i in (0..32).rev() {
-        let diff = i16::from(a[i]) - i16::from(b[i]) - borrow;
-        if diff < 0 {
-            result[i] = u8::try_from(diff + 256).unwrap_or(u8::MAX);
-            borrow = 1;
-        } else {
-            result[i] = u8::try_from(diff).unwrap_or(u8::MAX);
-            borrow = 0;
+        // The signature type's own normalization: S' = n - S where S is high,
+        // the signature as it is otherwise; both are valid signatures.
+        P256Signature {
+            inner: self.inner.normalize_s(),
         }
     }
-
-    result
 }
 
 impl std::fmt::Debug for P256Signature {

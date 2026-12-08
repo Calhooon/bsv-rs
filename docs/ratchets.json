@@ -4,12 +4,12 @@
   "toolchain": "1.95.0",
   "metrics": {
     "files_over_800": 0,
-    "unwrap_expect": 38,
+    "unwrap_expect": 31,
     "functions_over_60": 78,
     "cognitive_complexity_over_25": 1,
     "missing_docs": 0,
     "duplicate_windows_40": 7307,
-    "pedantic_warnings": 1421
+    "pedantic_warnings": 1415
   },
   "files_over_800": [],
   "mutation_floors": {

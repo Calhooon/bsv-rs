@@ -9,9 +9,8 @@ mod arch_support;
 // until the ceiling falls with it (#347).
 const CEILINGS: &[(&str, usize)] = &[
     ("src/overlay/overlay_admin_token_template.rs", 3),
-    ("src/primitives/ec/public_key.rs", 1),
-    ("src/primitives/hash.rs", 5),
-    ("src/primitives/p256.rs", 3),
+    ("src/primitives/hash.rs", 1), // the one keyed HMAC helper (#1327)
+    ("src/primitives/p256.rs", 1), // sign_hash, its invariant at the site (#1327)
     ("src/transaction/beef_stream/decoder.rs", 23), // 24 until #347 found one gone; in beef_stream.rs until its split (#1187)
     ("src/transaction/transaction/fields.rs", 2), // Clone's two (#134), moved from transaction.rs by #869's fold
     ("src/wallet/key_deriver.rs", 1),

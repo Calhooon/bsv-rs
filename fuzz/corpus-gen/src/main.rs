@@ -46,6 +46,8 @@ mod uhrp_advertisement;
 mod endpoint_constructors;
 // `fuzz_totp_validate`'s seeds (#1168).
 mod totp;
+// `fuzz_p256_public_key`'s seeds.
+mod p256_public_key;
 // `fuzz_pushdrop_lock_with_wallet`'s seeds (#816).
 mod pushdrop_lock_with_wallet;
 // `fuzz_pushdrop_unlock_owned_wallet`'s seeds (#816).
@@ -948,6 +950,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     beef_async_reader::beef_async_reader_corpus(base);
     endpoint_constructors::endpoint_constructors_corpus(base);
     totp::totp_corpus(base);
+    p256_public_key::p256_public_key_corpus(base);
     pushdrop_lock_with_wallet::pushdrop_lock_with_wallet_corpus(base);
     pushdrop_unlock_owned_wallet::pushdrop_unlock_owned_wallet_corpus(base);
 }

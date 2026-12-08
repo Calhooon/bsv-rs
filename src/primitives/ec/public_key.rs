@@ -48,12 +48,11 @@ impl PublicKey {
         let encoded = k256::Sec1Point::from_bytes(bytes)
             .map_err(|e| Error::InvalidPublicKey(format!("Invalid public key encoding: {e}")))?;
 
-        let point = AffinePoint::from_sec1_point(&encoded);
-        if point.is_none().into() {
-            return Err(Error::InvalidPublicKey("Point not on curve".to_string()));
-        }
+        let point = AffinePoint::from_sec1_point(&encoded)
+            .into_option()
+            .ok_or_else(|| Error::InvalidPublicKey("Point not on curve".to_string()))?;
 
-        let inner = K256PublicKey::from_affine(point.unwrap())
+        let inner = K256PublicKey::from_affine(point)
             .map_err(|_| Error::InvalidPublicKey("Invalid point".to_string()))?;
 
         Ok(Self { inner })
