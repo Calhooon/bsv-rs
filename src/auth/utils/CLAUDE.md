@@ -480,7 +480,7 @@ cargo test --features auth validation
 - `test_validate_nonce_format_canonical`, `test_validate_nonce_format_legacy_32_byte_refused_1244`, `test_validate_nonce_format_too_short` - Format validation (the canonical form, the 32-byte form refused, too short)
 - `test_get_nonce_random` - Random extraction from nonce bytes
 
-**validation.rs tests (28 tests, in `validation_tests.rs`):**
+**validation.rs tests (41 tests, in `validation_tests.rs`):**
 
 *certificates_match_request:*
 - `test_certificates_match_empty_request` - Empty request always matches
@@ -515,6 +515,13 @@ cargo test --features auth validation
 - `test_validate_requested_certificate_set_no_certifiers_valid` - No certifiers is valid
 - `test_validate_requested_certificate_set_no_fields_valid` - No fields is valid
 - `test_validate_requested_certificate_set_multiple_types` - Multiple types pass
+
+*each refusal in its words (the whole text, so a check removed turns its test red):*
+- `a_field_name_past_50_bytes_is_refused_in_its_words`, `a_signature_that_is_not_der_is_refused_in_its_words`, `the_null_revocation_outpoint_is_refused_in_its_words` - the encoding checks
+- `a_set_without_types_is_refused_in_its_words`, `an_empty_certifier_is_refused_in_its_words`, `a_certifier_of_the_wrong_length_is_refused_in_its_words`, `a_certifier_of_66_characters_that_is_not_hex_is_refused_in_its_words`, `a_certifier_hex_that_is_no_key_is_refused_in_its_words` - the requested certifiers
+- `an_empty_type_id_is_refused_in_its_words`, `a_type_id_that_is_not_base64_is_refused_in_its_words`, `a_type_id_of_the_wrong_length_is_refused_in_its_words`, `an_empty_requested_field_name_is_refused_in_its_words`, `a_requested_field_name_past_50_bytes_is_refused_in_its_words` - the requested types and field names
+
+The subject and certifier key checks of `validate_certificate_encoding` (`check_party_keys`) have no test: a `PublicKey` holds a point on the curve, its compressed form is 33 bytes by its type and always reads back, so no input reaches either refusal. `validate_certificate`'s subject comparison is pinned by `tests/auth_certificate_disclosed_fields_1244.rs`.
 
 ## Dependencies
 

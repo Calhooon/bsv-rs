@@ -442,4 +442,173 @@ mod tests {
 
         validate_requested_certificate_set(&req).unwrap();
     }
+
+    // =======================================
+    // Every refusal of the encoding and requested-set checks, in its words
+    // =======================================
+
+    fn encoding_refusal(edit: impl FnOnce(&mut Certificate)) -> Result<()> {
+        let certifier = PrivateKey::random();
+        let subject = PrivateKey::random().public_key();
+        let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
+        edit(&mut cert);
+        validate_certificate_encoding(&cert)
+    }
+
+    fn refused(words: &str) -> Result<()> {
+        Err(Error::CertificateValidationError(words.to_string()))
+    }
+
+    #[test]
+    fn a_field_name_past_50_bytes_is_refused_in_its_words() {
+        let name = "a".repeat(51);
+        let result = encoding_refusal(|cert| {
+            cert.fields.insert(name.clone(), "AQID".to_string());
+        });
+        assert_eq!(
+            result,
+            refused(&format!("Field name '{name}' exceeds 50 bytes"))
+        );
+    }
+
+    #[test]
+    fn a_signature_that_is_not_der_is_refused_in_its_words() {
+        let result = encoding_refusal(|cert| cert.signature = Some(vec![0xFF, 0xFF, 0xFF]));
+        assert_eq!(result, refused("Signature is not valid DER encoding"));
+    }
+
+    #[test]
+    fn the_null_revocation_outpoint_is_refused_in_its_words() {
+        let result = encoding_refusal(|cert| {
+            cert.revocation_outpoint = Some(crate::wallet::types::Outpoint::new(
+                crate::transaction::Txid::from_display_bytes([0u8; 32]),
+                0,
+            ));
+        });
+        assert_eq!(
+            result,
+            refused("Revocation outpoint is the null sentinel (all-zero txid, vout 0)")
+        );
+    }
+
+    fn type_b64() -> String {
+        crate::primitives::to_base64(&[1u8; 32])
+    }
+
+    fn set_of(certifiers: &[&str], types: &[(&str, &[&str])]) -> RequestedCertificateSet {
+        let mut req = RequestedCertificateSet::new();
+        for certifier in certifiers {
+            req.add_certifier(*certifier);
+        }
+        for (type_id, fields) in types {
+            req.add_type(*type_id, fields.iter().map(|f| (*f).to_string()).collect());
+        }
+        req
+    }
+
+    #[test]
+    fn a_set_without_types_is_refused_in_its_words() {
+        let result = validate_requested_certificate_set(&RequestedCertificateSet::new());
+        assert_eq!(
+            result,
+            refused("Requested certificate set must specify at least one type")
+        );
+    }
+
+    #[test]
+    fn an_empty_certifier_is_refused_in_its_words() {
+        let ty = type_b64();
+        let result = validate_requested_certificate_set(&set_of(&["  "], &[(&ty, &["name"])]));
+        assert_eq!(result, refused("Certifier at index 0 is empty"));
+    }
+
+    #[test]
+    fn a_certifier_of_the_wrong_length_is_refused_in_its_words() {
+        let ty = type_b64();
+        let result =
+            validate_requested_certificate_set(&set_of(&["02abcdef"], &[(&ty, &["name"])]));
+        assert_eq!(
+            result,
+            refused(
+                "Certifier '02abcdef' is not a 33-byte compressed public key (expected 66 hex chars, got 8)"
+            )
+        );
+    }
+
+    #[test]
+    fn a_certifier_of_66_characters_that_is_not_hex_is_refused_in_its_words() {
+        let ty = type_b64();
+        let certifier = "zz".repeat(33);
+        let result =
+            validate_requested_certificate_set(&set_of(&[&certifier], &[(&ty, &["name"])]));
+        assert_eq!(
+            result,
+            refused(&format!("Certifier '{certifier}' is not valid hex"))
+        );
+    }
+
+    #[test]
+    fn a_certifier_hex_that_is_no_key_is_refused_in_its_words() {
+        let ty = type_b64();
+        let certifier = format!("05{}", "11".repeat(32));
+        let result =
+            validate_requested_certificate_set(&set_of(&[&certifier], &[(&ty, &["name"])]));
+        assert_eq!(
+            result,
+            refused(&format!(
+                "Certifier '{certifier}' is not a valid public key"
+            ))
+        );
+    }
+
+    #[test]
+    fn an_empty_type_id_is_refused_in_its_words() {
+        let result = validate_requested_certificate_set(&set_of(&[], &[(" ", &["name"])]));
+        assert_eq!(result, refused("Certificate type ID cannot be empty"));
+    }
+
+    #[test]
+    fn a_type_id_that_is_not_base64_is_refused_in_its_words() {
+        let result =
+            validate_requested_certificate_set(&set_of(&[], &[("not base64!", &["name"])]));
+        assert_eq!(
+            result,
+            refused("Certificate type 'not base64!' is not valid base64")
+        );
+    }
+
+    #[test]
+    fn a_type_id_of_the_wrong_length_is_refused_in_its_words() {
+        let ty = crate::primitives::to_base64(&[1u8; 16]);
+        let result = validate_requested_certificate_set(&set_of(&[], &[(&ty, &["name"])]));
+        assert_eq!(
+            result,
+            refused(&format!(
+                "Certificate type '{ty}' decodes to 16 bytes, expected 32"
+            ))
+        );
+    }
+
+    #[test]
+    fn an_empty_requested_field_name_is_refused_in_its_words() {
+        let ty = type_b64();
+        let result = validate_requested_certificate_set(&set_of(&[], &[(&ty, &[""])]));
+        assert_eq!(
+            result,
+            refused(&format!("Field name in type '{ty}' cannot be empty"))
+        );
+    }
+
+    #[test]
+    fn a_requested_field_name_past_50_bytes_is_refused_in_its_words() {
+        let ty = type_b64();
+        let name = "a".repeat(51);
+        let result = validate_requested_certificate_set(&set_of(&[], &[(&ty, &[&name])]));
+        assert_eq!(
+            result,
+            refused(&format!(
+                "Field name '{name}' in type '{ty}' exceeds 50 bytes"
+            ))
+        );
+    }
 }
