@@ -1388,7 +1388,7 @@ const CLOSED_ENUMS: &[(&str, &str)] = &[
     ("src/script/templates/pushdrop.rs:LockPosition", "closed: before or after"),
     ("src/transaction/beef_stream/element.rs:Node", "closed: a BUMP leaf is a hash or a duplicate flag"),
     ("src/transaction/beef_stream/element.rs:Element", "closed: every outside match is exhaustive at a BEEF door, where a wildcard arm could only skip an entry"),
-    ("src/transaction/beef_stream/decoder.rs:Step", "closed: what one decoder call came to, handled by a driver loop"),
+    ("src/transaction/beef_stream/element.rs:Step", "closed: what one decoder call came to, handled by a driver loop"),
     ("src/transaction/beef_stream/verifier.rs:Progress", "closed: what one decoder call came to, handled by a driver loop"),
     ("src/transaction/beef_stream/verifier.rs:Timed", "closed: what one decoder call came to, handled by a driver loop"),
     ("src/transaction/beef_tx.rs:TxDataFormat", "closed: the frame's format byte, `transaction/BeefConstants.ts:13-15` at `edf6e03`; a wildcard arm at a BEEF door could only skip an entry"),
