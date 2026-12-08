@@ -7,7 +7,7 @@
 use bsv_rs::primitives::ec::PrivateKey;
 use bsv_rs::script::templates::{Multisig, PushDrop, P2PK, P2PKH};
 use bsv_rs::script::{Script, ScriptTemplate};
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{black_box, criterion_group, criterion_main, BatchSize, Criterion};
 
 // ============================================================================
 // Script Parsing Benchmarks
@@ -32,6 +32,69 @@ fn bench_script_parsing(c: &mut Criterion) {
     group.bench_function("Script::from_asm (P2PKH)", |b| {
         b.iter(|| Script::from_asm(black_box(&asm)))
     });
+
+    // The chunk parse and the truncated-push walk over scripts of many
+    // instructions (#601 step 6). Each iteration is handed a script built from
+    // its bytes and never parsed, so the parse or the walk alone is on the
+    // clock: the construction is the setup's and the drop comes after the
+    // timing. No other row of this file parses a script it has not parsed
+    // already.
+    let opcodes = vec![0x61u8; 10_000];
+    group.bench_function("Script::chunks (10,000 one-byte opcodes)", |b| {
+        b.iter_batched_ref(
+            || Script::from_binary(&opcodes).unwrap(),
+            |script| black_box(script).chunks().len(),
+            BatchSize::LargeInput,
+        )
+    });
+
+    let mut pushes = Vec::with_capacity(33_000);
+    for _ in 0..1_000 {
+        pushes.push(32u8);
+        pushes.extend_from_slice(&[0x09; 32]);
+    }
+    group.bench_function("Script::chunks (1,000 pushes of 32 bytes)", |b| {
+        b.iter_batched_ref(
+            || Script::from_binary(&pushes).unwrap(),
+            |script| black_box(script).chunks().len(),
+            BatchSize::LargeInput,
+        )
+    });
+    let pushed = Script::from_binary(&pushes).unwrap();
+    group.bench_function("Script::truncated_push (1,000 pushes of 32 bytes)", |b| {
+        b.iter(|| black_box(&pushed).truncated_push())
+    });
+
+    // The length-prefixed pushes: 1,000 pushes of 100 bytes in each of the
+    // three forms, under both walkers (the cursor's OP_PUSHDATA1/2/4 arm, which
+    // no row read until it was found slower on such a script).
+    for (name, op, header) in [
+        ("OP_PUSHDATA1", 0x4cu8, 1usize),
+        ("OP_PUSHDATA2", 0x4d, 2),
+        ("OP_PUSHDATA4", 0x4e, 4),
+    ] {
+        let mut prefixed = Vec::with_capacity(1_000 * (1 + header + 100));
+        for _ in 0..1_000 {
+            prefixed.push(op);
+            prefixed.extend_from_slice(&100u32.to_le_bytes()[..header]);
+            prefixed.extend_from_slice(&[0x09; 100]);
+        }
+        group.bench_function(
+            format!("Script::chunks (1,000 {name} pushes of 100 bytes)"),
+            |b| {
+                b.iter_batched_ref(
+                    || Script::from_binary(&prefixed).unwrap(),
+                    |script| black_box(script).chunks().len(),
+                    BatchSize::LargeInput,
+                )
+            },
+        );
+        let walked = Script::from_binary(&prefixed).unwrap();
+        group.bench_function(
+            format!("Script::truncated_push (1,000 {name} pushes of 100 bytes)"),
+            |b| b.iter(|| black_box(&walked).truncated_push()),
+        );
+    }
 
     group.finish();
 }
