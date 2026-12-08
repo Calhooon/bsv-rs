@@ -1,1 +1,1 @@
-| `arch_no_unwrap.rs` | 5 | default | none | Executable unwrap/expect sites, with per-file ceilings that may only fall: a walk of `src/` |
+| `arch_no_unwrap.rs` | 8 | default | none | Executable unwrap/expect sites, with per-file ceilings that may only fall: a walk of `src/`; and the streaming BEEF reader's files held to their panic macros (`panic!`, `unreachable!`, `todo!`, `unimplemented!`) outside their tests, the decoder's two to none (#1320) |

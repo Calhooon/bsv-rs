@@ -89,12 +89,22 @@ The executable baseline at `efe12e6` was **40 sites in 8 files**; each file's ce
 | `src/overlay/overlay_admin_token_template.rs` | 3 | #78 tracks the remaining cleanup |
 | `src/primitives/hash.rs` | 1 | #78 tracks the remaining cleanup (the one keyed HMAC helper, #1327) |
 | `src/primitives/p256.rs` | 1 | #78 tracks the remaining cleanup (`sign_hash`, its invariant at the site, #1327) |
-| `src/transaction/beef_stream/decoder.rs` | 23 | #86, the shared BEEF reader (24 at `efe12e6`; one site gone, lowered by #347; in `beef_stream.rs` until its split, #1187) |
 | `src/wallet/key_deriver.rs` | 1 | #78 tracks the remaining cleanup |
 
-`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone.
+`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone. `src/transaction/beef_stream/decoder.rs` held 23 sites (24 at `efe12e6`) until #1320 typed the decoder's state, so its entry is gone.
 
 `tests/arch_no_unwrap.rs` holds this table equal to its ceilings, row for row.
+
+The streaming BEEF reader's files (`src/transaction/beef_stream.rs` and every
+file under `src/transaction/beef_stream/` outside its tests) are held to their
+panic macros: the decoder's two (`beef_stream.rs` and `decoder.rs`) hold none,
+since a field read in one shape is typed apart from a field read in another, so
+each `match` over the state and its field kinds is exhaustive with no fallback
+arm (#1320); `index.rs` and `verifier.rs` hold one each, and every other file
+none. `the_streaming_reader_holds_its_panic_macro_ceilings_1320` refuses a `panic!`,
+`unreachable!`, `todo!` or `unimplemented!` added to any of them outside its
+tests, and a file under its ceiling until the ceiling falls
+(`PANIC_MACRO_CEILINGS`).
 
 The historical **276 in 48 files** in #78 is a different census: textual
 `.unwrap(`/`.expect(` before an exact `#[cfg(test)]` marker. It includes doc
