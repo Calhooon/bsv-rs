@@ -2,8 +2,9 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/merkle_path_walk.rs:159:27 replaced by true, 159:27 replaced by false and
-  # 159:33 `!=` to `==` (line 142 until #843's typed leaf shortened the walk: the same guard on
+  # src/transaction/merkle_path_walk.rs:140:27 replaced by true, 140:27 replaced by false and
+  # 140:33 `!=` to `==` (line 159 until a walk's step moved to `sibling`, `step_pair` and
+  # `check_step`, #1321; 142 until #843's typed leaf shortened the walk: the same guard on
   # `MerkleHash`es), with 70:13 (the `shared` field deleted from `RootWalker::shared`; 73:13 until #843) (#603,
   # PR #628; merkle_path.rs:652:27, 652:33 and 584:13 until the walker moved, #93 P0; 141 until
   # #817 put the pairing's `?` on a line of its own).
@@ -18,7 +19,7 @@ exclude_re = [
   # Since #817's complete run (46886154726) 70:13 is caught inside the Merkle surface's selection
   # by a count of the pairs hashed, no clock:
   # `the_root_check_of_a_full_level_zero_hashes_pairs_linearly_817` (merkle_path_603_tests.rs).
-  '''^src/transaction/merkle_path_walk\.rs:159:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
-  '''^src/transaction/merkle_path_walk\.rs:159:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
-  '''^src/transaction/merkle_path_walk\.rs:159:33: replace != with == in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:140:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:140:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:140:33: replace != with == in RootWalker<'a>::root_from$''',
 ]

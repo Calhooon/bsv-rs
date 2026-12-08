@@ -129,27 +129,8 @@ impl<'a> RootWalker<'a> {
                 passed.push((node, working_hash));
             }
 
-            let offset = node.1 ^ 1;
-            let leaf = self
-                .find_or_compute(height, offset)
-                .map_err(crate::Error::MerklePathError)?;
-
-            // The step's two nodes in the order hashed: the left node first.
-            let (left, right): (MerkleHash, MerkleHash) = match leaf {
-                // A duplicate: the working hash paired with itself.
-                None => (working_hash, working_hash),
-                // Odd offset means sibling is on the RIGHT, working_hash is on the LEFT
-                Some(sibling) if offset % 2 != 0 => (working_hash, sibling),
-                // Even offset means sibling is on the LEFT, working_hash is on the RIGHT
-                Some(sibling) => (sibling, working_hash),
-            };
-            if check_steps
-                && pair_decodes_as_transaction(left.as_wire_bytes(), right.as_wire_bytes())
-            {
-                return Err(crate::Error::MerklePathError(
-                    "Merkle path step decodes as a transaction".to_string(),
-                ));
-            }
+            let (left, right) = step_pair(self.sibling(height, node)?, node.1 ^ 1, working_hash);
+            check_step(check_steps, left, right)?;
             working_hash = hash_pair(left, right);
         }
 
@@ -161,6 +142,13 @@ impl<'a> RootWalker<'a> {
         }
         self.walked.extend(passed);
         Ok(working_hash)
+    }
+
+    /// The node beside `node` at `height`, found or computed: `None` where it
+    /// is a duplicate of the working hash.
+    fn sibling(&mut self, height: usize, node: (usize, u64)) -> Result<Option<MerkleHash>> {
+        self.find_or_compute(height, node.1 ^ 1)
+            .map_err(crate::Error::MerklePathError)
     }
 
     /// Finds the node at `height` and `offset`, or computes it from the level
@@ -262,40 +250,6 @@ pub(super) fn decodes_as_transaction(bytes: &[u8; 64]) -> bool {
     /// The highest value and running sum of values a transaction may carry.
     const MAX_VALUE: u64 = 2_100_000_000_000_000;
 
-    fn take(bytes: &[u8], at: &mut usize, n: usize) -> Option<()> {
-        if n > bytes.len().saturating_sub(*at) {
-            return None;
-        }
-        *at += n;
-        Some(())
-    }
-
-    fn read_le8(bytes: &[u8], at: &mut usize) -> Option<u64> {
-        let slice = bytes.get(*at..*at + 8)?;
-        *at += 8;
-        Some(u64::from_le_bytes(slice.try_into().ok()?))
-    }
-
-    fn var_int(bytes: &[u8], at: &mut usize) -> Option<u64> {
-        let first = *bytes.get(*at)?;
-        *at += 1;
-        let value = match first {
-            0xff => read_le8(bytes, at)?,
-            0xfe => {
-                let slice = bytes.get(*at..*at + 4)?;
-                *at += 4;
-                u64::from(u32::from_le_bytes(slice.try_into().ok()?))
-            }
-            0xfd => {
-                let slice = bytes.get(*at..*at + 2)?;
-                *at += 2;
-                u64::from(u16::from_le_bytes(slice.try_into().ok()?))
-            }
-            n => u64::from(n),
-        };
-        Some(value)
-    }
-
     fn parse(bytes: &[u8; 64]) -> Option<()> {
         let b = &bytes[..];
         let mut at = 0usize;
@@ -333,6 +287,70 @@ pub(super) fn decodes_as_transaction(bytes: &[u8; 64]) -> bool {
     }
 
     parse(bytes).is_some()
+}
+
+/// A step's two nodes in the order hashed, the left node first: the working
+/// hash paired with itself where the sibling is a duplicate (`None`).
+fn step_pair(
+    leaf: Option<MerkleHash>,
+    offset: u64,
+    working_hash: MerkleHash,
+) -> (MerkleHash, MerkleHash) {
+    match leaf {
+        None => (working_hash, working_hash),
+        // Odd offset means sibling is on the RIGHT, working_hash is on the LEFT
+        Some(sibling) if !offset.is_multiple_of(2) => (working_hash, sibling),
+        // Even offset means sibling is on the LEFT, working_hash is on the RIGHT
+        Some(sibling) => (sibling, working_hash),
+    }
+}
+
+/// A step refused when `check_steps` is set and its two nodes decode as a
+/// transaction.
+fn check_step(check_steps: bool, left: MerkleHash, right: MerkleHash) -> Result<()> {
+    if check_steps && pair_decodes_as_transaction(left.as_wire_bytes(), right.as_wire_bytes()) {
+        return Err(crate::Error::MerklePathError(
+            "Merkle path step decodes as a transaction".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Steps `at` past `n` bytes of `bytes`, or none where fewer remain.
+fn take(bytes: &[u8], at: &mut usize, n: usize) -> Option<()> {
+    if n > bytes.len().saturating_sub(*at) {
+        return None;
+    }
+    *at += n;
+    Some(())
+}
+
+/// The eight bytes at `at` as a little-endian `u64`, `at` stepped past them.
+fn read_le8(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    let slice = bytes.get(*at..*at + 8)?;
+    *at += 8;
+    Some(u64::from_le_bytes(slice.try_into().ok()?))
+}
+
+/// The CompactSize at `at`, in any of its forms, `at` stepped past it.
+fn var_int(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    let first = *bytes.get(*at)?;
+    *at += 1;
+    let value = match first {
+        0xff => read_le8(bytes, at)?,
+        0xfe => {
+            let slice = bytes.get(*at..*at + 4)?;
+            *at += 4;
+            u64::from(u32::from_le_bytes(slice.try_into().ok()?))
+        }
+        0xfd => {
+            let slice = bytes.get(*at..*at + 2)?;
+            *at += 2;
+            u64::from(u16::from_le_bytes(slice.try_into().ok()?))
+        }
+        n => u64::from(n),
+    };
+    Some(value)
 }
 
 #[cfg(test)]

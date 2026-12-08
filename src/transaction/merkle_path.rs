@@ -150,6 +150,12 @@ impl MerklePath {
 
         let merkle_path = Self { block_height, path };
 
+        Self::with_one_root(merkle_path)
+    }
+
+    /// The constructors' root check: every hashed level-0 leaf of
+    /// `merkle_path` climbs to one root.
+    fn with_one_root(merkle_path: Self) -> Result<Self> {
         // Verify all txids compute to the same root. The walks share every
         // node found or computed, as the reference's `computeRootCached` does
         // (`@bsv/sdk` `MerklePath` constructor), so the check is linear in the
