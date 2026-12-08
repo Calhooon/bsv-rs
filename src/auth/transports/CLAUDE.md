@@ -194,6 +194,8 @@ impl HttpRequest {
 
 Payload format: `[request_id: 32][method: varint+str][path: varint+str][search: varint+str][headers: varint+pairs][body: varint+bytes]`
 
+`from_payload` reads the request under the reference's `deserializeRequestPayload` bounds (`ts-stack@edf6e03` `SimplifiedFetchTransport.ts:588-690`), applied there on both the send path (`#prepareGeneralRequest`, `:187`) and the read path as they are here: a canonical CompactSize length at every field (the reference's `readVarIntNumStrict`, the shared `crate::auth::compact_size`), the method capped at 32 bytes, the path and query at 8192, the header count at 512, each header name 1 to 1024 bytes and each value at 32 KiB (256 KiB for `x-bsv-payment`), the running header-byte total at 256 KiB, a repeated header name refused, the body from `-1` to 16 MiB, and the whole payload at 16 MiB, each refusal in the reference's words.
+
 ### HttpResponse
 
 HTTP response to be serialized as General message payload (BRC-104):

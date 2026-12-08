@@ -60,6 +60,7 @@
 
 pub mod certificates;
 pub mod clients;
+pub(crate) mod compact_size;
 mod header_debug;
 pub mod peer;
 mod requested_certificates_json;

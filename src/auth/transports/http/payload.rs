@@ -1,11 +1,27 @@
 //! The BRC-104 general payload's frames, `HttpRequest` and `HttpResponse`, and their varint codec.
 
+use crate::auth::compact_size;
 use crate::primitives::bounded_capacity;
 use crate::{Error, Result};
+
+// The request reader's caps, the reference's constants
+// (ts-stack SimplifiedFetchTransport.ts:25-33, used at :595-676).
+const MAX_REQUEST_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+const MAX_REQUEST_BODY_BYTES: i64 = 16 * 1024 * 1024;
+const MAX_REQUEST_METHOD_BYTES: i64 = 32;
+const MAX_REQUEST_TARGET_COMPONENT_BYTES: i64 = 8192;
+const MAX_REQUEST_HEADERS: i64 = 512;
+const MAX_REQUEST_HEADER_KEY_BYTES: i64 = 1024;
+const MAX_REQUEST_HEADER_VALUE_BYTES: i64 = 32 * 1024;
+const MAX_REQUEST_HEADER_BYTES: i64 = 256 * 1024;
 
 #[cfg(test)]
 #[path = "payload_refusals_tests.rs"]
 mod refusals_tests;
+
+#[cfg(test)]
+#[path = "payload_request_bounds_tests.rs"]
+mod request_bounds_tests;
 
 /// Deserialized HTTP request from General message payload.
 #[derive(Clone)] // Debug redacts every header value but the public names (auth/header_debug.rs)
@@ -36,53 +52,51 @@ impl HttpRequest {
     ///
     /// Format: `[request_id: 32][method: varint+str][path: varint+str][search: varint+str][headers: varint+pairs][body: varint+bytes]`
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
+        // The reference's `deserializeRequestPayload` reads the whole request
+        // through canonical CompactSize lengths with a cap on each field and
+        // refuses a repeated header name (SimplifiedFetchTransport.ts:588-690).
+        if payload.len() > MAX_REQUEST_PAYLOAD_BYTES {
+            return Err(Error::AuthError(
+                "Authenticated request payload exceeds the configured limit".into(),
+            ));
+        }
         let mut cursor = 0;
-
-        // Read request ID (32 bytes)
         let request_id = read_request_id(payload, "Payload too short for request ID")?;
         cursor += 32;
-
-        // Read method (varint length + string, an empty one GET)
-        let method = read_text(
+        let method = read_strict_text(
             payload,
             &mut cursor,
-            "Payload too short for method",
+            false,
+            MAX_REQUEST_METHOD_BYTES,
+            "Authenticated request contains an invalid method length",
             "method",
         )?
         .unwrap_or_else(|| "GET".to_string());
-
-        // Read path (varint length + string, -1 means empty)
-        let path = read_text(payload, &mut cursor, "Payload too short for path", "path")?
-            .unwrap_or_default();
-
-        // Read search (varint length + string, -1 means empty)
-        let search = read_text(
+        let path = read_strict_text(
             payload,
             &mut cursor,
-            "Payload too short for search",
+            true,
+            MAX_REQUEST_TARGET_COMPONENT_BYTES,
+            "Authenticated request path exceeds its byte limit",
+            "path",
+        )?
+        .unwrap_or_default();
+        let search = read_strict_text(
+            payload,
+            &mut cursor,
+            true,
+            MAX_REQUEST_TARGET_COMPONENT_BYTES,
+            "Authenticated request query exceeds its byte limit",
             "search",
         )?
         .unwrap_or_default();
-
-        // Read headers (varint count, then pairs of varint+string)
-        let headers = read_headers(
-            payload,
-            &mut cursor,
-            "Payload too short for header key",
-            "Payload too short for header value",
-        )?;
-
-        // Read body (varint length + bytes, -1 means empty)
-        let body = read_body(payload, &mut cursor, "Payload too short for body")?;
-
-        // Refuse any trailing bytes after the body: the reference does too
-        // (SimplifiedFetchTransport.ts:682; bsv-rs #843).
+        let headers = read_request_headers(payload, &mut cursor)?;
+        let body = read_strict_body(payload, &mut cursor)?;
         if cursor != payload.len() {
             return Err(Error::AuthError(
                 "Authenticated request contains trailing bytes".into(),
             ));
         }
-
         Ok(Self {
             request_id,
             method,
@@ -257,10 +271,10 @@ fn read_request_id(payload: &[u8], short: &str) -> Result<[u8; 32]> {
     Ok(request_id)
 }
 
-/// One text field at `cursor` (varint length + UTF-8 bytes), the cursor moved
-/// past it: `None` for a length of 0 or less (the caller's default), `short`
-/// the refusal's words when fewer bytes remain than the length, `name` the
-/// field's name in the UTF-8 refusal.
+/// One text field at `cursor` (a lenient varint length, then UTF-8 bytes), the
+/// cursor moved past it; the field-width codec `HttpResponse::from_payload`'s.
+/// `None` for a length of 0 or less, `short` the refusal's words when fewer
+/// bytes remain than the length, `name` the field's name in the UTF-8 refusal.
 fn read_text(
     payload: &[u8],
     cursor: &mut usize,
@@ -269,6 +283,20 @@ fn read_text(
 ) -> Result<Option<String>> {
     let (len, bytes_read) = read_varint(&payload[*cursor..])?;
     *cursor += bytes_read;
+    take_field(payload, cursor, len, short, name)
+}
+
+/// The `len` bytes of one text field at `cursor` as UTF-8, the cursor moved past
+/// them: `None` for a length of 0 or less, `short` the refusal's words when
+/// fewer bytes remain than the length, `name` the field's name in the UTF-8
+/// refusal. Shared by the field-width codec and the strict request reader.
+fn take_field(
+    payload: &[u8],
+    cursor: &mut usize,
+    len: i64,
+    short: &str,
+    name: &str,
+) -> Result<Option<String>> {
     if len <= 0 {
         return Ok(None);
     }
@@ -277,6 +305,146 @@ fn read_text(
         .map_err(|e| Error::AuthError(format!("Invalid {name} UTF-8: {e}")))?;
     *cursor += field.len();
     Ok(Some(text))
+}
+
+/// A canonical length at `cursor` (the reference's `readVarIntNumStrict`,
+/// through [`compact_size`]), the cursor moved past it; the `-1` sentinel read
+/// only when `signed`. A short read keeps this reader's own varint words.
+fn read_strict_len(payload: &[u8], cursor: &mut usize, signed: bool) -> Result<i64> {
+    let rest = &payload[*cursor..];
+    match compact_size::read(rest, signed) {
+        Ok((value, width)) => {
+            *cursor += width;
+            Ok(value)
+        }
+        Err(compact_size::Stop::Truncated) => Err(Error::AuthError(truncation_words(rest).into())),
+        Err(compact_size::Stop::Fault(error)) => Err(error),
+    }
+}
+
+/// This reader's words when a canonical length runs past the bytes.
+fn truncation_words(rest: &[u8]) -> &'static str {
+    match rest.first() {
+        Some(0xfd) => "Incomplete varint (fd)",
+        Some(0xfe) => "Incomplete varint (fe)",
+        Some(0xff) => "Incomplete varint (ff)",
+        _ => "Empty varint",
+    }
+}
+
+/// One text field at `cursor` under the request reader's rules (a canonical
+/// length, the `-1` sentinel only when `signed`), the cursor moved past it:
+/// `None` for a length of 0 or less, a length past `max` refused with `over`,
+/// `name` the field's name in the too-short and UTF-8 refusals.
+fn read_strict_text(
+    payload: &[u8],
+    cursor: &mut usize,
+    signed: bool,
+    max: i64,
+    over: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let len = read_strict_len(payload, cursor, signed)?;
+    if len > max {
+        return Err(Error::AuthError(over.into()));
+    }
+    take_field(
+        payload,
+        cursor,
+        len,
+        &format!("Payload too short for {name}"),
+        name,
+    )
+}
+
+/// The request's header pairs at `cursor` under the reference's bounds
+/// (SimplifiedFetchTransport.ts:633-671): a count capped at 512, the running
+/// total of name and value bytes capped at 256 KiB, and a repeated name
+/// refused; each pair's own caps are [`read_request_header`]'s.
+fn read_request_headers(payload: &[u8], cursor: &mut usize) -> Result<Vec<(String, String)>> {
+    let declared = read_strict_len(payload, cursor, false)?;
+    if declared > MAX_REQUEST_HEADERS {
+        return Err(Error::AuthError(
+            "Authenticated request header count exceeds its limit".into(),
+        ));
+    }
+    let (count, capacity) = header_count(declared, payload.len().saturating_sub(*cursor));
+    let mut headers = Vec::with_capacity(capacity);
+    let mut header_bytes: i64 = 0;
+    for _ in 0..count {
+        let (key, value, pair_bytes) = read_request_header(payload, cursor)?;
+        header_bytes += pair_bytes;
+        if header_bytes > MAX_REQUEST_HEADER_BYTES {
+            return Err(Error::AuthError(
+                "Authenticated request headers exceed their byte limit".into(),
+            ));
+        }
+        if headers.iter().any(|(existing, _)| existing == &key) {
+            return Err(Error::AuthError(format!(
+                "Authenticated request contains duplicate header: {key}"
+            )));
+        }
+        headers.push((key, value));
+    }
+    Ok(headers)
+}
+
+/// One request header name and value at `cursor`, with the name's `1` to `1024`
+/// byte bound and the value's cap (256 KiB for `x-bsv-payment`, else 32 KiB);
+/// the third field is their declared byte count, for the aggregate bound.
+fn read_request_header(payload: &[u8], cursor: &mut usize) -> Result<(String, String, i64)> {
+    let key_len = read_strict_len(payload, cursor, false)?;
+    if !(1..=MAX_REQUEST_HEADER_KEY_BYTES).contains(&key_len) {
+        return Err(Error::AuthError(
+            "Authenticated request header name exceeds its byte limit".into(),
+        ));
+    }
+    let key = take_field(
+        payload,
+        cursor,
+        key_len,
+        "Payload too short for header key",
+        "header key",
+    )?
+    .unwrap_or_default();
+    let value_len = read_strict_len(payload, cursor, false)?;
+    let max_value = if key.eq_ignore_ascii_case("x-bsv-payment") {
+        MAX_REQUEST_HEADER_BYTES
+    } else {
+        MAX_REQUEST_HEADER_VALUE_BYTES
+    };
+    if value_len > max_value {
+        return Err(Error::AuthError(
+            "Authenticated request header value exceeds its byte limit".into(),
+        ));
+    }
+    let value = take_field(
+        payload,
+        cursor,
+        value_len,
+        "Payload too short for header value",
+        "header value",
+    )?
+    .unwrap_or_default();
+    Ok((key, value, key_len + value_len))
+}
+
+/// The request's body at `cursor` under the reference's bound (a canonical
+/// length from `-1` to 16 MiB), the cursor moved past it: empty for `-1` or 0.
+fn read_strict_body(payload: &[u8], cursor: &mut usize) -> Result<Vec<u8>> {
+    let len = read_strict_len(payload, cursor, true)?;
+    if !(-1..=MAX_REQUEST_BODY_BYTES).contains(&len) {
+        return Err(Error::AuthError(
+            "Authenticated request body exceeds the configured limit".into(),
+        ));
+    }
+    if len <= 0 {
+        return Ok(Vec::new());
+    }
+    let field = take(payload, *cursor, len)
+        .ok_or_else(|| Error::AuthError("Payload too short for body".into()))?;
+    *cursor += field.len();
+    Ok(field.to_vec())
 }
 
 /// The header pairs at `cursor` (varint count, then each name and value a
@@ -289,27 +457,29 @@ fn read_headers(
     short_key: &str,
     short_value: &str,
 ) -> Result<Vec<(String, String)>> {
-    let (header_count, bytes_read) = read_varint(&payload[*cursor..])?;
+    let (declared, bytes_read) = read_varint(&payload[*cursor..])?;
     *cursor += bytes_read;
-    let count = if header_count > 0 {
-        // Saturated, never truncated: a count past `usize` runs out of bytes.
-        crate::primitives::saturating_usize(header_count.unsigned_abs())
-    } else {
-        0
-    };
-    // Bound the pre-allocation: each header is >= 2 bytes (key len varint +
-    // value len varint), so a bogus count cannot OOM-abort before any read.
-    let mut headers = Vec::with_capacity(bounded_capacity(
-        count,
-        payload.len().saturating_sub(*cursor),
-        2,
-    ));
+    let (count, capacity) = header_count(declared, payload.len().saturating_sub(*cursor));
+    let mut headers = Vec::with_capacity(capacity);
     for _ in 0..count {
         let key = read_text(payload, cursor, short_key, "header key")?.unwrap_or_default();
         let value = read_text(payload, cursor, short_value, "header value")?.unwrap_or_default();
         headers.push((key, value));
     }
     Ok(headers)
+}
+
+/// The number of header pairs a `declared` count stands for (none when 0 or
+/// less) and the bounded pre-allocation for them: each pair is at least two
+/// bytes (a name length and a value length), so a bogus count cannot out-run
+/// the bytes remaining and abort before any read.
+fn header_count(declared: i64, remaining: usize) -> (usize, usize) {
+    let count = if declared > 0 {
+        crate::primitives::saturating_usize(declared.unsigned_abs())
+    } else {
+        0
+    };
+    (count, bounded_capacity(count, remaining, 2))
 }
 
 /// The body at `cursor` (varint length + bytes), the cursor moved past it:
