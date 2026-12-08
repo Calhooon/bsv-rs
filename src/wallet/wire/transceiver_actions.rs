@@ -30,126 +30,9 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     ) -> Result<CreateActionResult, Error> {
         let binding = Binding::create_action(&args)?;
         let mut writer = WireWriter::new();
-
-        // Description
-        writer.write_string(&args.description);
-
-        // Input BEEF
-        writer.write_optional_bytes(args.input_beef.as_deref());
-
-        // Inputs
-        if let Some(inputs) = &args.inputs {
-            writer.write_var_int(inputs.len() as u64);
-            for input in inputs {
-                // Outpoint
-                writer.write_outpoint(&input.outpoint);
-
-                // Unlocking script (or length)
-                if let Some(unlocking_script) = &input.unlocking_script {
-                    writer.write_var_int(unlocking_script.len() as u64);
-                    writer.write_bytes(unlocking_script);
-                } else {
-                    writer.write_var_int(u64::MAX);
-                    writer.write_var_int(u64::from(input.unlocking_script_length.unwrap_or(0)));
-                }
-
-                // Input description
-                writer.write_string(&input.input_description);
-
-                // Sequence number
-                writer.write_optional_var_int(input.sequence_number.map(u64::from));
-            }
-        } else {
-            writer.write_var_int(u64::MAX);
-        }
-
-        // Outputs
-        if let Some(outputs) = &args.outputs {
-            writer.write_var_int(outputs.len() as u64);
-            for output in outputs {
-                // Locking script
-                writer.write_var_int(output.locking_script.len() as u64);
-                writer.write_bytes(&output.locking_script);
-
-                // Satoshis
-                writer.write_var_int(output.satoshis);
-
-                // Output description
-                writer.write_string(&output.output_description);
-
-                // Basket
-                writer.write_optional_string(output.basket.as_deref());
-
-                // Custom instructions
-                writer.write_optional_string(output.custom_instructions.as_deref());
-
-                // Tags
-                writer.write_optional_string_array(output.tags.as_deref());
-            }
-        } else {
-            writer.write_var_int(u64::MAX);
-        }
-
-        // Lock time
-        writer.write_optional_var_int(args.lock_time.map(u64::from));
-
-        // Version
-        writer.write_optional_var_int(args.version.map(u64::from));
-
-        // Labels
-        writer.write_optional_string_array(args.labels.as_deref());
-
-        // Options
-        if let Some(options) = &args.options {
-            writer.write_i8(1); // Options present
-
-            writer.write_optional_bool(options.sign_and_process);
-            writer.write_optional_bool(options.accept_delayed_broadcast);
-
-            // Trust self
-            if options.trust_self == Some(TrustSelf::Known) {
-                writer.write_i8(1);
-            } else {
-                writer.write_i8(-1);
-            }
-
-            // Known txids
-            if let Some(txids) = &options.known_txids {
-                writer.write_var_int(txids.len() as u64);
-                for txid in txids {
-                    writer.write_txid(txid);
-                }
-            } else {
-                writer.write_var_int(u64::MAX);
-            }
-
-            writer.write_optional_bool(options.return_txid_only);
-            writer.write_optional_bool(options.no_send);
-
-            // No send change
-            if let Some(outpoints) = &options.no_send_change {
-                writer.write_var_int(outpoints.len() as u64);
-                for outpoint in outpoints {
-                    writer.write_outpoint(outpoint);
-                }
-            } else {
-                writer.write_var_int(u64::MAX);
-            }
-
-            // Send with
-            if let Some(txids) = &options.send_with {
-                writer.write_var_int(txids.len() as u64);
-                for txid in txids {
-                    writer.write_txid(txid);
-                }
-            } else {
-                writer.write_var_int(u64::MAX);
-            }
-
-            writer.write_optional_bool(options.randomize_outputs);
-        } else {
-            writer.write_i8(0); // Options not present
-        }
+        write_create_action_inputs(&mut writer, &args);
+        write_create_action_outputs(&mut writer, &args);
+        write_create_action_options(&mut writer, &args);
 
         let response = self
             .transmit(WalletCall::CreateAction, originator, writer.as_bytes())
@@ -161,40 +44,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         // (`WalletWireTransceiver.ts:238-244`; #1002)
         let (txid, tx) = reader.read_flagged_txid_and_tx("createAction")?;
 
-        // Parse no_send_change (Go uses VarInt(MaxUint64) for nil)
-        let no_send_change_len =
-            reader.read_response_count("createAction noSendChange", 100_000, 33)?;
-        let no_send_change = if no_send_change_len == u64::MAX {
-            None
-        } else {
-            let mut outpoints = Vec::with_capacity(bounded_capacity(
-                crate::primitives::saturating_usize(no_send_change_len),
-                reader.remaining(),
-                36,
-            ));
-            for _ in 0..no_send_change_len {
-                outpoints.push(reader.read_outpoint()?);
-            }
-            Some(outpoints)
-        };
+        let no_send_change = read_no_send_change(&mut reader)?;
 
         // Parse send_with_results
         let send_with_results = reader.read_send_with_result_array()?;
 
-        // Parse signable_transaction, its presence flag 0 or 1 (`:263`; #1002)
-        let signable = reader.read_boolean_flag("createAction signableTransaction present")?;
-        let signable_transaction = if signable {
-            let tx_len = reader.read_length()?;
-            let tx_bytes = reader.read_bytes(tx_len)?.to_vec();
-            let ref_len = reader.read_length()?;
-            let reference = reader.read_bytes(ref_len)?.to_vec();
-            Some(SignableTransaction {
-                tx: tx_bytes,
-                reference,
-            })
-        } else {
-            None
-        };
+        let signable_transaction = read_signable_transaction(&mut reader)?;
 
         binding.check(CreateActionResult {
             txid,
@@ -463,4 +318,177 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         Ok(RelinquishOutputResult { relinquished: true })
     }
+}
+
+/// Writes createAction's description, input BEEF and inputs.
+fn write_create_action_inputs(writer: &mut WireWriter, args: &CreateActionArgs) {
+    // Description
+    writer.write_string(&args.description);
+
+    // Input BEEF
+    writer.write_optional_bytes(args.input_beef.as_deref());
+
+    // Inputs
+    if let Some(inputs) = &args.inputs {
+        writer.write_var_int(inputs.len() as u64);
+        for input in inputs {
+            // Outpoint
+            writer.write_outpoint(&input.outpoint);
+
+            // Unlocking script (or length)
+            if let Some(unlocking_script) = &input.unlocking_script {
+                writer.write_var_int(unlocking_script.len() as u64);
+                writer.write_bytes(unlocking_script);
+            } else {
+                writer.write_var_int(u64::MAX);
+                writer.write_var_int(u64::from(input.unlocking_script_length.unwrap_or(0)));
+            }
+
+            // Input description
+            writer.write_string(&input.input_description);
+
+            // Sequence number
+            writer.write_optional_var_int(input.sequence_number.map(u64::from));
+        }
+    } else {
+        writer.write_var_int(u64::MAX);
+    }
+}
+
+/// Writes createAction's outputs, lock time, version and labels.
+fn write_create_action_outputs(writer: &mut WireWriter, args: &CreateActionArgs) {
+    // Outputs
+    if let Some(outputs) = &args.outputs {
+        writer.write_var_int(outputs.len() as u64);
+        for output in outputs {
+            // Locking script
+            writer.write_var_int(output.locking_script.len() as u64);
+            writer.write_bytes(&output.locking_script);
+
+            // Satoshis
+            writer.write_var_int(output.satoshis);
+
+            // Output description
+            writer.write_string(&output.output_description);
+
+            // Basket
+            writer.write_optional_string(output.basket.as_deref());
+
+            // Custom instructions
+            writer.write_optional_string(output.custom_instructions.as_deref());
+
+            // Tags
+            writer.write_optional_string_array(output.tags.as_deref());
+        }
+    } else {
+        writer.write_var_int(u64::MAX);
+    }
+
+    // Lock time
+    writer.write_optional_var_int(args.lock_time.map(u64::from));
+
+    // Version
+    writer.write_optional_var_int(args.version.map(u64::from));
+
+    // Labels
+    writer.write_optional_string_array(args.labels.as_deref());
+}
+
+/// Writes createAction's options behind their presence flag.
+fn write_create_action_options(writer: &mut WireWriter, args: &CreateActionArgs) {
+    // Options
+    if let Some(options) = &args.options {
+        writer.write_i8(1); // Options present
+
+        writer.write_optional_bool(options.sign_and_process);
+        writer.write_optional_bool(options.accept_delayed_broadcast);
+
+        // Trust self
+        if options.trust_self == Some(TrustSelf::Known) {
+            writer.write_i8(1);
+        } else {
+            writer.write_i8(-1);
+        }
+
+        // Known txids
+        if let Some(txids) = &options.known_txids {
+            writer.write_var_int(txids.len() as u64);
+            for txid in txids {
+                writer.write_txid(txid);
+            }
+        } else {
+            writer.write_var_int(u64::MAX);
+        }
+
+        writer.write_optional_bool(options.return_txid_only);
+        writer.write_optional_bool(options.no_send);
+
+        // No send change
+        if let Some(outpoints) = &options.no_send_change {
+            writer.write_var_int(outpoints.len() as u64);
+            for outpoint in outpoints {
+                writer.write_outpoint(outpoint);
+            }
+        } else {
+            writer.write_var_int(u64::MAX);
+        }
+
+        // Send with
+        if let Some(txids) = &options.send_with {
+            writer.write_var_int(txids.len() as u64);
+            for txid in txids {
+                writer.write_txid(txid);
+            }
+        } else {
+            writer.write_var_int(u64::MAX);
+        }
+
+        writer.write_optional_bool(options.randomize_outputs);
+    } else {
+        writer.write_i8(0); // Options not present
+    }
+}
+
+/// Reads a createAction result's `noSendChange`, its count checked before its entries.
+fn read_no_send_change(
+    reader: &mut WireReader<'_>,
+) -> Result<Option<Vec<crate::wallet::Outpoint>>, Error> {
+    // Parse no_send_change (Go uses VarInt(MaxUint64) for nil)
+    let no_send_change_len =
+        reader.read_response_count("createAction noSendChange", 100_000, 33)?;
+    let no_send_change = if no_send_change_len == u64::MAX {
+        None
+    } else {
+        let mut outpoints = Vec::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(no_send_change_len),
+            reader.remaining(),
+            36,
+        ));
+        for _ in 0..no_send_change_len {
+            outpoints.push(reader.read_outpoint()?);
+        }
+        Some(outpoints)
+    };
+    Ok(no_send_change)
+}
+
+/// Reads a createAction result's `signableTransaction` behind its presence flag.
+fn read_signable_transaction(
+    reader: &mut WireReader<'_>,
+) -> Result<Option<SignableTransaction>, Error> {
+    // Parse signable_transaction, its presence flag 0 or 1 (`:263`; #1002)
+    let signable = reader.read_boolean_flag("createAction signableTransaction present")?;
+    let signable_transaction = if signable {
+        let tx_len = reader.read_length()?;
+        let tx_bytes = reader.read_bytes(tx_len)?.to_vec();
+        let ref_len = reader.read_length()?;
+        let reference = reader.read_bytes(ref_len)?.to_vec();
+        Some(SignableTransaction {
+            tx: tx_bytes,
+            reference,
+        })
+    } else {
+        None
+    };
+    Ok(signable_transaction)
 }

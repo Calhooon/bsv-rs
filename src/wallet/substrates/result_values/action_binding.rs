@@ -285,14 +285,7 @@ fn outputs(
         .flatten()
         .enumerate()
     {
-        let field = format!("request.outputs[{i}]");
-        let amount = requested_uint(
-            output.get("satoshis"),
-            0,
-            call,
-            &format!("{field}.satoshis"),
-            MAX_MONEY,
-        )?;
+        let (field, amount) = requested_field_and_amount(output, call, i)?;
         let decoded;
         let script = if let Some(output) = typed
             .and_then(|a| a.outputs.as_ref())
@@ -315,17 +308,7 @@ fn outputs(
             &decoded
         };
         if request["options"]["randomizeOutputs"] == false {
-            if tx
-                .outputs
-                .get(i)
-                .is_none_or(|o| o.satoshis != amount || o.script != script)
-            {
-                return Err(invalid(
-                    call,
-                    &format!("tx.outputs[{i}]"),
-                    "the requested output at the requested position",
-                ));
-            }
+            output_at_position(tx, i, amount, script, call)?;
         } else {
             if requested_count == 1
                 && tx
@@ -335,20 +318,66 @@ fn outputs(
             {
                 continue;
             }
-            let count = available
-                .get_mut(&amount)
-                .and_then(|scripts| scripts.get_mut(script))
-                .filter(|count| **count > 0);
-            let Some(count) = count else {
-                return Err(invalid(
-                    call,
-                    "tx.outputs",
-                    "every requested output with its requested amount and script",
-                ));
-            };
-            *count -= 1;
+            take_available(&mut available, amount, script, call)?;
         }
     }
+    Ok(())
+}
+
+/// A requested output's field name in the request and its requested amount.
+fn requested_field_and_amount(output: &Value, call: &str, i: usize) -> Result<(String, u64)> {
+    let field = format!("request.outputs[{i}]");
+    let amount = requested_uint(
+        output.get("satoshis"),
+        0,
+        call,
+        &format!("{field}.satoshis"),
+        MAX_MONEY,
+    )?;
+    Ok((field, amount))
+}
+
+/// The transaction holds the requested amount and script at the requested position.
+fn output_at_position(
+    tx: &beef::Transaction,
+    i: usize,
+    amount: u64,
+    script: &[u8],
+    call: &str,
+) -> Result<()> {
+    if tx
+        .outputs
+        .get(i)
+        .is_none_or(|o| o.satoshis != amount || o.script != script)
+    {
+        return Err(invalid(
+            call,
+            &format!("tx.outputs[{i}]"),
+            "the requested output at the requested position",
+        ));
+    }
+    Ok(())
+}
+
+/// Takes one of the outputs still available at the requested amount and script.
+fn take_available(
+    available: &mut SeededHashMap<u64, SeededHashMap<&[u8], usize>>,
+    amount: u64,
+    script: &[u8],
+    call: &str,
+) -> Result<()> {
+    let count = available
+        .get_mut(&amount)
+        .and_then(|scripts| scripts.get_mut(script))
+        .filter(|count| **count > 0);
+    let Some(count) = count else {
+        return Err(invalid(
+            call,
+            "tx.outputs",
+            "every requested output with its requested amount and script",
+        ));
+    };
+    *count -= 1;
     Ok(())
 }
 
