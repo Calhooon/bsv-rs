@@ -225,6 +225,12 @@ cargo test --test readme_examples --test merkle_path_lone_leaf --test script_wor
 cargo fmt --all -- --check
 ```
 
+`tools/gates/run` runs on a contributor's machine the gates of `ci.yml`'s
+`test`, `lint`, `checks` and `semver` jobs, each by its step's own command
+(`--fast` for the gates that need no cargo; `CLAUDE.md`, "Checking a
+change"); the required checks it cannot run, `dependents` and
+`sibling-judge`, it names with `--list`.
+
 [.github/workflows/ci.yml](.github/workflows/ci.yml) is the required set and
 the only workflow a push or a pull request starts: the tests, `lint`
 (formatting, clippy, deny, the ratchet and the Python scripts' ruff and
