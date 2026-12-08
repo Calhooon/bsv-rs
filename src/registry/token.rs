@@ -72,24 +72,7 @@ pub fn decode_and_verify_registry_token(
     if let Some(words) = lock_key.as_deref().and_then(point_message) {
         return Err(refused(words));
     }
-    if token.fields.len() != count {
-        return Err(refused("Unexpected PushDrop token field count"));
-    }
-    let mut payload = 0;
-    for field in &token.fields {
-        if field.len() > MAX_FIELD_BYTES {
-            return Err(refused("PushDrop token contains an oversized field"));
-        }
-        payload += field.len();
-        if payload > MAX_TOKEN_BYTES {
-            return Err(refused("PushDrop token payload is too large"));
-        }
-    }
-    if token.lock().to_binary() != locking_script.to_binary() {
-        return Err(refused(
-            "PushDrop token must use the canonical PushDrop envelope",
-        ));
-    }
+    check_envelope(&token, count, locking_script)?;
     let (data, signature) = token.fields.split_at(data_fields);
     // `toUTF8Strict`: a fatal `TextDecoder`, which drops one leading BOM.
     let decoded = data
@@ -119,6 +102,43 @@ pub fn decode_and_verify_registry_token(
             "Registry token locking key is not linked to its operator",
         ));
     }
+    verify_operator_signature(operator_text, data, signature, protocol, counterparty)?;
+    Ok(decoded)
+}
+
+/// The token's field count, the bound on each field and on their sum, then
+/// its canonical envelope, each refused in the reference's words.
+fn check_envelope(token: &PushDrop, count: usize, locking_script: &LockingScript) -> Result<()> {
+    if token.fields.len() != count {
+        return Err(refused("Unexpected PushDrop token field count"));
+    }
+    let mut payload = 0;
+    for field in &token.fields {
+        if field.len() > MAX_FIELD_BYTES {
+            return Err(refused("PushDrop token contains an oversized field"));
+        }
+        payload += field.len();
+        if payload > MAX_TOKEN_BYTES {
+            return Err(refused("PushDrop token payload is too large"));
+        }
+    }
+    if token.lock().to_binary() != locking_script.to_binary() {
+        return Err(refused(
+            "PushDrop token must use the canonical PushDrop envelope",
+        ));
+    }
+    Ok(())
+}
+
+/// The operator's text judged as `verifySignature`'s counterparty, then the
+/// operator's signature over the data fields.
+fn verify_operator_signature(
+    operator_text: &str,
+    data: &[Vec<u8>],
+    signature: &[Vec<u8>],
+    protocol: Protocol,
+    counterparty: Counterparty,
+) -> Result<()> {
     // `validateVerifySignatureArgs`' counterparty (`ProtoWallet.ts:359`,
     // `validationHelpers.ts:1797`, `:228`), judged before the signature.
     validate_public_key(operator_text, "counterparty").map_err(|error| match error {
@@ -142,7 +162,7 @@ pub fn decode_and_verify_registry_token(
             }
             other => other,
         })?;
-    Ok(decoded)
+    Ok(())
 }
 
 /// The definition's data fields as `decode_and_verify_registry_token`

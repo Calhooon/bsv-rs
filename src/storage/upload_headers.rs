@@ -296,12 +296,7 @@ pub(crate) fn validate(
                 "Upload route returned an unsafe required header name.",
             ));
         }
-        let name = key.to_lowercase();
-        if !is_lower_token(&name) || UNSAFE_HEADER_NAMES.contains(&name.as_str()) {
-            return Err(refused(
-                "Upload route returned an unsafe required header name.",
-            ));
-        }
+        let name = header_name(key)?;
         let text = if name == "content-length" {
             let canonical = content_length_text(value)
                 .filter(|text| {
@@ -336,6 +331,18 @@ pub(crate) fn validate(
         .into_iter()
         .map(|(Name(name), text)| (name, text))
         .collect())
+}
+
+/// A required header's name lowercased, refused when it is no token or a
+/// name the reference never lets a host set.
+fn header_name(key: &str) -> Result<String> {
+    let name = key.to_lowercase();
+    if !is_lower_token(&name) || UNSAFE_HEADER_NAMES.contains(&name.as_str()) {
+        return Err(refused(
+            "Upload route returned an unsafe required header name.",
+        ));
+    }
+    Ok(name)
 }
 
 /// `/^(0|[1-9]\d*)$/`.
