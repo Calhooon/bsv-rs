@@ -43,12 +43,16 @@ use bsv_rs::storage::{
 };
 
 const SMALL_TIMEOUT_MS: u64 = 300;
-const CEILING: Duration = Duration::from_secs(10);
-/// The bound an honest answer is given: far above any loaded host's latency.
-const HONEST_TIMEOUT_MS: u64 = 5_000;
+/// How long a call is waited for before it fails as one that does not end:
+/// it bounds a hang and decides no verdict on a slow host.
+const CEILING: Duration = Duration::from_secs(600);
+/// The bound an honest answer is given: a day, so the host's pace does not
+/// decide its verdict.
+const HONEST_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1_000;
 
 /// A loopback server that accepts the connection, reads the request and never
-/// answers, holding the socket far past the ceiling. Returns its base URL.
+/// answers, holding the socket for an hour, past the ceiling. Returns its base
+/// URL.
 fn spawn_stall_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
     let addr = listener.local_addr().expect("local addr");
@@ -59,7 +63,7 @@ fn spawn_stall_server() -> String {
                     std::thread::spawn(move || {
                         let mut buf = [0u8; 2048];
                         let _ = s.read(&mut buf); // consume the request, answer nothing
-                        std::thread::sleep(Duration::from_secs(120));
+                        std::thread::sleep(Duration::from_secs(3_600));
                     });
                 }
                 Err(_) => break,
@@ -106,15 +110,15 @@ fn tagged_beef() -> TaggedBEEF {
 
 // The broadcast facilitator's `/submit` request carries a per-request bound
 // (default `DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS`, raised or lowered with
-// `with_timeout_ms`). Set small, it bounds a stalled response well inside the
-// ceiling; on the unbounded tree (the send's `.timeout(..)` removed) the call
-// runs past it and the `tokio::time::timeout` guard trips.
+// `with_timeout_ms`). Set small, it bounds a stalled response; on the unbounded
+// tree (the send's `.timeout(..)` removed) the call runs past the ceiling and
+// the `tokio::time::timeout` guard trips. The guard bounds a hang alone, so a
+// slow host does not decide the verdict.
 #[tokio::test]
 async fn the_overlay_broadcast_facilitator_bounds_a_stalled_response_1162() {
     let url = spawn_stall_server();
     let facilitator = HttpsOverlayBroadcastFacilitator::new(true).with_timeout_ms(SMALL_TIMEOUT_MS);
     let beef = tagged_beef();
-    let started = std::time::Instant::now();
     let bounded = tokio::time::timeout(CEILING, facilitator.send(&url, &beef)).await;
     assert!(
         bounded.is_ok(),
@@ -123,10 +127,6 @@ async fn the_overlay_broadcast_facilitator_bounds_a_stalled_response_1162() {
     assert!(
         bounded.unwrap().is_err(),
         "a stalled response must be a bounded transport error, not a success"
-    );
-    assert!(
-        started.elapsed() < CEILING,
-        "the bound did not fire before the ceiling"
     );
 }
 

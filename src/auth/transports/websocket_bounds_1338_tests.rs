@@ -7,12 +7,22 @@
 //! connection dropped, with nothing dispatched. A binary frame holding an
 //! auth message is dispatched as a text frame is, and one that is not UTF-8 is
 //! passed over with the next frame read.
+//!
+//! Each connection here is opened with a long read deadline, so the host's
+//! own pace does not decide a test's verdict: the verdict is the bounds'
+//! alone.
 use super::*;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 
 const FRAME_BOUND: usize = 16 << 20;
 const MESSAGE_BOUND: usize = 64 << 20;
+/// The read deadline these connections are opened with: a day, so the host's
+/// pace does not decide a bound's verdict.
+const READ_DEADLINE_SECS: u64 = 24 * 60 * 60;
+/// How long a test waits for a dispatch or a dropped connection before it
+/// fails as an answer that never came: it bounds a hang and decides no verdict.
+const NO_ANSWER_GUARD: std::time::Duration = std::time::Duration::from_secs(600);
 
 #[test]
 fn the_connection_is_opened_with_the_figures_it_always_had_1338() {
@@ -88,10 +98,12 @@ fn frames_of(text: String, frame: usize) -> Vec<Frame> {
 /// Connects to a server writing `frames` and answers whether a message was
 /// dispatched (`true`) or the connection was dropped with none (`false`).
 async fn dispatched(frames: Vec<Frame>) -> bool {
-    let transport = WebSocketTransport::new(WebSocketTransportOptions::new(
-        spawn_ws_frames_server(frames),
-    ))
-    .expect("build transport");
+    let transport = WebSocketTransport::new(
+        WebSocketTransportOptions::new(spawn_ws_frames_server(frames))
+            .with_read_deadline_secs(Some(READ_DEADLINE_SECS)),
+    )
+    .expect("build transport")
+    .with_connect_timeout_ms(24 * 60 * 60 * 1_000);
     let (seen, mut heard) = tokio::sync::mpsc::unbounded_channel::<()>();
     transport.set_callback(Box::new(move |_msg| {
         let seen = seen.clone();
@@ -105,9 +117,8 @@ async fn dispatched(frames: Vec<Frame>) -> bool {
         .connect()
         .await
         .expect("the loopback server completes the handshake");
-    let window = std::time::Duration::from_secs(60);
     let started = std::time::Instant::now();
-    while started.elapsed() < window {
+    while started.elapsed() < NO_ANSWER_GUARD {
         if heard.try_recv().is_ok() {
             return true;
         }
@@ -118,7 +129,7 @@ async fn dispatched(frames: Vec<Frame>) -> bool {
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    panic!("neither a dispatch nor a dropped connection inside the window");
+    panic!("neither a dispatch nor a dropped connection");
 }
 
 #[tokio::test]

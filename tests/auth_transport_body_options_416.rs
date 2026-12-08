@@ -67,7 +67,13 @@ async fn replay(case: &Value, chunked: bool) {
         .expect(1)
         .mount(&server)
         .await;
-    let transport = SimplifiedFetchTransport::new(&server.uri());
+    // This test builds its client with no request timeout, so its verdict is
+    // the body limit's alone; no redirect is followed.
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let transport = SimplifiedFetchTransport::with_client(&server.uri(), client);
     let transport = if handshake {
         transport.with_max_handshake_response_bytes(
             case["options"]["maxHandshakeResponseBytes"]
