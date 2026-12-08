@@ -75,16 +75,7 @@ impl<W: WalletInterface> ContactsManager<W> {
             return None;
         }
         let key_id = record::read_key_id(output.custom_instructions.as_deref()).ok()?;
-        let script = LockingScript::from_binary(bytes).ok()?;
-        let token = PushDrop::decode_before(&script).ok()?;
-        if token.fields.len() != 1
-            || PushDrop::new(token.locking_public_key.clone(), token.fields.clone())
-                .lock()
-                .to_binary()
-                != *bytes
-        {
-            return None;
-        }
+        let token = Self::old_token_of(bytes)?;
         let protocol = self.old_protocol();
         let own = self
             .wallet
@@ -135,6 +126,22 @@ impl<W: WalletInterface> ContactsManager<W> {
             key_id,
             contact: record::contact_of(record, old.added_at),
         })
+    }
+
+    /// The script read as a 0.8 token, with no wallet call: `None` unless it
+    /// is a one-field `PushDrop` token byte for byte.
+    fn old_token_of(bytes: &[u8]) -> Option<PushDrop> {
+        let script = LockingScript::from_binary(bytes).ok()?;
+        let token = PushDrop::decode_before(&script).ok()?;
+        if token.fields.len() != 1
+            || PushDrop::new(token.locking_public_key.clone(), token.fields.clone())
+                .lock()
+                .to_binary()
+                != *bytes
+        {
+            return None;
+        }
+        Some(token)
     }
 
     /// The old tokens of one load re-written in the 0.9 form, in the listing's

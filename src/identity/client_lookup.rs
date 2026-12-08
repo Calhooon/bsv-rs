@@ -141,11 +141,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             SeededHashMap::default()
         };
 
-        // A single attribute uses the "any" matcher; several are sent in insertion order (#394)
-        let attributes = match attributes.values().next() {
-            Some(value) if attributes.len() == 1 => once(("any".into(), value.clone())).collect(),
-            _ => attributes,
-        };
+        let attributes = Self::sent_attributes(attributes);
         let query = Query {
             attributes: &attributes,
             certifiers: [DEFAULT_SOCIALCERT_CERTIFIER],
@@ -180,6 +176,19 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             }
             _ => Ok(Vec::new()),
         }
+    }
+
+    /// The attributes `resolve_by_attributes` sends: a lone attribute under
+    /// the overlay's `any` name, several as given.
+    fn sent_attributes(
+        attributes: SeededIndexMap<String, String>,
+    ) -> SeededIndexMap<String, String> {
+        // A single attribute uses the "any" matcher; several are sent in insertion order (#394)
+        let attributes = match attributes.values().next() {
+            Some(value) if attributes.len() == 1 => once(("any".into(), value.clone())).collect(),
+            _ => attributes,
+        };
+        attributes
     }
 
     /// Discover all certificates for an identity.
@@ -398,36 +407,10 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         &self,
         output: &OutputListItem,
     ) -> Result<Option<RevealedCertificate>> {
-        // Step 1: The BEEF's subject (#721) under the reference's evidence
-        // check, a refused one skipped, a limit the discovery's refusal
-        // (TransactionEvidence.ts:93-201, identityUtils.ts:600-634, #730)
-        let Some(tx) = super::evidence::admit(
-            output,
-            &self.hint_contradictions,
-            &self.config.beef_parse_budget,
-        )?
-        else {
+        // Steps 1 to 4: the admitted output's authenticated record, or skipped
+        let Some(record) = self.authenticated_record(output)? else {
             return Ok(None);
         };
-
-        // Step 2: Get the output at the specified index
-        let Some(tx_output) = tx.outputs().get(output.output_index as usize) else {
-            return Ok(None); // Output index out of range
-        };
-
-        // Step 3: Decode lock-before alone, as IdentityClient.ts:773 does (#537)
-        let Some(pushdrop) = decode_token(&tx_output.locking_script) else {
-            return Ok(None); // Failed to decode PushDrop
-        };
-
-        // Step 4: The toolbox's record checks and byte bounds, or skipped (#553)
-        let Some(record) = record::read(&pushdrop.fields) else {
-            return Ok(None);
-        };
-        // The subject's signed revelation, or skipped (#544)
-        if !self.is_authenticated_token(&tx_output.locking_script, &pushdrop, &record.subject) {
-            return Ok(None);
-        }
 
         // Step 5: The certificate, each field held as its base64 text, as
         // BRC-52 signs it (#261), in the order of the token's text (#394)
@@ -475,6 +458,44 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             certifier_info,
             decrypted_fields,
         }))
+    }
+
+    /// Steps 1 to 4 of `parse_output_to_certificate`: the output's record
+    /// once its evidence is admitted, its token decoded, its record read and
+    /// the token authenticated as the subject's; `None` where any skips it.
+    fn authenticated_record(&self, output: &OutputListItem) -> Result<Option<record::Record>> {
+        // Step 1: The BEEF's subject (#721) under the reference's evidence
+        // check, a refused one skipped, a limit the discovery's refusal
+        // (TransactionEvidence.ts:93-201, identityUtils.ts:600-634, #730)
+        let Some(tx) = super::evidence::admit(
+            output,
+            &self.hint_contradictions,
+            &self.config.beef_parse_budget,
+        )?
+        else {
+            return Ok(None);
+        };
+
+        // Step 2: Get the output at the specified index
+        let Some(tx_output) = tx.outputs().get(output.output_index as usize) else {
+            return Ok(None); // Output index out of range
+        };
+
+        // Step 3: Decode lock-before alone, as IdentityClient.ts:773 does (#537)
+        let Some(pushdrop) = decode_token(&tx_output.locking_script) else {
+            return Ok(None); // Failed to decode PushDrop
+        };
+
+        // Step 4: The toolbox's record checks and byte bounds, or skipped (#553)
+        let Some(record) = record::read(&pushdrop.fields) else {
+            return Ok(None);
+        };
+        // The subject's signed revelation, or skipped (#544)
+        if !self.is_authenticated_token(&tx_output.locking_script, &pushdrop, &record.subject) {
+            return Ok(None);
+        }
+
+        Ok(Some(record))
     }
 
     /// Parse a lookup output into a `VerifiableCertificate`.
