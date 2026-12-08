@@ -218,43 +218,15 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
 
         #[cfg(feature = "http")]
         {
-            // `query` before `service`, the order the body always had (a
-            // `Value` sorts its keys); the query's own keys as built (#394).
-            #[derive(serde::Serialize)]
-            struct LookupBody<'a> {
-                query: Box<serde_json::value::RawValue>,
-                service: &'a str,
-            }
-            // Validate URL scheme
-            if !self.allow_http && url.starts_with("http://") {
-                return Err(Error::OverlayError(
-                    "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
-                ));
-            }
-            // The secure default refuses a non-public IP literal before the
-            // request; a named host is checked when `client` resolves it
-            // (bsv-rs#1244).
-            if !self.allow_http {
-                crate::public_address::refuse_non_public_literal(url)?;
-            }
-
-            let lookup_url = format!("{}/lookup", url.trim_end_matches('/'));
-            let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(5000));
-
-            let body = LookupBody {
-                query: match query_text {
-                    Some(text) => text.to_owned(),
-                    None => serde_json::value::to_raw_value(&question.query)
-                        .map_err(|e| Error::OverlayError(e.to_string()))?,
-                },
-                service: &question.service,
-            };
-
-            let mut request = self.client.post(&lookup_url);
-            for (name, value) in answer_body::request_headers(options) {
-                request = request.header(name, value); // no aggregation for a whole BEEF (#1070)
-            }
-            let request = request.json(&body).timeout(timeout);
+            let request = lookup_request(
+                self.allow_http,
+                &self.client,
+                url,
+                question,
+                query_text,
+                timeout_ms,
+                options,
+            )?;
 
             let mut response = request
                 .send()
@@ -294,6 +266,59 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
             }
         }
     }
+}
+
+/// The lookup request of `lookup_bounded`, built and not yet sent: the URL
+/// refused where the facilitator refuses it before any request, then the
+/// body, the headers and the timeout.
+#[cfg(feature = "http")]
+fn lookup_request(
+    allow_http: bool,
+    client: &reqwest::Client,
+    url: &str,
+    question: &LookupQuestion,
+    query_text: Option<&RawValue>,
+    timeout_ms: Option<u64>,
+    options: &LookupRequestOptions,
+) -> Result<reqwest::RequestBuilder> {
+    // `query` before `service`, the order the body always had (a
+    // `Value` sorts its keys); the query's own keys as built (#394).
+    #[derive(serde::Serialize)]
+    struct LookupBody<'a> {
+        query: Box<serde_json::value::RawValue>,
+        service: &'a str,
+    }
+    // Validate URL scheme
+    if !allow_http && url.starts_with("http://") {
+        return Err(Error::OverlayError(
+            "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
+        ));
+    }
+    // The secure default refuses a non-public IP literal before the
+    // request; a named host is checked when `client` resolves it
+    // (bsv-rs#1244).
+    if !allow_http {
+        crate::public_address::refuse_non_public_literal(url)?;
+    }
+
+    let lookup_url = format!("{}/lookup", url.trim_end_matches('/'));
+    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(5000));
+
+    let body = LookupBody {
+        query: match query_text {
+            Some(text) => text.to_owned(),
+            None => serde_json::value::to_raw_value(&question.query)
+                .map_err(|e| Error::OverlayError(e.to_string()))?,
+        },
+        service: &question.service,
+    };
+
+    let mut request = client.post(&lookup_url);
+    for (name, value) in answer_body::request_headers(options) {
+        request = request.header(name, value); // no aggregation for a whole BEEF (#1070)
+    }
+    let request = request.json(&body).timeout(timeout);
+    Ok(request)
 }
 
 /// Read a lookup response's body under `options.max_response_bytes`, the
@@ -425,46 +450,13 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
 
         #[cfg(feature = "http")]
         {
-            // Validate URL scheme
-            if !self.allow_http && url.starts_with("http://") {
-                return Err(Error::OverlayError(
-                    "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
-                ));
-            }
-            // The secure default refuses a non-public IP literal before the
-            // request; a named host is checked when `client` resolves it
-            // (bsv-rs#1244).
-            if !self.allow_http {
-                crate::public_address::refuse_non_public_literal(url)?;
-            }
-
-            let submit_url = format!("{}/submit", url.trim_end_matches('/'));
-
-            // Build request body
-            let (body, has_off_chain) = if let Some(ref off_chain) = tagged_beef.off_chain_values {
-                // Include off-chain values with length prefix
-                let mut buf = Vec::new();
-                buf.extend_from_slice(&varint_encode(tagged_beef.beef.len() as u64));
-                buf.extend_from_slice(&tagged_beef.beef);
-                buf.extend_from_slice(off_chain);
-                (buf, true)
-            } else {
-                (tagged_beef.beef.clone(), false)
-            };
-
-            let topics_header = serde_json::to_string(&tagged_beef.topics)
-                .map_err(|e| Error::OverlayError(format!("Failed to serialize topics: {e}")))?;
-
-            let mut request = self
-                .client
-                .post(&submit_url)
-                .header("Content-Type", "application/octet-stream")
-                .header("X-Topics", topics_header)
-                .timeout(std::time::Duration::from_millis(self.timeout_ms));
-
-            if has_off_chain {
-                request = request.header("x-includes-off-chain-values", "true");
-            }
+            let (request, body) = submit_request(
+                self.allow_http,
+                &self.client,
+                self.timeout_ms,
+                url,
+                tagged_beef,
+            )?;
 
             let mut response = request
                 .body(body)
@@ -492,6 +484,60 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
             answer.steak(&tagged_beef.topics)
         }
     }
+}
+
+/// The `/submit` request of `send` and the body it carries, built and not
+/// yet sent: the URL refused where the facilitator refuses it before any
+/// request, the BEEF with its off-chain values, then the headers and the
+/// timeout.
+#[cfg(feature = "http")]
+fn submit_request(
+    allow_http: bool,
+    client: &reqwest::Client,
+    timeout_ms: u64,
+    url: &str,
+    tagged_beef: &TaggedBEEF,
+) -> Result<(reqwest::RequestBuilder, Vec<u8>)> {
+    // Validate URL scheme
+    if !allow_http && url.starts_with("http://") {
+        return Err(Error::OverlayError(
+            "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
+        ));
+    }
+    // The secure default refuses a non-public IP literal before the
+    // request; a named host is checked when `client` resolves it
+    // (bsv-rs#1244).
+    if !allow_http {
+        crate::public_address::refuse_non_public_literal(url)?;
+    }
+
+    let submit_url = format!("{}/submit", url.trim_end_matches('/'));
+
+    // Build request body
+    let (body, has_off_chain) = if let Some(ref off_chain) = tagged_beef.off_chain_values {
+        // Include off-chain values with length prefix
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&varint_encode(tagged_beef.beef.len() as u64));
+        buf.extend_from_slice(&tagged_beef.beef);
+        buf.extend_from_slice(off_chain);
+        (buf, true)
+    } else {
+        (tagged_beef.beef.clone(), false)
+    };
+
+    let topics_header = serde_json::to_string(&tagged_beef.topics)
+        .map_err(|e| Error::OverlayError(format!("Failed to serialize topics: {e}")))?;
+
+    let mut request = client
+        .post(&submit_url)
+        .header("Content-Type", "application/octet-stream")
+        .header("X-Topics", topics_header)
+        .timeout(std::time::Duration::from_millis(timeout_ms));
+
+    if has_off_chain {
+        request = request.header("x-includes-off-chain-values", "true");
+    }
+    Ok((request, body))
 }
 
 /// The reference's bounds on an output-list item (`ts-stack@edf6e03`

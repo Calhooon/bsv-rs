@@ -362,33 +362,7 @@ impl TopicBroadcaster {
     /// reference's sentence less its full stop, then `: ` and the writer's
     /// error (stated: the reference's sentence ends at `format.`, `:467-469`).
     pub async fn broadcast_tx(&self, tx: &Transaction) -> BroadcastResult {
-        // The off-chain values, judged ahead of the BEEF as the reference
-        // judges them (`SHIPBroadcaster.ts:456-463` before `:464-470`).
-        let off_chain_values =
-            off_chain::read(tx.metadata.get("OffChainValues")).map_err(|()| BroadcastFailure {
-                status: BroadcastStatus::Error,
-                code: off_chain::CODE.into(),
-                txid: Some(tx.txid()),
-                description: off_chain::REFUSAL.into(),
-                more: None,
-            })?;
-
-        // Serialize to BEEF
-        let beef = tx.to_beef(true).map_err(|e| BroadcastFailure {
-            status: BroadcastStatus::Error,
-            code: "ERR_BEEF_SERIALIZATION".into(),
-            txid: Some(tx.txid()),
-            description: format!(
-                "Transactions sent via SHIP to Overlay Services must be serializable to BEEF format: {e}"
-            ),
-            more: None,
-        })?;
-
-        let tagged = TaggedBEEF {
-            beef,
-            topics: self.topics.clone(),
-            off_chain_values,
-        };
+        let tagged = self.tagged_submission(tx)?;
 
         // Find interested hosts
         let interested_hosts =
@@ -442,34 +416,56 @@ impl TopicBroadcaster {
 
         let results = futures::future::join_all(futures).await;
 
-        // Collect responses
-        let mut host_responses: Vec<HostResponse> = Vec::new();
-        let mut host_acks: SeededHashMap<String, SeededHashSet<String>> = SeededHashMap::default();
+        self.settle_broadcast(tx, &interested_hosts, reputation_tracker, results)
+    }
 
-        for (host, sent, result, elapsed) in results {
-            match result {
-                Ok(steak) => {
-                    reputation_tracker.record_success(&host, elapsed);
+    /// The BEEF a broadcast sends with its topics and off-chain values, or
+    /// the failure `broadcast_tx` answers for a transaction it cannot send.
+    fn tagged_submission(
+        &self,
+        tx: &Transaction,
+    ) -> std::result::Result<TaggedBEEF, BroadcastFailure> {
+        // The off-chain values, judged ahead of the BEEF as the reference
+        // judges them (`SHIPBroadcaster.ts:456-463` before `:464-470`).
+        let off_chain_values =
+            off_chain::read(tx.metadata.get("OffChainValues")).map_err(|()| BroadcastFailure {
+                status: BroadcastStatus::Error,
+                code: off_chain::CODE.into(),
+                txid: Some(tx.txid()),
+                description: off_chain::REFUSAL.into(),
+                more: None,
+            })?;
 
-                    // The STEAK judged as the reference judges it, over the
-                    // topics sent to this host (`SHIPBroadcaster.ts:486-496`,
-                    // `validateSTEAK`, `:240-269`, #815): the empty one or a
-                    // refused one fails the host. Its acknowledgments and
-                    // its success are read from the judged value alone
-                    match steak::judge(steak, &sent) {
-                        Ok(taken) => {
-                            host_acks.insert(host.clone(), taken.acknowledged());
-                            host_responses.push(HostResponse::success(host, taken.into_steak()));
-                        }
-                        Err(words) => host_responses.push(HostResponse::failure(host, words)),
-                    }
-                }
-                Err(e) => {
-                    reputation_tracker.record_failure(&host, Some(&e.to_string()));
-                    host_responses.push(HostResponse::failure(host, e.to_string()));
-                }
-            }
-        }
+        // Serialize to BEEF
+        let beef = tx.to_beef(true).map_err(|e| BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: "ERR_BEEF_SERIALIZATION".into(),
+            txid: Some(tx.txid()),
+            description: format!(
+                "Transactions sent via SHIP to Overlay Services must be serializable to BEEF format: {e}"
+            ),
+            more: None,
+        })?;
+
+        let tagged = TaggedBEEF {
+            beef,
+            topics: self.topics.clone(),
+            off_chain_values,
+        };
+        Ok(tagged)
+    }
+
+    /// The answer of `broadcast_tx` once every interested host has answered:
+    /// each host's answer judged, then the success count and the
+    /// acknowledgment requirements.
+    fn settle_broadcast(
+        &self,
+        tx: &Transaction,
+        interested_hosts: &SeededHashMap<String, SeededHashSet<String>>,
+        reputation_tracker: &crate::overlay::host_reputation_tracker::HostReputationTracker,
+        results: Vec<(String, SeededHashSet<String>, Result<Steak>, u64)>,
+    ) -> BroadcastResult {
+        let (host_responses, host_acks) = Self::judged_hosts(reputation_tracker, results);
 
         // Check if any host succeeded
         let success_count = host_responses.iter().filter(|r| r.success).count();
@@ -512,6 +508,47 @@ impl TopicBroadcaster {
             tx_status: None,
             arc_status: None,
         })
+    }
+
+    /// Each host's answer recorded in the reputation tracker and judged:
+    /// the hosts' responses, and the topics each host acknowledged.
+    fn judged_hosts(
+        reputation_tracker: &crate::overlay::host_reputation_tracker::HostReputationTracker,
+        results: Vec<(String, SeededHashSet<String>, Result<Steak>, u64)>,
+    ) -> (
+        Vec<HostResponse>,
+        SeededHashMap<String, SeededHashSet<String>>,
+    ) {
+        // Collect responses
+        let mut host_responses: Vec<HostResponse> = Vec::new();
+        let mut host_acks: SeededHashMap<String, SeededHashSet<String>> = SeededHashMap::default();
+
+        for (host, sent, result, elapsed) in results {
+            match result {
+                Ok(steak) => {
+                    reputation_tracker.record_success(&host, elapsed);
+
+                    // The STEAK judged as the reference judges it, over the
+                    // topics sent to this host (`SHIPBroadcaster.ts:486-496`,
+                    // `validateSTEAK`, `:240-269`, #815): the empty one or a
+                    // refused one fails the host. Its acknowledgments and
+                    // its success are read from the judged value alone
+                    match steak::judge(steak, &sent) {
+                        Ok(taken) => {
+                            host_acks.insert(host.clone(), taken.acknowledged());
+                            host_responses.push(HostResponse::success(host, taken.into_steak()));
+                        }
+                        Err(words) => host_responses.push(HostResponse::failure(host, words)),
+                    }
+                }
+                Err(e) => {
+                    reputation_tracker.record_failure(&host, Some(&e.to_string()));
+                    host_responses.push(HostResponse::failure(host, e.to_string()));
+                }
+            }
+        }
+
+        (host_responses, host_acks)
     }
 
     /// Find hosts interested in the configured topics.
