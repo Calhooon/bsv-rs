@@ -81,13 +81,21 @@ git add docs/ratchets.json <the changed sources>
 git commit
 ```
 
-`--uncommitted` measures the working tree's uncommitted sources and names
-`HEAD`, the commit they stand on, as the record's `source_commit`. When the
-line moves under the branch, rebase, put the change back in the working tree
-uncommitted (`git reset --soft origin/main`), and write the record again the
-same way: `--uncommitted` then names the line's tip the rebased change stands
-on, a commit the line holds, where a record naming the branch's own commit
-names a commit the line will not hold.
+`--uncommitted` measures the working tree's uncommitted sources, which stand
+on `HEAD`. One rule names the record's `source_commit` in every form of
+`--record` (committed sources at `HEAD`, `--uncommitted` over `HEAD`, and
+`--revision REV`): the newest commit of the line that the measured commit
+contains, the merge base of that commit and `origin/main` (or of the branch
+`--line REF` names), a commit the line holds by construction; for a commit the
+line holds, that commit itself. The tool says in one line which commit it named
+and why, and when the line's branch cannot be read, or shares no history with
+the measured commit, every form refuses in words and names no commit. A change
+landed behind another one stands on that other change's commit while it is in
+review, a commit the line will hold under another id once a rebase or a squash
+merges it; its record names the line's commit below both, which every later
+commit of the line keeps in its history. When the line moves under the branch,
+rebase, put the change back in the working tree uncommitted
+(`git reset --soft origin/main`), and write the record again the same way.
 A record that is behind the tree with no source change of its own (the line
 already holds the improvement) is written in a pull request whose base is the
 line's tip:
@@ -106,15 +114,17 @@ line's tip when it is written, which every later commit of the line keeps in
 its history. Use `--record` only in a pull request that says it writes the
 record again.
 `--record` requires committed sources, unless `--revision COMMIT` explicitly
-selects a committed snapshot or `--uncommitted` names the commit the
-uncommitted sources stand on. It replaces the whole baseline and records the measured
-commit, rather than editing individual limits. The record names a commit the
-line already holds: a landing prepared ahead of the one before it writes the
-record again once that one has merged. `--check` refuses a record whose
-`source_commit` is not in the history of the commit it checks, naming that
-commit (exit 2); in a shallow checkout, where that history cannot be read, it
-says so in one line and refuses nothing. So `--check --revision C` needs a
-record whose `source_commit` is an ancestor of `C`.
+selects a committed snapshot or `--uncommitted` measures the uncommitted
+sources over `HEAD`. It replaces the whole baseline and records the line's
+commit the rule above names (on the line's tip, the measured commit itself),
+rather than editing individual limits. The record names a commit the line
+already holds, so `--check`'s history rule takes it after a rebase or a squash;
+a landing prepared ahead of the one before it still writes the record again
+once that one has merged, as the line under it has moved. `--check` refuses a
+record whose `source_commit` is not in the history of the commit it checks,
+naming that commit (exit 2); in a shallow checkout, where that history cannot
+be read, it says so in one line and refuses nothing. So `--check --revision C`
+needs a record whose `source_commit` is an ancestor of `C`.
 CI's `lint` job checks out the whole history (`fetch-depth: 0`), so the check
 is read there at no extra cost. CI compares the proposed baseline with the PR
 base (or previous push; `ratchet` is a required context, so it stays on every
