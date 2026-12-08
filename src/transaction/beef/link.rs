@@ -221,6 +221,73 @@ impl Deref for LinkedTransaction {
     }
 }
 
+/// One transaction being linked, and the next input to link.
+struct Frame {
+    tx: Transaction,
+    next_input: usize,
+}
+
+/// The frame of a transaction entering the walk of
+/// [`add_input_proof`](Beef::add_input_proof), `proven` the BUMP of this BEEF
+/// that proves it, if any: the BUMP is attached and its inputs are not
+/// descended; an unproven transaction keeps its own path and is descended from
+/// input 0.
+fn enter_proven(
+    mut tx: Transaction,
+    meter: &mut LinkMeter<'_>,
+    proven: Option<&MerklePath>,
+) -> Result<Frame> {
+    // This node (the subject, or a distinct parent linked in full) joins
+    // the linked form, so its whole-node heap is charged to the opt-in
+    // form dimension: the full links the wire and heap bounds leave
+    // uncounted. Computed only when that bound is set, so the default path
+    // does no extra work (bsv-rs #749). The proof it carries (this BEEF's
+    // BUMP when proven, else its own path) is part of that heap.
+    let form_heap = if meter.form_bounded() {
+        let proof_heap = proven
+            .map(bump_heap)
+            .or_else(|| tx.merkle_path.as_ref().map(bump_heap))
+            .unwrap_or(0);
+        node_form_heap(&tx, proof_heap)
+    } else {
+        0
+    };
+    let next_input = if let Some(mp) = proven {
+        // The BUMP is cloned into this proven transaction, one deep
+        // copy per distinct proven txid. One copy is in the BEEF's
+        // own bytes, so it does not count toward the wire bound (the
+        // first full link is free); but a BEEF of K parents sharing
+        // one K-leaf BUMP holds K heap copies of that O(K) path, the
+        // shared-proof amplification, which the heap bound must see
+        // (bsv-rs #749 fold / fold-c).
+        meter.charge(0, bump_heap(mp), form_heap)?;
+        tx.merkle_path = Some(mp.clone());
+        tx.inputs().len()
+    } else {
+        // Unproven: nothing to the wire or shared-parent heap bounds
+        // (unchanged), its whole-node heap to the form dimension.
+        meter.charge(0, 0, form_heap)?;
+        0
+    };
+    Ok(Frame { tx, next_input })
+}
+
+/// Hand `done`, a transaction whose every input is linked, to the input of
+/// its parent on `stack` that it sources, or back to the caller through `tx`.
+/// Every link goes through the linking door, which keeps the caches where the
+/// input names its txid (#869's second fold: `inputs_mut` emptied them, and
+/// `verify` re-serialized).
+fn hand_back(stack: &mut [Frame], tx: &mut Transaction, done: Transaction) {
+    match stack.last_mut() {
+        Some(parent) => {
+            parent
+                .tx
+                .replace_source(parent.next_input - 1, Some(Box::new(done)));
+        }
+        None => *tx = done,
+    }
+}
+
 impl Beef {
     /// Builds the proof tree rooted at a specific transaction, under the
     /// [default](BeefLinkLimits::default) link bound: `Ok(None)` when this
@@ -420,133 +487,78 @@ impl Beef {
     /// Bumps are looked up through an index built once, so the walk is linear
     /// in the BEEF rather than in transactions times bumps.
     ///
+    /// The walk's stretches that stand in this function, by the names they bind:
+    ///
+    /// - Entering a transaction (`enter`). This BEEF's proof replaces any path
+    ///   the transaction carries, and a transaction it proves is not
+    ///   descended; one it does not prove is, a caller's path kept
+    ///   (`Beef.ts:658-666` at `ts-stack@edf6e03`; until #757 a caller's path
+    ///   was kept and ended the walk).
+    /// - A transaction of the ambiguous length (CVE-2017-12842,
+    ///   `is_ambiguous_merkle_leaf`) is never linked as proven: no BUMP is
+    ///   attached and its inputs are descended.
+    /// - The stub map (`stubs`). Keyed by txid, the value being the stub handed
+    ///   to later inputs and its (wire, heap, form) weight (computed once, the
+    ///   cost each repeat clone adds): the wire bytes the published
+    ///   `max_link_bytes` meters, the heap the clone holds that
+    ///   `max_link_heap_bytes` meters, and the whole-node heap the opt-in
+    ///   `max_linked_form_heap_bytes` meters (zero when that bound is unset).
+    ///   Presence also means "this txid has been linked in full once".
+    /// - An input's key (`src_txid`). Keyed by what the input links, its own
+    ///   source's id, named or not (#869's fourth fold), else its
+    ///   `source_txid` (`Beef.ts:649-679` at `ts-stack@edf6e03`).
+    /// - A repeat input. Already linked in full once: this input gets the
+    ///   stub, which carries the output being spent (and the proof when there
+    ///   is one) without repeating the ancestry underneath it. This stub clone
+    ///   joins the linked form, so its wire weight (the published bound), the
+    ///   heap it holds, and its whole-node heap (the opt-in form bound) are
+    ///   metered, and the link refused BEFORE the clone that would allocate
+    ///   past any bound (per link, or across a shared heap pool).
+    /// - An input's source (`own`, `src`). Take the caller's own source when
+    ///   it carries one, else this BEEF's.
+    /// - The source's proof (`bump`). CVE-2017-12842: a 64-byte source is
+    ///   never linked as proven: no BUMP goes on its stub and its inputs are
+    ///   descended, as for any unproven entry (honest bundles never fire the
+    ///   guard; `path_weight` unchanged).
+    ///
     /// The bytes the repeat inputs re-materialize are metered against `meter`
     /// (the #749 bound; an unbounded budget lifts it), and a BEEF that would
     /// cross the budget — per link, or across a shared pool — is refused with
     /// [`Error::BeefResourceLimit`](crate::Error::BeefResourceLimit) BEFORE the
     /// clone that would allocate past it.
     fn add_input_proof(&self, tx: &mut Transaction, meter: &mut LinkMeter) -> Result<()> {
-        /// One transaction being linked, and the next input to link.
-        struct Frame {
-            tx: Transaction,
-            next_input: usize,
-        }
-
-        // `find_bump`'s answer for every hash at level 0: the LAST bump whose
-        // leaf level carries it, as the reference's index keeps it
-        // (`Beef.ts:576-585` at `ts-stack@edf6e03`, `Map.set` over the bumps
-        // in order; the earliest until #732).
-        let mut bump_by_txid: SeededHashMap<MerkleHash, &MerklePath> = SeededHashMap::default();
-        for bump in self.bumps() {
-            for leaf in bump.path.first().into_iter().flatten() {
-                if let Some(hash) = leaf.hash() {
-                    bump_by_txid.insert(hash, bump);
-                }
-            }
-        }
+        let bump_by_txid = self.level0_bumps();
         let find_bump = |txid: Txid| bump_by_txid.get(&MerkleHash::of_txid(txid)).copied();
-
-        // This BEEF's proof replaces any path the transaction carries, and a
-        // transaction it proves is not descended; one it does not prove is,
-        // a caller's path kept (`Beef.ts:658-666` at `ts-stack@edf6e03`;
-        // until #757 a caller's path was kept and ended the walk). A 64-byte
-        // transaction (CVE-2017-12842) is never linked as proven: no BUMP is
-        // attached and its inputs descended (`is_ambiguous_merkle_leaf`).
-        let enter = |mut tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
+        let enter = |tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
             let proven = match find_bump(tx.txid()) {
                 Some(mp) if !is_ambiguous_merkle_leaf(tx.to_binary().len()) => Some(mp),
                 _ => None,
             };
-            // This node (the subject, or a distinct parent linked in full) joins
-            // the linked form, so its whole-node heap is charged to the opt-in
-            // form dimension: the full links the wire and heap bounds leave
-            // uncounted. Computed only when that bound is set, so the default path
-            // does no extra work (bsv-rs #749). The proof it carries (this BEEF's
-            // BUMP when proven, else its own path) is part of that heap.
-            let form_heap = if meter.form_bounded() {
-                let proof_heap = proven
-                    .map(bump_heap)
-                    .or_else(|| tx.merkle_path.as_ref().map(bump_heap))
-                    .unwrap_or(0);
-                node_form_heap(&tx, proof_heap)
-            } else {
-                0
-            };
-            let next_input = if let Some(mp) = proven {
-                // The BUMP is cloned into this proven transaction, one deep
-                // copy per distinct proven txid. One copy is in the BEEF's
-                // own bytes, so it does not count toward the wire bound (the
-                // first full link is free); but a BEEF of K parents sharing
-                // one K-leaf BUMP holds K heap copies of that O(K) path, the
-                // shared-proof amplification, which the heap bound must see
-                // (bsv-rs #749 fold / fold-c).
-                meter.charge(0, bump_heap(mp), form_heap)?;
-                tx.merkle_path = Some(mp.clone());
-                tx.inputs().len()
-            } else {
-                // Unproven: nothing to the wire or shared-parent heap bounds
-                // (unchanged), its whole-node heap to the form dimension.
-                meter.charge(0, 0, form_heap)?;
-                0
-            };
-            Ok(Frame { tx, next_input })
+            enter_proven(tx, meter, proven)
         };
-
-        // Keyed by txid, the value being the stub handed to later inputs and its
-        // (wire, heap, form) weight (computed once, the cost each repeat clone
-        // adds): the wire bytes the published `max_link_bytes` meters, the heap
-        // the clone holds that `max_link_heap_bytes` meters, and the whole-node
-        // heap the opt-in `max_linked_form_heap_bytes` meters (zero when that
-        // bound is unset). Presence also means "this txid has been linked in full
-        // once".
         let mut stubs: SeededHashMap<Txid, (Transaction, u64, u64, u64)> = SeededHashMap::default();
         let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), meter)?];
-
         while let Some(top) = stack.last_mut() {
             if top.next_input == top.tx.inputs().len() {
-                // Every input of this transaction is linked: hand it to the
-                // input of its parent that it sources, or back to the caller.
                 let Some(Frame { tx: done, .. }) = stack.pop() else {
                     break;
                 };
-                // Every link goes through the linking door, which keeps the
-                // caches where the input names its txid (#869's second fold:
-                // `inputs_mut` emptied them, and `verify` re-serialized).
-                match stack.last_mut() {
-                    Some(parent) => {
-                        parent
-                            .tx
-                            .replace_source(parent.next_input - 1, Some(Box::new(done)));
-                    }
-                    None => *tx = done,
-                }
+                hand_back(&mut stack, tx, done);
                 continue;
             }
             let i = top.next_input;
             top.next_input += 1;
             let input = &top.tx.inputs()[i];
-            // Keyed by what the input links, its own source's id, named or not (#869's
-            // fourth fold), else its `source_txid` (`Beef.ts:649-679` at
-            // `ts-stack@edf6e03`).
             let src_txid = match (&input.source_transaction, input.source_txid) {
                 (Some(own), _) => own.txid(),
                 (None, Some(txid)) => txid,
                 (None, None) => continue, // links and names nothing: left as it is
             };
             if let Some((stub, stub_wire, stub_heap, stub_form)) = stubs.get(&src_txid) {
-                // Already linked in full once: this input gets the stub, which
-                // carries the output being spent (and the proof when there is
-                // one) without repeating the ancestry underneath it. This stub
-                // clone joins the linked form, so its wire weight (the published
-                // bound), the heap it holds, and its whole-node heap (the opt-in
-                // form bound) are metered, and the link refused BEFORE the clone
-                // that would allocate past any bound (per link, or across a shared
-                // heap pool).
                 meter.charge(*stub_wire, *stub_heap, *stub_form)?;
                 top.tx.replace_source(i, Some(Box::new(stub.clone())));
                 continue;
             }
-            // Take the caller's own source when it carries one, else this BEEF's.
             let own = if top.tx.inputs()[i].source_transaction.is_some() {
                 top.tx.replace_source(i, None)
             } else {
@@ -563,63 +575,98 @@ impl Beef {
                     None => continue, // not in this BEEF: left unlinked, as before
                 },
             };
-            // Memoize the stub BEFORE descending: a BEEF whose source links
-            // form a cycle then terminates instead of walking forever, and for
-            // the honest DAG case the order makes no difference (a transaction
-            // is never reachable from inside its own ancestry). Its wire size,
-            // computed once here, is the byte weight each later repeat adds.
-            // CVE-2017-12842: a 64-byte source is never linked as proven — no
-            // BUMP goes on its stub and its inputs are descended, as for any
-            // unproven entry (honest bundles never fire the guard; `path_weight`
-            // unchanged).
             let bump = match find_bump(src_txid) {
                 Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
                 _ => None,
             };
-            // The stub carries a proof — this BEEF's BUMP when it proves the
-            // parent, else the source's own path — which `to_binary` leaves
-            // out. That path is cloned into the map-held stub here and again
-            // into every repeat input that spends it, re-materialized heap the
-            // #749 bound must see. Charge it once for the map-held copy (refuse
-            // BEFORE the clone) and fold its bytes into `stub_bytes`, so each
-            // later repeat is charged the proof too (bsv-rs #749 fold).
-            // The proof this stub carries is one deep copy into the map-held
-            // stub here; `to_binary` leaves it out, and the first copy is the
-            // BEEF's own bytes, so it is heap-only (wire 0), as the per-parent
-            // BUMP in `enter` is.
-            let path_weight = bump
-                .map(bump_heap)
-                .or_else(|| src.merkle_path.as_ref().map(bump_heap))
-                .unwrap_or(0);
-            // The map-held stub is a template, not a node of the output form, so
-            // its proof heap goes to the shared-parent heap bound (as before) and
-            // nothing to the form dimension (form 0); the form dimension counts
-            // the full link entered below and each repeat clone, not this
-            // template.
-            meter.charge(0, path_weight, 0)?;
+            let path_weight = Self::stub_proof_weight(bump, &src, meter)?;
             let stub = Self::bare_stub(&src, bump);
-            // Each repeat input re-materializes this stub in full. Its WIRE weight
-            // (the published `max_link_bytes`) is its `to_binary` length, exactly
-            // as 0.8.11 metered — so no honest onset moves. Its HEAP weight (the
-            // new `max_link_heap_bytes`) is that wire plus the proof it carries
-            // plus the struct backings of its inputs and outputs the wire count
-            // does not see — a one-byte-locked output is ~10 wire bytes but holds
-            // ~150 heap bytes (bsv-rs #749 fold-c). Its FORM weight (the opt-in
-            // `max_linked_form_heap_bytes`, computed only when that bound is set)
-            // is the whole-node heap each repeat clone of it holds in the form.
-            let stub_wire = stub.to_binary().len() as u64;
-            let stub_heap = stub_wire
-                .saturating_add(path_weight)
-                .saturating_add(stub_struct_heap(&stub));
-            let stub_form = if meter.form_bounded() {
-                node_form_heap(&stub, path_weight)
-            } else {
-                0
-            };
-            stubs.insert(src_txid, (stub, stub_wire, stub_heap, stub_form));
+            Self::keep_stub(stub, path_weight, meter, &mut stubs, src_txid);
             stack.push(enter(src, meter)?);
         }
         Ok(())
+    }
+
+    /// `find_bump`'s answer for every hash at level 0 in
+    /// [`add_input_proof`](Self::add_input_proof): the LAST bump whose leaf
+    /// level carries it, as the reference's index keeps it (`Beef.ts:576-585`
+    /// at `ts-stack@edf6e03`, `Map.set` over the bumps in order; the earliest
+    /// until #732).
+    fn level0_bumps(&self) -> SeededHashMap<MerkleHash, &MerklePath> {
+        let mut bump_by_txid: SeededHashMap<MerkleHash, &MerklePath> = SeededHashMap::default();
+        for bump in self.bumps() {
+            for leaf in bump.path.first().into_iter().flatten() {
+                if let Some(hash) = leaf.hash() {
+                    bump_by_txid.insert(hash, bump);
+                }
+            }
+        }
+        bump_by_txid
+    }
+
+    /// The heap of the proof a stub of `src` carries in
+    /// [`add_input_proof`](Self::add_input_proof), charged to `meter` for the
+    /// map-held stub before it is cloned.
+    ///
+    /// The stub carries a proof (this BEEF's BUMP when it proves the parent,
+    /// else the source's own path), which `to_binary` leaves out. That path is
+    /// cloned into the map-held stub and again into every repeat input that
+    /// spends it, re-materialized heap the #749 bound must see. It is charged
+    /// once for the map-held copy (refused BEFORE the clone) and its bytes are
+    /// folded into the stub's heap weight, so each later repeat is charged the
+    /// proof too (bsv-rs #749 fold). One copy is the BEEF's own bytes, so
+    /// it is heap-only (wire 0), as the per-parent BUMP in `enter_proven` is.
+    /// The map-held stub is a template, not a node of the output form, so its
+    /// proof heap goes to the shared-parent heap bound and nothing to the form
+    /// dimension (form 0); the form dimension counts the full link entered after
+    /// it and each repeat clone, not this template.
+    fn stub_proof_weight(
+        bump: Option<&MerklePath>,
+        src: &Transaction,
+        meter: &mut LinkMeter<'_>,
+    ) -> Result<u64> {
+        let path_weight = bump
+            .map(bump_heap)
+            .or_else(|| src.merkle_path.as_ref().map(bump_heap))
+            .unwrap_or(0);
+        meter.charge(0, path_weight, 0)?;
+        Ok(path_weight)
+    }
+
+    /// Keep `stub` under `src_txid` with its (wire, heap, form) weight, the
+    /// cost each repeat clone of it adds in
+    /// [`add_input_proof`](Self::add_input_proof): each repeat input
+    /// re-materializes this stub in full. The stub is kept BEFORE the
+    /// walk descends its transaction: a BEEF whose source links form a cycle
+    /// then terminates instead of walking forever, and for the honest DAG case
+    /// the order makes no difference (a transaction is never reachable from
+    /// inside its own ancestry).
+    ///
+    /// Its WIRE weight (the published `max_link_bytes`) is its `to_binary`
+    /// length, exactly as 0.8.11 metered, so no honest onset moves. Its HEAP
+    /// weight (`max_link_heap_bytes`) is that wire plus the proof it carries
+    /// plus the struct backings of its inputs and outputs the wire count does
+    /// not see: a one-byte-locked output is ~10 wire bytes but holds ~150 heap
+    /// bytes (bsv-rs #749 fold-c). Its FORM weight (the opt-in
+    /// `max_linked_form_heap_bytes`, computed only when that bound is set) is
+    /// the whole-node heap each repeat clone of it holds in the form.
+    fn keep_stub(
+        stub: Transaction,
+        path_weight: u64,
+        meter: &LinkMeter<'_>,
+        stubs: &mut SeededHashMap<Txid, (Transaction, u64, u64, u64)>,
+        src_txid: Txid,
+    ) {
+        let stub_wire = stub.to_binary().len() as u64;
+        let stub_heap = stub_wire
+            .saturating_add(path_weight)
+            .saturating_add(stub_struct_heap(&stub));
+        let stub_form = if meter.form_bounded() {
+            node_form_heap(&stub, path_weight)
+        } else {
+            0
+        };
+        stubs.insert(src_txid, (stub, stub_wire, stub_heap, stub_form));
     }
 
     /// A bare copy of `tx`: the transaction with this BEEF's BUMP in place of
