@@ -189,14 +189,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
 
         let originator = self.originator();
 
-        // Create the "anyone" verifier public key (using scalar 1)
-        // This allows anyone to decrypt the revealed fields
-        let anyone_verifier = PrivateKey::from_bytes(&[
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 1,
-        ])?
-        .public_key()
-        .to_hex();
+        let anyone_verifier = Self::anyone_verifier_key()?;
 
         // Get keyring for verifier through certificate proving
         let prove_result = self
@@ -232,31 +225,66 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         // the wallet applies its own defaults
         let create_result = self
             .wallet
-            .create_action(
-                CreateActionArgs {
-                    description: "Create a new Identity Token".to_string(),
-                    input_beef: None,
-                    inputs: None,
-                    outputs: Some(vec![CreateActionOutput {
-                        locking_script: locking_script.to_binary(),
-                        satoshis: self.config.token_amount,
-                        output_description: "Identity Token".to_string(),
-                        basket: None,
-                        custom_instructions: None,
-                        tags: None,
-                    }]),
-                    lock_time: None,
-                    version: None,
-                    labels: None,
-                    options: Some(CreateActionOptions {
-                        randomize_outputs: Some(false),
-                        ..Default::default()
-                    }),
-                },
-                originator,
-            )
+            .create_action(self.reveal_action_args(&locking_script), originator)
             .await?;
 
+        let tx = Self::created_transaction(create_result)?;
+
+        // Create the broadcaster for tm_identity topic (its facilitator the
+        // client's own when one was set, as the revocation's is)
+        let broadcaster =
+            TopicBroadcaster::new(vec!["tm_identity".to_string()], self.reveal_broadcaster())?;
+
+        // The broadcaster's answer as it came: a failure the overlay answers
+        // is a returned value (`IdentityClient.ts:535`)
+        Ok(broadcaster.broadcast(&tx).await)
+    }
+
+    /// The "anyone" verifier's public key, the key of the scalar 1.
+    fn anyone_verifier_key() -> Result<String> {
+        // Create the "anyone" verifier public key (using scalar 1)
+        // This allows anyone to decrypt the revealed fields
+        let anyone_verifier = PrivateKey::from_bytes(&[
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 1,
+        ])?
+        .public_key()
+        .to_hex();
+        Ok(anyone_verifier)
+    }
+
+    /// The revelation's createAction arguments: one output of the token's
+    /// locking script and amount, outputs kept in order.
+    fn reveal_action_args(
+        &self,
+        locking_script: &crate::script::LockingScript,
+    ) -> CreateActionArgs {
+        CreateActionArgs {
+            description: "Create a new Identity Token".to_string(),
+            input_beef: None,
+            inputs: None,
+            outputs: Some(vec![CreateActionOutput {
+                locking_script: locking_script.to_binary(),
+                satoshis: self.config.token_amount,
+                output_description: "Identity Token".to_string(),
+                basket: None,
+                custom_instructions: None,
+                tags: None,
+            }]),
+            lock_time: None,
+            version: None,
+            labels: None,
+            options: Some(CreateActionOptions {
+                randomize_outputs: Some(false),
+                ..Default::default()
+            }),
+        }
+    }
+
+    /// The transaction createAction answered, read from its Atomic BEEF.
+    fn created_transaction(
+        create_result: crate::wallet::CreateActionResult,
+    ) -> Result<Transaction> {
         // The reference throws when createAction answers no transaction
         // (`IdentityClient.ts:537`, #310)
         let tx_bytes = create_result.tx.ok_or_else(|| {
@@ -267,15 +295,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         let tx = Transaction::from_atomic_beef(&tx_bytes).map_err(|e| {
             Error::IdentityError(format!("Failed to parse transaction from BEEF: {e}"))
         })?;
-
-        // Create the broadcaster for tm_identity topic (its facilitator the
-        // client's own when one was set, as the revocation's is)
-        let broadcaster =
-            TopicBroadcaster::new(vec!["tm_identity".to_string()], self.reveal_broadcaster())?;
-
-        // The broadcaster's answer as it came: a failure the overlay answers
-        // is a returned value (`IdentityClient.ts:535`)
-        Ok(broadcaster.broadcast(&tx).await)
+        Ok(tx)
     }
 
     /// The revelation's broadcaster configuration: the client's network,

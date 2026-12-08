@@ -1,10 +1,14 @@
 //! The identity client's display parser: a certificate record read as a displayable identity.
 
+use super::display_validation as dv;
 use super::{
     badge, DefaultIdentityValues, DisplayableIdentity, Error, IdentityCertificate,
     IdentityCertifier, IdentityClient, KnownCertificateType, Result, RevealedCertificate,
     SeededIndexMap, StaticAvatarUrls, WalletInterface,
 };
+
+/// A shown name, avatar, badge label, badge icon and badge click URL.
+type Shown = (String, String, String, String, String);
 
 // Static methods that don't require Clone
 impl<W: WalletInterface> IdentityClient<W> {
@@ -54,170 +58,13 @@ impl<W: WalletInterface> IdentityClient<W> {
         decrypted: &SeededIndexMap<String, String>,
         certifier_info: &IdentityCertifier,
     ) -> Result<DisplayableIdentity> {
-        use super::display_validation as dv;
-
-        // parseIdentity's leading checks (`IdentityClient.ts:1046-1069`): the
-        // `type` and `subject` bounds, the decrypted field keys and count,
-        // and the certifier name and icon, before the type switch reads any
-        // field. The validated `type` drives the switch; a refused certifier
-        // name or icon refuses the record whether or not it is shown.
-        let type_id =
-            dv::identity_string(Some(type_id), "type", "", dv::MAX_IDENTITY_MEMBER_BYTES)?;
-        let subject =
-            dv::identity_string(Some(subject), "subject", "", dv::MAX_IDENTITY_MEMBER_BYTES)?;
-        if decrypted.keys().any(|k| dv::is_unsafe_record_key(k)) {
-            return Err(Error::IdentityError(
-                "Invalid display identity: decryptedFields contains an unsafe field".to_string(),
-            ));
-        }
-        if decrypted.len() > dv::MAX_DECRYPTED_FIELDS {
-            return Err(Error::IdentityError(
-                "Invalid display identity: decryptedFields has too many fields".to_string(),
-            ));
-        }
-        dv::identity_string(
-            Some(&certifier_info.name),
-            "certifierInfo.name",
-            "",
-            dv::MAX_CERTIFIER_NAME_BYTES,
-        )?;
-        dv::identity_resource(
-            Some(&certifier_info.icon_url),
-            "certifierInfo.iconUrl",
-            DefaultIdentityValues::BADGE_ICON_URL,
-        )?;
+        let (type_id, subject) = Self::display_checks(type_id, subject, decrypted, certifier_info)?;
 
         let type_id = type_id.as_str();
         let known_type = KnownCertificateType::from_type_id(type_id);
 
-        let (name, avatar_url, badge_label, badge_icon_url, badge_click_url) = match known_type {
-            Some(KnownCertificateType::XCert) => {
-                let name = dv::field(decrypted, "userName", DefaultIdentityValues::NAME)?;
-                let avatar =
-                    dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
-                let badge = format!("X account certified by {}", certifier_info.name);
-                (
-                    name,
-                    avatar,
-                    badge,
-                    certifier_info.icon_url.clone(),
-                    "https://socialcert.net".to_string(),
-                )
-            }
-            Some(KnownCertificateType::DiscordCert) => {
-                let name = dv::field(decrypted, "userName", DefaultIdentityValues::NAME)?;
-                let avatar =
-                    dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
-                let badge = format!("Discord account certified by {}", certifier_info.name);
-                (
-                    name,
-                    avatar,
-                    badge,
-                    certifier_info.icon_url.clone(),
-                    "https://socialcert.net".to_string(),
-                )
-            }
-            Some(KnownCertificateType::EmailCert) => {
-                let name = dv::field(decrypted, "email", DefaultIdentityValues::NAME)?;
-                let badge = format!("Email certified by {}", certifier_info.name);
-                (
-                    name,
-                    StaticAvatarUrls::EMAIL.to_string(),
-                    badge,
-                    certifier_info.icon_url.clone(),
-                    "https://socialcert.net".to_string(),
-                )
-            }
-            Some(KnownCertificateType::PhoneCert) => {
-                let name = dv::field(decrypted, "phoneNumber", DefaultIdentityValues::NAME)?;
-                let badge = format!("Phone certified by {}", certifier_info.name);
-                (
-                    name,
-                    StaticAvatarUrls::PHONE.to_string(),
-                    badge,
-                    certifier_info.icon_url.clone(),
-                    "https://socialcert.net".to_string(),
-                )
-            }
-            Some(KnownCertificateType::IdentiCert) => {
-                let first = dv::field(decrypted, "firstName", "")?;
-                let last = dv::field(decrypted, "lastName", "")?;
-                let name = format!("{first} {last}").trim().to_string();
-                let name = if name.is_empty() {
-                    DefaultIdentityValues::NAME.to_string()
-                } else {
-                    name
-                };
-                let avatar =
-                    dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
-                let badge = format!("Government ID certified by {}", certifier_info.name);
-                (
-                    name,
-                    avatar,
-                    badge,
-                    certifier_info.icon_url.clone(),
-                    "https://identicert.me".to_string(),
-                )
-            }
-            Some(KnownCertificateType::Registrant) => {
-                let name = dv::field(decrypted, "name", DefaultIdentityValues::NAME)?;
-                let avatar = dv::field(decrypted, "icon", DefaultIdentityValues::AVATAR_URL)?;
-                let badge = format!("Entity certified by {}", certifier_info.name);
-                (
-                    name,
-                    avatar,
-                    badge,
-                    certifier_info.icon_url.clone(),
-                    "https://projectbabbage.com/docs/registrant".to_string(),
-                )
-            }
-            Some(KnownCertificateType::CoolCert) => {
-                let is_cool = dv::field(decrypted, "cool", "")? == "true";
-                let name = if is_cool {
-                    "Cool Person!".to_string()
-                } else {
-                    "Not cool!".to_string()
-                };
-                (
-                    name,
-                    DefaultIdentityValues::AVATAR_URL.to_string(),
-                    DefaultIdentityValues::BADGE_LABEL.to_string(),
-                    DefaultIdentityValues::BADGE_ICON_URL.to_string(),
-                    DefaultIdentityValues::BADGE_CLICK_URL.to_string(),
-                )
-            }
-            Some(KnownCertificateType::Anyone) => (
-                "Anyone".to_string(),
-                StaticAvatarUrls::ANYONE.to_string(),
-                "Represents the ability for anyone to access this information.".to_string(),
-                DefaultIdentityValues::BADGE_ICON_URL.to_string(),
-                "https://projectbabbage.com/docs/anyone-identity".to_string(),
-            ),
-            Some(KnownCertificateType::SelfCert) => (
-                "You".to_string(),
-                StaticAvatarUrls::SELF.to_string(),
-                "Represents your ability to access this information.".to_string(),
-                DefaultIdentityValues::BADGE_ICON_URL.to_string(),
-                "https://projectbabbage.com/docs/self-identity".to_string(),
-            ),
-            None => {
-                // Try generic parsing for unknown certificate types
-                Self::try_parse_generic_identity(decrypted, certifier_info)?
-            }
-        };
-
-        // bsv-rs#1118s: a certifier-claiming type's badge (label, icon, click
-        // URL) is a vouching claim; show it only for an anchored certifier (set
-        // on the reveal path), else the neutral badge, so no part of it (the
-        // per-type click URL included) points to an authority no check stood
-        // behind.
-        let (badge_label, badge_icon_url, badge_click_url) = badge::displayed_badge_triple(
-            known_type,
-            certifier_info,
-            badge_label,
-            badge_icon_url,
-            badge_click_url,
-        );
+        let (name, avatar_url, badge_label, badge_icon_url, badge_click_url) =
+            Self::shown_fields(known_type, decrypted, certifier_info)?;
 
         // Build abbreviated key: the leading ten characters (the subject is a
         // caller's text since #843, so the cut is by character, never a byte)
@@ -262,6 +109,236 @@ impl<W: WalletInterface> IdentityClient<W> {
                 DefaultIdentityValues::BADGE_CLICK_URL,
             )?,
         })
+    }
+
+    /// `displayable`'s leading checks: the validated `type` and `subject`.
+    fn display_checks(
+        type_id: &str,
+        subject: &str,
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<(String, String)> {
+        // parseIdentity's leading checks (`IdentityClient.ts:1046-1069`): the
+        // `type` and `subject` bounds, the decrypted field keys and count,
+        // and the certifier name and icon, before the type switch reads any
+        // field. The validated `type` drives the switch; a refused certifier
+        // name or icon refuses the record whether or not it is shown.
+        let type_id =
+            dv::identity_string(Some(type_id), "type", "", dv::MAX_IDENTITY_MEMBER_BYTES)?;
+        let subject =
+            dv::identity_string(Some(subject), "subject", "", dv::MAX_IDENTITY_MEMBER_BYTES)?;
+        if decrypted.keys().any(|k| dv::is_unsafe_record_key(k)) {
+            return Err(Error::IdentityError(
+                "Invalid display identity: decryptedFields contains an unsafe field".to_string(),
+            ));
+        }
+        if decrypted.len() > dv::MAX_DECRYPTED_FIELDS {
+            return Err(Error::IdentityError(
+                "Invalid display identity: decryptedFields has too many fields".to_string(),
+            ));
+        }
+        dv::identity_string(
+            Some(&certifier_info.name),
+            "certifierInfo.name",
+            "",
+            dv::MAX_CERTIFIER_NAME_BYTES,
+        )?;
+        dv::identity_resource(
+            Some(&certifier_info.icon_url),
+            "certifierInfo.iconUrl",
+            DefaultIdentityValues::BADGE_ICON_URL,
+        )?;
+        Ok((type_id, subject))
+    }
+
+    /// The type switch's shown name and avatar, and its badge as shown for
+    /// the certifier.
+    fn shown_fields(
+        known_type: Option<KnownCertificateType>,
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let (name, avatar_url, badge_label, badge_icon_url, badge_click_url) = match known_type {
+            Some(KnownCertificateType::XCert) => Self::x_cert_fields(decrypted, certifier_info)?,
+            Some(KnownCertificateType::DiscordCert) => {
+                Self::discord_cert_fields(decrypted, certifier_info)?
+            }
+            Some(KnownCertificateType::EmailCert) => {
+                Self::email_cert_fields(decrypted, certifier_info)?
+            }
+            Some(KnownCertificateType::PhoneCert) => {
+                Self::phone_cert_fields(decrypted, certifier_info)?
+            }
+            Some(KnownCertificateType::IdentiCert) => {
+                Self::identi_cert_fields(decrypted, certifier_info)?
+            }
+            Some(KnownCertificateType::Registrant) => {
+                Self::registrant_fields(decrypted, certifier_info)?
+            }
+            Some(KnownCertificateType::CoolCert) => Self::cool_cert_fields(decrypted)?,
+            Some(KnownCertificateType::Anyone) => (
+                "Anyone".to_string(),
+                StaticAvatarUrls::ANYONE.to_string(),
+                "Represents the ability for anyone to access this information.".to_string(),
+                DefaultIdentityValues::BADGE_ICON_URL.to_string(),
+                "https://projectbabbage.com/docs/anyone-identity".to_string(),
+            ),
+            Some(KnownCertificateType::SelfCert) => (
+                "You".to_string(),
+                StaticAvatarUrls::SELF.to_string(),
+                "Represents your ability to access this information.".to_string(),
+                DefaultIdentityValues::BADGE_ICON_URL.to_string(),
+                "https://projectbabbage.com/docs/self-identity".to_string(),
+            ),
+            None => {
+                // Try generic parsing for unknown certificate types
+                Self::try_parse_generic_identity(decrypted, certifier_info)?
+            }
+        };
+
+        // bsv-rs#1118s: a certifier-claiming type's badge (label, icon, click
+        // URL) is a vouching claim; show it only for an anchored certifier (set
+        // on the reveal path), else the neutral badge, so no part of it (the
+        // per-type click URL included) points to an authority no check stood
+        // behind.
+        let (badge_label, badge_icon_url, badge_click_url) = badge::displayed_badge_triple(
+            known_type,
+            certifier_info,
+            badge_label,
+            badge_icon_url,
+            badge_click_url,
+        );
+        Ok((
+            name,
+            avatar_url,
+            badge_label,
+            badge_icon_url,
+            badge_click_url,
+        ))
+    }
+
+    /// An X certificate's shown fields.
+    fn x_cert_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let name = dv::field(decrypted, "userName", DefaultIdentityValues::NAME)?;
+        let avatar = dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
+        let badge = format!("X account certified by {}", certifier_info.name);
+        Ok((
+            name,
+            avatar,
+            badge,
+            certifier_info.icon_url.clone(),
+            "https://socialcert.net".to_string(),
+        ))
+    }
+
+    /// A Discord certificate's shown fields.
+    fn discord_cert_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let name = dv::field(decrypted, "userName", DefaultIdentityValues::NAME)?;
+        let avatar = dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
+        let badge = format!("Discord account certified by {}", certifier_info.name);
+        Ok((
+            name,
+            avatar,
+            badge,
+            certifier_info.icon_url.clone(),
+            "https://socialcert.net".to_string(),
+        ))
+    }
+
+    /// An email certificate's shown fields.
+    fn email_cert_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let name = dv::field(decrypted, "email", DefaultIdentityValues::NAME)?;
+        let badge = format!("Email certified by {}", certifier_info.name);
+        Ok((
+            name,
+            StaticAvatarUrls::EMAIL.to_string(),
+            badge,
+            certifier_info.icon_url.clone(),
+            "https://socialcert.net".to_string(),
+        ))
+    }
+
+    /// A phone certificate's shown fields.
+    fn phone_cert_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let name = dv::field(decrypted, "phoneNumber", DefaultIdentityValues::NAME)?;
+        let badge = format!("Phone certified by {}", certifier_info.name);
+        Ok((
+            name,
+            StaticAvatarUrls::PHONE.to_string(),
+            badge,
+            certifier_info.icon_url.clone(),
+            "https://socialcert.net".to_string(),
+        ))
+    }
+
+    /// A government ID certificate's shown fields.
+    fn identi_cert_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let first = dv::field(decrypted, "firstName", "")?;
+        let last = dv::field(decrypted, "lastName", "")?;
+        let name = format!("{first} {last}").trim().to_string();
+        let name = if name.is_empty() {
+            DefaultIdentityValues::NAME.to_string()
+        } else {
+            name
+        };
+        let avatar = dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
+        let badge = format!("Government ID certified by {}", certifier_info.name);
+        Ok((
+            name,
+            avatar,
+            badge,
+            certifier_info.icon_url.clone(),
+            "https://identicert.me".to_string(),
+        ))
+    }
+
+    /// A registrant certificate's shown fields.
+    fn registrant_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+    ) -> Result<Shown> {
+        let name = dv::field(decrypted, "name", DefaultIdentityValues::NAME)?;
+        let avatar = dv::field(decrypted, "icon", DefaultIdentityValues::AVATAR_URL)?;
+        let badge = format!("Entity certified by {}", certifier_info.name);
+        Ok((
+            name,
+            avatar,
+            badge,
+            certifier_info.icon_url.clone(),
+            "https://projectbabbage.com/docs/registrant".to_string(),
+        ))
+    }
+
+    /// A cool certificate's shown fields.
+    fn cool_cert_fields(decrypted: &SeededIndexMap<String, String>) -> Result<Shown> {
+        let is_cool = dv::field(decrypted, "cool", "")? == "true";
+        let name = if is_cool {
+            "Cool Person!".to_string()
+        } else {
+            "Not cool!".to_string()
+        };
+        Ok((
+            name,
+            DefaultIdentityValues::AVATAR_URL.to_string(),
+            DefaultIdentityValues::BADGE_LABEL.to_string(),
+            DefaultIdentityValues::BADGE_ICON_URL.to_string(),
+            DefaultIdentityValues::BADGE_CLICK_URL.to_string(),
+        ))
     }
 
     /// Try to parse identity information from unknown certificate types.
