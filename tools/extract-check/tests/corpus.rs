@@ -26,7 +26,7 @@ fn passes(base: &str, head: &str) -> Vec<String> {
     v.iter()
         .flat_map(|v| match v {
             Verdict::Pass { dropped, .. } => dropped.clone(),
-            Verdict::Refused { .. } => Vec::new(),
+            _ => Vec::new(),
         })
         .collect()
 }
@@ -230,8 +230,13 @@ fn a_brace_added_inside_a_helper_is_refused() {
 
 #[test]
 fn a_name_defined_twice_in_one_scope_and_changed_is_refused() {
+    // paired by their `cfg`s, the changed one is judged and refused
     let base = "#[cfg(a)] fn f() -> R { check()?; Ok(()) }\n#[cfg(not(a))] fn f() -> R { Ok(()) }";
     let head = "#[cfg(a)] fn f() -> R { Ok(()) }\n#[cfg(not(a))] fn f() -> R { Ok(()) }";
+    refused(base, head, "differs from the base's");
+    // two definitions whose `cfg`s do not tell them apart are not judged
+    let base = "#[cfg(a)] fn f() -> R { check()?; Ok(()) }\n#[cfg(a)] fn f() -> R { Ok(()) }";
+    let head = "#[cfg(a)] fn f() -> R { Ok(()) }\n#[cfg(a)] fn f() -> R { Ok(()) }";
     refused(base, head, "defined more than once");
 }
 
@@ -290,7 +295,12 @@ fn a_public_or_generic_or_async_helper_is_refused() {
     refused(
         base,
         "fn f(a: u8) { part(a); }\nasync fn part(a: u8) { one(a); }",
-        "not a plain `fn`",
+        "its future is not awaited",
+    );
+    refused(
+        base,
+        "fn f(a: u8) { part(a); }\nconst fn part(a: u8) { one(a); }",
+        "not a plain or `async` `fn`",
     );
     refused(
         base,
@@ -525,7 +535,7 @@ fn pass_lists(base: &str, head: &str) -> [Vec<String>; 4] {
             fixed.clone(),
             macros.clone(),
         ],
-        Verdict::Refused { .. } => Default::default(),
+        _ => Default::default(),
     }
 }
 
@@ -548,8 +558,11 @@ fn a_question_mark_statement_whose_helper_tail_is_not_ok_unit_is_refused() {
 #[test]
 fn a_changed_signature_or_attribute_is_refused() {
     let base = "fn f(a: u32) -> u32 { a + 2 }";
-    let head = "#[cfg(test)]\nfn f(a: u32) -> u32 { part(a) }\nfn part(a: u32) -> u32 { a + 2 }";
+    let head = "#[inline]\nfn f(a: u32) -> u32 { part(a) }\nfn part(a: u32) -> u32 { a + 2 }";
     refused(base, head, "the signature or attributes changed");
+    // made a test, it is no longer the base's function in a build that is not a test's
+    let head = "#[cfg(test)]\nfn f(a: u32) -> u32 { part(a) }\nfn part(a: u32) -> u32 { a + 2 }";
+    refused(base, head, "a function of the base is gone");
 }
 
 #[test]

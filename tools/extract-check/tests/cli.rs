@@ -142,3 +142,41 @@ fn a_file_outside_src_is_judged_only_when_named() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("PASS tests/a.rs:1 fn f"), "{out}");
 }
+
+#[test]
+fn a_test_file_added_under_src_is_counted_and_not_refused() {
+    let r = Repo::new();
+    let b = r.commit(&[("src/a.rs", BASE)]);
+    let h = r.commit(&[
+        ("src/a.rs", CUT),
+        (
+            "src/a_tests.rs",
+            "#![cfg(test)]\n#[test]\nfn t() {}\n#[test]\nfn u() {}\n",
+        ),
+    ]);
+    let (code, out) = r.check(&b, &h, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("TESTS src/a_tests.rs (added test items: 2;"),
+        "{out}"
+    );
+    assert!(
+        out.contains("extract-check: 1 passed, 0 refused, added test items: 2"),
+        "{out}"
+    );
+    // tests alone judge no function
+    let h2 = r.commit(&[("src/b_tests.rs", "#![cfg(test)]\n#[test]\nfn v() {}\n")]);
+    let (code, out) = r.check(&h, &h2, &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("nothing was judged"), "{out}");
+    // a test file removed is counted as changed tests, not refused
+    let h3 = r.commit(&[("src/a_tests.rs", "")]);
+    let (_, out) = r.check(&h, &h3, &[]);
+    assert!(
+        out.contains(
+            "TESTS src/a_tests.rs (added test items: 0; changed or removed test items: 2;"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("a Rust file removed"), "{out}");
+}
