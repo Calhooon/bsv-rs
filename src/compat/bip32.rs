@@ -100,6 +100,64 @@ pub struct ExtendedKey {
     is_private: bool,
 }
 
+/// Refuses the 33 key bytes of a serialized extended key that are no key: a
+/// private key outside `[1, n)`, a public key without a compressed prefix or off
+/// the curve.
+fn validate_key_data(key_data: [u8; 33], is_private: bool) -> Result<()> {
+    if is_private {
+        // Private key: first byte is 0x00, remaining 32 bytes are the key
+        let key_bytes: [u8; 32] = fixed_bytes(&key_data[1..33])?;
+        if canonical_nonzero_scalar(&key_bytes).is_none() {
+            return Err(Error::InvalidExtendedKey(
+                "Invalid private key value".to_string(),
+            ));
+        }
+    } else {
+        // Public key: 33 bytes compressed public key (02 or 03 prefix)
+        if key_data[0] != 0x02 && key_data[0] != 0x03 {
+            return Err(Error::InvalidExtendedKey(
+                "Invalid public key prefix".to_string(),
+            ));
+        }
+        // Validate the public key is on the curve
+        PublicKey::from_bytes(&key_data)?;
+    }
+    Ok(())
+}
+
+/// Reads IL, the left half of the child's HMAC, as its 32 bytes and its
+/// scalar, refusing an IL at or above the curve order.
+fn split_il(il: &[u8]) -> Result<([u8; 32], Scalar)> {
+    let il_bytes: [u8; 32] = fixed_bytes(il)?;
+
+    // Validate IL is valid (< curve order), on the curve library's scalar
+    // field (constant-time). IL may be zero here; only IL >= n is refused.
+    let Some(il_scalar) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(il_bytes)))
+    else {
+        return Err(Error::InvalidExtendedKey(
+            "Derived key is invalid".to_string(),
+        ));
+    };
+    Ok((il_bytes, il_scalar))
+}
+
+/// The child private key `(IL + parent_key) mod n` as the 33 key bytes,
+/// refusing a child scalar of zero.
+fn private_child_key(il_scalar: Scalar, parent_scalar: Scalar) -> Result<[u8; 33]> {
+    let child_scalar = il_scalar + parent_scalar;
+
+    if bool::from(child_scalar.is_zero()) {
+        return Err(Error::InvalidExtendedKey(
+            "Derived key is invalid".to_string(),
+        ));
+    }
+
+    let mut key = [0u8; 33];
+    key[0] = 0x00;
+    key[1..33].copy_from_slice(&child_scalar.to_bytes());
+    Ok(key)
+}
+
 impl ExtendedKey {
     /// Creates a new master extended private key from a seed.
     ///
@@ -227,24 +285,7 @@ impl ExtendedKey {
         let is_private = key_data[0] == 0x00;
 
         // Validate key
-        if is_private {
-            // Private key: first byte is 0x00, remaining 32 bytes are the key
-            let key_bytes: [u8; 32] = fixed_bytes(&key_data[1..33])?;
-            if canonical_nonzero_scalar(&key_bytes).is_none() {
-                return Err(Error::InvalidExtendedKey(
-                    "Invalid private key value".to_string(),
-                ));
-            }
-        } else {
-            // Public key: 33 bytes compressed public key (02 or 03 prefix)
-            if key_data[0] != 0x02 && key_data[0] != 0x03 {
-                return Err(Error::InvalidExtendedKey(
-                    "Invalid public key prefix".to_string(),
-                ));
-            }
-            // Validate the public key is on the curve
-            PublicKey::from_bytes(&key_data)?;
-        }
+        validate_key_data(key_data, is_private)?;
 
         Ok(Self {
             version,
@@ -321,11 +362,7 @@ impl ExtendedKey {
     /// ```
     pub fn derive_child(&self, index: u32) -> Result<Self> {
         // Check depth limit
-        if self.depth == 255 {
-            return Err(Error::InvalidExtendedKey(
-                "Cannot derive beyond depth 255".to_string(),
-            ));
-        }
+        self.check_depth()?;
 
         let is_hardened = index >= HARDENED_KEY_START;
 
@@ -335,33 +372,13 @@ impl ExtendedKey {
         }
 
         // Build HMAC data
-        let mut data = Vec::with_capacity(37);
-
-        if is_hardened {
-            // Hardened: 0x00 || private_key || index
-            data.push(0x00);
-            data.extend_from_slice(&self.key[1..33]); // Skip leading 0x00
-        } else {
-            // Normal: public_key || index
-            let pubkey_bytes = self.public_key_bytes()?;
-            data.extend_from_slice(&pubkey_bytes);
-        }
-        data.extend_from_slice(&index.to_be_bytes());
+        let data = self.child_hmac_data(index, is_hardened)?;
 
         // I = HMAC-SHA512(chain_code, data)
         let hmac = sha512_hmac(&self.chain_code, &data);
         let (il, ir) = hmac.split_at(32);
 
-        let il_bytes: [u8; 32] = fixed_bytes(il)?;
-
-        // Validate IL is valid (< curve order), on the curve library's scalar
-        // field (constant-time). IL may be zero here; only IL >= n is refused.
-        let Some(il_scalar) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(il_bytes)))
-        else {
-            return Err(Error::InvalidExtendedKey(
-                "Derived key is invalid".to_string(),
-            ));
-        };
+        let (il_bytes, il_scalar) = split_il(il)?;
 
         // Child chain code is IR
         let child_chain_code: [u8; 32] = fixed_bytes(ir)?;
@@ -377,36 +394,17 @@ impl ExtendedKey {
             let parent_scalar = canonical_nonzero_scalar(&parent_bytes).ok_or_else(|| {
                 Error::InvalidExtendedKey("Invalid private key value".to_string())
             })?;
-            let child_scalar = il_scalar + parent_scalar;
-
-            if bool::from(child_scalar.is_zero()) {
-                return Err(Error::InvalidExtendedKey(
-                    "Derived key is invalid".to_string(),
-                ));
-            }
-
-            let mut key = [0u8; 33];
-            key[0] = 0x00;
-            key[1..33].copy_from_slice(&child_scalar.to_bytes());
-
+            let key = private_child_key(il_scalar, parent_scalar)?;
             (key, true)
         } else {
             // Public key derivation: child_key = point(IL) + parent_key
-            let parent_pubkey = PublicKey::from_bytes(&self.key)?;
-
-            // Compute G * IL
-            let offset_point = PublicKey::from_scalar_mul_generator(&il_bytes)?;
-
-            // Add to parent public key
-            let child_pubkey = parent_pubkey.add(&offset_point)?;
+            let child_pubkey = self.public_child_key(il_bytes)?;
 
             (child_pubkey.to_compressed(), false)
         };
 
         // Parent fingerprint is first 4 bytes of HASH160(parent_pubkey)
-        let parent_pubkey = self.public_key_bytes()?;
-        let parent_hash = hash160(&parent_pubkey);
-        let parent_fp: [u8; 4] = fixed_bytes(&parent_hash[..4])?;
+        let parent_fp = self.child_parent_fp()?;
 
         Ok(Self {
             version: self.version,
@@ -417,6 +415,55 @@ impl ExtendedKey {
             key: child_key,
             is_private: child_is_private,
         })
+    }
+
+    /// Refuses a key at depth 255, which has no child.
+    fn check_depth(&self) -> Result<()> {
+        if self.depth == 255 {
+            return Err(Error::InvalidExtendedKey(
+                "Cannot derive beyond depth 255".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The parent fingerprint a child records: the first 4 bytes of
+    /// HASH160 of this key's compressed public key.
+    fn child_parent_fp(&self) -> Result<[u8; 4]> {
+        let parent_pubkey = self.public_key_bytes()?;
+        let parent_hash = hash160(&parent_pubkey);
+        let parent_fp: [u8; 4] = fixed_bytes(&parent_hash[..4])?;
+        Ok(parent_fp)
+    }
+
+    /// The data HMAC-SHA512 reads for the child at `index`: `0x00 || key ||
+    /// index` for a hardened child, `public_key || index` for a normal one.
+    fn child_hmac_data(&self, index: u32, is_hardened: bool) -> Result<Vec<u8>> {
+        let mut data = Vec::with_capacity(37);
+
+        if is_hardened {
+            // Hardened: 0x00 || private_key || index
+            data.push(0x00);
+            data.extend_from_slice(&self.key[1..33]); // Skip leading 0x00
+        } else {
+            // Normal: public_key || index
+            let pubkey_bytes = self.public_key_bytes()?;
+            data.extend_from_slice(&pubkey_bytes);
+        }
+        data.extend_from_slice(&index.to_be_bytes());
+        Ok(data)
+    }
+
+    /// The child public key `point(IL) + parent_key`.
+    fn public_child_key(&self, il_bytes: [u8; 32]) -> Result<PublicKey> {
+        let parent_pubkey = PublicKey::from_bytes(&self.key)?;
+
+        // Compute G * IL
+        let offset_point = PublicKey::from_scalar_mul_generator(&il_bytes)?;
+
+        // Add to parent public key
+        let child_pubkey = parent_pubkey.add(&offset_point)?;
+        Ok(child_pubkey)
     }
 
     /// Derives an extended key using a BIP-32 path.
