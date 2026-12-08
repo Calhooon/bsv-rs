@@ -38,7 +38,7 @@ pub fn pass_lists(base: &str, head: &str) -> [Vec<String>; 4] {
             fixed.clone(),
             macros.clone(),
         ],
-        Verdict::Refused { .. } => Default::default(),
+        _ => Default::default(),
     }
 }
 

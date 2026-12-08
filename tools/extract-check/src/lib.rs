@@ -9,10 +9,15 @@
 //!
 //! A call is put back only in these shapes:
 //! - the call is `h(..)`, `Self::h(..)` or `self.h(..)` of a function the head adds in the same
-//!   module (and, for the last two, the same `impl` block); the added function is private, plain
-//!   (not `async`, `const`, `unsafe` or `extern`), has no generic parameters (an `impl Trait`
-//!   among them) and no attribute but its documentation, and every parameter is a plain name;
-//!   a receiver is written as the caller's is;
+//!   module (and, for the last two, the same `impl` block); the added function is private, not
+//!   `const`, `unsafe` or `extern`, has no generic parameters (an `impl Trait` among them), and
+//!   carries no attribute but its documentation, lint levels (`allow`, `expect`, `warn`, alone or
+//!   under a `cfg_attr`) and `#[cfg(..)]`s equal to those of the function it is put back into;
+//!   every parameter is a plain name; a receiver is written as the caller's is;
+//! - an `async` added function is put back only where its future is awaited at once
+//!   (`h(..).await`, `h(..).await?`, in the shapes below), and only into a caller that holds no
+//!   guard (a parameter or a local the guard list names, anywhere in its body): it is then read
+//!   as its body, the statements in their order; a plain added function is never awaited;
 //! - each argument is a plain place bound to the parameter of its own name, at its position:
 //!   `p`, `&p` or `&mut p` for a parameter `p`, or a field path ending in `.p` (`self.p`,
 //!   `&self.p`), which is put in place of `p` only when neither the added function nor the
@@ -33,6 +38,40 @@
 //!   an item of the caller, or a local an added function put back earlier in the same body
 //!   binds at the caller's level; no local of its top level is named again after the call, and
 //!   no added name is already a name in the base file (a new item could shadow an import there).
+//!
+//! - a tail call's or a `?` call's return type is compared with the caller's after a return type
+//!   that is the name of a private, non-generic type alias the caller's module declares in the
+//!   head file is written as the type it names.
+//!
+//! Beside the calls, four changes are read as no change of the program, each printed on a
+//! `NOTED` or `TESTS` line:
+//! - an item a test build alone compiles (a `#[test]` function, a function under one of the
+//!   test attributes `TEST_ATTRIBUTES` names, the ones this repository's sources use:
+//!   `#[tokio::test]`; an item under `#[cfg(test)]`, every item of a test module or of a file
+//!   whose inner attribute is `#![cfg(test)]`) is not part of the proof: any other attribute, one
+//!   whose last segment is `test` included, is not read as test-only, and its item is judged as
+//!   code; added, changed or removed, a test-only item is counted, and one beside the code
+//!   every build compiles is refused when its name (or a method name of a test-only `impl`) is
+//!   a name that code writes, which it could shadow in a test build;
+//! - a `use` at a module's level that binds the same path under the same name as a `use` at the
+//!   top level of the base body of a changed function of that module, and that is private, no
+//!   glob and carries no attribute, is that `use` moved: it is left out of that base body, and
+//!   refused when its name is bound at the module's level in the base or written by any code of
+//!   the file but those functions and the added functions put back into them alone (a body that
+//!   binds the same path under the same name itself excepted; a nested `fn` moved to the
+//!   module's level is such code, unless every body it left held the `use` too), and when its
+//!   path's leading name is an item or a name a `use` binds left in that body; a `use` moved out
+//!   of a body that keeps a glob `use` is refused, as that glob can bind its names there; a `use`
+//!   binding removed is refused;
+//! - a private free function the head adds whose text is a `fn` at the top level of the base body
+//!   of a changed function of the same module is that `fn` moved: it is left out of that base
+//!   body and is no added function, refused under the same rules on its name, and when it reads a
+//!   name another item of that body binds; a `fn` moved out of a body that keeps a glob `use` is
+//!   refused, as that glob may have fed a name it reads;
+//! - a private, non-generic type alias the head adds, whose name the base file never writes.
+//!
+//! Functions of one name in one scope are paired base to head by their `#[cfg(..)]`s when those
+//! tell them apart one to one, and each pair is judged as one function.
 //!
 //! Every other shape is REFUSED, never guessed.
 //!
@@ -344,11 +383,28 @@ pub enum Verdict {
         place: String,
         reason: String,
     },
+    /// The items of a file that a test build alone compiles, added and changed or removed: they
+    /// are not part of the proof, and are counted.
+    Tests {
+        place: String,
+        added: usize,
+        changed: usize,
+    },
+    /// A change the check reads as no change of the program, with what it is: a nested `fn`
+    /// moved to the module's level, a `use` moved to the module's level, a type alias added.
+    Noted {
+        place: String,
+        note: String,
+    },
 }
 
 impl Verdict {
     pub fn is_pass(&self) -> bool {
         matches!(self, Verdict::Pass { .. })
+    }
+
+    pub fn is_refused(&self) -> bool {
+        matches!(self, Verdict::Refused { .. })
     }
 }
 
@@ -380,6 +436,16 @@ impl std::fmt::Display for Verdict {
                 )
             }
             Verdict::Refused { place, reason } => write!(f, "REFUSED ({place}: {reason})"),
+            Verdict::Tests {
+                place,
+                added,
+                changed,
+            } => write!(
+                f,
+                "TESTS {place} (added test items: {added}; changed or removed test items: {changed}; \
+                 compiled by a test build alone, not part of the proof)"
+            ),
+            Verdict::Noted { place, note } => write!(f, "NOTED {place} ({note})"),
         }
     }
 }
@@ -395,6 +461,10 @@ struct Func {
     vis: Visibility,
     sig: Signature,
     block: Block,
+    /// Compiled by a test build alone (`#[test]`, `#[cfg(test)]`, or inside a test module).
+    test_only: bool,
+    /// Test-only by its own attribute, beside code every build compiles.
+    test_root: bool,
 }
 
 impl Func {
@@ -432,6 +502,34 @@ impl Func {
     fn whole(&self) -> String {
         format!("{} {}", self.outline(), self.block.to_token_stream())
     }
+
+    /// The function written as a free item, its documentation left out: what a nested `fn`
+    /// moved to the module's level must equal.
+    fn as_item(&self) -> String {
+        undocumented(&syn::ItemFn {
+            attrs: self.attrs.clone(),
+            vis: self.vis.clone(),
+            sig: self.sig.clone(),
+            block: Box::new(self.block.clone()),
+        })
+    }
+
+    fn idents(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        idents_of(self.as_item_tokens(), &mut out);
+        out
+    }
+
+    fn as_item_tokens(&self) -> TokenStream {
+        let mut ts = TokenStream::new();
+        for a in &self.attrs {
+            a.to_tokens(&mut ts);
+        }
+        self.vis.to_tokens(&mut ts);
+        self.sig.to_tokens(&mut ts);
+        self.block.to_tokens(&mut ts);
+        ts
+    }
 }
 
 fn key_of(module: &str, owner: Option<&str>, name: &str) -> String {
@@ -457,46 +555,339 @@ fn generic_names(g: &syn::Generics) -> Vec<String> {
         .collect()
 }
 
+/// Whether a `cfg` predicate holds only in a test build: `test`, or `all(..)` with `test` among
+/// its terms.
+fn predicate_is_test(ts: TokenStream) -> bool {
+    let trees: Vec<TokenTree> = ts.into_iter().collect();
+    match trees.as_slice() {
+        [TokenTree::Ident(i)] => i == "test",
+        [TokenTree::Ident(i), TokenTree::Group(g)]
+            if i == "all" && g.delimiter() == Delimiter::Parenthesis =>
+        {
+            split_commas(g.stream())
+                .iter()
+                .any(|term| matches!(term.as_slice(), [TokenTree::Ident(t)] if t == "test"))
+        }
+        _ => false,
+    }
+}
+
+/// A token stream cut at its top-level commas.
+fn split_commas(ts: TokenStream) -> Vec<Vec<TokenTree>> {
+    let mut out = vec![Vec::new()];
+    for t in ts {
+        match &t {
+            TokenTree::Punct(p) if p.as_char() == ',' => out.push(Vec::new()),
+            _ => {
+                if let Some(last) = out.last_mut() {
+                    last.push(t);
+                }
+            }
+        }
+    }
+    out.retain(|v| !v.is_empty());
+    out
+}
+
+/// The test attributes of a path of more than one segment that mark a test function: the ones
+/// this repository's sources use. Any other attribute, one whose last segment is `test`
+/// included, is not read as test-only: its item is judged as code.
+const TEST_ATTRIBUTES: &[&str] = &["tokio::test"];
+
+/// An attribute that makes its item compiled by a test build alone: `#[test]`, one of
+/// `TEST_ATTRIBUTES` (`#[tokio::test]`) or `#[cfg(test)]` (`#[cfg(all(test, ..))]`).
+fn is_test_attr(a: &Attribute) -> bool {
+    let segs: Vec<String> = a
+        .path()
+        .segments
+        .iter()
+        .map(|s| s.ident.to_string())
+        .collect();
+    match segs.as_slice() {
+        [one] if one == "test" => true,
+        [_, _] => TEST_ATTRIBUTES.contains(&segs.join("::").as_str()),
+        [one] if one == "cfg" => match &a.meta {
+            syn::Meta::List(l) => predicate_is_test(l.tokens.clone()),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// A lint level (`allow`, `expect`, `warn`), alone or under a `cfg_attr` that holds lint levels
+/// alone: it changes no code the compiler writes.
+fn is_lint_attr(a: &Attribute) -> bool {
+    fn lint(tokens: &[TokenTree]) -> bool {
+        matches!(tokens, [TokenTree::Ident(i), TokenTree::Group(g)]
+            if (i == "allow" || i == "expect" || i == "warn")
+                && g.delimiter() == Delimiter::Parenthesis)
+    }
+    let p = a.path();
+    if p.is_ident("allow") || p.is_ident("expect") || p.is_ident("warn") {
+        return matches!(a.meta, syn::Meta::List(_));
+    }
+    if p.is_ident("cfg_attr") {
+        if let syn::Meta::List(l) = &a.meta {
+            let terms = split_commas(l.tokens.clone());
+            return terms.len() > 1 && terms.iter().skip(1).all(|t| lint(t));
+        }
+    }
+    false
+}
+
+/// The `#[cfg(..)]` attributes of an item, as written, in a fixed order.
+fn cfgs_of(attrs: &[Attribute]) -> Vec<String> {
+    let mut out: Vec<String> = attrs
+        .iter()
+        .filter(|a| a.path().is_ident("cfg"))
+        .map(|a| a.to_token_stream().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+/// One name a module-level `use` binds: its module, its attributes and visibility as written,
+/// the path and the name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Binding {
+    module: String,
+    prefix: String,
+    path: String,
+    name: String,
+}
+
+/// The paths a `use` tree binds and the names it binds them under; a glob binds `*`.
+/// The statement is a `use` that imports by a glob (`use b::*;`, `use b::{c, *};`).
+fn is_glob_use(st: &Stmt) -> bool {
+    matches!(st, Stmt::Item(Item::Use(u)) if use_bindings(u).iter().any(|(_, n)| n == "*"))
+}
+
+fn use_bindings(u: &syn::ItemUse) -> Vec<(String, String)> {
+    fn walk(t: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<(String, String)>) {
+        match t {
+            syn::UseTree::Path(p) => {
+                prefix.push(p.ident.to_string());
+                walk(&p.tree, prefix, out);
+                prefix.pop();
+            }
+            syn::UseTree::Name(n) => {
+                if n.ident == "self" {
+                    let name = prefix.last().cloned().unwrap_or_default();
+                    out.push((prefix.join("::"), name));
+                } else {
+                    let mut path = prefix.clone();
+                    path.push(n.ident.to_string());
+                    out.push((path.join("::"), n.ident.to_string()));
+                }
+            }
+            syn::UseTree::Rename(r) => {
+                let mut path = prefix.clone();
+                path.push(r.ident.to_string());
+                out.push((path.join("::"), r.rename.to_string()));
+            }
+            syn::UseTree::Glob(_) => {
+                let mut path = prefix.clone();
+                path.push("*".to_string());
+                out.push((path.join("::"), "*".to_string()));
+            }
+            syn::UseTree::Group(g) => {
+                for item in &g.items {
+                    walk(item, prefix, out);
+                }
+            }
+        }
+    }
+    let mut prefix = Vec::new();
+    if u.leading_colon.is_some() {
+        prefix.push(String::new());
+    }
+    let mut out = Vec::new();
+    walk(&u.tree, &mut prefix, &mut out);
+    out
+}
+
+/// An item a test build alone compiles, other than a function: its module and text, whether it
+/// is one by its own attribute beside code every build compiles, the names it binds, its line.
+#[derive(Clone)]
+struct TestItem {
+    text: String,
+    root: bool,
+    names: Vec<String>,
+    line: usize,
+}
+
+/// A module-level type alias: its module, name, the type it names, its text as an item, and
+/// whether it is private, has no generic parameters and carries no attribute but documentation.
+#[derive(Clone)]
+struct Alias {
+    module: String,
+    name: String,
+    ty: Type,
+    text: String,
+    plain: bool,
+    line: usize,
+}
+
 #[derive(Default)]
 struct Parsed {
     funcs: Vec<Func>,
     others: Vec<String>,
+    tests: Vec<TestItem>,
+    uses: Vec<Binding>,
+    aliases: Vec<Alias>,
+    /// The names each module binds at its own level: its items' names and its `use` names.
+    module_names: BTreeMap<String, BTreeSet<String>>,
+    /// Every name the code that every build compiles writes, outside its functions and `use`s.
+    other_idents: BTreeSet<String>,
 }
 
-fn collect(items: &[Item], module: &str, out: &mut Parsed) {
+/// The name an item binds, if it binds one.
+fn item_name(item: &Item) -> Option<String> {
+    let i = match item {
+        Item::Const(x) => &x.ident,
+        Item::Enum(x) => &x.ident,
+        Item::ExternCrate(x) => x.rename.as_ref().map(|r| &r.1).unwrap_or(&x.ident),
+        Item::Fn(x) => &x.sig.ident,
+        Item::Macro(x) => x.ident.as_ref()?,
+        Item::Mod(x) => &x.ident,
+        Item::Static(x) => &x.ident,
+        Item::Struct(x) => &x.ident,
+        Item::Trait(x) => &x.ident,
+        Item::TraitAlias(x) => &x.ident,
+        Item::Type(x) => &x.ident,
+        Item::Union(x) => &x.ident,
+        _ => return None,
+    };
+    Some(i.to_string())
+}
+
+fn item_attrs(item: &Item) -> &[Attribute] {
+    match item {
+        Item::Const(x) => &x.attrs,
+        Item::Enum(x) => &x.attrs,
+        Item::ExternCrate(x) => &x.attrs,
+        Item::Fn(x) => &x.attrs,
+        Item::ForeignMod(x) => &x.attrs,
+        Item::Impl(x) => &x.attrs,
+        Item::Macro(x) => &x.attrs,
+        Item::Mod(x) => &x.attrs,
+        Item::Static(x) => &x.attrs,
+        Item::Struct(x) => &x.attrs,
+        Item::Trait(x) => &x.attrs,
+        Item::TraitAlias(x) => &x.attrs,
+        Item::Type(x) => &x.attrs,
+        Item::Union(x) => &x.attrs,
+        Item::Use(x) => &x.attrs,
+        _ => &[],
+    }
+}
+
+fn item_line(item: &Item) -> usize {
+    item.to_token_stream()
+        .into_iter()
+        .next()
+        .map(|t| t.span().start().line)
+        .unwrap_or(0)
+}
+
+fn collect(items: &[Item], module: &str, test: bool, out: &mut Parsed) {
     for item in items {
+        let item_test = test || item_attrs(item).iter().any(is_test_attr);
+        if let Some(n) = item_name(item) {
+            out.module_names
+                .entry(module.to_string())
+                .or_default()
+                .insert(n);
+        }
+        if let Item::Use(u) = item {
+            for (_, n) in use_bindings(u) {
+                out.module_names
+                    .entry(module.to_string())
+                    .or_default()
+                    .insert(n);
+            }
+        }
+        if let (true, Item::Mod(m)) = (item_test, item) {
+            if let Some((_, inner)) = &m.content {
+                let mut head = m.clone();
+                head.content = None;
+                head.attrs = strip_docs(&head.attrs);
+                out.tests.push(TestItem {
+                    text: format!("{module} {}", head.to_token_stream()),
+                    root: !test,
+                    names: vec![m.ident.to_string()],
+                    line: item_line(item),
+                });
+                collect(inner, &format!("{module}::{}", m.ident), true, out);
+                continue;
+            }
+        }
+        if item_test && !matches!(item, Item::Fn(_)) {
+            let mut names: Vec<String> = item_name(item).into_iter().collect();
+            if let Item::Use(u) = item {
+                names.extend(use_bindings(u).into_iter().map(|(_, n)| n));
+            }
+            // a test-only `impl` can answer a method call ahead of a trait's: its methods' names
+            if let Item::Impl(i) = item {
+                for it in &i.items {
+                    if let syn::ImplItem::Fn(f) = it {
+                        names.push(f.sig.ident.to_string());
+                    }
+                }
+            }
+            out.tests.push(TestItem {
+                text: format!("{module} {}", undocumented(item)),
+                root: !test,
+                names,
+                line: item_line(item),
+            });
+            continue;
+        }
         match item {
-            Item::Fn(f) => out.funcs.push(Func {
-                module: module.to_string(),
-                owner: None,
-                in_trait: false,
-                owner_generics: Vec::new(),
-                attrs: f.attrs.clone(),
-                vis: f.vis.clone(),
-                sig: f.sig.clone(),
-                block: (*f.block).clone(),
-            }),
+            Item::Fn(f) => {
+                let func = Func {
+                    module: module.to_string(),
+                    owner: None,
+                    in_trait: false,
+                    owner_generics: Vec::new(),
+                    attrs: f.attrs.clone(),
+                    vis: f.vis.clone(),
+                    sig: f.sig.clone(),
+                    block: (*f.block).clone(),
+                    test_only: item_test,
+                    test_root: item_test && !test,
+                };
+                out.funcs.push(func);
+            }
             Item::Impl(i) => {
                 let mut head = i.clone();
                 head.items.clear();
                 head.attrs = strip_docs(&head.attrs);
                 let header = head.to_token_stream().to_string();
+                idents_of(head.to_token_stream(), &mut out.other_idents);
                 out.others.push(format!("{module} {header}"));
                 for it in &i.items {
                     match it {
-                        syn::ImplItem::Fn(f) => out.funcs.push(Func {
-                            module: module.to_string(),
-                            owner: Some(header.clone()),
-                            in_trait: false,
-                            owner_generics: generic_names(&i.generics),
-                            attrs: f.attrs.clone(),
-                            vis: f.vis.clone(),
-                            sig: f.sig.clone(),
-                            block: f.block.clone(),
-                        }),
-                        other => out
-                            .others
-                            .push(format!("{module} {header} {}", undocumented(other))),
+                        syn::ImplItem::Fn(f) => {
+                            let t = f.attrs.iter().any(is_test_attr);
+                            out.funcs.push(Func {
+                                module: module.to_string(),
+                                owner: Some(header.clone()),
+                                in_trait: false,
+                                owner_generics: generic_names(&i.generics),
+                                attrs: f.attrs.clone(),
+                                vis: f.vis.clone(),
+                                sig: f.sig.clone(),
+                                block: f.block.clone(),
+                                test_only: t,
+                                test_root: t,
+                            })
+                        }
+                        other => {
+                            idents_of(other.to_token_stream(), &mut out.other_idents);
+                            out.others
+                                .push(format!("{module} {header} {}", undocumented(other)))
+                        }
                     }
                 }
             }
@@ -505,6 +896,7 @@ fn collect(items: &[Item], module: &str, out: &mut Parsed) {
                 head.items.clear();
                 head.attrs = strip_docs(&head.attrs);
                 let header = head.to_token_stream().to_string();
+                idents_of(head.to_token_stream(), &mut out.other_idents);
                 out.others.push(format!("{module} {header}"));
                 for it in &t.items {
                     match it {
@@ -519,12 +911,16 @@ fn collect(items: &[Item], module: &str, out: &mut Parsed) {
                                     vis: Visibility::Inherited,
                                     sig: f.sig.clone(),
                                     block: block.clone(),
+                                    test_only: false,
+                                    test_root: false,
                                 });
                             }
                         }
-                        other => out
-                            .others
-                            .push(format!("{module} {header} {}", undocumented(other))),
+                        other => {
+                            idents_of(other.to_token_stream(), &mut out.other_idents);
+                            out.others
+                                .push(format!("{module} {header} {}", undocumented(other)))
+                        }
                     }
                 }
             }
@@ -532,13 +928,46 @@ fn collect(items: &[Item], module: &str, out: &mut Parsed) {
                 let mut head = m.clone();
                 head.attrs = strip_docs(&head.attrs);
                 let inner = head.content.take();
+                idents_of(head.to_token_stream(), &mut out.other_idents);
                 out.others
                     .push(format!("{module} {}", head.to_token_stream()));
                 if let Some((_, items)) = inner {
-                    collect(&items, &format!("{module}::{}", m.ident), out);
+                    collect(&items, &format!("{module}::{}", m.ident), false, out);
                 }
             }
-            other => out.others.push(format!("{module} {}", undocumented(other))),
+            Item::Use(u) => {
+                let mut prefix = TokenStream::new();
+                for a in strip_docs(&u.attrs) {
+                    a.to_tokens(&mut prefix);
+                }
+                u.vis.to_tokens(&mut prefix);
+                for (path, name) in use_bindings(u) {
+                    out.uses.push(Binding {
+                        module: module.to_string(),
+                        prefix: prefix.to_string(),
+                        path,
+                        name,
+                    });
+                }
+            }
+            other => {
+                let text = format!("{module} {}", undocumented(other));
+                if let Item::Type(t) = other {
+                    out.aliases.push(Alias {
+                        module: module.to_string(),
+                        name: t.ident.to_string(),
+                        ty: (*t.ty).clone(),
+                        text: text.clone(),
+                        plain: matches!(t.vis, Visibility::Inherited)
+                            && t.generics.params.is_empty()
+                            && t.generics.where_clause.is_none()
+                            && strip_docs(&t.attrs).is_empty(),
+                        line: item_line(other),
+                    });
+                }
+                idents_of(other.to_token_stream(), &mut out.other_idents);
+                out.others.push(text);
+            }
         }
     }
 }
@@ -1001,8 +1430,16 @@ enum Via {
 }
 
 /// A call that is put back: the added function's key, the arguments, how it is named, its
-/// shape.
-type Site<'a> = (String, &'a Func, Vec<Expr>, Via, Shape);
+/// shape, and whether its future is awaited at once (`h(..).await`).
+type Site<'a> = (String, &'a Func, Vec<Expr>, Via, Shape, bool);
+
+/// `e.await` with no attribute: `e`, and that it was awaited.
+fn unawaited(e: &Expr) -> (&Expr, bool) {
+    match e {
+        Expr::Await(a) if a.attrs.is_empty() => (&a.base, true),
+        other => (other, false),
+    }
+}
 
 #[derive(Clone)]
 enum Shape {
@@ -1026,7 +1463,13 @@ struct Judge<'a> {
     base_names: &'a BTreeSet<String>,
     shadowed: &'a BTreeSet<String>,
     opts: &'a Options,
+    /// The head file's plain module-level type aliases, by module and name.
+    aliases: &'a BTreeMap<(String, String), Type>,
     used: RefCell<BTreeSet<String>>,
+    /// The changed functions each added function is put back into, at any depth.
+    used_by: RefCell<BTreeMap<String, BTreeSet<String>>>,
+    /// The changed function being judged.
+    top: RefCell<String>,
     cache: RefCell<BTreeMap<String, Result<Inlined, String>>>,
     stack: RefCell<Vec<String>>,
 }
@@ -1043,17 +1486,18 @@ impl Judge<'_> {
                 "`{name}` is added with a visibility wider than private"
             ));
         }
-        if !strip_docs(&h.attrs).is_empty() {
-            return Some(format!("`{name}` carries an attribute"));
+        if h.attrs
+            .iter()
+            .any(|a| !(a.path().is_ident("doc") || a.path().is_ident("cfg") || is_lint_attr(a)))
+        {
+            return Some(format!(
+                "`{name}` carries an attribute other than its documentation, a `cfg` or a lint level"
+            ));
         }
         let s = &h.sig;
-        if s.asyncness.is_some()
-            || s.constness.is_some()
-            || s.unsafety.is_some()
-            || s.abi.is_some()
-            || s.variadic.is_some()
+        if s.constness.is_some() || s.unsafety.is_some() || s.abi.is_some() || s.variadic.is_some()
         {
-            return Some(format!("`{name}` is not a plain `fn`"));
+            return Some(format!("`{name}` is not a plain or `async` `fn`"));
         }
         let mut sig_names = BTreeSet::new();
         idents_of(s.to_token_stream(), &mut sig_names);
@@ -1157,6 +1601,25 @@ struct Walk<'j, 'a> {
 }
 
 impl<'a> Walk<'_, 'a> {
+    /// A return type that is one name of a plain type alias the caller's module declares in
+    /// this file, and that the caller does not bind itself, written as the type it names.
+    fn expand_alias(&self, rt: &ReturnType) -> ReturnType {
+        if let ReturnType::Type(arrow, ty) = rt {
+            if let Type::Path(tp) = &**ty {
+                if let (None, Some(i)) = (&tp.qself, tp.path.get_ident()) {
+                    let n = i.to_string();
+                    let key = (self.caller.module.clone(), n.clone());
+                    if let Some(t) = self.judge.aliases.get(&key) {
+                        if !self.caller_locals.contains(&n) {
+                            return ReturnType::Type(*arrow, Box::new(t.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        rt.clone()
+    }
+
     fn fail(&mut self, why: String) {
         if self.error.is_none() {
             self.error = Some(why);
@@ -1205,22 +1668,27 @@ impl<'a> Walk<'_, 'a> {
 
     /// The call and its shape, when a statement is one of the shapes that are put back.
     fn site(&self, s: &Stmt, tail: bool) -> Option<Result<Site<'a>, String>> {
-        let own = |(k, h, a, v): (String, &'a Func, Vec<&Expr>, Via), shape| {
-            Some(Ok((k, h, a.into_iter().cloned().collect(), v, shape)))
+        let own = |(k, h, a, v): (String, &'a Func, Vec<&Expr>, Via), shape, aw| {
+            Some(Ok((k, h, a.into_iter().cloned().collect(), v, shape, aw)))
         };
         match s {
             Stmt::Expr(e, Some(_)) => {
                 if let Expr::Try(t) = e {
                     if t.attrs.is_empty() {
-                        if let Some(c) = self.call_of(&t.expr) {
-                            return own(c, Shape::Stmt { q: true });
+                        let (inner, aw) = unawaited(&t.expr);
+                        if let Some(c) = self.call_of(inner) {
+                            return own(c, Shape::Stmt { q: true }, aw);
                         }
                     }
                 }
-                self.call_of(e)
-                    .and_then(|c| own(c, Shape::Stmt { q: false }))
+                let (inner, aw) = unawaited(e);
+                self.call_of(inner)
+                    .and_then(|c| own(c, Shape::Stmt { q: false }, aw))
             }
-            Stmt::Expr(e, None) if tail => self.call_of(e).and_then(|c| own(c, Shape::Tail)),
+            Stmt::Expr(e, None) if tail => {
+                let (inner, aw) = unawaited(e);
+                self.call_of(inner).and_then(|c| own(c, Shape::Tail, aw))
+            }
             Stmt::Local(l) => {
                 let init = l.init.as_ref()?;
                 if init.diverge.is_some() {
@@ -1230,6 +1698,7 @@ impl<'a> Walk<'_, 'a> {
                     Expr::Try(t) if t.attrs.is_empty() => (&*t.expr, true),
                     e => (e, false),
                 };
+                let (inner, aw) = unawaited(inner);
                 let c = self.call_of(inner)?;
                 let plain = |p: &Pat| match p {
                     Pat::Ident(i)
@@ -1249,7 +1718,7 @@ impl<'a> Walk<'_, 'a> {
                     p => plain(p).map(|n| vec![n]),
                 };
                 match names {
-                    Some(names) if l.attrs.is_empty() => own(c, Shape::Let { names, q }),
+                    Some(names) if l.attrs.is_empty() => own(c, Shape::Let { names, q }, aw),
                     _ => Some(Err(format!(
                         "the `let` at the call of `{}` binds no plain name or tuple of names",
                         helper_name(&c.0)
@@ -1267,10 +1736,48 @@ impl<'a> Walk<'_, 'a> {
         args: &[Expr],
         via: Via,
         shape: &Shape,
+        awaited: bool,
     ) -> Result<Vec<Stmt>, String> {
         let judge = self.judge;
         judge.used.borrow_mut().insert(key.to_string());
+        let top = judge.top.borrow().clone();
+        judge
+            .used_by
+            .borrow_mut()
+            .entry(key.to_string())
+            .or_default()
+            .insert(top);
         let name = h.sig.ident.to_string();
+        // an `async` added function is put back only where its future is awaited at once, and
+        // only in a caller that holds no guard across it
+        match (h.sig.asyncness.is_some(), awaited) {
+            (true, false) => {
+                return Err(format!(
+                    "`{name}` is `async` and its future is not awaited where it is called"
+                ))
+            }
+            (false, true) => {
+                return Err(format!(
+                    "`{name}(..)` is awaited but `{name}` is not an `async` fn"
+                ))
+            }
+            (true, true) => {
+                if let Some(g) = holds_guard(self.caller, judge.opts) {
+                    return Err(format!(
+                        "`{name}` is `async` and its caller holds a `{g}`, which may be alive across the call"
+                    ));
+                }
+            }
+            (false, false) => {}
+        }
+        // a `cfg` on the added function is the `cfg` its caller is compiled under
+        let helper_cfgs = cfgs_of(&h.attrs);
+        if !helper_cfgs.is_empty() && helper_cfgs != cfgs_of(&self.caller.attrs) {
+            return Err(format!(
+                "the `cfg` of `{name}` is not the `cfg` of its caller `{}`",
+                self.caller.sig.ident
+            ));
+        }
         let body = judge
             .inline_helper(key, h)
             .map_err(|e| format!("the call of `{name}`: {e}"))?;
@@ -1452,8 +1959,8 @@ impl<'a> Walk<'_, 'a> {
             _ => None,
         };
         let (returns, tries) = exits(&body.block);
-        let caller_out = &self.caller.sig.output;
-        let helper_out = &h.sig.output;
+        let caller_out = &self.expand_alias(&self.caller.sig.output);
+        let helper_out = &self.expand_alias(&h.sig.output);
         let same_result = |first_unit: bool| -> Result<(), String> {
             match (result_parts(caller_out), result_parts(helper_out)) {
                 (Some((pa, aa)), Some((pb, ab))) if pa == pb && aa.len() == ab.len() && aa.get(1..) == ab.get(1..) => {
@@ -1610,6 +2117,31 @@ fn guard_type(ty: &Type, opts: &Options) -> Option<String> {
     names.into_iter().find(|n| opts.guard_types.contains(n))
 }
 
+/// A guard the function holds: a parameter of a guard type, or a local of one or initialised by
+/// a guard method, anywhere in its body.
+fn holds_guard(f: &Func, opts: &Options) -> Option<String> {
+    for arg in &f.sig.inputs {
+        if let FnArg::Typed(t) = arg {
+            if let Some(g) = guard_type(&t.ty, opts) {
+                return Some(g);
+            }
+        }
+    }
+    struct V<'o>(&'o Options, Option<String>);
+    impl<'ast> Visit<'ast> for V<'_> {
+        fn visit_local(&mut self, l: &'ast syn::Local) {
+            if self.1.is_none() {
+                self.1 = local_guard(l, self.0);
+            }
+            visit::visit_local(self, l);
+        }
+        fn visit_item(&mut self, _: &'ast Item) {}
+    }
+    let mut v = V(opts, None);
+    v.visit_block(&f.block);
+    v.1
+}
+
 fn local_guard(l: &syn::Local, opts: &Options) -> Option<String> {
     if let Pat::Type(t) = &l.pat {
         if let Some(g) = guard_type(&t.ty, opts) {
@@ -1678,8 +2210,8 @@ impl VisitMut for Walk<'_, '_> {
         for (i, mut s) in old.into_iter().enumerate() {
             self.following.push(after[i + 1].clone());
             match self.site(&s, top && i + 1 == n) {
-                Some(Ok((key, h, args, via, shape))) => {
-                    match self.expand(&key, h, &args, via, &shape) {
+                Some(Ok((key, h, args, via, shape, aw))) => {
+                    match self.expand(&key, h, &args, via, &shape, aw) {
                         Ok(stmts) => out.extend(stmts),
                         Err(e) => {
                             self.fail(e);
@@ -1748,6 +2280,48 @@ fn first_difference(base: &[(Tok, usize)], head: &[(Tok, usize)]) -> String {
     )
 }
 
+/// A name a change moved to a module's level: a nested `fn`, or a name a `use` binds.
+struct Moved {
+    module: String,
+    name: String,
+    /// The changed functions whose base body held it.
+    holders: BTreeSet<String>,
+    what: String,
+    /// The path a moved `use` binds, or nothing for a `fn`.
+    path: Option<String>,
+}
+
+/// Whether a file is compiled by a test build alone: an inner `#![cfg(test)]`.
+fn file_is_test(f: &syn::File) -> bool {
+    f.attrs.iter().any(is_test_attr)
+}
+
+/// For a Rust file added or removed whole: the number of its items when a test build alone
+/// compiles it (an inner `#![cfg(test)]`), or nothing.
+pub fn test_file_items(src: &str) -> Option<usize> {
+    let f = syn::parse_file(src).ok()?;
+    file_is_test(&f).then_some(f.items.len())
+}
+
+/// The functions of one name in one scope, paired base to head by their `cfg` attributes: each
+/// pair, or nothing when the `cfg`s do not tell them apart one to one.
+fn pair_by_cfg<'f>(b: &'f [Func], h: &'f [Func]) -> Option<Vec<(&'f Func, &'f Func)>> {
+    let index = |v: &'f [Func]| {
+        let mut m: BTreeMap<Vec<String>, &'f Func> = BTreeMap::new();
+        for f in v {
+            if m.insert(cfgs_of(&f.attrs), f).is_some() {
+                return None;
+            }
+        }
+        Some(m)
+    };
+    let (bi, hi) = (index(b)?, index(h)?);
+    if bi.keys().ne(hi.keys()) {
+        return None;
+    }
+    Some(bi.into_values().zip(hi.into_values()).collect())
+}
+
 /// Judge one file: every function whose body differs between `base` and `head`, against the
 /// functions `head` adds.
 pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<Verdict> {
@@ -1759,10 +2333,6 @@ pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<
         (Ok(b), Ok(h)) => (b, h),
         (Err(e), _) | (_, Err(e)) => return refuse(path.to_string(), e),
     };
-    let mut bp = Parsed::default();
-    collect(&bf.items, "crate", &mut bp);
-    let mut hp = Parsed::default();
-    collect(&hf.items, "crate", &mut hp);
     let base_attrs = strip_docs(&bf.attrs);
     let head_attrs = strip_docs(&hf.attrs);
     if base_attrs.len() != head_attrs.len()
@@ -1776,73 +2346,486 @@ pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<
             "the file's inner attributes changed".to_string(),
         );
     }
-    if bp.others != hp.others {
-        let at = bp.others.iter().zip(&hp.others).position(|(a, b)| a != b);
+    let mut bp = Parsed::default();
+    collect(&bf.items, "crate", file_is_test(&bf), &mut bp);
+    let mut hp = Parsed::default();
+    collect(&hf.items, "crate", file_is_test(&hf), &mut hp);
+    let mut base_names = BTreeSet::new();
+    idents_of(bf.to_token_stream(), &mut base_names);
+    let mut verdicts = Vec::new();
+    let place_at = |line: usize, label: &str| format!("{path}:{line} {label}");
+
+    // the items a test build alone compiles: counted, never judged; one beside the code every
+    // build compiles must not share a name that code writes (it would shadow it in a test build)
+    {
+        let mut nontest = hp.other_idents.clone();
+        for f in hp.funcs.iter().filter(|f| !f.test_only) {
+            nontest.extend(f.idents());
+        }
+        for u in &hp.uses {
+            nontest.insert(u.name.clone());
+        }
+        let text_of = |f: &Func| format!("{} {}", f.module, f.as_item());
+        let base_tests: Vec<String> = bp
+            .tests
+            .iter()
+            .map(|t| t.text.clone())
+            .chain(bp.funcs.iter().filter(|f| f.test_only).map(text_of))
+            .collect();
+        let head_tests: Vec<String> = hp
+            .tests
+            .iter()
+            .map(|t| t.text.clone())
+            .chain(hp.funcs.iter().filter(|f| f.test_only).map(text_of))
+            .collect();
+        let bset: BTreeSet<&String> = base_tests.iter().collect();
+        let hset: BTreeSet<&String> = head_tests.iter().collect();
+        let added = head_tests.iter().filter(|t| !bset.contains(t)).count();
+        let changed = base_tests.iter().filter(|t| !hset.contains(t)).count();
+        let mut roots: Vec<(usize, String, String)> = hp
+            .tests
+            .iter()
+            .filter(|t| t.root && !bset.contains(&t.text))
+            .flat_map(|t| {
+                t.names
+                    .iter()
+                    .map(|n| (t.line, n.clone(), n.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for f in hp.funcs.iter().filter(|f| f.test_root) {
+            if !bset.contains(&text_of(f)) {
+                roots.push((f.line(), f.label(), f.sig.ident.to_string()));
+            }
+        }
+        for (line, label, n) in roots {
+            if nontest.contains(&n) {
+                verdicts.push(Verdict::Refused {
+                    place: place_at(line, &label),
+                    reason: format!(
+                        "a test item named `{n}`, a name the code every build compiles writes: in a test build it can shadow what that name names"
+                    ),
+                });
+            }
+        }
+        if added + changed > 0 {
+            verdicts.push(Verdict::Tests {
+                place: path.to_string(),
+                added,
+                changed,
+            });
+        }
+    }
+
+    // a type alias the head adds, private, plain and named nowhere in the base file, is no
+    // change to any function: it is noted and left out of the items compared
+    let base_others: BTreeSet<&String> = bp.others.iter().collect();
+    let mut head_others = hp.others.clone();
+    for a in &hp.aliases {
+        if a.plain && !base_others.contains(&a.text) && !base_names.contains(&a.name) {
+            if let Some(k) = head_others.iter().position(|o| o == &a.text) {
+                head_others.remove(k);
+                verdicts.push(Verdict::Noted {
+                    place: place_at(a.line, &format!("type {}", a.name)),
+                    note: "a private type alias added, named nowhere in the base file".to_string(),
+                });
+            }
+        }
+    }
+    if bp.others != head_others {
+        let at = bp.others.iter().zip(&head_others).position(|(a, b)| a != b);
         let shown = match at {
-            Some(k) => hp.others[k].clone(),
+            Some(k) => head_others[k].clone(),
             None => "an item added or removed".to_string(),
         };
         let shown: String = shown.chars().take(160).collect();
-        return refuse(
+        verdicts.extend(refuse(
             path.to_string(),
             format!("an item other than a function changed: {shown}"),
-        );
+        ));
+        return verdicts;
     }
+
+    // the `use` items, compared by the names they bind: a binding removed is refused, a binding
+    // added must be one a changed function's body held at its top level
+    let mut base_uses = bp.uses.clone();
+    base_uses.sort();
+    let mut head_uses = hp.uses.clone();
+    head_uses.sort();
+    let mut added_uses: Vec<Binding> = Vec::new();
+    {
+        let mut bi = base_uses.iter().peekable();
+        let mut removed: Option<&Binding> = None;
+        for h in &head_uses {
+            while let Some(b) = bi.peek() {
+                if *b < h {
+                    removed.get_or_insert(b);
+                    bi.next();
+                } else {
+                    break;
+                }
+            }
+            if bi.peek() == Some(&h) {
+                bi.next();
+            } else {
+                added_uses.push(h.clone());
+            }
+        }
+        if let Some(b) = removed.or(bi.next()) {
+            verdicts.extend(refuse(
+                path.to_string(),
+                format!(
+                    "an item other than a function changed: the `use` of `{}` as `{}` is gone",
+                    b.path, b.name
+                ),
+            ));
+            return verdicts;
+        }
+    }
+
     let group = |p: &Parsed| {
         let mut m: BTreeMap<String, Vec<Func>> = BTreeMap::new();
-        for f in &p.funcs {
+        for f in p.funcs.iter().filter(|f| !f.test_only) {
             m.entry(f.key()).or_default().push(f.clone());
         }
         m
     };
     let bm = group(&bp);
     let hm = group(&hp);
-    let mut verdicts = Vec::new();
-    let mut helpers: BTreeMap<String, Func> = BTreeMap::new();
+    let mut added_funcs: BTreeMap<String, Func> = BTreeMap::new();
     let mut changed: Vec<(Func, Func)> = Vec::new();
     let keys: BTreeSet<&String> = bm.keys().chain(hm.keys()).collect();
     for key in keys {
         match (bm.get(key), hm.get(key)) {
             (Some(b), None) => verdicts.push(Verdict::Refused {
-                place: format!("{path}:{} {}", b[0].line(), b[0].label()),
+                place: place_at(b[0].line(), &b[0].label()),
                 reason: "a function of the base is gone".to_string(),
             }),
             (None, Some(h)) if h.len() == 1 => {
-                helpers.insert(key.clone(), h[0].clone());
+                added_funcs.insert(key.clone(), h[0].clone());
             }
             (None, Some(h)) => verdicts.push(Verdict::Refused {
-                place: format!("{path}:{} {}", h[0].line(), h[0].label()),
+                place: place_at(h[0].line(), &h[0].label()),
                 reason: "an added name is defined more than once".to_string(),
             }),
-            (Some(b), Some(h)) if b.len() == 1 && h.len() == 1 => {
-                if b[0].whole() != h[0].whole() {
-                    changed.push((b[0].clone(), h[0].clone()));
+            (Some(b), Some(h)) => match pair_by_cfg(b, h) {
+                Some(pairs) => {
+                    for (b, h) in pairs {
+                        if b.whole() != h.whole() {
+                            changed.push((b.clone(), h.clone()));
+                        }
+                    }
                 }
-            }
-            (Some(b), Some(h)) => {
-                let bw: Vec<String> = b.iter().map(Func::whole).collect();
-                let hw: Vec<String> = h.iter().map(Func::whole).collect();
-                if bw != hw {
-                    verdicts.push(Verdict::Refused {
-                        place: format!("{path}:{} {}", h[0].line(), h[0].label()),
-                        reason: "a name defined more than once in one scope changed: not judged"
-                            .to_string(),
-                    });
+                None => {
+                    let bw: Vec<String> = b.iter().map(Func::whole).collect();
+                    let hw: Vec<String> = h.iter().map(Func::whole).collect();
+                    if bw != hw {
+                        verdicts.push(Verdict::Refused {
+                            place: place_at(h[0].line(), &h[0].label()),
+                            reason: "a name defined more than once in one scope changed, and its `cfg`s do not pair its definitions: not judged".to_string(),
+                        });
+                    }
                 }
-            }
+            },
             (None, None) => {}
         }
     }
-    let mut base_names = BTreeSet::new();
-    idents_of(bf.to_token_stream(), &mut base_names);
+
+    // the statements of a changed function's base body left out of the comparison: a nested
+    // `fn` the head moved to the module's level, a `use` whose every name the head binds there
+    let mut strip: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    // the names moved to the module's level, with the changed functions that held them
+    // (the module, the name, the functions that held it, what it is, the path a `use` binds)
+    let mut moved: Vec<Moved> = Vec::new();
+    let mut promoted: BTreeSet<String> = BTreeSet::new();
+    for (key, f) in &added_funcs {
+        if f.owner.is_some() || !matches!(f.vis, Visibility::Inherited) {
+            continue;
+        }
+        let text = f.as_item();
+        let mut holders = BTreeSet::new();
+        for (b, _) in changed.iter().filter(|(b, _)| b.module == f.module) {
+            for (k, st) in b.block.stmts.iter().enumerate() {
+                if let Stmt::Item(Item::Fn(nf)) = st {
+                    if undocumented(nf) == text {
+                        strip.entry(b.key()).or_default().insert(k);
+                        holders.insert(b.key());
+                    }
+                }
+            }
+        }
+        if holders.is_empty() {
+            continue;
+        }
+        let n = f.sig.ident.to_string();
+        promoted.insert(key.clone());
+        verdicts.push(Verdict::Noted {
+            place: place_at(f.line(), &f.label()),
+            note: "a nested `fn` moved to the module's level, its text unchanged".to_string(),
+        });
+        moved.push(Moved {
+            module: f.module.clone(),
+            name: n,
+            holders,
+            what: format!("the moved `fn {}`", f.sig.ident),
+            path: None,
+        });
+    }
+    for b in &added_uses {
+        let place = format!("{path} use {} as {}", b.path, b.name);
+        if !b.prefix.is_empty() || b.name == "*" {
+            verdicts.push(Verdict::Refused {
+                place,
+                reason: "an item other than a function changed: a `use` added that is a glob, public or carries an attribute".to_string(),
+            });
+            continue;
+        }
+        let mut holders = BTreeSet::new();
+        for (bf_, _) in changed.iter().filter(|(c, _)| c.module == b.module) {
+            for (k, st) in bf_.block.stmts.iter().enumerate() {
+                if let Stmt::Item(Item::Use(u)) = st {
+                    if !strip_docs(&u.attrs).is_empty() {
+                        continue;
+                    }
+                    let binds = use_bindings(u);
+                    if binds.iter().any(|(p, n)| p == &b.path && n == &b.name) {
+                        holders.insert(bf_.key());
+                        // the statement is left out only when every name it binds is now bound
+                        // at the module's level
+                        if binds.iter().all(|(p, n)| {
+                            added_uses
+                                .iter()
+                                .any(|a| a.module == b.module && &a.path == p && &a.name == n)
+                        }) {
+                            strip.entry(bf_.key()).or_default().insert(k);
+                        }
+                    }
+                }
+            }
+        }
+        if holders.is_empty() {
+            verdicts.push(Verdict::Refused {
+                place,
+                reason: "an item other than a function changed: a `use` added that no changed function's body held".to_string(),
+            });
+            continue;
+        }
+        verdicts.push(Verdict::Noted {
+            place: place.clone(),
+            note: "a `use` moved from a function's body to the module's level, binding the same path under the same name".to_string(),
+        });
+        moved.push(Moved {
+            module: b.module.clone(),
+            name: b.name.clone(),
+            holders,
+            what: format!("the moved `use` of `{}`", b.path),
+            path: Some(b.path.clone()),
+        });
+    }
+    // a moved name must be bound nowhere at the module's level of the base, and read by no code
+    // but the functions that held it and the functions the head adds
+    for Moved {
+        module,
+        name: n,
+        holders,
+        what,
+        path: use_path,
+    } in &moved
+    {
+        if bp
+            .module_names
+            .get(module)
+            .is_some_and(|names| names.contains(n))
+        {
+            verdicts.push(Verdict::Refused {
+                place: path.to_string(),
+                reason: format!("{what} binds `{n}`, a name the module already binds in the base"),
+            });
+            continue;
+        }
+        let mut readers: Vec<String> = Vec::new();
+        if hp.other_idents.contains(n) {
+            readers.push("an item other than a function".to_string());
+        }
+        for f in hp.funcs.iter().filter(|f| !f.test_only) {
+            let k = f.key();
+            if holders.contains(&k) {
+                continue;
+            }
+            if added_funcs.contains_key(&k) {
+                // a moved nested `fn` now reads the module's level: it is a reader of this name
+                // unless every body it left held this name too (itself among them)
+                let left_only_holders = moved.iter().any(|m| {
+                    m.path.is_none()
+                        && m.module == f.module
+                        && f.sig.ident == m.name
+                        && m.holders.is_subset(holders)
+                });
+                if !promoted.contains(&k) || left_only_holders {
+                    continue;
+                }
+            }
+            // a body that binds the same path under the same name itself reads its own binding
+            let own = use_path.as_ref().is_some_and(|up| {
+                f.block.stmts.iter().any(|st| {
+                    matches!(st, Stmt::Item(Item::Use(u))
+                        if use_bindings(u).iter().any(|(p, m)| p == up && m == n))
+                })
+            });
+            if own {
+                continue;
+            }
+            if f.idents().contains(n) {
+                readers.push(f.label());
+            }
+        }
+        for u in hp
+            .uses
+            .iter()
+            .filter(|u| &u.name == n && &u.module != module)
+        {
+            readers.push(format!("the `use` of `{}`", u.path));
+        }
+        if let Some(r) = readers.first() {
+            verdicts.push(Verdict::Refused {
+                place: path.to_string(),
+                reason: format!(
+                    "{what} binds `{n}` at the module's level, a name {r} writes: it can name another thing there now"
+                ),
+            });
+        }
+    }
+    // a promoted `fn` reads no name an item of the body it left bound, and leaves no body that
+    // keeps a glob `use`, which may have fed a name it reads
+    for key in &promoted {
+        let Some(f) = added_funcs.get(key) else {
+            continue;
+        };
+        let left_bodies: BTreeSet<String> = moved
+            .iter()
+            .filter(|m| m.path.is_none() && m.module == f.module && f.sig.ident == m.name)
+            .flat_map(|m| m.holders.iter().cloned())
+            .collect();
+        for (b, _) in changed
+            .iter()
+            .filter(|(b, _)| left_bodies.contains(&b.key()))
+        {
+            let left = strip.get(&b.key()).cloned().unwrap_or_default();
+            let glob = b
+                .block
+                .stmts
+                .iter()
+                .enumerate()
+                .any(|(k, st)| !left.contains(&k) && is_glob_use(st));
+            if glob {
+                verdicts.push(Verdict::Refused {
+                    place: place_at(f.line(), &f.label()),
+                    reason: format!(
+                        "the moved `fn {}` leaves the body of `{}`, which keeps a glob `use` that can bind a name it reads",
+                        f.sig.ident, b.sig.ident
+                    ),
+                });
+            }
+        }
+        let reads = f.idents();
+        for (b, _) in changed.iter().filter(|(b, _)| b.module == f.module) {
+            let left = strip.get(&b.key()).cloned().unwrap_or_default();
+            for (k, st) in b.block.stmts.iter().enumerate() {
+                let Stmt::Item(item) = st else { continue };
+                if left.contains(&k) {
+                    continue;
+                }
+                let mut names: Vec<String> = item_name(item).into_iter().collect();
+                if let Item::Use(u) = item {
+                    names.extend(use_bindings(u).into_iter().map(|(_, n)| n));
+                }
+                if let Some(n) = names.iter().find(|n| reads.contains(*n)) {
+                    verdicts.push(Verdict::Refused {
+                        place: place_at(f.line(), &f.label()),
+                        reason: format!(
+                            "the moved `fn {}` reads `{n}`, which an item of the body of `{}` binds",
+                            f.sig.ident, b.sig.ident
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    // a moved `use` resolves its path at the module's level now: its leading name must name no
+    // item left in a body it came from
+    for m in moved.iter().filter(|m| m.path.is_some()) {
+        let lead = m
+            .path
+            .as_deref()
+            .and_then(|p| p.split("::").next())
+            .unwrap_or_default();
+        for (b, _) in changed.iter().filter(|(b, _)| m.holders.contains(&b.key())) {
+            let left = strip.get(&b.key()).cloned().unwrap_or_default();
+            let kept: Vec<&Stmt> = b
+                .block
+                .stmts
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| !left.contains(k))
+                .map(|(_, st)| st)
+                .collect();
+            let item_binds = kept.iter().any(
+                |st| matches!(st, Stmt::Item(item) if item_name(item).as_deref() == Some(lead)),
+            );
+            let use_binds = kept.iter().any(|st| {
+                matches!(st, Stmt::Item(Item::Use(u))
+                    if use_bindings(u).iter().any(|(_, n)| n == lead))
+            });
+            let reason = if item_binds {
+                Some(format!(
+                    "{} names `{lead}`, which an item of the body of `{}` binds",
+                    m.what, b.sig.ident
+                ))
+            } else if use_binds {
+                Some(format!(
+                    "{} names `{lead}`, which a `use` left in the body of `{}` binds",
+                    m.what, b.sig.ident
+                ))
+            } else if kept.iter().any(|st| is_glob_use(st)) {
+                Some(format!(
+                    "{} is moved out of the body of `{}`, which keeps a glob `use` that can bind its names there",
+                    m.what, b.sig.ident
+                ))
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                verdicts.push(Verdict::Refused {
+                    place: path.to_string(),
+                    reason,
+                });
+            }
+        }
+    }
+
+    let helpers: BTreeMap<String, Func> = added_funcs
+        .iter()
+        .filter(|(k, _)| !promoted.contains(*k))
+        .map(|(k, f)| (k.clone(), f.clone()))
+        .collect();
     let mut shadowed = shadowed_macros(&bf);
     shadowed.extend(shadowed_macros(&hf));
+    let aliases: BTreeMap<(String, String), Type> = hp
+        .aliases
+        .iter()
+        .filter(|a| a.plain)
+        .map(|a| ((a.module.clone(), a.name.clone()), a.ty.clone()))
+        .collect();
     let judge = Judge {
         helpers: &helpers,
         base_names: &base_names,
         shadowed: &shadowed,
         opts,
+        aliases: &aliases,
         used: RefCell::new(BTreeSet::new()),
+        used_by: RefCell::new(BTreeMap::new()),
+        top: RefCell::new(String::new()),
         cache: RefCell::new(BTreeMap::new()),
         stack: RefCell::new(Vec::new()),
     };
@@ -1853,13 +2836,13 @@ pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<
     for h in helpers.values() {
         if let Some(reason) = judge.helper_flaw(h) {
             verdicts.push(Verdict::Refused {
-                place: format!("{path}:{} {}", h.line(), h.label()),
+                place: place_at(h.line(), &h.label()),
                 reason,
             });
         }
     }
     for (b, h) in &changed {
-        let place = format!("{path}:{} {}", h.line(), h.label());
+        let place = place_at(h.line(), &h.label());
         if b.outline() != h.outline() {
             verdicts.push(Verdict::Refused {
                 place,
@@ -1867,6 +2850,7 @@ pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<
             });
             continue;
         }
+        *judge.top.borrow_mut() = h.key();
         let inlined = match judge.inline_body(h) {
             Ok(i) => i,
             Err(reason) => {
@@ -1874,8 +2858,17 @@ pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<
                 continue;
             }
         };
+        let mut base_block = b.block.clone();
+        if let Some(gone) = strip.get(&b.key()) {
+            base_block.stmts = std::mem::take(&mut base_block.stmts)
+                .into_iter()
+                .enumerate()
+                .filter(|(k, _)| !gone.contains(k))
+                .map(|(_, st)| st)
+                .collect();
+        }
         let mut bt = Vec::new();
-        flatten(b.block.to_token_stream(), &mut bt);
+        flatten(base_block.to_token_stream(), &mut bt);
         let mut ht = Vec::new();
         flatten(inlined.block.to_token_stream(), &mut ht);
         let left = ht.iter().find_map(|(t, _)| match t {
@@ -1917,9 +2910,35 @@ pub fn judge_sources(path: &str, base: &str, head: &str, opts: &Options) -> Vec<
     for (key, h) in &helpers {
         if !used.contains(key) {
             verdicts.push(Verdict::Refused {
-                place: format!("{path}:{} {}", h.line(), h.label()),
+                place: place_at(h.line(), &h.label()),
                 reason: "an added function that no changed function's body puts back".to_string(),
             });
+        }
+    }
+    // an added function that reads a moved name is put back only into the functions that held it
+    let used_by = judge.used_by.borrow();
+    for Moved {
+        name: n,
+        holders,
+        what,
+        ..
+    } in &moved
+    {
+        for (key, h) in &helpers {
+            if !h.idents().contains(n) {
+                continue;
+            }
+            let into = used_by.get(key).cloned().unwrap_or_default();
+            if let Some(other) = into.iter().find(|k| !holders.contains(*k)) {
+                verdicts.push(Verdict::Refused {
+                    place: place_at(h.line(), &h.label()),
+                    reason: format!(
+                        "`{}` reads `{n}`, which {what} binds, and is put back into `{}`, which did not hold it",
+                        h.sig.ident,
+                        helper_name(other)
+                    ),
+                });
+            }
         }
     }
     verdicts

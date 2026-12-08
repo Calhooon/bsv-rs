@@ -3,11 +3,13 @@
 //! PASS does not say: the library's header, `src/lib.rs`). Without `--file` it judges the files
 //! under `src/` alone (a test, a tool or a document is the cut's evidence, not its subject) and
 //! names every other changed file `NOT JUDGED`; a Rust file added or removed under `src/` is
-//! refused, so a function moved to a new file is refused. Prints one line per changed function
-//! and per added function it cannot put back; exits 1 when any is refused or none is judged,
-//! 2 on a usage or Git error.
+//! refused, so a function moved to a new file is refused, but for one a test build alone
+//! compiles (an inner `#![cfg(test)]`), whose items are counted as tests. Prints one line per
+//! changed function, per added function it cannot put back, per file's tests and per change it
+//! reads as none (`NOTED`), then a summary with the number of added test items; exits 1 when
+//! any is refused or no function is judged, 2 on a usage or Git error.
 
-use extract_check::{judge_sources, Options, Verdict};
+use extract_check::{judge_sources, test_file_items, Options, Verdict};
 use std::process::{Command, ExitCode};
 
 const HELP: &str =
@@ -103,6 +105,16 @@ fn run() -> Result<bool, String> {
         }
         match (show(&base, path)?, show(&head, path)?) {
             (Some(b), Some(h)) => verdicts.extend(judge_sources(path, &b, &h, &opts)),
+            (None, Some(h)) if test_file_items(&h).is_some() => verdicts.push(Verdict::Tests {
+                place: path.clone(),
+                added: test_file_items(&h).unwrap_or(0),
+                changed: 0,
+            }),
+            (Some(b), None) if test_file_items(&b).is_some() => verdicts.push(Verdict::Tests {
+                place: path.clone(),
+                added: 0,
+                changed: test_file_items(&b).unwrap_or(0),
+            }),
             (None, Some(_)) => verdicts.push(Verdict::Refused {
                 place: path.clone(),
                 reason: "a Rust file added".to_string(),
@@ -114,23 +126,26 @@ fn run() -> Result<bool, String> {
             (None, None) => {}
         }
     }
-    if verdicts.is_empty() {
+    if !verdicts.iter().any(|v| v.is_pass() || v.is_refused()) {
         verdicts.push(Verdict::Refused {
             place: format!("{base}..{head}"),
             reason: "no changed function: nothing was judged".to_string(),
         });
     }
-    let mut all_pass = true;
     for v in &verdicts {
         println!("{v}");
-        all_pass &= v.is_pass();
     }
     let passed = verdicts.iter().filter(|v| v.is_pass()).count();
-    println!(
-        "extract-check: {passed} passed, {} refused",
-        verdicts.len() - passed
-    );
-    Ok(all_pass)
+    let refused = verdicts.iter().filter(|v| v.is_refused()).count();
+    let tests: usize = verdicts
+        .iter()
+        .map(|v| match v {
+            Verdict::Tests { added, .. } => *added,
+            _ => 0,
+        })
+        .sum();
+    println!("extract-check: {passed} passed, {refused} refused, added test items: {tests}");
+    Ok(refused == 0)
 }
 
 fn main() -> ExitCode {
