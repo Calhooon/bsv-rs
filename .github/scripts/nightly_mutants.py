@@ -6,7 +6,6 @@ complete run and carries every other figure with its run (docs/NIGHTLY.md).
 """
 
 import argparse
-import cli_paths
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -25,7 +24,13 @@ import time
 import tomllib
 import zipfile
 
-import mutants_entries
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli_paths  # noqa: E402
+import mutants_entries  # noqa: E402
 
 
 # Each surface's globs. Its tests are no list of its own since #685: a measured file's

@@ -7,7 +7,6 @@ judged, and `aggregate`, the one required status, says which were and which were
 """
 
 import argparse
-import cli_paths
 import json
 import os
 from pathlib import Path
@@ -16,6 +15,13 @@ import shlex
 import subprocess
 import sys
 import tomllib
+
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli_paths  # noqa: E402
 
 # A cell's verdict, written to its slot of the job's outputs and read by `aggregate`.
 JUDGED = "judged"

@@ -37,8 +37,11 @@ from pathlib import Path
 import re
 import sys
 
+# The modules beside this file are found in its own folder, searched ahead of every other,
+# also under `python3 -I`, which leaves a script's folder off the import path. That folder is
+# trusted: it is the checkout this script was fetched in and run from, never a tree it is
+# pointed at to read or measure.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 import front_pages as fp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
