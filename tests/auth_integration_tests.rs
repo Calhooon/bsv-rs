@@ -2333,6 +2333,37 @@ fn test_initial_response_missing_both_nonces_fails_validation() {
     );
 }
 
+#[test]
+fn an_initial_response_refuses_its_members_in_order_nonce_then_your_nonce_then_signature() {
+    let key = PrivateKey::random().public_key();
+    let refusal = |words: &str| Err(bsv_rs::Error::AuthError(words.into()));
+
+    // Nothing carried: the nonce is named, ahead of the other two.
+    let mut msg = AuthMessage::new(MessageType::InitialResponse, key);
+    assert_eq!(
+        msg.validate(),
+        refusal("InitialResponse must have nonce or initial_nonce")
+    );
+
+    // A nonce and no your_nonce or signature: your_nonce is named, ahead of the signature.
+    msg.initial_nonce = Some("server-nonce".to_string());
+    assert_eq!(
+        msg.validate(),
+        refusal("InitialResponse must have your_nonce")
+    );
+
+    // Both nonces and no signature: the signature is named.
+    msg.your_nonce = Some("client-nonce".to_string());
+    assert_eq!(
+        msg.validate(),
+        refusal("InitialResponse must have signature")
+    );
+
+    // Every member carried: valid.
+    msg.signature = Some(vec![0x30, 0x44]);
+    assert_eq!(msg.validate(), Ok(()));
+}
+
 // =================
 // Regression: field presence requirements by message type
 // =================

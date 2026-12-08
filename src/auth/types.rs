@@ -304,25 +304,7 @@ impl AuthMessage {
                 }
             }
             MessageType::InitialResponse => {
-                // InitialResponse must have at least one of nonce/initial_nonce (the
-                // responder's session nonce), plus your_nonce and signature.
-                // The Go SDK sends both nonce and initial_nonce; the TS SDK only sends
-                // initialNonce (no nonce field). Accept either for cross-SDK compat.
-                if self.nonce.is_none() && self.initial_nonce.is_none() {
-                    return Err(crate::Error::AuthError(
-                        "InitialResponse must have nonce or initial_nonce".into(),
-                    ));
-                }
-                if self.your_nonce.is_none() {
-                    return Err(crate::Error::AuthError(
-                        "InitialResponse must have your_nonce".into(),
-                    ));
-                }
-                if self.signature.is_none() {
-                    return Err(crate::Error::AuthError(
-                        "InitialResponse must have signature".into(),
-                    ));
-                }
+                self.require_initial_response_members()?;
             }
             MessageType::CertificateRequest => {
                 // CertificateRequest must have requested_certificates
@@ -350,6 +332,31 @@ impl AuthMessage {
             }
         }
 
+        Ok(())
+    }
+
+    /// The members an `InitialResponse` must carry, checked in this order:
+    /// `nonce` or `initial_nonce`, then `your_nonce`, then `signature`.
+    fn require_initial_response_members(&self) -> crate::Result<()> {
+        // InitialResponse must have at least one of nonce/initial_nonce (the
+        // responder's session nonce), plus your_nonce and signature.
+        // The Go SDK sends both nonce and initial_nonce; the TS SDK only sends
+        // initialNonce (no nonce field). Accept either for cross-SDK compat.
+        if self.nonce.is_none() && self.initial_nonce.is_none() {
+            return Err(crate::Error::AuthError(
+                "InitialResponse must have nonce or initial_nonce".into(),
+            ));
+        }
+        if self.your_nonce.is_none() {
+            return Err(crate::Error::AuthError(
+                "InitialResponse must have your_nonce".into(),
+            ));
+        }
+        if self.signature.is_none() {
+            return Err(crate::Error::AuthError(
+                "InitialResponse must have signature".into(),
+            ));
+        }
         Ok(())
     }
 }

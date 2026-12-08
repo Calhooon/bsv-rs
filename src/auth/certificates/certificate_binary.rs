@@ -1,6 +1,7 @@
 //! The reader of a certificate's binary form and the varint its writer
 //! writes: `certificate.rs`'s, in a file of their own (the file-size
-//! ratchet; moved unchanged with #843).
+//! ratchet; moved unchanged with #843, the fields' part of `read_unsigned`
+//! since cut into `read_fields`, #1325).
 
 use super::bounds;
 use crate::primitives::{bounded_capacity, PublicKey, SeededIndexMap, SeededState};
@@ -51,6 +52,21 @@ pub(super) fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
         Some(Outpoint::new(txid, vout))
     };
 
+    let fields = read_fields(reader)?;
+
+    Ok(Unsigned {
+        cert_type,
+        serial_number,
+        subject,
+        certifier,
+        revocation_outpoint,
+        fields,
+    })
+}
+
+/// Reads a certificate's fields, the count and then each name and value, the
+/// reader left after the last value.
+fn read_fields(reader: &mut BinaryReader<'_>) -> Result<SeededIndexMap<String, String>> {
     // Fields: at most 100,000 and a third of the bytes left, each name 1 to
     // 50 bytes before it is read and safe after (`Certificate.ts:357-373`;
     // bsv-rs#297)
@@ -88,15 +104,7 @@ pub(super) fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
         })?;
         fields.insert(name, value.to_string());
     }
-
-    Ok(Unsigned {
-        cert_type,
-        serial_number,
-        subject,
-        certifier,
-        revocation_outpoint,
-        fields,
-    })
+    Ok(fields)
 }
 
 /// Writes a Bitcoin-style varint.
