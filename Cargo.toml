@@ -12,10 +12,14 @@ readme = "README.md"
 keywords = ["bitcoin", "bsv", "blockchain", "cryptocurrency", "sdk"]
 # slugs crates.io lists (https://crates.io/api/v1/category_slugs, read 2026-11-11), at most five
 categories = ["cryptography::cryptocurrencies", "cryptography", "encoding", "parser-implementations", "wasm"]
-# the workflows, the repository process files and the documents under `docs/` are not part of
-# the crate (`HANDOFF.md` a session record, never a user's; `docs/` read in the repository, no
-# build or doc page reading it), so the package stays under the registry's upload limit, a
-# bound `package_size.py` holds in CI. No `homepage`: it repeated `repository` (cargo warns), and
+# the package leaves out the workflows (`.github/`), the documents under `docs/`, the release
+# guide, the root guide, the gitleaks allowlist, `HANDOFF.md` (a session record, never a
+# user's) and the ruff configuration; every other tracked file stays in it (the sources and
+# their guides, the tests and their vectors, the benches, the examples, the fuzz crate, the
+# tools, the changelog and its fragments, the other tools' configurations). `docs/` is read in
+# the repository: no build, library test or documentation page reads it, and the integration
+# tests that read it or `.github/` are not run from the package. So the package stays under the
+# registry's upload limit, a bound `package_size.py` holds in CI. No `homepage`: it repeated `repository` (cargo warns), and
 # the About rule reads `documentation` (front_pages.py's `about`)
 exclude = ["/.github/", "/docs/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore", "/HANDOFF.md", "/ruff.toml"]
 

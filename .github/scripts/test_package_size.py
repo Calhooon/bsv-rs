@@ -1,12 +1,19 @@
 """The package size gate (#1458): the ceiling below the registry's limit, the gate red over it
-and green under it, judged on a stand-in file; nothing built."""
+and green under it, judged on a stand-in file; the docs folder out of the manifest's package;
+and the gate's package the commit's, an untracked file of a small repository of the test's own
+left out of it. The crate is never built."""
 
 import io
 import os
+import shutil
+import subprocess
+import tarfile
 from pathlib import Path
 import sys
 import tempfile
+import tomllib
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -25,6 +32,10 @@ class Ceiling(unittest.TestCase):
         self.assertEqual(package_size.REGISTRY_LIMIT, 10_485_760)
         self.assertEqual(package_size.CEILING, 9_961_472)
         self.assertLess(package_size.CEILING, package_size.REGISTRY_LIMIT)
+
+    def test_the_docs_folder_is_left_out_of_the_package(self):
+        manifest = tomllib.loads((package_size.ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertIn("/docs/", manifest["package"]["exclude"])
 
 
 class Gate(unittest.TestCase):
@@ -62,6 +73,43 @@ class Gate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             code, _ = self.run_check(Path(directory) / "absent.crate")
         self.assertEqual(code, 1)
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", *args],
+                   cwd=root, check=True, capture_output=True)
+
+
+@unittest.skipUnless(shutil.which("cargo") and shutil.which("git"), "needs cargo and git")
+class TheCommitIsMeasured(unittest.TestCase):
+    """The gate packages the commit: a file the workspace holds and the commit does not (CI's
+    checkouts of other repositories beside the crate) is no part of what it measures."""
+
+    def test_an_untracked_file_in_the_workspace_is_no_part_of_the_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            (root / "src").mkdir(parents=True)
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "size-probe"\nversion = "0.1.0"\nedition = "2021"\n'
+                'description = "a probe"\nlicense = "MIT"\n', encoding="utf-8")
+            (root / "src" / "lib.rs").write_text("pub fn probe() {}\n", encoding="utf-8")
+            (root / ".gitignore").write_text("/target/\n", encoding="utf-8")
+            git(root, "init", "--quiet")
+            git(root, "add", "-A")
+            git(root, "commit", "--quiet", "-m", "probe")
+            (root / "corpus").mkdir()
+            (root / "corpus" / "large.bin").write_bytes(os.urandom(256 * 1024))
+            environment = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"}
+            with mock.patch.dict(os.environ, environment, clear=True):
+                crate = package_size.built_package(root)
+            with tarfile.open(crate, "r:gz") as archive:
+                names = archive.getnames()
+            worktrees = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=root,
+                                       check=True, capture_output=True, text=True).stdout
+        self.assertIn("size-probe-0.1.0/src/lib.rs", names)
+        self.assertFalse([name for name in names if "corpus" in name], names)
+        self.assertEqual(worktrees.count("worktree "), 1, worktrees)
 
 
 if __name__ == "__main__":

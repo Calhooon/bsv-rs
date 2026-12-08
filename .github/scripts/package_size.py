@@ -10,22 +10,29 @@ upload.
     python3 -B .github/scripts/package_size.py check                 # build, then judge
     python3 -B .github/scripts/package_size.py check --crate <file>  # judge a package built
 
-`check` without `--crate` builds the package as cargo does (`cargo package --no-verify
---allow-dirty`, the verification build left to the jobs that run it) and finds it in cargo's
-target folder; with `--crate` it judges the file given (the release's checks judge the package
-they publish). It prints one line, `<file>: <bytes> bytes, ceiling <ceiling> (<room> bytes
-under it)`, and exits 0; over the ceiling it prints the excess and exits 1. Nothing is written
-but cargo's own package. `test_package_size.py` holds the ceiling below the limit and the gate
-red over it and green under it on a stand-in file, without building the crate.
+`check` without `--crate` measures the commit, never the workspace: it checks `HEAD` out
+into a detached worktree in a temporary folder, builds the package there as cargo does (`cargo
+package --no-verify --allow-dirty`, the verification build left to the jobs that run it, the
+package written to the repository's own cargo target folder) and removes the worktree, so a
+file the workspace holds and the commit does not (a checkout of another repository beside the
+crate, a build output) is no part of what it measures, as it is no part of what a tag
+publishes; with `--crate` it judges the file given (the release's checks judge the package they
+publish). It prints one line, `<file>: <bytes> bytes, ceiling <ceiling> (<room> bytes under
+it)`, and exits 0; over the ceiling it prints the excess and exits 1. Nothing is written inside
+the repository's folder but cargo's own package. `test_package_size.py` holds the ceiling below
+the limit, the gate red over it and green under it on a stand-in file, and an untracked file of
+a small repository of its own out of the package; it never builds the crate.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,15 +54,33 @@ def judge(path: Path, ceiling: int = CEILING) -> tuple[bool, str]:
 
 
 def built_package(root: Path) -> Path:
-    """Build the package as cargo does and answer its path in cargo's target folder."""
+    """Build the package of the commit `HEAD` names and answer its path in cargo's target folder.
+
+    The package is built from a clean worktree of `HEAD` in a temporary folder, never from the
+    workspace: files a job leaves untracked in the checkout (a corpus checked out beside the
+    crate) are no part of the package a tag publishes."""
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     package = manifest["package"]
-    subprocess.run(["cargo", "package", "--no-verify", "--allow-dirty"], cwd=root, check=True)
     metadata = subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         cwd=root, check=True, capture_output=True, text=True,
     )
     target = Path(json.loads(metadata.stdout)["target_directory"])
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory) / "tree"
+        subprocess.run(["git", "worktree", "add", "--quiet", "--detach", str(tree), "HEAD"],
+                       cwd=root, check=True)
+        try:
+            # the lockfile is no part of the commit; cargo writes one into the package either
+            # way, and the workspace's spares it a resolution of the dependencies
+            lock = root / "Cargo.lock"
+            if lock.is_file():
+                shutil.copyfile(lock, tree / "Cargo.lock")
+            subprocess.run(["cargo", "package", "--no-verify", "--allow-dirty",
+                            "--target-dir", str(target)], cwd=tree, check=True)
+        finally:
+            subprocess.run(["git", "worktree", "remove", "--force", str(tree)],
+                           cwd=root, check=True)
     return target / "package" / f"{package['name']}-{package['version']}.crate"
 
 

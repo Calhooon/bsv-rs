@@ -539,8 +539,8 @@ jobs:
           # the wasm32 size record's script (#96) on a planted module of known length; nothing
           # built
           python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
-          # the package size gate (#1458) on stand-in packages over and under its ceiling;
-          # nothing built
+          # the package size gate (#1458) on stand-in packages over and under its ceiling, and its
+          # package of a small repository of the test's own; the crate never built
           python3 -B -m unittest discover -s .github/scripts -p 'test_package_size.py'
           # the speed loop's guards (speed_guards.py, the logic of speed-guards.yml, #1344) on
           # the tree's own workflows and a red guard planted in each place; nothing built
@@ -1327,9 +1327,10 @@ jobs:
           fi
           python3 -B .github/scripts/wasm_sizes.py measure combined
 
-      # the package's size (#1458): the `.crate` file `cargo package` writes is at most the
-      # ceiling package_size.py holds below the registry's upload limit, so a change that grows
-      # the package past it is red here and never at a tag's upload
+      # the package's size (#1458): the `.crate` file `cargo package` writes from a clean copy
+      # of the commit (never the workspace, which holds checkouts of other repositories) is at
+      # most the ceiling package_size.py holds below the registry's upload limit, so a change
+      # that grows the package past it is red here and never at a tag's upload
       - name: package size
         id: package-size
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
