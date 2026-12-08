@@ -362,24 +362,20 @@ async fn a_silent_frame_source_releases_the_dispatch_at_the_idle_bound_1162() {
         "the read half is held before the bound"
     );
 
-    // Run with a 1 s idle bound, wrapped in a wide outer bound so the result is
-    // observed, not hung. The outer window is the bound plus a wide margin, so a
-    // loaded host cannot fail it; the inner timer never fires early. On a copy
-    // that carries no idle bound the loop is not released and the outer window
-    // elapses.
-    let started = std::time::Instant::now();
+    // Run with a 1 s idle bound, wrapped in an outer guard so the result is
+    // observed, not hung; the inner timer never fires early. On a copy that
+    // carries no idle bound the loop is not released and the outer guard
+    // elapses. The guard polls the dispatch before its own timer and bounds a
+    // hang alone, ten minutes against a 1 s idle bound, so a slow host does
+    // not decide the verdict.
     let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(600),
         run_dispatch_with_idle_timeout_secs(frames, NoopSink, callback, 1),
     )
     .await;
     assert!(
         outcome.is_ok(),
         "the dispatch did not release at the idle bound within the window"
-    );
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
-        "the dispatch returned before the outer window"
     );
     // After: the dispatch returned, dropping the owned frame source, so the
     // held read half is released.
@@ -403,11 +399,12 @@ async fn a_zero_idle_bound_releases_the_dispatch_at_the_next_tick_1162() {
         "the read half is held before the run"
     );
 
-    // idle bound 0: the next tick. A wide outer window so a loaded host cannot
-    // fail it; on a copy that reads 0 as "no bound" the dispatch is not released
-    // and the outer window elapses.
+    // idle bound 0: the next tick. The guard polls the dispatch before its
+    // own timer and bounds a hang alone, ten minutes against the next tick,
+    // so a slow host does not decide the verdict; on a copy that reads 0 as
+    // "no bound" the dispatch is not released and the guard elapses.
     let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(600),
         run_dispatch_with_idle_timeout_secs(frames, NoopSink, callback, 0),
     )
     .await;

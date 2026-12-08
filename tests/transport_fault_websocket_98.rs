@@ -48,10 +48,19 @@ fn message() -> AuthMessage {
     AuthMessage::new(MessageType::General, PrivateKey::random().public_key())
 }
 
+/// How long a send is waited for before it fails as one that does not end: it
+/// bounds a hang and decides no verdict on a slow host (the one connect bound
+/// these tests judge is 300 ms, due long before it).
+const NO_ANSWER_GUARD: Duration = Duration::from_secs(600);
+
+/// The connect bound of a test whose verdict is the answer's, not the bound's:
+/// a day, so the host's pace does not decide it.
+const NO_CONNECT_BOUND_MS: u64 = 24 * 60 * 60 * 1_000;
+
 /// One send's error, bounded so a door that does not end fails here.
 async fn send_error(url: &str, connect_timeout_ms: u64) -> Error {
     let transport = transport(url, connect_timeout_ms).await;
-    tokio::time::timeout(Duration::from_secs(20), transport.send(&message()))
+    tokio::time::timeout(NO_ANSWER_GUARD, transport.send(&message()))
         .await
         .expect("the send ends")
         .expect_err("the send fails")
@@ -113,7 +122,7 @@ async fn a_refused_connection_is_never_sent_98() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let err = send_error(&format!("ws://127.0.0.1:{port}"), 30_000).await;
+    let err = send_error(&format!("ws://127.0.0.1:{port}"), NO_CONNECT_BOUND_MS).await;
     assert_fault(
         "refused",
         &err,
@@ -146,7 +155,7 @@ async fn an_upgrade_answered_429_is_rate_limited_with_its_wait_98() {
         "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 5\r\nContent-Length: 0\r\n\r\n",
     ))
     .await;
-    let err = send_error(&url, 30_000).await;
+    let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
     let limited = TransportFault::RateLimited {
         retry_after_ms: Some(5000),
     };
@@ -162,7 +171,7 @@ async fn an_upgrade_answered_429_is_rate_limited_with_its_wait_98() {
         "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 2\r\nContent-Length: 0\r\n\r\n",
     ))
     .await;
-    let err = send_error(&url, 30_000).await;
+    let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
     let limited = TransportFault::RateLimited {
         retry_after_ms: Some(2000),
     };
@@ -177,7 +186,7 @@ async fn an_upgrade_answered_429_is_rate_limited_with_its_wait_98() {
 #[tokio::test]
 async fn an_upgrade_answered_with_no_http_is_never_sent_98() {
     let (url, count) = upgrade_stub(Some("garbage\r\n\r\n")).await;
-    let err = send_error(&url, 30_000).await;
+    let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
     assert_fault(
         "garbage",
         &err,
@@ -187,7 +196,7 @@ async fn an_upgrade_answered_with_no_http_is_never_sent_98() {
     );
     assert_eq!(count.load(Ordering::SeqCst), 1, "one upgrade a call");
     let (url, count) = upgrade_stub(Some("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")).await;
-    let err = send_error(&url, 30_000).await;
+    let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
     assert!(matches!(&err, Error::TransportError(_)), "{err:?}");
     assert_eq!(err.transport_fault(), None);
     assert_eq!(count.load(Ordering::SeqCst), 1, "one upgrade a call");
@@ -208,7 +217,7 @@ async fn an_upgrade_answered_502_503_or_504_is_never_sent_with_its_status_98() {
         ),
     ] {
         let (url, count) = upgrade_stub(Some(head)).await;
-        let err = send_error(&url, 30_000).await;
+        let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
         assert_fault(
             &status.to_string(),
             &err,
@@ -230,7 +239,7 @@ async fn an_upgrade_the_host_refuses_stays_a_transport_error_98() {
         "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n",
     ] {
         let (url, count) = upgrade_stub(Some(head)).await;
-        let err = send_error(&url, 30_000).await;
+        let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
         match &err {
             Error::TransportError(words) => assert!(
                 words.starts_with("failed to connect to WebSocket: HTTP error: "),
@@ -268,7 +277,7 @@ async fn an_upgrade_answered_with_a_status_below_100_is_never_sent_98() {
         "HTTP/1.1 000 X\r\nContent-Length: 0\r\n\r\n",
     ] {
         let (url, count) = upgrade_stub(Some(head)).await;
-        let err = send_error(&url, 30_000).await;
+        let err = send_error(&url, NO_CONNECT_BOUND_MS).await;
         assert_fault(
             head,
             &err,

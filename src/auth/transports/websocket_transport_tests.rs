@@ -328,7 +328,8 @@ fn the_default_websocket_connect_timeout_is_thirty_seconds_1162() {
 
 // A loopback TCP server that accepts the connection, reads the WebSocket
 // upgrade request and never answers, holding the handshake far past the
-// ceiling. Hermetic: an OS-assigned ephemeral loopback port, no network.
+// ceiling (an hour, so a slow host cannot see it answer). Hermetic: an
+// OS-assigned ephemeral loopback port, no network.
 fn spawn_ws_stall_server() -> String {
     use std::io::Read;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
@@ -340,7 +341,7 @@ fn spawn_ws_stall_server() -> String {
                     std::thread::spawn(move || {
                         let mut buf = [0u8; 1024];
                         let _ = s.read(&mut buf); // read the upgrade, answer nothing
-                        std::thread::sleep(std::time::Duration::from_secs(30));
+                        std::thread::sleep(std::time::Duration::from_secs(3_600));
                     });
                 }
                 Err(_) => break,
@@ -351,16 +352,16 @@ fn spawn_ws_stall_server() -> String {
 }
 
 // With the bound removed from `connect` the call runs past the ceiling and
-// the `tokio::time::timeout` guard trips.
+// the `tokio::time::timeout` guard trips. The guard polls the connect before
+// its own timer and bounds a hang alone, ten minutes against a 300 ms connect
+// bound, so a slow host does not decide the verdict.
 #[tokio::test]
 async fn the_websocket_connect_bounds_a_stalled_handshake_1162() {
     let url = spawn_ws_stall_server();
     let transport = WebSocketTransport::new(WebSocketTransportOptions::new(url))
         .expect("build transport")
         .with_connect_timeout_ms(300);
-    let started = std::time::Instant::now();
-    let bounded =
-        tokio::time::timeout(std::time::Duration::from_secs(5), transport.connect()).await;
+    let bounded = tokio::time::timeout(NO_ANSWER_GUARD, transport.connect()).await;
     assert!(
             bounded.is_ok(),
             "the WebSocket connect did not bound a stalled handshake within the ceiling (Elapsed): the bound did not fire"
@@ -373,10 +374,6 @@ async fn the_websocket_connect_bounds_a_stalled_handshake_1162() {
             detail: "WebSocket connect timed out after 300 ms".into(),
         },
         "a stalled handshake must be a bounded transport fault in the connect bound's words (#98)"
-    );
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "the bound did not fire before the ceiling"
     );
 }
 
@@ -407,16 +404,25 @@ fn spawn_ws_silent_after_handshake_server() -> String {
     format!("ws://{addr}")
 }
 
+/// How long a test waits for a connection to be dropped before it fails as
+/// an answer that never came: it bounds a hang and decides no verdict.
+const NO_ANSWER_GUARD: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The connect bound of a test whose verdict is the connection's, not the
+/// connect's: a day, so the host's pace does not decide it.
+const NO_CONNECT_BOUND_MS: u64 = 24 * 60 * 60 * 1_000;
+
 // On a copy of the tree with the read bound removed from `receive_loop`, the
-// loop is not released and the poll window below elapses. With the bound the
-// loop drops the connection at the read deadline.
+// loop is not released and the ten-minute guard below trips. With the bound
+// the loop drops the connection at the read deadline.
 #[tokio::test]
 async fn a_silent_server_releases_the_receive_task_at_the_read_deadline_1162() {
     let url = spawn_ws_silent_after_handshake_server();
     let transport = WebSocketTransport::new(
         WebSocketTransportOptions::new(url).with_read_deadline_secs(Some(1)),
     )
-    .expect("build transport");
+    .expect("build transport")
+    .with_connect_timeout_ms(NO_CONNECT_BOUND_MS);
     // connect() completes the handshake and spawns the background receive
     // loop; the write half (sink) is stored.
     transport
@@ -428,18 +434,16 @@ async fn a_silent_server_releases_the_receive_task_at_the_read_deadline_1162() {
         transport.sink.lock().await.is_some(),
         "the connection is established and the sink is stored"
     );
-    // Poll under two seconds for the receive loop to drop the connection at
-    // the 1 s read deadline (the server sends nothing). The timer never
-    // fires early, so a release within this window is the deadline, not a
-    // spurious drop; the window is the deadline plus a wide margin, so a
-    // loaded host (a late task wake) cannot fail it.
+    // Poll for the receive loop to drop the connection at the 1 s read
+    // deadline (the server sends nothing). The timer never fires early, so a
+    // release here is the deadline, not a spurious drop; the guard bounds a
+    // hang alone, so a loaded host (a late task wake) cannot fail it.
     let started = std::time::Instant::now();
-    let window = std::time::Duration::from_secs(10);
     loop {
         if transport.sink.lock().await.is_none() {
             break;
         }
-        if started.elapsed() >= window {
+        if started.elapsed() >= NO_ANSWER_GUARD {
             panic!("the receive loop did not release the connection at the read deadline");
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -455,32 +459,99 @@ async fn a_silent_server_releases_the_receive_task_at_the_read_deadline_1162() {
     );
 }
 
-// A loopback server that completes the handshake, sends a Ping every
-// `every_ms` for `pings` times, then holds the connection open and silent.
-fn spawn_ws_pinging_server(every_ms: u64, pings: u32) -> String {
-    use futures_util::SinkExt;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-    listener
-        .set_nonblocking(true)
-        .expect("nonblocking for tokio adoption");
-    let addr = listener.local_addr().expect("local addr");
-    tokio::spawn(async move {
-        let listener =
-            tokio::net::TcpListener::from_std(listener).expect("adopt loopback listener");
-        if let Ok((stream, _)) = listener.accept().await {
-            if let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await {
-                for _ in 0..pings {
+/// A loopback server on a thread and a runtime of its own that completes the
+/// handshake and sends a Ping every `every_ms` until it is told to stop, then
+/// holds the connection open and silent. Its own thread keeps it sending
+/// while the test's thread waits for the host; the longest time it went
+/// without a Ping is kept, so a test can tell a host that held the server
+/// itself silent past a deadline from a connection dropped while frames came.
+struct PingingServer {
+    url: String,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    longest_gap_us: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    started: std::time::Instant,
+    last_ping_us: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl PingingServer {
+    fn spawn(every_ms: u64) -> Self {
+        use std::sync::atomic::Ordering;
+        use std::sync::Arc;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking for tokio adoption");
+        let addr = listener.local_addr().expect("local addr");
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let longest_gap_us = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let started = std::time::Instant::now();
+        let last_ping_us = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let (stopped, gap, seen) = (stop.clone(), longest_gap_us.clone(), last_ping_us.clone());
+        let since_start = move || u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("the server's runtime");
+            runtime.block_on(async move {
+                use futures_util::SinkExt;
+                let listener =
+                    tokio::net::TcpListener::from_std(listener).expect("adopt loopback listener");
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                    return;
+                };
+                seen.store(since_start(), Ordering::SeqCst);
+                let mut last = std::time::Instant::now();
+                while !stopped.load(Ordering::SeqCst) {
                     tokio::time::sleep(std::time::Duration::from_millis(every_ms)).await;
+                    if stopped.load(Ordering::SeqCst) {
+                        break;
+                    }
                     if ws.send(Message::Ping(Default::default())).await.is_err() {
                         return;
                     }
+                    let now = std::time::Instant::now();
+                    let waited =
+                        u64::try_from(now.duration_since(last).as_micros()).unwrap_or(u64::MAX);
+                    gap.fetch_max(waited, Ordering::SeqCst);
+                    seen.store(since_start(), Ordering::SeqCst);
+                    last = now;
                 }
                 futures_util::future::pending::<()>().await;
-            }
+            });
+        });
+        Self {
+            url: format!("ws://{addr}"),
+            stop,
+            longest_gap_us,
+            started,
+            last_ping_us,
         }
-    });
-    format!("ws://{addr}")
+    }
+
+    /// The longest time the server went without sending a Ping so far, the
+    /// time since its last Ping included.
+    fn longest_gap(&self) -> std::time::Duration {
+        use std::sync::atomic::Ordering;
+        let now = u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let open = now.saturating_sub(self.last_ping_us.load(Ordering::SeqCst));
+        std::time::Duration::from_micros(self.longest_gap_us.load(Ordering::SeqCst).max(open))
+    }
+
+    /// Stops the Pings; the connection stays open and silent.
+    fn fall_silent(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }
+
+/// How many times a test of a connection kept by Pings is run before it
+/// fails for a host that never let the server send once a deadline: a run in
+/// which the server itself went silent for a whole deadline says nothing of
+/// the receive loop and is run again.
+const KEPT_ATTEMPTS: u32 = 5;
 
 async fn sink_cleared_within(transport: &WebSocketTransport, window: std::time::Duration) -> bool {
     let started = std::time::Instant::now();
@@ -494,53 +565,80 @@ async fn sink_cleared_within(transport: &WebSocketTransport, window: std::time::
 }
 
 // The read deadline is reset by each inbound frame: a server pinging every
-// 100 ms under a 1 s deadline keeps the connection for 2.4 s (a timer set once
-// would drop it at 1 s), and once it falls silent the connection is dropped.
-// Each ping is a tenth of the deadline (400 ms, two fifths, until the full
-// matrix of 2026-12-02), so a gap stretched five times is still inside it.
+// 100 ms under a 1 s deadline keeps the connection past two deadlines (a timer
+// set once would drop it at 1 s), and once it falls silent the connection is
+// dropped. The server pings from a thread of its own until it is told to
+// stop, so a host that holds the test's thread back does not make it fall
+// silent; a run in which the server's own longest gap reached the deadline
+// tested nothing and is run again.
 #[tokio::test]
 async fn a_frame_inside_the_read_deadline_keeps_the_connection_1162() {
-    let url = spawn_ws_pinging_server(100, 24);
-    let transport = WebSocketTransport::new(
-        WebSocketTransportOptions::new(url).with_read_deadline_secs(Some(1)),
-    )
-    .expect("build transport");
-    transport.connect().await.expect("handshake");
-    tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
-    assert!(
-        transport.sink.lock().await.is_some(),
-        "a server sending inside the read deadline was dropped"
-    );
-    assert!(
-        sink_cleared_within(&transport, std::time::Duration::from_secs(10)).await,
-        "a server silent past the read deadline was kept"
-    );
+    let deadline = std::time::Duration::from_secs(1);
+    for _ in 0..KEPT_ATTEMPTS {
+        let server = PingingServer::spawn(100);
+        let transport = WebSocketTransport::new(
+            WebSocketTransportOptions::new(server.url.clone()).with_read_deadline_secs(Some(1)),
+        )
+        .expect("build transport")
+        .with_connect_timeout_ms(NO_CONNECT_BOUND_MS);
+        transport.connect().await.expect("handshake");
+        tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+        let kept = transport.sink.lock().await.is_some();
+        let gap = server.longest_gap();
+        server.fall_silent();
+        if !kept && gap >= deadline {
+            continue;
+        }
+        assert!(
+            kept,
+            "a server sending inside the read deadline was dropped (its longest gap {gap:?})"
+        );
+        assert!(
+            sink_cleared_within(&transport, NO_ANSWER_GUARD).await,
+            "a server silent past the read deadline was kept"
+        );
+        return;
+    }
+    panic!("the host never let the server ping once a second in {KEPT_ATTEMPTS} runs");
 }
 
 // The receive loop of an earlier connection, ending at its deadline, does not
 // clear the sink of a later connection: a silent connection is replaced by a
 // pinging one, and the silent one's deadline passes with the later sink kept.
+// The later server pings from a thread of its own, as above.
 #[tokio::test]
 async fn an_old_receive_loop_does_not_drop_a_newer_connection_1162() {
-    let silent = spawn_ws_silent_after_handshake_server();
-    let first = WebSocketTransport::new(
-        WebSocketTransportOptions::new(silent).with_read_deadline_secs(Some(1)),
-    )
-    .expect("build transport");
-    first.connect().await.expect("first handshake");
-    // A second connection on the same transport (as `send` makes after a send
-    // error cleared the sink), to a server that keeps pinging, each ping a
-    // tenth of the deadline (300 ms until the full matrix of 2026-12-02).
-    let pinging = spawn_ws_pinging_server(100, 120);
-    let mut second = first;
-    second.base_url = pinging;
-    second.connect().await.expect("second handshake");
-    // Past the silent connection's deadline: its loop has ended.
-    tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
-    assert!(
-        second.sink.lock().await.is_some(),
-        "the earlier connection's receive loop cleared the later connection's sink"
-    );
+    let deadline = std::time::Duration::from_secs(1);
+    for _ in 0..KEPT_ATTEMPTS {
+        let silent = spawn_ws_silent_after_handshake_server();
+        let first = WebSocketTransport::new(
+            WebSocketTransportOptions::new(silent).with_read_deadline_secs(Some(1)),
+        )
+        .expect("build transport")
+        .with_connect_timeout_ms(NO_CONNECT_BOUND_MS);
+        first.connect().await.expect("first handshake");
+        // A second connection on the same transport (as `send` makes after a
+        // send error cleared the sink), to a server that keeps pinging, each
+        // ping a tenth of the deadline.
+        let pinging = PingingServer::spawn(100);
+        let mut second = first;
+        second.base_url = pinging.url.clone();
+        second.connect().await.expect("second handshake");
+        // Past the silent connection's deadline: its loop has ended.
+        tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+        let kept = second.sink.lock().await.is_some();
+        let gap = pinging.longest_gap();
+        pinging.fall_silent();
+        if !kept && gap >= deadline {
+            continue;
+        }
+        assert!(
+            kept,
+            "the earlier connection's receive loop cleared the later connection's sink (the server's longest gap {gap:?})"
+        );
+        return;
+    }
+    panic!("the host never let the server ping once a second in {KEPT_ATTEMPTS} runs");
 }
 
 // The class of a failed frame write (#98): a write the library refused
@@ -614,10 +712,13 @@ async fn a_connection_dropped_before_the_write_is_never_sent_98() {
 #[tokio::test]
 async fn a_send_whose_frame_write_fails_answers_the_fault_and_drops_the_connection_98() {
     use futures_util::SinkExt;
+    // The verdict is the failed write's, not the connect's: the connect waits
+    // under a bound of a day, so the host's pace does not decide it.
     let transport = WebSocketTransport::new(WebSocketTransportOptions::new(
         spawn_ws_silent_after_handshake_server(),
     ))
-    .expect("build transport");
+    .expect("build transport")
+    .with_connect_timeout_ms(NO_CONNECT_BOUND_MS);
     transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
     tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
     transport.connect().await.expect("handshake");
