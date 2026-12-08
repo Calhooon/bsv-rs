@@ -165,7 +165,7 @@ async fn malformed_reference_tags_are_refused_by_both_reader_paths() {
 
 /// #815's pin at the kvstore door: one host answering freeform beside one
 /// answering the token's output list. `GlobalKVStore`'s freeform arm
-/// (`src/kvstore/global.rs`) is unreachable since #821: `LookupResolver::query`
+/// (`src/kvstore/global_query.rs`) is unreachable since #821: `LookupResolver::query`
 /// answers the merged output list in every case, a freeform host
 /// contributing nothing (`ts-stack@edf6e03` `LookupResolver.ts:1085-1087`,
 /// `:1445-1450`), so the store reads the token. Before #821 the earliest

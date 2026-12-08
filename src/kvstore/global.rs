@@ -4,7 +4,7 @@
 //! by other users via lookup services.
 
 use crate::overlay::{
-    with_wallet_double_spend_retry, LookupAnswer, LookupResolver, NetworkPreset, TopicBroadcaster,
+    with_wallet_double_spend_retry, LookupResolver, NetworkPreset, TopicBroadcaster,
     TopicBroadcasterConfig,
 };
 use crate::transaction::Broadcaster;
@@ -16,12 +16,16 @@ use crate::{Error, Result};
 use super::action_options::ActionOptions;
 #[path = "global_actions.rs"]
 mod actions;
-use super::interpreter::{KVStoreContext, KVStoreInterpreter};
+#[path = "global_query.rs"]
+mod query;
+#[cfg(test)]
+use super::interpreter::KVStoreInterpreter;
 use super::types::{
     KVStoreConfig, KVStoreEntry, KVStoreGetOptions, KVStoreQuery, KVStoreRemoveOptions,
-    KVStoreSetOptions, KVStoreToken,
+    KVStoreSetOptions,
 };
-use crate::overlay::SyncHistorian;
+#[cfg(test)]
+use query::build_entry_history;
 
 use crate::primitives::SeededHashMap;
 use std::sync::Arc;
@@ -469,109 +473,6 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         Ok(result.public_key)
     }
 
-    async fn query_overlay(
-        &self,
-        query: &KVStoreQuery,
-        service_name: &str,
-        options: &KVStoreGetOptions,
-    ) -> Result<Vec<KVStoreEntry>> {
-        let question = actions::lookup_question(service_name, query);
-
-        let answer = self.resolver.query(&question, Some(5000)).await?;
-
-        let mut entries = Vec::new();
-
-        match answer {
-            LookupAnswer::OutputList { outputs } => {
-                for output in outputs {
-                    // Reads only this output's own script; link nothing (#749 fold2, ruling 1).
-                    let Some(tx) = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
-                        &output.beef,
-                        None,
-                        &self.config.beef_parse_budget,
-                    )) else {
-                        continue;
-                    };
-
-                    let locking_script = match tx.outputs().get(output.output_index as usize) {
-                        Some(out) => &out.locking_script,
-                        None => continue,
-                    };
-
-                    // Extract fields for signature verification
-                    let Some(fields) = KVStoreInterpreter::extract_fields(locking_script) else {
-                        continue;
-                    };
-
-                    // Get protocol ID from fields or query
-                    let protocol_id = fields
-                        .protocol_id_string()
-                        .unwrap_or_else(|| self.config.protocol_id.clone());
-
-                    // Verify signature - skip invalid entries
-                    if !KVStoreInterpreter::verify_signature(&fields, &protocol_id) {
-                        continue;
-                    }
-
-                    // Interpret the output
-                    let ctx = query.key.as_ref().map(|k| {
-                        KVStoreContext::new(
-                            k,
-                            query
-                                .protocol_id
-                                .as_deref()
-                                .unwrap_or(&self.config.protocol_id),
-                            fields.controller_hex(),
-                        )
-                    });
-
-                    if let Some(mut entry) =
-                        KVStoreInterpreter::interpret(&tx, output.output_index, ctx.as_ref())
-                    {
-                        if !KVStoreInterpreter::entry_matches_query(&entry, query) {
-                            continue;
-                        }
-                        // Add token data if requested
-                        if options.include_token {
-                            let token = KVStoreToken::new(
-                                tx.txid(),
-                                output.output_index,
-                                tx.outputs()[output.output_index as usize]
-                                    .satoshis
-                                    .unwrap_or_default(),
-                            )
-                            .with_beef(output.beef.clone());
-                            entry = entry.with_token(token);
-                        }
-
-                        // Build history if requested
-                        if options.history {
-                            let history = build_entry_history(&tx, &entry);
-                            if !history.is_empty() {
-                                entry = entry.with_history(history);
-                            }
-                        }
-
-                        entries.push(entry);
-                    }
-                }
-            }
-            LookupAnswer::Freeform { result: _ } => {
-                // Unreachable since #821: `LookupResolver::query` answers the
-                // merged output list in every case, a freeform host
-                // contributing nothing (`ts-stack@edf6e03`
-                // `LookupResolver.ts:1085-1087`, `:1445-1450`); the arm stays
-                // so the `match` is exhaustive. Pinned at this door by
-                // `a_freeform_host_beside_a_list_answers_the_list_at_the_kvstore_door_815`.
-            }
-            LookupAnswer::Formula { formulas: _ } => {
-                // Formula responses not supported for kvstore
-            }
-        }
-
-        Ok(entries)
-    }
-
     async fn broadcast_to_overlay(&self, beef: &[u8]) -> Result<()> {
         let broadcaster = self.topic_broadcaster()?;
 
@@ -609,55 +510,6 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             }
         }
     }
-}
-
-// =============================================================================
-// History Building
-// =============================================================================
-
-/// Build the history of values for an entry from transaction ancestry.
-///
-/// Uses `SyncHistorian` to traverse the transaction's input ancestry and extract
-/// all previous values for the entry's key, protocol and controller, the
-/// context the reference hands its historian (`GlobalKVStore.ts:648-656` at
-/// `ts-stack@edf6e03`: `{ key, protocolID, controller }` of the entry), whose
-/// interpreter matches all three (`kvStoreInterpreter.ts:39-46`).
-///
-/// # Returns
-///
-/// A vector of historical values in chronological order (oldest first).
-fn build_entry_history(tx: &Transaction, entry: &KVStoreEntry) -> Vec<String> {
-    let ctx = KVStoreContext::new(&entry.key, &entry.protocol_id, &entry.controller);
-    let protocol_id_owned = entry.protocol_id.clone();
-
-    let historian = SyncHistorian::<String, KVStoreContext>::new(
-        move |tx: &Transaction, output_idx: u32, ctx: Option<&KVStoreContext>| {
-            ctx.and_then(|c| {
-                let output = tx.outputs().get(output_idx as usize)?;
-                let fields = KVStoreInterpreter::extract_fields(&output.locking_script)?;
-                let field_protocol_id = fields.protocol_id_string()?;
-
-                // Match key, protocol_id and controller
-                let field_key = fields.key_string()?;
-                if field_key != c.key
-                    || field_protocol_id != c.protocol_id
-                    || !fields.controller_hex().eq_ignore_ascii_case(&c.controller)
-                {
-                    return None;
-                }
-
-                // Verify signature
-                if !KVStoreInterpreter::verify_signature(&fields, &protocol_id_owned) {
-                    return None;
-                }
-
-                // Return the value
-                fields.value_string()
-            })
-        },
-    );
-
-    historian.build_history(tx, Some(&ctx))
 }
 
 // =============================================================================
@@ -765,6 +617,29 @@ mod tests {
         let mut other = entry.clone();
         other.controller = theirs.public_key().to_hex().to_uppercase();
         assert_eq!(build_entry_history(&tx, &other), ["theirs"]);
+    }
+
+    /// The history walk keeps to the entry's key: an ancestor's token of the
+    /// same protocol and controller under another key is no part of it.
+    #[test]
+    fn the_history_walk_keeps_to_the_key_of_the_entry() {
+        use crate::kvstore::interpreter::tests::create_test_token;
+        use crate::transaction::{TransactionInput, TransactionOutput};
+        let ours = crate::primitives::PrivateKey::from_bytes(&[7; 32]).unwrap();
+        let holding = |source: Option<Transaction>, key: &str, value: &str| {
+            let mut tx = Transaction::new();
+            if let Some(source) = source {
+                tx.add_input(TransactionInput::with_source_transaction(source, 0))
+                    .unwrap();
+            }
+            let script = create_test_token("kvstore", key, value, &ours, None);
+            tx.add_output(TransactionOutput::new(1, script)).unwrap();
+            tx
+        };
+        let older = holding(Some(holding(None, "k0", "another key")), "k1", "old");
+        let tx = holding(Some(older), "k1", "new");
+        let entry = KVStoreInterpreter::interpret(&tx, 0, None).unwrap();
+        assert_eq!(build_entry_history(&tx, &entry), ["old", "new"]);
     }
 
     #[test]

@@ -408,7 +408,7 @@ async fn the_kvstore_query_door_links_nothing_behaviourally() {
     // crate's own wallet signer, counterparty Anyone — this door's
     // `KVStoreInterpreter::verify_signature` chain is identical to the stable
     // line's) at its subject output; the door reads it via `from_beef_subject`
-    // and the entry surfaces. Reverting `global.rs`'s `query_overlay` to
+    // and the entry surfaces. Reverting `global_query.rs`'s `query_overlay` to
     // `from_beef` drops the whole answer (the amplifying ancestry is refused
     // before the output is read) -> RED.
     use bsv_rs::wallet::{
@@ -472,6 +472,18 @@ async fn the_kvstore_query_door_links_nothing_behaviourally() {
         );
     assert_eq!(entry.key, "k");
     assert_eq!(entry.value, "v");
+    assert_eq!(entry.history, None, "no history unless it is asked for");
+
+    // Asked for, the history of the subject alone (nothing linked) is its value.
+    let with_history = store
+        .get(
+            key,
+            Some(bsv_rs::kvstore::KVStoreGetOptions::new().with_history(true)),
+        )
+        .await
+        .unwrap()
+        .expect("the kvstore door surfaced the signed entry with its history");
+    assert_eq!(with_history.history, Some(vec!["v".to_string()]));
 }
 
 #[tokio::test]
