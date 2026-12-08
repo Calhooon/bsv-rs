@@ -193,8 +193,16 @@ never a pass. Until #1247 two corpora were a refusal of the whole A/B (exit 2,
 read none: the weekly run of 2026-12-04 (47413033109) took `v0.8.17` as its
 base, a tree with four of the nine benches and no `script_spend`, and ended
 there with no row judged. CI builds
-the base without `-Dwarnings`: the base is measured, not gated, so a lint a
-newer stable adds since the base's commit does not stop the A/B. CI measures
+both trees by one recipe (#1346): each a worktree of the checkout beside the
+other at one depth (`bench-head`, `bench-base`), each with a target dir of one
+shape (`bsv-rs-bench-target-head`, `-base`), both under one set of flags,
+`-Dwarnings --cap-lints=warn` (`AB_RUSTFLAGS`; under the cap `-Dwarnings`
+denies nothing, so a lint a newer stable adds since the base's commit stops
+neither build), and both through the head's tool
+run from the head's tree; until #1346 the base was built in another
+directory and target dir with `RUSTFLAGS=''` and the head in the checkout
+under `-Dwarnings`. The head's lint gate is the Benchmarks Build job, which
+builds every bench of the head under `-Dwarnings` uncapped. CI measures
 attempt 1 the base before the head and attempt 2 the head before the base, and
 runs attempt 2 only when
 attempt 1 exits 4.
@@ -641,8 +649,9 @@ alone, which named such a tag. Until #1247 the default was
 `git describe --tags --abbrev=0 --match 'v*' HEAD^`, the nearest tag of the
 parent `HEAD^` names, which on `main`'s merge of the 0.9 line named `v0.8.17`.
 A head with no `v*` tag among its ancestors is refused (name a base). The base
-is a worktree of the checkout at that commit, given the head's lockfile and
-benched by the head's tool, and a base equal to the head is refused. Attempt 1
+is a worktree of the checkout at that commit, beside the head's own worktree
+(#1346), each given the head's lockfile and benched by the head's tool, and a
+base equal to the head is refused. Attempt 1
 measures the base then the head; only when it exits 4 does attempt 2 measure
 the head then the base, so a run costs two measurements of the suite, four
 when a row is over the threshold. The record comparison is the workflow's

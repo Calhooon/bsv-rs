@@ -189,7 +189,8 @@ and judges the rows it prints (#91): a `bytes` row that is not flat, or an
 entry's cost in the `count` family over its pin, fails the run (exit 1) in
 every mode that compares, and a known row is printed `KNOWN NOT FLAT`, never
 passed in silence. The gate (#1107) is an A/B on one runner: the
-base's tree (`--measure --repo`) and the head's (`--measure`) measured back to
+base's tree (`--measure --repo`) and the head's (`--measure`), both worktrees
+built by one recipe in CI (#1346), measured back to
 back and their medians compared (`--ab`); a median increase greater than 5%
 in attempt 1 exits 4, the job measures again, the head before the base, and a row
 fails only when its median is over +5% and over 50 ns in both attempts. A row

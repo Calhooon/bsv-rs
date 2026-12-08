@@ -118,7 +118,8 @@ impl Runner {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        for sub in ["bin", "runs", "results"] {
+        // bench-head and bench-base: the two worktrees the A/B steps measure from (#1346).
+        for sub in ["bin", "runs", "results", "bench-head", "bench-base"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
         let cargo = dir.join("bin/cargo");
@@ -157,7 +158,6 @@ impl Runner {
             .env("BENCH_COMPARE", env!("CARGO_BIN_EXE_bench-compare"))
             .env("RESULTS", self.dir.join("results"))
             .env("RUNNER_TEMP", &self.dir)
-            .env("BASE_TARGET_DIR", self.dir.join("base-target"))
             .env("GITHUB_OUTPUT", self.dir.join("output"))
             .env("GITHUB_STEP_SUMMARY", self.dir.join("summary"))
             .env("MACHINE", "the runner's key")
