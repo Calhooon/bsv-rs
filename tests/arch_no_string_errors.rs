@@ -211,7 +211,7 @@ const ALLOWED: &[(&str, &str, usize)] = &[
     // facilitators' `allow_http`).
     (
         "src/overlay/facilitators.rs",
-        "if !self.allow_http && url.starts_with(\"http://\") {",
+        "if !allow_http && url.starts_with(\"http://\") {",
         2,
     ),
     // The answer's `Content-Type` base (`isOctetStream`, #815).

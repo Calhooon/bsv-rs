@@ -160,6 +160,15 @@ pub fn decode_and_verify_overlay_admin_token(
 /// tokens are NOT what bsvb's TS validators admit. This function matches
 /// TS; cross-SDK parity has been logged as a Go-side follow-up.
 ///
+/// # Panics
+///
+/// Only by chance, for no particular `root_key`, `domain` or `topic_or_service`:
+/// the protocol names, the security level and the key ID it derives under
+/// are this module's constants, each valid (a unit test derives under both
+/// protocols), so the two BRC-42 derivations refuse only a child scalar of
+/// zero (`root + HMAC == n`, a chance of about one in 2^256), and an ECDSA
+/// signature over a 32-byte digest with a valid key does not fail.
+///
 /// # Example
 ///
 /// ```rust,ignore
@@ -191,6 +200,8 @@ pub fn create_signed_overlay_admin_token(
     // Locking pubkey: BRC-42 derive(counterparty=Anyone, forSelf=true). By
     // BRC-42 symmetry this is the same point the TS wallet returns from
     // `getPublicKey({counterparty: 'anyone', forSelf: true})`.
+    // Invariant: the protocol, its security level and the key ID are the
+    // module's valid constants, so this refuses only a zero child scalar.
     let locking_pubkey = deriver
         .derive_public_key(
             &wallet_protocol,
@@ -199,6 +210,8 @@ pub fn create_signed_overlay_admin_token(
             true,
         )
         .expect("BRC-42 derive_public_key is infallible for well-formed inputs");
+    // Invariant: the same constants as the public key's, so this refuses
+    // only a zero child scalar.
     let signing_priv = deriver
         .derive_private_key(
             &wallet_protocol,
@@ -218,6 +231,8 @@ pub fn create_signed_overlay_admin_token(
     // Signature preimage: concat(fields[0..4]) — matches
     // `pushdrop.lock`'s `fields.reduce((a, e) => [...a, ...e], [])`.
     let sign_data: Vec<u8> = data_fields.iter().flat_map(|f| f.iter().copied()).collect();
+    // Invariant: a valid private key signing a 32-byte digest (RFC 6979's
+    // nonce) does not fail.
     let sig_der = signing_priv
         .sign(&sha256(&sign_data))
         .expect("ECDSA sign is infallible with a valid private key + 32-byte digest")
@@ -251,6 +266,26 @@ pub fn is_slap_token(script: &LockingScript) -> bool {
 mod tests {
     use super::*;
     use crate::primitives::PrivateKey;
+
+    /// The writer's `expect` calls rest on these: the two protocols and the
+    /// key ID it derives under are valid, at the security level it names,
+    /// so a derivation under them fails only on a zero child scalar.
+    #[test]
+    fn the_writers_protocols_and_key_id_validate() {
+        use crate::wallet::{validate_key_id, validate_protocol_name};
+        validate_key_id(OVERLAY_ADMIN_KEY_ID).expect("the key ID validates");
+        let deriver = KeyDeriver::new(Some(PrivateKey::random()));
+        for name in [SHIP_BRC43_PROTOCOL_NAME, SLAP_BRC43_PROTOCOL_NAME] {
+            validate_protocol_name(name).expect("the protocol name validates");
+            let protocol = WalletProtocol::new(SecurityLevel::Counterparty, name);
+            deriver
+                .derive_public_key(&protocol, OVERLAY_ADMIN_KEY_ID, &Counterparty::Anyone, true)
+                .expect("the public key derives");
+            deriver
+                .derive_private_key(&protocol, OVERLAY_ADMIN_KEY_ID, &Counterparty::Anyone)
+                .expect("the private key derives");
+        }
+    }
 
     #[test]
     fn test_create_and_decode_ship_token() {

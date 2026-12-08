@@ -181,6 +181,29 @@ pub(super) fn parse_binary_lookup_response(
     // bound the pre-allocation so a bogus count cannot OOM-abort before any read.
     let mut outpoints = Vec::with_capacity(bounded_capacity(n_outpoints, reader.remaining(), 34));
 
+    read_outpoints(&mut reader, n_outpoints, &mut outpoints)?;
+
+    // The rest is the BEEF: parsed once, each output carrying the Atomic
+    // BEEF of its own outpoint's txid (`:900-936`; #735's fold), the
+    // extracted bytes bounded by `options.max_response_bytes` (#775)
+    let outputs = atomic_outputs(
+        outpoints,
+        reader.read_remaining(),
+        options.max_response_bytes,
+        budget,
+    )?;
+
+    Ok(LookupAnswer::OutputList { outputs })
+}
+
+/// The outpoints of a binary aggregated answer, each read in turn into
+/// `outpoints`: its txid, its output index and its context, refused in the
+/// words [`parse_binary_lookup_response`] gives.
+fn read_outpoints(
+    reader: &mut crate::primitives::Reader<'_>,
+    n_outpoints: usize,
+    outpoints: &mut Vec<Outpoint>,
+) -> Result<()> {
     for _ in 0..n_outpoints {
         // Read 32-byte txid
         let txid_bytes = reader
@@ -226,18 +249,7 @@ pub(super) fn parse_binary_lookup_response(
 
         outpoints.push((txid, output_index, context));
     }
-
-    // The rest is the BEEF: parsed once, each output carrying the Atomic
-    // BEEF of its own outpoint's txid (`:900-936`; #735's fold), the
-    // extracted bytes bounded by `options.max_response_bytes` (#775)
-    let outputs = atomic_outputs(
-        outpoints,
-        reader.read_remaining(),
-        options.max_response_bytes,
-        budget,
-    )?;
-
-    Ok(LookupAnswer::OutputList { outputs })
+    Ok(())
 }
 
 #[cfg(test)]
