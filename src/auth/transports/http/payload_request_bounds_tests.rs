@@ -246,6 +246,40 @@ fn the_writers_request_still_reads_back_1489() {
     assert_eq!(read.body, request.body);
 }
 
+/// A field whose length is exactly its cap is accepted and reads back whole:
+/// the method at 32 bytes, the path and query at 8192, a header name at 1024
+/// and a non-payment header value at 32 KiB (the reference's own field bounds,
+/// `SimplifiedFetchTransport.ts:25-33`), with a body that keeps the whole
+/// payload inside its 16 MiB cap. The one-over refusals are pinned above; this
+/// pins the boundary itself, so an off-by-one toward `>=` cannot refuse a valid
+/// request unseen (no default refuses a valid input for its size).
+#[test]
+fn the_fields_at_their_caps_read_back_1489() {
+    // Built from the literal caps, not the constants, so lowering any one cap
+    // by a byte refuses this request and reddens the test.
+    let request = HttpRequest {
+        request_id: [7u8; 32],
+        method: "M".repeat(32),
+        path: format!("/{}", "p".repeat(8191)),
+        search: format!("?{}", "s".repeat(8191)),
+        headers: vec![("h".repeat(1024), "v".repeat(32 * 1024))],
+        body: vec![0xAB; 1024],
+    };
+    assert_eq!(request.method.len(), 32);
+    assert_eq!(request.path.len(), 8192);
+    assert_eq!(request.search.len(), 8192);
+    assert_eq!(request.headers[0].0.len(), 1024);
+    assert_eq!(request.headers[0].1.len(), 32 * 1024);
+    let payload = request.to_payload();
+    assert!(payload.len() <= MAX_REQUEST_PAYLOAD_BYTES);
+    let read = HttpRequest::from_payload(&payload).expect("a field at its cap is accepted");
+    assert_eq!(read.method, request.method);
+    assert_eq!(read.path, request.path);
+    assert_eq!(read.search, request.search);
+    assert_eq!(read.headers, request.headers);
+    assert_eq!(read.body, request.body);
+}
+
 // ===================== property: the shared decoder =====================
 
 /// The reference's canonical CompactSize, in the plainest form, sharing no code
