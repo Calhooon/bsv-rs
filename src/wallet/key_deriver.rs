@@ -57,7 +57,7 @@ pub struct KeyDeriver {
 impl KeyDeriver {
     /// Creates a new `KeyDeriver` from a root private key.
     ///
-    /// If `None` is passed, uses the special "anyone" key (derived from SHA256("anyone")).
+    /// If `None` is passed, uses the special "anyone" key (the scalar 1).
     ///
     /// # Arguments
     ///
@@ -79,18 +79,22 @@ impl KeyDeriver {
 
     /// Returns the special "anyone" key pair.
     ///
-    /// The "anyone" private key is derived from SHA256("anyone"), creating a
-    /// deterministic key pair that anyone can compute. This is used for publicly
+    /// The "anyone" private key is the scalar 1, as the reference's `new PrivateKey(1)`:
+    /// a deterministic key pair that anyone can compute. This is used for publicly
     /// derivable keys.
     ///
     /// # Returns
     ///
     /// A tuple of (`private_key`, `public_key`) for the "anyone" identity.
+    ///
+    /// # Panics
+    ///
+    /// Never: the scalar 1 is a valid private key (non-zero, below the curve
+    /// order). This crate's `PrivateKey` takes a caller's scalar through fallible
+    /// readings alone (bytes, hex, WIF), so the one call is kept with this invariant.
     #[allow(clippy::expect_used)] // #134: the scalar 1 is a valid key; an infallible public signature
     pub fn anyone_key() -> (PrivateKey, PublicKey) {
-        // In the TypeScript SDK, "anyone" uses PrivateKey(1), but for compatibility
-        // we'll check both approaches. The TS SDK uses `new PrivateKey(1)` which
-        // creates a key with scalar value 1.
+        // The "anyone" key is the scalar 1, as the reference's `new PrivateKey(1)`.
         let mut key_bytes = [0u8; 32];
         key_bytes[31] = 1; // Scalar value 1
         let private_key = PrivateKey::from_bytes(&key_bytes).expect("valid key");

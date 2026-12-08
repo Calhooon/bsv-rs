@@ -6,6 +6,47 @@ use super::*;
 mod tests {
     use super::*;
 
+    /// The P-256 curve order, for the low-S oracle below.
+    /// n = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+    fn curve_order() -> [u8; 32] {
+        [
+            0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2,
+            0xfc, 0x63, 0x25, 0x51,
+        ]
+    }
+
+    /// Subtract two 256-bit numbers: a - b (assuming a >= b), the arithmetic
+    /// `to_low_s` computed by hand before it read the signature type's own
+    /// normalization; kept here as the oracle the property test compares with.
+    fn subtract_mod_n(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+        let mut result = [0u8; 32];
+        let mut borrow: i16 = 0;
+
+        for i in (0..32).rev() {
+            let diff = i16::from(a[i]) - i16::from(b[i]) - borrow;
+            if diff < 0 {
+                result[i] = u8::try_from(diff + 256).unwrap_or(u8::MAX);
+                borrow = 1;
+            } else {
+                result[i] = u8::try_from(diff).unwrap_or(u8::MAX);
+                borrow = 0;
+            }
+        }
+
+        result
+    }
+
+    /// The low-S form of `sig` written out by hand: the signature as it is when
+    /// S <= n/2, else the same R with S' = n - S.
+    fn low_s_by_hand(sig: &P256Signature) -> P256Signature {
+        if sig.is_low_s() {
+            return sig.clone();
+        }
+        let new_s = subtract_mod_n(&curve_order(), &sig.s());
+        P256Signature::new(sig.r(), new_s).unwrap()
+    }
+
     // Known P-256 test vectors from the TypeScript tests
     // 2G uncompressed
     const TWO_G: &str = "047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1";
@@ -265,5 +306,50 @@ mod tests {
         let result = subtract_mod_n(&a, &b);
         assert_eq!(result[31], 0xff);
         assert_eq!(result[30], 0);
+    }
+
+    /// `to_low_s` answers what the hand-written n - S answered, on signatures
+    /// made by deterministic keys over generated hashes, on each one's high-S
+    /// twin and on the S values at the edges of the half order.
+    #[test]
+    fn to_low_s_equals_the_hand_written_normalization_over_generated_signatures_1327() {
+        let mut high_seen = 0usize;
+        for k in 1u8..=16 {
+            let key = P256PrivateKey::from_bytes(&[k; 32]).unwrap();
+            for m in 0u16..64 {
+                let hash = crate::primitives::hash::sha256(&m.to_be_bytes());
+                let low = key.sign_hash(&hash);
+                let high =
+                    P256Signature::new(low.r(), subtract_mod_n(&curve_order(), &low.s())).unwrap();
+                for sig in [&low, &high] {
+                    if !sig.is_low_s() {
+                        high_seen += 1;
+                    }
+                    let normalized = sig.to_low_s();
+                    assert_eq!(normalized.to_compact(), low_s_by_hand(sig).to_compact());
+                    assert!(normalized.is_low_s());
+                    assert_eq!(normalized.to_low_s().to_compact(), normalized.to_compact());
+                }
+            }
+        }
+        assert!(
+            high_seen >= 16 * 64,
+            "every twin of a low-S signature is high-S"
+        );
+
+        let half = half_order();
+        let mut half_plus_one = half;
+        half_plus_one[31] += 1;
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        let mut n_minus_one = curve_order();
+        n_minus_one[31] -= 1;
+        for s in [one, half, half_plus_one, n_minus_one] {
+            let sig = P256Signature::new([7u8; 32], s).unwrap();
+            assert_eq!(
+                sig.to_low_s().to_compact(),
+                low_s_by_hand(&sig).to_compact()
+            );
+        }
     }
 }

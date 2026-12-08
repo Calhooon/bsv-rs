@@ -289,3 +289,9 @@ name = "fuzz_websocket_upgrade"
 path = "fuzz_targets/fuzz_websocket_upgrade.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_p256_public_key"
+path = "fuzz_targets/fuzz_p256_public_key.rs"
+test = false
+doc = false
