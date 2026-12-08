@@ -319,6 +319,27 @@ fn output_total(tx: &Transaction) -> Result<u64> {
         })
 }
 
+/// An input that links no source (#848's fold): refused in the reference's
+/// words (`Transaction.ts:1401-1404`), whether or not the txid it names is
+/// another input's source; until the fold it was judged against that source
+/// when one was reachable.
+fn refuse_unlinked_input(
+    tx: &Transaction,
+    input: &super::TransactionInput,
+    vin: usize,
+) -> Result<()> {
+    if input.source_transaction.is_none() {
+        return Err(Error::TransactionError(format!(
+            "Verification failed because the input at index {vin} of transaction {} is \
+             missing an associated source transaction. This source transaction is required \
+             for transaction verification because there is no merkle proof for the \
+             transaction spending a UTXO it contains.",
+            tx.id()
+        )));
+    }
+    Ok(())
+}
+
 fn sources<'a>(
     tx: &Transaction,
     by_txid: &SeededHashMap<String, &'a Transaction>,
@@ -329,19 +350,7 @@ fn sources<'a>(
         let missing = || Error::TransactionError(format!("Input {vin} has no source transaction"));
         let out_of_bounds =
             || Error::TransactionError(format!("Input {vin} source output index out of bounds"));
-        // An input that links no source (#848's fold): refused in the
-        // reference's words (`Transaction.ts:1401-1404`), whether or not the
-        // txid it names is another input's source; until the fold it was
-        // judged against that source when one was reachable.
-        if input.source_transaction.is_none() {
-            return Err(Error::TransactionError(format!(
-                "Verification failed because the input at index {vin} of transaction {} is \
-                 missing an associated source transaction. This source transaction is required \
-                 for transaction verification because there is no merkle proof for the \
-                 transaction spending a UTXO it contains.",
-                tx.id()
-            )));
-        }
+        refuse_unlinked_input(tx, input, vin)?;
         // A linked source under another txid (#848): refused where the
         // reference refuses it (`Transaction.ts:1410-1432`), after the linked
         // source's output is found and its amount checked and summed,

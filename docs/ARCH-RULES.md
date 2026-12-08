@@ -82,18 +82,19 @@ When a cleanup reduces a count, reduce its ceiling in the same change; remove
 the entry at 0. A ceiling above its file's count, or an entry for a file with
 no site, is red (#347). Moving a site to another file requires reviewing both entries.
 
-The executable baseline at `efe12e6` is **40 sites in 8 files**:
+The executable baseline at `efe12e6` was **40 sites in 8 files**; each file's ceiling today:
 
 | File | Ceiling | Cleanup owner |
 | --- | ---: | --- |
 | `src/overlay/overlay_admin_token_template.rs` | 3 | #78 tracks the remaining cleanup |
-| `src/primitives/ec/public_key.rs` | 1 | #78 tracks the remaining cleanup |
-| `src/primitives/hash.rs` | 5 | #78 tracks the remaining cleanup |
-| `src/primitives/p256.rs` | 3 | #78 tracks the remaining cleanup |
-| `src/primitives/symmetric.rs` | 1 | #78 tracks the remaining cleanup |
+| `src/primitives/hash.rs` | 1 | #78 tracks the remaining cleanup (the one keyed HMAC helper, #1327) |
+| `src/primitives/p256.rs` | 1 | #78 tracks the remaining cleanup (`sign_hash`, its invariant at the site, #1327) |
 | `src/transaction/beef_stream/decoder.rs` | 23 | #86, the shared BEEF reader (24 at `efe12e6`; one site gone, lowered by #347; in `beef_stream.rs` until its split, #1187) |
-| `src/transaction/transaction/fields.rs` | 2 | #86, the shared BEEF reader (`Clone`'s two sites, #134; in `transaction.rs` until #869's fold moved them) |
 | `src/wallet/key_deriver.rs` | 1 | #78 tracks the remaining cleanup |
+
+`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone.
+
+`tests/arch_no_unwrap.rs` holds this table equal to its ceilings, row for row.
 
 The historical **276 in 48 files** in #78 is a different census: textual
 `.unwrap(`/`.expect(` before an exact `#[cfg(test)]` marker. It includes doc
