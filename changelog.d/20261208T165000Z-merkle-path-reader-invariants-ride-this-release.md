@@ -1,3 +1,0 @@
-### Docs: the merkle-path reader-invariants coverage is recorded for this release beside the authenticated length-reading class (#1489)
-
-The merkle-path two-readers and TSC-door step-decode coverage of #1476 (`tests/merkle_path_two_readers_agree.rs`, `fuzz/fuzz_targets/fuzz_merkle_path.rs`) ships in this release; no library line moves and the contract is this crate's own BRC-240 section 3.2 reading. It is recorded here beside this release's authenticated length-reading work: the BRC-104 request reader and the BRC-52 certificate reader read every length with the reference's strict decode, and the transport payload decoder's lenient length reading is stated as a divergence in the root `CLAUDE.md` list. Migration: None.
