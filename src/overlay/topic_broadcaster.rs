@@ -558,7 +558,9 @@ impl TopicBroadcaster {
     /// The parse budget the broadcaster's SHIP discovery reads under
     /// (bsv-rs#1390), for the in-crate holders that build an internal
     /// broadcaster to observe that their configuration's budget reached it.
-    #[cfg(test)]
+    /// Its one caller is the global key-value store's test, so it is compiled
+    /// where that test is.
+    #[cfg(all(test, feature = "kvstore"))]
     pub(crate) fn beef_parse_budget(&self) -> &BeefParseBudget {
         &self.beef_parse_budget
     }
