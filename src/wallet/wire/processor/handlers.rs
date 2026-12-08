@@ -33,21 +33,57 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         let originator = super::originator::read(&mut reader)?;
         let originator = originator.as_deref();
 
-        // The calls with no parameters read none (`#assertRequestConsumed`,
-        // `WalletWireProcessor.ts:1610-1719`); every other call this
-        // processor reads asserts after its last field (#193)
-        if matches!(
-            call,
-            WalletCall::IsAuthenticated
-                | WalletCall::WaitForAuthentication
-                | WalletCall::GetHeight
-                | WalletCall::GetNetwork
-                | WalletCall::GetVersion
-        ) {
-            assert_request_consumed(&reader, call.method_name())?;
-        }
+        assert_parameterless_call_consumed(call, &reader)?;
 
         // Dispatch based on call type
+        match call {
+            WalletCall::GetPublicKey
+            | WalletCall::Encrypt
+            | WalletCall::Decrypt
+            | WalletCall::CreateHmac
+            | WalletCall::VerifyHmac
+            | WalletCall::CreateSignature
+            | WalletCall::VerifySignature
+            | WalletCall::RevealCounterpartyKeyLinkage
+            | WalletCall::RevealSpecificKeyLinkage
+            | WalletCall::IsAuthenticated
+            | WalletCall::GetHeight
+            | WalletCall::GetNetwork
+            | WalletCall::GetVersion
+            | WalletCall::WaitForAuthentication
+            | WalletCall::GetHeaderForHeight => {
+                self.dispatch_key_and_status_call(call, reader, originator)
+                    .await
+            }
+            WalletCall::CreateAction
+            | WalletCall::SignAction
+            | WalletCall::AbortAction
+            | WalletCall::ListActions
+            | WalletCall::InternalizeAction
+            | WalletCall::ListOutputs
+            | WalletCall::RelinquishOutput => {
+                self.dispatch_action_and_output_call(call, reader, originator)
+                    .await
+            }
+            WalletCall::AcquireCertificate
+            | WalletCall::ListCertificates
+            | WalletCall::ProveCertificate
+            | WalletCall::RelinquishCertificate
+            | WalletCall::DiscoverByIdentityKey
+            | WalletCall::DiscoverByAttributes => {
+                self.dispatch_certificate_and_discovery_call(call, reader, originator)
+                    .await
+            }
+        }
+    }
+
+    /// The key, cryptography, chain and status calls, routed here by `process_message_inner`.
+    async fn dispatch_key_and_status_call(
+        &self,
+        call: WalletCall,
+        mut reader: WireReader<'_>,
+        originator: Option<&str>,
+    ) -> Answer {
         match call {
             // Key Operations
             WalletCall::GetPublicKey => self.handle_get_public_key(&mut reader, originator).await,
@@ -82,7 +118,18 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
                 self.handle_get_header_for_height(&mut reader, originator)
                     .await
             }
+            _ => undispatched(call),
+        }
+    }
 
+    /// The action and output calls, routed here by `process_message_inner`.
+    async fn dispatch_action_and_output_call(
+        &self,
+        call: WalletCall,
+        mut reader: WireReader<'_>,
+        originator: Option<&str>,
+    ) -> Answer {
+        match call {
             // Action Operations - delegated to wallet
             WalletCall::CreateAction => self.handle_create_action(&mut reader, originator).await,
             WalletCall::SignAction => self.handle_sign_action(&mut reader, originator).await,
@@ -98,7 +145,18 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
             WalletCall::RelinquishOutput => {
                 self.handle_relinquish_output(&mut reader, originator).await
             }
+            _ => undispatched(call),
+        }
+    }
 
+    /// The certificate and discovery calls, routed here by `process_message_inner`.
+    async fn dispatch_certificate_and_discovery_call(
+        &self,
+        call: WalletCall,
+        mut reader: WireReader<'_>,
+        originator: Option<&str>,
+    ) -> Answer {
+        match call {
             // Certificate Operations - delegated to wallet
             WalletCall::AcquireCertificate => {
                 self.handle_acquire_certificate(&mut reader, originator)
@@ -124,6 +182,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
                 self.handle_discover_by_attributes(&mut reader, originator)
                     .await
             }
+            _ => undispatched(call),
         }
     }
 
@@ -538,4 +597,34 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         )
         .into())
     }
+}
+
+/// The calls with no parameters, refused when a byte follows the originator.
+fn assert_parameterless_call_consumed(
+    call: WalletCall,
+    reader: &WireReader<'_>,
+) -> Result<(), validation::Refusal> {
+    // The calls with no parameters read none (`#assertRequestConsumed`,
+    // `WalletWireProcessor.ts:1610-1719` at `ts-stack@edf6e03`); every other call this
+    // processor reads asserts after its last field (#193)
+    if matches!(
+        call,
+        WalletCall::IsAuthenticated
+            | WalletCall::WaitForAuthentication
+            | WalletCall::GetHeight
+            | WalletCall::GetNetwork
+            | WalletCall::GetVersion
+    ) {
+        assert_request_consumed(reader, call.method_name())?;
+    }
+    Ok(())
+}
+
+/// A call that reaches a family that does not hold it: refused as a call the
+/// processor cannot dispatch, in the words of an unknown call code
+/// (`WalletCall::try_from`), framed code 1. The outer `match` of
+/// `process_message_inner` routes each call to the family that holds it, so
+/// this answer is never given; it stands in place of a panic.
+fn undispatched(call: WalletCall) -> Answer {
+    Err(Error::WalletError(format!("Invalid call code: {}", call.as_u8())).into())
 }
