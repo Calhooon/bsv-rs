@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-08
+
+### Release: 0.9.3 publishes the code of 0.9.2, which was tagged and not published (#1458)
+
+- **What happened.** Version 0.9.2 was tagged and was not published, because its package was larger than the registry's upload limit.
+- **What 0.9.3 is.** The code of 0.9.2 with the package's contents trimmed (the `docs/` folder is no longer packaged) and a gate on the package's size.
+- **Migration.** A user of 0.9.1 upgrades to 0.9.3.
+
+### Package: the `docs/` folder is no longer packaged, and a gate holds the package under the registry's upload limit (#1458)
+
+- **What was wrong.** The package `cargo package` writes had grown past the registry's upload limit (10,485,760 bytes), and nothing measured it: no check on a pull request and none before a tag's upload. The upload of version 0.9.2 was refused for it after its tag.
+- **What changed.** `Cargo.toml`'s `exclude` leaves the `docs/` folder out of the package: its documents are read in the repository, and no build, test of the library or documentation page of the crate reads them. Nothing else leaves the package. A gate, `.github/scripts/package_size.py check`, builds the package as cargo does and fails when the `.crate` file is larger than its ceiling of 9.5 MiB (9,961,472 bytes), half a MiB below the registry's limit; it is a step of the `checks` job on every pull request (`package size`) and of the release checks' package job, which judges the very package to publish before any upload. No crate code, public item or behaviour changes.
+- **Pinned by.** `.github/scripts/test_package_size.py`: the ceiling below the registry's limit, and the gate red on a stand-in package one byte over the ceiling and over the limit, green at the ceiling and under it, red when no package is there; nothing built. `tests/arch_ci_lines.rs` holds the step in `checks` and its verdict in the job's last step.
+- **Migration.** None.
+
 ## [0.9.2] - 2026-12-08
+
+Not published: the registry refused this version's package as larger than its upload limit; its code is published as 0.9.3.
 
 ### Code health: the signature low-S normalization runs on the curve library's scalar field (#1457)
 
