@@ -95,18 +95,26 @@ fn valid(path: &MerklePath, used: usize, roots: BTreeSet<Option<String>>) -> Ans
     }
 }
 
-/// `compute_root` from each hash of level 0.
+/// The structural root of the path and the root from each hash of level 0, a
+/// named subject's own-path fold that refuses a step decoding as a transaction
+/// (BRC-240 section 3.2, `tests/merkle_path_step_rule.rs`) left out: what the
+/// two readers must agree on.
 fn roots_of(path: &MerklePath) -> BTreeSet<Option<String>> {
-    path.path[0]
-        .iter()
-        .filter_map(MerklePathLeaf::hash)
-        .map(|hash| {
-            let txid = Txid::from_wire_bytes(*hash.as_wire_bytes());
-            path.compute_root(Some(txid))
-                .ok()
-                .map(|root| root.to_string())
-        })
-        .collect()
+    let mut roots = BTreeSet::from([path.compute_root(None).ok().map(|root| root.to_string())]);
+    for hash in path.path[0].iter().filter_map(MerklePathLeaf::hash) {
+        let txid = Txid::from_wire_bytes(*hash.as_wire_bytes());
+        match path.compute_root(Some(txid)) {
+            Ok(root) => {
+                roots.insert(Some(root.to_string()));
+            }
+            // BRC-240 section 3.2: a named subject's fold refuses a decoding own-path step.
+            Err(e) if e.to_string().contains("step decodes as a transaction") => {}
+            Err(_) => {
+                roots.insert(None);
+            }
+        }
+    }
+    roots
 }
 
 /// The standalone reader.
@@ -198,7 +206,22 @@ fn disagreement(alone: &Answer, beef: &Answer) -> Option<String> {
                     numbers_out(text)
                 ))
             } else if ka != kb {
-                Some(format!("both refuse: kinds {ka:?} and {kb:?}"))
+                // A BUMP whose block height exceeds a `u32` cannot be held as a
+                // `MerklePath` and the standalone reader refuses it at that
+                // bound (`RootNotCarried`); the whole-BEEF reader holds the
+                // height as read and names a decoding own-path step first when
+                // the BUMP also has one (`StepIsTransaction`, BRC-240 section
+                // 3.2). Both refuse; this one pair of words differs by design
+                // (bsv-rs#167).
+                let is = |k: &Option<Kind>, want| *k == Some(want);
+                let pair = is(ka, Kind::RootNotCarried)
+                    && is(kb, Kind::StepIsTransaction)
+                    && *oa == Some(0);
+                if pair {
+                    None
+                } else {
+                    Some(format!("both refuse: kinds {ka:?} and {kb:?}"))
+                }
             } else if oa != ob {
                 Some(format!("both refuse {ka:?}: offsets"))
             } else {
@@ -451,6 +474,35 @@ fn flat(k: u32) -> Vec<u8> {
     bytes
 }
 
+/// A flat BUMP of `n` level-0 txids (offsets `0..n`), built by this crate's
+/// writer, with a duplicate leaf wherever a level's node count is odd (the
+/// sibling the fold duplicates), so a non-power-of-two tree reads and folds as
+/// a plain merkle fold does. For a power of two it is [`flat`]'s BUMP.
+fn flat_tree(n: u64) -> Vec<u8> {
+    assert!(n >= 2, "a flat tree of at least two leaves");
+    let mut levels: Vec<Vec<MerklePathLeaf>> = Vec::new();
+    let mut level: Vec<MerklePathLeaf> = (0..n)
+        .map(|i| MerklePathLeaf::new_txid(i, Txid::from_wire_bytes(leaf_hash(i))))
+        .collect();
+    let mut count = n;
+    loop {
+        if count % 2 == 1 {
+            level.push(MerklePathLeaf::new_duplicate(count));
+        }
+        levels.push(std::mem::take(&mut level));
+        if count <= 2 {
+            break;
+        }
+        count = count.div_ceil(2);
+    }
+    MerklePath {
+        block_height: 1,
+        path: levels,
+    }
+    .to_binary()
+    .expect("the path holds only states a BUMP writes (#817)")
+}
+
 /// A BUMP of two levels: a txid at 0, its sibling at 1 carried with
 /// `flag`, the level above empty (flags 3 and 4 are the harness rows
 /// `bump-027` and `bump-028`).
@@ -533,6 +585,51 @@ fn display(i: u64) -> String {
     to_hex(&h)
 }
 
+/// A real 64-byte transaction (BRC-240/BRC-237 "T64"): one input whose
+/// unlocking script is `51515151`, one output with an empty locking script.
+const T64: &str = "40787e2b013ab07cad586de9433539ffc6c8d5710e46c423fe7a1dad88ad694fcb93d10fb7000000000451515151ffffffff01a0860100000000000000000000";
+
+/// The two halves of T64 as level-0 leaf hashes in display order: a one-level
+/// BUMP of these two leaves has its one step hash T64, so the BUMP decodes
+/// structurally while a named subject's own-path fold refuses it.
+fn t64_halves() -> (MerklePathLeaf, MerklePathLeaf) {
+    let bytes = from_hex(T64).unwrap();
+    let mut first = bytes[..32].to_vec();
+    let mut last = bytes[32..].to_vec();
+    first.reverse();
+    last.reverse();
+    let leaf = |offset, h: &[u8]| {
+        MerklePathLeaf::new(
+            offset,
+            bsv_rs::transaction::MerkleHash::from_hex(&to_hex(h)).unwrap(),
+        )
+    };
+    (leaf(0, &first), leaf(1, &last))
+}
+
+/// The one-level BUMP whose single step hashes T64 (the BRC-240 "M19" shape at
+/// block height `height`), built by this crate's writer.
+fn step_decoding_bump(height: u32) -> Vec<u8> {
+    let (first, last) = t64_halves();
+    MerklePath {
+        block_height: height,
+        path: vec![vec![first, last]],
+    }
+    .to_binary()
+    .expect("the path holds only states a BUMP writes (#817)")
+}
+
+/// [`step_decoding_bump`] with its one-byte block-height varint replaced by a
+/// `u64` the field cannot hold: the standalone reader refuses the height
+/// (`RootNotCarried`) and the whole-BEEF reader the step (`StepIsTransaction`).
+fn step_decoding_bump_above_height() -> Vec<u8> {
+    let inner = step_decoding_bump(1);
+    let mut bytes = vec![0xffu8];
+    bytes.extend_from_slice(&3_600_000_000_000_000u64.to_le_bytes());
+    bytes.extend_from_slice(&inner[1..]); // past the one-byte height varint
+    bytes
+}
+
 fn hand_built(seeds: &mut Vec<(String, Vec<u8>)>) {
     lone_leaves(seeds);
     for (height, stored) in [(0, 0), (1, 1), (2, 2), (64, 64), (65, 0), (255, 0)] {
@@ -563,6 +660,24 @@ fn hand_built(seeds: &mut Vec<(String, Vec<u8>)>) {
     above.extend_from_slice(&[0x01, 0x01, 0x00, 0x02]);
     above.extend_from_slice(&leaf_hash(0));
     seeds.push(("a lone leaf at height 2^32".into(), above));
+    // A BUMP whose one own-path step decodes as a transaction: both readers
+    // take it (the structural decode is a plain merkle fold); a named
+    // subject's own-path fold refuses it (BRC-240 section 3.2). The same shape
+    // at the top held block height, still taken by both, and the same shape
+    // above the u32 height bound, which both readers refuse, each naming its
+    // own check (bsv-rs#167, BRC-240 section 3.2).
+    seeds.push((
+        "a step that decodes as a transaction".into(),
+        step_decoding_bump(1),
+    ));
+    seeds.push((
+        "a step that decodes, at the top held height".into(),
+        step_decoding_bump(u32::MAX),
+    ));
+    seeds.push((
+        "a step that decodes, above the height bound".into(),
+        step_decoding_bump_above_height(),
+    ));
 }
 
 /// The seeds: every BUMP the tree holds, deduplicated by bytes.
@@ -876,4 +991,181 @@ fn the_standalone_reader_and_the_beef_reader_agree_on_every_bump_the_tree_holds(
     }
     assert!(accepted > 0, "the inputs hold a valid BUMP");
     assert_eq!(count, 0, "the two readers disagree:\n{report}");
+}
+
+/// The leading BUMP of `data` wrapped as a one-BUMP BEEF: its own bytes and the
+/// structural root the stream computes (display order), a plain merkle fold
+/// with no named subject.
+fn stream_bump(data: &[u8]) -> (Vec<u8>, String) {
+    let mut wrapped = HEADER.to_vec();
+    wrapped.extend_from_slice(data);
+    let Some(Ok(Element::Bump(bump))) = BeefStream::new(wrapped.as_slice()).next() else {
+        panic!("the stream yields the BUMP");
+    };
+    let mut root = bump.root;
+    root.reverse();
+    (data[..bump.wire_len as usize].to_vec(), to_hex(&root))
+}
+
+/// A BUMP whose one own-path step hashes 64 bytes that decode as a transaction
+/// is taken by both readers (the structural decode is a plain merkle fold) and
+/// refused only when a named subject's own path is proven (BRC-240 section
+/// 3.2). The crate-built shape at block height one and at the top held
+/// block height (`u32::MAX`), and two inputs kept from fuzzing.
+#[test]
+fn a_bump_whose_step_decodes_is_read_structurally_and_refused_only_when_proven_1476() {
+    let kept_a = from_hex(
+        "fe00350c00010200020b10df0101b5010101010101010101010101d9d9000000000300fff32e0101560101010101",
+    )
+    .unwrap();
+    let kept_b = from_hex(
+        "fe00350c2001020001010200000c20010200018102000001010c200102000101020c00000201200001810000",
+    )
+    .unwrap();
+    for data in [
+        step_decoding_bump(1),
+        step_decoding_bump(u32::MAX),
+        kept_a,
+        kept_b,
+    ] {
+        let (bump, root) = stream_bump(&data);
+        let path = MerklePath::from_binary(&bump).expect("the standalone reader takes the BUMP");
+        let mut whole = HEADER.to_vec();
+        whole.extend_from_slice(&bump);
+        whole.push(0);
+        Beef::from_binary(&whole).expect("the whole-BEEF reader takes the BUMP");
+        assert_eq!(
+            path.compute_root(None).unwrap().to_string(),
+            root,
+            "the structural root, both readers alike"
+        );
+        let mut hashed = 0usize;
+        for leaf in &path.path[0] {
+            if let Some(hash) = leaf.hash() {
+                hashed += 1;
+                let txid = Txid::from_wire_bytes(*hash.as_wire_bytes());
+                assert_eq!(
+                    path.compute_root(Some(txid)).unwrap_err().to_string(),
+                    "merkle path error: Merkle path step decodes as a transaction",
+                    "a named subject's own-path fold refuses the decoding step"
+                );
+            }
+        }
+        assert!(hashed > 0, "the BUMP has a hashed level-0 leaf");
+    }
+}
+
+/// The same shape above the block-height bound: the standalone reader cannot
+/// hold the height and refuses it (`RootNotCarried`); the whole-BEEF reader
+/// holds the height as read and names the decoding step first
+/// (`StepIsTransaction`). Both refuse; the two-readers check tolerates this one
+/// pair of words (bsv-rs#167, BRC-240 section 3.2).
+#[test]
+fn a_step_decoding_bump_above_the_height_bound_is_refused_by_both_readers_1476() {
+    let data = step_decoding_bump_above_height();
+    let alone = standalone(&data);
+    assert!(
+        matches!(
+            &alone,
+            Answer::Refused {
+                kind: Some(Kind::RootNotCarried),
+                offset: Some(0),
+                ..
+            }
+        ),
+        "{alone:?}"
+    );
+    let beef = beef_reader(&data);
+    assert!(
+        matches!(
+            &beef,
+            Answer::Refused {
+                kind: Some(Kind::StepIsTransaction),
+                ..
+            }
+        ),
+        "{beef:?}"
+    );
+    assert_eq!(
+        disagreement(&alone, &beef),
+        None,
+        "both refuse; the pair of words is the documented one"
+    );
+}
+
+/// A TSC proof whose one own-path step decodes as a transaction builds (its
+/// constructor's root check is structural) and is refused only when the named
+/// subject is proven (BRC-240 section 3.2).
+#[test]
+fn a_tsc_proof_whose_step_decodes_builds_and_is_refused_only_when_proven_1476() {
+    let bytes = from_hex(T64).unwrap();
+    let mut first = bytes[..32].to_vec();
+    let mut last = bytes[32..].to_vec();
+    first.reverse();
+    last.reverse();
+    let subject: Txid = to_hex(&first).parse().unwrap();
+    let sibling = to_hex(&last);
+    let path =
+        MerklePath::from_tsc_proof(subject, 0, &[sibling.as_str()], 800_000).expect("builds");
+    assert!(path.contains(subject));
+    path.compute_root(None)
+        .expect("a built path has a structural root");
+    assert_eq!(
+        path.compute_root(Some(subject)).unwrap_err().to_string(),
+        "merkle path error: Merkle path step decodes as a transaction"
+    );
+}
+
+/// The structural root is one answer the two readers must agree on, and it is
+/// the plain merkle fold. Over flat BUMPs of `n` txids, powers of two and the
+/// counts between them, built by this crate's writer, the standalone reader's
+/// `compute_root(None)`, the stream's root and
+/// a plain fold written here (double SHA-256 of each pair, sharing no code with
+/// either reader's fold) all agree, and each txid proves to that root.
+#[test]
+fn the_two_readers_compute_the_same_structural_root_over_generated_bumps_1476() {
+    use bsv_rs::primitives::sha256d;
+    fn fold(leaves: &[[u8; 32]]) -> [u8; 32] {
+        let mut level = leaves.to_vec();
+        while level.len() > 1 {
+            level = level
+                .chunks(2)
+                .map(|p| {
+                    let mut cat = p[0].to_vec();
+                    cat.extend_from_slice(if p.len() == 2 { &p[1] } else { &p[0] });
+                    sha256d(&cat)
+                })
+                .collect();
+        }
+        level[0]
+    }
+    // Powers of two and non-power-of-two counts (the fold's odd-chunk branch,
+    // which a flat 2^k tree never reaches), to a higher tree than one probe.
+    for n in [2u64, 3, 4, 5, 6, 7, 8, 9, 15, 16, 31, 32, 64] {
+        let bytes = flat_tree(n);
+        let leaves: Vec<[u8; 32]> = (0..n).map(leaf_hash).collect();
+        let mut oracle = fold(&leaves);
+        oracle.reverse();
+        let oracle = to_hex(&oracle);
+        let path = MerklePath::from_binary(&bytes).expect("a flat BUMP of n txids is valid");
+        let (_, stream_root) = stream_bump(&bytes);
+        assert_eq!(
+            path.compute_root(None).unwrap().to_string(),
+            oracle,
+            "n={n}"
+        );
+        assert_eq!(stream_root, oracle, "n={n}");
+        let mut proved = 0u64;
+        for leaf in &path.path[0] {
+            if let Some(txid) = leaf.txid() {
+                proved += 1;
+                assert_eq!(
+                    path.compute_root(Some(txid)).unwrap().to_string(),
+                    oracle,
+                    "n={n}"
+                );
+            }
+        }
+        assert_eq!(proved, n, "every txid of the flat tree proves to the root");
+    }
 }
