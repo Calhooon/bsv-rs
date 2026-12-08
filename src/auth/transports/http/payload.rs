@@ -3,6 +3,10 @@
 use crate::primitives::bounded_capacity;
 use crate::{Error, Result};
 
+#[cfg(test)]
+#[path = "payload_refusals_tests.rs"]
+mod refusals_tests;
+
 /// Deserialized HTTP request from General message payload.
 #[derive(Clone)] // Debug redacts every header value but the public names (auth/header_debug.rs)
 pub struct HttpRequest {
@@ -35,109 +39,41 @@ impl HttpRequest {
         let mut cursor = 0;
 
         // Read request ID (32 bytes)
-        if payload.len() < 32 {
-            return Err(Error::AuthError("Payload too short for request ID".into()));
-        }
-        let mut request_id = [0u8; 32];
-        request_id.copy_from_slice(&payload[..32]);
+        let request_id = read_request_id(payload, "Payload too short for request ID")?;
         cursor += 32;
 
-        // Read method (varint length + string)
-        let (method_len, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let method = if method_len > 0 {
-            let field = take(payload, cursor, method_len)
-                .ok_or_else(|| Error::AuthError("Payload too short for method".into()))?;
-            let len = field.len();
-            let s = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid method UTF-8: {e}")))?;
-            cursor += len;
-            s
-        } else {
-            "GET".to_string()
-        };
+        // Read method (varint length + string, an empty one GET)
+        let method = read_text(
+            payload,
+            &mut cursor,
+            "Payload too short for method",
+            "method",
+        )?
+        .unwrap_or_else(|| "GET".to_string());
 
         // Read path (varint length + string, -1 means empty)
-        let (path_len, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let path = if path_len > 0 {
-            let field = take(payload, cursor, path_len)
-                .ok_or_else(|| Error::AuthError("Payload too short for path".into()))?;
-            let len = field.len();
-            let s = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid path UTF-8: {e}")))?;
-            cursor += len;
-            s
-        } else {
-            String::new()
-        };
+        let path = read_text(payload, &mut cursor, "Payload too short for path", "path")?
+            .unwrap_or_default();
 
         // Read search (varint length + string, -1 means empty)
-        let (search_len, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let search = if search_len > 0 {
-            let field = take(payload, cursor, search_len)
-                .ok_or_else(|| Error::AuthError("Payload too short for search".into()))?;
-            let len = field.len();
-            let s = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid search UTF-8: {e}")))?;
-            cursor += len;
-            s
-        } else {
-            String::new()
-        };
+        let search = read_text(
+            payload,
+            &mut cursor,
+            "Payload too short for search",
+            "search",
+        )?
+        .unwrap_or_default();
 
         // Read headers (varint count, then pairs of varint+string)
-        let (header_count, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let count = if header_count > 0 {
-            // Saturated, never truncated: a count past `usize` runs out of bytes.
-            crate::primitives::saturating_usize(header_count.unsigned_abs())
-        } else {
-            0
-        };
-        // Bound the pre-allocation: each header is >= 2 bytes (key len varint +
-        // value len varint), so a bogus count cannot OOM-abort before any read.
-        let mut headers = Vec::with_capacity(bounded_capacity(
-            count,
-            payload.len().saturating_sub(cursor),
-            2,
-        ));
-        for _ in 0..count {
-            // Read key
-            let (key_len, bytes_read) = read_varint(&payload[cursor..])?;
-            cursor += bytes_read;
-            let field = take(payload, cursor, key_len.max(0))
-                .ok_or_else(|| Error::AuthError("Payload too short for header key".into()))?;
-            let klen = field.len();
-            let key = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {e}")))?;
-            cursor += klen;
-
-            // Read value
-            let (val_len, bytes_read) = read_varint(&payload[cursor..])?;
-            cursor += bytes_read;
-            let field = take(payload, cursor, val_len.max(0))
-                .ok_or_else(|| Error::AuthError("Payload too short for header value".into()))?;
-            let vlen = field.len();
-            let value = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header value UTF-8: {e}")))?;
-            cursor += vlen;
-
-            headers.push((key, value));
-        }
+        let headers = read_headers(
+            payload,
+            &mut cursor,
+            "Payload too short for header key",
+            "Payload too short for header value",
+        )?;
 
         // Read body (varint length + bytes, -1 means empty)
-        let (body_len, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let body = if body_len > 0 {
-            let field = take(payload, cursor, body_len)
-                .ok_or_else(|| Error::AuthError("Payload too short for body".into()))?;
-            cursor += field.len();
-            field.to_vec()
-        } else {
-            Vec::new()
-        };
+        let body = read_body(payload, &mut cursor, "Payload too short for body")?;
 
         // Refuse any trailing bytes after the body: the reference does too
         // (SimplifiedFetchTransport.ts:682; bsv-rs #843).
@@ -266,13 +202,7 @@ impl HttpResponse {
         let mut cursor = 0;
 
         // Read request ID (32 bytes)
-        if payload.len() < 32 {
-            return Err(Error::AuthError(
-                "Response payload too short for request ID".into(),
-            ));
-        }
-        let mut request_id = [0u8; 32];
-        request_id.copy_from_slice(&payload[..32]);
+        let request_id = read_request_id(payload, "Response payload too short for request ID")?;
         cursor += 32;
 
         // Read status (varint): judged at full width, a value past the u16
@@ -286,59 +216,18 @@ impl HttpResponse {
         })?;
 
         // Read headers (varint count, then pairs)
-        let (header_count, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let count = if header_count > 0 {
-            // Saturated, never truncated: a count past `usize` runs out of bytes.
-            crate::primitives::saturating_usize(header_count.unsigned_abs())
-        } else {
-            0
-        };
-        // Bound the pre-allocation: each header is >= 2 bytes (key len varint +
-        // value len varint), so a bogus count cannot OOM-abort before any read.
-        let mut headers = Vec::with_capacity(bounded_capacity(
-            count,
-            payload.len().saturating_sub(cursor),
-            2,
-        ));
-        for _ in 0..count {
-            let (key_len, bytes_read) = read_varint(&payload[cursor..])?;
-            cursor += bytes_read;
-            let field = take(payload, cursor, key_len.max(0)).ok_or_else(|| {
-                Error::AuthError("Response payload too short for header key".into())
-            })?;
-            let klen = field.len();
-            let key = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {e}")))?;
-            cursor += klen;
+        let headers = read_headers(
+            payload,
+            &mut cursor,
+            "Response payload too short for header key",
+            "Response payload too short for header value",
+        )?;
 
-            let (val_len, bytes_read) = read_varint(&payload[cursor..])?;
-            cursor += bytes_read;
-            let field = take(payload, cursor, val_len.max(0)).ok_or_else(|| {
-                Error::AuthError("Response payload too short for header value".into())
-            })?;
-            let vlen = field.len();
-            let value = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header value UTF-8: {e}")))?;
-            cursor += vlen;
-
-            headers.push((key, value));
-        }
-
-        // Read body (varint length + bytes, -1 means empty)
-        let (body_len, bytes_read) = read_varint(&payload[cursor..])?;
-        cursor += bytes_read;
-        let body = if body_len > 0 {
-            // Strict (bsv-rs #843): refuse a body shorter than its length prefix,
-            // as the request reader and the reference's StrictResponseReader do; a
-            // lenient short body let an over-claim swallow a suffix past this check.
-            let field = take(payload, cursor, body_len)
-                .ok_or_else(|| Error::AuthError("Response payload too short for body".into()))?;
-            cursor += field.len();
-            field.to_vec()
-        } else {
-            Vec::new()
-        };
+        // Read body (varint length + bytes, -1 means empty). Strict (bsv-rs #843):
+        // a body shorter than its length prefix is refused, as the request reader
+        // and the reference's StrictResponseReader do; a lenient short body let an
+        // over-claim swallow a suffix past this check.
+        let body = read_body(payload, &mut cursor, "Response payload too short for body")?;
 
         // Refuse any trailing bytes after the body: the reference does too
         // (AuthFetch.ts StrictResponseReader.assertFinished; bsv-rs #843).
@@ -355,6 +244,86 @@ impl HttpResponse {
             body,
         })
     }
+}
+
+/// The 32-byte request ID at the front of a payload, `short` the refusal's
+/// words when the payload is shorter than that.
+fn read_request_id(payload: &[u8], short: &str) -> Result<[u8; 32]> {
+    if payload.len() < 32 {
+        return Err(Error::AuthError(short.into()));
+    }
+    let mut request_id = [0u8; 32];
+    request_id.copy_from_slice(&payload[..32]);
+    Ok(request_id)
+}
+
+/// One text field at `cursor` (varint length + UTF-8 bytes), the cursor moved
+/// past it: `None` for a length of 0 or less (the caller's default), `short`
+/// the refusal's words when fewer bytes remain than the length, `name` the
+/// field's name in the UTF-8 refusal.
+fn read_text(
+    payload: &[u8],
+    cursor: &mut usize,
+    short: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let (len, bytes_read) = read_varint(&payload[*cursor..])?;
+    *cursor += bytes_read;
+    if len <= 0 {
+        return Ok(None);
+    }
+    let field = take(payload, *cursor, len).ok_or_else(|| Error::AuthError(short.into()))?;
+    let text = String::from_utf8(field.to_vec())
+        .map_err(|e| Error::AuthError(format!("Invalid {name} UTF-8: {e}")))?;
+    *cursor += field.len();
+    Ok(Some(text))
+}
+
+/// The header pairs at `cursor` (varint count, then each name and value a
+/// text field), the cursor moved past them; a count of 0 or less is none, and
+/// a name or value of length 0 or less is empty. `short_key` and `short_value`
+/// are the refusals' words when a name or a value runs past the payload.
+fn read_headers(
+    payload: &[u8],
+    cursor: &mut usize,
+    short_key: &str,
+    short_value: &str,
+) -> Result<Vec<(String, String)>> {
+    let (header_count, bytes_read) = read_varint(&payload[*cursor..])?;
+    *cursor += bytes_read;
+    let count = if header_count > 0 {
+        // Saturated, never truncated: a count past `usize` runs out of bytes.
+        crate::primitives::saturating_usize(header_count.unsigned_abs())
+    } else {
+        0
+    };
+    // Bound the pre-allocation: each header is >= 2 bytes (key len varint +
+    // value len varint), so a bogus count cannot OOM-abort before any read.
+    let mut headers = Vec::with_capacity(bounded_capacity(
+        count,
+        payload.len().saturating_sub(*cursor),
+        2,
+    ));
+    for _ in 0..count {
+        let key = read_text(payload, cursor, short_key, "header key")?.unwrap_or_default();
+        let value = read_text(payload, cursor, short_value, "header value")?.unwrap_or_default();
+        headers.push((key, value));
+    }
+    Ok(headers)
+}
+
+/// The body at `cursor` (varint length + bytes), the cursor moved past it:
+/// empty for a length of 0 or less, `short` the refusal's words when fewer
+/// bytes remain than the length.
+fn read_body(payload: &[u8], cursor: &mut usize, short: &str) -> Result<Vec<u8>> {
+    let (body_len, bytes_read) = read_varint(&payload[*cursor..])?;
+    *cursor += bytes_read;
+    if body_len <= 0 {
+        return Ok(Vec::new());
+    }
+    let field = take(payload, *cursor, body_len).ok_or_else(|| Error::AuthError(short.into()))?;
+    *cursor += field.len();
+    Ok(field.to_vec())
 }
 
 /// The `len` bytes of `payload` at `cursor`, or `None` when fewer remain.
