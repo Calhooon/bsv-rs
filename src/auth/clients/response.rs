@@ -4,7 +4,7 @@ use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
 
 pub(super) const OVERHEAD: usize = 512 * 1024;
-pub(super) const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
+pub(super) const MAX_SAFE_INTEGER: u64 = crate::auth::compact_size::MAX_SAFE_INTEGER;
 
 /// An owned, buffered equivalent of the reference's Fetch `Response`.
 /// Headers use lowercase names; the body can be read repeatedly as bytes.
@@ -237,36 +237,19 @@ impl<'a> ResponseReader<'a> {
     }
 
     fn varint(&mut self, field: &str, signed: bool) -> Result<i64> {
-        let first = self.read(1, field)?[0];
-        let size = match first {
-            0xfd => 2,
-            0xfe => 4,
-            0xff => 8,
-            _ => 0,
-        };
-        let mut bytes = [0; 8];
-        bytes[..size].copy_from_slice(self.read(size, field)?);
-        let value = if size == 0 {
-            u64::from(first)
-        } else {
-            u64::from_le_bytes(bytes)
-        };
-        if matches!(size, 2) && value < 0xfd
-            || size == 4 && value <= 0xffff
-            || size == 8 && value <= 0xffff_ffff
-        {
-            return Err(words("non-canonical varInt"));
+        // The canonical CompactSize read is shared with the request reader
+        // (`crate::auth::compact_size`, the reference's `readVarIntNumStrict`); a
+        // short read is this reader's own truncation words, naming its field.
+        match crate::auth::compact_size::read(&self.bytes[self.position..], signed) {
+            Ok((value, width)) => {
+                self.position += width;
+                Ok(value)
+            }
+            Err(crate::auth::compact_size::Stop::Truncated) => Err(words(&format!(
+                "Authenticated response truncated while reading {field}."
+            ))),
+            Err(crate::auth::compact_size::Stop::Fault(error)) => Err(error),
         }
-        if signed && value == u64::MAX {
-            return Ok(-1);
-        }
-        if value > MAX_SAFE_INTEGER {
-            return Err(words(
-                "number too large to retain precision - use readVarIntBn",
-            ));
-        }
-        i64::try_from(value)
-            .map_err(|_| words("number too large to retain precision - use readVarIntBn"))
     }
 
     fn bounded(&mut self, max: usize, min: usize, field: &str) -> Result<usize> {

@@ -105,7 +105,10 @@ fn wrapping_lengths() -> Vec<Vec<u8>> {
 
 #[test]
 fn an_http_request_length_that_wraps_a_32_bit_bounds_check_is_refused() {
-    // The method, the path, the search and the body, each in turn.
+    // The method, the path, the search and the body, each in turn. Since the
+    // request reader took the reference's per-field caps, a length this far past
+    // the field's cap is refused at the cap before any slice is taken: still a
+    // refusal, never a wrap, as #108 asks.
     for position in 0..4 {
         for len in wrapping_lengths() {
             let mut payload = request_head();
@@ -118,7 +121,7 @@ fn an_http_request_length_that_wraps_a_32_bit_bounds_check_is_refused() {
             let result = std::panic::catch_unwind(|| HttpRequest::from_payload(&payload))
                 .unwrap_or_else(|_| panic!("panicked at position {position}"));
             assert!(
-                matches!(result, Err(Error::AuthError(ref m)) if m.contains("too short")),
+                matches!(result, Err(Error::AuthError(_))),
                 "position {position}: {result:?}"
             );
         }
@@ -144,12 +147,19 @@ fn an_http_header_length_that_wraps_a_32_bit_bounds_check_is_refused() {
             }
             let req = std::panic::catch_unwind(|| HttpRequest::from_payload(&request)).unwrap();
             let res = std::panic::catch_unwind(|| HttpResponse::from_payload(&response)).unwrap();
-            for result in [req.map(|_| ()), res.map(|_| ())] {
-                assert!(
-                    matches!(result, Err(Error::AuthError(ref m)) if m.contains("too short")),
-                    "value {value}: {result:?}"
-                );
-            }
+            // The request reader refuses the oversized name or value length at
+            // its cap; the field-width response codec at the bytes remaining.
+            // Both refuse, never wrap (#108).
+            let req = req.map(|_| ());
+            let res = res.map(|_| ());
+            assert!(
+                matches!(req, Err(Error::AuthError(_))),
+                "value {value} request: {req:?}"
+            );
+            assert!(
+                matches!(res, Err(Error::AuthError(ref m)) if m.contains("too short")),
+                "value {value} response: {res:?}"
+            );
         }
     }
 }
