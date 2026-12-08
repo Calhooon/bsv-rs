@@ -170,6 +170,68 @@ pub fn commit_of(root: &Path, revision: Option<&str>) -> Result<String> {
     Ok(commit.trim().into())
 }
 
+/// The line `--record` reads when no `--line` names another.
+pub const DEFAULT_LINE: &str = "origin/main";
+
+/// The commit every form of `--record` names as the record's `source_commit`: the newest
+/// commit of `line` that the measured commit `measured` contains (their merge base), which
+/// the line holds by construction, with the one line saying which commit it named and why.
+///
+/// The measured commit itself is never named: a change standing on another change that is
+/// still in review stands on a commit the line may never hold (a rebase or squash at the
+/// merge gives it another id), and a record naming it is refused by `--check` once it lands.
+pub fn line_base(root: &Path, measured: &str, line: &str) -> Result<(String, String)> {
+    let rev = format!("{line}^{{commit}}");
+    let tip = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--verify", "--quiet", "--end-of-options", &rev])
+        .stderr(Stdio::null())
+        .output()?;
+    if !tip.status.success() {
+        return Err(format!(
+            "--record names the newest commit of the line that the measured commit contains, \
+             and the line {line} cannot be read here; fetch it (for origin/main, git fetch \
+             origin main) or name another line with --line REF"
+        )
+        .into());
+    }
+    let tip = String::from_utf8(tip.stdout)?.trim().to_string();
+    let base = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["merge-base", "--end-of-options", measured, &tip])
+        .output()?;
+    // `git merge-base` answers 1 with nothing printed when the two share no history; any
+    // other failure is git's own, said in its words, never read as no shared history.
+    if !base.status.success() && base.status.code() != Some(1) {
+        return Err(format!(
+            "git merge-base {measured} {tip} failed, so the line {line} cannot be compared \
+             with the measured commit here: {}",
+            String::from_utf8_lossy(&base.stderr).trim()
+        )
+        .into());
+    }
+    let base = String::from_utf8(base.stdout)?.trim().to_string();
+    if base.is_empty() {
+        return Err(format!(
+            "--record names the newest commit of the line that the measured commit contains, \
+             and the measured commit {measured} shares no history with the line {line}"
+        )
+        .into());
+    }
+    let why = if base == tip {
+        format!("the tip of {line}")
+    } else {
+        format!(
+            "the newest commit of {line} that the measured commit {measured} contains, the \
+             line's tip being {tip}"
+        )
+    };
+    let sentence = format!("--record names {base} as the record's source_commit: {why}");
+    Ok((base, sentence))
+}
+
 /// Whether the record's `source` commit is in the history of `commit`, the commit checked.
 ///
 /// `Ok(None)`: it is. `Err`: it is not, the refusal naming `source`. `Ok(Some(line))`: the
@@ -1100,6 +1162,153 @@ mod tests {
             .ok_or("a shallow checkout refused a commit beyond its cut")?;
         assert!(note.starts_with("the checkout is shallow"), "{note}");
         assert!(note.contains(line), "{note}");
+        Ok(())
+    }
+
+    /// A repository whose line `origin/main` has moved on from `base` while `HEAD` stands
+    /// one commit past `base` on a change the line does not hold: `(repository, below, tip)`.
+    fn a_change_the_line_does_not_hold() -> Result<(Repository, String, String)> {
+        let repository = new_repository(None)?;
+        let dir = repository.folder.0.as_path();
+        let base = repository.commit.as_str();
+        // A change landed behind another: HEAD stands on a commit of that other change,
+        // which the line does not hold, while the line moves on without it.
+        std::fs::write(dir.join("src/lib.rs"), "//! fixture, the change below\n")?;
+        fixture_git(dir, &["commit", "--quiet", "--all", "--message", "below"])?;
+        let below = fixture_git(dir, &["rev-parse", "HEAD"])?;
+        let base_tree = format!("{base}^{{tree}}");
+        let tip = fixture_git(
+            dir,
+            &["commit-tree", &base_tree, "-p", base, "-m", "line moved"],
+        )?;
+        fixture_git(dir, &["update-ref", "refs/remotes/origin/main", &tip])?;
+        Ok((repository, below, tip))
+    }
+
+    #[test]
+    fn an_uncommitted_record_on_a_change_the_line_does_not_hold_names_a_commit_of_the_line(
+    ) -> Result<()> {
+        let (repository, below, tip) = a_change_the_line_does_not_hold()?;
+        let dir = repository.folder.0.as_path();
+        let base = repository.commit.as_str();
+        let (named, sentence) = line_base(dir, &below, DEFAULT_LINE)?;
+        assert_eq!(named, base, "named {named}, HEAD being {below}");
+        assert_ne!(named, below);
+        assert_eq!(
+            sentence,
+            format!(
+                "--record names {base} as the record's source_commit: the newest commit of \
+                 origin/main that the measured commit {below} contains, the line's tip being \
+                 {tip}"
+            )
+        );
+        // `--check` takes what was named: the line holds it.
+        assert!(source_in_history(dir, &named, &tip)?.is_none());
+        Ok(())
+    }
+
+    /// Every form of `--record` names a commit of the line by one rule: the plain form
+    /// (committed sources at `HEAD`), `--uncommitted` (the same `HEAD`) and `--revision REV`.
+    #[test]
+    fn every_record_form_on_a_change_the_line_does_not_hold_names_a_commit_of_the_line(
+    ) -> Result<()> {
+        let (repository, below, tip) = a_change_the_line_does_not_hold()?;
+        let dir = repository.folder.0.as_path();
+        let base = repository.commit.as_str();
+        for revision in [None, Some(below.as_str()), Some("HEAD")] {
+            let source = crate::record_source(dir, crate::Mode::Record, revision, None)?
+                .map(|(commit, _)| commit);
+            let materialized = commit_of(dir, revision)?;
+            assert_eq!(materialized, below);
+            assert_eq!(
+                crate::recorded_commit(materialized, source),
+                base,
+                "--record with --revision {revision:?} named a commit the line does not hold"
+            );
+        }
+        // On the line's tip the measured commit is the tip, as `--revision origin/main` reads.
+        let on_tip = crate::record_source(dir, crate::Mode::Record, Some(DEFAULT_LINE), None)?;
+        assert_eq!(on_tip.map(|(commit, _)| commit), Some(tip));
+        // A measurement and a check name the measured commit, as before.
+        for mode in [crate::Mode::Measure, crate::Mode::Check] {
+            assert!(crate::record_source(dir, mode, None, None)?.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_uncommitted_record_on_the_tip_of_the_line_names_that_tip() -> Result<()> {
+        let repository = new_repository(None)?;
+        let dir = repository.folder.0.as_path();
+        let tip = repository.commit.as_str();
+        fixture_git(dir, &["update-ref", "refs/remotes/origin/main", tip])?;
+        let (named, sentence) = line_base(dir, tip, DEFAULT_LINE)?;
+        assert_eq!(named, tip);
+        assert_eq!(
+            sentence,
+            format!("--record names {tip} as the record's source_commit: the tip of origin/main")
+        );
+        // Another line, named by the option.
+        fixture_git(dir, &["update-ref", "refs/remotes/upstream/main", tip])?;
+        assert_eq!(line_base(dir, tip, "upstream/main")?.0, tip);
+        Ok(())
+    }
+
+    #[test]
+    fn a_record_with_no_line_to_read_is_refused_in_words() -> Result<()> {
+        let repository = new_repository(None)?;
+        let dir = repository.folder.0.as_path();
+        let head = repository.commit.as_str();
+        for line in [DEFAULT_LINE, "upstream/main"] {
+            let Err(error) = line_base(dir, head, line) else {
+                return Err(format!("a record was named with no {line} to read").into());
+            };
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "--record names the newest commit of the line that the measured commit \
+                     contains, and the line {line} cannot be read here; fetch it (for \
+                     origin/main, git fetch origin main) or name another line with --line REF"
+                )
+            );
+        }
+        // A line with no history in common with HEAD is refused too, never a silent HEAD.
+        let orphan = fixture_git(dir, &["commit-tree", "HEAD^{tree}", "-m", "unrelated"])?;
+        fixture_git(dir, &["update-ref", "refs/remotes/origin/main", &orphan])?;
+        let Err(error) = line_base(dir, head, DEFAULT_LINE) else {
+            return Err("a line sharing no history was read".into());
+        };
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "--record names the newest commit of the line that the measured commit \
+                 contains, and the measured commit {head} shares no history with the line \
+                 origin/main"
+            )
+        );
+        Ok(())
+    }
+
+    /// A `git merge-base` that fails (here: a measured object that is no commit) is said in
+    /// git's words, never read as a line that shares no history.
+    #[test]
+    fn a_failed_merge_base_is_told_apart_from_no_shared_history() -> Result<()> {
+        let repository = new_repository(None)?;
+        let dir = repository.folder.0.as_path();
+        let head = repository.commit.as_str();
+        fixture_git(dir, &["update-ref", "refs/remotes/origin/main", head])?;
+        let missing = "0".repeat(40);
+        let Err(error) = line_base(dir, &missing, DEFAULT_LINE) else {
+            return Err("a measured commit that does not exist was read".into());
+        };
+        let error = error.to_string();
+        assert!(
+            error.starts_with(&format!(
+                "git merge-base {missing} {head} failed, so the line"
+            )),
+            "{error}"
+        );
+        assert!(!error.contains("shares no history"), "{error}");
         Ok(())
     }
 

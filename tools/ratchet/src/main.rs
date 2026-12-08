@@ -12,17 +12,20 @@ use std::path::{Path, PathBuf};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TOOLCHAIN: &str = "1.95.0";
-const HELP: &str =
-    "Usage: tools/ratchet/run [--check | --record [--uncommitted]] [--revision COMMIT]\n\
-    [--against COMMIT] [--details DIR]\n\
+const HELP: &str = "Usage: tools/ratchet/run [--check | --record [--uncommitted] [--line REF]]\n\
+    [--revision COMMIT] [--against COMMIT] [--details DIR]\n\
     No mode: print one JSON measurement of the working tree.\n\
     --check: fail on increases against docs/ratchets.json and on a record that\n\
     stands above the measurement, and refuse a record whose source_commit is not\n\
     in the checked commit's history.\n\
-    --record: deliberately replace docs/ratchets.json.\n\
+    --record: deliberately replace docs/ratchets.json; in every form it names the\n\
+    newest commit of the line that the measured commit contains (their merge base)\n\
+    as the record's source_commit, a commit the line holds, and it is refused when\n\
+    the line cannot be read.\n\
     --uncommitted: with --record and no --revision, measure the working tree's\n\
-    uncommitted sources and name HEAD, the commit they stand on, as the record's\n\
-    source_commit (a change re-makes the record in its own commit this way).\n\
+    uncommitted sources, which stand on HEAD (a change re-makes the record in its\n\
+    own commit this way).\n\
+    --line: with --record, the line's branch to read (origin/main by default).\n\
     --revision: measure a Git commit instead of the working tree.\n\
     --against: with --check, also refuse increases to the recorded baseline\n\
     and a mutation floor lowered or removed from it.\n\
@@ -44,6 +47,7 @@ struct Arguments {
     against: Option<String>,
     details: Option<PathBuf>,
     uncommitted: bool,
+    line: Option<String>,
 }
 
 fn arguments() -> Result<Arguments> {
@@ -57,6 +61,7 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
     let mut against = None;
     let mut details = None;
     let mut uncommitted = false;
+    let mut line = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--check" | "--record" if mode == Mode::Measure => {
@@ -70,6 +75,9 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
                 revision = Some(args.next().ok_or("--revision needs a commit")?);
             }
             "--uncommitted" if !uncommitted => uncommitted = true,
+            "--line" if line.is_none() => {
+                line = Some(args.next().ok_or("--line needs a branch")?);
+            }
             "--against" if against.is_none() => {
                 against = Some(args.next().ok_or("--against needs a commit")?);
             }
@@ -98,12 +106,16 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
     if uncommitted && (mode != Mode::Record || revision.is_some()) {
         return Err("--uncommitted requires --record and no --revision".into());
     }
+    if line.is_some() && mode != Mode::Record {
+        return Err("--line requires --record".into());
+    }
     Ok(Arguments {
         mode,
         revision,
         against,
         details,
         uncommitted,
+        line,
     })
 }
 
@@ -114,6 +126,7 @@ fn run() -> Result<bool> {
         against,
         details: details_dir,
         uncommitted,
+        line,
     } = arguments()?;
     let root = tree::root()?;
     // Resolved and refused before any measurement, so a bad directory costs no build.
@@ -149,7 +162,15 @@ fn run() -> Result<bool> {
     } else {
         Default::default()
     };
-    let measured = tree::materialize(&root, revision.as_deref())?;
+    // Read before any measurement, so a line that cannot be read costs no build.
+    let line_source = record_source(&root, mode, revision.as_deref(), line.as_deref())?.map(
+        |(commit, sentence)| {
+            eprintln!("ratchet: {sentence}");
+            commit
+        },
+    );
+    let mut measured = tree::materialize(&root, revision.as_deref())?;
+    measured.commit = recorded_commit(std::mem::take(&mut measured.commit), line_source);
     eprintln!("ratchet: source counters");
     let mut details = details::Details::default();
     let mut snapshot =
@@ -176,8 +197,31 @@ fn run() -> Result<bool> {
     Ok(true)
 }
 
+/// The commit a record names as its `source_commit`, with the sentence saying why: one rule
+/// for every form of `--record` (committed sources at `HEAD`, `--uncommitted` over `HEAD`,
+/// `--revision REV`), the newest commit of the line that the measured commit contains.
+/// `None` for a measurement or a check, which name the measured commit.
+fn record_source(
+    root: &Path,
+    mode: Mode,
+    revision: Option<&str>,
+    line: Option<&str>,
+) -> Result<Option<(String, String)>> {
+    if mode != Mode::Record {
+        return Ok(None);
+    }
+    let measured = tree::commit_of(root, revision)?;
+    tree::line_base(root, &measured, line.unwrap_or(tree::DEFAULT_LINE)).map(Some)
+}
+
+/// The commit the snapshot names: the line's commit `record_source` gave, over the commit
+/// `materialized` that was measured.
+fn recorded_commit(materialized: String, line_source: Option<String>) -> String {
+    line_source.unwrap_or(materialized)
+}
+
 /// `--record` reads committed sources alone, unless `--revision` names a commit or
-/// `--uncommitted` names the commit the working tree's sources stand on.
+/// `--uncommitted` measures the working tree's sources over `HEAD`.
 fn needs_clean_sources(mode: Mode, revision: Option<&str>, uncommitted: bool) -> bool {
     mode == Mode::Record && revision.is_none() && !uncommitted
 }
@@ -303,15 +347,35 @@ mod tests {
     }
 
     #[test]
+    fn a_record_names_the_source_of_the_line_over_the_measured_commit() {
+        assert_eq!(
+            crate::recorded_commit("head".into(), Some("line".into())),
+            "line"
+        );
+        assert_eq!(crate::recorded_commit("head".into(), None), "head");
+    }
+
+    #[test]
     fn the_uncommitted_flag_is_read_with_record_alone() -> Result<()> {
         assert!(!read(&["--record"])?.uncommitted);
         assert!(read(&["--record", "--uncommitted"])?.uncommitted);
         assert!(read(&["--uncommitted", "--record"])?.uncommitted);
+        assert!(read(&["--record", "--uncommitted"])?.line.is_none());
+        let named = read(&["--record", "--uncommitted", "--line", "upstream/main"])?;
+        assert_eq!(named.line.as_deref(), Some("upstream/main"));
+        let named = read(&["--record", "--line", "upstream/main"])?;
+        assert_eq!(named.line.as_deref(), Some("upstream/main"));
+        let named = read(&["--record", "--revision", "HEAD", "--line", "upstream/main"])?;
+        assert_eq!(named.line.as_deref(), Some("upstream/main"));
         for refused in [
             &["--uncommitted"][..],
             &["--check", "--uncommitted"],
             &["--record", "--uncommitted", "--revision", "HEAD"],
             &["--record", "--uncommitted", "--uncommitted"],
+            &["--line", "origin/main"],
+            &["--check", "--line", "origin/main"],
+            &["--record", "--uncommitted", "--line"],
+            &["--record", "--uncommitted", "--line", "a", "--line", "b"],
         ] {
             assert!(read(refused).is_err(), "{refused:?} was read");
         }
