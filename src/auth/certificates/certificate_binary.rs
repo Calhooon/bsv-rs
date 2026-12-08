@@ -4,6 +4,7 @@
 //! since cut into `read_fields`, #1325).
 
 use super::bounds;
+use crate::auth::compact_size;
 use crate::primitives::{bounded_capacity, PublicKey, SeededIndexMap, SeededState};
 use crate::wallet::types::Outpoint;
 use crate::wallet::wire::{
@@ -158,10 +159,6 @@ impl<'a> BinaryReader<'a> {
         Ok(slice)
     }
 
-    fn read_u8(&mut self) -> Result<u8> {
-        Ok(self.read_bytes(1)?[0])
-    }
-
     pub(super) fn read_remaining(&mut self) -> Vec<u8> {
         let remaining = self.data.get(self.pos..).unwrap_or_default().to_vec();
         self.pos = self.data.len();
@@ -186,26 +183,47 @@ impl<'a> BinaryReader<'a> {
         })
     }
 
+    /// Reads a length as the reference's `readVarIntNumStrict(false)` does
+    /// (`ts-stack@edf6e03` `readVarIntNumStrict.ts`), through the one shared
+    /// canonical reader (`crate::auth::compact_size`): a non-canonical
+    /// (over-long) encoding and a value past `2^53 - 1` are refused in the
+    /// reference's words. `Certificate.fromBinary` reads every length this way
+    /// (`Certificate.ts:353,356,367,377`).
     fn read_varint(&mut self) -> Result<u64> {
-        let first = self.read_u8()?;
-        match first {
-            0..=0xfc => Ok(u64::from(first)),
-            0xfd => {
-                let bytes = self.read_bytes(2)?;
-                Ok(u64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
+        let rest = self.data.get(self.pos..).unwrap_or_default();
+        match compact_size::read(rest, false) {
+            Ok((value, width)) => {
+                self.pos += width;
+                // `signed` is false, so `value` is in `[0, MAX_SAFE_INTEGER]`.
+                Ok(value.cast_unsigned())
             }
-            0xfe => {
-                let bytes = self.read_bytes(4)?;
-                Ok(u64::from(u32::from_le_bytes([
-                    bytes[0], bytes[1], bytes[2], bytes[3],
-                ])))
-            }
-            0xff => {
-                let bytes = self.read_bytes(8)?;
-                Ok(u64::from_le_bytes([
-                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                ]))
+            Err(compact_size::Stop::Fault(error)) => Err(certificate_varint_refusal(error)),
+            Err(compact_size::Stop::Truncated) => {
+                // A truncated length stays `ReaderUnderflow`, the same refusal
+                // the byte reads reported before (#108); the reference's reader
+                // throws its own out-of-data error here.
+                let (needed, consumed) = match rest.first() {
+                    Some(0xfd) => (2, 1),
+                    Some(0xfe) => (4, 1),
+                    Some(0xff) => (8, 1),
+                    _ => (1, 0),
+                };
+                Err(Error::ReaderUnderflow {
+                    needed,
+                    available: rest.len().saturating_sub(consumed),
+                })
             }
         }
+    }
+}
+
+/// The shared canonical reader builds its refusals as [`Error::AuthError`]; a
+/// certificate reader's length refusal reads as [`Error::CertificateValidationError`],
+/// as the reader's other refusals do (the field count, name length and value
+/// length). The reference's words are unchanged.
+fn certificate_varint_refusal(fault: Error) -> Error {
+    match fault {
+        Error::AuthError(words) => Error::CertificateValidationError(words),
+        other => other,
     }
 }
