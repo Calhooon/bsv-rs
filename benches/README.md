@@ -235,7 +235,17 @@ every layout and the order file names the symbols of every relink. A layout is
 so a function of the tree, the toolchain, the lockfile and its seed; it is
 built in the scratch `CARGO_TARGET_DIR` and nothing of it is committed. The
 order files and each layout's bench binaries are kept under `<dir>`, and a
-layout whose binary equals layout 0's is refused. On every exit, the last
+layout whose binary equals layout 0's is refused. The bench binaries are the
+ones cargo names: `bench-compare --measure` writes the arguments it gave
+`cargo bench` to `cargo.json` in its output folder, and after each layout
+`measure.py` gives them again, before their `--`, to `cargo bench --no-run
+--message-format=json` in the same folder, with the same target folder and
+compiler wrapper, and reads the `executable` member of each bench's artifact
+message (cargo writes the benches under
+`target/release/deps` before cargo 1.100 and under `target/release/build`
+since); that query builds nothing, and an artifact it reports as built again,
+or an answer naming no bench, is refused in words. The comparison tool itself
+is the executable cargo names for it the same way. On every exit, the last
 layout measured or a failure on the way, `measure.py` touches the bench
 sources once more, so the next cargo build in that target folder (a plain
 `--measure` among them) compiles the benches as cargo builds them and never
@@ -808,8 +818,15 @@ names no layout; a `--measure` run records its layout (the settings it
 writes, one function) and a run of a layout proposes no baseline entry; the
 count starts at two; a plain `--ab` refuses runs of other layouts; and the
 scripts parse as Python 3.9, refuse an older one and a bad argument in words,
-and leave the bench sources newer than every binary they relinked, a run
-ended or failed.
+leave the bench sources newer than every binary they relinked, a run
+ended or failed, and take each bench executable and the comparison tool from
+cargo's JSON answer, under `target/release/deps` and under
+`target/release/build` alike (answers in the shape cargo 1.95 and 1.100.1
+write, paths shortened), refusing in words an answer that names none or a
+bench cargo built again, each query run in the tree with the measure's target
+folder and compiler wrapper. One more (`tests/measure_cargo_args.rs`) runs the
+binary's `--measure` with a stand-in `cargo` and holds that its `cargo.json`
+is exactly the arguments that `cargo` was given.
 Eleven (`tests/ab.rs`) run the binary: five more of #1247 (the differing corpus:
 exit 0 and exit 1 with the row's `NOT COMPARABLE` lines and its count in the
 verdict's line; nothing comparable: exit 2 in the tool's words, no `PASS`; a

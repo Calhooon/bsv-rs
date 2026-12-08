@@ -170,6 +170,17 @@ pub(crate) fn bench_args(targets: &[&str], settings: &Settings, only: &[String])
     args
 }
 
+/// The file of a `--measure` run's output folder that holds the arguments its `cargo bench`
+/// was given, a JSON array of strings in order (#1346): `tools/layouts/measure.py` asks cargo
+/// for the bench executables of that same build by them, never a guessed folder.
+pub(crate) const CARGO_ARGS_FILE: &str = "cargo.json";
+
+/// Writes `args` as [`CARGO_ARGS_FILE`] in `output`.
+pub(crate) fn record_args(output: &Path, args: &[String]) -> Result<()> {
+    std::fs::write(output.join(CARGO_ARGS_FILE), serde_json::to_vec(args)?)?;
+    Ok(())
+}
+
 /// Each candidate bench's inventory, listed by its own binary (`-- --list`), one bench a call
 /// so each id is known by the bench that holds it. Its own memory lines are not kept: a
 /// narrowed run judges times alone. A bench whose file the tree lacks lists

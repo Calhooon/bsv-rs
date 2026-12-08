@@ -546,10 +546,13 @@ TIMEOUT_METHOD = ("re-run once alone (its exact name by --re, its line by --in-d
 # leaves out the line's other mutants. The judge still requires the one mutant alone.
 REGEX_META = set("\\.+*?()|[]{}^$#&-~")
 # libtest's warning for a test past 60 seconds; cargo's line for each test binary it
-# runs (verbose, as cargo-mutants runs it: "Running `<target>/debug/deps/<bin> ...`");
+# runs (verbose, as cargo-mutants runs it: "Running `<target>/debug/deps/<bin> ...`" before
+# cargo 1.100, "Running `<target>/debug/build/<package>/<hash>/out/<bin> ...`" since; a
+# build script run from that folder is no test binary);
 # cargo-mutants' own line for the timeout it derived from the baseline (`debug.log`).
 HANGING_TEST = re.compile(r"^test (\S+) has been running for over \d+ seconds", re.MULTILINE)
-RUNNING_BINARY = re.compile(r"^\s*Running `[^`\s]*/deps/([^`\s/]+)", re.MULTILINE)
+RUNNING_BINARY = re.compile(
+    r"^\s*Running `[^`\s]*/(?:deps|out)/(?!build[-_]script[-_]build)([^`\s/]+)", re.MULTILINE)
 AUTO_TIMEOUT = re.compile(r"Auto-set test timeout to (\d+(?:\.\d+)?)s")
 
 

@@ -905,10 +905,10 @@ fn fresh_run(
         );
         benches
     };
+    let args = only::bench_args(&targets, &settings, only);
+    only::record_args(&output, &args)?;
     let mut command = Command::new("cargo");
-    command
-        .current_dir(repo)
-        .args(only::bench_args(&targets, &settings, only));
+    command.current_dir(repo).args(&args);
     command
         .env("CARGO_TARGET_DIR", &target)
         .env("CRITERION_HOME", output.join("criterion"))

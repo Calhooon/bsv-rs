@@ -10,8 +10,15 @@ order file `mkorder.py` draws from seed K over layout 0's binary: every bench bi
 layout 0 gets its order file under `DIR/order-K`, the benches' sources are touched (their
 modification time alone, no byte of the tree changes) so that cargo compiles those crates
 alone again and relinks them, and `rustc_order.py`, the compiler wrapper, hands each its file.
-Each layout's binaries are checked to differ from layout 0's, and kept under `DIR/bin`. A
-layout of a commit is so a function of its tree, the toolchain, the lockfile and K: the
+The bench executables of a layout are the ones cargo names: after each measure, the
+arguments its `cargo bench` was given (`DIR/layout-K/cargo.json`, written by `bench-compare`)
+are given again to `cargo bench --no-run --message-format=json` in the same folder, with the
+same target folder and compiler wrapper, and the `executable` member of each bench target's
+artifact message is read, never a folder guessed (cargo writes them in a folder of its own
+choice: `target/release/deps` before cargo 1.100, under `target/release/build` since). That
+query builds nothing: an artifact it reports as not fresh, or an answer naming no bench
+executable, is refused in words. Each layout's binaries are checked to differ from layout
+0's, and kept under `DIR/bin`. A layout of a commit is so a function of its tree, the toolchain, the lockfile and K: the
 scratch build in `CARGO_TARGET_DIR` (outside the checkout, as the tool asks) is all it makes,
 and nothing of a layout is committed. Judge the two sides by
 `bench-compare --layouts N --ab <A layout-0> <B layout-0> --ab <A layout-1> <B layout-1> ...`.
@@ -27,13 +34,13 @@ Python 3.9 or later (the `python3` a macOS host ships); an older one is refused 
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, Iterable, Iterator, NoReturn
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -67,21 +74,101 @@ def leave_as_built(tree: Path) -> None:
         os.utime(source)
 
 
-def bench_binaries(target: Path, since: float) -> dict[str, Path]:
-    """The bench executables cargo wrote since `since`, by crate name: the newest of each."""
+CARGO_ARGS_FILE = "cargo.json"
+
+
+def messages(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
+    """Cargo's JSON messages among `lines`: a line that opens with `{` and is no JSON object
+    is refused in words, never a traceback; any other line is skipped."""
+    for line in lines:
+        if not line.startswith("{"):
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            fail(f"cargo answered a line that is no JSON message: {line[:80]!r}")
+        if not isinstance(message, dict):
+            fail(f"cargo answered a line that is no JSON message: {line[:80]!r}")
+        yield message
+
+
+def cargo_query(record: Path) -> list[str]:
+    """The command that asks cargo where the benches of a measured build are: the arguments
+    `bench-compare` gave `cargo bench` (read from `record`, a JSON array of strings) before
+    their `--`, with `--no-run --message-format=json`."""
+    try:
+        args = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        fail(f"cannot read the measured cargo arguments {record}: {error}")
+    if not isinstance(args, list) or not args or args[0] != "bench" or not all(isinstance(a, str) for a in args):
+        fail(f"{record} holds no `cargo bench` arguments")
+    cut = args.index("--") if "--" in args else len(args)
+    return ["cargo", *args[:cut], "--no-run", "--message-format=json"]
+
+
+def bench_executables(lines: Iterable[str]) -> dict[str, Path]:
+    """The bench executables cargo's JSON messages name, by bench target: the `executable`
+    member of each `compiler-artifact` message whose target is a bench. A message of an
+    artifact cargo built (not `fresh`) is refused: the query was to build nothing."""
     found: dict[str, Path] = {}
-    deps = target / "release" / "deps"
-    if not deps.is_dir():
-        return found
-    for path in deps.iterdir():
-        name, _, tag = path.name.rpartition("-")
-        if not name or len(tag) != 16 or "." in path.name or not path.is_file():
+    for message in messages(lines):
+        if message.get("reason") != "compiler-artifact":
             continue
-        if not os.access(path, os.X_OK) or path.stat().st_mtime < since:
+        target = message.get("target") or {}
+        if "bench" not in (target.get("kind") or []):
             continue
-        if name not in found or path.stat().st_mtime > found[name].stat().st_mtime:
-            found[name] = path
+        name = target.get("name")
+        if not message.get("fresh"):
+            fail(f"cargo built the bench {name} again when asked where it is: "
+                 "the query is not the build that was measured")
+        executable = message.get("executable")
+        if not name or not executable:
+            continue
+        found[name] = Path(executable)
     return found
+
+
+def measured_executables(tree: Path, record: Path, env: dict[str, str], k: int) -> dict[str, Path]:
+    """The bench executables of layout `k`, as cargo names them for the build just measured."""
+    done = subprocess.run(
+        cargo_query(record), cwd=tree, env=env, stdout=subprocess.PIPE, text=True, check=True
+    )
+    found = bench_executables((done.stdout or "").splitlines())
+    if not found:
+        fail(f"cargo named no bench executable for layout {k}")
+    return found
+
+
+def built_binary(lines: Iterable[str], name: str) -> Path | None:
+    """The executable cargo's JSON messages name for the binary target `name`, if any."""
+    found = None
+    for message in messages(lines):
+        target = message.get("target") or {}
+        if (
+            message.get("reason") == "compiler-artifact"
+            and "bin" in (target.get("kind") or [])
+            and target.get("name") == name
+            and message.get("executable")
+        ):
+            found = Path(message["executable"])
+    return found
+
+
+def comparison_tool() -> Path:
+    """Builds `tools/bench-compare` and gives its executable, as cargo names it."""
+    done = subprocess.run(
+        [
+            "cargo", "build", "--locked", "--quiet", "--message-format=json",
+            "--manifest-path", str(REPO / "tools/bench-compare/Cargo.toml"),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    tool = built_binary((done.stdout or "").splitlines(), "bench-compare")
+    if tool is None:
+        fail("cargo named no executable for tools/bench-compare")
+    return tool
 
 
 def main(argv: list[str]) -> None:
@@ -117,18 +204,18 @@ def main(argv: list[str]) -> None:
         tree = REPO
     if sys.platform != "darwin":
         fail("the layouts are drawn with ld64's order file: run on macOS")
-    target_text = os.environ.get("CARGO_TARGET_DIR")
-    if not target_text:
+    if not os.environ.get("CARGO_TARGET_DIR"):
         fail("set CARGO_TARGET_DIR outside the checkout")
-    target = Path(str(target_text)).resolve()
     out.mkdir(parents=True)
     (out / "bin").mkdir()
-    subprocess.run(
-        ["cargo", "build", "--locked", "--quiet", "--manifest-path", str(REPO / "tools/bench-compare/Cargo.toml")],
-        check=True,
+    tool = comparison_tool()
+    # One target folder for the comparison tool (which resolves it against this folder) and
+    # for the query run in the tree: a relative CARGO_TARGET_DIR is resolved here, once.
+    env = dict(
+        os.environ,
+        CARGO_TARGET_DIR=str(Path(os.environ["CARGO_TARGET_DIR"]).resolve()),
+        RUSTC_WRAPPER=str(HERE / "rustc_order.py"),
     )
-    tool = target / "debug" / "bench-compare"
-    env = dict(os.environ, RUSTC_WRAPPER=str(HERE / "rustc_order.py"))
     zero: dict[str, Path] = {}
     try:
         for k in range(n):
@@ -148,13 +235,10 @@ def main(argv: list[str]) -> None:
                         fail(f"no source {source} for the bench binary {name}")
                     os.utime(source)
             env["BSV_LAYOUT_ORDER_DIR"] = str(orders)
-            since = time.time() - 1
             command = [str(tool), "--measure", "--layout", str(k), "--output", str(out / f"layout-{k}"), *rest]
             subprocess.run(command, check=True, env=env)
-            built = bench_binaries(target, since)
+            built = measured_executables(tree, out / f"layout-{k}" / CARGO_ARGS_FILE, env, k)
             if k == 0:
-                if not built:
-                    fail("layout 0 built no bench binary")
                 for name, binary in built.items():
                     zero[name] = out / "bin" / f"{name}-L0"
                     shutil.copy2(binary, zero[name])

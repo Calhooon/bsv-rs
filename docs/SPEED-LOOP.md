@@ -132,10 +132,12 @@ builds); the least of three layouts a side named none (the largest difference
 left over 50 ns in both attempts +2.4%). Of three slowdowns planted in the
 code and read at +5.1 to +5.6%, one build a side named one and the least of
 three named all three; neither named one read at +2 to +3%, which the 5% share
-leaves out by design. One judgement of every row takes about 129 minutes on
-that host, against about 43 with one build a side. The entries of the table
-measured before that day stand as measured, under the rule of one build a
-side. The measurement's parameters and tables are
+leaves out by design. One judgement of that measurement's 146 rows (every
+instrument of its table "The minutes") took about 129 minutes on that host,
+against about 43 with one build a side; a judgement of the whole bench
+inventory takes three times the minutes of one build a side of it. The
+entries of the table measured before that day stand as measured, under the
+rule of one build a side. The measurement's parameters and tables are
 [SPEED-LOOP-LAYOUTS.md](SPEED-LOOP-LAYOUTS.md).
 
 | Verdict | When |

@@ -261,3 +261,17 @@ fn an_ab_over_runs_narrowed_alike_judges_the_named_rows_1183() {
         Outcome::Again
     );
 }
+
+#[test]
+fn a_runs_cargo_arguments_are_recorded_in_order_1346() {
+    let targets = ["hash_bench", "beef_stream"];
+    let args = only::bench_args(&targets, &Settings::default(), &["a/b".to_string()]);
+    let dir = std::env::temp_dir().join(format!("bench-compare-args-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    only::record_args(&dir, &args).unwrap();
+    let text = std::fs::read(dir.join(only::CARGO_ARGS_FILE)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let read: Vec<String> = serde_json::from_slice(&text).unwrap();
+    assert_eq!(read, args);
+    assert_eq!(only::CARGO_ARGS_FILE, "cargo.json");
+}
