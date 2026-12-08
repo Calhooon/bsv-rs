@@ -19,6 +19,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `options.rs` | `KVStoreGetOptions`, `KVStoreSetOptions`, `KVStoreRemoveOptions`, moved from `types.rs` by #843d8c for its line ceiling and re-exported there; each `#[non_exhaustive]`, built by `new()`/`default()` and the setters it had |
 | `local.rs` | LocalKVStore with single-attempt mutations; tests in local_tests.rs |
 | `global.rs` | GlobalKVStore implementation with SyncHistorian history building; `set` refuses an empty value (`KvStoreInvalidValue`), and a key, value or tags its reader would refuse (`token_validation::writable`), before the wallet is asked; the broadcaster it builds for itself is handed the store's resolver (#815) |
+| `global_query.rs` | The store's overlay read, moved whole from `global.rs` for its line ceiling: `query_overlay` (the `ls_kvstore` lookup, each output's subject read under the configured parse budget, its signature verified, interpreted and filtered) and `build_entry_history` (the `SyncHistorian` walk of an entry's ancestry); each `pub(super)`, the one change the move makes |
 | `bound.rs`, `bound/action.rs`, `bound/checks.rs` | Shared owned create/sign boundary: request and signer binding, result validation, carried options and abort (#341/#342) |
 | `global_actions.rs` | #343: exact authenticated namespace, merged token BEEF, reference writer; #340: one replacement script and fresh selection on each shared-rule retry; #816: the token locked through `PushDrop::lock_with_wallet`, the key asked and read before the signature (`GlobalKVStore.ts:298-304`) |
 | `local_actions.rs` | #343: replace/remove every listed token; #340: one attempt per removal batch; #478: reference descriptions and unique-token result; #479: refuse an empty page under a positive total; #483: cap at two rounds (at most three listings and two spends for any wallet), with the shrinking guard beneath (one current token per key plus one written during the first round); #479 and #483 both stated reference divergences |
@@ -881,10 +882,11 @@ A `None` context still reads any key, where the reference answers nothing:
 this crate's own door, the one residue of the #544 row. Pinned by
 `tests/kvstore_context_controller_843.rs` (the recorded `kvstore` group of
 `vectors/token_envelope_544.json`, whose context names the controller) and
-the unit test `the_history_walk_keeps_to_the_entrys_controller_843`. The
-store's query reads its subject unlinked (`from_beef_subject`, #749's fold2),
-so at that door the walk reaches the subject alone today (read, not run;
-recorded in `docs/lanes/fix-843-structs.md`).
+the unit tests `the_history_walk_keeps_to_the_entrys_controller_843` and
+`the_history_walk_keeps_to_the_key_of_the_entry`. The store's query reads its
+subject unlinked (`from_beef_subject`, #749's fold2), so at that door the walk
+reaches the subject alone today (run by
+`the_kvstore_query_door_links_nothing_behaviourally`, `tests/beef_link_doors.rs`).
 
 ### History Building
 
