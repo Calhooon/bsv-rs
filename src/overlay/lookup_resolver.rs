@@ -268,6 +268,13 @@ impl LookupResolver {
             }
         }
 
+        self.lead_discovery(service, now).await
+    }
+
+    /// The discovery a caller leads when no cached list and no request in
+    /// flight answers it: registered as in flight (or, when another request
+    /// started meanwhile, that request's result awaited), then discovered.
+    async fn lead_discovery(&self, service: &str, now: u64) -> Result<Vec<String>> {
         // No cache, no in-flight request - start a new one with coalescing
         let (tx, _rx) = watch::channel(None);
 
@@ -298,6 +305,17 @@ impl LookupResolver {
             }
         }
 
+        self.discover_and_cache(service, now, tx).await
+    }
+
+    /// The leader's discovery: its result handed to every waiter, the hosts
+    /// cached on success and answered with the additional hosts.
+    async fn discover_and_cache(
+        &self,
+        service: &str,
+        now: u64,
+        tx: watch::Sender<InFlightResult>,
+    ) -> Result<Vec<String>> {
         // Discover hosts via SLAP, the additional hosts admitted beside a refusal
         let result =
             self.beside_additional_hosts(service, self.find_competent_hosts(service).await);

@@ -108,44 +108,59 @@ impl LookupResolver {
         let mut sources: Vec<Vec<String>> = Vec::new();
 
         while let Some((tracker, result, elapsed)) = answers.next().await {
-            match result {
-                Ok(LookupAnswer::OutputList { outputs }) => {
-                    self.reputation_tracker.record_success(&tracker, elapsed);
-
-                    // A refused output is skipped, the tracker still a
-                    // success, as the reference's `continue` (`:2197-2213`,
-                    // #786), before the tracker's share is counted.
-                    let named = outputs.iter().filter_map(|output| {
-                        Error::read_or_skip(self.parse_slap_token(output, service))
-                    });
-                    sources.push(earliest_distinct(named, share));
-                }
-                // A tracker's question is the reference's tracked call too
-                // (`ts-stack@edf6e03` `LookupResolver.ts:1974`, #762): a
-                // freeform answer neutral, a formula one a failure (`:2399-2405`).
-                Ok(LookupAnswer::Freeform { .. }) => {}
-                Ok(LookupAnswer::Formula { .. }) => self
-                    .reputation_tracker
-                    .record_failure(&tracker, Some("Invalid lookup response")),
-                // A resource limit is neutral: nothing recorded (`:2415`, #775).
-                // A parse-budget decline is local policy, neutral too: the
-                // default facilitator names it `beefParseBudget` as an
-                // `OverlayResourceLimit`, an injected one may answer
-                // `BeefResourceLimit` (bsv-rs#1390).
-                Err(Error::OverlayResourceLimit(_) | Error::BeefResourceLimit(_)) => {}
-                // A rejection of the request's form is neutral for a tracker
-                // too (`ts-stack@57c5f130` `LookupResolver.ts:2052`, `:2494`, #1070)
-                Err(Error::OverlayLookupRejected(_)) => {}
-                Err(e) => {
-                    self.reputation_tracker
-                        .record_failure(&tracker, Some(&e.to_string()));
-                }
-            }
+            self.take_tracker_answer(&tracker, result, elapsed, service, share, &mut sources);
         }
 
         Ok(earliest_distinct(
             sources.into_iter().flatten(),
             self.limits.max_hosts,
         ))
+    }
+
+    /// One tracker's answer to the discovery, as it arrives: its hosts
+    /// pushed to `sources` and the tracker accounted as a host is (#760,
+    /// #762, #775, #786, #1070).
+    fn take_tracker_answer(
+        &self,
+        tracker: &str,
+        result: Result<LookupAnswer>,
+        elapsed: u64,
+        service: &str,
+        share: usize,
+        sources: &mut Vec<Vec<String>>,
+    ) {
+        match result {
+            Ok(LookupAnswer::OutputList { outputs }) => {
+                self.reputation_tracker.record_success(tracker, elapsed);
+
+                // A refused output is skipped, the tracker still a
+                // success, as the reference's `continue` (`:2197-2213`,
+                // #786), before the tracker's share is counted.
+                let named = outputs.iter().filter_map(|output| {
+                    Error::read_or_skip(self.parse_slap_token(output, service))
+                });
+                sources.push(earliest_distinct(named, share));
+            }
+            // A tracker's question is the reference's tracked call too
+            // (`ts-stack@edf6e03` `LookupResolver.ts:1974`, #762): a
+            // freeform answer neutral, a formula one a failure (`:2399-2405`).
+            Ok(LookupAnswer::Freeform { .. }) => {}
+            Ok(LookupAnswer::Formula { .. }) => self
+                .reputation_tracker
+                .record_failure(tracker, Some("Invalid lookup response")),
+            // A resource limit is neutral: nothing recorded (`:2415`, #775).
+            // A parse-budget decline is local policy, neutral too: the
+            // default facilitator names it `beefParseBudget` as an
+            // `OverlayResourceLimit`, an injected one may answer
+            // `BeefResourceLimit` (bsv-rs#1390).
+            Err(Error::OverlayResourceLimit(_) | Error::BeefResourceLimit(_)) => {}
+            // A rejection of the request's form is neutral for a tracker
+            // too (`ts-stack@57c5f130` `LookupResolver.ts:2052`, `:2494`, #1070)
+            Err(Error::OverlayLookupRejected(_)) => {}
+            Err(e) => {
+                self.reputation_tracker
+                    .record_failure(tracker, Some(&e.to_string()));
+            }
+        }
     }
 }

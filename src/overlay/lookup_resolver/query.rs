@@ -164,49 +164,18 @@ impl LookupResolver {
     ) -> Result<LookupAnswer> {
         // Find hosts that can answer this query
         let hosts = self.get_competent_hosts(&question.service).await?;
-        // The query's admission past `seen` and `maxHosts` (`:1842-1849`, #785)
-        let hosts = earliest_distinct(hosts, self.limits.max_hosts);
-
-        if hosts.is_empty() {
-            return Err(Error::OverlayError(format!(
-                "No competent {} hosts found by the SLAP trackers for lookup service: {}",
-                self.network_preset_str(),
-                question.service
-            )));
-        }
-
-        // Rank hosts by reputation, filtering out those in backoff
-        let now = now_ms();
-        let ranked = self.reputation_tracker.rank_hosts(&hosts);
-        let available: Vec<_> = ranked
-            .iter()
-            .filter(|h| h.entry.backoff_until <= now)
-            .map(|h| h.entry.host.clone())
-            .collect();
-
-        if available.is_empty() {
-            let soonest = ranked
-                .iter()
-                .map(|h| h.entry.backoff_until)
-                .min()
-                .unwrap_or(0);
-            let wait_ms = soonest.saturating_sub(now);
-            return Err(Error::OverlayError(format!(
-                "All lookup service {} hosts are backing off for approximately {}ms due to repeated failures.",
-                question.service, wait_ms
-            )));
-        }
+        let available = self.available_hosts(question, hosts)?;
 
         // Query all available hosts in parallel
         // A slot emptied when an agreeing copy displaces a lying one (#796).
-        let mut all_outputs: Vec<Option<OutputListItem>> = Vec::new();
+        let all_outputs: Vec<Option<OutputListItem>> = Vec::new();
         // The key to the held copy's slot in `all_outputs` and whether its
         // hint disagrees with its subject (#796).
-        let mut seen_outputs: SeededHashMap<String, (usize, bool)> = SeededHashMap::default();
+        let seen_outputs: SeededHashMap<String, (usize, bool)> = SeededHashMap::default();
 
         // The query's byte budget, shared by its hosts (`:1624-1631`, #775)
         let budget = LookupByteBudget::new(self.limits.max_total_bytes);
-        let mut retained = 0usize;
+        let retained = 0usize;
 
         let futures: Vec<_> = available
             .iter()
@@ -240,6 +209,20 @@ impl LookupResolver {
 
         let results = futures::future::join_all(futures).await;
 
+        self.merge_answers(results, all_outputs, seen_outputs, retained)
+            .await
+    }
+
+    /// The hosts' answers, in rank order, accounted for their hosts'
+    /// reputation and merged under the query's retained-byte limit (#760,
+    /// #775, #1070); the answer is the merged output list.
+    async fn merge_answers(
+        &self,
+        results: Vec<(String, Result<LookupAnswer>, u64)>,
+        mut all_outputs: Vec<Option<OutputListItem>>,
+        mut seen_outputs: SeededHashMap<String, (usize, bool)>,
+        mut retained: usize,
+    ) -> Result<LookupAnswer> {
         for (host, result, elapsed) in results {
             match result {
                 Ok(answer) => {
@@ -267,57 +250,8 @@ impl LookupResolver {
                     }
                     retained += bytes;
 
-                    match answer {
-                        LookupAnswer::OutputList { outputs } => {
-                            // Deduplicate using TX memoization (txId.outputIndex as unique key)
-                            for output in outputs {
-                                // Skip outputs with invalid BEEF (can't parse)
-                                let Some(tx_id) = self.get_or_cache_tx_id(&output.beef).await
-                                else {
-                                    continue;
-                                };
-                                let disagrees = hint_disagrees(output.txid.as_deref(), &tx_id);
-                                if disagrees {
-                                    self.hint_contradictions.fetch_add(1, Ordering::Relaxed);
-                                }
-                                let uniq_key = format!("{}.{}", tx_id, output.output_index);
-                                match seen_outputs.get_mut(&uniq_key) {
-                                    None => {
-                                        seen_outputs
-                                            .insert(uniq_key, (all_outputs.len(), disagrees));
-                                        all_outputs.push(Some(output));
-                                    }
-                                    // A held copy whose hint lies is displaced by the
-                                    // first agreeing (or hintless) one (#796), which
-                                    // takes its own arrival's place: the reference drops
-                                    // the lying copy (`LookupResolver.ts:2229,2235`) and
-                                    // keys the agreeing one when it arrives (`:1106-1112`),
-                                    // so this answer less its kept lone liars is the
-                                    // reference's copies, and its order while the hosts
-                                    // answer in rank order (the reference merges in
-                                    // completion order, `:1501-1502`).
-                                    Some((slot, held_disagrees))
-                                        if *held_disagrees && !disagrees =>
-                                    {
-                                        all_outputs[*slot] = None;
-                                        *slot = all_outputs.len();
-                                        *held_disagrees = false;
-                                        all_outputs.push(Some(output));
-                                    }
-                                    // Otherwise the earlier copy stays (`:1107`).
-                                    Some(_) => {}
-                                }
-                            }
-                        }
-                        // A freeform answer is counted by the reference's
-                        // session and never answered (`recordFreeformAnswer`,
-                        // `:1085-1087`, from `:1512`; the session's
-                        // `snapshot`, `:1123-1135`, and `queryDetailed`'s
-                        // answer, `:1445-1450`, an output list), so it
-                        // contributes nothing here (#815); a formula answer
-                        // is a failure already recorded above.
-                        LookupAnswer::Freeform { .. } | LookupAnswer::Formula { .. } => {}
-                    }
+                    self.merge_list(answer, &mut seen_outputs, &mut all_outputs)
+                        .await;
                 }
                 // A resource limit is neutral: nothing recorded for the
                 // host (`:2415`, `:1764-1767`, #775); a rejection of this
@@ -345,5 +279,108 @@ impl LookupResolver {
         Ok(LookupAnswer::OutputList {
             outputs: all_outputs.into_iter().flatten().collect(),
         })
+    }
+
+    /// One host's answer merged into the query's answer: each output of a
+    /// list whose BEEF parses merged by its outpoint (`txId.outputIndex`),
+    /// a held lying copy displaced by an agreeing one (#796), a freeform or
+    /// formula answer contributing nothing (#815).
+    async fn merge_list(
+        &self,
+        answer: LookupAnswer,
+        seen_outputs: &mut SeededHashMap<String, (usize, bool)>,
+        all_outputs: &mut Vec<Option<OutputListItem>>,
+    ) {
+        match answer {
+            LookupAnswer::OutputList { outputs } => {
+                // Deduplicate using TX memoization (txId.outputIndex as unique key)
+                for output in outputs {
+                    // Skip outputs with invalid BEEF (can't parse)
+                    let Some(tx_id) = self.get_or_cache_tx_id(&output.beef).await else {
+                        continue;
+                    };
+                    let disagrees = hint_disagrees(output.txid.as_deref(), &tx_id);
+                    if disagrees {
+                        self.hint_contradictions.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let uniq_key = format!("{}.{}", tx_id, output.output_index);
+                    match seen_outputs.get_mut(&uniq_key) {
+                        None => {
+                            seen_outputs.insert(uniq_key, (all_outputs.len(), disagrees));
+                            all_outputs.push(Some(output));
+                        }
+                        // A held copy whose hint lies is displaced by the
+                        // first agreeing (or hintless) one (#796), which
+                        // takes its own arrival's place: the reference drops
+                        // the lying copy (`LookupResolver.ts:2229,2235`) and
+                        // keys the agreeing one when it arrives (`:1106-1112`),
+                        // so this answer less its kept lone liars is the
+                        // reference's copies, and its order while the hosts
+                        // answer in rank order (the reference merges in
+                        // completion order, `:1501-1502`).
+                        Some((slot, held_disagrees)) if *held_disagrees && !disagrees => {
+                            all_outputs[*slot] = None;
+                            *slot = all_outputs.len();
+                            *held_disagrees = false;
+                            all_outputs.push(Some(output));
+                        }
+                        // Otherwise the earlier copy stays (`:1107`).
+                        Some(_) => {}
+                    }
+                }
+            }
+            // A freeform answer is counted by the reference's
+            // session and never answered (`recordFreeformAnswer`,
+            // `:1085-1087`, from `:1512`; the session's
+            // `snapshot`, `:1123-1135`, and `queryDetailed`'s
+            // answer, `:1445-1450`, an output list), so it
+            // contributes nothing here (#815); a formula answer
+            // is a failure `merge_answers` has already recorded.
+            LookupAnswer::Freeform { .. } | LookupAnswer::Formula { .. } => {}
+        }
+    }
+
+    /// The hosts a query asks (#785): the competent ones at their earliest
+    /// occurrence, at most `limits.max_hosts`, ranked by reputation and
+    /// those backing off left out; none found, or every one backing off,
+    /// refuses the query (#769).
+    fn available_hosts(
+        &self,
+        question: &LookupQuestion,
+        hosts: Vec<String>,
+    ) -> Result<Vec<String>> {
+        // The query's admission past `seen` and `maxHosts` (`:1842-1849`, #785)
+        let hosts = earliest_distinct(hosts, self.limits.max_hosts);
+
+        if hosts.is_empty() {
+            return Err(Error::OverlayError(format!(
+                "No competent {} hosts found by the SLAP trackers for lookup service: {}",
+                self.network_preset_str(),
+                question.service
+            )));
+        }
+
+        // Rank hosts by reputation, filtering out those in backoff
+        let now = now_ms();
+        let ranked = self.reputation_tracker.rank_hosts(&hosts);
+        let available: Vec<_> = ranked
+            .iter()
+            .filter(|h| h.entry.backoff_until <= now)
+            .map(|h| h.entry.host.clone())
+            .collect();
+
+        if available.is_empty() {
+            let soonest = ranked
+                .iter()
+                .map(|h| h.entry.backoff_until)
+                .min()
+                .unwrap_or(0);
+            let wait_ms = soonest.saturating_sub(now);
+            return Err(Error::OverlayError(format!(
+                "All lookup service {} hosts are backing off for approximately {}ms due to repeated failures.",
+                question.service, wait_ms
+            )));
+        }
+        Ok(available)
     }
 }

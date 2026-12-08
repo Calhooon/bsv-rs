@@ -18,8 +18,16 @@
 //! closure that ignores its argument among them), `if let Ok`/`let Ok`, a
 //! `match` with an `Err(_)` or `_` arm or with no arm naming the decline, a
 //! binding never propagated nor skipped. `EXEMPT` names each site where a refusal is the
-//! design, with its reason. The census (`SITES`) counts every site read, so
-//! a new one is seen on its pull request.
+//! design, with its reason. `HANDED` names each site whose bound value is
+//! handed to another function of the same file that matches it under the
+//! same name: the call's own chain is judged where it stands, as at any
+//! site (a decline dropped there is refused), and the binding left is
+//! followed by its text to that function (held in the tuple the request's
+//! future answers, the function called after the site, the same name bound
+//! there before its `match`), whose arms are judged as a match at the site
+//! is. A chain written over lines is read back to its receiver on the line
+//! above. The census (`SITES`) counts every site read, so a new one is seen
+//! on its pull request.
 //!
 //! What it cannot see, stated: a function reached through a trait method's
 //! dispatch (the lookup facilitator's answer, judged at the resolver by its
@@ -103,13 +111,144 @@ const EXEMPT: &[(&str, &str, &str, &str)] = &[(
      depend on it",
 )];
 
-/// The sites the scan reads on this tree, by how each is handled.
+/// A site whose bound value is matched in another function of its file:
+/// (file, enclosing function, callee, the binding, the function that
+/// matches it under that name). The lookup resolver's answers are bound in
+/// the request's future and matched where each answer is taken (#1325).
+/// Two sites, each read by the scan (`every_handed_site_is_one_the_scan_reads_1325`).
+const HANDED: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "src/overlay/lookup_resolver/discovery.rs",
+        "find_competent_hosts",
+        "lookup_bounded",
+        "result",
+        "take_tracker_answer",
+    ),
+    (
+        "src/overlay/lookup_resolver/query.rs",
+        "query_with_text",
+        "lookup_bounded",
+        "result",
+        "merge_answers",
+    ),
+];
+
+/// The arms of `match <binding> {` in the function `handler` of `fns`:
+/// `None` when they keep the decline, else why not.
+fn judge_handed(b: &[u8], fns: &[Function], binding: &str, handler: &str) -> Option<String> {
+    let Some(f) = fns.iter().find(|f| f.name == handler) else {
+        return Some(format!("the handler `{handler}` is not in the file"));
+    };
+    let body = String::from_utf8_lossy(&b[f.body.0..=f.body.1]).to_string();
+    let needle = format!("match {binding} {{");
+    let Some(p) = body.find(&needle) else {
+        return Some(format!("`{handler}` holds no `{needle}`"));
+    };
+    let open = f.body.0 + p + needle.len() - 1;
+    let arms = String::from_utf8_lossy(&b[open..=close_of(b, open)]).to_string();
+    if !arms.contains("Err(") {
+        return Some(format!(
+            "`{handler}`'s match on `{binding}` names no `Err` arm"
+        ));
+    }
+    judge_arms(&arms)
+}
+
+/// `name` held in a tuple of `text` (`(name, ..`, `.., name, ..`,
+/// `.., name)`), as a whole identifier.
+fn in_tuple(text: &str, name: &str) -> bool {
+    [
+        format!("({name},"),
+        format!(", {name},"),
+        format!(", {name})"),
+    ]
+    .iter()
+    .any(|form| text.contains(form.as_str()))
+}
+
+/// How a `HANDED` site's bound value reaches its handler, read from the
+/// text: the binding is held in a tuple after the call (the request's
+/// future answers it), the enclosing function calls the handler after the
+/// call, and the handler binds the same name (a parameter or a tuple
+/// pattern) before its `match`. `None` when all three hold, else which
+/// does not.
+fn reaches(b: &[u8], after: usize, f: &Function, binding: &str, handler: &str) -> Option<String> {
+    let rest = String::from_utf8_lossy(&b[after..f.body.1]).to_string();
+    if !in_tuple(&rest, binding) {
+        return Some(format!("`{binding}` is held in no tuple after the call"));
+    }
+    if !rest.contains(&format!("{handler}(")) {
+        return Some(format!("`{}` calls no `{handler}` after the call", f.name));
+    }
+    let text = String::from_utf8_lossy(b).to_string();
+    let Some(head) = text.find(&format!("fn {handler}(")) else {
+        return Some(format!("the handler `{handler}` is not in the file"));
+    };
+    let Some(m) = text[head..].find(&format!("match {binding} {{")) else {
+        return Some(format!("`{handler}` holds no `match {binding} {{`"));
+    };
+    let before = &text[head..head + m];
+    if before.contains(&format!("let {binding} =")) {
+        return Some(format!(
+            "`{handler}` binds `{binding}` again before its match"
+        ));
+    }
+    if !(before.contains(&format!("{binding}:")) || in_tuple(before, binding)) {
+        return Some(format!(
+            "`{handler}` does not bind `{binding}` before its match"
+        ));
+    }
+    None
+}
+
+/// A call judged where it stands, or, for a `HANDED` site, by its own chain
+/// and then by the match of the function its bound value is handed to: a
+/// decline dropped at the call (a `map_err` that loses it, `.ok()`, an
+/// `unwrap_or*`, `let _`, a wildcard arm) is refused where it stands, and
+/// only the binding handed on is read in the handler, once the text shows
+/// it reaches the handler (`reaches`).
+fn judge_site(
+    rel: &str,
+    b: &[u8],
+    fns: &[Function],
+    f: &Function,
+    callee: &str,
+    (at, paren): (usize, usize),
+) -> (&'static str, Option<String>) {
+    let here = judge(b, at, paren, f.body);
+    let handed = HANDED
+        .iter()
+        .find(|(file, func, name, _, _)| *file == rel && *func == f.name && *name == callee);
+    let Some((_, _, _, binding, handler)) = handed else {
+        return here;
+    };
+    // The call's own chain is judged where it stands: only the binding
+    // handed on is read in the handler.
+    let handed_on = format!("`let {binding}` never propagated");
+    if here.0 == "refused" && here.1.as_deref() != Some(handed_on.as_str()) {
+        return here;
+    }
+    let (_, after) = tail(b, close_of(b, paren));
+    let refusal =
+        reaches(b, after, f, binding, handler).or_else(|| judge_handed(b, fns, binding, handler));
+    (
+        if refusal.is_none() {
+            "match"
+        } else {
+            "refused"
+        },
+        refusal,
+    )
+}
+
+/// The sites the scan reads on this tree, by how each is handled; the two
+/// `HANDED` sites are among those read as `match`.
 const SITES: &[(&str, usize)] = &[
     ("bound", 6),
     ("exempt", 1),
     ("kept", 10),
     ("match", 4),
-    ("propagated", 47),
+    ("propagated", 49),
     ("skip", 8),
 ];
 
@@ -373,6 +512,10 @@ fn expression_start(b: &[u8], name_at: usize) -> usize {
         } else {
             return s;
         }
+        // A chain written over lines: the receiver ends a line above.
+        while s > 0 && b[s - 1].is_ascii_whitespace() {
+            s -= 1;
+        }
         if s > 0 && b[s - 1] == b')' {
             // A receiver ending in a call: back over its brackets.
             let mut depth = 0i32;
@@ -527,7 +670,7 @@ fn judge(
                 );
             }
             "ok" | "err" | "is_err" | "is_ok" | "unwrap_or" | "unwrap_or_default"
-            | "unwrap_or_else" => {
+            | "unwrap_or_else" | "or" | "or_else" | "map_or" | "map_or_else" => {
                 if link == "ok"
                     && enclosing_call(b, start, body.0).as_deref() == Some("read_or_skip")
                 {
@@ -731,7 +874,7 @@ fn watched(files: &[(String, String)]) -> BTreeSet<String> {
     let mut names: BTreeSet<String> = DOORS.iter().map(|d| d.to_string()).collect();
     loop {
         let mut grown = names.clone();
-        for (_, text) in files {
+        for (rel, text) in files {
             let b = text.as_bytes();
             let (fns, idents) = (functions(b), identifiers(b));
             for name in &names {
@@ -743,7 +886,7 @@ fn watched(files: &[(String, String)]) -> BTreeSet<String> {
                     else {
                         continue;
                     };
-                    let (handling, _) = judge(b, at, paren, f.body);
+                    let (handling, _) = judge_site(rel, b, &fns, f, name, (at, paren));
                     if matches!(handling, "propagated" | "kept" | "match" | "bound")
                         && !GENERIC.contains(&f.name.as_str())
                     {
@@ -774,7 +917,7 @@ fn sites(files: &[(String, String)]) -> Vec<Site> {
                 else {
                     continue;
                 };
-                let (mut handling, refusal) = judge(b, at, paren, f.body);
+                let (mut handling, refusal) = judge_site(rel, b, &fns, f, name, (at, paren));
                 let exempt = EXEMPT.iter().any(|(file, func, callee, _)| {
                     *file == rel && *func == f.name && callee == name
                 });
@@ -853,6 +996,172 @@ fn every_exempt_site_is_one_the_scan_reads_1390() {
             "the exempt site {file} `{func}` -> `{callee}` is read nowhere"
         );
     }
+}
+
+#[test]
+fn every_handed_site_is_one_the_scan_reads_1325() {
+    let files = sources();
+    let found = sites(&files);
+    for (file, func, callee, _, handler) in HANDED {
+        assert!(
+            found.iter().any(|s| s.file == *file
+                && s.function == *func
+                && s.callee == *callee
+                && s.handling == "match"),
+            "the handed site {file} `{func}` -> `{callee}`, matched in `{handler}`, is read nowhere"
+        );
+    }
+    let handed = found
+        .iter()
+        .filter(|s| {
+            HANDED.iter().any(|(file, func, callee, _, _)| {
+                s.file == *file && s.function == *func && s.callee == *callee
+            })
+        })
+        .count();
+    assert_eq!(handed, HANDED.len(), "each handed row names one site");
+    assert_eq!(HANDED.len(), 2);
+    assert_eq!(found.len(), SITES.iter().map(|(_, n)| n).sum::<usize>());
+    assert_eq!(found.len(), 78);
+}
+
+#[test]
+fn a_handed_value_matched_with_a_wildcard_is_refused_1325() {
+    let src = "fn handler(result: u8) { match result { Ok(v) => {} Err(_) => {} } }\n";
+    let b = src.as_bytes();
+    let fns = functions(b);
+    assert!(judge_handed(b, &fns, "result", "handler").is_some());
+    assert!(judge_handed(b, &fns, "result", "absent").is_some());
+    let kept = "fn handler(result: u8) { match result { Ok(v) => {} \
+                Err(Error::BeefResourceLimit(_)) => {} Err(e) => {} } }\n";
+    let b = kept.as_bytes();
+    let fns = functions(b);
+    assert_eq!(judge_handed(b, &fns, "result", "handler"), None);
+}
+
+/// A `HANDED` site planted in the file and function its row names: `call`
+/// is the statement that binds the answer in the request's future,
+/// `rest` what follows the future in the enclosing function, `handler` the
+/// handler's signature and body. The judgment of the call of
+/// `lookup_bounded` there.
+fn handed_judged(call: &str, rest: &str, handler: &str) -> (&'static str, Option<String>) {
+    let src = format!(
+        "fn query_with_text() -> Result<u8> {{ let futures = available.iter().map(|host| \
+         async move {{ {call} (host, result, elapsed) }}).collect(); {rest} }}\n{handler}\n"
+    );
+    let masked = without_tests(&mask(&src));
+    let b = masked.as_bytes();
+    let (fns, idents) = (functions(b), identifiers(b));
+    let f = fns.iter().find(|f| f.name == "query_with_text").unwrap();
+    let calls = calls_of(b, &idents, "lookup_bounded");
+    assert_eq!(calls.len(), 1, "one planted call");
+    judge_site(
+        "src/overlay/lookup_resolver/query.rs",
+        b,
+        &fns,
+        f,
+        "lookup_bounded",
+        calls[0],
+    )
+}
+
+const HANDED_REST: &str =
+    "let results = join_all(futures).await; self.merge_answers(results).await";
+const HANDED_HANDLER: &str = "async fn merge_answers(&self, results: R) -> Result<u8> { \
+     for (host, result, elapsed) in results { match result { Ok(v) => {} \
+     Err(Error::BeefResourceLimit(_)) => {} Err(e) => {} } } Ok(1) }";
+const HANDED_CALL: &str = "let result = facilitator.lookup_bounded(&host, &question).await\
+     .and_then(|answer| { options.assert_tracked_answer(&answer)?; Ok(answer) });";
+
+#[test]
+fn a_handed_site_is_read_as_its_handlers_match_1325() {
+    assert_eq!(
+        handed_judged(HANDED_CALL, HANDED_REST, HANDED_HANDLER),
+        ("match", None)
+    );
+}
+
+#[test]
+fn a_handed_site_whose_call_drops_the_decline_is_refused_1325() {
+    let call = "facilitator.lookup_bounded(&host, &question).await";
+    for (form, why) in [
+        (
+            format!("let result = {call}.map_err(|e| Error::OverlayError(e.to_string()));"),
+            "`.map_err(|e| Error::OverlayError(e.to_string()))` does not keep the decline",
+        ),
+        (
+            format!("let result = {call}.ok();"),
+            "`.ok()` discards the error",
+        ),
+        (
+            format!("let result = {call}.unwrap_or(empty);"),
+            "`.unwrap_or()` discards the error",
+        ),
+        (
+            format!("let result = {call}.unwrap_or_default();"),
+            "`.unwrap_or_default()` discards the error",
+        ),
+        (
+            format!("let result = {call}.or_else(|_| Ok(empty));"),
+            "`.or_else()` discards the error",
+        ),
+        (
+            format!("let _ = {call}; let result = Ok(empty);"),
+            "`let _` never propagated",
+        ),
+        (
+            format!("let result = match {call} {{ Ok(v) => Ok(v), _ => Ok(empty) }};"),
+            "a match arm discards the error",
+        ),
+        (
+            "let result = match facilitator\n        .lookup_bounded(&host, &question)\n        \
+             .await { Ok(v) => Ok(v), _ => Ok(empty) };"
+                .to_string(),
+            "a match arm discards the error",
+        ),
+    ] {
+        let judged = handed_judged(&form, HANDED_REST, HANDED_HANDLER);
+        assert_eq!(judged, ("refused", Some(why.to_string())), "{form}");
+    }
+}
+
+#[test]
+fn a_handed_binding_that_does_not_reach_its_handler_is_refused_1325() {
+    // The handler never called.
+    let judged = handed_judged(HANDED_CALL, "Ok(1)", HANDED_HANDLER);
+    assert_eq!(judged.0, "refused");
+    // The handler binds another name before its match.
+    let other = HANDED_HANDLER.replace("(host, result, elapsed) in", "(host, answer, elapsed) in");
+    assert_eq!(handed_judged(HANDED_CALL, HANDED_REST, &other).0, "refused");
+    // The handler matches with a wildcard.
+    let wild = HANDED_HANDLER.replace("Err(Error::BeefResourceLimit(_)) => {} Err(e)", "Err(_)");
+    assert_eq!(handed_judged(HANDED_CALL, HANDED_REST, &wild).0, "refused");
+    // The handler drops the error and matches what is left.
+    let dropped = HANDED_HANDLER.replace(
+        "{ match result { Ok(v) => {} Err(Error::BeefResourceLimit(_)) => {} Err(e) => {} } }",
+        "{ let result = result.ok(); match result { Some(v) => {} None => {} } }",
+    );
+    assert_ne!(dropped, HANDED_HANDLER);
+    assert_eq!(
+        handed_judged(HANDED_CALL, HANDED_REST, &dropped),
+        (
+            "refused",
+            Some("`merge_answers` binds `result` again before its match".to_string())
+        )
+    );
+    // The handler's match names no `Err` arm.
+    let no_err = HANDED_HANDLER.replace(
+        "{ match result { Ok(v) => {} Err(Error::BeefResourceLimit(_)) => {} Err(e) => {} } }",
+        "{ match result { Some(v) => {} None => {} } }",
+    );
+    assert_ne!(no_err, HANDED_HANDLER);
+    assert_eq!(
+        handed_judged(HANDED_CALL, HANDED_REST, &no_err),
+        (
+            "refused",
+            Some("`merge_answers`'s match on `result` names no `Err` arm".to_string())
+        )
+    );
 }
 
 // ----------------------------------------------------------------------
