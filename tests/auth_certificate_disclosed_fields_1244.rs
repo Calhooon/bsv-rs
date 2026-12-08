@@ -253,3 +253,24 @@ async fn a_batch_at_the_reference_limit_is_accepted() {
     let result = validate_certificates(&verifier(), &msg, None, Some("test")).await;
     assert_eq!(result, Ok(()));
 }
+
+#[tokio::test]
+async fn a_certificate_whose_subject_is_not_the_sender_is_refused_in_the_reference_words() {
+    let sender = key(VERIFIER).public_key();
+    let result = validate_certificate(
+        &verifier(),
+        &empty_keyring_cert(),
+        &sender,
+        None,
+        Some("test"),
+    )
+    .await;
+    assert_eq!(
+        result,
+        Err(Error::AuthError(format!(
+            "The subject of one of your certificates (\"{}\") is not the same as the request sender (\"{}\").",
+            subject_key().to_hex(),
+            sender.to_hex()
+        )))
+    );
+}

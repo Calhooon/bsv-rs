@@ -112,13 +112,7 @@ pub async fn validate_certificate<W: WalletInterface>(
 ) -> Result<()> {
     // 1. Verify subject matches sender, in the reference's words
     // (`validateCertificates.ts:82-86`), as the Peer path emits them (#445).
-    if &cert.certificate.subject != sender_key {
-        return Err(Error::AuthError(format!(
-            "The subject of one of your certificates (\"{}\") is not the same as the request sender (\"{}\").",
-            cert.certificate.subject.to_hex(),
-            sender_key.to_hex()
-        )));
-    }
+    check_subject_is_sender(cert, sender_key)?;
 
     let serial = cert.certificate.serial_number_base64();
 
@@ -172,6 +166,19 @@ pub async fn validate_certificate<W: WalletInterface>(
         }
     }
 
+    Ok(())
+}
+
+/// The certificate's subject is the message's sender, refused in the
+/// reference's words otherwise (`validateCertificates.ts:82-86`).
+fn check_subject_is_sender(cert: &VerifiableCertificate, sender_key: &PublicKey) -> Result<()> {
+    if &cert.certificate.subject != sender_key {
+        return Err(Error::AuthError(format!(
+            "The subject of one of your certificates (\"{}\") is not the same as the request sender (\"{}\").",
+            cert.certificate.subject.to_hex(),
+            sender_key.to_hex()
+        )));
+    }
     Ok(())
 }
 
@@ -264,27 +271,7 @@ pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certifica
     }
     // serial_number is always [u8; 32], so it's always valid by construction.
 
-    // Validate subject is a valid public key by checking it round-trips.
-    let subject_bytes = cert.subject.to_compressed();
-    if subject_bytes.len() != 33 {
-        return Err(Error::CertificateValidationError(
-            "Subject public key must be 33 bytes compressed".into(),
-        ));
-    }
-    PublicKey::from_bytes(&subject_bytes).map_err(|_| {
-        Error::CertificateValidationError("Subject is not a valid public key".into())
-    })?;
-
-    // Validate certifier is a valid public key.
-    let certifier_bytes = cert.certifier.to_compressed();
-    if certifier_bytes.len() != 33 {
-        return Err(Error::CertificateValidationError(
-            "Certifier public key must be 33 bytes compressed".into(),
-        ));
-    }
-    PublicKey::from_bytes(&certifier_bytes).map_err(|_| {
-        Error::CertificateValidationError("Certifier is not a valid public key".into())
-    })?;
+    check_party_keys(cert)?;
 
     // Validate field names: non-empty, max 50 bytes UTF-8.
     for field_name in cert.fields.keys() {
@@ -322,6 +309,32 @@ pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certifica
         }
     }
 
+    Ok(())
+}
+
+/// The subject and the certifier are valid compressed public keys.
+fn check_party_keys(cert: &crate::auth::certificates::Certificate) -> Result<()> {
+    // Validate subject is a valid public key by checking it round-trips.
+    let subject_bytes = cert.subject.to_compressed();
+    if subject_bytes.len() != 33 {
+        return Err(Error::CertificateValidationError(
+            "Subject public key must be 33 bytes compressed".into(),
+        ));
+    }
+    PublicKey::from_bytes(&subject_bytes).map_err(|_| {
+        Error::CertificateValidationError("Subject is not a valid public key".into())
+    })?;
+
+    // Validate certifier is a valid public key.
+    let certifier_bytes = cert.certifier.to_compressed();
+    if certifier_bytes.len() != 33 {
+        return Err(Error::CertificateValidationError(
+            "Certifier public key must be 33 bytes compressed".into(),
+        ));
+    }
+    PublicKey::from_bytes(&certifier_bytes).map_err(|_| {
+        Error::CertificateValidationError("Certifier is not a valid public key".into())
+    })?;
     Ok(())
 }
 
@@ -370,35 +383,7 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
         ));
     }
 
-    // Validate certifier hex strings.
-    for (i, certifier_hex) in requested.certifiers.iter().enumerate() {
-        let trimmed = certifier_hex.trim();
-        if trimmed.is_empty() {
-            return Err(Error::CertificateValidationError(format!(
-                "Certifier at index {i} is empty"
-            )));
-        }
-
-        // Should be valid hex, 66 chars (33 bytes compressed pubkey).
-        if trimmed.len() != 66 {
-            return Err(Error::CertificateValidationError(format!(
-                "Certifier '{}' is not a 33-byte compressed public key (expected 66 hex chars, got {})",
-                trimmed,
-                trimmed.len()
-            )));
-        }
-
-        // Try to parse as a public key.
-        let bytes = crate::primitives::from_hex(trimmed).map_err(|_| {
-            Error::CertificateValidationError(format!("Certifier '{trimmed}' is not valid hex"))
-        })?;
-
-        PublicKey::from_bytes(&bytes).map_err(|_| {
-            Error::CertificateValidationError(format!(
-                "Certifier '{trimmed}' is not a valid public key"
-            ))
-        })?;
-    }
+    check_requested_certifiers(requested)?;
 
     // Validate type IDs and field names.
     for (type_id, fields) in &requested.types {
@@ -439,6 +424,40 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
         }
     }
 
+    Ok(())
+}
+
+/// Each requested certifier is the hex of a 33-byte compressed public key.
+fn check_requested_certifiers(requested: &RequestedCertificateSet) -> Result<()> {
+    // Validate certifier hex strings.
+    for (i, certifier_hex) in requested.certifiers.iter().enumerate() {
+        let trimmed = certifier_hex.trim();
+        if trimmed.is_empty() {
+            return Err(Error::CertificateValidationError(format!(
+                "Certifier at index {i} is empty"
+            )));
+        }
+
+        // Should be valid hex, 66 chars (33 bytes compressed pubkey).
+        if trimmed.len() != 66 {
+            return Err(Error::CertificateValidationError(format!(
+                "Certifier '{}' is not a 33-byte compressed public key (expected 66 hex chars, got {})",
+                trimmed,
+                trimmed.len()
+            )));
+        }
+
+        // Try to parse as a public key.
+        let bytes = crate::primitives::from_hex(trimmed).map_err(|_| {
+            Error::CertificateValidationError(format!("Certifier '{trimmed}' is not valid hex"))
+        })?;
+
+        PublicKey::from_bytes(&bytes).map_err(|_| {
+            Error::CertificateValidationError(format!(
+                "Certifier '{trimmed}' is not a valid public key"
+            ))
+        })?;
+    }
     Ok(())
 }
 
