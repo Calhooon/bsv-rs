@@ -712,6 +712,8 @@ const BUNDLES: &[(&str, &[(&str, &str)])] = &[
             ("landing-commit", "landing commit"),
             ("docs", "Documentation"),
             ("wasm32", "wasm32 (combined)"),
+            // the package's size under the registry's upload limit (package_size.py, #1458)
+            ("package-size", "package size"),
         ],
     ),
 ];
