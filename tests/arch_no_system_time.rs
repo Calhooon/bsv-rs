@@ -3,6 +3,8 @@
 
 mod arch_support;
 
+use arch_support::rules;
+
 const ALLOWED: &[(&str, &str, usize)] = &[];
 
 fn native_site(tokens: &[arch_support::Token<'_>], at: usize) -> bool {
@@ -93,4 +95,30 @@ fn grouped_thread_import_and_wasm_only_code_are_not_exempt() {
     }
     let tokens = arch_support::code_tokens("fn f() { let thread = 1; drop(thread); }", true);
     assert!(!(0..tokens.len()).any(|at| native_site(&tokens, at)));
+}
+
+/// Section 5 of `docs/ARCH-RULES.md` states the time and thread allowlist as `ALLOWED` holds it.
+fn first_differing_rules_count(rules: &str) -> Option<String> {
+    let section = rules::section(rules, "5.");
+    rules::first_missing_phrase("5.", section, &[rules::allowlist(ALLOWED.len())])
+}
+
+#[test]
+fn the_rules_allowlist_equals_the_tests() {
+    assert_eq!(first_differing_rules_count(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_allowlist_that_differs_from_the_tests_is_named() {
+    let rules = rules::document();
+    let planted = rules::section(&rules, "5.").replacen(
+        "**Allowlist: empty.**",
+        "**Allowlist: one entry.**",
+        1,
+    );
+    let changed = rules.replacen(rules::section(&rules, "5."), &planted, 1);
+    assert_eq!(
+        first_differing_rules_count(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 5: the document does not read `**Allowlist: empty.**`")
+    );
 }

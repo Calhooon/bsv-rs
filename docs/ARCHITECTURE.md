@@ -290,8 +290,8 @@ commit adding or removing an item (`tests/arch_public_surface_budget_1331.rs`,
 [DEPENDENTS.md](DEPENDENTS.md).
 
 **The arch tests.** Five lexical guards over every file under `src/`:
-network clients only in the four transport directories and the facilitator
-file, `unwrap`/`expect` ceilings per file, no text classification of a
+network clients only in the four transport directories, the facilitator
+file and the shared client builder (`src/outward_client.rs`), `unwrap`/`expect` ceilings per file, no text classification of a
 transport error (the facilitators', the storage doors', the fallback's and the fee policy's homes scanned since #98), no `std::env`, no `SystemTime` or `thread::spawn` outside
 `src/util/` or a native cfg; plus `cargo hack check --each-feature` and the eight
 wasm32 slices. [ARCH-RULES.md](ARCH-RULES.md).

@@ -68,6 +68,8 @@
 mod action_pins;
 #[path = "support/grown_909.rs"]
 mod grown;
+#[path = "arch_support/rules.rs"]
+mod rules;
 
 use std::fs;
 use std::path::PathBuf;
@@ -2940,4 +2942,45 @@ fn no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1
         .find(|(l, _)| ci.lines().nth(l - 1).unwrap().starts_with(dash))
         .expect("a `- uses:` checkout in ci.yml");
     assert_eq!(first.1, ["false"]);
+}
+
+/// The first gate of `BUNDLES` that section 7 of `docs/ARCH-RULES.md` does not name, or `None`.
+fn first_unnamed_rules_gate(rules: &str) -> Option<String> {
+    let gates: Vec<String> = BUNDLES
+        .iter()
+        .flat_map(|(_, gates)| gates.iter().map(|(_, gate)| (*gate).to_owned()))
+        .collect();
+    let section = rules::flatten(rules::section(rules, "7."));
+    let bundled = rules::between(
+        &section,
+        "restore each:",
+        "`semver` and the dependents jobs",
+    );
+    rules::first_missing_phrase("7.", bundled, &gates)
+}
+
+#[test]
+fn the_rules_name_every_bundled_gate() {
+    assert_eq!(first_unnamed_rules_gate(&rules::document()), None);
+}
+
+#[test]
+fn a_bundled_gate_the_rules_do_not_name_is_named() {
+    let rules = rules::document();
+    let section = rules::section(&rules, "7.");
+    let planted = section.replace("judge-tests", "judge");
+    assert_ne!(planted, section, "the plant found no judge gate");
+    let changed = rules.replacen(section, &planted, 1);
+    assert_eq!(
+        first_unnamed_rules_gate(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 7: the document does not read `judge-tests`")
+    );
+    // A gate named elsewhere in the section but not among the bundled ones is named too.
+    let dropped = section.replacen("deny, ratchet", "ratchet", 1);
+    assert_ne!(dropped, section, "the plant found no deny gate");
+    let changed = rules.replacen(section, &dropped, 1);
+    assert_eq!(
+        first_unnamed_rules_gate(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 7: the document does not read `deny`")
+    );
 }

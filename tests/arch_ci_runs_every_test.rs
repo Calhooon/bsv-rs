@@ -20,6 +20,9 @@
 //! (a step writing the cargo home's configuration from a name rust-cache hashes into its key).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "arch_support/rules.rs"]
+mod rules;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
@@ -1857,5 +1860,58 @@ fn the_doc_suite_log_is_written_and_read_for_every_pin_819() {
             .iter()
             .any(|e| e.contains("a doc step whose log no step reads")),
         "{errors:?}"
+    );
+}
+
+/// The first row or count where section 6 of `docs/ARCH-RULES.md` differs from `RUN_APART`:
+/// its table (each file and the `--test` name its step cell gives it, row for row) and the count
+/// of entries it states, or `None`.
+fn first_differing_rules_row(rules: &str) -> Option<String> {
+    let section = rules::section(rules, "6.");
+    let listed: Vec<String> = rules::rows(section)
+        .iter()
+        .map(|cells| {
+            let stem = cells[0]
+                .trim_start_matches("tests/")
+                .trim_end_matches(".rs");
+            let names: Vec<&str> = cells
+                .get(1)
+                .map_or("", String::as_str)
+                .split("--test ")
+                .skip(1)
+                .filter_map(|rest| rest.split([' ', '`']).next())
+                .collect();
+            // The step's `--test` name that is the file's, else the step's first.
+            let step = names
+                .iter()
+                .find(|name| **name == stem)
+                .or(names.first())
+                .unwrap_or(&"none");
+            format!("{} --test {step}", cells[0])
+        })
+        .collect();
+    let held: Vec<String> = RUN_APART
+        .iter()
+        .map(|(file, _, step)| format!("tests/{file}.rs --test {step}"))
+        .collect();
+    rules::first_differing_row("6.", &listed, &held).or_else(|| {
+        rules::first_missing_phrase("6.", section, &[rules::allowlist(RUN_APART.len())])
+    })
+}
+
+#[test]
+fn the_rules_table_of_files_run_apart_equals_the_tests() {
+    assert_eq!(first_differing_rules_row(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_row_that_differs_from_the_files_run_apart_is_named() {
+    let rules = rules::document();
+    let row = "| `tests/wire_tracing_sink.rs` |";
+    assert!(rules.contains(row), "the plant found no tracing sink row");
+    let changed = rules.replacen(row, "| `tests/wire_tracing.rs` |", 1);
+    assert_eq!(
+        first_differing_rules_row(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 6, row 2: the document reads tests/wire_tracing.rs --test wire_tracing_sink, the test holds tests/wire_tracing_sink.rs --test wire_tracing_sink")
     );
 }

@@ -3,6 +3,8 @@
 
 mod arch_support;
 
+use arch_support::rules;
+
 // No existing environment sites. The array is deliberately empty.
 const ALLOWED: &[(&str, &str, usize)] = &[];
 
@@ -54,4 +56,30 @@ fn direct_and_grouped_environment_imports_are_sites() {
     ] {
         assert_eq!(env_sites(&arch_support::code_tokens(text, false)).len(), 1);
     }
+}
+
+/// Section 4 of `docs/ARCH-RULES.md` states the environment allowlist as `ALLOWED` holds it.
+fn first_differing_rules_count(rules: &str) -> Option<String> {
+    let section = rules::section(rules, "4.");
+    rules::first_missing_phrase("4.", section, &[rules::allowlist(ALLOWED.len())])
+}
+
+#[test]
+fn the_rules_allowlist_equals_the_tests() {
+    assert_eq!(first_differing_rules_count(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_allowlist_that_differs_from_the_tests_is_named() {
+    let rules = rules::document();
+    let planted = rules::section(&rules, "4.").replacen(
+        "**Allowlist: empty.**",
+        "**Allowlist: one entry.**",
+        1,
+    );
+    let changed = rules.replacen(rules::section(&rules, "4."), &planted, 1);
+    assert_eq!(
+        first_differing_rules_count(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 4: the document does not read `**Allowlist: empty.**`")
+    );
 }

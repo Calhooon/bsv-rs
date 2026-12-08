@@ -1,1 +1,1 @@
-| `arch_no_env.rs` | 2 | default | none | Library configuration is explicit; environment reads belong to callers: a walk of `src/` |
+| `arch_no_env.rs` | 4 | default | none | Library configuration is explicit; environment reads belong to callers: a walk of `src/`; it holds the tables and counts that section 4 of `docs/ARCH-RULES.md` restates of its lists equal to them, naming the first that differs |

@@ -28,6 +28,9 @@
 //! `docs/ARCHITECTURE.md`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "arch_support/rules.rs"]
+mod rules;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -875,4 +878,47 @@ fn the_skipped_folders_are_the_scripts_1331() {
         );
     }
     assert_eq!(line.matches('"').count(), 2 * SKIP_DIRS.len(), "{line}");
+}
+
+/// The first row where section 15 of `docs/ARCH-RULES.md` differs from `LARGER` (the paths it
+/// lists) or `NO_GUIDE` (the modules it lists), each in order, or `None`.
+fn first_differing_rules_guide(rules: &str) -> Option<String> {
+    let section = rules::flatten(rules::section(rules, "15."));
+    let larger = rules::spans(rules::between(
+        &section,
+        "`LARGER`, each `(path, ceiling, reason)`:",
+        ";",
+    ));
+    let no_guide = rules::spans(rules::between(
+        &section,
+        "`NO_GUIDE`, each `(module, reason)`:",
+        ", each described",
+    ));
+    let held_larger: Vec<String> = LARGER
+        .iter()
+        .map(|(path, _, _)| (*path).to_owned())
+        .collect();
+    let held_no_guide: Vec<String> = NO_GUIDE
+        .iter()
+        .map(|(module, _)| (*module).to_owned())
+        .collect();
+    rules::first_differing_row("15.", &larger, &held_larger)
+        .or_else(|| rules::first_differing_row("15.", &no_guide, &held_no_guide))
+}
+
+#[test]
+fn the_rules_lists_of_guides_equal_the_tests() {
+    assert_eq!(first_differing_rules_guide(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_guide_row_that_differs_is_named() {
+    let rules = rules::document();
+    let module = "`send_rule`, `outward_client`";
+    assert!(rules.contains(module), "the plant found no helper modules");
+    let changed = rules.replacen(module, "`outward_client`", 1);
+    assert_eq!(
+        first_differing_rules_guide(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 15, row 3: the document reads outward_client, the test holds send_rule")
+    );
 }

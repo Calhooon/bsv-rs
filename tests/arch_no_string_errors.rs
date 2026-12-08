@@ -5,6 +5,8 @@
 
 mod arch_support;
 
+use arch_support::rules;
+
 const HOMES: &[&str] = &[
     "src/wallet/substrates/",
     "src/auth/transports/",
@@ -410,4 +412,37 @@ fn an_unused_allowlist_entry_reads_red_naming_the_entry() {
     assert!(arch_support::site_errors("rule", &sites, &allowed[..1])
         .iter()
         .all(|e| e.starts_with("src/b.rs:9: rule")));
+}
+
+/// The first row or count where section 3 of `docs/ARCH-RULES.md` differs from `ALLOWED`: its
+/// table (`ALLOWED` summed by file, in the order each file first appears) and the count of
+/// comparisons and files it states, or `None`.
+fn first_differing_rules_row(rules: &str) -> Option<String> {
+    let section = rules::section(rules, "3.");
+    let sums = rules::sums_by_file(ALLOWED.iter().map(|(file, _, ceiling)| (*file, *ceiling)));
+    let held: Vec<String> = sums
+        .iter()
+        .map(|(file, sum)| format!("{file} {sum}"))
+        .collect();
+    let total: usize = sums.iter().map(|(_, sum)| sum).sum();
+    let count = format!("**{total} protocol comparisons in {} files**", sums.len());
+    rules::first_differing_row("3.", &rules::row_pairs(section), &held)
+        .or_else(|| rules::first_missing_phrase("3.", section, &[count]))
+}
+
+#[test]
+fn the_rules_table_of_comparisons_equals_the_tests() {
+    assert_eq!(first_differing_rules_row(&rules::document()), None);
+}
+
+#[test]
+fn a_rules_row_that_differs_from_the_comparisons_is_named() {
+    let rules = rules::document();
+    let row = "| `src/transaction/broadcasters/arc.rs` | 2 |";
+    assert!(rules.contains(row), "the plant found no ARC row");
+    let changed = rules.replacen(row, "| `src/transaction/broadcasters/arc.rs` | 3 |", 1);
+    assert_eq!(
+        first_differing_rules_row(&changed).as_deref(),
+        Some("docs/ARCH-RULES.md section 3, row 15: the document reads src/transaction/broadcasters/arc.rs 3, the test holds src/transaction/broadcasters/arc.rs 2")
+    );
 }

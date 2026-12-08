@@ -5,6 +5,8 @@
 //! hiding production code that follows a test module.
 #![allow(dead_code)] // Each integration test uses a different part of the scanner.
 
+pub mod rules;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
