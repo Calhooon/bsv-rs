@@ -155,9 +155,8 @@ mod async_verifier;
 pub use async_verifier::{verify_stream_async, AsyncByteSource, AsyncVerifyError};
 mod cursor;
 mod decoder;
-pub use decoder::Step;
 mod element;
-pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, TxBody};
+pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, Step, TxBody};
 mod headers;
 pub use headers::{Headers, HeadersFn};
 mod index;
@@ -488,6 +487,26 @@ pub struct BeefDecoder {
     /// content is refused is yielded, its refusal kept here.
     collect: bool,
     deferred: Option<Refusal>,
+    /// Terminal once it refuses: a decode call that returns a refusal keeps it
+    /// here, and every later [`next`](BeefDecoder::next),
+    /// [`next_raw`](BeefDecoder::next_raw) or [`finish`](BeefDecoder::finish)
+    /// answers that same refusal and reads no more.
+    poison: Option<Refusal>,
+}
+
+impl BeefDecoder {
+    /// The refusal a terminal decoder answers again, or `Ok` while it may
+    /// still read on.
+    fn if_refused(&self) -> Result<(), Refusal> {
+        self.poison.clone().map_or(Ok(()), Err)
+    }
+
+    /// Keeps `refusal` as the terminal state and answers it, so a later drive
+    /// never reads past a refusal.
+    fn refuse(&mut self, refusal: Refusal) -> Refusal {
+        self.poison = Some(refusal.clone());
+        refusal
+    }
 }
 
 /// The elements of a BEEF from a [`Read`](std::io::Read), one at a time.

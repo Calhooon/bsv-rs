@@ -16,19 +16,8 @@ use super::ambiguous_length::element_through_rule;
 use super::{
     bump_root, check_transaction, BeefDecoder, Bump, BumpBuilder, BumpField, BumpFixed, BumpVarint,
     Element, Frame, FrameField, FrameFixed, FrameVarint, Hash32, InputRef, Leaf, Node, OutputRef,
-    Phase, Reason, Refusal, St, TxBody, TxBuilder, TxField, TxFixed, TxRun, TxVarint,
+    Phase, Reason, Refusal, St, Step, TxBody, TxBuilder, TxField, TxFixed, TxRun, TxVarint,
 };
-
-/// What a call to [`BeefDecoder::next`] came to.
-#[derive(Debug)]
-pub enum Step {
-    /// One element, complete.
-    Element(Element),
-    /// The input is used up and the frame is not complete.
-    NeedMore,
-    /// The frame is complete. A byte after this is a trailing byte.
-    Done,
-}
 
 impl Default for BeefDecoder {
     fn default() -> Self {
@@ -58,6 +47,7 @@ impl BeefDecoder {
             run_left: 0,
             collect: false,
             deferred: None,
+            poison: None,
         }
     }
 
@@ -107,6 +97,10 @@ impl BeefDecoder {
     /// complete or the input is used up, and advances `input` past what it
     /// read.
     ///
+    /// Terminal once it refuses: after a call returns [`Err`], every later
+    /// `next` or [`finish`](Self::finish) answers that same refusal and reads
+    /// no more of `input`.
+    ///
     /// A [`Element::Tx`] of the length that collides with a merkle inner node
     /// (CVE-2017-12842) answers `bump_index: None`, as an entry with no proof
     /// does: the ambiguous-length rule is applied at the element, so a caller
@@ -126,8 +120,10 @@ impl BeefDecoder {
     /// entry aside. [`next`](Self::next) answers the ambiguous-length entry's
     /// index through the rule.
     pub(crate) fn next_raw(&mut self, input: &mut &[u8]) -> Result<Step, Refusal> {
+        self.if_refused()?;
         let (st, mut parts) = self.parts();
-        let step = parts.read_step(st, input)?;
+        let read = parts.read_step(st, input);
+        let step = read.map_err(|r| self.refuse(r))?;
         if matches!(step, Step::Element(_)) {
             self.frame.k = self.frame.k.saturating_add(1);
             self.st = St::Boundary;
@@ -136,8 +132,10 @@ impl BeefDecoder {
     }
 
     /// The stream has ended: the frame is complete, or the refusal names the
-    /// field the bytes ran out in.
+    /// field the bytes ran out in. Once a call has refused, this answers that
+    /// same refusal.
     pub fn finish(&mut self) -> Result<(), Refusal> {
+        self.if_refused()?;
         loop {
             let reason = match &self.st {
                 St::Boundary => {
@@ -155,7 +153,7 @@ impl BeefDecoder {
                     needed: self.run_len,
                 },
             };
-            return Err(Refusal::new(self.field_at, reason));
+            return Err(self.refuse(Refusal::new(self.field_at, reason)));
         }
     }
 
@@ -177,6 +175,7 @@ impl BeefDecoder {
             run_left,
             collect,
             deferred,
+            poison: _,
         } = self;
         let parts = Parts {
             frame,

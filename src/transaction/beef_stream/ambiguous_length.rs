@@ -62,7 +62,16 @@ impl<R: Read> BeefStream<R> {
             let before = input.len();
             let step = self.decoder.next_raw(&mut input);
             self.start += before - input.len();
-            match step? {
+            // Terminal once it refuses: a stream that yields a refusal latches
+            // its end and reads no more, so a loop that does not break on
+            // `Some(Err(Refused(..)))` cannot re-drive the decoder (the stream
+            // is fused). A transport `Io` error does not latch the end, so the
+            // read may be retried.
+            let step = match step {
+                Ok(step) => step,
+                Err(refusal) => return Err(self.end_with(StreamError::Refused(refusal))),
+            };
+            match step {
                 Step::Element(element) => {
                     let element = if through_rule {
                         element_through_rule(element)
@@ -84,10 +93,18 @@ impl<R: Read> BeefStream<R> {
             self.start = 0;
             self.end = n;
             if n == 0 {
-                self.decoder.finish()?;
+                if let Err(refusal) = self.decoder.finish() {
+                    return Err(self.end_with(StreamError::Refused(refusal)));
+                }
                 self.ended = true;
                 return Ok(None);
             }
         }
+    }
+
+    /// Marks the stream terminal and answers `error`.
+    fn end_with(&mut self, error: StreamError) -> StreamError {
+        self.ended = true;
+        error
     }
 }

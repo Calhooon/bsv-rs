@@ -196,3 +196,14 @@ impl Element {
         }
     }
 }
+
+/// What a call to [`next`](super::BeefDecoder::next) came to.
+#[derive(Debug)]
+pub enum Step {
+    /// One element, complete.
+    Element(Element),
+    /// The input is used up and the frame is not complete.
+    NeedMore,
+    /// The frame is complete. A byte after this is a trailing byte.
+    Done,
+}
