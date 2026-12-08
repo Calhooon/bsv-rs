@@ -1,5 +1,5 @@
-//! The decoder's state machine: [`Step`] and the whole `impl BeefDecoder`, moved from
-//! `beef_stream.rs` (#1187). The state holds the element it builds (#1320): a field of a BUMP
+//! The decoder's state machine: the whole `impl BeefDecoder`, moved from `beef_stream.rs`
+//! (#1187); [`Step`] beside the elements in `element.rs` (#1483). The state holds the element it builds (#1320): a field of a BUMP
 //! holds the BUMP and a field of a transaction the transaction, and each field's handler
 //! takes the element from its state with the decoder's other parts lent beside it ([`Parts`]).
 //! Each field is typed by the shape it is read in (a fixed width, a varint, a script), so the
@@ -132,8 +132,9 @@ impl BeefDecoder {
     }
 
     /// The stream has ended: the frame is complete, or the refusal names the
-    /// field the bytes ran out in. Once a call has refused, this answers that
-    /// same refusal.
+    /// field the bytes ran out in. A refusal is kept, this call's own
+    /// included: once a call has refused, this and every later `next` answer
+    /// that same refusal, so `finish` is called once the source has ended.
     pub fn finish(&mut self) -> Result<(), Refusal> {
         self.if_refused()?;
         loop {

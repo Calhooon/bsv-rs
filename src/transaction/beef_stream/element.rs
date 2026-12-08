@@ -1,4 +1,4 @@
-//! [`Refusal`] and the elements a decoder yields, moved unchanged from `beef_stream.rs` (#1187).
+//! [`Refusal`] and the elements a decoder yields, moved unchanged from `beef_stream.rs` (#1187), and [`Step`], moved from `decoder.rs` (#1483).
 
 // ---------------------------------------------------------------------------
 // The refusal: invalid bytes, named
