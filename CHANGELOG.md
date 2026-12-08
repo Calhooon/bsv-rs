@@ -598,7 +598,7 @@ The budget is this crate's own addition over the reference, which meters no
 reader memory; this change keeps the pre-scan reading its counts and offsets at
 the same width the reference and this crate's decoder read them. The reference
 reads a BUMP block height, per-level leaf count and leaf offset as a number
-(`ts-stack@edf6e03` `packages/sdk/src/transaction/MerklePath.ts:113,124,125`,
+(`ts-stack@edf6e03` `packages/sdk/src/transaction/MerklePath.ts:113,123,125`,
 `readVarIntNumStrict`), not a platform index; go-sdk reads them as a `uint64`.
 The divergence list's parse-budget row carries the budget as this crate's
 addition.
