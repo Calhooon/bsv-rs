@@ -1,21 +1,90 @@
 # Code-health ratchets
 
 The ratchet step of the `lint` job in [.github/workflows/ci.yml](../.github/workflows/ci.yml)
-measures the library and compares it with [ratchets.json](ratchets.json).
-An increase fails with the counter, its limit and the excess. Each existing
-oversized file also has its own line limit; a new oversized file is refused
-even when another one disappears. This records debt without permitting new
-debt to hide inside the same total.
+measures the library and compares it with the record under
+[docs/ratchets/](ratchets/tree.json). An increase fails with the counter, its
+limit and the excess, and names the module where the count is one module's (a
+module's file); a total against the line, or the cross-module number, names the
+counter alone. Each existing oversized file also has its own
+line limit; a new oversized file is refused even when another one disappears.
+This records debt without permitting new debt to hide inside the same total.
 
-The record holds what the tree measures. `--check` refuses a record that stands
-above the measurement as it refuses a measurement above the record, for every
-counter and every oversized file's limit, naming the counter, the record and the
-measurement (`lower the record to what the tree measures`): room under a record
-would let a counter grow back unseen. So a change that lowers a counter lowers
-the record in the same commit, by the recipe below, never by arithmetic on the
-JSON. Every counter is measured exactly on every host the gate runs on: the
-source counters read the text, and the compiler counters read the library at
-the record's `toolchain`, built for a 64-bit host (CI's Linux and a developer's
+## The record, by module
+
+The record is one file per top-level module of `src/` and one file for the
+tree, all written by the tool:
+
+- `docs/ratchets/modules/<module>.json`: one module's seven counters and its
+  files over 800 lines. A module is a directory directly under `src/` (`auth`,
+  `wallet`, ...), and `crate` holds the files directly in `src/` (`lib.rs`,
+  `error.rs`, ...), even a file such as `src/error.rs` beside a directory
+  `src/error/` of the same name; `crate` is a keyword, so no module directory
+  can take the name. Every count goes to the module of the file it is found in: a source
+  counter by the file the walk reads, a compiler counter by the file of the
+  diagnostic's primary site (a diagnostic at no file under `src/` stops the
+  measurement, naming the file).
+- `docs/ratchets/tree.json`: what belongs to no module: the schema, the
+  toolchain, the cross-module part of the duplicate counter and the mutation
+  floors.
+
+The duplicate counter is split by an exact identity. A 40-token window that
+occurs `k_m` times in module `m`, over `M` modules, adds `(sum of k_m) - 1` to
+the tree's count, and that is `sum of (k_m - 1)` plus `M - 1`. The sum of
+`k_m - 1` is counted in each module's file (an occurrence in a module the window has
+already occurred in); the second is the tree file's
+`duplicate_windows_40_across_modules` (an occurrence in a module the window has
+not yet occurred in, the window being already seen in another). The tool checks
+on every measurement that the parts sum to the count the windows give
+(`a_split_whose_parts_do_not_sum_to_the_windows_count_is_refused`);
+`the_duplicate_windows_split_by_module_sums_to_the_trees_count` holds the split
+against an oracle written in the test from the definition alone, over generated
+token streams in several modules.
+
+A change inside one module moves that module's file alone (and the tree file
+when a window it repeats, or stops repeating, also occurs in another module), so
+two changes in two modules edit two different files.
+
+The record's folders hold the record alone: a file whose name starts with a
+dot (one a desktop writes) is passed over, and any other file that is not the
+record's is refused in words that name it
+(`a_file_whose_name_starts_with_a_dot_is_passed_over_in_the_records_folders`,
+`any_other_file_in_the_records_folders_is_refused_naming_it`).
+
+The record holds what the tree measures. `--check` refuses:
+
+- a module's file that stands above or below what the tree measures for that
+  module, for every counter and every oversized file's limit, naming the module
+  and the counter
+  (`a_module_record_above_the_measurement_is_refused_naming_the_module_and_counter`,
+  `a_module_measured_above_its_record_is_refused_naming_the_module_and_counter`,
+  `a_count_filed_under_the_wrong_module_is_refused_though_the_totals_agree`);
+- a module the tree holds with no file, or a file for a module the tree does
+  not hold, naming the module (`a_module_on_one_side_alone_is_refused_even_with_no_count`);
+- a cross-module number above or below its measurement, naming that number
+  (`the_cross_module_number_must_equal_its_measurement`).
+
+Room under a record would let a counter grow back unseen, so room is refused as
+an increase is, and a change that lowers a counter writes the record again in
+the same commit, by the recipe below, never by arithmetic on the JSON. Since
+every file equals the tree's measurement on every commit, the record names no
+commit: what it holds is checked against the tree itself.
+
+`--check --against COMMIT` also compares the record's totals (each counter
+summed over the modules, the duplicate counter with the cross-module part
+added, every oversized file by its path) with the totals of the record `COMMIT`
+holds, in either form: the files by module, or the one file
+`docs/ratchets.json` that the tool wrote before the record was split. A total
+that rises is refused, naming the counter, and a count that moves from one
+module to another is no rise (`the_check_against_the_line_reads_the_totals`,
+`the_record_at_a_commit_is_read_in_either_form`). A new file over 800 lines is
+refused in its module and against the line
+(`a_new_file_over_800_lines_is_refused_in_its_module_and_against_the_line`),
+and a mutation floor lowered or removed is refused against the line
+(`a_floor_lowered_against_the_line_is_refused`).
+
+Every counter is measured exactly on every host the gate runs on: the source
+counters read the text, and the compiler counters read the library at the
+record's `toolchain`, built for a 64-bit host (CI's Linux and a developer's
 macOS read the same counts); a 32-bit host would compile other code under its
 `cfg`, so the tool refuses to measure the compiler counters there.
 
@@ -31,9 +100,9 @@ changed by this tool.
 export CARGO_TARGET_DIR="$HOME/bsv/targets/oracle-ratchet"
 mkdir -p "$CARGO_TARGET_DIR"
 # Set TMPDIR to an existing external scratch directory if it is not set.
-tools/ratchet/run             # one JSON object on stdout; progress on stderr
-tools/ratchet/run --check     # exit 1 for an increase or a record above the tree, exit 2 for tool errors
-tools/ratchet/run --check --against COMMIT # also protect the baseline itself
+tools/ratchet/run             # one JSON object on stdout (the tree's part and every module's); progress on stderr
+tools/ratchet/run --check     # exit 1 for a module or number that differs from the record, exit 2 for tool errors
+tools/ratchet/run --check --against COMMIT # also compare the totals with COMMIT's record
 tools/ratchet/run --revision COMMIT  # measure the committed tree
 tools/ratchet/run --details DIR      # also write the sites behind each counter
 ```
@@ -45,10 +114,11 @@ no directory to write): `pedantic_warnings.json`,
 lint, file, line, column and message), `functions_over_60.json` (path, name,
 line, lines), `unwrap_expect.json` (path, line, call),
 `duplicate_windows_40.json` (each excess window's path and line, and its
-earliest occurrence's) and `files_over_800.json`. The lists are collected by
-the walks that count, never feed a count, and each list's length is compared
-with its counter before anything is written (a difference is exit 2); the
-snapshot printed is byte for byte the one printed without the flag
+earliest occurrence's) and `files_over_800.json`. The lists are for the whole
+tree; each site's path names its module. They are collected by the walks that
+count, never feed a count, and each list's length is compared with its total
+counter before anything is written (a difference is exit 2); the measurement is
+the same with or without the flag
 (`the_details_list_every_counted_site_and_move_no_count`). A line number is
 where the site stood in that tree; compare two trees by (lint, file) cells, as
 P2 does, never by line.
@@ -69,71 +139,39 @@ the external target directory, separate from the tool's own build.
 Ordinary measurement reads current tracked and untracked, nonignored source
 files, including uncommitted edits. `--revision` uses `git archive` instead.
 
-A change that lowers a counter re-makes the record in its own commit. On a
-branch from the line's tip, with the change in the working tree and not yet
-committed, run:
+A change that moves a counter writes the record again in its own commit. With
+the change in the working tree and not yet committed, run:
 
 ```sh
-git fetch origin main
 tools/ratchet/run --record --uncommitted
 tools/ratchet/run --check
-git add docs/ratchets.json <the changed sources>
+git add docs/ratchets <the changed sources>
 git commit
 ```
 
-`--uncommitted` measures the working tree's uncommitted sources, which stand
-on `HEAD`. One rule names the record's `source_commit` in every form of
-`--record` (committed sources at `HEAD`, `--uncommitted` over `HEAD`, and
-`--revision REV`): the newest commit of the line that the measured commit
-contains, the merge base of that commit and `origin/main` (or of the branch
-`--line REF` names), a commit the line holds by construction; for a commit the
-line holds, that commit itself. The tool says in one line which commit it named
-and why, and when the line's branch cannot be read, or shares no history with
-the measured commit, every form refuses in words and names no commit. A change
-landed behind another one stands on that other change's commit while it is in
-review, a commit the line will hold under another id once a rebase or a squash
-merges it; its record names the line's commit below both, which every later
-commit of the line keeps in its history. When the line moves under the branch,
-rebase, put the change back in the working tree uncommitted
-(`git reset --soft origin/main`), and write the record again the same way.
-A record that is behind the tree with no source change of its own (the line
-already holds the improvement) is written in a pull request whose base is the
-line's tip:
+`--record` rewrites only the files whose numbers changed: a module's file
+whose bytes are already the measurement's is left as it is, a new module gets
+its file, and the file of a module the tree no longer holds is removed; the
+tool names each file it wrote or removed
+(`a_recording_rewrites_only_the_files_whose_numbers_changed`). So a change
+inside one module edits that module's file, and two changes in two modules
+edit two different files, which merge without a conflict. When the line moves
+under a branch, rebase and run `--record` again: the files of the modules the
+branch did not touch are already the line's.
 
-```sh
-git fetch origin main
-tools/ratchet/run --record --revision origin/main
-tools/ratchet/run --check
-git add docs/ratchets.json
-git commit -m "ratchet: record the reduced code-health bounds"
-```
-
-A pull request lands as one commit placed on the line's tip, so its own commit
-id is not the one the line will hold; the record names the commit under it, the
-line's tip when it is written, which every later commit of the line keeps in
-its history. Use `--record` only in a pull request that says it writes the
-record again.
-`--record` requires committed sources, unless `--revision COMMIT` explicitly
-selects a committed snapshot or `--uncommitted` measures the uncommitted
-sources over `HEAD`. It replaces the whole baseline and records the line's
-commit the rule above names (on the line's tip, the measured commit itself),
-rather than editing individual limits. The record names a commit the line
-already holds, so `--check`'s history rule takes it after a rebase or a squash;
-a landing prepared ahead of the one before it still writes the record again
-once that one has merged, as the line under it has moved. `--check` refuses a
-record whose `source_commit` is not in the history of the commit it checks,
-naming that commit (exit 2); in a shallow checkout, where that history cannot
-be read, it says so in one line and refuses nothing. So `--check --revision C`
-needs a record whose `source_commit` is an ancestor of `C`.
-CI's `lint` job checks out the whole history (`fetch-depth: 0`), so the check
-is read there at no extra cost. CI compares the proposed baseline with the PR
-base (or previous push; `ratchet` is a required context, so it stays on every
-push when the measurements leave it, 2026-10-27) using `--against`, so raising a recorded limit cannot
-hide an increase in code. An ancestor without a baseline is the bootstrap
-case. Reviewers also compare the old and new JSON. A toolchain, method,
-exemption or dependency-lock change
-also needs an explicit review of the changed census; do not refresh a
-baseline just to turn a red check green.
+`--uncommitted` measures the working tree's uncommitted sources, which stand on
+`HEAD`. `--record` alone requires committed sources, and `--record --revision
+COMMIT` measures a committed snapshot (a record that is behind the tree with no
+source change of its own, written in a pull request whose base is the line's
+tip). Use `--record` only in a pull request that says it writes the record
+again. CI compares the proposed record with the PR base (or previous push;
+`ratchet` is a required context, so it stays on every push when the
+measurements leave it, 2026-10-27) using `--against`, so raising a recorded
+total cannot hide an increase in code. An ancestor without a record is the
+bootstrap case. Reviewers also compare the old and new files. A toolchain,
+method, exemption or dependency-lock change also needs an explicit review of
+the changed census; do not write the record again just to turn a red check
+green.
 
 ## The record and its census (#1187)
 
@@ -153,7 +191,9 @@ pedantic lints by name with a proposed verdict for each, the duplicate runs
 and a proposed target for them, and an open point about how
 `pedantic_warnings` is measured (a forced warning ignores an `allow`, so the
 counter cannot read 0 once a lint is declined) are in
-[census/health-2026-12-05.md](census/health-2026-12-05.md).
+[census/health-2026-12-05.md](census/health-2026-12-05.md). The record was then
+split into one file per module and one for the tree (#1332), each module's
+numbers summing, with the cross-module duplicate part, to the one file's.
 
 ## The proofs for a lint slice or a function cut (#1187)
 
@@ -209,11 +249,12 @@ The extraction check, by hand (ten lines):
 
 ## Mutation floors (#602)
 
-The record's `mutation_floors` member holds the nightly mutation gate's floors
+The tree file's `mutation_floors` member (`docs/ratchets/tree.json`) holds the nightly mutation gate's floors
 outside the gate paths (`docs/NIGHTLY.md`): a map from a file under `src/` to
 `{"percent": N, "issue": URL}`, N the file's complete measured score rounded
 down. It is never measured here: `--record` carries the recorded member over
-unchanged, and `--check --against COMMIT` refuses a floor lowered or removed
+unchanged (from the one file of before the split while no tree file exists;
+`a_recording_carries_the_floors_of_either_form`), and `--check --against COMMIT` refuses a floor lowered or removed
 from the base's record (`mutation floor lowered: PATH: N% < M% (-K; a floor is
 never lowered)`, `mutation floor removed: PATH was M% ...`); a raised floor or
 a new entry passes (`a_lowered_or_removed_mutation_floor_is_refused_602`).
@@ -227,7 +268,7 @@ between them add two lines to `sighash.rs`, nine to `p256.rs`, five duplicate
 windows and two pedantic warnings against the v0.8.2 tree, and remove one
 function over 60 lines), not inferred from the issue's earlier summary. In that tree five wordlist files had 2,061
 lines and the other four data files were shorter; the bootstrap exempted all
-nine by name, and #89 replaced them with text files the census does not read. The source commit is provenance, not a number to minimize.
+nine by name, and #89 replaced them with text files the census does not read.
 The issue's unwrap/expect total is a seed figure, not an expected fixture for
 this scanner: comments and documentation examples are not executable calls
 and do not contribute to the token census. Keep the measured output when it
@@ -244,13 +285,13 @@ those still contribute to the size of a file a reader must navigate.
 
 | JSON counter | Measurement | Why it may only fall; the work that removes it |
 | --- | --- | --- |
-| `files_over_800` | Number of files with more than 800 physical lines, with a sorted `{path, lines}` inventory. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85) and [#86](https://github.com/Calhooon/bsv-rs/issues/86) split the interpreter and BEEF/transaction surfaces. The other entries remain visible for follow-up lanes. |
+| `files_over_800` | Number of files with more than 800 physical lines, with a sorted `{path, lines}` inventory. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85) and [#86](https://github.com/Calhooon/bsv-rs/issues/86) split the interpreter and BEEF/transaction surfaces. The other entries remain visible for follow-up changes. |
 | `unwrap_expect` | Spelled `.unwrap(...)`, `.expect(...)`, `Type::unwrap(...)` and `Type::expect(...)` calls, including turbofish calls and calls inside macro token bodies. Rust tokens distinguish calls from comments, strings, fields and `unwrap_or`. | A panic cannot be recovered on the wasm host. [#80](https://github.com/Calhooon/bsv-rs/issues/80)'s allowlist classifies the surviving sites; an allow in source never discounts this lexical count. |
-| `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. The extraction lanes #85 and #86 reduce these alongside their file inventories. |
+| `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. The extractions #85 and #86 reduce these alongside their file inventories. |
 | `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. |
 | `missing_docs` | Distinct root-library `missing_docs` warnings from `cargo doc --no-deps --lib --all-features`, with `RUSTDOCFLAGS='--cap-lints allow --force-warn missing_docs'`. | A new public item needs a stated contract. This should stay empty; a public-surface change must supply its docs. |
-| `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving lane with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. |
-| `pedantic_warnings` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint. | New code should not expand the review backlog. Reduce warnings in focused lanes; no blanket allow is a substitute for review. |
+| `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving change with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. The count is split by module: each module's file holds its own part and the tree file the cross-module part ("The record, by module"). |
+| `pedantic_warnings` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint. | New code should not expand the review backlog. Reduce warnings in focused changes; no blanket allow is a substitute for review. |
 
 No file is exempt by path. Until [#89](https://github.com/Calhooon/bsv-rs/issues/89)
 the nine `src/compat/bip39/wordlists/<language>.rs` tables were; they are

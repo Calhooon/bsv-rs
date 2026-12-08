@@ -167,9 +167,10 @@ class ReachTests(unittest.TestCase):
 
     def test_a_data_file_under_docs_or_the_ratchet_code_is_no_docs_only_change(self):
         # #688 fold: a file under docs/ that is not Markdown is data a tool reads
-        # (docs/ratchets.json the ratchet's record, which `lint` checks), and the ratchet's
+        # (docs/ratchets/ the ratchet's record, which `lint` checks), and the ratchet's
         # own tree is its code, Markdown included: neither is ever docs only
-        for changed in (["docs/ratchets.json"], ["docs/notes.md", "docs/ratchets.json"],
+        for changed in (["docs/ratchets/tree.json"], ["docs/ratchets/modules/auth.json"],
+                        ["docs/notes.md", "docs/ratchets/modules/auth.json"],
                         ["docs/dependents.lock"], ["docs/census/legs-2026-11-01.json"],
                         ["tools/ratchet/README.md"], ["tools/ratchet/run"],
                         ["tools/ratchet/src/main.rs"], ["tools/ratchet/library.Cargo.lock"]):

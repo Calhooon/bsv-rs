@@ -463,8 +463,9 @@ def is_documentation(path):
     """A path a docs-only change may touch (#668, the #688 fold): Markdown (`*.md`, under
     `docs/` or anywhere), other than the Markdown a gate measures and any file of a gate's
     own tree. A file under `docs/` that is not Markdown is data a tool reads, never docs only:
-    `docs/ratchets.json` is the ratchet's record (`tools/ratchet/src/tree.rs`), and a pull
-    request loosening it that skipped the ratchet would land red on the line's push run;
+    the files under `docs/ratchets/` are the ratchet's record (`tools/ratchet/src/record.rs`),
+    and a pull request loosening it that skipped the ratchet would land red on the line's push
+    run;
     `docs/dependents.lock` is the dependents job's list, the census JSON the oracle's."""
     return (path.endswith(".md") and path not in MEASURED_MARKDOWN
             and not path.startswith(GATE_TREES))

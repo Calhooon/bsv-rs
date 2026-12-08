@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn a_list_shorter_or_longer_than_its_counter_is_refused_before_writing() -> Result<()> {
         let dir = crate::test_support::folder("ratchet-details")?;
-        let mut snapshot = Snapshot::new(&"a".repeat(40));
+        let mut snapshot = Snapshot::new();
         let mut details = Details::default();
         snapshot.metrics.unwrap_expect = 1;
         let refused = details.write(&dir, &snapshot);

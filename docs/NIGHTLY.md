@@ -911,9 +911,9 @@ the gate paths (every file of the script, BEEF and Merkle surfaces: `src/script/
 #907 line 4, its other files at the default 80 since #705) the measured value is
 the floor, never lowered,
 raised by a landing that raises the score. The floors live in the ratchet's
-record, `docs/ratchets.json`'s `mutation_floors` member (`{"percent": N,
+record, the tree file `docs/ratchets/tree.json`'s `mutation_floors` member (`{"percent": N,
 "issue": URL}` per file), which the score job reads from the measured commit
-(`nightly_mutants.py report --floors docs/ratchets.json`, the default; the
+(`nightly_mutants.py report --floors docs/ratchets/tree.json`, the default; the
 workflow's former `MUTATION_FLOORS` string is gone) and which
 `tools/ratchet/run --check --against <base>` refuses to lower or remove
 ([RATCHETS.md](RATCHETS.md)). A gate-path file carries no entry (the report
@@ -1104,7 +1104,7 @@ days. Its shape:
 took from the record, whose `run_id` and `commit` name the run that measured
 it. A run whose evidence is incomplete (a missing shard, a failed baseline)
 writes no record; a run whose floors fail writes one (the figures are
-measured). `docs/ratchets.json` keeps its shape: the floors stay there.
+measured). The ratchet's tree file keeps the floors: they stay in `docs/ratchets/tree.json`.
 
 **The scoreboard.** `report --plan` judges the night's files against their
 floors as before and lists every carried figure with its provenance
@@ -1460,7 +1460,7 @@ python3 .github/scripts/nightly_mutants.py run --surface wire \
   --file src/wallet/wire/encoding.rs \
   --output "$RUN_ROOT/encoding"
 python3 .github/scripts/nightly_mutants.py report \
-  --input "$RUN_ROOT" --output "$RUN_ROOT/scores.json"  # floors: docs/ratchets.json
+  --input "$RUN_ROOT" --output "$RUN_ROOT/scores.json"  # floors: docs/ratchets/tree.json
 python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py' -v
 ```
 

@@ -541,7 +541,7 @@ jobs:
           run_id = os.environ["SCOREBOARD_RUN"]
           definitions = {
               "benchmarks": ("benchmarks (#77)", ("bench",), ("benches/baseline.json", "baseline.json")),
-              "ratchets": ("ratchet (#78)", ("ratchet",), ("docs/ratchets.json", "ratchets.json")),
+              "ratchets": ("ratchet (#78)", ("ratchet",), ("ratchets/tree.json", "ratchets/modules/")),
               "wasm_sizes": ("wasm32 (#80/#96)", ("wasm",), ("wasm-sizes.json",)),
               "mutation": ("mutants (#81; nightly.yml's mutation-summary, read in that run)", ("mutant", "mutation"), ("mutation-summary.json",)),
           }
@@ -579,8 +579,11 @@ jobs:
                   relative = path.relative_to(downloads)
                   artifact = relative.parts[0]
                   for key, (_, stems, filenames) in definitions.items():
+                      # a name ending in "/" is a folder: every file under it is the input's
                       if any(stem in artifact.lower() for stem in stems) and any(
-                          relative.as_posix().endswith("/" + name) for name in filenames
+                          ("/" + name) in ("/" + relative.as_posix()) if name.endswith("/")
+                          else relative.as_posix().endswith("/" + name)
+                          for name in filenames
                       ):
                           record(key, path.read_bytes(), {
                               "kind": "current_run",
@@ -589,7 +592,11 @@ jobs:
                               "artifact": artifact,
                               "file": relative.as_posix(),
                           })
-              for key, filename in (("benchmarks", "benches/baseline.json"), ("ratchets", "docs/ratchets.json")):
+              # the ratchet's record is one file for the tree and one per module, under docs/ratchets/
+              baselines = [("benchmarks", "benches/baseline.json")] + [
+                  ("ratchets", path.as_posix()) for path in sorted(Path("docs/ratchets").rglob("*.json")) if not path.name.startswith(".")
+              ]
+              for key, filename in baselines:
                   baseline = Path(filename)
                   if baseline.is_file():
                       record(key, baseline.read_bytes(), {

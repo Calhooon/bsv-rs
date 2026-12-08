@@ -1,5 +1,6 @@
 use crate::details::{Call, Details, Function, Repeat};
-use crate::model::{LargeFile, Snapshot};
+use crate::model::LargeFile;
+use crate::record::{module_of, Record};
 use crate::Result;
 use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, BTreeSet};
@@ -402,19 +403,34 @@ fn window_hash(window: &[String]) -> u64 {
     hash
 }
 
+/// One exact window seen: its interned tokens, where it occurred earliest, and the modules it has
+/// occurred in. Held together, so a window seen always carries its earliest site and its modules.
+struct Seen {
+    ids: [u32; 40],
+    /// The (file, token index) of its earliest occurrence.
+    first: (usize, usize),
+    /// The modules it has occurred in.
+    modules: BTreeSet<usize>,
+}
+
 #[derive(Default)]
 struct Duplicates {
-    seen: BTreeMap<u64, Vec<[u32; 40]>>,
+    /// The exact windows seen, by their hash.
+    seen: BTreeMap<u64, Vec<Seen>>,
     interned: BTreeMap<String, u32>,
     excess: usize,
-    /// Beside each exact window of `seen`, the (file, token index) of its earliest occurrence.
-    first: BTreeMap<u64, Vec<(usize, usize)>>,
+    /// Each module's own part of `excess`: an occurrence in a module the window already
+    /// occurred in.
+    within: BTreeMap<usize, usize>,
+    /// The cross-module part of `excess`: an occurrence in a module the window had not yet
+    /// occurred in, the window being already seen in another.
+    across: usize,
     /// Each excess window: (file, token index, earliest file, earliest token index).
     hits: Vec<(usize, usize, usize, usize)>,
 }
 
 impl Duplicates {
-    fn add(&mut self, file: usize, tokens: &[String]) {
+    fn add(&mut self, file: usize, module: usize, tokens: &[String]) {
         let ids: Vec<_> = tokens
             .iter()
             .map(|token| {
@@ -423,48 +439,73 @@ impl Duplicates {
             })
             .collect();
         for (index, (window, ids)) in tokens.windows(40).zip(ids.windows(40)).enumerate() {
-            let hash = window_hash(window);
-            let bucket = self.seen.entry(hash).or_default();
-            let firsts = self.first.entry(hash).or_default();
-            if let Some(found) = bucket.iter().position(|prior| prior == ids) {
+            let bucket = self.seen.entry(window_hash(window)).or_default();
+            if let Some(prior) = bucket.iter_mut().find(|prior| prior.ids == ids) {
                 self.excess += 1;
-                if let Some(&(first_file, first_index)) = firsts.get(found) {
-                    self.hits.push((file, index, first_file, first_index));
+                self.hits.push((file, index, prior.first.0, prior.first.1));
+                if prior.modules.insert(module) {
+                    self.across += 1;
+                } else {
+                    *self.within.entry(module).or_default() += 1;
                 }
             } else {
                 let mut exact = [0; 40];
                 exact.copy_from_slice(ids);
-                bucket.push(exact);
-                firsts.push((file, index));
+                bucket.push(Seen {
+                    ids: exact,
+                    first: (file, index),
+                    modules: BTreeSet::from([module]),
+                });
             }
         }
+    }
+
+    /// The split is exact: the modules' parts and the cross-module part sum to the count the
+    /// windows give. `add` counts each excess occurrence in exactly one part, so this refuses
+    /// only a later edit that breaks that.
+    fn exact_split(&self) -> Result<()> {
+        let parts = self.within.values().sum::<usize>() + self.across;
+        if parts != self.excess {
+            return Err(format!(
+                "duplicate windows: the modules' parts and the cross-module part sum to {parts}, \
+                 the windows count {}",
+                self.excess
+            )
+            .into());
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
-pub fn measure(root: &Path, commit: &str) -> Result<Snapshot> {
-    measure_with_details(root, commit, &mut Details::default())
+pub fn measure(root: &Path) -> Result<Record> {
+    measure_with_details(root, &mut Details::default())
 }
 
-/// The source counters, and in `details` the sites behind them. The counts are made by the
-/// same lines whether or not a caller writes the sites.
-pub fn measure_with_details(root: &Path, commit: &str, details: &mut Details) -> Result<Snapshot> {
-    let mut snapshot = Snapshot::new(commit);
+/// The source counters by module, and in `details` the sites behind them. The counts are made
+/// by the same lines whether or not a caller writes the sites.
+pub fn measure_with_details(root: &Path, details: &mut Details) -> Result<Record> {
+    let mut record = Record::default();
     // Each measured file's path and its tokens' lines, by the index `Duplicates` keeps.
     let mut measured: Vec<(String, Vec<usize>)> = Vec::new();
+    // The modules by the index `Duplicates` keeps.
+    let mut module_names: Vec<String> = Vec::new();
     let mut duplicates = Duplicates::default();
     let mut modules = Modules::default();
     modules.file(&root.join("src/lib.rs"), false)?;
     for file in rust_files(root)? {
         let relative = file.strip_prefix(root)?;
         let path = relative.to_string_lossy().replace('\\', "/");
+        let module = module_of(&path)?;
         let text = std::fs::read_to_string(&file)?;
         let lines = text.lines().count();
+        let entry = record.module(&module);
         if lines > 800 {
-            snapshot.files_over_800.push(LargeFile {
+            entry.files_over_800.push(LargeFile {
                 path: path.clone(),
                 lines,
             });
+            entry.metrics.files_over_800 += 1;
         }
         if test_path(relative)
             || (modules.tests.contains(&file) && !modules.production.contains(&file))
@@ -473,7 +514,7 @@ pub fn measure_with_details(root: &Path, commit: &str, details: &mut Details) ->
         }
         let (production, tokens, lines) =
             inspect(&text).map_err(|error| format!("{path}: {error}"))?;
-        snapshot.metrics.functions_over_60 += production.long_functions;
+        entry.metrics.functions_over_60 += production.long_functions;
         for (name, line, body) in production.long {
             details.functions_over_60.push(Function {
                 path: path.clone(),
@@ -483,7 +524,7 @@ pub fn measure_with_details(root: &Path, commit: &str, details: &mut Details) ->
             });
         }
         let calls = unwrap_indices(&tokens);
-        snapshot.metrics.unwrap_expect += calls.len();
+        entry.metrics.unwrap_expect += calls.len();
         for index in calls {
             details.unwrap_expect.push(Call {
                 path: path.clone(),
@@ -491,7 +532,14 @@ pub fn measure_with_details(root: &Path, commit: &str, details: &mut Details) ->
                 call: tokens.get(index).cloned().unwrap_or_default(),
             });
         }
-        duplicates.add(measured.len(), &tokens);
+        let module_index = match module_names.iter().position(|name| *name == module) {
+            Some(index) => index,
+            None => {
+                module_names.push(module);
+                module_names.len() - 1
+            }
+        };
+        duplicates.add(measured.len(), module_index, &tokens);
         measured.push((path, lines));
     }
     let line_of = |file: usize, index: usize| {
@@ -510,9 +558,13 @@ pub fn measure_with_details(root: &Path, commit: &str, details: &mut Details) ->
             first_line,
         });
     }
-    snapshot.metrics.files_over_800 = snapshot.files_over_800.len();
-    snapshot.metrics.duplicate_windows_40 = duplicates.excess;
-    Ok(snapshot)
+    for (index, name) in module_names.iter().enumerate() {
+        record.module(name).metrics.duplicate_windows_40 =
+            duplicates.within.get(&index).copied().unwrap_or_default();
+    }
+    record.tree.duplicate_windows_40_across_modules = duplicates.across;
+    duplicates.exact_split()?;
+    Ok(record)
 }
 
 #[cfg(test)]
@@ -542,12 +594,7 @@ mod tests {
             src.join("orphan.rs"),
             "fn unlinked() { x.expect(\"message\"); }",
         )?;
-        assert_eq!(
-            measure(&fixture.path, &fixture.commit)?
-                .metrics
-                .unwrap_expect,
-            2
-        );
+        assert_eq!(measure(&fixture.path)?.totals().metrics.unwrap_expect, 2);
         Ok(())
     }
 
@@ -562,7 +609,7 @@ mod tests {
         std::fs::create_dir_all(&wordlists)?;
         std::fs::write(wordlists.join("english.rs"), "// data\n".repeat(801))?;
         std::fs::write(wordlists.join("new_code.rs"), "// code\n".repeat(801))?;
-        let snapshot = measure(&fixture.path, &fixture.commit)?;
+        let snapshot = measure(&fixture.path)?.totals();
         assert_eq!(snapshot.metrics.files_over_800, 3);
         assert_eq!(snapshot.files_over_800[0].path, "src/checks.rs");
         assert_eq!(
@@ -645,11 +692,9 @@ mod tests {
             format!("macro_rules! b {{ () => {{ {repeated} }} }}\n#[cfg(test)] fn hidden() {{ z.unwrap(); }}\n"),
         )?;
         let mut details = Details::default();
-        let snapshot = measure_with_details(&fixture.path, &fixture.commit, &mut details)?;
-        assert_eq!(
-            serde_json::to_string(&snapshot)?,
-            serde_json::to_string(&measure(&fixture.path, &fixture.commit)?)?
-        );
+        let record = measure_with_details(&fixture.path, &mut details)?;
+        assert_eq!(record, measure(&fixture.path)?);
+        let snapshot = record.totals();
         assert_eq!(
             details.disagreements(&snapshot.metrics),
             Vec::<String>::new()
@@ -689,12 +734,12 @@ mod tests {
     fn duplicate_windows_count_repeated_occurrences_without_cross_file_windows() {
         let tokens: Vec<_> = (0..41).map(|index| format!("token{index}")).collect();
         let mut duplicates = Duplicates::default();
-        duplicates.add(0, &tokens[..39]);
-        duplicates.add(1, &tokens[39..]);
+        duplicates.add(0, 0, &tokens[..39]);
+        duplicates.add(1, 0, &tokens[39..]);
         assert_eq!(duplicates.excess, 0);
-        duplicates.add(2, &tokens);
+        duplicates.add(2, 0, &tokens);
         assert_eq!(duplicates.excess, 0);
-        duplicates.add(3, &tokens);
+        duplicates.add(3, 0, &tokens);
         assert_eq!(duplicates.excess, 2);
         assert_eq!(duplicates.hits, [(3, 0, 2, 0), (3, 1, 2, 1)]);
         assert_ne!(
@@ -703,10 +748,32 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_split_whose_parts_do_not_sum_to_the_windows_count_is_refused() -> Result<()> {
+        let tokens: Vec<_> = (0..40).map(|index| format!("token{index}")).collect();
+        let mut duplicates = Duplicates::default();
+        duplicates.add(0, 0, &tokens);
+        duplicates.add(1, 1, &tokens);
+        duplicates.exact_split()?;
+        // A part lost by a later edit of `add` is named, never written as a record.
+        duplicates.across = 0;
+        let words = duplicates
+            .exact_split()
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert_eq!(
+            words,
+            "duplicate windows: the modules' parts and the cross-module part sum to 0, the \
+             windows count 1"
+        );
+        Ok(())
+    }
+
     fn excess(texts: &[&str]) -> Result<usize> {
         let mut duplicates = Duplicates::default();
         for (file, text) in texts.iter().enumerate() {
-            duplicates.add(file, &inspect(text)?.1);
+            duplicates.add(file, 0, &inspect(text)?.1);
         }
         Ok(duplicates.excess)
     }
@@ -749,6 +816,170 @@ mod tests {
         assert_eq!(excess(&[&plain, &marked])?, alone);
         assert_eq!(excess(&[&marked, &marked])?, alone);
         assert!(excess(&[&plain, &inline])? > 0);
+        Ok(())
+    }
+
+    /// A tiny deterministic generator (xorshift), so a failing case is reproduced by its seed.
+    struct Generator(u64);
+
+    impl Generator {
+        fn next(&mut self, below: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % below as u64) as usize
+        }
+    }
+
+    /// The oracle: every 40-token window of every file, by its tokens, counted by module; the
+    /// tree's count `sum (k - 1)`, each module's `sum (k_m - 1)` and the cross-module
+    /// `sum (M - 1)`, by the definition alone and no code of the tool.
+    fn oracle(files: &[(usize, Vec<String>)]) -> (usize, BTreeMap<usize, usize>, usize) {
+        let mut counts: BTreeMap<Vec<String>, BTreeMap<usize, usize>> = BTreeMap::new();
+        for (module, tokens) in files {
+            for window in tokens.windows(40) {
+                *counts
+                    .entry(window.to_vec())
+                    .or_default()
+                    .entry(*module)
+                    .or_default() += 1;
+            }
+        }
+        let mut total = 0;
+        let mut within = BTreeMap::new();
+        let mut across = 0;
+        for by_module in counts.values() {
+            total += by_module.values().sum::<usize>() - 1;
+            across += by_module.len() - 1;
+            for (module, count) in by_module {
+                *within.entry(*module).or_default() += count - 1;
+            }
+        }
+        within.retain(|_, count| *count > 0);
+        (total, within, across)
+    }
+
+    /// For generated token streams over a few modules, the modules' parts and the cross-module
+    /// part sum to the tree's count, and each equals the oracle's.
+    #[test]
+    fn the_duplicate_windows_split_by_module_sums_to_the_trees_count() {
+        let mut cases = 0;
+        let mut split = 0;
+        for seed in 1..=400_u64 {
+            let mut generator = Generator(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+            // A small pool of runs, so the same windows recur within and across modules.
+            let pool: Vec<Vec<String>> = (0..3)
+                .map(|run| (0..45).map(|index| format!("r{run}t{index}")).collect())
+                .collect();
+            let files: Vec<(usize, Vec<String>)> = (0..1 + generator.next(6))
+                .map(|_| {
+                    let module = generator.next(3);
+                    let mut tokens = Vec::new();
+                    for _ in 0..generator.next(4) {
+                        match generator.next(3) {
+                            0 => tokens.extend(
+                                (0..generator.next(20)).map(|_| format!("x{}", generator.next(2))),
+                            ),
+                            _ => {
+                                let run = &pool[generator.next(pool.len())];
+                                let start = generator.next(6);
+                                tokens.extend(run[start..].iter().cloned());
+                            }
+                        }
+                    }
+                    (module, tokens)
+                })
+                .collect();
+            let mut duplicates = Duplicates::default();
+            for (file, (module, tokens)) in files.iter().enumerate() {
+                duplicates.add(file, *module, tokens);
+            }
+            let (total, within, across) = oracle(&files);
+            assert_eq!(duplicates.excess, total, "seed {seed}: the tree's count");
+            let measured: BTreeMap<usize, usize> = duplicates
+                .within
+                .iter()
+                .filter(|(_, count)| **count > 0)
+                .map(|(module, count)| (*module, *count))
+                .collect();
+            assert_eq!(measured, within, "seed {seed}: the modules' parts");
+            assert_eq!(
+                duplicates.across, across,
+                "seed {seed}: the cross-module part"
+            );
+            assert_eq!(
+                duplicates.within.values().sum::<usize>() + duplicates.across,
+                duplicates.excess,
+                "seed {seed}: the parts"
+            );
+            cases += 1;
+            split += usize::from(across > 0 && within.values().sum::<usize>() > 0);
+        }
+        // The generated cases reach both parts at once, not only one side of the split.
+        assert_eq!(cases, 400);
+        assert!(split > 50, "only {split} cases held both parts");
+    }
+
+    /// The source walk files each counter under the module that holds the file, `crate` for the
+    /// files directly in `src/`, and the modules' sums are the tree's.
+    #[test]
+    fn the_source_counters_are_filed_under_the_module_of_their_file() -> Result<()> {
+        let fixture = crate::test_support::fixture()?;
+        let src = fixture.path.join("src");
+        let repeated: String = (0..45).map(|index| format!("t{index} ")).collect();
+        std::fs::write(
+            src.join("lib.rs"),
+            format!("mod a;\nmod b;\nfn root() {{ x.unwrap(); }}\nmacro_rules! m {{ () => {{ {repeated} }} }}\n"),
+        )?;
+        std::fs::create_dir(src.join("a"))?;
+        std::fs::write(
+            src.join("a.rs"),
+            format!("mod inner;\nfn one() {{ x.expect(\"m\"); }}\nmacro_rules! n {{ () => {{ {repeated} }} }}\n"),
+        )?;
+        std::fs::write(src.join("a/inner.rs"), "fn two() { x.unwrap(); }\n")?;
+        std::fs::write(
+            src.join("b.rs"),
+            format!("macro_rules! o {{ () => {{ {repeated} {repeated} }} }}\n"),
+        )?;
+        // A directory `src/b/` with a file repeating the run: a window across two modules.
+        std::fs::create_dir(src.join("b"))?;
+        std::fs::write(
+            src.join("b/deep.rs"),
+            format!("macro_rules! p {{ () => {{ {repeated} }} }}\n"),
+        )?;
+        let record = measure(&fixture.path)?;
+        assert_eq!(
+            record.modules.keys().collect::<Vec<_>>(),
+            ["a", "b", "crate"]
+        );
+        assert!(record.tree.duplicate_windows_40_across_modules > 0);
+        assert_eq!(record.modules["b"].metrics.duplicate_windows_40, 0);
+        std::fs::remove_file(src.join("b/deep.rs"))?;
+        std::fs::remove_dir(src.join("b"))?;
+        let record = measure(&fixture.path)?;
+        // `src/a.rs` and `src/b.rs` stand directly in `src/`: the module `crate` holds them, and
+        // the directory `src/a/` is the module `a`.
+        assert_eq!(record.modules["crate"].metrics.unwrap_expect, 2);
+        assert_eq!(record.modules["a"].metrics.unwrap_expect, 1);
+        assert_eq!(record.modules.keys().collect::<Vec<_>>(), ["a", "crate"]);
+        // lib.rs, a.rs and b.rs repeat one run inside `crate`; `a` repeats nothing.
+        assert!(record.modules["crate"].metrics.duplicate_windows_40 > 0);
+        assert_eq!(record.modules["a"].metrics.duplicate_windows_40, 0);
+        assert_eq!(record.tree.duplicate_windows_40_across_modules, 0);
+        let mut whole = Duplicates::default();
+        for (file, text) in [
+            std::fs::read_to_string(src.join("a.rs"))?,
+            std::fs::read_to_string(src.join("a/inner.rs"))?,
+            std::fs::read_to_string(src.join("b.rs"))?,
+            std::fs::read_to_string(src.join("lib.rs"))?,
+        ]
+        .iter()
+        .enumerate()
+        {
+            whole.add(file, 0, &inspect(text)?.1);
+        }
+        assert_eq!(record.totals().metrics.duplicate_windows_40, whole.excess);
+        std::fs::remove_dir_all(&fixture.path)?;
         Ok(())
     }
 

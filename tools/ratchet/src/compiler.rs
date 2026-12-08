@@ -1,5 +1,5 @@
 use crate::details::{Details, Diagnostic};
-use crate::model::Metrics;
+use crate::record::{module_of, Record};
 use crate::{tree, Result, TOOLCHAIN};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -119,12 +119,14 @@ fn refuse_narrow_host(wide: bool) -> Result<()> {
     }
 }
 
-/// The compiler counters, and in `details` the diagnostics behind them. The counts are made by
-/// the same lines whether or not a caller writes the sites.
+/// The compiler counters, each diagnostic filed under the module of the file its site names, and
+/// in `details` the diagnostics behind them. The counts are made by the same lines whether or not
+/// a caller writes the sites. A counted diagnostic at no file under `src/` stops the measurement,
+/// naming the file: no count is left without a module.
 pub fn measure(
     source: &Path,
     root: &Path,
-    metrics: &mut Metrics,
+    record: &mut Record,
     details: &mut Details,
 ) -> Result<()> {
     // The compiler counters read the library as built for this host; its code under a 32-bit
@@ -168,18 +170,18 @@ pub fn measure(
         ])
         .env("CLIPPY_CONF_DIR", &config);
     let clippy = run(clippy, "cargo clippy (pedantic, cognitive complexity >25)")?;
-    metrics.cognitive_complexity_over_25 = clippy
-        .keys()
-        .filter(|(code, _)| code == "clippy::cognitive_complexity")
-        .count();
-    metrics.pedantic_warnings = clippy
-        .keys()
-        .filter(|(code, _)| code.starts_with("clippy::") && code != "clippy::cognitive_complexity")
-        .count();
     for ((code, _), site) in &clippy {
         if code == "clippy::cognitive_complexity" {
+            record
+                .module(&module_of(&site.file)?)
+                .metrics
+                .cognitive_complexity_over_25 += 1;
             details.cognitive_complexity_over_25.push(site.clone());
         } else if code.starts_with("clippy::") {
+            record
+                .module(&module_of(&site.file)?)
+                .metrics
+                .pedantic_warnings += 1;
             details.pedantic_warnings.push(site.clone());
         }
     }
@@ -198,15 +200,12 @@ pub fn measure(
         "--cap-lints allow --force-warn missing_docs",
     );
     let doc = run(doc, "cargo doc (missing_docs)")?;
-    metrics.missing_docs = doc
-        .keys()
-        .filter(|(code, _)| code == "missing_docs")
-        .count();
-    details.missing_docs.extend(
-        doc.iter()
-            .filter(|((code, _), _)| code == "missing_docs")
-            .map(|(_, site)| site.clone()),
-    );
+    for ((code, _), site) in &doc {
+        if code == "missing_docs" {
+            record.module(&module_of(&site.file)?).metrics.missing_docs += 1;
+            details.missing_docs.push(site.clone());
+        }
+    }
     Ok(())
 }
 
@@ -245,14 +244,17 @@ mod tests {
         }
         code.push_str("value\n}\n");
         std::fs::write(fixture.path.join("src/lib.rs"), code)?;
-        let mut metrics = Metrics::default();
+        let mut record = Record::default();
         let mut details = Details::default();
         measure(
             &fixture.path,
             &std::env::current_dir()?,
-            &mut metrics,
+            &mut record,
             &mut details,
         )?;
+        // Every count is filed under the module of its site: `crate`, for `src/lib.rs`.
+        assert_eq!(record.modules.keys().collect::<Vec<_>>(), ["crate"]);
+        let metrics = record.totals().metrics;
         assert!(metrics.cognitive_complexity_over_25 > 0);
         assert!(metrics.missing_docs >= 2);
         assert!(metrics.pedantic_warnings > 0);

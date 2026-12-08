@@ -1,8 +1,8 @@
-use crate::{Result, TOOLCHAIN};
+use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Metrics {
     pub files_over_800: usize,
@@ -15,7 +15,18 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    fn counters(&self) -> [(&'static str, usize); 7] {
+    /// Each counter of `other` added to this one's.
+    pub fn add(&mut self, other: &Self) {
+        self.files_over_800 += other.files_over_800;
+        self.unwrap_expect += other.unwrap_expect;
+        self.functions_over_60 += other.functions_over_60;
+        self.cognitive_complexity_over_25 += other.cognitive_complexity_over_25;
+        self.missing_docs += other.missing_docs;
+        self.duplicate_windows_40 += other.duplicate_windows_40;
+        self.pedantic_warnings += other.pedantic_warnings;
+    }
+
+    pub fn counters(&self) -> [(&'static str, usize); 7] {
         [
             ("files_over_800", self.files_over_800),
             ("unwrap_expect", self.unwrap_expect),
@@ -31,7 +42,7 @@ impl Metrics {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LargeFile {
     pub path: String,
@@ -40,49 +51,33 @@ pub struct LargeFile {
 
 /// A file's mutation floor outside the gate paths (#602): the measured
 /// percentage caught, rounded down, and the issue that raises it.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MutationFloor {
     pub percent: u32,
     pub issue: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+/// The whole tree's numbers: every counter summed over the modules (the duplicate windows with
+/// the cross-module part added), every oversized file, and the mutation floors. The record's
+/// files hold these numbers by module (`crate::record`); `--check --against` compares the totals.
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
-    pub schema: u32,
-    pub source_commit: String,
-    pub toolchain: String,
     pub metrics: Metrics,
     pub files_over_800: Vec<LargeFile>,
-    /// Read by the nightly's score job; never measured, so `--record` carries
-    /// the recorded member over unchanged and `--against` refuses a lowered one.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mutation_floors: BTreeMap<String, MutationFloor>,
 }
 
 impl Snapshot {
-    pub fn new(commit: &str) -> Self {
-        Self {
-            schema: 1,
-            source_commit: commit.into(),
-            toolchain: TOOLCHAIN.into(),
-            metrics: Metrics::default(),
-            files_over_800: Vec::new(),
-            mutation_floors: BTreeMap::new(),
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
+    /// The oversized-file inventory and the floors well formed: one entry per counted file,
+    /// each over 800 lines, under `src/` and sorted; each floor a `src/**.rs` path, 0 to 100,
+    /// with an issue URL.
     pub fn validate(&self) -> Result<()> {
-        if self.schema != 1 || self.toolchain != TOOLCHAIN {
-            return Err("baseline schema/toolchain differs; review the measurement change".into());
-        }
-        if self.source_commit.len() != 40
-            || !self
-                .source_commit
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit())
-            || self.metrics.files_over_800 != self.files_over_800.len()
+        if self.metrics.files_over_800 != self.files_over_800.len()
             || self.files_over_800.iter().any(|file| {
                 file.lines <= 800 || !file.path.starts_with("src/") || !file.path.ends_with(".rs")
             })
@@ -91,19 +86,9 @@ impl Snapshot {
                 .windows(2)
                 .any(|pair| pair[0].path >= pair[1].path)
         {
-            return Err("invalid baseline provenance or oversized-file inventory".into());
+            return Err("invalid oversized-file inventory".into());
         }
-        if self.mutation_floors.iter().any(|(path, floor)| {
-            floor.percent > 100
-                || !path.starts_with("src/")
-                || !path.ends_with(".rs")
-                || !floor
-                    .issue
-                    .starts_with("https://github.com/Calhooon/bsv-rs/issues/")
-        }) {
-            return Err("invalid mutation floor: a src/**.rs path, 0 to 100, an issue URL".into());
-        }
-        Ok(())
+        validate_floors(&self.mutation_floors)
     }
 
     /// Every floor of `base` this record lowers or removes (#602); a raised
@@ -172,9 +157,12 @@ impl Snapshot {
         failures
     }
 
-    /// The verdict of `--check`: the measurement `self` against `record` (no increase and no
-    /// room), and with `--against`, `record` against the line's `previous` record (no counter
-    /// raised, no floor lowered). Empty when the check passes.
+    /// The rules of one module's check composed as `--check` composed them for the whole tree
+    /// before the record was split by module (`Record::verdict` composes them by module now):
+    /// the measurement `self` against `record` (no increase and no room), and with `--against`,
+    /// `record` against the line's `previous` (no counter raised, no floor lowered). The tests
+    /// below hold the rules through it.
+    #[cfg(test)]
     pub fn verdict(&self, record: &Self, previous: Option<&Self>) -> Vec<String> {
         let mut failures = self.increases(record);
         failures.extend(self.room(record));
@@ -224,13 +212,28 @@ impl Snapshot {
     }
 }
 
+/// Each floor a `src/**.rs` path, 0 to 100, with an issue URL.
+pub fn validate_floors(floors: &BTreeMap<String, MutationFloor>) -> Result<()> {
+    if floors.iter().any(|(path, floor)| {
+        floor.percent > 100
+            || !path.starts_with("src/")
+            || !path.ends_with(".rs")
+            || !floor
+                .issue
+                .starts_with("https://github.com/Calhooon/bsv-rs/issues/")
+    }) {
+        return Err("invalid mutation floor: a src/**.rs path, 0 to 100, an issue URL".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_counter_and_each_file_has_an_independent_limit() {
-        let mut current = Snapshot::new(&"a".repeat(40));
+        let mut current = Snapshot::new();
         current.metrics = Metrics {
             files_over_800: 1,
             unwrap_expect: 1,
@@ -244,7 +247,7 @@ mod tests {
             path: "src/example.rs".into(),
             lines: 801,
         });
-        let baseline = Snapshot::new(&"a".repeat(40));
+        let baseline = Snapshot::new();
         let failures = current.increases(&baseline);
         assert_eq!(failures.len(), 8);
         assert!(failures.iter().all(|failure| failure.ends_with("(+1)")));
@@ -254,13 +257,13 @@ mod tests {
 
     #[test]
     fn replacing_an_oversized_file_cannot_hide_behind_a_flat_count() {
-        let mut baseline = Snapshot::new(&"a".repeat(40));
+        let mut baseline = Snapshot::new();
         baseline.metrics.files_over_800 = 1;
         baseline.files_over_800.push(LargeFile {
             path: "src/old.rs".into(),
             lines: 900,
         });
-        let mut current = Snapshot::new(&"a".repeat(40));
+        let mut current = Snapshot::new();
         current.metrics.files_over_800 = 1;
         current.files_over_800.push(LargeFile {
             path: "src/new.rs".into(),
@@ -275,7 +278,7 @@ mod tests {
     /// A snapshot whose counter `index` (in the order `counters` gives) reads `value`, every
     /// other counter 0; `files_over_800` comes with as many oversized files as it counts.
     fn one_counter(index: usize, value: usize) -> Snapshot {
-        let mut snapshot = Snapshot::new(&"a".repeat(40));
+        let mut snapshot = Snapshot::new();
         let metrics = &mut snapshot.metrics;
         let slot = [
             &mut metrics.files_over_800,
@@ -351,13 +354,13 @@ mod tests {
 
     #[test]
     fn a_file_recorded_above_its_measured_lines_is_refused() {
-        let mut record = Snapshot::new(&"a".repeat(40));
+        let mut record = Snapshot::new();
         record.metrics.files_over_800 = 1;
         record.files_over_800.push(LargeFile {
             path: "src/big.rs".into(),
             lines: 900,
         });
-        let mut measured = Snapshot::new(&"a".repeat(40));
+        let mut measured = Snapshot::new();
         measured.metrics.files_over_800 = 1;
         measured.files_over_800.push(LargeFile {
             path: "src/big.rs".into(),
@@ -406,7 +409,7 @@ mod tests {
     }
 
     fn floors(entries: &[(&str, u32)]) -> Snapshot {
-        let mut snapshot = Snapshot::new(&"a".repeat(40));
+        let mut snapshot = Snapshot::new();
         for (path, percent) in entries {
             snapshot.mutation_floors.insert(
                 (*path).into(),
@@ -444,31 +447,23 @@ mod tests {
             ("src/wallet/wire/linkage.rs", 0),
         ]);
         assert!(raised.lowered_floors(&base).is_empty());
-        assert!(base
-            .lowered_floors(&Snapshot::new(&"a".repeat(40)))
-            .is_empty());
+        assert!(base.lowered_floors(&Snapshot::new()).is_empty());
     }
 
     #[test]
-    fn a_record_without_floors_is_written_as_before_and_floors_round_trip() -> Result<()> {
-        let empty = serde_json::to_string_pretty(&Snapshot::new(&"a".repeat(40)))?;
-        assert!(!empty.contains("mutation_floors"));
-        let record = floors(&[("src/wallet/wire/mod.rs", 60)]);
-        let text = serde_json::to_string_pretty(&record)?;
-        let read: Snapshot = serde_json::from_str(&text)?;
-        read.validate()?;
-        assert_eq!(read.mutation_floors["src/wallet/wire/mod.rs"].percent, 60);
-        let mut bad = floors(&[("src/wallet/wire/mod.rs", 101)]);
-        assert!(bad.validate().is_err());
-        bad = floors(&[("docs/x.rs", 1)]);
-        assert!(bad.validate().is_err());
+    fn a_floor_outside_its_rule_is_refused() -> Result<()> {
+        floors(&[("src/wallet/wire/mod.rs", 60)]).validate()?;
+        assert!(floors(&[("src/wallet/wire/mod.rs", 101)])
+            .validate()
+            .is_err());
+        assert!(floors(&[("docs/x.rs", 1)]).validate().is_err());
         Ok(())
     }
 
     #[test]
     fn baseline_rejects_incomplete_or_inconsistent_measurements() {
         assert!(serde_json::from_str::<Metrics>("{}").is_err());
-        let mut baseline = Snapshot::new(&"a".repeat(40));
+        let mut baseline = Snapshot::new();
         assert!(baseline.validate().is_ok());
         baseline.metrics.files_over_800 = 1;
         assert!(baseline.validate().is_err());

@@ -104,7 +104,7 @@ GATE_SURFACES = ("script", "beef", "merkle")
 # #602: 80 percent caught on the interpreter and the BEEF and Merkle readers,
 # never lowered; elsewhere the floor is the ratchet's record, the measured value.
 GATE_FLOOR = 80
-FLOORS_RECORD = Path("docs/ratchets.json")
+FLOORS_RECORD = Path("docs/ratchets/tree.json")
 ISSUE_PREFIX = "https://github.com/Calhooon/bsv-rs/issues/"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 OUTCOMES = {
