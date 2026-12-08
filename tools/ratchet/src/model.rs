@@ -128,6 +128,68 @@ impl Snapshot {
         failures
     }
 
+    /// Every counter, and every oversized file, whose record in `record` stands above what
+    /// `self` (the measurement) reads. The record holds what the tree measures: room under it
+    /// would let a counter grow back unseen, so room is refused as an increase is.
+    pub fn room(&self, record: &Self) -> Vec<String> {
+        let mut failures = Vec::new();
+        for ((name, measured), (_, recorded)) in self
+            .metrics
+            .counters()
+            .into_iter()
+            .zip(record.metrics.counters())
+        {
+            if recorded > measured {
+                failures.push(format!(
+                    "{name}: the record {recorded} stands above the measured {measured} \
+                     (-{}); lower the record to what the tree measures",
+                    recorded - measured
+                ));
+            }
+        }
+        for old in &record.files_over_800 {
+            let measured = self
+                .files_over_800
+                .iter()
+                .find(|file| file.path == old.path)
+                .map(|file| file.lines);
+            match measured {
+                Some(lines) if lines >= old.lines => {}
+                Some(lines) => failures.push(format!(
+                    "{}: the record {} lines stands above the measured {lines} (-{}); lower \
+                     the record to what the tree measures",
+                    old.path,
+                    old.lines,
+                    old.lines - lines
+                )),
+                None => failures.push(format!(
+                    "{}: the record {} lines stands above the measured 800 or fewer; lower \
+                     the record to what the tree measures",
+                    old.path, old.lines
+                )),
+            }
+        }
+        failures
+    }
+
+    /// The verdict of `--check`: the measurement `self` against `record` (no increase and no
+    /// room), and with `--against`, `record` against the line's `previous` record (no counter
+    /// raised, no floor lowered). Empty when the check passes.
+    pub fn verdict(&self, record: &Self, previous: Option<&Self>) -> Vec<String> {
+        let mut failures = self.increases(record);
+        failures.extend(self.room(record));
+        if let Some(previous) = previous {
+            failures.extend(
+                record
+                    .increases(previous)
+                    .into_iter()
+                    .chain(record.lowered_floors(previous))
+                    .map(|failure| format!("recorded baseline: {failure}")),
+            );
+        }
+        failures
+    }
+
     pub fn increases(&self, baseline: &Self) -> Vec<String> {
         let mut failures = Vec::new();
         for ((name, current), (_, limit)) in self
@@ -208,6 +270,139 @@ mod tests {
             current.increases(&baseline),
             ["src/new.rs: 850 lines > 800 (+50)"]
         );
+    }
+
+    /// A snapshot whose counter `index` (in the order `counters` gives) reads `value`, every
+    /// other counter 0; `files_over_800` comes with as many oversized files as it counts.
+    fn one_counter(index: usize, value: usize) -> Snapshot {
+        let mut snapshot = Snapshot::new(&"a".repeat(40));
+        let metrics = &mut snapshot.metrics;
+        let slot = [
+            &mut metrics.files_over_800,
+            &mut metrics.unwrap_expect,
+            &mut metrics.functions_over_60,
+            &mut metrics.cognitive_complexity_over_25,
+            &mut metrics.missing_docs,
+            &mut metrics.duplicate_windows_40,
+            &mut metrics.pedantic_warnings,
+        ];
+        *slot.into_iter().nth(index).expect("seven counters") = value;
+        if index == 0 {
+            snapshot.files_over_800 = (0..value)
+                .map(|n| LargeFile {
+                    path: format!("src/file_{n}.rs"),
+                    lines: 900,
+                })
+                .collect();
+        }
+        snapshot
+    }
+
+    #[test]
+    fn a_record_one_above_the_measurement_is_refused_for_every_counter() {
+        for index in 0..7 {
+            let measured = one_counter(index, 5);
+            let record = one_counter(index, 6);
+            let name = measured.metrics.counters()[index].0;
+            let failures = measured.verdict(&record, None);
+            let expected = format!(
+                "{name}: the record 6 stands above the measured 5 (-1); lower the record to \
+                 what the tree measures"
+            );
+            assert!(failures.contains(&expected), "{name}: {failures:?}");
+            // An oversized file the record lists and the tree no longer holds is named too.
+            let files = usize::from(index == 0);
+            assert_eq!(failures.len(), 1 + files, "{name}: {failures:?}");
+        }
+    }
+
+    #[test]
+    fn a_record_equal_to_the_measurement_passes_for_every_counter() {
+        for index in 0..7 {
+            let measured = one_counter(index, 5);
+            let record = one_counter(index, 5);
+            assert!(measured.verdict(&record, None).is_empty(), "{index}");
+            assert!(
+                measured.verdict(&record, Some(&record)).is_empty(),
+                "{index}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_measurement_above_the_record_is_refused_as_before_for_every_counter() {
+        for index in 0..7 {
+            let measured = one_counter(index, 6);
+            let record = one_counter(index, 5);
+            let name = measured.metrics.counters()[index].0;
+            let failures = measured.verdict(&record, None);
+            assert!(
+                failures.contains(&format!("{name}: 6 > 5 (+1)")),
+                "{name}: {failures:?}"
+            );
+            assert!(
+                failures
+                    .iter()
+                    .all(|failure| !failure.contains("stands above")),
+                "{name}: {failures:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_recorded_above_its_measured_lines_is_refused() {
+        let mut record = Snapshot::new(&"a".repeat(40));
+        record.metrics.files_over_800 = 1;
+        record.files_over_800.push(LargeFile {
+            path: "src/big.rs".into(),
+            lines: 900,
+        });
+        let mut measured = Snapshot::new(&"a".repeat(40));
+        measured.metrics.files_over_800 = 1;
+        measured.files_over_800.push(LargeFile {
+            path: "src/big.rs".into(),
+            lines: 899,
+        });
+        assert_eq!(
+            measured.verdict(&record, None),
+            [
+                "src/big.rs: the record 900 lines stands above the measured 899 (-1); lower the \
+              record to what the tree measures"
+            ]
+        );
+        measured.files_over_800[0].lines = 900;
+        assert!(measured.verdict(&record, None).is_empty());
+    }
+
+    #[test]
+    fn the_check_against_the_line_keeps_its_rule_and_refuses_the_same_room() {
+        let line = one_counter(6, 5);
+        // A record raised above the line's is refused against the line, and as room.
+        let measured = one_counter(6, 5);
+        let raised = one_counter(6, 6);
+        let failures = measured.verdict(&raised, Some(&line));
+        assert!(
+            failures.contains(&"recorded baseline: pedantic_warnings: 6 > 5 (+1)".to_string()),
+            "{failures:?}"
+        );
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("stands above")),
+            "{failures:?}"
+        );
+        // A tree that fell under a record the line already held is refused for its room.
+        let fallen = one_counter(6, 4);
+        let failures = fallen.verdict(&line, Some(&line));
+        assert_eq!(
+            failures,
+            [
+                "pedantic_warnings: the record 5 stands above the measured 4 (-1); lower the \
+              record to what the tree measures"
+            ]
+        );
+        // The record lowered with the tree passes against the line.
+        assert!(fallen.verdict(&fallen, Some(&line)).is_empty());
     }
 
     fn floors(entries: &[(&str, u32)]) -> Snapshot {

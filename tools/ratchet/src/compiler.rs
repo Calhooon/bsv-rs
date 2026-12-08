@@ -110,6 +110,15 @@ fn run(mut command: Command, label: &str) -> Result<Found> {
     diagnostics(&output.stdout)
 }
 
+/// Refuses a host whose pointers are not 64 bits wide (`wide` false), before any build.
+fn refuse_narrow_host(wide: bool) -> Result<()> {
+    if wide {
+        Ok(())
+    } else {
+        Err("the compiler counters are measured on a 64-bit host alone".into())
+    }
+}
+
 /// The compiler counters, and in `details` the diagnostics behind them. The counts are made by
 /// the same lines whether or not a caller writes the sites.
 pub fn measure(
@@ -118,6 +127,10 @@ pub fn measure(
     metrics: &mut Metrics,
     details: &mut Details,
 ) -> Result<()> {
+    // The compiler counters read the library as built for this host; its code under a 32-bit
+    // `cfg` is compiled on no host the record is made or checked on, so a 32-bit host would
+    // read other counts. It is refused, never measured.
+    refuse_narrow_host(cfg!(target_pointer_width = "64"))?;
     let config = source.join("ratchet-clippy");
     std::fs::create_dir(&config)?;
     let original = match std::fs::read_to_string(source.join("clippy.toml")) {
@@ -201,6 +214,18 @@ pub fn measure(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_narrow_host_is_refused_before_any_build() {
+        assert!(refuse_narrow_host(true).is_ok());
+        assert_eq!(
+            refuse_narrow_host(false)
+                .err()
+                .map(|error| error.to_string())
+                .as_deref(),
+            Some("the compiler counters are measured on a 64-bit host alone")
+        );
+    }
 
     #[test]
     fn real_compiler_reports_all_requested_warning_groups_despite_allows() -> Result<()> {

@@ -1,22 +1,17 @@
 {
   "schema": 1,
-  "source_commit": "ec8ce7c18d6abf36d4f704966e4dfac8dbdcf8c9",
+  "source_commit": "ef350204a68101b5fa7c84b37eb7c157f96e3fd0",
   "toolchain": "1.95.0",
   "metrics": {
-    "files_over_800": 1,
-    "unwrap_expect": 39,
+    "files_over_800": 0,
+    "unwrap_expect": 38,
     "functions_over_60": 81,
     "cognitive_complexity_over_25": 1,
     "missing_docs": 0,
-    "duplicate_windows_40": 7424,
-    "pedantic_warnings": 2118
+    "duplicate_windows_40": 7318,
+    "pedantic_warnings": 1421
   },
-  "files_over_800": [
-    {
-      "path": "src/wallet/substrates/http_json.rs",
-      "lines": 1056
-    }
-  ],
+  "files_over_800": [],
   "mutation_floors": {
     "src/identity/client_attributes.rs": {
       "percent": 93,

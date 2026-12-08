@@ -13,12 +13,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TOOLCHAIN: &str = "1.95.0";
 const HELP: &str =
-    "Usage: tools/ratchet/run [--check | --record] [--revision COMMIT] [--against COMMIT]\n\
-    [--details DIR]\n\
+    "Usage: tools/ratchet/run [--check | --record [--uncommitted]] [--revision COMMIT]\n\
+    [--against COMMIT] [--details DIR]\n\
     No mode: print one JSON measurement of the working tree.\n\
-    --check: fail on increases against docs/ratchets.json, and refuse a record\n\
-    whose source_commit is not in the checked commit's history.\n\
+    --check: fail on increases against docs/ratchets.json and on a record that\n\
+    stands above the measurement, and refuse a record whose source_commit is not\n\
+    in the checked commit's history.\n\
     --record: deliberately replace docs/ratchets.json.\n\
+    --uncommitted: with --record and no --revision, measure the working tree's\n\
+    uncommitted sources and name HEAD, the commit they stand on, as the record's\n\
+    source_commit (a change re-makes the record in its own commit this way).\n\
     --revision: measure a Git commit instead of the working tree.\n\
     --against: with --check, also refuse increases to the recorded baseline\n\
     and a mutation floor lowered or removed from it.\n\
@@ -39,6 +43,7 @@ struct Arguments {
     revision: Option<String>,
     against: Option<String>,
     details: Option<PathBuf>,
+    uncommitted: bool,
 }
 
 fn arguments() -> Result<Arguments> {
@@ -51,6 +56,7 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
     let mut revision = None;
     let mut against = None;
     let mut details = None;
+    let mut uncommitted = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--check" | "--record" if mode == Mode::Measure => {
@@ -63,6 +69,7 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
             "--revision" if revision.is_none() => {
                 revision = Some(args.next().ok_or("--revision needs a commit")?);
             }
+            "--uncommitted" if !uncommitted => uncommitted = true,
             "--against" if against.is_none() => {
                 against = Some(args.next().ok_or("--against needs a commit")?);
             }
@@ -88,11 +95,15 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
     if against.is_some() && mode != Mode::Check {
         return Err("--against requires --check".into());
     }
+    if uncommitted && (mode != Mode::Record || revision.is_some()) {
+        return Err("--uncommitted requires --record and no --revision".into());
+    }
     Ok(Arguments {
         mode,
         revision,
         against,
         details,
+        uncommitted,
     })
 }
 
@@ -102,6 +113,7 @@ fn run() -> Result<bool> {
         revision,
         against,
         details: details_dir,
+        uncommitted,
     } = arguments()?;
     let root = tree::root()?;
     // Resolved and refused before any measurement, so a bad directory costs no build.
@@ -118,21 +130,16 @@ fn run() -> Result<bool> {
     } else {
         None
     };
-    let mut baseline_increases = Vec::new();
-    if let (Some(revision), Some(proposed)) = (against, &baseline) {
-        if let Some(previous) = tree::baseline_at(&root, &revision)? {
-            previous.validate()?;
-            baseline_increases = proposed
-                .increases(&previous)
-                .into_iter()
-                .chain(proposed.lowered_floors(&previous))
-                .map(|increase| format!("recorded baseline: {increase}"))
-                .collect();
+    let mut previous = None;
+    if let (Some(revision), Some(_)) = (against, &baseline) {
+        if let Some(older) = tree::baseline_at(&root, &revision)? {
+            older.validate()?;
+            previous = Some(older);
         } else {
             eprintln!("ratchet: no older baseline at {revision}; checking the bootstrap baseline");
         }
     }
-    if mode == Mode::Record && revision.is_none() {
+    if needs_clean_sources(mode, revision.as_deref(), uncommitted) {
         tree::require_clean_sources(&root)?;
     }
     // The floors are the nightly's record, never measured here: a recording
@@ -160,18 +167,38 @@ fn run() -> Result<bool> {
     }
     print!("{json}");
     if let Some(baseline) = baseline {
-        let mut increases = snapshot.increases(&baseline);
-        increases.extend(baseline_increases);
-        for increase in &increases {
-            eprintln!("ratchet: {increase}");
+        let (lines, passed) = judge(&snapshot, &baseline, previous.as_ref());
+        for line in &lines {
+            eprintln!("ratchet: {line}");
         }
-        if increases.is_empty() {
-            eprintln!("ratchet: all 7 counters, oversized-file limits and mutation floors pass");
-        }
-        return Ok(increases.is_empty());
+        return Ok(passed);
     }
     Ok(true)
 }
+
+/// `--record` reads committed sources alone, unless `--revision` names a commit or
+/// `--uncommitted` names the commit the working tree's sources stand on.
+fn needs_clean_sources(mode: Mode, revision: Option<&str>, uncommitted: bool) -> bool {
+    mode == Mode::Record && revision.is_none() && !uncommitted
+}
+
+/// The words `--check` prints for the measurement `snapshot` against `record` (and, with
+/// `--against`, the line's `previous` record), and whether the check passes.
+fn judge(
+    snapshot: &Snapshot,
+    record: &Snapshot,
+    previous: Option<&Snapshot>,
+) -> (Vec<String>, bool) {
+    let failures = snapshot.verdict(record, previous);
+    if failures.is_empty() {
+        (vec![PASSED.to_string()], true)
+    } else {
+        (failures, false)
+    }
+}
+
+const PASSED: &str =
+    "all 7 counters and oversized-file limits stand at the record, and the mutation floors pass";
 
 /// The `--details` directory made absolute against `cwd`, created, and refused when it lies
 /// inside the checkout at `root`; `None` without the flag.
@@ -266,11 +293,73 @@ mod tests {
     fn the_help_names_the_refusal_of_a_record_outside_the_history() {
         assert!(
             crate::HELP.contains(
-                "--check: fail on increases against docs/ratchets.json, and refuse a record\n\
-                 whose source_commit is not in the checked commit's history."
+                "--check: fail on increases against docs/ratchets.json and on a record that\n\
+                 stands above the measurement, and refuse a record whose source_commit is not\n\
+                 in the checked commit's history."
             ),
             "{}",
             crate::HELP
+        );
+    }
+
+    #[test]
+    fn the_uncommitted_flag_is_read_with_record_alone() -> Result<()> {
+        assert!(!read(&["--record"])?.uncommitted);
+        assert!(read(&["--record", "--uncommitted"])?.uncommitted);
+        assert!(read(&["--uncommitted", "--record"])?.uncommitted);
+        for refused in [
+            &["--uncommitted"][..],
+            &["--check", "--uncommitted"],
+            &["--record", "--uncommitted", "--revision", "HEAD"],
+            &["--record", "--uncommitted", "--uncommitted"],
+        ] {
+            assert!(read(refused).is_err(), "{refused:?} was read");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_record_of_uncommitted_sources_needs_no_clean_tree() {
+        use crate::{needs_clean_sources, Mode};
+        assert!(needs_clean_sources(Mode::Record, None, false));
+        assert!(!needs_clean_sources(Mode::Record, None, true));
+        assert!(!needs_clean_sources(Mode::Record, Some("HEAD"), false));
+        assert!(!needs_clean_sources(Mode::Check, None, false));
+        assert!(!needs_clean_sources(Mode::Measure, None, false));
+    }
+
+    /// A record whose `pedantic_warnings` counter reads `value`, every other counter 0.
+    fn pedantic(value: usize) -> Snapshot {
+        let mut snapshot = Snapshot::new(&"a".repeat(40));
+        snapshot.metrics.pedantic_warnings = value;
+        snapshot
+    }
+
+    #[test]
+    fn the_check_prints_and_fails_on_room_under_the_record() {
+        let (lines, passed) = crate::judge(&pedantic(4), &pedantic(5), None);
+        assert!(!passed);
+        assert_eq!(
+            lines,
+            [
+                "pedantic_warnings: the record 5 stands above the measured 4 (-1); lower the \
+                 record to what the tree measures"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_check_reads_the_lines_record_with_against() {
+        let (lines, passed) = crate::judge(&pedantic(6), &pedantic(6), Some(&pedantic(5)));
+        assert!(!passed);
+        assert_eq!(lines, ["recorded baseline: pedantic_warnings: 6 > 5 (+1)"]);
+        let (lines, passed) = crate::judge(&pedantic(5), &pedantic(5), Some(&pedantic(5)));
+        assert!(passed);
+        assert_eq!(lines, [crate::PASSED]);
+        assert!(
+            crate::PASSED.contains("stand at the record"),
+            "{}",
+            crate::PASSED
         );
     }
 
