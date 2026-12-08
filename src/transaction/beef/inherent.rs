@@ -226,24 +226,44 @@ impl Beef {
     /// newly-available merkle proofs, allowing their deep ancestor chains to
     /// be removed.
     pub fn trim_known_proven(&mut self) {
+        let needed = self.needed_txids();
+
+        // Nothing to trim
+        if needed.len() == self.txs().len() {
+            return;
+        }
+
+        // Remove unneeded transactions (the entries' door: order kept).
+        self.retain_txs(|tx| needed.contains(&tx.txid()));
+
+        // Clean up unused BUMPs; the rows re-point every entry (#843b: a
+        // hand remap here until then). The index as written: a 64-byte
+        // entry the ambiguous-length rule sets aside keeps its BUMP
+        // (CVE-2017-12842).
+        let used_bump_indices: SeededHashSet<usize> = self
+            .txs()
+            .iter()
+            .filter_map(BeefTx::bump_index_as_written)
+            .collect();
+
+        if used_bump_indices.len() < self.bumps().len() {
+            self.retain_bumps(|old_idx, _| used_bump_indices.contains(&old_idx));
+        }
+
+        self.mark_mutated();
+    }
+
+    /// The txids [`trim_known_proven`](Self::trim_known_proven) keeps: every
+    /// txid reached from a tip (a txid no entry of this BEEF spends) through
+    /// the inputs of the entries whose proof does not vouch. Each proven
+    /// entry held raw is parsed on the way and keeps its parse
+    /// (`keep_raw_parses`).
+    fn needed_txids(&mut self) -> SeededHashSet<Txid> {
         use std::collections::VecDeque;
 
         let all_txids: SeededHashSet<Txid> = self.txs().iter().map(BeefTx::txid).collect();
 
-        // An entry held raw with no input list (a proven one) is parsed here
-        // and keeps its parse (a keeping parse of its own until #843b;
-        // `BeefTx::parsed` since #817 is a reading that keeps nothing), so
-        // `tx()` answers for it after a trim; the lookups that hand a
-        // transaction back answer for it before a trim too (#817); the same
-        // bytes, so nothing else moves.
-        for position in 0..self.txs().len() {
-            let entry = &self.txs()[position];
-            if entry.input_txids().is_empty() && entry.tx().is_none() {
-                if let Some(Ok(tx)) = entry.raw_tx().map(Transaction::from_binary) {
-                    let _ = self.swap_parse(position, tx);
-                }
-            }
-        }
+        self.keep_raw_parses();
 
         // Find which txids are referenced as inputs by other txs in the BEEF.
         // Note: proven txs have empty input_txids (cleared by set_bump_index),
@@ -295,30 +315,27 @@ impl Beef {
                 }
             }
         }
+        needed
+    }
 
-        // Nothing to trim
-        if needed.len() == self.txs().len() {
-            return;
+    /// Parses each entry held raw with no input list (a proven one) and
+    /// stores the parse beside its bytes, for
+    /// [`trim_known_proven`](Self::trim_known_proven).
+    fn keep_raw_parses(&mut self) {
+        // An entry held raw with no input list (a proven one) is parsed here
+        // and keeps its parse (a keeping parse of its own until #843b;
+        // `BeefTx::parsed` since #817 is a reading that keeps nothing), so
+        // `tx()` answers for it after a trim; the lookups that hand a
+        // transaction back answer for it before a trim too (#817); the same
+        // bytes, so nothing else moves.
+        for position in 0..self.txs().len() {
+            let entry = &self.txs()[position];
+            if entry.input_txids().is_empty() && entry.tx().is_none() {
+                if let Some(Ok(tx)) = entry.raw_tx().map(Transaction::from_binary) {
+                    let _ = self.swap_parse(position, tx);
+                }
+            }
         }
-
-        // Remove unneeded transactions (the entries' door: order kept).
-        self.retain_txs(|tx| needed.contains(&tx.txid()));
-
-        // Clean up unused BUMPs; the rows re-point every entry (#843b: a
-        // hand remap here until then). The index as written: a 64-byte
-        // entry the ambiguous-length rule sets aside keeps its BUMP
-        // (CVE-2017-12842).
-        let used_bump_indices: SeededHashSet<usize> = self
-            .txs()
-            .iter()
-            .filter_map(BeefTx::bump_index_as_written)
-            .collect();
-
-        if used_bump_indices.len() < self.bumps().len() {
-            self.retain_bumps(|old_idx, _| used_bump_indices.contains(&old_idx));
-        }
-
-        self.mark_mutated();
     }
 
     /// Checks if this BEEF is structurally valid: [`verify_valid`](Self::verify_valid)`.valid`.

@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/beef.rs:311:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
+  # src/transaction/beef.rs:265:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
   # 869:33 in `Beef::sort_txs` until #621's second fold moved the sort's body into the free
   # function `dependency_order` beside it, the line unchanged; 1204 until #817's edit door
   # moved `push_tx` into `beef/index.rs`; 1201 until its second fold added the `holds_twins`
@@ -22,13 +22,13 @@ exclude_re = [
   # #101 gave both lookup doors a `Result` and their rustdoc its three answers; 946 since #817
   # moved `find_transaction_for_signing` whole to `beef/signing.rs`; 952 since #101's link doors
   # added four lines to `try_to_validate_bump_index`; 311 since #1187 moved `impl Beef`
-  # whole to `beef/inherent.rs`). The indices
-  # never equal at that comparison by the sort's invariant: a transaction never waits on its own
-  # txid once accepted (the repeat-txid skip precedes the waking of waiters), so `<` and `<=`
-  # choose the same branch (bsv-script-lean lean/BsvChain/Views/Wire/BEEF.lean:338-342,370-373,
-  # no txid among its own parents; the reference's sortTxs in Beef.ts at ts-stack@edf6e03). Three
-  # reads: the cold read (MERGE, 0.9), the adversarial read with self-referencing, merged
-  # raw/txid-only, self-caching and ring shapes probed byte-identical (EQUIVALENT, 0.95), the
-  # rule read (EQUIVALENT, 0.96).
-  '^src/transaction/beef\.rs:311:29: replace < with <= in dependency_order$',
+  # whole to `beef/inherent.rs`; 265 since #1321 cut the steps of `dependency_order` above the
+  # comparison into functions beside it). The indices never equal at that comparison by the sort's
+  # invariant: a transaction never waits on its own txid once accepted (the repeat-txid skip
+  # precedes the waking of waiters), so `<` and `<=` choose the same branch (bsv-script-lean
+  # lean/BsvChain/Views/Wire/BEEF.lean:338-342,370-373, no txid among its own parents; the
+  # reference's sortTxs in Beef.ts at ts-stack@edf6e03). Three reads: the cold read (MERGE, 0.9),
+  # the adversarial read with self-referencing, merged raw/txid-only, self-caching and ring shapes
+  # probed byte-identical (EQUIVALENT, 0.95), the rule read (EQUIVALENT, 0.96).
+  '^src/transaction/beef\.rs:265:29: replace < with <= in dependency_order$',
 ]

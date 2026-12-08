@@ -230,6 +230,84 @@ fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResu
     let mut result = SortResult::default();
     let mut valid_txids: SeededHashMap<Txid, bool> = SeededHashMap::default();
     let txids: Vec<Txid> = txs.iter().map(BeefTx::txid).collect();
+    let kinds = entries_by_kind(txs, inputs, &txids, &mut valid_txids, &mut result);
+
+    // Each pending transaction waits on its inputs that are not valid
+    // yet; `dependents` lists the waiters of each such txid.
+    let n = txs.len();
+    let mut waiting_on = vec![0usize; n];
+    let mut dependents: SeededHashMap<Txid, Vec<usize>> = SeededHashMap::default();
+    for &i in &kinds.pending {
+        wait_on_inputs(i, inputs, &valid_txids, &mut waiting_on, &mut dependents);
+    }
+
+    // Accept in (scan, position) order. A transaction's scan is the first
+    // in which every input it waits on was valid before its position: an
+    // input made valid at (scan s, position p) counts from scan s for a
+    // waiter after p, and from scan s + 1 for a waiter before p. A txid is
+    // valid from its first accepted entry.
+    let mut scan = vec![0usize; n];
+    let mut accepted = vec![false; n];
+    let mut ready: BinaryHeap<Reverse<(usize, usize)>> = kinds
+        .pending
+        .iter()
+        .filter(|&&i| waiting_on[i] == 0)
+        .map(|&i| Reverse((0, i)))
+        .collect();
+    let mut sorted_pending: Vec<usize> = Vec::new();
+    while let Some(Reverse((s, i))) = ready.pop() {
+        accepted[i] = true;
+        sorted_pending.push(i);
+        if valid_txids.insert(txids[i], true).is_some() {
+            continue; // a repeated txid: its waiters were released already
+        }
+        for j in dependents.remove(&txids[i]).unwrap_or_default() {
+            let from = if i < j { s } else { s + 1 };
+            scan[j] = scan[j].max(from);
+            waiting_on[j] -= 1;
+            if waiting_on[j] == 0 {
+                ready.push(Reverse((scan[j], j)));
+            }
+        }
+    }
+
+    let not_valid = left_not_valid(kinds.pending, &accepted, &txids, &valid_txids, &mut result);
+
+    // Reorder transactions - build new order indices
+    let mut new_order: Vec<usize> = Vec::with_capacity(n);
+    new_order.extend(&kinds.with_missing);
+    new_order.extend(&not_valid);
+    new_order.extend(&kinds.txid_only);
+    new_order.extend(&kinds.with_proof);
+    new_order.extend(&sorted_pending);
+
+    (new_order, result)
+}
+
+/// [`dependency_order`]'s entries by kind, each list in entry order, named so
+/// that no two lists of positions can trade places unseen.
+struct EntryKinds {
+    /// The entries whose proof vouches.
+    with_proof: Vec<usize>,
+    /// The txid-only entries.
+    txid_only: Vec<usize>,
+    /// The unproven entries with an input this BEEF does not hold.
+    with_missing: Vec<usize>,
+    /// The unproven entries whose inputs are all held (the pending).
+    pending: Vec<usize>,
+}
+
+/// [`dependency_order`]'s reading of the entries by kind ([`EntryKinds`]).
+/// The txids of the entries whose proof vouches and of the txid-only ones are
+/// marked valid in `valid_txids`; `result` takes the txid-only txids, the
+/// missing inputs and the txids of the entries that have one.
+fn entries_by_kind(
+    txs: &[BeefTx],
+    inputs: &[&[Txid]],
+    txids: &[Txid],
+    valid_txids: &mut SeededHashMap<Txid, bool>,
+    result: &mut SortResult,
+) -> EntryKinds {
     let known: SeededHashSet<Txid> = txids.iter().copied().collect();
 
     // Separate transactions by type
@@ -273,50 +351,42 @@ fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResu
             pending.push(i);
         }
     }
+    EntryKinds {
+        with_proof,
+        txid_only,
+        with_missing,
+        pending,
+    }
+}
 
-    // Each pending transaction waits on its inputs that are not valid
-    // yet; `dependents` lists the waiters of each such txid.
-    let n = txs.len();
-    let mut waiting_on = vec![0usize; n];
-    let mut dependents: SeededHashMap<Txid, Vec<usize>> = SeededHashMap::default();
-    for &i in &pending {
-        for input_txid in inputs[i] {
-            if !valid_txids.contains_key(input_txid) {
-                waiting_on[i] += 1;
-                dependents.entry(*input_txid).or_default().push(i);
-            }
+/// Entry `i` of [`dependency_order`]'s pending entries waits on each of its
+/// inputs that is not valid yet: one more in `waiting_on[i]` and `i` among
+/// that txid's `dependents`, for each.
+fn wait_on_inputs(
+    i: usize,
+    inputs: &[&[Txid]],
+    valid_txids: &SeededHashMap<Txid, bool>,
+    waiting_on: &mut [usize],
+    dependents: &mut SeededHashMap<Txid, Vec<usize>>,
+) {
+    for input_txid in inputs[i] {
+        if !valid_txids.contains_key(input_txid) {
+            waiting_on[i] += 1;
+            dependents.entry(*input_txid).or_default().push(i);
         }
     }
+}
 
-    // Accept in (scan, position) order. A transaction's scan is the first
-    // in which every input it waits on was valid before its position: an
-    // input made valid at (scan s, position p) counts from scan s for a
-    // waiter after p, and from scan s + 1 for a waiter before p. A txid is
-    // valid from its first accepted entry.
-    let mut scan = vec![0usize; n];
-    let mut accepted = vec![false; n];
-    let mut ready: BinaryHeap<Reverse<(usize, usize)>> = pending
-        .iter()
-        .filter(|&&i| waiting_on[i] == 0)
-        .map(|&i| Reverse((0, i)))
-        .collect();
-    let mut sorted_pending: Vec<usize> = Vec::new();
-    while let Some(Reverse((s, i))) = ready.pop() {
-        accepted[i] = true;
-        sorted_pending.push(i);
-        if valid_txids.insert(txids[i], true).is_some() {
-            continue; // a repeated txid: its waiters were released already
-        }
-        for j in dependents.remove(&txids[i]).unwrap_or_default() {
-            let from = if i < j { s } else { s + 1 };
-            scan[j] = scan[j].max(from);
-            waiting_on[j] -= 1;
-            if waiting_on[j] == 0 {
-                ready.push(Reverse((scan[j], j)));
-            }
-        }
-    }
-
+/// The pending entries [`dependency_order`]'s scans did not accept, in entry
+/// order, their txids named not valid in `result`; `result` also takes the
+/// valid txids, which are complete once the scans end.
+fn left_not_valid(
+    pending: Vec<usize>,
+    accepted: &[bool],
+    txids: &[Txid],
+    valid_txids: &SeededHashMap<Txid, bool>,
+    result: &mut SortResult,
+) -> Vec<usize> {
     // Remaining are not valid
     let not_valid: Vec<usize> = pending.into_iter().filter(|&i| !accepted[i]).collect();
     for &i in &not_valid {
@@ -325,16 +395,7 @@ fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResu
 
     // Collect valid txids
     result.valid = valid_txids.keys().copied().collect();
-
-    // Reorder transactions - build new order indices
-    let mut new_order: Vec<usize> = Vec::with_capacity(n);
-    new_order.extend(&with_missing);
-    new_order.extend(&not_valid);
-    new_order.extend(&txid_only);
-    new_order.extend(&with_proof);
-    new_order.extend(&sorted_pending);
-
-    (new_order, result)
+    not_valid
 }
 
 #[cfg(test)]

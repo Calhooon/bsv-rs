@@ -129,29 +129,9 @@ impl Beef {
     /// was visited twice a closure until then). An entry is found by the
     /// rows' index, the last position of a txid held twice (#843b).
     fn atomic_closure(&self, subject: Txid, subject_last: bool) -> Beef {
-        let mut included: SeededHashSet<usize> = SeededHashSet::default();
-        let mut stack: Vec<usize> = self.position(&subject).into_iter().collect();
-        while let Some(i) = stack.pop() {
-            if !included.insert(i) {
-                continue;
-            }
-            let tx = &self.txs()[i];
-            // A proof that vouches stops the walk (`proof_vouches`), whether
-            // or not the index matches (#798). An entry the ambiguous-length
-            // rule sets aside (CVE-2017-12842) is judged as an unproven
-            // transaction, so the walk descends its inputs and its source is
-            // written into the closure along it.
-            if tx.is_txid_only() || tx.proof_vouches() {
-                continue;
-            }
-            let spent = in_memory::spent_txids(tx);
-            stack.extend(spent.iter().filter_map(|t| self.position(t)));
-        }
-
+        let kept = self.closure_positions(subject);
         // The BUMPs of the included entries a BUMP of this BEEF proves, in
         // entry order, renumbered (`#copySelectedTransactions`, `Beef.ts:453-456`).
-        let mut kept: Vec<usize> = included.into_iter().collect();
-        kept.sort_unstable();
         let mut bumps = Vec::new();
         let mut renumbered: SeededHashMap<usize, usize> = SeededHashMap::default();
         for tx in kept.iter().map(|&i| &self.txs()[i]) {
@@ -189,6 +169,48 @@ impl Beef {
                 .and_then(|i| renumbered.get(&i).copied());
             txs.push(tx.atomic_copy(mapped));
         }
+        self.sorted_closure(txs, bumps, subject, subject_last)
+    }
+
+    /// The positions of the entries in `subject`'s BRC-95 closure, ascending:
+    /// the subject's and, through the inputs of each entry that is neither
+    /// txid-only nor vouched for by its proof, those of its ancestry held in
+    /// this BEEF; none where the subject is not held.
+    fn closure_positions(&self, subject: Txid) -> Vec<usize> {
+        let mut included: SeededHashSet<usize> = SeededHashSet::default();
+        let mut stack: Vec<usize> = self.position(&subject).into_iter().collect();
+        while let Some(i) = stack.pop() {
+            if !included.insert(i) {
+                continue;
+            }
+            let tx = &self.txs()[i];
+            // A proof that vouches stops the walk (`proof_vouches`), whether
+            // or not the index matches (#798). An entry the ambiguous-length
+            // rule sets aside (CVE-2017-12842) is judged as an unproven
+            // transaction, so the walk descends its inputs and its source is
+            // written into the closure along it.
+            if tx.is_txid_only() || tx.proof_vouches() {
+                continue;
+            }
+            let spent = in_memory::spent_txids(tx);
+            stack.extend(spent.iter().filter_map(|t| self.position(t)));
+        }
+
+        let mut kept: Vec<usize> = included.into_iter().collect();
+        kept.sort_unstable();
+        kept
+    }
+
+    /// The closure's BEEF from its copied entries and renumbered BUMPs, under
+    /// this BEEF's version: sorted, and for the transaction door
+    /// (`subject_last`) the subject then moved last.
+    fn sorted_closure(
+        &self,
+        txs: Vec<BeefTx>,
+        bumps: Vec<crate::transaction::MerklePath>,
+        subject: Txid,
+        subject_last: bool,
+    ) -> Beef {
         let mut beef = Beef::of_rows(self.version, txs, bumps, false);
         // The reference's sort as it leaves the entries (`#getBeefForAtomic`,
         // `Beef.ts:385-389`): the subject last when every entry links, else
