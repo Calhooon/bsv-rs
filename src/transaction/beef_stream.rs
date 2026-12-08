@@ -106,9 +106,10 @@
 //! }
 //! ```
 
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 use crate::primitives::{to_hex, SeededHashMap, SeededHashSet};
+use crate::transaction::beef_tx::BEEF_V2;
 
 /// A 32-byte digest in the order the wire carries it (a txid or a merkle
 /// node; its display form is the bytes reversed, in hex).
@@ -218,83 +219,214 @@ impl Frame {
     }
 }
 
-/// The field the decoder reads next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The field the decoder reads next, and the element it is building: a
+/// field of a BUMP holds the BUMP, a field of a transaction the transaction,
+/// so no state reads an element it does not hold. Each field is typed by the
+/// shape it is read in (a fixed width, a varint, a script), so each handler
+/// matches the fields of its one shape and no other (#1320).
 enum St {
     /// Between two elements: the frame decides what comes.
     Boundary,
-    Word,
-    Subject,
-    Version,
-    NBumps,
-    BumpHeight,
-    TreeHeight,
-    NLeaves,
-    LeafOffset,
-    LeafFlag,
-    LeafHash,
-    NTxs,
-    V2Format,
-    V2Index,
-    StubTxid,
-    TxVersion,
-    NIn,
-    InPrev,
-    InVout,
-    InScriptLen,
-    InScript,
-    InSequence,
-    NOut,
-    OutValue,
-    OutScriptLen,
-    OutScript,
-    LockTime,
-    V1Has,
-    V1Index,
+    /// A field of the frame, no element in hand.
+    Frame(FrameField),
+    /// A field of a BUMP, the BUMP in hand.
+    Bump(BumpField, BumpBuilder),
+    /// A field of a transaction, the transaction in hand.
+    Tx(TxField, TxBuilder),
+    /// The frame is complete: a byte after it is a trailing byte.
     Done,
 }
 
-/// The shape of a field.
-enum Field {
-    /// Exactly this many bytes, at most 32.
-    Fixed(usize),
-    /// A varint.
-    Varint,
-    /// A script: this many bytes, passed into the element as they arrive.
-    Run,
-}
-
 impl St {
-    fn field(self) -> Field {
-        match self {
-            St::Word | St::Version | St::TxVersion | St::InVout | St::InSequence | St::LockTime => {
-                Field::Fixed(4)
+    /// The field after a boundary, as the frame decides.
+    fn following(frame: &Frame) -> St {
+        match frame.phase {
+            Phase::Head => St::Frame(FrameField::Fixed(FrameFixed::Word)),
+            Phase::Bumps if frame.bumps_left > 0 => St::Bump(
+                BumpField::Varint(BumpVarint::Height),
+                BumpBuilder {
+                    offset: frame.pos,
+                    block_height: 0,
+                    tree_height: 0,
+                    levels: Vec::new(),
+                    open: Vec::new(),
+                    leaves_left: 0,
+                    leaf_at: 0,
+                    leaf_offset: 0,
+                    leaf_client: false,
+                    offsets_seen: SeededHashSet::default(),
+                },
+            ),
+            Phase::Bumps => St::Frame(FrameField::Varint(FrameVarint::NTxs)),
+            Phase::Txs if frame.txs_left > 0 => {
+                if frame.version == BEEF_V2 {
+                    St::Frame(FrameField::Fixed(FrameFixed::V2Format))
+                } else {
+                    Self::begin_tx(frame.pos, None)
+                }
             }
-            St::Subject | St::LeafHash | St::StubTxid | St::InPrev => Field::Fixed(32),
-            St::TreeHeight | St::LeafFlag | St::V2Format | St::V1Has => Field::Fixed(1),
-            St::OutValue => Field::Fixed(8),
-            St::InScript | St::OutScript => Field::Run,
-            _ => Field::Varint,
+            Phase::Txs => St::Done,
         }
     }
 
-    /// The field is part of a raw transaction: its bytes are hashed and kept.
-    fn in_raw_tx(self) -> bool {
-        matches!(
-            self,
-            St::TxVersion
-                | St::NIn
-                | St::InPrev
-                | St::InVout
-                | St::InScriptLen
-                | St::InScript
-                | St::InSequence
-                | St::NOut
-                | St::OutValue
-                | St::OutScriptLen
-                | St::OutScript
-                | St::LockTime
+    /// A transaction begins at `offset`: its version is the field read next.
+    fn begin_tx(offset: u64, bump_index: Option<u64>) -> St {
+        St::Tx(
+            TxField::Fixed(TxFixed::Version),
+            TxBuilder {
+                offset,
+                bump_index,
+                hasher: Sha256::new(),
+                raw: Vec::new(),
+                version: 0,
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+                ins_left: 0,
+                outs_left: 0,
+                in_at: 0,
+                in_prev: [0u8; 32],
+                in_vout: 0,
+                script_start: 0,
+                out_satoshis: 0,
+                out_at: 0,
+                txid: [0u8; 32],
+                lock_time: 0,
+            },
         )
+    }
+}
+
+/// A field of the frame, by its shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameField {
+    Fixed(FrameFixed),
+    Varint(FrameVarint),
+}
+
+/// A fixed-width field of the frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameFixed {
+    Word,
+    Subject,
+    Version,
+    V2Format,
+    StubTxid,
+}
+
+/// A varint of the frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameVarint {
+    NBumps,
+    NTxs,
+    V2Index,
+}
+
+/// A field of a BUMP, by its shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BumpField {
+    Fixed(BumpFixed),
+    Varint(BumpVarint),
+}
+
+/// A fixed-width field of a BUMP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BumpFixed {
+    TreeHeight,
+    LeafFlag,
+    LeafHash,
+}
+
+/// A varint of a BUMP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BumpVarint {
+    Height,
+    NLeaves,
+    LeafOffset,
+}
+
+/// A field of a transaction, its frame bytes after it included, by its
+/// shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TxField {
+    Fixed(TxFixed),
+    Varint(TxVarint),
+    /// A script: its bytes passed into the transaction as they arrive.
+    Run(TxRun),
+}
+
+/// A fixed-width field of a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TxFixed {
+    Version,
+    InPrev,
+    InVout,
+    InSequence,
+    OutValue,
+    LockTime,
+    V1Has,
+}
+
+/// A varint of a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TxVarint {
+    NIn,
+    InScriptLen,
+    NOut,
+    OutScriptLen,
+    V1Index,
+}
+
+/// A script of a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TxRun {
+    InScript,
+    OutScript,
+}
+
+impl FrameFixed {
+    /// The field's width in bytes.
+    fn width(self) -> usize {
+        match self {
+            FrameFixed::Word | FrameFixed::Version => 4,
+            FrameFixed::Subject | FrameFixed::StubTxid => 32,
+            FrameFixed::V2Format => 1,
+        }
+    }
+}
+
+impl BumpFixed {
+    /// The field's width in bytes.
+    fn width(self) -> usize {
+        match self {
+            BumpFixed::TreeHeight | BumpFixed::LeafFlag => 1,
+            BumpFixed::LeafHash => 32,
+        }
+    }
+}
+
+impl TxFixed {
+    /// The field's width in bytes.
+    fn width(self) -> usize {
+        match self {
+            TxFixed::Version | TxFixed::InVout | TxFixed::InSequence | TxFixed::LockTime => 4,
+            TxFixed::InPrev => 32,
+            TxFixed::OutValue => 8,
+            TxFixed::V1Has => 1,
+        }
+    }
+
+    /// The field is part of the raw transaction, not of the frame after it:
+    /// its bytes are hashed and kept.
+    fn in_raw_tx(self) -> bool {
+        self != TxFixed::V1Has
+    }
+}
+
+impl TxVarint {
+    /// The field is part of the raw transaction, not of the frame after it:
+    /// its bytes are hashed and kept.
+    fn in_raw_tx(self) -> bool {
+        self != TxVarint::V1Index
     }
 }
 
@@ -303,7 +435,10 @@ struct BumpBuilder {
     offset: u64,
     block_height: u64,
     tree_height: u8,
+    /// The levels read whole.
     levels: Vec<Vec<Leaf>>,
+    /// The leaves of the level being read.
+    open: Vec<Leaf>,
     leaves_left: u64,
     leaf_at: u64,
     leaf_offset: u64,
@@ -349,8 +484,6 @@ pub struct BeefDecoder {
     /// The length of the script in hand, and what is left of it.
     run_len: u64,
     run_left: u64,
-    bump: Option<BumpBuilder>,
-    tx: Option<TxBuilder>,
     /// Collecting (the whole-BEEF reader, bsv-rs#86): a transaction whose
     /// content is refused is yielded, its refusal kept here.
     collect: bool,

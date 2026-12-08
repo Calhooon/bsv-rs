@@ -1,14 +1,22 @@
-//! The decoder's state machine: [`Step`] and the whole `impl BeefDecoder`, moved unchanged from `beef_stream.rs` (#1187).
+//! The decoder's state machine: [`Step`] and the whole `impl BeefDecoder`, moved from
+//! `beef_stream.rs` (#1187). The state holds the element it builds (#1320): a field of a BUMP
+//! holds the BUMP and a field of a transaction the transaction, and each field's handler
+//! takes the element from its state with the decoder's other parts lent beside it ([`Parts`]).
+//! Each field is typed by the shape it is read in (a fixed width, a varint, a script), so the
+//! reader of a field's bytes and its handler match the same kind and every `match` over the
+//! state and its field kinds is exhaustive with no fallback arm: the decoder's two files hold
+//! no `unwrap`, `expect` or panic macro outside their tests.
 
 use sha2::{Digest, Sha256};
 
-use crate::primitives::{saturating_usize, Reader, SeededHashSet};
+use crate::primitives::{saturating_usize, Reader};
 use crate::transaction::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 
 use super::ambiguous_length::element_through_rule;
 use super::{
-    bump_root, check_transaction, BeefDecoder, Bump, BumpBuilder, Element, Field, Frame, Hash32,
-    InputRef, Leaf, Node, OutputRef, Phase, Reason, Refusal, St, TxBody, TxBuilder,
+    bump_root, check_transaction, BeefDecoder, Bump, BumpBuilder, BumpField, BumpFixed, BumpVarint,
+    Element, Frame, FrameField, FrameFixed, FrameVarint, Hash32, InputRef, Leaf, Node, OutputRef,
+    Phase, Reason, Refusal, St, TxBody, TxBuilder, TxField, TxFixed, TxRun, TxVarint,
 };
 
 /// What a call to [`BeefDecoder::next`] came to.
@@ -36,7 +44,7 @@ impl BeefDecoder {
 
     pub(super) fn at(frame: Frame) -> Self {
         let st = if frame.phase == Phase::Head {
-            St::Word
+            St::Frame(FrameField::Fixed(FrameFixed::Word))
         } else {
             St::Boundary
         };
@@ -48,8 +56,6 @@ impl BeefDecoder {
             have: 0,
             run_len: 0,
             run_left: 0,
-            bump: None,
-            tx: None,
             collect: false,
             deferred: None,
         }
@@ -70,17 +76,6 @@ impl BeefDecoder {
     /// collecting.
     pub(crate) fn take_deferred(&mut self) -> Option<Refusal> {
         self.deferred.take()
-    }
-
-    /// A transaction's content refused: the error, or, collecting, kept.
-    fn judged(&mut self, judged: Result<(), Refusal>) -> Result<(), Refusal> {
-        match judged {
-            Err(r) if self.collect => {
-                self.deferred = Some(r);
-                Ok(())
-            }
-            judged => judged,
-        }
     }
 
     /// The offset of the next byte the decoder will read.
@@ -131,169 +126,314 @@ impl BeefDecoder {
     /// entry aside. [`next`](Self::next) answers the ambiguous-length entry's
     /// index through the rule.
     pub(crate) fn next_raw(&mut self, input: &mut &[u8]) -> Result<Step, Refusal> {
-        loop {
-            if self.st == St::Boundary {
-                self.leave_boundary();
-            }
-            if self.st == St::Done {
-                return if input.is_empty() {
-                    Ok(Step::Done)
-                } else {
-                    Err(Refusal::new(self.frame.pos, Reason::TrailingBytes))
-                };
-            }
-            let produced = match self.st.field() {
-                Field::Fixed(n) => {
-                    if !self.fill(input, n) {
-                        return Ok(Step::NeedMore);
-                    }
-                    self.absorb_scratch(n);
-                    self.have = 0;
-                    self.on_fixed(n)?
-                }
-                Field::Varint => {
-                    if !self.fill(input, 1) {
-                        return Ok(Step::NeedMore);
-                    }
-                    let n = match self.scratch[0] {
-                        0xFD => 3,
-                        0xFE => 5,
-                        0xFF => 9,
-                        _ => 1,
-                    };
-                    if !self.fill(input, n) {
-                        return Ok(Step::NeedMore);
-                    }
-                    let value = Reader::new(&self.scratch[..n])
-                        .read_var_int()
-                        .map_err(|_| Refusal::new(self.field_at, Reason::BadVarint))?;
-                    self.absorb_scratch(n);
-                    self.have = 0;
-                    self.on_varint(value)?
-                }
-                Field::Run => {
-                    let take = saturating_usize(self.run_left.min(input.len() as u64));
-                    let (chunk, rest) = input.split_at(take);
-                    *input = rest;
-                    self.frame.pos = self.frame.pos.saturating_add(take as u64);
-                    self.run_left -= take as u64;
-                    if let Some(tx) = self.tx.as_mut() {
-                        tx.hasher.update(chunk);
-                        tx.raw.extend_from_slice(chunk);
-                    }
-                    if self.run_left > 0 {
-                        return Ok(Step::NeedMore);
-                    }
-                    self.on_run_done();
-                    None
-                }
-            };
-            if let Some(element) = produced {
-                self.frame.k = self.frame.k.saturating_add(1);
-                self.st = St::Boundary;
-                return Ok(Step::Element(element));
-            }
+        let (st, mut parts) = self.parts();
+        let step = parts.read_step(st, input)?;
+        if matches!(step, Step::Element(_)) {
+            self.frame.k = self.frame.k.saturating_add(1);
+            self.st = St::Boundary;
         }
+        Ok(step)
     }
 
     /// The stream has ended: the frame is complete, or the refusal names the
     /// field the bytes ran out in.
     pub fn finish(&mut self) -> Result<(), Refusal> {
-        if self.st == St::Boundary {
-            self.leave_boundary();
-        }
-        if self.st == St::Done {
-            return Ok(());
-        }
-        let reason = match self.st.field() {
-            Field::Fixed(n) => Reason::Truncated { needed: n as u64 },
-            Field::Varint => Reason::BadVarint,
-            Field::Run => Reason::Truncated {
-                needed: self.run_len,
-            },
-        };
-        Err(Refusal::new(self.field_at, reason))
-    }
-
-    /// Moves bytes from `input` into the scratch until it holds `n`.
-    fn fill(&mut self, input: &mut &[u8], n: usize) -> bool {
-        if self.have == 0 {
-            self.field_at = self.frame.pos;
-        }
-        // A varint asks for its lead byte and then for its whole: on a
-        // second call the lead byte, and more, may already be in hand.
-        let take = n.saturating_sub(self.have).min(input.len());
-        self.scratch[self.have..self.have + take].copy_from_slice(&input[..take]);
-        *input = &input[take..];
-        self.have += take;
-        self.frame.pos = self.frame.pos.saturating_add(take as u64);
-        self.have >= n
-    }
-
-    /// The bytes of a raw transaction's field go to its hash and its body.
-    fn absorb_scratch(&mut self, n: usize) {
-        if self.st.in_raw_tx() {
-            if let Some(tx) = self.tx.as_mut() {
-                tx.hasher.update(&self.scratch[..n]);
-                tx.raw.extend_from_slice(&self.scratch[..n]);
-            }
+        loop {
+            let reason = match &self.st {
+                St::Boundary => {
+                    self.leave_boundary();
+                    continue;
+                }
+                St::Done => return Ok(()),
+                St::Frame(FrameField::Fixed(field)) => truncated(field.width()),
+                St::Bump(BumpField::Fixed(field), _) => truncated(field.width()),
+                St::Tx(TxField::Fixed(field), _) => truncated(field.width()),
+                St::Frame(FrameField::Varint(_))
+                | St::Bump(BumpField::Varint(_), _)
+                | St::Tx(TxField::Varint(_), _) => Reason::BadVarint,
+                St::Tx(TxField::Run(_), _) => Reason::Truncated {
+                    needed: self.run_len,
+                },
+            };
+            return Err(Refusal::new(self.field_at, reason));
         }
     }
 
     /// What follows the element just yielded.
     fn leave_boundary(&mut self) {
         self.field_at = self.frame.pos;
-        self.st = match self.frame.phase {
-            Phase::Head => St::Word,
-            Phase::Bumps if self.frame.bumps_left > 0 => {
-                self.bump = Some(BumpBuilder {
-                    offset: self.frame.pos,
-                    block_height: 0,
-                    tree_height: 0,
-                    levels: Vec::new(),
-                    leaves_left: 0,
-                    leaf_at: 0,
-                    leaf_offset: 0,
-                    leaf_client: false,
-                    offsets_seen: SeededHashSet::default(),
-                });
-                St::BumpHeight
-            }
-            Phase::Bumps => St::NTxs,
-            Phase::Txs if self.frame.txs_left > 0 => {
-                if self.frame.version == BEEF_V2 {
-                    St::V2Format
-                } else {
-                    self.begin_tx(None);
-                    St::TxVersion
-                }
-            }
-            Phase::Txs => St::Done,
+        self.st = St::following(&self.frame);
+    }
+
+    /// The decoder's parts beside its state, lent to a field's handler.
+    fn parts(&mut self) -> (&mut St, Parts<'_>) {
+        let Self {
+            st,
+            frame,
+            scratch,
+            have,
+            field_at,
+            run_len,
+            run_left,
+            collect,
+            deferred,
+        } = self;
+        let parts = Parts {
+            frame,
+            scratch,
+            have,
+            field_at,
+            run_len,
+            run_left,
+            collect: *collect,
+            deferred,
         };
+        (st, parts)
+    }
+}
+
+/// The refusal of a fixed-width field of `width` bytes that ran out.
+fn truncated(width: usize) -> Reason {
+    Reason::Truncated {
+        needed: width as u64,
+    }
+}
+
+/// What reading a field of an element came to.
+enum Read {
+    /// The input is used up before the field is whole.
+    NeedMore,
+    /// The field is read: the element, when it is the element's last.
+    Field(Option<Element>),
+}
+
+/// The decoder's parts beside its state: what a field's handler reads and
+/// writes while the state, and the element it holds, are borrowed.
+struct Parts<'a> {
+    frame: &'a mut Frame,
+    scratch: &'a mut [u8; 32],
+    have: &'a mut usize,
+    field_at: &'a mut u64,
+    run_len: &'a mut u64,
+    run_left: &'a mut u64,
+    collect: bool,
+    deferred: &'a mut Option<Refusal>,
+}
+
+/// A script has passed.
+fn run_done(field: &mut TxField, run: TxRun, tx: &mut TxBuilder) {
+    match run {
+        TxRun::InScript => *field = TxField::Fixed(TxFixed::InSequence),
+        TxRun::OutScript => {
+            tx.outputs.push(OutputRef {
+                at: tx.out_at,
+                satoshis: tx.out_satoshis,
+                script: tx.script_start..tx.raw.len(),
+            });
+            tx.outs_left -= 1;
+            *field = if tx.outs_left > 0 {
+                TxField::Fixed(TxFixed::OutValue)
+            } else {
+                TxField::Fixed(TxFixed::LockTime)
+            };
+        }
+    }
+}
+
+/// Reading a field's bytes from the input.
+impl Parts<'_> {
+    /// Reads fields until one element is complete, the frame is complete or
+    /// the input is used up: the step to answer.
+    fn read_step(&mut self, st: &mut St, input: &mut &[u8]) -> Result<Step, Refusal> {
+        loop {
+            if let Some(step) = self.read_field(st, input)? {
+                return Ok(step);
+            }
+        }
     }
 
-    fn begin_tx(&mut self, bump_index: Option<u64>) {
-        self.tx = Some(TxBuilder {
-            offset: self.frame.pos,
-            bump_index,
-            hasher: Sha256::new(),
-            raw: Vec::new(),
-            version: 0,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
-            ins_left: 0,
-            outs_left: 0,
-            in_at: 0,
-            in_prev: [0u8; 32],
-            in_vout: 0,
-            script_start: 0,
-            out_satoshis: 0,
-            out_at: 0,
-            txid: [0u8; 32],
-            lock_time: 0,
-        });
+    /// Reads the field the state names: the step to answer, or `None` while
+    /// the frame goes on with no element complete.
+    fn read_field(&mut self, st: &mut St, input: &mut &[u8]) -> Result<Option<Step>, Refusal> {
+        let element = match st {
+            St::Boundary => {
+                *self.field_at = self.frame.pos;
+                *st = St::following(self.frame);
+                return Ok(None);
+            }
+            St::Done => {
+                return if input.is_empty() {
+                    Ok(Some(Step::Done))
+                } else {
+                    Err(Refusal::new(self.frame.pos, Reason::TrailingBytes))
+                };
+            }
+            St::Frame(field) => match *field {
+                FrameField::Fixed(field) => {
+                    if !self.fixed(input, field.width()) {
+                        return Ok(Some(Step::NeedMore));
+                    }
+                    self.frame_fixed(st, field)?
+                }
+                FrameField::Varint(field) => {
+                    let Some((value, _)) = self.varint(input)? else {
+                        return Ok(Some(Step::NeedMore));
+                    };
+                    self.frame_varint(st, field, value);
+                    None
+                }
+            },
+            St::Bump(field, bump) => match self.read_bump(field, bump, input)? {
+                Read::Field(element) => element,
+                Read::NeedMore => return Ok(Some(Step::NeedMore)),
+            },
+            St::Tx(field, tx) => match self.read_tx(field, tx, input)? {
+                Read::Field(element) => element,
+                Read::NeedMore => return Ok(Some(Step::NeedMore)),
+            },
+        };
+        Ok(element.map(Step::Element))
     }
 
+    /// Reads a field of a BUMP.
+    fn read_bump(
+        &mut self,
+        field: &mut BumpField,
+        bump: &mut BumpBuilder,
+        input: &mut &[u8],
+    ) -> Result<Read, Refusal> {
+        match *field {
+            BumpField::Fixed(kind) => {
+                if !self.fixed(input, kind.width()) {
+                    return Ok(Read::NeedMore);
+                }
+                self.bump_fixed(field, kind, bump).map(Read::Field)
+            }
+            BumpField::Varint(kind) => {
+                let Some((value, _)) = self.varint(input)? else {
+                    return Ok(Read::NeedMore);
+                };
+                self.bump_varint(field, kind, bump, value).map(Read::Field)
+            }
+        }
+    }
+
+    /// Reads a field of a transaction, its bytes passed into the transaction
+    /// where they are part of it.
+    fn read_tx(
+        &mut self,
+        field: &mut TxField,
+        tx: &mut TxBuilder,
+        input: &mut &[u8],
+    ) -> Result<Read, Refusal> {
+        match *field {
+            TxField::Fixed(kind) => {
+                let n = kind.width();
+                if !self.fixed(input, n) {
+                    return Ok(Read::NeedMore);
+                }
+                if kind.in_raw_tx() {
+                    self.absorb(tx, n);
+                }
+                self.tx_fixed(field, kind, tx).map(Read::Field)
+            }
+            TxField::Varint(kind) => {
+                let Some((value, n)) = self.varint(input)? else {
+                    return Ok(Read::NeedMore);
+                };
+                if kind.in_raw_tx() {
+                    self.absorb(tx, n);
+                }
+                self.tx_varint(field, kind, tx, value).map(Read::Field)
+            }
+            TxField::Run(run) => Ok(if self.take_run(field, run, tx, input) {
+                Read::Field(None)
+            } else {
+                Read::NeedMore
+            }),
+        }
+    }
+
+    /// A fixed-width field of `n` bytes from `input`: whether the scratch
+    /// holds it whole.
+    fn fixed(&mut self, input: &mut &[u8], n: usize) -> bool {
+        if !self.fill(input, n) {
+            return false;
+        }
+        *self.have = 0;
+        true
+    }
+
+    /// A varint from `input`: its value and its length in bytes, once the
+    /// scratch holds it whole.
+    fn varint(&mut self, input: &mut &[u8]) -> Result<Option<(u64, usize)>, Refusal> {
+        if !self.fill(input, 1) {
+            return Ok(None);
+        }
+        let n = match self.scratch[0] {
+            0xFD => 3,
+            0xFE => 5,
+            0xFF => 9,
+            _ => 1,
+        };
+        if !self.fill(input, n) {
+            return Ok(None);
+        }
+        let value = Reader::new(&self.scratch[..n])
+            .read_var_int()
+            .map_err(|_| Refusal::new(*self.field_at, Reason::BadVarint))?;
+        *self.have = 0;
+        Ok(Some((value, n)))
+    }
+
+    /// Moves bytes from `input` into the scratch until it holds `n`.
+    fn fill(&mut self, input: &mut &[u8], n: usize) -> bool {
+        if *self.have == 0 {
+            *self.field_at = self.frame.pos;
+        }
+        // A varint asks for its lead byte and then for its whole: on a
+        // second call the lead byte, and more, may already be in hand.
+        let have = *self.have;
+        let take = n.saturating_sub(have).min(input.len());
+        self.scratch[have..have + take].copy_from_slice(&input[..take]);
+        *input = &input[take..];
+        *self.have += take;
+        self.frame.pos = self.frame.pos.saturating_add(take as u64);
+        *self.have >= n
+    }
+
+    /// The `n` bytes of a raw transaction's field go to its hash and its
+    /// body.
+    fn absorb(&self, tx: &mut TxBuilder, n: usize) {
+        tx.hasher.update(&self.scratch[..n]);
+        tx.raw.extend_from_slice(&self.scratch[..n]);
+    }
+
+    /// Passes the bytes of the script in hand from `input` into its
+    /// transaction: whether the script has passed.
+    fn take_run(
+        &mut self,
+        field: &mut TxField,
+        run: TxRun,
+        tx: &mut TxBuilder,
+        input: &mut &[u8],
+    ) -> bool {
+        let take = saturating_usize((*self.run_left).min(input.len() as u64));
+        let (chunk, rest) = input.split_at(take);
+        *input = rest;
+        self.frame.pos = self.frame.pos.saturating_add(take as u64);
+        *self.run_left -= take as u64;
+        tx.hasher.update(chunk);
+        tx.raw.extend_from_slice(chunk);
+        if *self.run_left == 0 {
+            run_done(field, run, tx);
+        }
+        *self.run_left == 0
+    }
+}
+
+/// The field handlers.
+impl Parts<'_> {
     fn u32_field(&self) -> u32 {
         u32::from_le_bytes([
             self.scratch[0],
@@ -304,59 +444,111 @@ impl BeefDecoder {
     }
 
     fn hash_field(&self) -> Hash32 {
-        self.scratch
+        *self.scratch
     }
 
     fn check_version(&self, word: u32) -> Result<(), Refusal> {
         if word == BEEF_V1 || word == BEEF_V2 {
             Ok(())
         } else {
-            Err(Refusal::new(self.field_at, Reason::BadVersion { word }))
+            Err(Refusal::new(*self.field_at, Reason::BadVersion { word }))
         }
     }
 
-    /// A fixed-width field is complete.
-    #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
-    fn on_fixed(&mut self, _n: usize) -> Result<Option<Element>, Refusal> {
-        match self.st {
-            St::Word => {
+    /// A transaction's content refused: the error, or, collecting, kept.
+    fn judged(&mut self, judged: Result<(), Refusal>) -> Result<(), Refusal> {
+        match judged {
+            Err(r) if self.collect => {
+                *self.deferred = Some(r);
+                Ok(())
+            }
+            judged => judged,
+        }
+    }
+
+    /// A fixed-width field of the frame is complete.
+    fn frame_fixed(&mut self, st: &mut St, field: FrameFixed) -> Result<Option<Element>, Refusal> {
+        match field {
+            FrameFixed::Word => {
                 let word = self.u32_field();
                 if word == ATOMIC_BEEF {
-                    self.st = St::Subject;
+                    *st = St::Frame(FrameField::Fixed(FrameFixed::Subject));
                 } else {
                     self.check_version(word)?;
                     self.frame.version = word;
-                    self.st = St::NBumps;
+                    *st = St::Frame(FrameField::Varint(FrameVarint::NBumps));
                 }
             }
-            St::Subject => {
+            FrameFixed::Subject => {
                 self.frame.subject = Some(self.hash_field());
-                self.st = St::Version;
+                *st = St::Frame(FrameField::Fixed(FrameFixed::Version));
             }
-            St::Version => {
+            FrameFixed::Version => {
                 let word = self.u32_field();
                 self.check_version(word)?;
                 self.frame.version = word;
-                self.st = St::NBumps;
+                *st = St::Frame(FrameField::Varint(FrameVarint::NBumps));
             }
-            St::TreeHeight => {
+            FrameFixed::V2Format => match self.scratch[0] {
+                2 => *st = St::Frame(FrameField::Fixed(FrameFixed::StubTxid)),
+                1 => *st = St::Frame(FrameField::Varint(FrameVarint::V2Index)),
+                0 => *st = St::begin_tx(self.frame.pos, None),
+                byte => return Err(Refusal::new(*self.field_at, Reason::BadFlag { byte })),
+            },
+            FrameFixed::StubTxid => {
+                self.frame.txs_left -= 1;
+                return Ok(Some(Element::TxidOnly {
+                    offset: *self.field_at,
+                    txid: self.hash_field(),
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// A varint of the frame is complete.
+    fn frame_varint(&mut self, st: &mut St, field: FrameVarint, value: u64) {
+        match field {
+            FrameVarint::NBumps => {
+                self.frame.bumps_left = value;
+                self.frame.phase = Phase::Bumps;
+                *self.field_at = self.frame.pos;
+                *st = St::following(self.frame);
+            }
+            FrameVarint::NTxs => {
+                self.frame.txs_left = value;
+                self.frame.phase = Phase::Txs;
+                *self.field_at = self.frame.pos;
+                *st = St::following(self.frame);
+            }
+            FrameVarint::V2Index => *st = St::begin_tx(self.frame.pos, Some(value)),
+        }
+    }
+
+    /// A fixed-width field of a BUMP is complete.
+    fn bump_fixed(
+        &mut self,
+        field: &mut BumpField,
+        kind: BumpFixed,
+        bump: &mut BumpBuilder,
+    ) -> Result<Option<Element>, Refusal> {
+        match kind {
+            BumpFixed::TreeHeight => {
                 let height = self.scratch[0];
                 if height > 64 {
                     return Err(Refusal::new(
-                        self.field_at,
+                        *self.field_at,
                         Reason::TreeHeightOver64 { height },
                     ));
                 }
                 if height == 0 {
-                    return Err(Refusal::new(self.field_at, Reason::TreeHeightZero));
+                    return Err(Refusal::new(*self.field_at, Reason::TreeHeightZero));
                 }
-                let bump = self.bump.as_mut().expect("a BUMP is in hand");
                 bump.tree_height = height;
-                self.st = St::NLeaves;
+                *field = BumpField::Varint(BumpVarint::NLeaves);
             }
-            St::LeafFlag => {
+            BumpFixed::LeafFlag => {
                 let flag = self.scratch[0];
-                let bump = self.bump.as_mut().expect("a BUMP is in hand");
                 // A duplicate at either offset (bsv-rs#167): the walk pairs the
                 // working hash with itself where it is the sibling.
                 match flag {
@@ -367,134 +559,48 @@ impl BeefDecoder {
                             node: Node::Duplicate,
                             client: false,
                         };
-                        return self.leaf_done(leaf);
+                        return self.leaf_done(field, bump, leaf);
                     }
                     0 | 2 => {
                         bump.leaf_client = flag == 2;
-                        self.st = St::LeafHash;
+                        *field = BumpField::Fixed(BumpFixed::LeafHash);
                     }
-                    byte => return Err(Refusal::new(self.field_at, Reason::BadFlag { byte })),
+                    byte => return Err(Refusal::new(*self.field_at, Reason::BadFlag { byte })),
                 }
             }
-            St::LeafHash => {
-                let hash = self.hash_field();
-                let bump = self.bump.as_ref().expect("a BUMP is in hand");
+            BumpFixed::LeafHash => {
                 let leaf = Leaf {
                     at: bump.leaf_at,
                     offset: bump.leaf_offset,
-                    node: Node::Hash(hash),
+                    node: Node::Hash(self.hash_field()),
                     client: bump.leaf_client,
                 };
-                return self.leaf_done(leaf);
+                return self.leaf_done(field, bump, leaf);
             }
-            St::V2Format => match self.scratch[0] {
-                2 => self.st = St::StubTxid,
-                1 => self.st = St::V2Index,
-                0 => {
-                    self.begin_tx(None);
-                    self.st = St::TxVersion;
-                }
-                byte => return Err(Refusal::new(self.field_at, Reason::BadFlag { byte })),
-            },
-            St::StubTxid => {
-                self.frame.txs_left -= 1;
-                return Ok(Some(Element::TxidOnly {
-                    offset: self.field_at,
-                    txid: self.hash_field(),
-                }));
-            }
-            St::TxVersion => {
-                let version = self.u32_field();
-                self.tx.as_mut().expect("a transaction is in hand").version = version;
-                self.st = St::NIn;
-            }
-            St::InPrev => {
-                let prev = self.hash_field();
-                let at = self.field_at;
-                let tx = self.tx.as_mut().expect("a transaction is in hand");
-                tx.in_at = at;
-                tx.in_prev = prev;
-                self.st = St::InVout;
-            }
-            St::InVout => {
-                let vout = self.u32_field();
-                self.tx.as_mut().expect("a transaction is in hand").in_vout = vout;
-                self.st = St::InScriptLen;
-            }
-            St::InSequence => {
-                let sequence = self.u32_field();
-                let tx = self.tx.as_mut().expect("a transaction is in hand");
-                tx.inputs.push(InputRef {
-                    at: tx.in_at,
-                    prev: tx.in_prev,
-                    vout: tx.in_vout,
-                    script: tx.script_start..tx.raw.len() - 4,
-                    sequence,
-                });
-                tx.ins_left -= 1;
-                self.st = if tx.ins_left > 0 {
-                    St::InPrev
-                } else {
-                    St::NOut
-                };
-            }
-            St::OutValue => {
-                self.tx.as_mut().expect("a transaction is in hand").out_at = self.field_at;
-                let mut le = [0u8; 8];
-                le.copy_from_slice(&self.scratch[..8]);
-                self.tx
-                    .as_mut()
-                    .expect("a transaction is in hand")
-                    .out_satoshis = u64::from_le_bytes(le);
-                self.st = St::OutScriptLen;
-            }
-            St::LockTime => {
-                let lock_time = self.u32_field();
-                let v1 = self.frame.version == BEEF_V1;
-                let tx = self.tx.as_mut().expect("a transaction is in hand");
-                tx.lock_time = lock_time;
-                let once: [u8; 32] = tx.hasher.finalize_reset().into();
-                tx.txid = Sha256::digest(once).into();
-                if v1 {
-                    self.st = St::V1Has;
-                } else {
-                    return self.tx_done().map(Some);
-                }
-            }
-            St::V1Has => match self.scratch[0] {
-                0 => return self.tx_done().map(Some),
-                1 => self.st = St::V1Index,
-                byte => return Err(Refusal::new(self.field_at, Reason::BadFlag { byte })),
-            },
-            _ => unreachable!("not a fixed-width field"),
         }
         Ok(None)
     }
 
-    /// A varint is complete.
-    #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
-    fn on_varint(&mut self, value: u64) -> Result<Option<Element>, Refusal> {
-        match self.st {
-            St::NBumps => {
-                self.frame.bumps_left = value;
-                self.frame.phase = Phase::Bumps;
-                self.st = St::Boundary;
-                self.leave_boundary();
+    /// A varint of a BUMP is complete.
+    fn bump_varint(
+        &mut self,
+        field: &mut BumpField,
+        kind: BumpVarint,
+        bump: &mut BumpBuilder,
+        value: u64,
+    ) -> Result<Option<Element>, Refusal> {
+        match kind {
+            BumpVarint::Height => {
+                bump.block_height = value;
+                *field = BumpField::Fixed(BumpFixed::TreeHeight);
             }
-            St::BumpHeight => {
-                self.bump.as_mut().expect("a BUMP is in hand").block_height = value;
-                self.st = St::TreeHeight;
-            }
-            St::NLeaves => {
-                let bump = self.bump.as_mut().expect("a BUMP is in hand");
-                bump.levels.push(Vec::new());
+            BumpVarint::NLeaves => {
                 bump.leaves_left = value;
-                return self.next_leaf();
+                return self.next_leaf(field, bump);
             }
-            St::LeafOffset => {
-                let at = self.field_at;
-                let bump = self.bump.as_mut().expect("a BUMP is in hand");
-                let level = u8::try_from(bump.levels.len() - 1).unwrap_or(u8::MAX);
+            BumpVarint::LeafOffset => {
+                let at = *self.field_at;
+                let level = u8::try_from(bump.levels.len()).unwrap_or(u8::MAX);
                 // The level's width is 2 ^ (tree height - level); at 64 no u64 is outside it.
                 let (shift, offset) = (bump.tree_height - level, value);
                 if shift < 64 && offset >> shift != 0 {
@@ -507,122 +613,173 @@ impl BeefDecoder {
                 }
                 bump.leaf_at = at;
                 bump.leaf_offset = offset;
-                self.st = St::LeafFlag;
+                *field = BumpField::Fixed(BumpFixed::LeafFlag);
             }
-            St::NTxs => {
-                self.frame.txs_left = value;
-                self.frame.phase = Phase::Txs;
-                self.st = St::Boundary;
-                self.leave_boundary();
-            }
-            St::V2Index => {
-                self.begin_tx(Some(value));
-                self.st = St::TxVersion;
-            }
-            St::NIn => {
-                let tx = self.tx.as_mut().expect("a transaction is in hand");
-                tx.ins_left = value;
-                self.st = if value > 0 { St::InPrev } else { St::NOut };
-            }
-            St::InScriptLen | St::OutScriptLen => {
-                let tx = self.tx.as_mut().expect("a transaction is in hand");
-                tx.script_start = tx.raw.len();
-                self.run_len = value;
-                self.run_left = value;
-                self.field_at = self.frame.pos;
-                self.st = if self.st == St::InScriptLen {
-                    St::InScript
-                } else {
-                    St::OutScript
-                };
-                if value == 0 {
-                    self.on_run_done();
-                }
-            }
-            St::NOut => {
-                let tx = self.tx.as_mut().expect("a transaction is in hand");
-                tx.outs_left = value;
-                self.st = if value > 0 {
-                    St::OutValue
-                } else {
-                    St::LockTime
-                };
-            }
-            St::V1Index => {
-                self.tx
-                    .as_mut()
-                    .expect("a transaction is in hand")
-                    .bump_index = Some(value);
-                return self.tx_done().map(Some);
-            }
-            _ => unreachable!("not a varint"),
         }
         Ok(None)
     }
 
-    /// A script has passed.
-    #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
-    fn on_run_done(&mut self) {
-        let tx = self.tx.as_mut().expect("a transaction is in hand");
-        if self.st == St::InScript {
-            self.st = St::InSequence;
-        } else {
-            tx.outputs.push(OutputRef {
-                at: tx.out_at,
-                satoshis: tx.out_satoshis,
-                script: tx.script_start..tx.raw.len(),
-            });
-            tx.outs_left -= 1;
-            self.st = if tx.outs_left > 0 {
-                St::OutValue
-            } else {
-                St::LockTime
-            };
-        }
-    }
-
     /// A leaf is complete.
-    #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
-    fn leaf_done(&mut self, leaf: Leaf) -> Result<Option<Element>, Refusal> {
-        let bump = self.bump.as_mut().expect("a BUMP is in hand");
-        bump.levels
-            .last_mut()
-            .expect("a level is in hand")
-            .push(leaf);
+    fn leaf_done(
+        &mut self,
+        field: &mut BumpField,
+        bump: &mut BumpBuilder,
+        leaf: Leaf,
+    ) -> Result<Option<Element>, Refusal> {
+        bump.open.push(leaf);
         bump.leaves_left -= 1;
-        self.next_leaf()
+        self.next_leaf(field, bump)
     }
 
     /// The next leaf, the next level, or the BUMP's end and its root.
-    #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
-    fn next_leaf(&mut self) -> Result<Option<Element>, Refusal> {
-        let bump = self.bump.as_mut().expect("a BUMP is in hand");
+    fn next_leaf(
+        &mut self,
+        field: &mut BumpField,
+        bump: &mut BumpBuilder,
+    ) -> Result<Option<Element>, Refusal> {
         if bump.leaves_left > 0 {
-            self.st = St::LeafOffset;
+            *field = BumpField::Varint(BumpVarint::LeafOffset);
             return Ok(None);
         }
+        bump.levels.push(std::mem::take(&mut bump.open));
         if bump.levels.len() < bump.tree_height as usize {
-            self.st = St::NLeaves;
+            *field = BumpField::Varint(BumpVarint::NLeaves);
             return Ok(None);
         }
-        let bump = self.bump.take().expect("a BUMP is in hand");
         let root = bump_root(bump.offset, &bump.levels, false)?;
         self.frame.bumps_left -= 1;
         Ok(Some(Element::Bump(Bump {
             offset: bump.offset,
             block_height: bump.block_height,
-            levels: bump.levels,
+            levels: std::mem::take(&mut bump.levels),
             root,
             wire_len: self.frame.pos - bump.offset,
         })))
     }
 
+    /// A fixed-width field of a transaction is complete.
+    fn tx_fixed(
+        &mut self,
+        field: &mut TxField,
+        kind: TxFixed,
+        tx: &mut TxBuilder,
+    ) -> Result<Option<Element>, Refusal> {
+        match kind {
+            TxFixed::Version => {
+                tx.version = self.u32_field();
+                *field = TxField::Varint(TxVarint::NIn);
+            }
+            TxFixed::InPrev => {
+                tx.in_at = *self.field_at;
+                tx.in_prev = self.hash_field();
+                *field = TxField::Fixed(TxFixed::InVout);
+            }
+            TxFixed::InVout => {
+                tx.in_vout = self.u32_field();
+                *field = TxField::Varint(TxVarint::InScriptLen);
+            }
+            TxFixed::InSequence => {
+                let sequence = self.u32_field();
+                tx.inputs.push(InputRef {
+                    at: tx.in_at,
+                    prev: tx.in_prev,
+                    vout: tx.in_vout,
+                    script: tx.script_start..tx.raw.len() - 4,
+                    sequence,
+                });
+                tx.ins_left -= 1;
+                *field = if tx.ins_left > 0 {
+                    TxField::Fixed(TxFixed::InPrev)
+                } else {
+                    TxField::Varint(TxVarint::NOut)
+                };
+            }
+            TxFixed::OutValue => {
+                tx.out_at = *self.field_at;
+                let mut le = [0u8; 8];
+                le.copy_from_slice(&self.scratch[..8]);
+                tx.out_satoshis = u64::from_le_bytes(le);
+                *field = TxField::Varint(TxVarint::OutScriptLen);
+            }
+            TxFixed::LockTime => return self.lock_time_done(field, tx),
+            TxFixed::V1Has => match self.scratch[0] {
+                0 => return self.tx_done(tx).map(Some),
+                1 => *field = TxField::Varint(TxVarint::V1Index),
+                byte => return Err(Refusal::new(*self.field_at, Reason::BadFlag { byte })),
+            },
+        }
+        Ok(None)
+    }
+
+    /// The lock time is read: the transaction's id, then, in a V1 frame,
+    /// its has-BUMP byte, else its end.
+    fn lock_time_done(
+        &mut self,
+        field: &mut TxField,
+        tx: &mut TxBuilder,
+    ) -> Result<Option<Element>, Refusal> {
+        tx.lock_time = self.u32_field();
+        let once: [u8; 32] = tx.hasher.finalize_reset().into();
+        tx.txid = Sha256::digest(once).into();
+        if self.frame.version == BEEF_V1 {
+            *field = TxField::Fixed(TxFixed::V1Has);
+            Ok(None)
+        } else {
+            self.tx_done(tx).map(Some)
+        }
+    }
+
+    /// A varint of a transaction is complete.
+    fn tx_varint(
+        &mut self,
+        field: &mut TxField,
+        kind: TxVarint,
+        tx: &mut TxBuilder,
+        value: u64,
+    ) -> Result<Option<Element>, Refusal> {
+        match kind {
+            TxVarint::NIn => {
+                tx.ins_left = value;
+                *field = if value > 0 {
+                    TxField::Fixed(TxFixed::InPrev)
+                } else {
+                    TxField::Varint(TxVarint::NOut)
+                };
+            }
+            TxVarint::InScriptLen => self.script_len(field, TxRun::InScript, tx, value),
+            TxVarint::OutScriptLen => self.script_len(field, TxRun::OutScript, tx, value),
+            TxVarint::NOut => {
+                tx.outs_left = value;
+                *field = if value > 0 {
+                    TxField::Fixed(TxFixed::OutValue)
+                } else {
+                    TxField::Fixed(TxFixed::LockTime)
+                };
+            }
+            TxVarint::V1Index => {
+                tx.bump_index = Some(value);
+                return self.tx_done(tx).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    /// A script's length is read: its bytes are the field read next.
+    fn script_len(&mut self, field: &mut TxField, run: TxRun, tx: &mut TxBuilder, value: u64) {
+        tx.script_start = tx.raw.len();
+        *self.run_len = value;
+        *self.run_left = value;
+        *self.field_at = self.frame.pos;
+        *field = TxField::Run(run);
+        if value == 0 {
+            run_done(field, run, tx);
+        }
+    }
+
     /// A transaction and its frame bytes are complete. The mining byte
     /// checks run in the Lean's parseElement order, naming the transaction,
     /// output value field or input's previous txid.
-    #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
-    fn tx_done(&mut self) -> Result<Element, Refusal> {
-        let tx = self.tx.take().expect("a transaction is in hand");
+    fn tx_done(&mut self, tx: &mut TxBuilder) -> Result<Element, Refusal> {
         let judged = check_transaction(tx.offset, &tx.inputs, &tx.outputs, tx.bump_index);
         self.judged(judged)?;
         self.frame.txs_left -= 1;
@@ -631,10 +788,10 @@ impl BeefDecoder {
             txid: tx.txid,
             bump_index: tx.bump_index,
             body: TxBody {
-                raw: tx.raw,
+                raw: std::mem::take(&mut tx.raw),
                 version: tx.version,
-                inputs: tx.inputs,
-                outputs: tx.outputs,
+                inputs: std::mem::take(&mut tx.inputs),
+                outputs: std::mem::take(&mut tx.outputs),
                 lock_time: tx.lock_time,
             },
         })
