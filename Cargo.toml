@@ -279,6 +279,13 @@ name = "beef_stream_memory"
 harness = false
 required-features = ["transaction"]
 
+# Two payment shapes through the streaming reader, as a payment check reads them (#1183):
+# outside tools/bench-compare's inventory, counted by speed-stage1.yml (benches/README.md).
+[[bench]]
+name = "beef_payment"
+harness = false
+required-features = ["transaction"]
+
 [[bench]]
 name = "merkle_path"
 harness = false
