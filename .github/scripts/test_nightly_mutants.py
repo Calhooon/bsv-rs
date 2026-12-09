@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from collections import Counter
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -32,6 +33,20 @@ def setUpModule():
 # #791: a plan's hour, inside this crate's window and outside every window.
 INSIDE = datetime(2026, 11, 5, 7, 0, tzinfo=timezone.utc)
 OUTSIDE = datetime(2026, 11, 5, 12, 30, tzinfo=timezone.utc)
+
+
+# The plan's line on a probe's shards, up to its counts (#1183).
+SHARD_LINE = ("Shards of the probe (of the {whose}'s mutants, each cut so its stage one ends "
+              "within 30 minutes of its job by the worst recorded stage-one costs, its "
+              "confirmations in the time left before its 50-minute stop): ")
+
+
+def fake_entries(surface, files, count):
+    """A probe's listing of `count` mutants of `files` in turn, each its own mutation (the
+    tool's `--list --json` as `probe_entries` reads it)."""
+    return [{"name": f"{surface} mutant {i}", "file": files[i % len(files)] if files else None,
+             "span": {"start": {"line": i + 1, "column": 1}}, "replacement": "()"}
+            for i in range(count)]
 
 
 class ScoreTests(unittest.TestCase):
@@ -1306,9 +1321,9 @@ class ReachRuleFixture(unittest.TestCase):
                           for f, s in nightly.measured_files(self.repo).items()}})
         output = self.repo / "plan.json"
         # #1183: a probe of a file lists its mutants by the tool; faked here, one a file.
-        listing = patch.object(nightly, "probe_listing",
+        listing = patch.object(nightly, "probe_entries",
                                side_effect=lambda repo, surface, files, tests, diff=None:
-                               len(files))
+                               fake_entries(surface, files, len(files)))
         with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), listing:
             nightly.plan(argparse.Namespace(commit=commit, mode=mode, base_record=base_dir,
                                             repo=self.repo, output=output, at=at,
@@ -1951,6 +1966,10 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertIn("\n      surface:\n", workflow)
         self.assertIn("          ONE_SURFACE: ${{ inputs.surface }}\n", workflow)
         self.assertIn('            --surface "$ONE_SURFACE"\n', workflow)
+        # #1183: a probe's bound for one run, handed to the plan.
+        self.assertIn("\n      probe_runner_hours:\n", workflow)
+        self.assertIn("          PROBE_RUNNER_HOURS: ${{ inputs.probe_runner_hours }}\n", workflow)
+        self.assertIn('            --probe-runner-hours "$PROBE_RUNNER_HOURS" \\\n', workflow)
         # The fuzz targets, the full-set dispatch and the bench do not run beside it.
         self.assertEqual(workflow.count("inputs.probe_base == '' && inputs.surface == '' }}"), 3)
 
@@ -2972,7 +2991,7 @@ class ShardsFromMeasuredMinutes705(unittest.TestCase):
         self.assertLess(nightly.JOB_TIMEOUT_MINUTES, nightly.RUNNER_LIMIT_MINUTES)
         workflow = Path(__file__).resolve().parents[1].joinpath("workflows/nightly.yml").read_text()
         self.assertEqual(workflow.count(
-            f"&& 60 || {nightly.JOB_TIMEOUT_MINUTES} }}}}"), 2)
+            f"&& {nightly.PROBE_JOB_TIMEOUT_MINUTES} || {nightly.JOB_TIMEOUT_MINUTES} }}}}"), 2)
         self.assertEqual(workflow.count(
             f"--stages 2 --deadline-minutes {nightly.SHARD_DEADLINE_MINUTES} "), 2)
         self.assertNotIn("&& 60 || 360 }}", workflow)
@@ -3188,19 +3207,20 @@ class ProbeOfADiff705(unittest.TestCase):
     def listing(self, repo, surface, files, tests, diff=None):
         self.listings.append((surface, list(files), list(tests),
                               None if diff is None else Path(diff).name))
-        return self.listed.get(surface, len(files))
+        return fake_entries(surface, files, self.listed.get(surface, len(files)))
 
-    def plan(self, probe_base, probe=None, mode="incremental", github_output=""):
+    def plan(self, probe_base, probe=None, mode="incremental", github_output="", hours=None,
+             max_parallel=None):
         output = self.repo / "plan" / "plan.json"
         # The plan's printed lines, read by the tests of #1183.
         self.printed = io.StringIO()
         with patch.dict(os.environ, {"GITHUB_OUTPUT": github_output}), \
                 patch("sys.stdout", new=self.printed), \
-                patch.object(nightly, "probe_listing", side_effect=self.listing):
+                patch.object(nightly, "probe_entries", side_effect=self.listing):
             nightly.plan(argparse.Namespace(
                 commit=self.fixture.git("rev-parse", "HEAD"), mode=mode, base_record=None,
-                repo=self.repo, output=output, at=OUTSIDE, max_parallel=None, probe=probe,
-                probe_base=probe_base))
+                repo=self.repo, output=output, at=OUTSIDE, max_parallel=max_parallel,
+                probe=probe, probe_base=probe_base, probe_runner_hours=hours))
         return json.loads(output.read_text())
 
     def edit(self, path, line):
@@ -3308,29 +3328,42 @@ class ProbeOfADiff705(unittest.TestCase):
 
 
 class ProbeShardsByMutantCount1183(unittest.TestCase):
-    """#1183: a probe of a diff gives each surface as many shards as keep a shard at or under
-    the surface's `probe_shard_mutants` of the diff's mutants, counted by the tool's own
-    listing on the diff; a surface with none is given no shard."""
+    """#1183: a probe of a diff gives each surface as few round-robin shards as end each one's
+    stage one within half its job by the worst recorded stage-one costs (`probe_count`), its
+    mutants counted by the tool's own listing on the diff; a surface with none is given no
+    shard."""
 
     def test_the_count_of_shards_by_the_diff_s_mutants_1183(self):
-        self.assertEqual(nightly.probe_shard_mutants("script"), 21)
-        self.assertEqual(nightly.probe_shard_mutants("substrates"), 18)
-        for mutants, shards in ((0, 0), (1, 1), (21, 1), (22, 2), (42, 2), (43, 3), (126, 6)):
-            self.assertEqual(nightly.probe_shards(mutants, "script"), shards, mutants)
-        self.assertEqual(nightly.shard_sizes(126, 6), [21] * 6)
-        self.assertEqual(nightly.shard_sizes(22, 2), [11, 11])
+        slots = nightly.uniform_slots
+        # One stage-one set: 10 of a surface with no record (the dearest costs) in one shard;
+        # 11 past the half of the job by them.
+        for mutants, shards in ((0, 0), (1, 1), (10, 1), (11, 2), (22, 3), (126, 13)):
+            self.assertEqual(nightly.probe_count("script", slots(mutants, 1)), shards, mutants)
+        # Two sets: each shard holds both, a baseline more.
+        for mutants, shards in ((9, 1), (10, 2), (126, 14)):
+            self.assertEqual(nightly.probe_count("script", slots(mutants, 2)), shards, mutants)
+        self.assertEqual(nightly.probe_count("beef", slots(126, 2)), 7)
+        self.assertEqual(nightly.probe_count("numbers", slots(126, 1)), 7)
+        # A dropped duplicate is held by no shard; one the tool lists twice runs in a pass of
+        # its own.
+        self.assertEqual(nightly.shard_load([((), False), None, ((), True)], 0, 1), (2, 2))
+        self.assertEqual(nightly.probe_count("rest", [None, None]), 0)
+        self.assertEqual(nightly.shard_sizes(126, 14), [9] * 14)
 
     def test_the_matrix_of_a_probe_by_its_counts_1183(self):
         files = {"beef": ["src/transaction/beef.rs"], "wire": ["src/wallet/wire/reader.rs"],
                  "rest": ["src/transaction/broadcaster.rs"], "script": ["src/script/script.rs"]}
         matrix = nightly.shard_matrix(files, "probe", None, {"beef": 3, "wire": 2, "rest": 1},
-                                      None, {"beef": 126, "wire": 40, "rest": 41, "script": 0})
+                                      None, {"beef": 126, "wire": 40, "rest": 41, "script": 0},
+                                      {"beef": 1, "wire": 1, "rest": 1, "script": 1})
         self.assertEqual([(m["surface"], m["shard"], m["label"], m["mutants"]) for m in matrix],
-                         [*((("beef", f"{i}/6", f"beef-{i}-6", 21) for i in range(6))),
-                          ("wire", "0/2", "wire-0-2", 20), ("wire", "1/2", "wire-1-2", 20),
-                          ("rest", "0/3", "rest-0-3", 14), ("rest", "1/3", "rest-1-3", 14),
-                          ("rest", "2/3", "rest-2-3", 13)])
-        self.assertTrue(all(m["estimated_minutes"] > 0 for m in matrix))
+                         [*((("beef", f"{i}/7", f"beef-{i}-7", 18) for i in range(7))),
+                          *((("wire", f"{i}/4", f"wire-{i}-4", 10) for i in range(4))),
+                          ("rest", "0/5", "rest-0-5", 9),
+                          *((("rest", f"{i}/5", f"rest-{i}-5", 8) for i in range(1, 5)))])
+        # Each row's estimate is its stage one, inside half the job less its setup.
+        half = nightly.PROBE_JOB_TIMEOUT_MINUTES // 2 - nightly.PROBE_SETUP_MINUTES
+        self.assertTrue(all(0 < m["estimated_minutes"] <= half for m in matrix))
         self.assertEqual(nightly.shard_matrix(files, "probe", None, {}, None, {}), [])
 
     def setUp(self):
@@ -3345,29 +3378,68 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
         self.diff.edit("src/script/spend/flow.rs", "pub fn more() -> u8 { 1 }\n")
         self.fixture.git("commit", "-q", "-am", "the pull request")
 
-    def test_a_diff_of_126_mutants_on_one_surface_plans_six_shards_1183(self):
+    def test_a_diff_of_126_mutants_on_one_surface_plans_fourteen_shards_1183(self):
         self.change()
         self.diff.listed = {"script": 126}
-        planned = self.diff.plan("beta")
+        # Its fourteen shards pass the default bound of twelve: the dispatch's input raises
+        # it for this run.
+        planned = self.diff.plan("beta", hours="14")
         self.assertEqual([(m["surface"], m["shard"], m["mutants"]) for m in planned["matrix"]],
-                         [("script", f"{i}/6", 21) for i in range(6)])
+                         [("script", f"{i}/14", 9) for i in range(14)])
         self.assertEqual((planned["shards"], planned["probe_base"]["mutants"]),
-                         (6, {"script": 126}))
+                         (14, {"script": 126}))
+        # The probe's runner minutes said before a shard starts, at the bound and not past it.
+        self.assertEqual(planned["probe_runner_minutes"]["at_most"], 14 * 60)
+        self.assertEqual((planned["probe_runner_minutes"]["bound"],
+                          planned["probe_runner_minutes"]["bound_reason"]),
+                         (14 * 60, "the dispatch input probe_runner_hours=14"))
+        self.assertEqual(planned["probe_left_out"], {})
         # The listing is the shard's own: its surface, files, union of tests, the plan's diff.
         self.assertEqual(self.diff.listings,
                          [("script", ["src/script/script.rs", "src/script/spend/flow.rs"],
                            planned["surface_tests"]["script"], "probe.diff")])
-        self.assertIn("Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
-                      "script 126 mutants, 6 shards of at most 21.",
-                      nightly.probe_shard_line(planned))
+        self.assertIn(f"{SHARD_LINE.format(whose='diff')}script 126 mutants, 14 shards of at "
+                      f"most 9.", nightly.probe_shard_line(planned))
         # The plan prints the line to its log (#1183's fold).
-        self.assertIn("Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
-                      "script 126 mutants, 6 shards of at most 21.\n",
+        self.assertIn(f"{SHARD_LINE.format(whose='diff')}script 126 mutants, 14 shards of at "
+                      f"most 9. Runner minutes: at most 840 (14 shards of a 60-minute job), the "
+                      f"bound 840 (the dispatch input probe_runner_hours=14).",
                       self.diff.printed.getvalue())
 
-    def test_a_diff_of_21_and_of_22_mutants_1183(self):
+    def test_the_default_bound_cuts_a_probe_to_twelve_shards_and_names_the_rest_1183(self):
         self.change()
-        for count, shards in ((21, ["0/1"]), (22, ["0/2", "1/2"])):
+        self.diff.listed = {"script": 126}
+        planned = self.diff.plan("beta", max_parallel="40")
+        self.assertEqual(nightly.PROBE_RUNNER_MINUTES, 12 * 60)
+        self.assertEqual([m["shard"] for m in planned["matrix"]], [f"{i}/14" for i in range(12)])
+        left = planned["probe_left_out"]["script"]
+        self.assertEqual((left["shards"], left["mutants"], len(left["names"])),
+                         (["12/14", "13/14"], 18, 18))
+        self.assertEqual((planned["probe_runner_minutes"]["planned_shards"],
+                          planned["probe_runner_minutes"]["bound"],
+                          planned["probe_runner_minutes"]["bound_reason"]),
+                         (14, 12 * 60, "the default, 12 runner-hours"))
+        # Its shard jobs run at most twelve at once, whatever the dispatch's figure.
+        self.assertEqual(planned["max_parallel"], nightly.PROBE_MAX_PARALLEL)
+        self.assertTrue(planned["max_parallel_reason"].endswith(
+            "; a probe's shards at most 12 at once (#1183)"), planned["max_parallel_reason"])
+        self.assertLessEqual(planned["max_parallel_tail"], nightly.PROBE_MAX_PARALLEL)
+
+    def test_the_bound_s_input_raises_it_alone_and_for_a_probe_alone_1183(self):
+        self.assertEqual(nightly.probe_runner_bound(""), (720, "the default, 12 runner-hours"))
+        self.assertEqual(nightly.probe_runner_bound("48"),
+                         (2880, "the dispatch input probe_runner_hours=48"))
+        for text in ("11", "97", "0", "x", "12.5"):
+            with self.assertRaisesRegex(SystemExit, "probe_runner_hours: .* is not an integer "
+                                                    "from 12 to 96"):
+                nightly.probe_runner_bound(text)
+        self.change()
+        with self.assertRaisesRegex(SystemExit, "probe_runner_hours bounds a probe alone"):
+            self.diff.plan(None, hours="24")
+
+    def test_a_diff_of_9_and_of_10_mutants_1183(self):
+        self.change()
+        for count, shards in ((9, ["0/1"]), (10, ["0/2", "1/2"])):
             self.diff.listed = {"script": count}
             planned = self.diff.plan("beta")
             self.assertEqual([m["shard"] for m in planned["matrix"]], shards, count)
@@ -3417,8 +3489,8 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
 
 class ProbeOfAFileShards1183(unittest.TestCase):
     """#1183's fold: a probe of a file is planned as a probe of a diff is: its mutants counted
-    by the shard's own command with `--list` (no `--in-diff`), as many shards as keep each at
-    or under the surface's `probe_shard_mutants`, none for a file of no mutant; and the plan's two lines a
+    by the shard's own command with `--list` (no `--in-diff`), as few shards as end each one's
+    stage one inside its share of the job (`probe_count`), none for a file of no mutant; and the plan's two lines a
     probe's job and its reader read have one form each."""
 
     def setUp(self):
@@ -3426,23 +3498,23 @@ class ProbeOfAFileShards1183(unittest.TestCase):
         self.diff.setUp()
         self.addCleanup(self.diff.doCleanups)
 
-    def test_a_file_of_126_mutants_plans_six_shards_by_its_own_listing_1183(self):
+    def test_a_file_of_126_mutants_plans_thirteen_shards_by_its_own_listing_1183(self):
         self.diff.listed = {"script": 126}
-        planned = self.diff.plan(None, probe="src/script/script.rs")
+        planned = self.diff.plan(None, probe="src/script/script.rs", hours="13")
         self.assertEqual([(m["surface"], m["shard"], m["label"], m["mutants"])
                           for m in planned["matrix"]],
-                         [("script", f"{i}/6", f"script-{i}-6", 21) for i in range(6)])
-        self.assertEqual((planned["shards"], planned["probe_mutants"]), (6, {"script": 126}))
+                         [("script", f"{i}/13", f"script-{i}-13", 10 if i < 9 else 9)
+                          for i in range(13)])
+        self.assertEqual((planned["shards"], planned["probe_mutants"]), (13, {"script": 126}))
         # The listing is the shard's own, on the file, with no diff.
         self.assertEqual(self.diff.listings,
                          [("script", ["src/script/script.rs"],
                            planned["surface_tests"]["script"], None)])
-        self.assertIn("Shards of the probe (of the file's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
-                      "script 126 mutants, 6 shards of at most 21.\n",
-                      self.diff.printed.getvalue())
+        self.assertIn(f"{SHARD_LINE.format(whose='file')}script 126 mutants, 13 shards of at "
+                      f"most 10.", self.diff.printed.getvalue())
 
-    def test_a_file_of_21_22_and_no_mutant_1183(self):
-        for count, shards in ((21, ["0/1"]), (22, ["0/2", "1/2"]), (0, [])):
+    def test_a_file_of_10_11_and_no_mutant_1183(self):
+        for count, shards in ((10, ["0/1"]), (11, ["0/2", "1/2"]), (0, [])):
             self.diff.listed = {"script": count}
             planned = self.diff.plan(None, probe="src/script/script.rs")
             self.assertEqual([m["shard"] for m in planned["matrix"]], shards, count)
@@ -3478,26 +3550,29 @@ class ProbeOfAFileShards1183(unittest.TestCase):
 
     def test_the_probe_shard_line_has_one_form_for_one_several_and_no_shard_1183(self):
         def line(mutants, matrix, diff=True):
-            plan = {"matrix": [{"surface": s, "shard": sh} for s, sh in matrix],
+            plan = {"matrix": [{"surface": s, "shard": sh,
+                                "mutants": nightly.shard_sizes(mutants[s],
+                                                               int(sh.split("/")[1]))[0]}
+                               for s, sh in matrix],
                     "probe_mutants": mutants}
             if diff:
                 plan["probe_base"] = {"ref": "origin/main", "mutants": mutants}
             return nightly.probe_shard_line(plan)
 
         self.assertEqual(line({"wire": 4}, [("wire", "0/1")]),
-                         "Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
-                         "wire 4 mutants, 1 shard of at most 21.")
+                         SHARD_LINE.format(whose="diff")
+                         + "wire 4 mutants, 1 shard of at most 4.")
         self.assertEqual(line({"beef": 126, "rest": 41, "script": 0},
                               [*(("beef", f"{i}/6") for i in range(6)),
                                ("rest", "0/3"), ("rest", "1/3"), ("rest", "2/3")]),
-                         "Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
-                         "beef 126 mutants, 6 shards of at most 21; rest 41 mutants, 3 shards "
-                         "of at most 18; script 0 mutants, 0 shards.")
+                         SHARD_LINE.format(whose="diff")
+                         + "beef 126 mutants, 6 shards of at most 21; rest 41 mutants, 3 shards "
+                         "of at most 14; script 0 mutants, 0 shards.")
         self.assertEqual(line({}, []),
-                         "Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): none.")
+                         SHARD_LINE.format(whose="diff") + "none.")
         self.assertEqual(line({"script": 1}, [("script", "0/1")], diff=False),
-                         "Shards of the probe (of the file's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
-                         "script 1 mutant, 1 shard of at most 21.")
+                         SHARD_LINE.format(whose="file")
+                         + "script 1 mutant, 1 shard of at most 1.")
 
     def test_the_matrix_line_the_job_reads_has_one_form_1183(self):
         out = self.diff.repo / "github_output"
@@ -3509,18 +3584,18 @@ class ProbeOfAFileShards1183(unittest.TestCase):
             lines = dict(entry.split("=", 1) for entry in out.read_text().splitlines())
             return lines["shards"], lines["matrix"], lines["matrix_tail"], planned
 
-        shards, matrix, tail, planned = matrix_line(21)
+        shards, matrix, tail, planned = matrix_line(10)
         minutes = [m["estimated_minutes"] for m in planned["matrix"]]
-        self.assertEqual((shards, tail, minutes), ("1", "[]", [39]))
+        self.assertEqual((shards, tail, minutes), ("1", "[]", [25]))
         self.assertEqual(matrix, '[{"surface":"script","shard":"0/1","label":"script-0-1",'
-                                 f'"mutants":21,"estimated_minutes":{minutes[0]}}}]')
-        shards, matrix, tail, planned = matrix_line(22)
+                                 f'"mutants":10,"estimated_minutes":{minutes[0]}}}]')
+        shards, matrix, tail, planned = matrix_line(12)
         minutes = [m["estimated_minutes"] for m in planned["matrix"]]
         self.assertEqual((shards, tail), ("2", "[]"))
         self.assertEqual(matrix, '[{"surface":"script","shard":"0/2","label":"script-0-2",'
-                                 f'"mutants":11,"estimated_minutes":{minutes[0]}}},'
+                                 f'"mutants":6,"estimated_minutes":{minutes[0]}}},'
                                  '{"surface":"script","shard":"1/2","label":"script-1-2",'
-                                 f'"mutants":11,"estimated_minutes":{minutes[1]}}}]')
+                                 f'"mutants":6,"estimated_minutes":{minutes[1]}}}]')
         self.assertEqual(matrix_line(0)[:3], ("0", "[]", "[]"))
 
 
@@ -3772,22 +3847,36 @@ class ProbeOfADiffShard705(unittest.TestCase):
                           for r in result["survivors"]], [(self.w.B, 1, "b1", "two")])
         self.assertTrue(all(row["passed"] is None for row in result["files"]))
         status, summary, markdown = self.report(artifact)
+        # A mutant MISSED (stage one and stage two left it alive) is listed for a reader and
+        # fails nothing (#705; kept by #1183).
         self.assertEqual((status, summary["passed"], summary["mode"]), (0, True, "probe"))
+        self.assertEqual(summary["errors"], [])
+        self.assertIn("A MISSED mutant informs a reader and fails nothing; the probe is red "
+                      "while a mutant is SURVIVED STAGE ONE, NOT CONFIRMED or TIMEOUT, NOT "
+                      "RE-RUN, each named, and on missing or broken evidence.", markdown)
+        self.assertNotIn("No mutant missed", markdown)
         self.assertIn("Mode: a probe of the diff against beta (2 files, 4 mutants)", markdown)
         self.assertIn(f"- MISSED `{self.w.B}` line 1: `{self.w.mutants['b1']['name']}` (its "
                       "span meets a changed line; survived stage one and stage two, the "
                       "shard's whole set)", markdown)
-        self.assertIn("stage two's `missed.txt` (`stage/2/0/`) is the survivors", markdown)
+        self.assertIn("stage two's `missed.txt` (`stage/2/<n>/`, a second pass for the mutants "
+                      "the tool lists twice) is the survivors", markdown)
         self.assertIn("Caught 3, missed 1, timeout 0, unviable 0.", markdown)
         self.assertIn("| PROBED |", markdown)
         self.assertFalse((Path(self.w.temp.name) / "record" / "record.json").exists())
-        # Broken evidence is the probe's one red: a survivor stage two never read.
+        self.assertIn("Judged at stage one 4; missed (confirmed) 1; not confirmed 0; timeouts "
+                      "not re-run 0; not judged 0.", markdown)
+        # A survivor a finished shard neither confirmed nor named is broken evidence, and
+        # never read as missed (#1183).
         metadata = json.loads((artifact / "run" / "run.json").read_text())
         metadata["stages"] = metadata["stages"][:2]
         nightly.write_json(artifact / "run" / "run.json", metadata)
         status, summary, _ = self.report(artifact)
         self.assertEqual(status, 1)
-        self.assertIn("('wire', '0/1'): 2 stage-one survivors and no stage two", summary["errors"])
+        self.assertIn("('wire', '0/1'): a survivor of stage one neither confirmed nor named as "
+                      "not confirmed", summary["errors"])
+        self.assertEqual(summary["survivors"], [])
+        self.assertEqual(len(summary["not_confirmed"]), 2)
 
     def test_705_the_package_keeps_the_tool_s_missed_txt(self):
         artifact = self.packaged_diff()
@@ -3835,7 +3924,7 @@ class ProbeOfADiffShard705(unittest.TestCase):
                               {"surface": "wire", "shard": "1/2", "mutants": 3}])
         self.assertEqual((status, summary["passed"]), (1, False))
         self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
-                      "or failed before its upload); its 3 mutants are not judged",
+                      "or failed before its upload); 3 mutants of it have no stage-one verdict",
                       summary["errors"])
         self.assertIn("- CANCELLED `wire` shard 1/2: it did not finish", markdown)
 
@@ -3852,12 +3941,16 @@ class ProbeOfADiffShard705(unittest.TestCase):
         self.assertEqual((status, summary["passed"], summary["complete"]), (1, False, False))
         why = ("it stopped before its end: its job was cancelled, timed out or failed while "
                "it ran")
-        self.assertIn(f"wire 0/1: did not finish ({why}); its 4 mutants are not judged",
-                      summary["errors"])
+        # Its stage one had run whole: every verdict of it counts, and a survivor stage two
+        # did not reach is not confirmed, never missed (#1183).
+        self.assertIn(f"wire 0/1: did not finish ({why}); every mutant of it has its stage-one "
+                      f"verdict; what it did not confirm is named below", summary["errors"])
         self.assertEqual(summary["unfinished"], [{"surface": "wire", "shard": "0/1",
-                                                  "mutants": 4, "why": why}])
-        self.assertIn(f"- CANCELLED `wire` shard 0/1: it did not finish ({why}); its 4 "
-                      "mutants are not judged, and the probe is red.", markdown)
+                                                  "mutants": 4, "why": why,
+                                                  "not_judged_count": 0}])
+        self.assertIn(f"- CANCELLED `wire` shard 0/1: it did not finish ({why}); every mutant "
+                      "of it has its stage-one verdict; what it did not confirm is named below, "
+                      "and the probe is red.", markdown)
         self.assertNotIn("- No mutant missed.\n", markdown)
         self.assertIn("| UNFINISHED |", markdown)
         self.assertNotIn("| PROBED |", markdown)
@@ -3872,8 +3965,9 @@ class ProbeOfADiffShard705(unittest.TestCase):
         nightly.write_json(manifest, metadata)
         status, summary, _ = self.report(artifact)
         self.assertEqual(status, 1)
-        self.assertIn("wire 0/1: did not finish (it reached its deadline); its 4 mutants are "
-                      "not judged", summary["errors"])
+        self.assertIn("wire 0/1: did not finish (it reached its deadline); every mutant of it "
+                      "has its stage-one verdict; what it did not confirm is named below",
+                      summary["errors"])
 
     def test_the_score_sums_the_shards_of_a_surface_1183(self):
         artifact = self.packaged_diff()
@@ -3930,7 +4024,7 @@ class ProbeOfADiffShard705(unittest.TestCase):
         status, summary, markdown = self.file_report(artifact, one, {"wire": 4})
         self.assertEqual((status, summary["unfinished"]), (0, []), summary["errors"])
         self.assertIn("alone in 1 shard (#705, #1183)", markdown)
-        self.assertIn("- `wire`: 4 mutants of the file in 1 shard, at most 21 a shard.",
+        self.assertIn("- `wire`: 4 mutants of the file in 1 shard, at most 4 a shard.",
                       markdown)
         stopped = ("it stopped before its end: its job was cancelled, timed out or failed "
                    "while it ran")
@@ -3943,17 +4037,19 @@ class ProbeOfADiffShard705(unittest.TestCase):
             nightly.write_json(manifest, metadata)
             status, summary, markdown = self.file_report(artifact, one, {"wire": 4})
             self.assertEqual((status, summary["passed"], summary["complete"]), (1, False, False))
-            self.assertIn(f"wire 0/1: did not finish ({why}); its 4 mutants are not judged",
+            self.assertIn(f"wire 0/1: did not finish ({why}); every mutant of it has its "
+                          f"stage-one verdict; what it did not confirm is named below",
                           summary["errors"])
-            self.assertIn(f"- {label} `wire` shard 0/1: it did not finish ({why}); its 4 "
-                          "mutants are not judged, and the probe is red.", markdown)
+            self.assertIn(f"- {label} `wire` shard 0/1: it did not finish ({why}); every "
+                          "mutant of it has its stage-one verdict; what it did not confirm is "
+                          "named below, and the probe is red.", markdown)
             self.assertIn("| UNFINISHED |", markdown)
         nightly.write_json(manifest, finished)
         status, summary, _ = self.file_report(
             artifact, [*one, {"surface": "wire", "shard": "1/2", "mutants": 3}], {"wire": 7})
         self.assertEqual(status, 1)
         self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
-                      "or failed before its upload); its 3 mutants are not judged",
+                      "or failed before its upload); 3 mutants of it have no stage-one verdict",
                       summary["errors"])
 
     def test_a_file_probe_of_no_mutant_stays_green_and_says_so_1183(self):
@@ -3973,9 +4069,9 @@ class ProbeOfADiffShard705(unittest.TestCase):
         nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
         return artifact
 
-    def report(self, artifact, matrix=None, mutants=None):
+    def report(self, artifact, matrix=None, mutants=None, extra=None):
         where = Path(self.w.temp.name)
-        plan = dict(self.diff_plan(), commit="c" * 40,
+        plan = dict(self.diff_plan(), commit="c" * 40, **(extra or {}),
                     matrix=[{"surface": "wire", "shard": "0/1", "mutants": 4}]
                     if matrix is None else matrix)
         plan["probe_base"] = dict(plan["probe_base"], mutants=mutants or {"wire": 4})
@@ -3989,6 +4085,263 @@ class ProbeOfADiffShard705(unittest.TestCase):
                 base_record=None, record_output=where / "record" / "record.json",
                 lockfile=None, run_id="1"))
         return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+
+class ProbeShardStageOneFirst1183(unittest.TestCase):
+    """#1183: a probe's shard judges every mutant in stage one and writes the record before
+    any confirmation starts; stage two on a survivor and a timeout's lone re-run run only
+    where they fit before the shard's stop, and what they leave is named: SURVIVED STAGE
+    ONE, NOT CONFIRMED and TIMEOUT, NOT RE-RUN, never MISSED. The witness of #705: a1 caught
+    in stage one, a2 and b1 survivors of it, b2 a timeout."""
+
+    def setUp(self):
+        self.shard = ProbeOfADiffShard705("test_705_the_package_keeps_the_tool_s_missed_txt")
+        self.shard.setUp()
+        self.addCleanup(self.shard.doCleanups)
+        self.w = self.shard.w
+
+    def packaged(self):
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        return artifact
+
+    def test_stage_one_is_recorded_whole_before_stage_two_starts_1183(self):
+        seen = []
+
+        def exit_of(stage, code):
+            if stage == 2:
+                seen.append(json.loads((Path(self.w.temp.name) / "run" / "run.json")
+                                       .read_text()))
+            return code
+
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(),
+                                                   exit_of=exit_of)
+        self.assertEqual(len(seen), 1)
+        before = seen[0]
+        self.assertTrue(before["stage_one_done"])
+        self.assertEqual(sorted(m for s in before["stages"] if s["stage"] == 1
+                                for m in s["mutants"]),
+                         sorted(m["name"] for m in self.w.mutants.values()))
+        self.assertFalse([s for s in before["stages"] if s["stage"] == 2])
+        self.assertEqual((status, metadata.get("not_confirmed"), metadata.get("finished")),
+                         (3, None, True))
+
+    def test_a_confirmation_that_does_not_fit_is_named_and_not_run_1183(self):
+        with patch.object(nightly, "stage_two_fits", return_value=False), \
+                patch.object(nightly, "rerun_fits", return_value=False):
+            status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan())
+        self.assertFalse([c for c in calls if "/stage/2/" in " ".join(map(str, c))])
+        self.assertFalse([c for c in calls if "/rerun/" in " ".join(map(str, c))])
+        self.assertEqual(metadata["not_confirmed"],
+                         sorted([self.w.mutants["a2"]["name"], self.w.mutants["b1"]["name"]]))
+        self.assertEqual(metadata["reruns_not_run"], [self.w.mutants["b2"]["name"]])
+        self.assertEqual((status, metadata["finished"]), (3, True))
+        status, summary, markdown = self.shard.report(self.packaged())
+        # Neither survivor is MISSED: stage two never ran on them.
+        self.assertEqual((status, summary["passed"], summary["survivors"]), (1, False, []))
+        self.assertEqual(summary["errors"], ["2 mutants SURVIVED STAGE ONE, NOT CONFIRMED",
+                                             "1 mutant TIMEOUT, NOT RE-RUN"])
+        self.assertIn(f"- SURVIVED STAGE ONE, NOT CONFIRMED `{self.w.B}` line 1: "
+                      f"`{self.w.mutants['b1']['name']}` (shard 0/1): its reaching rows did not "
+                      f"catch it and stage two gave it no verdict before the shard's stop (it "
+                      f"did not fit, the stop reached it, or its pass failed); a candidate, and "
+                      f"the probe is red.", markdown)
+        self.assertIn(f"- TIMEOUT, NOT RE-RUN `wire` shard 0/1: `{self.w.mutants['b2']['name']}`",
+                      markdown)
+        self.assertIn("Judged at stage one 4; missed (confirmed) 0; not confirmed 2; timeouts "
+                      "not re-run 1; not judged 0.", markdown)
+        self.assertIn("Caught 1, missed 0, timeout 1, unviable 0.", markdown)
+        # Each file's row counts its survivors not confirmed.
+        self.assertEqual({row["file"]: row.get("not_confirmed") for row in summary["files"]
+                          if row.get("not_confirmed")}, {self.w.A: 1, self.w.B: 1})
+        # What the probe is red for, said once; and no clean pass is claimed beside the
+        # survivors and the timeout named.
+        self.assertIn("A MISSED mutant informs a reader and fails nothing; the probe is red "
+                      "while a mutant is SURVIVED STAGE ONE, NOT CONFIRMED or TIMEOUT, NOT "
+                      "RE-RUN, each named, and on missing or broken evidence.", markdown)
+        self.assertIn("- No mutant missed in the confirmations that ran; the survivors and "
+                      "timeouts named above were not confirmed, so this is no clean pass.",
+                      markdown)
+        self.assertNotIn("- No mutant missed.", markdown)
+        self.assertNotIn("- No mutant missed;", markdown)
+
+    def test_a_confirmation_the_stop_reaches_takes_back_no_stage_one_verdict_1183(self):
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(),
+                                                   bound_at=2)
+        self.assertNotEqual(status, nightly.INCOMPLETE_BY_TIME)
+        self.assertNotIn("incomplete", metadata)
+        self.assertEqual(metadata["not_confirmed"],
+                         sorted([self.w.mutants["a2"]["name"], self.w.mutants["b1"]["name"]]))
+        status, summary, markdown = self.shard.report(self.packaged())
+        self.assertEqual((status, summary["survivors"], summary["unfinished"]), (1, [], []))
+        self.assertIn("Judged at stage one 4; missed (confirmed) 0; not confirmed 2;", markdown)
+
+    def test_a_pass_whose_baseline_failed_is_named_with_its_tests_1183(self):
+        out = Path(self.w.temp.name) / "out"
+        (out / "log").mkdir(parents=True)
+        (out / "log" / "baseline.log").write_text(
+            "     Running `/t/debug/deps/bsv_rs-0abc --skip x`\n"
+            "test util::clock::tests::a_flaky_one ... FAILED\ntest other ... ok\n")
+        outcomes = TimeoutReRun781.outcomes([])
+        outcomes["outcomes"][0].update(summary="Failure", log_path="log/baseline.log")
+        nightly.write_json(out / "outcomes.json", outcomes)
+        self.assertEqual(nightly.baseline_failures(out),
+                         {"tests": ["util::clock::tests::a_flaky_one"], "binary": "bsv_rs-0abc"})
+        status, calls, metadata = self.w.run_night(
+            night_plan=self.shard.diff_plan(),
+            exit_of=lambda stage, code: 4 if stage == 1 else code)
+        # Every stage-one pass ran; the shard went on to its confirmations.
+        self.assertEqual(len([s for s in metadata["stages"] if s["stage"] == 1]), 2)
+        self.assertEqual([(f["stage"], f["index"]) for f in metadata["baseline_failed"]],
+                         [(1, 0), (1, 1)])
+        self.assertEqual(status, 4)
+        manifest = Path(self.w.temp.name) / "run" / "run.json"
+        record = json.loads(manifest.read_text())
+        record["baseline_failed"][0]["tests"] = ["util::clock::tests::a_flaky_one"]
+        nightly.write_json(manifest, record)
+        status, summary, markdown = self.shard.report(self.packaged())
+        self.assertEqual(status, 1)
+        self.assertEqual([row["why"] for row in summary["unfinished"]],
+                         ["its unmutated baseline failed: `util::clock::tests::a_flaky_one`"])
+        self.assertIn("- NOT JUDGED `wire` shard 0/1: it did not finish (its unmutated baseline "
+                      "failed: `util::clock::tests::a_flaky_one`)", markdown)
+
+    def test_the_score_carries_the_plan_s_runner_minutes_and_what_it_left_out_1183(self):
+        self.w.run_night(night_plan=self.shard.diff_plan())
+        cost = {"job_minutes": 60, "deadline_minutes": 50, "planned_shards": 2, "shards": 1,
+                "at_most": 60, "stage_one_minutes": 30, "bound": 60}
+        left = {"wire": {"shards": ["1/2"], "mutants": 3, "names": ["x", "y", "z"]}}
+        status, summary, markdown = self.shard.report(
+            self.packaged(), extra={"probe_runner_minutes": cost, "probe_left_out": left})
+        self.assertEqual((summary["probe_runner_minutes"], summary["probe_left_out"]),
+                         (cost, left))
+        self.assertIn("- Runner minutes: at most 60 (1 shards of a 60-minute job, each stopping "
+                      "itself at 50), the bound 60.", markdown)
+        self.assertIn("- LEFT OUT by the bound: 3 mutants of `wire` (round-robin shards 1/2), "
+                      "not run:\n  - `x`\n  - `y`\n  - `z`", markdown)
+        self.assertIn("not judged 3.", markdown)
+
+    def test_a_mutant_the_tool_lists_twice_is_run_once_1183(self):
+        twin = dict(self.w.mutants["a2"])
+        listing = json.dumps([*self.w.mutants.values(), twin])
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(),
+                                                   listing=listing)
+        name = twin["name"]
+        self.assertEqual((metadata["duplicates_dropped"], metadata["twins"]), ([name], [name]))
+        candidates = json.loads((Path(self.w.temp.name) / "run" / "candidates.json").read_text())
+        self.assertEqual(len(candidates), 4)
+        # Its pass is its own, the first of two slices of the tool's listing.
+        sliced = [s for s in metadata["stages"] if s.get("halves")]
+        self.assertEqual([(s["stage"], s["mutants"]) for s in sliced],
+                         [(1, [name]), (2, [name])])
+        for stage in sliced:
+            command = stage["command"]
+            self.assertEqual(command[command.index("--sharding") + 1:][:3],
+                             ["slice", "--shard", "0/2"])
+        self.assertFalse([s for s in metadata["stages"]
+                          if not s.get("halves") and name in s["mutants"]])
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertFalse([e for e in summary["errors"] if "twice" in e or "mismatch" in e],
+                         summary["errors"])
+        # The score reads each slice's pass by its own command, the slice included.
+        self.assertFalse([e for e in summary["errors"] if "its command is not its record's" in e],
+                         summary["errors"])
+
+    def test_a_partial_shard_keeps_its_verdicts_and_is_no_runner_failure_1183(self):
+        # Every mutant caught in stage one; each stage-one pass fails its unmutated baseline
+        # (the tool's own exit code), and the pass of b1 and b2 stops before b2.
+        caught = {k: ("CaughtMutant", None, None) for k in self.w.PLAN}
+        self.w.run_night(night_plan=self.shard.diff_plan(), plan=caught,
+                         exit_of=lambda stage, code: nightly.BASELINE_FAILED_EXIT
+                         if stage == 1 else code)
+        run = Path(self.w.temp.name) / "run"
+        b2 = self.w.mutants["b2"]["name"]
+        outcomes = run / "stage" / "1" / "0" / "mutants.out" / "outcomes.json"
+        held = json.loads(outcomes.read_text())
+        held["outcomes"] = [e for e in held["outcomes"] if e["scenario"] == "Baseline"
+                            or e["scenario"]["Mutant"]["name"] != b2]
+        nightly.write_json(outcomes, held)
+        manifest = run / "run.json"
+        record = json.loads(manifest.read_text())
+        self.assertEqual([(f["stage"], f["index"]) for f in record["baseline_failed"]],
+                         [(1, 0), (1, 1)])
+        record["not_judged"] = [b2]
+        for stopped in (False, True):
+            with self.subTest(stopped_by_its_deadline=stopped):
+                if stopped:
+                    record.update(exit_code=nightly.INCOMPLETE_BY_TIME,
+                                  incomplete={"by": "time", "deadline_minutes": 50,
+                                              "reached_in": "stage 1 pass 0"})
+                    record.pop("finished", None)
+                nightly.write_json(manifest, record)
+                status, summary, markdown = self.shard.report(self.packaged())
+                self.assertEqual(status, 1)
+                # Its three verdicts are scored, never dropped with the shard.
+                self.assertIn("Caught 3, missed 0, timeout 0, unviable 0.", markdown)
+                self.assertFalse([e for e in summary["errors"]
+                                  if "runner failed or unfinished" in e], summary["errors"])
+                # The mutant it did not reach is named, not refused as a mismatch.
+                self.assertFalse([e for e in summary["errors"]
+                                  if "mismatch" in e or "outcomes" in e], summary["errors"])
+                self.assertEqual([row.get("not_judged") for row in summary["unfinished"]],
+                                 [[b2]])
+
+    def test_a_pass_that_fails_for_another_reason_is_no_baseline_failure_1183(self):
+        status, calls, metadata = self.w.run_night(
+            night_plan=self.shard.diff_plan(), exit_of=lambda stage, code: 1 if stage == 1
+            else code)
+        self.assertNotIn("baseline_failed", metadata)
+        status, summary, markdown = self.shard.report(self.packaged())
+        self.assertEqual(status, 1)
+        # Red as the runner's failure, never named an unmutated baseline's.
+        self.assertIn("('wire', '0/1'): stage 1 pass 0 failed (1)", summary["errors"])
+        self.assertNotIn("its unmutated baseline failed", markdown)
+        self.assertFalse([e for e in summary["errors"] if "baseline" in e], summary["errors"])
+
+    def test_a_twin_whose_later_copy_is_another_shards_is_judged_in_the_first_1183(self):
+        def entry(name, line):
+            return {"name": name, "file": "src/primitives/bignum_engine.rs",
+                    "span": {"start": {"line": line, "column": 1}}, "replacement": "0"}
+
+        a, b, c = entry("a", 1), entry("b", 2), entry("c", 3)
+        later = dict(a, name="a again")
+        listing = json.dumps([a, b, c, later])
+        command = ["cargo", "mutants", "--sharding", "round-robin", "--shard", "1/2"]
+
+        def listed(whole, stdout=None, **_):
+            self.assertEqual(whole[whole.index("--shard") + 1], "0/1")
+            stdout.write(listing)
+            return subprocess.CompletedProcess(whole, 0)
+
+        with patch("subprocess.run", side_effect=listed), \
+                patch.object(nightly, "with_config", side_effect=list):
+            self.assertEqual(nightly.drop_twins(command, "1/2", [b, later], {}),
+                             ([b], [], ["a again"]))
+            command[command.index("--shard") + 1] = "0/2"
+            self.assertEqual(nightly.drop_twins(command, "0/2", [a, c], {}),
+                             ([a, c], ["a"], []))
+            # A listing that does not give the shard's candidates drops nothing and says why.
+            with patch("sys.stdout", new=io.StringIO()) as printed:
+                self.assertEqual(nightly.drop_twins(command, "0/2", [c, a], {}),
+                                 ([c, a], [], []))
+            self.assertIn(nightly.LISTING_DISAGREES, printed.getvalue())
+
+    def test_the_plan_counts_a_mutant_the_tool_lists_twice_once_1183(self):
+        entries = [{"name": "x", "file": "src/primitives/bignum_engine.rs",
+                    "span": {"start": {"line": 5, "column": 9}}, "replacement": "0"},
+                   {"name": "y", "file": "src/primitives/bignum.rs",
+                    "span": {"start": {"line": 7, "column": 1}}, "replacement": "1"}]
+        listing = [entries[0], entries[1], dict(entries[0])]
+        self.assertEqual(nightly.kept_entries(listing), (entries, [2]))
+        self.assertEqual(nightly.twins(listing), {nightly.mutant_key(entries[0])})
+        sets = {"src/primitives/bignum_engine.rs": ["t"], "src/primitives/bignum.rs": []}
+        self.assertEqual(nightly.probe_slots(listing, sets),
+                         [(("t",), True), ((), False), None])
+        plan = {"matrix": [{"surface": "rest", "shard": "0/1", "mutants": 2}],
+                "probe_mutants": {"rest": 2}, "probe_duplicates_dropped": {"rest": 1},
+                "probe_base": {"ref": "origin/main", "mutants": {"rest": 2}}}
+        self.assertIn("Dropped: 1 mutant of rest the tool lists twice (one source under two "
+                      "module paths), each judged once.", nightly.probe_shard_line(plan))
 
 
 class TimingOfAPartialRun705(unittest.TestCase):
@@ -4785,10 +5138,10 @@ class ScoreAtAnOlderCommitAndProbeShardMinutes1183(unittest.TestCase):
         self.assertIn("Floors: none judged (a probe of a diff judges no floor).", markdown)
         self.assertNotIn("not read at this commit", markdown)
         self.assertIn("- CANCELLED `wire` shard 1/2: it did not finish (no evidence: its job "
-                      "was cancelled, timed out or failed before its upload); its 3 mutants "
-                      "are not judged, and the probe is red.", markdown)
+                      "was cancelled, timed out or failed before its upload); 3 mutants of it "
+                      "have no stage-one verdict, and the probe is red.", markdown)
         self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
-                      "or failed before its upload); its 3 mutants are not judged",
+                      "or failed before its upload); 3 mutants of it have no stage-one verdict",
                       summary["errors"])
         rows = {row["file"]: row for row in summary["files"]}
         self.assertEqual(sum(row["caught"] for row in rows.values()), 4)
@@ -4797,46 +5150,346 @@ class ScoreAtAnOlderCommitAndProbeShardMinutes1183(unittest.TestCase):
 
 
 class ProbeShardsByTheSurfaceMinutes(unittest.TestCase):
-    """A probe's shard is sized by its surface's minutes a mutant so that it is expected
-    within PROBE_SHARD_BOUND_MINUTES, under the job's 60, on the recorded figures."""
+    """A probe's shard is cut so its stage one ends within half its job by the worst recorded
+    stage-one costs (#1183); its confirmations take the time left before its stop."""
 
-    REPO = Path(__file__).resolve().parents[2]
-    # Run 48208014598's BEEF shards, whole job minutes and mutants: three ended, the fourth
-    # (32 mutants) was cancelled at its 60-minute limit, so its rate is at least 60 / 32.
-    RECORDED = [(44, 32), (21, 31), (50, 31), (60, 32)]
-
-    def test_the_heavy_surface_s_range_plans_shards_under_the_bound(self):
-        rate = max(minutes / mutants for minutes, mutants in self.RECORDED)
-        self.assertEqual(rate, 60 / 32)
-        self.assertGreaterEqual(nightly.probe_minutes_per_mutant("beef"), rate)
+    def test_the_heavy_surface_s_range_plans_shards_inside_half_the_job(self):
         files = {"beef": ["src/transaction/beef_stream.rs",
                           "src/transaction/beef_stream/decoder.rs"]}
-        matrix = nightly.shard_matrix(files, "probe", None, {}, None, {"beef": 126})
+        matrix = nightly.shard_matrix(files, "probe", None, {}, None, {"beef": 126},
+                                      {"beef": 2})
         self.assertEqual([(m["shard"], m["mutants"]) for m in matrix],
-                         [(f"{i}/6", 21) for i in range(6)])
+                         [(f"{i}/7", 18) for i in range(7)])
+        bound = nightly.probe_stage_one_bound()
+        self.assertEqual(bound, (nightly.PROBE_JOB_TIMEOUT_MINUTES // 2
+                                 - nightly.PROBE_SETUP_MINUTES) * 60)
         for entry in matrix:
-            self.assertLess(entry["mutants"] * rate, nightly.PROBE_SHARD_BOUND_MINUTES, entry)
-            self.assertLess(entry["estimated_minutes"], nightly.PROBE_SHARD_BOUND_MINUTES)
-        # The four shards of 31 and 32 the run planned were each past the bound by the
-        # recorded figure.
-        self.assertTrue(all(size * rate > nightly.PROBE_SHARD_BOUND_MINUTES
-                            for size in nightly.shard_sizes(126, 4)))
+            self.assertLessEqual(nightly.probe_stage_one_seconds("beef", entry["mutants"], 2),
+                                 bound, entry)
+            self.assertLessEqual(entry["estimated_minutes"], bound / 60)
+        # The six shards of 21 the run planned are each past half the job by the worst
+        # recorded stage-one costs.
+        self.assertTrue(all(nightly.probe_stage_one_seconds("beef", size, 2) > bound
+                            for size in nightly.shard_sizes(126, 6)))
 
-    def test_every_surface_s_figure_is_at_least_its_measured_rate(self):
-        derived = nightly.derived_shards(self.REPO)
-        for surface in nightly.SURFACES:
-            self.assertGreaterEqual(nightly.probe_minutes_per_mutant(surface),
-                                    derived[surface]["per_mutant"], surface)
-            self.assertGreaterEqual(nightly.probe_minutes_per_mutant(surface), 60 / 32, surface)
-            shard = nightly.probe_shard_mutants(surface)
-            self.assertLessEqual(shard * nightly.probe_minutes_per_mutant(surface),
-                                 nightly.PROBE_SHARD_BOUND_MINUTES, surface)
-        self.assertEqual(nightly.probe_minutes_per_mutant(nightly.PROBE_REST),
-                         max(nightly.PROBE_MINUTES_PER_MUTANT.values()))
-        self.assertEqual(set(nightly.PROBE_MINUTES_PER_MUTANT),
-                         {*nightly.SURFACES, nightly.PROBE_REST})
-        self.assertEqual(nightly.probe_minutes_per_mutant("nosuch"),
-                         max(nightly.PROBE_MINUTES_PER_MUTANT.values()))
+    def test_every_surface_s_shard_holds_what_its_stage_one_fits(self):
+        bound = nightly.probe_stage_one_bound()
+        for surface in [*nightly.SURFACES, nightly.PROBE_REST]:
+            most = max(n for n in range(1, 200)
+                       if nightly.probe_stage_one_seconds(surface, n, 1) <= bound)
+            self.assertEqual(nightly.probe_count(surface, nightly.uniform_slots(most, 1)), 1)
+            self.assertEqual(nightly.probe_count(surface, nightly.uniform_slots(most + 1, 1)), 2)
+        # A surface with no record of a cost takes the dearest recorded.
+        self.assertEqual(nightly.probe_seconds("script", "survivor"),
+                         max(row["survivor"] for row in nightly.PROBE_RECORDED_SECONDS.values()
+                             if "survivor" in row))
+        self.assertEqual(nightly.probe_seconds("beef", "stage_one"),
+                         nightly.PROBE_RECORDED_SECONDS["beef"]["stage_one"])
+
+    def test_a_confirmation_starts_only_where_it_fits_1183(self):
+        whole, one = (nightly.probe_seconds("rest", f) for f in ("whole_baseline", "survivor"))
+        self.assertTrue(nightly.stage_two_fits(whole + one, "rest", 1))
+        self.assertFalse(nightly.stage_two_fits(whole + one - 1, "rest", 1))
+        self.assertFalse(nightly.stage_two_fits(whole + 2 * one, "rest", 2, passes=2))
+        survivors = [{"name": n} for n in ("a", "b", "c")]
+        self.assertEqual(nightly.fitting_survivors(survivors, set(), "rest", whole + 2 * one),
+                         (survivors[:2], survivors[2:]))
+        # A survivor the tool lists twice is a pass of its own: one more whole baseline.
+        self.assertEqual(nightly.fitting_survivors(survivors, {"b"}, "rest", whole + 2 * one),
+                         (survivors[:1], survivors[1:]))
+        rerun = nightly.probe_rerun_seconds("rest")
+        self.assertTrue(nightly.rerun_fits(rerun, "rest"))
+        self.assertFalse(nightly.rerun_fits(rerun - 1, "rest"))
+
+    def test_the_runner_bound_keeps_a_share_of_each_surface_and_names_the_rest(self):
+        matrix = [{"surface": "numbers", "shard": f"{i}/2", "mutants": 5} for i in range(2)] + [
+            {"surface": "rest", "shard": f"{i}/52", "mutants": 2} for i in range(52)]
+        names = {"numbers": [f"n{i}" for i in range(10)],
+                 "rest": [f"r{i}" for i in range(104)] + [None]}
+        for bound, numbers in ((48 * 60, 2), (nightly.PROBE_RUNNER_MINUTES, 1)):
+            with self.subTest(bound=bound):
+                kept, left = nightly.probe_cut(matrix, names, bound)
+                most = bound // nightly.PROBE_JOB_TIMEOUT_MINUTES
+                self.assertEqual(len(kept), most)
+                self.assertEqual([r["shard"] for r in kept if r["surface"] == "numbers"],
+                                 [f"{i}/2" for i in range(numbers)])
+                rest = most - numbers
+                self.assertEqual(left["rest"]["shards"], [f"{i}/52" for i in range(rest, 52)])
+                # The i-th mutant listed is shard i mod 52's; a dropped duplicate (None) is
+                # no name.
+                self.assertEqual(left["rest"]["names"],
+                                 sorted(f"r{i}" for i in range(104) if i % 52 >= rest))
+                self.assertEqual(left["rest"]["mutants"], 2 * (52 - rest))
+                self.assertEqual(nightly.probe_cut(matrix[:most], names, bound),
+                                 (matrix[:most], {}))
+        # The default bound is twelve shards of an hour, and the plan's default.
+        self.assertEqual(nightly.probe_cut(matrix, names), nightly.probe_cut(matrix, names, 720))
+        self.assertEqual(left["numbers"], {"shards": ["1/2"], "mutants": 5,
+                                           "names": ["n1", "n3", "n5", "n7", "n9"]})
+
+
+class ProbeReplayOfThreeRuns1183(unittest.TestCase):
+    """#1183: the three probes of 2026-12-09 lost most of their shards at the job's hour, in
+    their confirmations: stage one had run in every shard. Their recorded seconds, replayed
+    through the plan and the shard's new shape: stage one whole first, then stage two on as
+    many survivors as fit and each timeout's lone re-run that fits before the shard's stop.
+    No shard passes its stop or its job, every mutant of the three diffs (a mutant the tool
+    lists twice once) has its stage-one verdict, none is left out by the bound, and what the
+    confirmations reached is counted."""
+
+    FIXTURE = Path(__file__).resolve().parent / "fixtures" / "nightly_mutants" / "probe_replay.json"
+    RUNS = ("48262521729", "48262526165", "48262530615")
+    # The worst recorded minutes from a probe job's start to the start of its run step (the
+    # checkout, the toolchain, cargo-mutants' build, which no shard runs since #1183, the
+    # plan's download), and from a shard's end to its job's (the package and the upload).
+    SETUP_SECONDS = 3.5 * 60
+    AFTER_SECONDS = 60
+
+    @classmethod
+    def setUpClass(cls):
+        recorded = json.loads(cls.FIXTURE.read_text())
+        cls.runs, cls.baselines = recorded["runs"], recorded["baselines"]
+
+    def worst(self, rows, at, fate=None):
+        """The worst recorded seconds in a listing at position `at` (of fate `fate`)."""
+        found = [row[at + 1] for row in rows
+                 if row[at + 1] is not None and (fate is None or row[at] == fate)]
+        return max(found) if found else None
+
+    def slots(self, run, surface):
+        """The surface's listing as the plan sizes it: each entry's stage-one set and whether
+        the tool lists it twice, None at a dropped later copy."""
+        recorded = self.runs[run]
+        pairs = (recorded.get("duplicates") or {}).get(surface, [])
+        dropped, doubled = {b for _, b in pairs}, {i for pair in pairs for i in pair}
+        sets = recorded["stage_one_set"]
+        return [None if i in dropped else ((sets[row[0]],), i in doubled)
+                for i, row in enumerate(recorded["listing"][surface])]
+
+    def replay_shard(self, surface, mine, listing, deadline):
+        """One shard's run step on its mutants' recorded seconds (`mine`: `(row, twin)`): its
+        listings, a stage-one pass for each distinct set (a set's twins a pass of their own),
+        each at the surface's worst recorded baseline, every mutant's stage one (a mutant the
+        shard never reached at the listing's worst); then stage two on the survivors that fit
+        (`stage_two_fits`: the whole set's worst baseline a pass, each survivor its recorded
+        seconds or the worst recorded) and each timeout's lone re-run that fits (`rerun_fits`:
+        its recorded seconds, or the most one can take)."""
+        fits_two = getattr(nightly, "stage_two_fits", lambda *_: True)
+        fits_rerun = getattr(nightly, "rerun_fits", lambda *_: True)
+        rerun_worst = getattr(nightly, "probe_rerun_seconds", lambda _: 2303)(surface)
+        survivor_worst = max(self.worst(rows, 3) or 0 for run in self.runs.values()
+                             for rows in run["listing"].values())
+        stage_one_worst = self.worst([r for r in listing if r[1] != "t"], 1)
+        baseline = self.baselines[surface]
+        clock = (getattr(nightly, "PROBE_LISTING_SECONDS", 60)
+                 + len({(row[0], twin) for row, twin in mine}) * baseline["stage_one"])
+        survivors, timeouts = [], []
+        for row, twin in mine:
+            fate, seconds = (row[1], row[2]) if row[1] is not None else ("c", stage_one_worst)
+            clock += seconds
+            if fate == "m":
+                survivors.append((row, twin))
+            elif fate == "t":
+                timeouts.append(row)
+        stage_one_end = clock
+        chosen = 0
+        for count in range(1, len(survivors) + 1):
+            passes = len({twin for _, twin in survivors[:count]})
+            if not fits_two(deadline - clock, surface, count, passes):
+                break
+            chosen = count
+        confirmed = survivors[:chosen]
+        if confirmed:
+            clock += len({twin for _, twin in confirmed}) * baseline["whole"]
+            for row, _ in confirmed:
+                clock += row[4] if row[4] is not None else survivor_worst
+                if row[3] == "t":
+                    timeouts.append(row)
+        fit = chosen
+        for row in timeouts:
+            if fits_rerun(deadline - clock, surface):
+                clock += row[6] if row[6] is not None else rerun_worst
+                fit += 1
+        return {"stage_one_end": stage_one_end, "end": clock, "fit": fit,
+                "not_fit": len(survivors) + len(timeouts) - fit, "judged": len(mine)}
+
+    def replay(self, run, bound=None):
+        """One run replayed under the plan's runner bound (`bound` minutes; None the
+        default, PROBE_RUNNER_MINUTES)."""
+        recorded = self.runs[run]
+        files = recorded["files"]
+        limit = getattr(nightly, "PROBE_JOB_TIMEOUT_MINUTES", 60) * 60
+        deadline = getattr(nightly, "PROBE_SHARD_DEADLINE_MINUTES", limit / 60) * 60
+        listing = {s: self.slots(run, s) for s in recorded["listing"]}
+        kept = {s: sum(1 for slot in v if slot is not None) for s, v in listing.items()}
+        try:
+            matrix = nightly.shard_matrix(files, "probe", None, {}, None, kept,
+                                          probe_listing=listing)
+        except TypeError:  # the plan before this shape reads no listing
+            matrix = nightly.shard_matrix(files, "probe", None, {}, None, recorded["mutants"])
+        names = {s: [None if slot is None else str(i) for i, slot in enumerate(v)]
+                 for s, v in listing.items()}
+        cut = getattr(nightly, "probe_cut", lambda m, names=None, bound=None: (m, {}))
+        kept_rows, left_out = (cut(matrix, names) if bound is None
+                               else cut(matrix, names, bound))
+        shards = []
+        for row in kept_rows:
+            surface = row["surface"]
+            index, count = (int(x) for x in row["shard"].split("/"))
+            rows = recorded["listing"].get(surface, [])
+            mine = [(rows[i], slot[1]) for i, slot in enumerate(listing.get(surface, []))
+                    if i % count == index and slot is not None]
+            shard = self.replay_shard(surface, mine, rows, deadline)
+            shard.update(label=row["label"], job=self.SETUP_SECONDS + shard["end"]
+                         + self.AFTER_SECONDS)
+            shards.append(shard)
+        return {"shards": shards, "limit": limit, "deadline": deadline,
+                "kept": sum(kept.values()),
+                "dropped": sum(len(v) for v in (recorded.get("duplicates") or {}).values()),
+                "judged": sum(s["judged"] for s in shards),
+                "left_out": sum(len(o["names"]) for o in left_out.values()),
+                "left_out_counted": sum(o["mutants"] for o in left_out.values()),
+                "runner_minutes": len(shards) * limit // 60}
+
+    def test_the_three_probes_replayed_judge_every_mutant_in_stage_one_1183(self):
+        for bound in (None, RAISED_BOUND):
+            for run in self.RUNS:
+                with self.subTest(run=run, bound=bound):
+                    result = self.replay(run, bound)
+                    for shard in result["shards"]:
+                        self.assertLessEqual(shard["end"], result["deadline"], (run, shard))
+                        self.assertLessEqual(shard["job"], result["limit"], (run, shard))
+                        # Stage one ends well inside the stop: every verdict of it is written.
+                        self.assertLessEqual(shard["stage_one_end"],
+                                             result["deadline"] - STAGE_ONE_MARGIN, (run, shard))
+                    # Every mutant of the shards kept has its stage-one verdict, and every one
+                    # the bound left out is named.
+                    self.assertEqual(result["judged"] + result["left_out"], result["kept"], run)
+                    self.assertEqual(result["left_out"], result["left_out_counted"], run)
+                    self.assertLessEqual(result["runner_minutes"],
+                                         bound or nightly.PROBE_RUNNER_MINUTES, run)
+                    if bound is not None:
+                        self.assertEqual(result["left_out"], 0, run)
+
+    def test_the_figures_the_replay_reads_1183(self):
+        for bound, expected in ((None, REPLAYED), (RAISED_BOUND, REPLAYED_RAISED)):
+            with self.subTest(bound=bound):
+                figures = {run: self.replay(run, bound) for run in self.RUNS}
+                self.assertEqual(
+                    {run: (len(f["shards"]), max(math.ceil(s["job"] / 60) for s in f["shards"]),
+                           f["judged"], f["left_out"], f["dropped"],
+                           sum(s["fit"] for s in f["shards"]),
+                           sum(s["not_fit"] for s in f["shards"]))
+                     for run, f in figures.items()}, expected)
+                self.assertEqual(sum(f["judged"] + f["left_out"] + f["dropped"]
+                                     for f in figures.values()), 835)
+
+    def test_a_probe_shard_stops_itself_inside_its_job_1183(self):
+        self.assertEqual(nightly.PROBE_SHARD_DEADLINE_MINUTES,
+                         nightly.PROBE_JOB_TIMEOUT_MINUTES - nightly.PROBE_SETUP_MINUTES
+                         - nightly.STOP_GRACE_SECONDS // 60 - nightly.PROBE_AFTER_MINUTES)
+        self.assertGreaterEqual(nightly.PROBE_SETUP_MINUTES * 60, self.SETUP_SECONDS)
+        workflow = (Path(__file__).resolve().parents[1] / "workflows" / "nightly.yml").read_text()
+        limit = (f"timeout-minutes: ${{{{ (inputs.probe_file != '' || inputs.probe_base != '') "
+                 f"&& {nightly.PROBE_JOB_TIMEOUT_MINUTES} || {nightly.JOB_TIMEOUT_MINUTES} }}}}")
+        # The two shard jobs, the window's and the tail's, carry the probe's limit.
+        self.assertEqual(workflow.count(limit), 2)
+        # The plan's share of the job for stage one is inside the stop, and one survivor's
+        # stage two fits after the most a stage one can take on a surface with its record.
+        self.assertLess(nightly.probe_stage_one_bound() + nightly.PROBE_SETUP_MINUTES * 60,
+                        nightly.PROBE_SHARD_DEADLINE_MINUTES * 60)
+        left = nightly.PROBE_SHARD_DEADLINE_MINUTES * 60 - nightly.probe_stage_one_bound()
+        self.assertTrue(nightly.stage_two_fits(left, "rest", 1))
+        self.assertFalse(nightly.stage_two_fits(left, "rest", 2))
+
+    def test_a_shard_its_deadline_stops_names_what_it_did_not_judge_1183(self):
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch)
+        plan = scratch / "plan.json"
+        nightly.write_json(plan, {"mode": "probe", "files": {}, "surface_tests": {}})
+        out = scratch / "out"
+
+        def stopped(args, metadata):
+            out.mkdir()
+            nightly.write_json(out / "candidates.json", [{"name": "a"}, {"name": "b"}])
+            nightly.JUDGED.add("a")
+            # The deadline `run` set is the probe's, whatever the step passed.
+            self.assertLessEqual(nightly.DEADLINE - nightly.time.monotonic(),
+                                 nightly.PROBE_SHARD_DEADLINE_MINUTES * 60)
+            self.assertEqual(nightly.PROBE_SURFACE, "rest")
+            raise nightly.TimeBound("stage 2 pass 0")
+
+        with patch.object(nightly, "run_shard", side_effect=stopped):
+            status = nightly.run(argparse.Namespace(surface="rest", shard="0/1", plan=plan,
+                                                    output=out, deadline_minutes=315))
+        self.assertEqual(status, nightly.INCOMPLETE_BY_TIME)
+        record = json.loads((out / "run.json").read_text())
+        self.assertEqual(record["not_judged"], ["b"])
+        self.assertEqual(record["incomplete"]["deadline_minutes"],
+                         nightly.PROBE_SHARD_DEADLINE_MINUTES)
+        self.assertIsNone(nightly.PROBE_SURFACE)
+
+    def test_a_night_s_shard_keeps_its_deadline_and_re_runs_every_timeout_1183(self):
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch)
+        plan = scratch / "plan.json"
+        nightly.write_json(plan, {"mode": "incremental"})
+        seen = {}
+
+        def ran(args, metadata):
+            seen["left"] = nightly.DEADLINE - nightly.time.monotonic()
+            seen["surface"] = nightly.PROBE_SURFACE
+            return 0
+
+        with patch.object(nightly, "run_shard", side_effect=ran):
+            nightly.run(argparse.Namespace(surface="beef", shard="0/1", plan=plan,
+                                           output=scratch / "out", deadline_minutes=315))
+        self.assertGreater(seen["left"], 314 * 60)
+        self.assertIsNone(seen["surface"])
+
+
+# The replay's figures under the plan and the shard's shape of #1183 (`ProbeReplayOfThreeRuns1183`),
+# each run's: its shards, its longest job in minutes, its mutants with a stage-one verdict,
+# those the bound left out (each named), the duplicates dropped, and its confirmations (a
+# survivor's stage two, a timeout's lone re-run) that fit before a shard's stop and that do
+# not; under the default bound (twelve runner-hours) and under a bound the dispatch's input
+# raises to 48, which cuts none of the three.
+REPLAYED = {"48262521729": (7, 31, 126, 0, 0, 0, 5),
+            "48262526165": (12, 45, 120, 147, 64, 3, 0),
+            "48262530615": (12, 51, 108, 270, 0, 11, 13)}
+RAISED_BOUND = 48 * 60
+REPLAYED_RAISED = {"48262521729": (7, 31, 126, 0, 0, 0, 5),
+                   "48262526165": (27, 54, 267, 0, 64, 5, 6),
+                   "48262530615": (44, 52, 378, 0, 0, 42, 68)}
+# How long before the shard's stop the replay's latest stage one ends, at least.
+STAGE_ONE_MARGIN = 15 * 60
+
+
+class NightAndCompletePlansUnchanged1183(unittest.TestCase):
+    """#1183 moves a probe's plan alone: a night's and a complete run's plans of the fixture
+    tree are byte for byte what they were before it (their normalized text's digest, the two
+    fixture commits written as placeholders)."""
+
+    DIGESTS = {
+        "incremental": "8634bfcc6ed71bf47c5d11afc02f28b0ca90fcabc3280d478ad087e1de150fdd",
+        "complete": "41acaf68adb79b27bc9988ac6d77b0f81a4515cebc5dfbd0c2c6d311411a8e31",
+    }
+
+    def test_the_night_s_and_the_complete_run_s_plans_are_as_they_were_1183(self):
+        for mode, digest in self.DIGESTS.items():
+            with self.subTest(mode=mode):
+                fixture = ReachRuleFixture(
+                    "test_the_plan_diffs_from_the_complete_run_and_sizes_the_night")
+                fixture.setUp()
+                self.addCleanup(fixture.doCleanups)
+                fixture.land("src/transaction/beef.rs")
+                with patch("sys.stdout", new=io.StringIO()):
+                    planned = fixture.plan(mode=mode)
+                text = json.dumps(planned, sort_keys=True)
+                for commit, word in ((fixture.base, "<base>"),
+                                     (fixture.git("rev-parse", "HEAD"), "<head>")):
+                    text = text.replace(commit, word)
+                self.assertEqual(nightly.hashlib.sha256(text.encode()).hexdigest(), digest)
 
 
 if __name__ == "__main__":

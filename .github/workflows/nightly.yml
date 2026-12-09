@@ -38,12 +38,17 @@ on:
         required: false
         default: ''
       probe_file:
-        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep each expected within 40 minutes at its surface's minutes a mutant, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)
+        description: A probe of the two-stage confirmation (#705) - one measured file (a mutant the tool lists twice judged once) in as many shards as end each one's stage one within 30 minutes of its 60-minute job by the worst recorded stage-one costs, every mutant judged in stage one before stage two or a lone re-run starts and each confirmation run only where it fits before the shard's 50-minute stop (a survivor it leaves SURVIVED STAGE ONE, NOT CONFIRMED, a timeout TIMEOUT, NOT RE-RUN, each red and named), at most 12 runner-hours of shards unless probe_runner_hours raises it, 12 at once (past the bound a share of each surface's shards, every mutant left out named), a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)
         required: false
         default: ''
 
       probe_base:
-        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/main` for a pull request into main; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, for each surface the diff touches and for its other files under src/ (`rest`, #1187) as many shards as keep each expected within 40 minutes at the surface's minutes a mutant and none for a surface it gives none, a shard that does not finish red and named (#1183), the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor) and recorded nowhere; a diff that changes no file a probe measures ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
+        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/main` for a pull request into main; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, for each surface the diff touches and for its other files under src/ (`rest`, #1187) as many shards as end each one's stage one within 30 minutes of its 60-minute job by the worst recorded stage-one costs (a mutant the tool lists twice judged once) and none for a surface it gives none, every mutant judged in stage one before stage two or a lone re-run starts and each confirmation run only where it fits before the shard's 50-minute stop, at most 12 runner-hours of shards unless probe_runner_hours raises it, 12 at once (past the bound a share of each surface's shards, every mutant left out named), a shard that does not finish red and named (#1183), the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor; red while a mutant is SURVIVED STAGE ONE, NOT CONFIRMED or TIMEOUT, NOT RE-RUN, each named) and recorded nowhere; a diff that changes no file a probe measures ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
+        required: false
+        default: ''
+
+      probe_runner_hours:
+        description: With probe_file or probe_base (#1183) - the probe's bound in runner-hours for this run alone, an integer from 12 to 96 (empty for the default, 12, twelve shards of a 60-minute job); a probe whose shards pass its bound is cut, keeping a share of each surface's round-robin shards and running no other, and its plan and score name every mutant it left out; a probe's shard jobs run at most 12 at once whatever the bound
         required: false
         default: ''
 
@@ -336,6 +341,11 @@ jobs:
           cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked \
             --root "$RUNNER_TEMP/tools" --target-dir "$RUNNER_TEMP/tool-target"
           PATH="$RUNNER_TEMP/tools/bin:$PATH" python3 .github/scripts/mutants_entries.py
+          # #1183: the tool is built here once a run, at CARGO_MUTANTS_VERSION, and carried
+          # to every shard in the plan's artifact; no shard builds it again (about 83 seconds
+          # a shard, 60 to 102, on the three probes of 2026-12-09).
+          mkdir -p "$RUNNER_TEMP/plan/tools"
+          cp "$RUNNER_TEMP/tools/bin/cargo-mutants" "$RUNNER_TEMP/plan/tools/cargo-mutants"
 
       # The record is an artifact, never a commit: no write permission on the line,
       # no race with the sequencer. The newest `mutation-record` of the line
@@ -365,6 +375,8 @@ jobs:
           PROBE_BASE: ${{ inputs.probe_base }}
           # One surface of the complete run alone; empty, every surface.
           ONE_SURFACE: ${{ inputs.surface }}
+          # #1183: a probe's bound in runner-hours for this run; empty, the default.
+          PROBE_RUNNER_HOURS: ${{ inputs.probe_runner_hours }}
         # #1183: a probe (of a diff or of a file) counts each surface's mutants with the
         # cargo-mutants the step above built (`--list` alone, nothing built).
         run: |
@@ -373,6 +385,7 @@ jobs:
           python3 .github/scripts/nightly_mutants.py plan --commit "$COMMIT" --mode "$MODE" \
             --base-record "$RUNNER_TEMP/plan/base" --output "$RUNNER_TEMP/plan/plan.json" \
             --max-parallel "$HEAVY_MAX_PARALLEL" --probe "$PROBE_FILE" --probe-base "$PROBE_BASE" \
+            --probe-runner-hours "$PROBE_RUNNER_HOURS" \
             --surface "$ONE_SURFACE"
 
       # This library does not commit Cargo.lock. A complete run resolves it once
@@ -414,19 +427,21 @@ jobs:
     # An empty plan (a night of documentation) runs no shard; the score job
     # carries every figure.
     if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}
-    # A probe's shard is bounded at 60 minutes (#705), a full run's at 345, under the
-    # runner's 360: the run step's deadline (315) stops the shard first and writes its
-    # partial record, and a complete run's counts are derived so its longest shard is
-    # expected inside 240 (`derived_shards`, the six-hour finding of run 46809018009). The green probes of
-    # 2026-11-30 held their shard 8 to 15 minutes (whole runs 12 to 18); one ran past ninety
-    # minutes on 49 survivors of stage one, each running the whole set for about 222 seconds,
-    # three hours and more in all. Sixty is four times the longest green probe and ends such a
-    # probe inside the hour; a timed-out probe's evidence is what its upload step reached,
-    # and the score names the shard red (#1183). A probe, of a diff or of a file, is cut into
-    # shards each expected within 40 minutes at its surface's minutes a mutant
-    # (`PROBE_MINUTES_PER_MUTANT`, `probe_shard_mutants`: 21 of a BEEF diff's mutants a
-    # shard), the third of the hour left to a slower runner; run 48208014598's shards of 31
-    # and 32 BEEF mutants took 21 to 50 minutes and one was cancelled at the hour.
+    # A probe's shard is bounded at 60 minutes (#1183), a full run's at 345, under the
+    # runner's 360: the run step's deadline (315) stops a full run's shard before its job and writes
+    # its partial record, and a complete run's counts are derived so its longest shard is
+    # expected inside 240 (`derived_shards`, the six-hour finding of run 46809018009). A
+    # probe's shard stops itself at 50 minutes whatever deadline the step passes
+    # (`PROBE_SHARD_DEADLINE_MINUTES`, derived from `PROBE_JOB_TIMEOUT_MINUTES`, which this
+    # literal is; the scripts' tests pin the two), so its record is always written and
+    # uploaded. It judges every mutant in stage one first and writes the record; stage two on
+    # a survivor and a timeout's lone re-run then run only where their worst recorded cost
+    # fits before the stop, and what does not fit is named. The plan cuts each surface's
+    # shards so stage one ends within 30 minutes of the job by the worst recorded stage-one
+    # costs (`probe_stage_one_seconds`). Runs 48262521729, 48262526165 and 48262530615
+    # spent their hours in stage two (on the `rest` surface a 10-minute whole-set baseline,
+    # then up to 9.4 minutes a survivor) and in lone re-runs (26 to 38 minutes), never in
+    # stage one, which every shard of the three had run whole.
     timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 345 }}
     permissions:
       contents: read
@@ -537,16 +552,23 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Build cargo-mutants from its versioned source
-        run: |
-          cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked \
-            --root "$RUNNER_TEMP/tools" --target-dir "$RUNNER_TEMP/tool-target"
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mutation-plan
           path: ${{ runner.temp }}/plan
+
+      # #1183: the cargo-mutants the source job built once from its versioned source, at
+      # CARGO_MUTANTS_VERSION, carried in the plan's artifact; the shard refuses any other
+      # version and builds nothing (about 83 seconds a shard, 60 to 102, until then).
+      - name: Install the run's cargo-mutants
+        run: |
+          install -D -m 0755 "$RUNNER_TEMP/plan/tools/cargo-mutants" "$RUNNER_TEMP/tools/bin/cargo-mutants"
+          version=$("$RUNNER_TEMP/tools/bin/cargo-mutants" mutants --version)
+          if [[ "$version" != "cargo-mutants $CARGO_MUTANTS_VERSION" ]]; then
+            echo "::error::the run's cargo-mutants is $version, not $CARGO_MUTANTS_VERSION"
+            exit 1
+          fi
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
       # This library does not commit Cargo.lock: the plan's (resolved once by
       # the source job, or carried from the complete run) goes into the
@@ -618,7 +640,10 @@ jobs:
           # A shard its 315-minute deadline reaches stops and writes its record
           # incomplete by time (124), never running to the runner's six hours;
           # the package and upload below still run, and the judge reads the
-          # shard as incomplete (the six-hour finding of #705).
+          # shard as incomplete (the six-hour finding of #705). A probe's shard
+          # takes its own stop, 50 minutes of its 60-minute job: stage one runs
+          # whole first, and stage two and a lone re-run only where each fits
+          # before the stop, what does not fit named (#1183).
           if [[ "$status" != 0 && "$status" != 2 && "$status" != 3 ]]; then
             exit "$status"
           fi
@@ -657,7 +682,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [source, mutants]
     if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}
-    # The window's job's bound (#705): 60 minutes under a probe, 345 otherwise.
+    # The window's job's bound (#705): 60 minutes under a probe (#1183), 345 otherwise.
     timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 345 }}
     permissions:
       contents: read
@@ -747,16 +772,23 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Build cargo-mutants from its versioned source
-        run: |
-          cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked \
-            --root "$RUNNER_TEMP/tools" --target-dir "$RUNNER_TEMP/tool-target"
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mutation-plan
           path: ${{ runner.temp }}/plan
+
+      # #1183: the cargo-mutants the source job built once from its versioned source, at
+      # CARGO_MUTANTS_VERSION, carried in the plan's artifact; the shard refuses any other
+      # version and builds nothing (about 83 seconds a shard, 60 to 102, until then).
+      - name: Install the run's cargo-mutants
+        run: |
+          install -D -m 0755 "$RUNNER_TEMP/plan/tools/cargo-mutants" "$RUNNER_TEMP/tools/bin/cargo-mutants"
+          version=$("$RUNNER_TEMP/tools/bin/cargo-mutants" mutants --version)
+          if [[ "$version" != "cargo-mutants $CARGO_MUTANTS_VERSION" ]]; then
+            echo "::error::the run's cargo-mutants is $version, not $CARGO_MUTANTS_VERSION"
+            exit 1
+          fi
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
       # This library does not commit Cargo.lock: the plan's (resolved once by
       # the source job, or carried from the complete run) goes into the
@@ -828,7 +860,10 @@ jobs:
           # A shard its 315-minute deadline reaches stops and writes its record
           # incomplete by time (124), never running to the runner's six hours;
           # the package and upload below still run, and the judge reads the
-          # shard as incomplete (the six-hour finding of #705).
+          # shard as incomplete (the six-hour finding of #705). A probe's shard
+          # takes its own stop, 50 minutes of its 60-minute job: stage one runs
+          # whole first, and stage two and a lone re-run only where each fits
+          # before the stop, what does not fit named (#1183).
           if [[ "$status" != 0 && "$status" != 2 && "$status" != 3 ]]; then
             exit "$status"
           fi

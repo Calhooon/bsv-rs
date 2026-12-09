@@ -609,7 +609,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 84] = [
+const TRIGGERS: [(&str, &str, &str); 86] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -751,6 +751,16 @@ const TRIGGERS: [(&str, &str, &str); 84] = [
     (
         "nightly.yml",
         "on/workflow_dispatch/inputs/probe_head/required",
+        "false",
+    ),
+    (
+        "nightly.yml",
+        "on/workflow_dispatch/inputs/probe_runner_hours/default",
+        "",
+    ),
+    (
+        "nightly.yml",
+        "on/workflow_dispatch/inputs/probe_runner_hours/required",
         "false",
     ),
     (
@@ -1097,7 +1107,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 630] = [
+static EXPRESSIONS: [(&str, &str, &str); 631] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1389,7 +1399,7 @@ static EXPRESSIONS: [(&str, &str, &str); 630] = [
     ("nightly.yml", "jobs/mutants-tail/steps/[1]/with/ref", "${{ github.sha }}"),
     ("nightly.yml", "jobs/mutants-tail/steps/[2]/if", "${{ inputs.probe_head != '' }}"),
     ("nightly.yml", "jobs/mutants-tail/steps/[3]/if", "${{ inputs.probe_head != '' }}"),
-    ("nightly.yml", "jobs/mutants-tail/steps/[9]/with/path", "${{ runner.temp }}"),
+    ("nightly.yml", "jobs/mutants-tail/steps/[8]/with/path", "${{ runner.temp }}"),
     ("nightly.yml", "jobs/mutants-tail/strategy/matrix/include", "${{ fromJSON(needs.source.outputs.matrix_tail) }}"),
     ("nightly.yml", "jobs/mutants-tail/strategy/max-parallel", "${{ fromJSON(needs.source.outputs.max_parallel_tail) }}"),
     ("nightly.yml", "jobs/mutants/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
@@ -1411,7 +1421,7 @@ static EXPRESSIONS: [(&str, &str, &str); 630] = [
     ("nightly.yml", "jobs/mutants/steps/[1]/with/ref", "${{ github.sha }}"),
     ("nightly.yml", "jobs/mutants/steps/[2]/if", "${{ inputs.probe_head != '' }}"),
     ("nightly.yml", "jobs/mutants/steps/[3]/if", "${{ inputs.probe_head != '' }}"),
-    ("nightly.yml", "jobs/mutants/steps/[9]/with/path", "${{ runner.temp }}"),
+    ("nightly.yml", "jobs/mutants/steps/[8]/with/path", "${{ runner.temp }}"),
     ("nightly.yml", "jobs/mutants/strategy/matrix/include", "${{ fromJSON(needs.source.outputs.matrix) }}"),
     ("nightly.yml", "jobs/mutants/strategy/max-parallel", "${{ fromJSON(needs.source.outputs.max_parallel) }}"),
     ("nightly.yml", "jobs/mutation-score/if", "${{ always() && needs.source.result == 'success' && needs.source.outputs.probe_skip != 'true' }}"),
@@ -1471,6 +1481,7 @@ static EXPRESSIONS: [(&str, &str, &str); 630] = [
     ("nightly.yml", "jobs/source/steps/[9]/env/ONE_SURFACE", "${{ inputs.surface }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_BASE", "${{ inputs.probe_base }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_FILE", "${{ inputs.probe_file }}"),
+    ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_RUNNER_HOURS", "${{ inputs.probe_runner_hours }}"),
     ("nightly.yml", "jobs/source/steps/[9]/if", "${{ steps.diff.outputs.skip != 'true' }}"),
     ("proof.yml", "concurrency/group", "${{ github.event.pull_request.number }}"),
     ("proof.yml", "jobs/proof/steps/[0]/with/ref", "${{ github.event.pull_request.head.sha }}"),
