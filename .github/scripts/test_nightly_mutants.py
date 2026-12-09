@@ -4820,20 +4820,23 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # the number type, joined the number set (3 files to 4). `number/bigint_script.rs`
         # joined it (4 files to 5): the engines' door's two `BigInt` helpers moved whole from
         # `spend/num_int.rs`, whose listed mutants are the same texts over the two files
-        # before and after (the set's listing under its word unmoved).
+        # before and after (the set's listing under its word unmoved). The engine's three
+        # parts under `number/large/` joined it (5 files to 8).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 27, "numbers": 5})
+                          "substrates": 25, "identity": 27, "numbers": 8})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
         # listed again under its word and the number set under its own; the number set listed
         # again (cargo-mutants 27.1.0, `--list` under its word) when `bignum_engine_int.rs`
         # joined it and `number/mod.rs` gained the doors that engine uses, and once more
-        # when the differential door's comparison read each answer on its own.
+        # when the differential door's comparison read each answer on its own, and once more
+        # when the engine's own representation and its three parts under `number/large/`
+        # joined it.
         self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1511, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
-                                               "numbers": 313})
+                                               "numbers": 554})
 
     def test_705_the_gate_paths_are_the_three_surfaces_files(self):
         measured = nightly.measured_files()
@@ -5134,12 +5137,14 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
                          "reserved, 1511 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
-        # number surface's one shard is its listing's (313 since `BigNumber`'s engine on the
-        # number type joined it; 97.8 minutes at its 230 before).
+        # number surface's one shard is its listing's (554 since the engine's own
+        # representation and its parts under `number/large/` joined it; 118.5 minutes at its
+        # 313 before, since `BigNumber`'s engine on the number type joined it; 97.8 at its
+        # 230 before that).
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
                          {"script": (24, 237.9), "beef": (11, 239.7), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
-                          "numbers": (1, 118.5)})
+                          "numbers": (1, 178.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
         # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
         self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],
@@ -5310,7 +5315,10 @@ class NumberSurface514(unittest.TestCase):
         self.assertEqual(sorted(f for f, s in measured.items() if s == "numbers"),
                          ["src/primitives/bignum_engine_int.rs",
                           "src/primitives/number/bigint_script.rs",
-                          "src/primitives/number/large.rs", "src/primitives/number/mod.rs",
+                          "src/primitives/number/large.rs",
+                          "src/primitives/number/large/bridge.rs",
+                          "src/primitives/number/large/bytes.rs",
+                          "src/primitives/number/large/text.rs", "src/primitives/number/mod.rs",
                           "src/script/spend/num_int.rs"])
         self.assertEqual(nightly.surface_of("src/script/spend/num_int.rs"), "numbers")
         self.assertEqual(nightly.surface_of("src/script/spend/num.rs"), "script")

@@ -197,3 +197,25 @@ fn the_value_moved_out_in_the_large_form_is_the_value_held_514() {
         assert_eq!(held.into_bigint(), value, "{value} moved out");
     }
 }
+
+/// A sum of two owned operands is written into the longer one's buffer, so
+/// where that buffer already holds the room no reservation is asked; the
+/// shorter one's buffer, grown instead, would ask for one and be refused
+/// under an allocator that grants none.
+#[test]
+fn a_sum_is_written_into_the_longer_operands_buffer_514() {
+    // a sum of two 32-byte operands that grows no limb: its buffer keeps the
+    // one spare limb its reservation asked for
+    let mut bytes = vec![0x11; 31];
+    bytes.push(0x01);
+    let longer = int(&bytes)
+        .try_add(int(&bytes))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let shorter_bytes = [0x22; 20];
+    let shorter = int(&shorter_bytes);
+    assert!(!longer.is_small() && !shorter.is_small());
+    let expected = big(&bytes) * 2 + big(&shorter_bytes);
+    let sum = super::with_engine_grants(0, move || longer.try_add(shorter))
+        .unwrap_or_else(|e| panic!("the longer buffer's room was asked again: {e}"));
+    agree(&expected, &sum);
+}

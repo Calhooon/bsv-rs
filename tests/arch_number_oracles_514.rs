@@ -31,6 +31,7 @@ const SET: &[&str] = &[
     "src/primitives/number/number_tests.rs",
     "src/primitives/number/differential_tests.rs",
     "src/primitives/number/bigint_script.rs",
+    "src/primitives/number/large_tests.rs",
     // the interpreter's number tests, and the engines' differential door
     "src/script/spend/num_int_tests.rs",
     "src/script/spend/num_int.rs",
@@ -45,6 +46,13 @@ const SET: &[&str] = &[
 /// The places where `BigNumber` is the subject under test: the file, the
 /// count of the identifier in its code, and why it is no oracle there.
 const ALLOWED: &[(&str, usize, &str)] = &[
+    (
+        "src/primitives/number/large_tests.rs",
+        4,
+        "a path under test, `BigNumber`'s public operations on `Int` (the \
+         design's section 3.2); today's side is `num-bigint`'s own value and \
+         the plain oracle written in the file",
+    ),
     (
         "src/primitives/bignum_differential_tests.rs",
         45,

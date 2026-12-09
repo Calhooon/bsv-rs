@@ -1,0 +1,23 @@
+# The equivalence entries of src/primitives/number/large.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/primitives/number/large.rs:199:32, `<` to `<=` in `from_i128` (#514, step L1). The rule:
+  # the two differ only where `value` is 0, whose magnitude pushes no limb, and
+  # `Large::from_parts` makes an empty magnitude non-negative, so the value is 0 either way.
+  '^src/primitives/number/large\.rs:199:32: replace < with <= in from_i128$',
+  # src/primitives/number/large.rs:216:54, `|` to `^` in `to_i128` (#514, step L1). The rule:
+  # `acc << LIMB_BITS` has its low LIMB_BITS bits zero and a limb has no bit above them, so
+  # the two operands share no set bit and `|` and `^` give the same value.
+  '^src/primitives/number/large\.rs:216:54: replace \| with \^ in to_i128$',
+  # src/primitives/number/large.rs:391:37, `|` to `^` in `shl` (#514, step L1). The rule: for
+  # `part` in 1 to LIMB_BITS - 1, `limb << part` has its low `part` bits zero, and `carry` is
+  # the limb before it shifted right by LIMB_BITS - part, so only its low `part` bits can be
+  # set (it is 0 before the first limb). The two operands share no set bit, and on such
+  # operands `|` and `^` give the same value, so every limb written is the same either way.
+  '^src/primitives/number/large\.rs:391:37: replace \| with \^ in shl$',
+  # src/primitives/number/large.rs:412:37, `|` to `^` in `shr_toward_zero` (#514, step L1). The
+  # rule: for `part` in 1 to LIMB_BITS - 1, `limb >> part` has its top `part` bits zero and
+  # `above << (LIMB_BITS - part)` only those bits set: no shared set bit, the same value.
+  '^src/primitives/number/large\.rs:412:37: replace \| with \^ in shr_toward_zero$',
+]

@@ -4,10 +4,12 @@
 //!
 //! An operation whose operands are all in `Int`'s small form (an `i128`
 //! inline, every value of `-(2^127 - 1) ..= 2^127 - 1`) is computed there
-//! where its result stays in that range; every other operation, and every
-//! operation without a small-form path (the text and byte forms, `pow`,
-//! `modpow`, `gcd`), is the first engine's function on the values as
-//! `BigInt`, its result put back in `Int`'s canonical form. The differential
+//! where its result stays in that range; add, subtract, negate, the absolute
+//! value, the shifts, the parity, the byte forms and the decimal and
+//! hexadecimal texts are `Int`'s own engine's (`number/large.rs`); every
+//! other operation (multiply, divide, `pow`, `modpow`, `gcd`, the text
+//! readers) is the first engine's function on the values as `BigInt`, its
+//! result put back in `Int`'s canonical form. The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`
 //! operation to the first engine's answer.
 
@@ -42,6 +44,13 @@ pub(crate) fn from_big(value: BigInt) -> E {
 /// A value of the small range (every `i64` and `u64` is one).
 fn small(value: i128) -> E {
     Int::from_small_value(value).unwrap_or_else(|| from_big(BigInt::from(value)))
+}
+
+/// A copy of `a`, the engine's buffer reserved first (a refusal handed to
+/// the allocator's failure handler, as `BigNumber`'s operations are
+/// infallible).
+fn owned(a: &E) -> E {
+    a.copy()
 }
 
 /// The first engine's answer on `a`, back in the canonical form.
@@ -101,19 +110,19 @@ pub(crate) fn parse_dec(text: &str) -> Result<E, ParseBigIntError> {
     big::parse_dec(text).map(from_big)
 }
 
-/// Big-endian bytes, unsigned.
+/// Big-endian bytes, unsigned (the engine's reader).
 pub(crate) fn from_bytes_be(bytes: &[u8]) -> E {
-    from_big(big::from_bytes_be(bytes))
+    Int::from_magnitude_bytes(bytes, true)
 }
 
-/// Little-endian bytes, unsigned.
+/// Little-endian bytes, unsigned (the engine's reader).
 pub(crate) fn from_bytes_le(bytes: &[u8]) -> E {
-    from_big(big::from_bytes_le(bytes))
+    Int::from_magnitude_bytes(bytes, false)
 }
 
-/// Big-endian bytes in two's complement.
+/// Big-endian bytes in two's complement (the engine's reader).
 pub(crate) fn from_signed_bytes_be(bytes: &[u8]) -> E {
-    from_big(big::from_signed_bytes_be(bytes))
+    Int::from_signed_bytes_be(bytes)
 }
 
 // ----------------------------------------------------------------------------
@@ -122,12 +131,12 @@ pub(crate) fn from_signed_bytes_be(bytes: &[u8]) -> E {
 
 /// The magnitude in lower-case hex, no leading zero (`0` for zero).
 pub(crate) fn magnitude_hex(value: &E) -> String {
-    big::magnitude_hex(&value.bigint())
+    value.magnitude_hex()
 }
 
 /// The magnitude's bytes, big-endian or little-endian (`[0]` for zero).
 pub(crate) fn magnitude_bytes(value: &E, big_endian: bool) -> Vec<u8> {
-    big::magnitude_bytes(&value.bigint(), big_endian)
+    value.magnitude_bytes(big_endian)
 }
 
 /// The decimal text, its sign included.
@@ -139,23 +148,21 @@ pub(crate) fn to_dec_string(value: &E) -> String {
 // Arithmetic
 // ----------------------------------------------------------------------------
 
-/// `a + b`.
+/// `a + b`. `owned(a)` copies `a` at its exact length and the sum then
+/// reserves one more limb, a second allocation where `num-bigint`'s `&a + &b`
+/// makes one; no speed is claimed at this step.
 pub(crate) fn add(a: &E, b: &E) -> E {
-    binary(a, b, i128::checked_add, big::add)
+    small_result(a, b, i128::checked_add).unwrap_or_else(|| owned(a).add_ref(b))
 }
 
 /// `a - b`.
 pub(crate) fn sub(a: &E, b: &E) -> E {
-    binary(a, b, i128::checked_sub, big::sub)
+    small_result(a, b, i128::checked_sub).unwrap_or_else(|| owned(a).sub_ref(b))
 }
 
-/// `a + b`, `a` taken: the small form's sum where both are small and it
-/// stays in the small range, else `num-bigint`'s owned sum.
+/// `a + b`, `a` taken: the engine's sum in `a`'s buffer.
 pub(crate) fn add_owned(a: E, b: &E) -> E {
-    match small_result(&a, b, i128::checked_add) {
-        Some(result) => result,
-        None => from_big(big::add_owned(a.into_bigint(), &b.bigint())),
-    }
+    a.add_ref(b)
 }
 
 /// `a + b`, both taken.
@@ -163,13 +170,9 @@ pub(crate) fn add_owned_pair(a: E, b: E) -> E {
     a.add(b)
 }
 
-/// `a - b`, `b` taken: the small form's difference where both are small and
-/// it stays in the small range, else `num-bigint`'s, into `b`'s buffer.
+/// `a - b`, `b` taken: `-(b - a)`, the engine's difference in `b`'s buffer.
 pub(crate) fn sub_owned_rhs(a: &E, b: E) -> E {
-    match small_result(a, &b, i128::checked_sub) {
-        Some(result) => result,
-        None => from_big(big::sub_owned_rhs(&a.bigint(), b.into_bigint())),
-    }
+    b.sub_ref(a).neg()
 }
 
 /// `a * b`.
@@ -257,10 +260,7 @@ pub(crate) fn is_positive(a: &E) -> bool {
 
 /// Whether the value is even.
 pub(crate) fn is_even(a: &E) -> bool {
-    match a.small_value() {
-        Some(x) => x & 1 == 0,
-        None => big::is_even(&a.bigint()),
-    }
+    a.is_even()
 }
 
 /// The magnitude's bits (0 for zero).

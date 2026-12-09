@@ -1,56 +1,420 @@
-//! The seam to the large form's engine: the one place [`Int`](super::Int)
-//! names its implementation, today `num-bigint`'s `BigInt` (`BigNumber`'s
-//! engine without `a8-numbers` and the large form of its engine with it, and the
-//! oracle of the differential tests).
+//! The large form's engine (#514, the design's step L1,
+//! `docs/a8/design-514-large-form.md`): this crate's own representation of
+//! an integer outside [`Int`](super::Int)'s small range, its linear
+//! operations, its byte forms and its decimal text. Multiply and divide go
+//! through [`bridge`] to `num-bigint` until the design's later steps build
+//! their rungs here.
+//!
+//! The value is a sign and a magnitude, the magnitude a vector of limbs,
+//! least significant first, with no zero limb at the top (zero is the empty
+//! magnitude and is never negative), so equal values are held alike and the
+//! derived equality and hash are the value's. A limb is a `u64` on a target
+//! of 64-bit pointers and a `u32` on one of 32-bit pointers, as `num-bigint`
+//! chooses.
+//!
+//! Every function that allocates reserves its buffer fallibly before it
+//! writes, through [`reserve`], and returns the reservation's
+//! `TryReserveError`: a refusal is an `Err` its caller maps to a decline,
+//! never an abort (on wasm32 a panic is an abort nobody can catch). No
+//! function here panics on any value: no `unwrap`, `expect`, `panic!` or
+//! run-time `assert!` (`tests/arch_number_engine_no_panic_514.rs`).
 
-use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive};
+mod bridge;
+mod bytes;
+mod text;
 
-/// The large form's value.
-pub(super) type Large = BigInt;
+pub(super) use bridge::{div, from_bigint, mul, rem, to_bigint};
+pub(super) use bytes::{
+    from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
+    write_magnitude,
+};
+#[cfg(test)]
+use text::{dec_chunk_room, dec_chunks};
+pub(super) use text::{magnitude_hex, to_dec_string};
 
-/// The value as an `i128`, if it fits.
+use std::cmp::Ordering;
+use std::collections::TryReserveError;
+
+/// One limb of a magnitude: the width of a pointer, as `num-bigint` chooses.
+#[cfg(target_pointer_width = "64")]
+pub(super) type Limb = u64;
+/// One limb of a magnitude: the width of a pointer, as `num-bigint` chooses.
+#[cfg(target_pointer_width = "32")]
+pub(super) type Limb = u32;
+#[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
+compile_error!("the large form's limb is chosen for 32- and 64-bit targets alone");
+
+/// A limb's bits.
+pub(super) const LIMB_BITS: u32 = Limb::BITS;
+/// A limb's bytes.
+pub(super) const LIMB_BYTES: usize = std::mem::size_of::<Limb>();
+
+/// A value outside the small range, in the engine's own form (see the
+/// module's docs for the invariant).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
+pub(super) struct Large {
+    /// The magnitude's limbs, least significant first, no zero limb on top.
+    mag: Vec<Limb>,
+    /// Below zero; never set on zero.
+    negative: bool,
+}
+
+// The size of the value, chosen per target at compile time: a vector and a
+// flag, the flag's spare values left for `Int`'s tag (`mod.rs` pins `Int`).
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<Large>() == 32);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(std::mem::size_of::<Large>() == 16);
+
+// ----------------------------------------------------------------------------
+// Reservation: every buffer asked of the allocator first
+// ----------------------------------------------------------------------------
+
+#[cfg(test)]
+thread_local! {
+    /// The unit tests' model of an allocator that refuses a buffer of more
+    /// than this many bytes (the `ALLOCATOR_CEILING` of `arithmetic_room.rs`
+    /// is the model): an engine reservation past it is refused.
+    static CEILING: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The count of reservations the unit tests' allocator grants before it
+    /// refuses every later one.
+    static GRANTS: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+/// Runs `body` with the engine's reservations refused after the first
+/// `grants`, the count put back after.
+#[cfg(test)]
+pub(crate) fn with_engine_grants<T>(grants: usize, body: impl FnOnce() -> T) -> T {
+    let before = GRANTS.with(|c| c.replace(grants));
+    let out = body();
+    GRANTS.with(|c| c.set(before));
+    out
+}
+
+/// Runs `body` with the engine's reservations refused past `bytes`, the
+/// ceiling put back after (the unit tests' door to every `Err` path).
+#[cfg(test)]
+pub(crate) fn with_engine_ceiling<T>(bytes: usize, body: impl FnOnce() -> T) -> T {
+    let before = CEILING.with(|c| c.replace(bytes));
+    let out = body();
+    CEILING.with(|c| c.set(before));
+    out
+}
+
+/// Room for `additional` more elements in `v`, asked of the allocator only
+/// where its capacity does not hold them already.
+pub(super) fn reserve<T>(v: &mut Vec<T>, additional: usize) -> Result<(), TryReserveError> {
+    if v.capacity() - v.len() >= additional {
+        return Ok(());
+    }
+    #[cfg(test)]
+    let additional = {
+        let bytes = v
+            .len()
+            .saturating_add(additional)
+            .saturating_mul(std::mem::size_of::<T>());
+        let granted = GRANTS.with(|g| {
+            let left = g.get();
+            g.set(left.saturating_sub(1));
+            left > 0
+        });
+        if bytes > CEILING.with(std::cell::Cell::get) || !granted {
+            usize::MAX
+        } else {
+            additional
+        }
+    };
+    v.try_reserve_exact(additional)
+}
+
+/// An empty text with room for `len` bytes.
+pub(super) fn text_with_room(len: usize) -> Result<String, TryReserveError> {
+    let bytes: Vec<u8> = with_room(len)?;
+    // empty: valid UTF-8, its capacity kept
+    Ok(String::from_utf8(bytes).unwrap_or_default())
+}
+
+/// An empty vector with room for `len` elements.
+pub(super) fn with_room<T>(len: usize) -> Result<Vec<T>, TryReserveError> {
+    let mut v = Vec::new();
+    reserve(&mut v, len)?;
+    Ok(v)
+}
+
+/// The refusal of a size no allocator can give (a length past `usize`):
+/// `usize::MAX` elements of two bytes pass the address space, a capacity
+/// overflow every allocator answers before it is asked.
+pub(super) fn too_large() -> TryReserveError {
+    let mut v = Vec::<u16>::new();
+    loop {
+        if let Err(e) = v.try_reserve_exact(usize::MAX) {
+            return e;
+        }
+    }
+}
+
+/// Drops the zero limbs on top of a magnitude.
+fn trim(mag: &mut Vec<Limb>) {
+    while mag.last() == Some(&0) {
+        mag.pop();
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Construction and reading
+// ----------------------------------------------------------------------------
+
+impl Large {
+    /// A value from its parts, held canonical.
+    pub(super) fn from_parts(negative: bool, mut mag: Vec<Limb>) -> Self {
+        trim(&mut mag);
+        let negative = negative && !mag.is_empty();
+        Self { mag, negative }
+    }
+
+    /// A copy, its buffer reserved first.
+    pub(super) fn try_clone(&self) -> Result<Self, TryReserveError> {
+        let mut mag = with_room(self.mag.len())?;
+        mag.extend_from_slice(&self.mag);
+        Ok(Self {
+            mag,
+            negative: self.negative,
+        })
+    }
+}
+
+/// An `i128` in the engine's form.
+pub(super) fn from_i128(value: i128) -> Result<Large, TryReserveError> {
+    let magnitude = value.unsigned_abs();
+    let mut mag = with_room(128 / LIMB_BITS as usize)?;
+    let mut rest = magnitude;
+    while rest != 0 {
+        mag.push(low_limb(rest));
+        rest >>= LIMB_BITS;
+    }
+    Ok(Large::from_parts(value < 0, mag))
+}
+
+/// The low limb of a `u128`.
+fn low_limb(value: u128) -> Limb {
+    Limb::try_from(value & u128::from(Limb::MAX)).unwrap_or(Limb::MAX)
+}
+
+/// The value as an `i128`, if it fits (`i128::MIN` included).
 pub(super) fn to_i128(value: &Large) -> Option<i128> {
-    value.to_i128()
-}
-
-/// An `i128` in the large form.
-pub(super) fn from_i128(value: i128) -> Large {
-    BigInt::from(value)
-}
-
-/// `|value|`.
-pub(super) fn abs(value: Large) -> Large {
-    BigInt::from(value.into_parts().1)
+    if bits(value) > 128 {
+        return None;
+    }
+    let magnitude = value
+        .mag
+        .iter()
+        .rev()
+        .fold(0u128, |acc, &limb| (acc << LIMB_BITS) | u128::from(limb));
+    if !value.negative {
+        return i128::try_from(magnitude).ok();
+    }
+    if magnitude == 1 << 127 {
+        return Some(i128::MIN);
+    }
+    i128::try_from(magnitude).ok().map(|v| -v)
 }
 
 /// Whether the value is below zero.
 pub(super) fn is_negative(value: &Large) -> bool {
-    value.is_negative()
+    value.negative
+}
+
+/// Whether the value is even.
+pub(super) fn is_even(value: &Large) -> bool {
+    value.mag.first().is_none_or(|limb| limb & 1 == 0)
 }
 
 /// The magnitude's bits (0 for zero).
 pub(super) fn bits(value: &Large) -> u64 {
-    value.bits()
-}
-
-/// A right shift of the magnitude, the sign kept, as `BigNumber`'s
-/// `shr_bits_toward_zero` computes it.
-pub(super) fn shr_toward_zero(value: &Large, bits: u64) -> Large {
-    BigInt::from_biguint(value.sign(), value.magnitude() >> bits)
-}
-
-/// A script number's bytes read as `ScriptNum::from_bytes` reads them (one
-/// function for both).
-pub(super) fn from_script_bytes(bytes: &[u8]) -> Large {
-    crate::primitives::bignum::script_bytes_to_bigint(bytes)
-}
-
-/// The magnitude's `len` little-endian bytes written into `bytes`, whose
-/// capacity is already `len`, as `ScriptNum::to_bytes` writes them.
-pub(super) fn write_magnitude(value: &Large, len: usize, bytes: &mut Vec<u8>) {
-    bytes.resize(len, 0);
-    for (chunk, digit) in bytes.chunks_mut(8).zip(value.iter_u64_digits()) {
-        chunk.copy_from_slice(&digit.to_le_bytes()[..chunk.len()]);
+    match value.mag.last() {
+        None => 0,
+        Some(top) => {
+            let below = (value.mag.len() as u64 - 1) * u64::from(LIMB_BITS);
+            below + u64::from(LIMB_BITS - top.leading_zeros())
+        }
     }
 }
+
+/// `-value`: the sign flipped, no copy.
+pub(super) fn neg(mut value: Large) -> Large {
+    value.negative = !value.negative && !value.mag.is_empty();
+    value
+}
+
+/// `|value|`: the sign cleared, no copy.
+pub(super) fn abs(mut value: Large) -> Large {
+    value.negative = false;
+    value
+}
+
+// ----------------------------------------------------------------------------
+// Compare
+// ----------------------------------------------------------------------------
+
+/// The order of two magnitudes: by length, then limbs from the top.
+fn mag_cmp(a: &[Limb], b: &[Limb]) -> Ordering {
+    a.len()
+        .cmp(&b.len())
+        .then_with(|| a.iter().rev().cmp(b.iter().rev()))
+}
+
+/// The order of two values.
+pub(super) fn cmp(a: &Large, b: &Large) -> Ordering {
+    match (a.negative, b.negative) {
+        (false, true) => Ordering::Greater,
+        (true, false) => Ordering::Less,
+        (false, false) => mag_cmp(&a.mag, &b.mag),
+        (true, true) => mag_cmp(&b.mag, &a.mag),
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Add and subtract, in place on the owned operand
+// ----------------------------------------------------------------------------
+
+/// `x + y + carry`, the carry out written back.
+fn add_carry(x: Limb, y: Limb, carry: &mut bool) -> Limb {
+    let (s1, c1) = x.overflowing_add(y);
+    let (s2, c2) = s1.overflowing_add(Limb::from(*carry));
+    *carry = c1 || c2;
+    s2
+}
+
+/// `x - y - borrow`, the borrow out written back.
+fn sub_borrow(x: Limb, y: Limb, borrow: &mut bool) -> Limb {
+    let (d1, b1) = x.overflowing_sub(y);
+    let (d2, b2) = d1.overflowing_sub(Limb::from(*borrow));
+    *borrow = b1 || b2;
+    d2
+}
+
+/// Each limb of `a` replaced by `step` of it and `b`'s limb at its place
+/// (zero past `b`'s end).
+fn each_limb(a: &mut [Limb], b: &[Limb], mut step: impl FnMut(Limb, Limb) -> Limb) {
+    for (x, &y) in a.iter_mut().zip(b.iter().chain(std::iter::repeat(&0))) {
+        *x = step(*x, y);
+    }
+}
+
+/// `a += b` on magnitudes, `a`'s buffer grown first.
+fn mag_add_in_place(a: &mut Vec<Limb>, b: &[Limb]) -> Result<(), TryReserveError> {
+    let width = a.len().max(b.len());
+    reserve(a, width + 1 - a.len())?;
+    a.resize(width, 0);
+    let mut carry = false;
+    each_limb(a, b, |x, y| add_carry(x, y, &mut carry));
+    if carry {
+        a.push(1);
+    }
+    Ok(())
+}
+
+/// `a -= b` on magnitudes, `a >= b`.
+fn mag_sub_in_place(a: &mut Vec<Limb>, b: &[Limb]) {
+    let mut borrow = false;
+    each_limb(a, b, |x, y| sub_borrow(x, y, &mut borrow));
+    trim(a);
+}
+
+/// `a = b - a` on magnitudes, `b >= a`, into `a`'s buffer grown first.
+fn mag_rsub_in_place(a: &mut Vec<Limb>, b: &[Limb]) -> Result<(), TryReserveError> {
+    reserve(a, b.len().saturating_sub(a.len()))?;
+    a.resize(b.len(), 0);
+    let mut borrow = false;
+    each_limb(a, b, |x, y| sub_borrow(y, x, &mut borrow));
+    trim(a);
+    Ok(())
+}
+
+/// `a + b`, or `a - b` where `subtract`, computed in `a`'s buffer.
+pub(super) fn add(mut a: Large, b: &Large, subtract: bool) -> Result<Large, TryReserveError> {
+    let b_negative = b.negative != subtract;
+    if b.mag.is_empty() {
+        return Ok(a);
+    }
+    if a.mag.is_empty() {
+        a.mag.clear();
+        reserve(&mut a.mag, b.mag.len())?;
+        a.mag.extend_from_slice(&b.mag);
+        return Ok(Large::from_parts(b_negative, a.mag));
+    }
+    if a.negative == b_negative {
+        mag_add_in_place(&mut a.mag, &b.mag)?;
+        return Ok(Large::from_parts(a.negative, a.mag));
+    }
+    match mag_cmp(&a.mag, &b.mag) {
+        Ordering::Equal => Ok(Large::default()),
+        Ordering::Greater => {
+            mag_sub_in_place(&mut a.mag, &b.mag);
+            Ok(Large::from_parts(a.negative, a.mag))
+        }
+        Ordering::Less => {
+            mag_rsub_in_place(&mut a.mag, &b.mag)?;
+            Ok(Large::from_parts(b_negative, a.mag))
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Shifts of the magnitude, the sign kept
+// ----------------------------------------------------------------------------
+
+/// `value * 2^bits`.
+pub(super) fn shl(value: &Large, bits: u64) -> Result<Large, TryReserveError> {
+    if value.mag.is_empty() {
+        return Ok(Large::default());
+    }
+    let whole = usize::try_from(bits / u64::from(LIMB_BITS)).map_err(|_| too_large())?;
+    let part = u32::try_from(bits % u64::from(LIMB_BITS)).unwrap_or(0);
+    let len = value
+        .mag
+        .len()
+        .checked_add(whole)
+        .and_then(|n| n.checked_add(1))
+        .ok_or_else(too_large)?;
+    let mut mag = with_room(len)?;
+    mag.resize(whole, 0);
+    if part == 0 {
+        mag.extend_from_slice(&value.mag);
+    } else {
+        let mut carry: Limb = 0;
+        for &limb in &value.mag {
+            mag.push((limb << part) | carry);
+            carry = limb >> (LIMB_BITS - part);
+        }
+        mag.push(carry);
+    }
+    Ok(Large::from_parts(value.negative, mag))
+}
+
+/// `value / 2^bits` on the magnitude, the sign kept: a shift toward zero.
+pub(super) fn shr_toward_zero(value: &Large, bits: u64) -> Result<Large, TryReserveError> {
+    let whole = usize::try_from(bits / u64::from(LIMB_BITS)).unwrap_or(usize::MAX);
+    let part = u32::try_from(bits % u64::from(LIMB_BITS)).unwrap_or(0);
+    let Some(kept) = value.mag.get(whole..).filter(|rest| !rest.is_empty()) else {
+        return Ok(Large::default());
+    };
+    let mut mag = with_room(kept.len())?;
+    if part == 0 {
+        mag.extend_from_slice(kept);
+    } else {
+        let next = kept.iter().skip(1).chain(std::iter::once(&0));
+        for (&limb, &above) in kept.iter().zip(next) {
+            mag.push((limb >> part) | (above << (LIMB_BITS - part)));
+        }
+    }
+    Ok(Large::from_parts(value.negative, mag))
+}
+
+#[cfg(test)]
+#[path = "large_tests.rs"]
+mod tests;

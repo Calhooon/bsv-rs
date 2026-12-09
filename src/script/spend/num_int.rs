@@ -13,7 +13,9 @@ use crate::script::op::{
 use crate::script::script_num::ScriptNum;
 use std::collections::TryReserveError;
 
-use super::num::Number;
+use super::num::{Num, Number};
+use super::Spend;
+use crate::script::evaluation_error::ScriptEvaluationError;
 
 impl Number for Int {
     fn decode(bytes: &[u8], require_minimal: bool) -> crate::Result<Self> {
@@ -36,25 +38,42 @@ impl Number for Int {
         Int::bits(self)
     }
     fn unary(self, opcode: u8) -> Self {
-        match opcode {
-            OP_1ADD => self.add(Int::from_i64(1)),
-            OP_1SUB => self.sub(Int::from_i64(1)),
-            OP_2MUL => self.shl_bits(1),
-            OP_2DIV => self.div(Int::from_i64(2)),
+        self.try_unary(opcode)
+            .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<u64>()))
+    }
+    fn binary(self, other: Self, opcode: u8) -> Self {
+        self.try_binary(other, opcode)
+            .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<u64>()))
+    }
+}
+
+impl Int {
+    /// A unary arithmetic opcode's result, an engine refusal an `Err` the
+    /// interpreter maps to a decline (#514, the design's section 2.2).
+    pub(super) fn try_unary(self, opcode: u8) -> Result<Self, TryReserveError> {
+        Ok(match opcode {
+            OP_1ADD => self.try_add(Int::from_i64(1))?,
+            OP_1SUB => self.try_sub(Int::from_i64(1))?,
+            OP_2MUL => self.try_shl_bits(1)?,
+            OP_2DIV => self.try_div(Int::from_i64(2))?,
             OP_NEGATE => self.neg(),
             OP_ABS => self.abs(),
             OP_NOT => truth(self.is_zero()),
             OP_0NOTEQUAL => truth(!self.is_zero()),
             _ => self,
-        }
+        })
     }
-    fn binary(self, other: Self, opcode: u8) -> Self {
-        match opcode {
-            OP_ADD => self.add(other),
-            OP_SUB => self.sub(other),
-            OP_MUL => self.mul(other),
-            OP_DIV => self.div(other),
-            OP_MOD => self.rem(other),
+
+    /// A binary arithmetic opcode's result, `self` the operand under the top
+    /// one, an engine refusal an `Err` (a zero divisor of `OP_DIV` and
+    /// `OP_MOD` is refused by the caller).
+    pub(super) fn try_binary(self, other: Self, opcode: u8) -> Result<Self, TryReserveError> {
+        Ok(match opcode {
+            OP_ADD => self.try_add(other)?,
+            OP_SUB => self.try_sub(other)?,
+            OP_MUL => self.try_mul(other)?,
+            OP_DIV => self.try_div(other)?,
+            OP_MOD => self.try_rem(other)?,
             OP_BOOLAND => truth(!self.is_zero() && !other.is_zero()),
             OP_BOOLOR => truth(!self.is_zero() || !other.is_zero()),
             OP_NUMEQUAL | OP_NUMEQUALVERIFY => truth(self == other),
@@ -66,7 +85,80 @@ impl Number for Int {
             OP_MIN => self.min(other),
             OP_MAX => self.max(other),
             _ => Int::zero(),
+        })
+    }
+}
+
+impl Spend {
+    /// A unary opcode's result; an engine refusal is the decline the
+    /// reservation probe gives (`ScriptResource::Stack`), never a verdict.
+    pub(super) fn unary_result(
+        &self,
+        n: Num,
+        opcode: u8,
+        lens: &[usize],
+    ) -> Result<Num, ScriptEvaluationError> {
+        n.try_unary(opcode).map_err(|_| self.engine_declined(lens))
+    }
+
+    /// A binary opcode's result; an engine refusal is a decline.
+    pub(super) fn binary_result(
+        &self,
+        a: Num,
+        b: Num,
+        opcode: u8,
+        lens: &[usize],
+    ) -> Result<Num, ScriptEvaluationError> {
+        a.try_binary(b, opcode)
+            .map_err(|_| self.engine_declined(lens))
+    }
+
+    /// `x * 2^n`; an engine refusal is a decline.
+    pub(super) fn shl_result(
+        &self,
+        x: &Num,
+        n: u64,
+        in_hand: u64,
+    ) -> Result<Num, ScriptEvaluationError> {
+        x.try_shl_bits(n)
+            .map_err(|_| self.allocation_declined_holding(in_hand, x.byte_length()))
+    }
+
+    /// `x` shifted right toward zero by `n`; an engine refusal is a decline.
+    pub(super) fn shr_result(
+        &self,
+        x: &Num,
+        n: u64,
+        in_hand: u64,
+    ) -> Result<Num, ScriptEvaluationError> {
+        x.try_shr_bits_toward_zero(n)
+            .map_err(|_| self.allocation_declined_holding(in_hand, x.byte_length()))
+    }
+
+    /// A stack element of `len` bytes read as a number, held off the stacks
+    /// with `others` more bytes of the step's: the read's refusal in its
+    /// words as the inner `Err`, an engine refusal a decline of the two
+    /// together as the outer one.
+    pub(super) fn decode_number(
+        &self,
+        bytes: &[u8],
+        len: u64,
+        others: u64,
+    ) -> Result<crate::Result<Num>, ScriptEvaluationError> {
+        let in_hand = len + others;
+        if self.require_minimal && !ScriptNum::is_minimally_encoded(bytes) {
+            return Ok(Num::decode(bytes, true));
         }
+        Int::try_from_script_bytes(bytes)
+            .map(Ok)
+            .map_err(|_| self.allocation_declined_holding(in_hand, bytes.len()))
+    }
+
+    /// The decline of an engine refusal of an arithmetic step whose operands
+    /// are `lens` bytes.
+    fn engine_declined(&self, lens: &[usize]) -> ScriptEvaluationError {
+        let in_hand: u64 = lens.iter().map(|&l| l as u64).sum();
+        self.allocation_declined_holding(in_hand, crate::primitives::saturating_usize(in_hand))
     }
 }
 
