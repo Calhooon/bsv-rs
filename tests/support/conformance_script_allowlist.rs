@@ -62,9 +62,18 @@ pub(super) const EVALUATION_UNSUPPORTED_PINS: &[(&str, usize)] = &[
     // `node.tx-valid.shared.0168` (version 2, `OP_1 OP_NOP3`, expected valid)
     // leaves this class and runs and passes. Zero new mismatches.
     ("the default mode enforces SIGPUSHONLY at version <= 1 (a word would express the fixture)", 318),
+    // repin (47 -> 57): the public-key encoding check is gated by STRICTENC
+    // alone, not DERSIG, in the node (CheckPubKeyEncoding under
+    // SCRIPT_VERIFY_STRICTENC) and the reference (#checkPublicKeyEncoding returns
+    // early unless #shouldEnforceStrictEncoding, Spend.ts:687-718), so the ten
+    // CHECKMULTISIG node fixtures refused in the default mode for a short public
+    // key under DERSIG without STRICTENC (node.script.bitcoin-sv.{1535,1536,1537,
+    // 1539,1541}, node.script.teranode.{1486,1487,1488,1490,1492}) are the
+    // strict-encoding flag gap, as the reference's default refuses them too, and
+    // move here from the known-failure list. Zero new mismatches.
     (
         "strict DER/pubkey encodings are always enforced (SIGHASH_FORKID implies STRICTENC on the reference too)",
-        47,
+        57,
     ),
     (
         "the default mode permits SIGHASH_FORKID (fixture forbids the bit)",

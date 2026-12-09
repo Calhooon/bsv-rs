@@ -398,11 +398,22 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
         if msg.contains("dummy") && !has("NULLDUMMY") {
             return Some("the default mode enforces NULLDUMMY at version <= 1 (a word would express the fixture; the census runs the default mode)");
         }
-        if (msg.contains("signature format is invalid")
-            || msg.contains("public key")
-            || msg == "Public key is empty.")
-            && !has("STRICTENC")
-            && !has("DERSIG")
+        // The public-key encoding check is gated by STRICTENC alone, and the
+        // DER signature check by DERSIG, in both the node and the reference, so
+        // the two are attributed separately. The node runs CheckPubKeyEncoding
+        // under SCRIPT_VERIFY_STRICTENC (interpreter.cpp:312-327 at v1.2.3); the
+        // reference's #checkPublicKeyEncoding returns early unless
+        // #shouldEnforceStrictEncoding(), whose default branch is true and whose
+        // explicit branch is STRICTENC || SIGHASH_FORKID (Spend.ts:388-393,
+        // 687-718 at edf6e03). So a public-key refusal whose flags lack STRICTENC
+        // is the default mode's always-on strict encoding, which a STRICTENC-off
+        // word would express, independent of DERSIG, which gates the signature,
+        // not the key. The DER signature is gated by DERSIG (|| STRICTENC ||
+        // LOW_S || SIGHASH_FORKID; #shouldEnforceDerSignatures, Spend.ts:376-385).
+        let pubkey_refused = msg.contains("public key") || msg == "Public key is empty.";
+        let signature_refused = msg.contains("signature format is invalid");
+        if (pubkey_refused && !has("STRICTENC"))
+            || (signature_refused && !has("STRICTENC") && !has("DERSIG"))
         {
             return Some("strict DER/pubkey encodings are always enforced (SIGHASH_FORKID implies STRICTENC on the reference too)");
         }
@@ -429,24 +440,68 @@ fn is_p2sh_hex(script_pubkey_hex: &str) -> bool {
         && script_pubkey_hex.ends_with("87")
 }
 
-/// KNOWN SDK DIVERGENCES for `sdk.scripts.evaluation` — real behavior
-/// differences between bsv-rs and the pinned consensus vectors that are NOT
-/// attributable to the missing verify-flags API. Each entry is a genuine
-/// bsv-rs bug that should be fixed upstream; the list is asserted exactly
-/// (a new failure fails the test, and once a bug is fixed its entry goes
+/// The public-key encoding check is gated by STRICTENC alone (the node's
+/// `CheckPubKeyEncoding` under `SCRIPT_VERIFY_STRICTENC`; the reference's
+/// `#checkPublicKeyEncoding`, which returns early unless
+/// `#shouldEnforceStrictEncoding()`, whose default branch is true), while the
+/// DER signature check is gated by DERSIG. So a node fixture refused in the
+/// default mode for a short public key under DERSIG without STRICTENC is the
+/// strict-encoding flag-expressibility gap, a flag word the parity default does
+/// not express: the default mode always enforces the encoding, as the
+/// reference's default does, refusing with the same message.
+/// `classify_node_mismatch` attributes it to that gap, so these shapes never
+/// reach the known-failure list.
+#[test]
+fn checkmultisig_pubkey_gap_is_strict_encoding_not_dersig_1497() {
+    const STRICT: &str = "strict DER/pubkey encodings are always enforced (SIGHASH_FORKID implies STRICTENC on the reference too)";
+    const PUBKEY_MSG: &str = "The public key is too short, it must be at least 33 bytes.";
+
+    let classify = |flags: &[&str], msg: &str| -> Option<&'static str> {
+        let flags: Vec<String> = flags.iter().map(|s| (*s).to_string()).collect();
+        classify_node_mismatch(&MismatchContext {
+            flags: &flags,
+            expected_valid: true,
+            result_code: "OK",
+            error_message: msg,
+            locking_is_p2sh: false,
+        })
+    };
+
+    // DERSIG without STRICTENC: a public-key refusal is the strict-encoding gap,
+    // whether or not NULLFAIL rides with it (the two flag shapes of the ten
+    // CHECKMULTISIG fixtures the census moved out of the known-failure list).
+    assert_eq!(classify(&["DERSIG"], PUBKEY_MSG), Some(STRICT));
+    assert_eq!(classify(&["DERSIG", "NULLFAIL"], PUBKEY_MSG), Some(STRICT));
+    // The empty-key message takes the same gap arm as the short-key message.
+    assert_eq!(classify(&["DERSIG"], "Public key is empty."), Some(STRICT));
+
+    // STRICTENC set: the node runs the public-key check too, so a refusal is no
+    // gap; the guard that keeps a genuine divergence loud is preserved.
+    assert_eq!(classify(&["STRICTENC"], PUBKEY_MSG), None);
+
+    // The DER signature check keeps its DERSIG gate: a signature-format refusal
+    // under DERSIG is not the strict-encoding gap.
+    assert_eq!(
+        classify(&["DERSIG"], "The signature format is invalid."),
+        None
+    );
+}
+
+/// KNOWN SDK DIVERGENCES for `sdk.scripts.evaluation`: a behaviour difference
+/// between bsv-rs and a pinned corpus vector that no verify-flag word explains,
+/// where bsv-rs deliberately follows the node over the TS default. The list is
+/// asserted exactly (a new divergence fails the test, and a resolved one goes
 /// stale and must be removed).
 ///
-/// *** BUG 1 (10 vectors after #429): bsv-rs OP_CHECKMULTISIG validates the DER/pubkey
-/// encoding of EVERY signature and public key up front
-/// (src/script/spend/crypto.rs::op_checkmultisig), while the node and ts-sdk only
-/// check encodings for (sig, key) pairs actually evaluated — empty sigs and
-/// keys skipped after an early exit are never encoding-checked. Fixtures with
-/// e.g. 20 empty sigs against garbage pubkeys wrapped in NOT are consensus-
-/// VALID but bsv-rs rejects them (since #657 in the encoding check's own
-/// words, as OP_CHECKSIG does; "OP_CHECKMULTISIG requires correct
-/// encoding..." until then). ***
+/// A node fixture refused in the default mode for a public-key encoding under
+/// DERSIG without STRICTENC is NOT listed here: the default mode always enforces
+/// the public-key encoding the node gates under STRICTENC, as the reference's
+/// default does (`Spend.ts:687-718` returns early only when
+/// `#shouldEnforceStrictEncoding()` is false, whose default branch is true), so
+/// such a fixture is the strict-encoding flag-expressibility gap classified
+/// unsupported (`classify_node_mismatch`), not a bug.
 ///
-/// *** BUG 2 (script-012) — FIXED 2026-07-08: Script::from_binary([0x4c])
+/// *** BUG 2 (script-012), FIXED 2026-07-08: Script::from_binary([0x4c])
 /// (truncated OP_PUSHDATA1) used to PANIC; it now parses to an empty-data
 /// chunk like ts-sdk. ***
 const EVALUATION_KNOWN_FAILURES: &[(&str, &str)] = &[
@@ -459,47 +514,6 @@ const EVALUATION_KNOWN_FAILURES: &[(&str, &str)] = &[
     (
         "script-021",
         "TS-default multiple OP_ELSE; refused post-Genesis (0.3.27)",
-    ),
-    // BUG 1 — eager OP_CHECKMULTISIG encoding validation (see above):
-    (
-        "node.script.bitcoin-sv.1535",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.bitcoin-sv.1536",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.bitcoin-sv.1537",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.bitcoin-sv.1539",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.bitcoin-sv.1541",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.1486",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.1487",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.1488",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.1490",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.1492",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
     ),
 ];
 
