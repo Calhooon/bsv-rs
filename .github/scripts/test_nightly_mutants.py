@@ -1305,7 +1305,11 @@ class ReachRuleFixture(unittest.TestCase):
                 "files": {f: {"surface": s, "generated": 400 if s == "script" else 10}
                           for f, s in nightly.measured_files(self.repo).items()}})
         output = self.repo / "plan.json"
-        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}):
+        # #1183: a probe of a file lists its mutants by the tool; faked here, one a file.
+        listing = patch.object(nightly, "probe_listing",
+                               side_effect=lambda repo, surface, files, tests, diff=None:
+                               len(files))
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), listing:
             nightly.plan(argparse.Namespace(commit=commit, mode=mode, base_record=base_dir,
                                             repo=self.repo, output=output, at=at,
                                             max_parallel=max_parallel, probe=probe))
@@ -1316,7 +1320,8 @@ class ReachRuleFixture(unittest.TestCase):
         planned = self.plan(probe="src/script/script.rs")
         self.assertEqual((planned["mode"], planned["probe"], planned["files"]),
                          ("probe", "src/script/script.rs", {"script": ["src/script/script.rs"]}))
-        # One shard whatever its size, its lockfile resolved, the record and the reach unread.
+        # One shard for its one mutant (#1183), its lockfile resolved, the record and the
+        # reach unread.
         self.assertEqual([(m["surface"], m["shard"], m["label"]) for m in planned["matrix"]],
                          [("script", "0/1", "script-0-1")])
         self.assertEqual((planned["lockfile"], planned["base"], planned["carried"],
@@ -2253,13 +2258,16 @@ class RecordCarriesTheFigures(unittest.TestCase):
         plan = dict(self.plan([{"surface": "beef", "shard": "0/1"}],
                               {"beef": ["src/transaction/beef.rs"]}),
                     mode="probe", probe="src/transaction/beef.rs")
-        status, result, markdown = self.report(plan, self.night(*["CaughtMutant"] * 9,
-                                                                "MissedMutant"))
+        night = self.night(*["CaughtMutant"] * 9, "MissedMutant")
+        # The shard ran to its end (#1183): its record carries the mark `run` writes.
+        for manifest in night.rglob("run.json"):
+            nightly.write_json(manifest, {**json.loads(manifest.read_text()), "finished": True})
+        status, result, markdown = self.report(plan, night)
         self.assertEqual((status, result["complete"], result["mode"]), (0, True, "probe"))
         self.assertEqual([row["file"] for row in result["files"]], ["src/transaction/beef.rs"])
         self.assertFalse((self.root / "record" / "record.json").exists())
-        self.assertIn("Mode: a probe of `src/transaction/beef.rs` alone in one shard (#705)",
-                      markdown)
+        self.assertIn("Mode: a probe of `src/transaction/beef.rs` alone in 1 shard (#705, "
+                      "#1183)", markdown)
 
     def test_the_scoreboard_names_each_figures_provenance(self):
         status, result, markdown = self.report(
@@ -3115,10 +3123,22 @@ class ProbeOfADiff705(unittest.TestCase):
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.repo = self.fixture.repo
+        # #1183: the tool's listing on the diff faked, one mutant a file unless a test names
+        # a surface's count; each call kept.
+        self.listed, self.listings = {}, []
 
-    def plan(self, probe_base, probe=None, mode="incremental"):
+    def listing(self, repo, surface, files, tests, diff=None):
+        self.listings.append((surface, list(files), list(tests),
+                              None if diff is None else Path(diff).name))
+        return self.listed.get(surface, len(files))
+
+    def plan(self, probe_base, probe=None, mode="incremental", github_output=""):
         output = self.repo / "plan" / "plan.json"
-        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), patch("sys.stdout", new=io.StringIO()):
+        # The plan's printed lines, read by the tests of #1183.
+        self.printed = io.StringIO()
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": github_output}), \
+                patch("sys.stdout", new=self.printed), \
+                patch.object(nightly, "probe_listing", side_effect=self.listing):
             nightly.plan(argparse.Namespace(
                 commit=self.fixture.git("rev-parse", "HEAD"), mode=mode, base_record=None,
                 repo=self.repo, output=output, at=OUTSIDE, max_parallel=None, probe=probe,
@@ -3227,6 +3247,221 @@ class ProbeOfADiff705(unittest.TestCase):
         self.assertNotEqual(planned["probe_base"]["base_commit"], self.fixture.base)
         self.assertEqual(planned["files"], {"script": ["src/script/script.rs"]})
         self.assertNotIn("beef", (self.repo / "plan" / "probe.diff").read_text())
+
+
+class ProbeShardsByMutantCount1183(unittest.TestCase):
+    """#1183: a probe of a diff gives each surface as many shards as keep a shard at or under
+    PROBE_SHARD_MUTANTS of the diff's mutants, counted by the tool's own listing on the diff;
+    a surface with none is given no shard."""
+
+    def test_the_count_of_shards_by_the_diff_s_mutants_1183(self):
+        self.assertEqual(nightly.PROBE_SHARD_MUTANTS, 40)
+        for mutants, shards in ((0, 0), (1, 1), (40, 1), (41, 2), (80, 2), (81, 3), (126, 4)):
+            self.assertEqual(nightly.probe_shards(mutants), shards, mutants)
+        self.assertEqual(nightly.shard_sizes(126, 4), [32, 32, 31, 31])
+        self.assertEqual(nightly.shard_sizes(41, 2), [21, 20])
+
+    def test_the_matrix_of_a_probe_by_its_counts_1183(self):
+        files = {"beef": ["src/transaction/beef.rs"], "wire": ["src/wallet/wire/reader.rs"],
+                 "rest": ["src/transaction/broadcaster.rs"], "script": ["src/script/script.rs"]}
+        matrix = nightly.shard_matrix(files, "probe", None, {"beef": 3, "wire": 2, "rest": 1},
+                                      None, {"beef": 126, "wire": 40, "rest": 41, "script": 0})
+        self.assertEqual([(m["surface"], m["shard"], m["label"], m["mutants"]) for m in matrix],
+                         [("beef", "0/4", "beef-0-4", 32), ("beef", "1/4", "beef-1-4", 32),
+                          ("beef", "2/4", "beef-2-4", 31), ("beef", "3/4", "beef-3-4", 31),
+                          ("wire", "0/1", "wire-0-1", 40),
+                          ("rest", "0/2", "rest-0-2", 21), ("rest", "1/2", "rest-1-2", 20)])
+        self.assertTrue(all(m["estimated_minutes"] > 0 for m in matrix))
+        self.assertEqual(nightly.shard_matrix(files, "probe", None, {}, None, {}), [])
+
+    def setUp(self):
+        self.diff = ProbeOfADiff705("test_705_a_diff_of_two_files_plans_their_mutants_in_one_shard")
+        self.diff.setUp()
+        self.addCleanup(self.diff.doCleanups)
+        self.fixture = self.diff.fixture
+
+    def change(self):
+        self.fixture.git("checkout", "-q", "-b", "change")
+        self.diff.edit("src/script/script.rs", "pub fn added() -> bool { true }\n")
+        self.diff.edit("src/script/spend/flow.rs", "pub fn more() -> u8 { 1 }\n")
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+
+    def test_a_diff_of_126_mutants_on_one_surface_plans_four_shards_1183(self):
+        self.change()
+        self.diff.listed = {"script": 126}
+        planned = self.diff.plan("beta")
+        self.assertEqual([(m["surface"], m["shard"], m["mutants"]) for m in planned["matrix"]],
+                         [("script", "0/4", 32), ("script", "1/4", 32), ("script", "2/4", 31),
+                          ("script", "3/4", 31)])
+        self.assertEqual((planned["shards"], planned["probe_base"]["mutants"]),
+                         (4, {"script": 126}))
+        # The listing is the shard's own: its surface, files, union of tests, the plan's diff.
+        self.assertEqual(self.diff.listings,
+                         [("script", ["src/script/script.rs", "src/script/spend/flow.rs"],
+                           planned["surface_tests"]["script"], "probe.diff")])
+        self.assertIn("Shards of the probe (at most 40 of the diff's mutants a shard): "
+                      "script 126 mutants, 4 shards.", nightly.probe_shard_line(planned))
+        # The plan prints the line to its log (#1183's fold).
+        self.assertIn("Shards of the probe (at most 40 of the diff's mutants a shard): "
+                      "script 126 mutants, 4 shards.\n", self.diff.printed.getvalue())
+
+    def test_a_diff_of_40_and_of_41_mutants_1183(self):
+        self.change()
+        for count, shards in ((40, ["0/1"]), (41, ["0/2", "1/2"])):
+            self.diff.listed = {"script": count}
+            planned = self.diff.plan("beta")
+            self.assertEqual([m["shard"] for m in planned["matrix"]], shards, count)
+
+    def test_a_diff_that_meets_no_mutant_plans_no_shard_1183(self):
+        self.change()
+        self.diff.listed = {"script": 0}
+        planned = self.diff.plan("beta")
+        self.assertEqual((planned["matrix"], planned["shards"], planned["matrix_window"],
+                          planned["shards_tail"]), ([], 0, [], 0))
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs",
+                                                       "src/script/spend/flow.rs"]})
+
+    def test_the_listing_is_the_shard_s_command_on_the_diff_1183(self):
+        seen = []
+
+        def run(command, cwd=None, **_):
+            seen.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout=self.stdout, stderr="")
+
+        diff = Path(self.diff.repo) / "probe.diff"
+        diff.write_text("")
+        for self.stdout, count in (("", 0), (json.dumps([{"name": "a"}, {"name": "b"}]), 2)):
+            with patch.object(nightly.subprocess, "run", side_effect=run), \
+                    patch.object(nightly, "test_skips", return_value=["skipped::"]), \
+                    patch.object(nightly, "tool_config", return_value=Path("assembled.toml")):
+                self.assertEqual(nightly.probe_listing(self.diff.repo, "script",
+                                                       ["src/script/script.rs"], ["t"], diff),
+                                 count)
+        command = seen[-1]
+        self.assertEqual(command[:4], ["cargo", "mutants", "--config", "assembled.toml"])
+        self.assertEqual(command[command.index("--shard") + 1], "0/1")
+        self.assertEqual(command[command.index("--in-diff") + 1], str(diff.resolve()))
+        self.assertEqual(command[-2:], ["--list", "--json"])
+        self.assertIn("--cargo-arg=--test=t", command)
+
+        def failed(command, cwd=None, **_):
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="no such diff")
+
+        with patch.object(nightly.subprocess, "run", side_effect=failed), \
+                patch.object(nightly, "test_skips", return_value=[]), \
+                patch.object(nightly, "tool_config", return_value=Path("assembled.toml")), \
+                self.assertRaisesRegex(SystemExit, "the listing of the script mutants on the "
+                                                   "probe's diff failed \\(1\\): no such diff"):
+            nightly.probe_listing(self.diff.repo, "script", ["src/script/script.rs"], [], diff)
+
+
+class ProbeOfAFileShards1183(unittest.TestCase):
+    """#1183's fold: a probe of a file is planned as a probe of a diff is: its mutants counted
+    by the shard's own command with `--list` (no `--in-diff`), as many shards as keep each at
+    or under PROBE_SHARD_MUTANTS, none for a file of no mutant; and the plan's two lines a
+    probe's job and its reader read have one form each."""
+
+    def setUp(self):
+        self.diff = ProbeOfADiff705("test_705_a_diff_of_two_files_plans_their_mutants_in_one_shard")
+        self.diff.setUp()
+        self.addCleanup(self.diff.doCleanups)
+
+    def test_a_file_of_126_mutants_plans_four_shards_by_its_own_listing_1183(self):
+        self.diff.listed = {"script": 126}
+        planned = self.diff.plan(None, probe="src/script/script.rs")
+        self.assertEqual([(m["surface"], m["shard"], m["label"], m["mutants"])
+                          for m in planned["matrix"]],
+                         [("script", "0/4", "script-0-4", 32), ("script", "1/4", "script-1-4", 32),
+                          ("script", "2/4", "script-2-4", 31), ("script", "3/4", "script-3-4", 31)])
+        self.assertEqual((planned["shards"], planned["probe_mutants"]), (4, {"script": 126}))
+        # The listing is the shard's own, on the file, with no diff.
+        self.assertEqual(self.diff.listings,
+                         [("script", ["src/script/script.rs"],
+                           planned["surface_tests"]["script"], None)])
+        self.assertIn("Shards of the probe (at most 40 of the file's mutants a shard): "
+                      "script 126 mutants, 4 shards.\n", self.diff.printed.getvalue())
+
+    def test_a_file_of_40_41_and_no_mutant_1183(self):
+        for count, shards in ((40, ["0/1"]), (41, ["0/2", "1/2"]), (0, [])):
+            self.diff.listed = {"script": count}
+            planned = self.diff.plan(None, probe="src/script/script.rs")
+            self.assertEqual([m["shard"] for m in planned["matrix"]], shards, count)
+            self.assertEqual(planned["shards"], len(shards), count)
+
+    def test_the_file_listing_is_the_shard_s_command_without_a_diff_1183(self):
+        seen = []
+
+        def run(command, cwd=None, **_):
+            seen.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps([{"name": "a"}]),
+                                               stderr="")
+
+        with patch.object(nightly.subprocess, "run", side_effect=run), \
+                patch.object(nightly, "test_skips", return_value=[]), \
+                patch.object(nightly, "tool_config", return_value=Path("assembled.toml")):
+            self.assertEqual(nightly.probe_listing(self.diff.repo, "script",
+                                                   ["src/script/script.rs"], ["t"]), 1)
+        command = seen[-1]
+        self.assertNotIn("--in-diff", command)
+        self.assertEqual(command[command.index("--file") + 1], "src/script/script.rs")
+        self.assertEqual(command[-2:], ["--list", "--json"])
+
+        def failed(command, cwd=None, **_):
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="no such file")
+
+        with patch.object(nightly.subprocess, "run", side_effect=failed), \
+                patch.object(nightly, "test_skips", return_value=[]), \
+                patch.object(nightly, "tool_config", return_value=Path("assembled.toml")), \
+                self.assertRaisesRegex(SystemExit, "the listing of the script mutants of the "
+                                                   "probe's file failed \\(1\\): no such file"):
+            nightly.probe_listing(self.diff.repo, "script", ["src/script/script.rs"], [])
+
+    def test_the_probe_shard_line_has_one_form_for_one_several_and_no_shard_1183(self):
+        def line(mutants, matrix, diff=True):
+            plan = {"matrix": [{"surface": s, "shard": sh} for s, sh in matrix],
+                    "probe_mutants": mutants}
+            if diff:
+                plan["probe_base"] = {"ref": "origin/main", "mutants": mutants}
+            return nightly.probe_shard_line(plan)
+
+        self.assertEqual(line({"wire": 4}, [("wire", "0/1")]),
+                         "Shards of the probe (at most 40 of the diff's mutants a shard): "
+                         "wire 4 mutants, 1 shard.")
+        self.assertEqual(line({"beef": 126, "rest": 41, "script": 0},
+                              [("beef", "0/4"), ("beef", "1/4"), ("beef", "2/4"), ("beef", "3/4"),
+                               ("rest", "0/2"), ("rest", "1/2")]),
+                         "Shards of the probe (at most 40 of the diff's mutants a shard): "
+                         "beef 126 mutants, 4 shards; rest 41 mutants, 2 shards; "
+                         "script 0 mutants, 0 shards.")
+        self.assertEqual(line({}, []),
+                         "Shards of the probe (at most 40 of the diff's mutants a shard): none.")
+        self.assertEqual(line({"script": 1}, [("script", "0/1")], diff=False),
+                         "Shards of the probe (at most 40 of the file's mutants a shard): "
+                         "script 1 mutant, 1 shard.")
+
+    def test_the_matrix_line_the_job_reads_has_one_form_1183(self):
+        out = self.diff.repo / "github_output"
+
+        def matrix_line(count):
+            out.write_text("")
+            self.diff.listed = {"script": count}
+            planned = self.diff.plan(None, probe="src/script/script.rs", github_output=str(out))
+            lines = dict(entry.split("=", 1) for entry in out.read_text().splitlines())
+            return lines["shards"], lines["matrix"], lines["matrix_tail"], planned
+
+        shards, matrix, tail, planned = matrix_line(40)
+        minutes = [m["estimated_minutes"] for m in planned["matrix"]]
+        self.assertEqual((shards, tail), ("1", "[]"))
+        self.assertEqual(matrix, '[{"surface":"script","shard":"0/1","label":"script-0-1",'
+                                 f'"mutants":40,"estimated_minutes":{minutes[0]}}}]')
+        shards, matrix, tail, planned = matrix_line(41)
+        minutes = [m["estimated_minutes"] for m in planned["matrix"]]
+        self.assertEqual((shards, tail), ("2", "[]"))
+        self.assertEqual(matrix, '[{"surface":"script","shard":"0/2","label":"script-0-2",'
+                                 f'"mutants":21,"estimated_minutes":{minutes[0]}}},'
+                                 '{"surface":"script","shard":"1/2","label":"script-1-2",'
+                                 f'"mutants":20,"estimated_minutes":{minutes[1]}}}]')
+        self.assertEqual(matrix_line(0)[:3], ("0", "[]", "[]"))
 
 
 class ProbeReachesEveryFile1187(unittest.TestCase):
@@ -3533,6 +3768,142 @@ class ProbeOfADiffShard705(unittest.TestCase):
         self.assertIn("Caught 0, missed 0", markdown)
         self.assertIn("- No mutant missed.\n", markdown)
 
+    def test_a_shard_with_no_evidence_is_red_and_named_1183(self):
+        artifact = self.packaged_diff()
+        status, summary, markdown = self.report(
+            artifact, matrix=[{"surface": "wire", "shard": "0/1", "mutants": 4},
+                              {"surface": "wire", "shard": "1/2", "mutants": 3}])
+        self.assertEqual((status, summary["passed"]), (1, False))
+        self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
+                      "or failed before its upload); its 3 mutants are not judged",
+                      summary["errors"])
+        self.assertIn("- NOT JUDGED `wire` shard 1/2: it did not finish", markdown)
+
+    def test_a_cancelled_shard_is_red_named_and_never_read_as_nothing_missed_1183(self):
+        plan = dict(self.w.PLAN, b1=("CaughtMutant", None, None))
+        artifact = self.packaged_diff(plan=plan)
+        # The job cancelled at its limit: the record the shard wrote holds no finished mark,
+        # and the tool's outcomes are what it reached.
+        manifest = artifact / "run" / "run.json"
+        metadata = json.loads(manifest.read_text())
+        self.assertTrue(metadata.pop("finished"))
+        nightly.write_json(manifest, metadata)
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual((status, summary["passed"], summary["complete"]), (1, False, False))
+        why = ("it stopped before its end: its job was cancelled, timed out or failed while "
+               "it ran")
+        self.assertIn(f"wire 0/1: did not finish ({why}); its 4 mutants are not judged",
+                      summary["errors"])
+        self.assertEqual(summary["unfinished"], [{"surface": "wire", "shard": "0/1",
+                                                  "mutants": 4, "why": why}])
+        self.assertIn(f"- NOT JUDGED `wire` shard 0/1: it did not finish ({why}); its 4 "
+                      "mutants are not judged, and the probe is red.", markdown)
+        self.assertNotIn("- No mutant missed.\n", markdown)
+        self.assertIn("| UNFINISHED |", markdown)
+        self.assertNotIn("| PROBED |", markdown)
+
+    def test_a_shard_stopped_by_its_deadline_is_red_and_named_1183(self):
+        artifact = self.packaged_diff()
+        manifest = artifact / "run" / "run.json"
+        metadata = json.loads(manifest.read_text())
+        metadata.update(incomplete={"by": "time", "deadline_minutes": 315,
+                                    "reached_in": "stage 1 pass 0"})
+        del metadata["finished"]
+        nightly.write_json(manifest, metadata)
+        status, summary, _ = self.report(artifact)
+        self.assertEqual(status, 1)
+        self.assertIn("wire 0/1: did not finish (it reached its deadline); its 4 mutants are "
+                      "not judged", summary["errors"])
+
+    def test_the_score_sums_the_shards_of_a_surface_1183(self):
+        artifact = self.packaged_diff()
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual((status, summary["unfinished"]), (0, []))
+        self.assertIn("- `wire`: 4 mutants on the diff in 1 shard; caught 3, missed 1, "
+                      "timeout 0, unviable 0.", markdown)
+
+    def test_a_probe_with_no_mutant_stays_green_and_says_so_1183(self):
+        where = Path(self.w.temp.name)
+        artifact = where / "empty-artifact"
+        artifact.mkdir()
+        status, summary, markdown = self.report(artifact, matrix=[], mutants={"wire": 0})
+        self.assertEqual((status, summary["passed"], summary["errors"]), (0, True, []))
+        self.assertIn("- The diff's lines meet no mutant: no shard ran and nothing is judged; "
+                      "the probe is green.", markdown)
+        self.assertIn("- `wire`: no mutant on the diff, no shard.", markdown)
+        self.assertNotIn("- No mutant missed.\n", markdown)
+
+    def file_plan(self):
+        """A probe of a file's plan (#1183's fold): no diff, its mutants listed."""
+        plan = self.diff_plan()
+        del plan["probe_base"]
+        return dict(plan, probe=self.w.A)
+
+    def file_report(self, artifact, matrix, mutants):
+        where = Path(self.w.temp.name)
+        plan = dict(self.file_plan(), commit="c" * 40, matrix=matrix, probe_mutants=mutants)
+        nightly.write_json(where / "plan.json", plan)
+        (where / "ratchets.json").write_text("{}")
+        output = where / "summary.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), patch("sys.stdout", new=io.StringIO()):
+            status = nightly.report(argparse.Namespace(
+                input=artifact, output=output, expected_shards=None,
+                floors=where / "ratchets.json", commit="c" * 40, plan=where / "plan.json",
+                base_record=None, record_output=where / "record" / "record.json",
+                lockfile=None, run_id="1"))
+        return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+    def packaged_file(self):
+        # Every mutant caught, so the floors a probe of a file judges pass.
+        self.w.run_night(night_plan=self.file_plan(),
+                         plan=dict(self.w.PLAN, b1=("CaughtMutant", None, None)))
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        return artifact
+
+    def test_a_file_probe_s_unfinished_shard_is_red_and_named_1183(self):
+        artifact = self.packaged_file()
+        manifest = artifact / "run" / "run.json"
+        finished = json.loads(manifest.read_text())
+        self.assertTrue(finished["finished"])
+        one = [{"surface": "wire", "shard": "0/1", "mutants": 4}]
+        status, summary, markdown = self.file_report(artifact, one, {"wire": 4})
+        self.assertEqual((status, summary["unfinished"]), (0, []), summary["errors"])
+        self.assertIn("alone in 1 shard (#705, #1183)", markdown)
+        self.assertIn("- `wire`: 4 mutants of the file in 1 shard, at most 40 a shard.",
+                      markdown)
+        stopped = ("it stopped before its end: its job was cancelled, timed out or failed "
+                   "while it ran")
+        for edit, why in ((lambda m: m.pop("finished"), stopped),
+                          (lambda m: (m.pop("finished"), m.update(incomplete={"by": "time"})),
+                           "it reached its deadline")):
+            metadata = dict(finished)
+            edit(metadata)
+            nightly.write_json(manifest, metadata)
+            status, summary, markdown = self.file_report(artifact, one, {"wire": 4})
+            self.assertEqual((status, summary["passed"], summary["complete"]), (1, False, False))
+            self.assertIn(f"wire 0/1: did not finish ({why}); its 4 mutants are not judged",
+                          summary["errors"])
+            self.assertIn(f"- NOT JUDGED `wire` shard 0/1: it did not finish ({why}); its 4 "
+                          "mutants are not judged, and the probe is red.", markdown)
+            self.assertIn("| UNFINISHED |", markdown)
+        nightly.write_json(manifest, finished)
+        status, summary, _ = self.file_report(
+            artifact, [*one, {"surface": "wire", "shard": "1/2", "mutants": 3}], {"wire": 7})
+        self.assertEqual(status, 1)
+        self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
+                      "or failed before its upload); its 3 mutants are not judged",
+                      summary["errors"])
+
+    def test_a_file_probe_of_no_mutant_stays_green_and_says_so_1183(self):
+        artifact = Path(self.w.temp.name) / "empty-artifact"
+        artifact.mkdir()
+        status, summary, markdown = self.file_report(artifact, [], {"wire": 0})
+        self.assertEqual((status, summary["passed"], summary["errors"]), (0, True, []))
+        self.assertIn("alone in 0 shards (#705, #1183)", markdown)
+        self.assertIn("- `wire`: the file has no mutant, no shard; nothing is judged and the "
+                      "probe is green.", markdown)
+
     def packaged_diff(self, plan=None):
         self.w.run_night(night_plan=self.diff_plan(), plan=plan)
         out = Path(self.w.temp.name) / "run" / "stage" / "2" / "0" / "mutants.out"
@@ -3541,10 +3912,12 @@ class ProbeOfADiffShard705(unittest.TestCase):
         nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
         return artifact
 
-    def report(self, artifact):
+    def report(self, artifact, matrix=None, mutants=None):
         where = Path(self.w.temp.name)
         plan = dict(self.diff_plan(), commit="c" * 40,
-                    matrix=[{"surface": "wire", "shard": "0/1"}])
+                    matrix=[{"surface": "wire", "shard": "0/1", "mutants": 4}]
+                    if matrix is None else matrix)
+        plan["probe_base"] = dict(plan["probe_base"], mutants=mutants or {"wire": 4})
         nightly.write_json(where / "plan.json", plan)
         (where / "ratchets.json").write_text("{}")
         output = where / "summary.json"

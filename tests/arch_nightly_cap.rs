@@ -1141,12 +1141,15 @@ fn a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705() {
     assert_eq!(probe_errors(&nightly), Vec::<String>::new());
     let plan = read(".github/scripts/nightly_mutants.py");
     assert!(plan.contains("planner.add_argument(\"--probe\""));
-    assert!(plan.contains("            count = 1  # the probe's one shard (#705)"));
+    // #1183's fold: a probe of a file is cut into shards by its mutants, listed as a diff's.
+    assert!(plan.contains(
+        "        probe_mutants = {s: probe_listing(repo, s, f, result[\"surface_tests\"][s],"
+    ));
     let gone = nightly.replacen("      probe_file:\n", "      probe:\n", 1);
     assert!(probe_errors(&gone).contains(&"nightly.yml: no `probe_file` dispatch input".to_owned()));
     let on = nightly.replacen(
-        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in one shard, with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
-        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in one shard, with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep a shard at or under 40 of its mutants, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep a shard at or under 40 of its mutants, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
         1,
     );
     assert_eq!(
@@ -1204,7 +1207,8 @@ fn steps_after_diff<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
 /// changes no file a probe measures (#1187) and skips every later step of the job, so
 /// such a run ends green in the pin job, unbuilt) and by the plan (`--probe-base`); every
 /// heavy job after the shards (the fuzz stage, the full-set dispatch on `main`, the bench)
-/// skips on the input, and the shards and the score skip on the skip.
+/// skips on the input, and the shards and the score skip on the skip. The plan step runs
+/// with the built cargo-mutants on its path, which counts a diff's mutants a surface (#1183).
 fn probe_base_errors(nightly: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let input = nightly
@@ -1223,6 +1227,8 @@ fn probe_base_errors(nightly: &str) -> Vec<String> {
         "--probe-base \"$PROBE_BASE\"",
         "nightly_mutants.py probe-diff --base \"$PROBE_BASE\" --commit \"$COMMIT\"",
         "probe_skip: ${{ steps.diff.outputs.skip }}",
+        // #1183: the plan counts a diff's mutants with the cargo-mutants the job built.
+        "export PATH=\"$RUNNER_TEMP/tools/bin:$PATH\"\n          python3 .github/scripts/nightly_mutants.py plan",
     ] {
         if !nightly.contains(line) {
             errors.push(format!("nightly.yml: the source job lacks `{line}`"));
@@ -1327,6 +1333,78 @@ fn a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705() 
     assert_eq!(
         probe_base_errors(&built),
         ["nightly.yml source: `- name: Install Rust` runs on a diff that measures nothing"]
+    );
+}
+
+/// The probe's matrix line (#1183's fold): the plan writes the shards it plans as one line
+/// of the step's output, `matrix=` and the window's entries as compact JSON (each entry's
+/// `surface`, `shard`, `label`, `mutants` and `estimated_minutes`; its form pinned by
+/// `test_the_matrix_line_the_job_reads_has_one_form_1183` in
+/// `.github/scripts/test_nightly_mutants.py`), beside `shards=`; the pin job hands both on as
+/// its outputs, and the mutants job reads that line and no other as its matrix, gated on a
+/// count of none, so a probe of no shard runs no job.
+fn probe_matrix_reader_errors(nightly: &str, plan: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (line, whose) in [
+        (
+            "output.write(f\"matrix={json.dumps(result['matrix_window'], separators=(',', ':'))}\\n\")",
+            "nightly_mutants.py: the plan",
+        ),
+        (
+            "output.write(f\"shards={result['shards']}\\n\")",
+            "nightly_mutants.py: the plan",
+        ),
+    ] {
+        if !plan.contains(line) {
+            errors.push(format!("{whose} does not write `{line}`"));
+        }
+    }
+    let source = grown::job_text(nightly, "source");
+    for line in [
+        "      matrix: ${{ steps.plan.outputs.matrix }}\n",
+        "      shards: ${{ steps.plan.outputs.shards }}\n",
+    ] {
+        if !source.contains(line) {
+            errors.push(format!("nightly.yml source: no output `{}`", line.trim()));
+        }
+    }
+    let mutants = grown::job_text(nightly, "mutants");
+    for line in [
+        "        include: ${{ fromJSON(needs.source.outputs.matrix) }}\n",
+        "    if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}\n",
+    ] {
+        if !mutants.contains(line) {
+            errors.push(format!("nightly.yml mutants: does not read `{}`", line.trim()));
+        }
+    }
+    errors
+}
+
+#[test]
+fn the_mutants_job_reads_the_plan_s_matrix_line_1183() {
+    let nightly = read(".github/workflows/nightly.yml");
+    let plan = read(".github/scripts/nightly_mutants.py");
+    assert_eq!(
+        probe_matrix_reader_errors(&nightly, &plan),
+        Vec::<String>::new()
+    );
+    let unread = grown::in_job_by(&nightly, "mutants", |job| {
+        job.replacen(
+            "include: ${{ fromJSON(needs.source.outputs.matrix) }}",
+            "include: ${{ fromJSON(needs.source.outputs.matrix_tail) }}",
+            1,
+        )
+    });
+    assert_eq!(
+        probe_matrix_reader_errors(&unread, &plan),
+        ["nightly.yml mutants: does not read `include: ${{ fromJSON(needs.source.outputs.matrix) }}`"]
+    );
+    let unwritten = plan.replacen("separators=(',', ':'))}", "indent=1)}", 1);
+    assert_eq!(probe_matrix_reader_errors(&nightly, &unwritten).len(), 1);
+    let unpassed = nightly.replacen("      matrix: ${{ steps.plan.outputs.matrix }}\n", "", 1);
+    assert_eq!(
+        probe_matrix_reader_errors(&unpassed, &plan),
+        ["nightly.yml source: no output `matrix: ${{ steps.plan.outputs.matrix }}`"]
     );
 }
 
