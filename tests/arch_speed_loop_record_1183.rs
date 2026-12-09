@@ -86,7 +86,11 @@ const TIMING_NO_GATE: &str = "A timing on the quiet host is a confirmation,\nnev
 const UNSEEN: &str = "**What the counts cannot see.**";
 /// The three cases every row of a run is read by, and a narrowed run, each a phrase of the rule
 /// with the refusal its absence gives (#1348).
-const CASES: [(&str, &str); 8] = [
+const CASES: [(&str, &str); 9] = [
+    (
+        "The script names each such row, `NEW <row>` or `REMOVED <row>` in its\n  output and under `new` and `removed` in `stage1.json`, never as a refusal",
+        "the rule does not say the script names a new or removed row and no refusal",
+    ),
     (
         "- (a) A row that B holds alone is new, and a row that A holds alone is\n  removed: neither is compared, neither reads `SLOWER` and neither holds a\n  tag.",
         "the rule does not set apart a row one side holds",
@@ -283,6 +287,9 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
             }
             if rule.contains("is no reading: the pair is dispatched again") {
                 out.push("the rule still dispatches a row not exact again for ever".to_string());
+            }
+            if rule.contains("The script names each such row as a refusal") {
+                out.push("the rule still names a new or removed row as a refusal".to_string());
             }
             if !rule.contains("**A change that claims no speed.**") {
                 out.push("the rule does not read a change that claims no speed".to_string());
@@ -777,6 +784,11 @@ fn the_rule_judges_by_the_counts_and_a_timing_is_no_gate_1348() {
     for (phrase, why) in CASES {
         plants.push((phrase, "a row", why));
     }
+    plants.push((
+        "The script names each such row, `NEW <row>`",
+        "The script names each such row as a refusal. The script names each such row, `NEW <row>`",
+        "names a new or removed row as a refusal",
+    ));
     plants.push((
         "A heap count has no bound, since an allocation is never noise.",
         "A heap count has no bound, since an allocation is never noise. A row whose\ncounts are not exact on the run is no reading: the pair is dispatched again.",

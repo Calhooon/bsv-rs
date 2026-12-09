@@ -49,11 +49,19 @@ one and B's differs; `unstable` when a side's own runs disagree or A and A' disa
 is not exact for that row on this run: it is named apart with every reading and never read as
 moved or same). A row is unstable when any of its counts is, and else moved when any of its
 counts is. A claimed row that is unstable is a
-row the run cannot judge, and the run says so of it by name. A row that one side holds and
-another does not is refused, as is a row id that two benches of one side both read, a bench
-whose cell is missing, doubled or read at another commit (A' at A's), and cells read with
-another toolchain, another valgrind or another recipe: the run is then red and `stage1.json`
-names why. A moved row is information, never a failure: the workflow gates nothing.
+row the run cannot judge, and the run says so of it by name.
+
+A row that B alone holds is new and a row that A and A' alone hold is removed (`docs/SPEED-LOOP.md`,
+case (a); `RELEASING.md` step 4): neither is compared, each is named (`NEW <row>`, `REMOVED
+<row>`, and in `stage1.json` under `new` and `removed`), and neither is a refusal, so a run whose
+only finding is such rows exits 0. A row is so named only where every cell of its bench was
+found, one a side: a row that one read of a side holds and the other does not (A without A', or
+A' without A) is a missing cell, not a new row, and is refused, as is a row id that two benches
+of one side both read, a bench whose cell is missing, doubled or read at another commit (A' at
+A's), and cells read with another toolchain, another valgrind or another recipe: the run is then
+red and `stage1.json` names why. A claimed row that is new or removed cannot be compared, and the
+run says so of it by name. A moved row is information, never a failure: the workflow gates
+nothing.
 
     python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree> [--only '<bench>; <bench>']
     python3 -B .github/scripts/speed_stage1.py measure --tree <tree> --bench <name>
@@ -67,8 +75,11 @@ workflow's `benches` input) names bench targets, those alone, the others printed
 name that is no bench target the stage reads is refused, exit 1, naming the targets that exist.
 `measure` builds one bench of the tree, lists its rows and runs each under both tools, writing
 one cell. `compare` reads every cell of the planned benches, writes `stage1.json` (the benches
-left out under `not_run`, the claimed rows no counted bench holds under `claimed_not_read`) and
-exits 1 naming each refusal, 0 otherwise.
+left out under `not_run`, the new and removed rows under `new` and `removed`, the claimed rows
+of those under `claimed_one_side`, the claimed rows no counted bench holds under
+`claimed_not_read`) and exits 1 naming each refusal, 0 otherwise. A bench target that B's
+manifest no longer declares is not counted at all (the plan reads B's manifest), so none of its
+rows is named: its rows are the removed list, named by the reader from A's run or A's bench list.
 """
 
 from __future__ import annotations
@@ -435,13 +446,19 @@ def compare(
     not_run: list[str] | None = None,
 ) -> dict[str, Any]:
     """`stage1.json` from the cells: every row's counts on A, B and A', the moved rows, the
-    unstable rows, the claimed rows the run cannot judge, the claimed rows no counted bench
-    holds, the rows whose counts hold their setup, and every refusal."""
+    unstable rows, the claimed rows the run cannot judge, the new and removed rows, the claimed
+    rows no counted bench holds, the rows whose counts hold their setup, and every refusal."""
     refused: list[str] = []
     with_setup: set[str] = set()
+    # the benches whose cell was found once on every side, and the benches each row was read in:
+    # a row one side alone holds is new or removed only where its bench is whole
+    whole: set[str] = set()
+    read_in: dict[str, set[str]] = {}
     sides: dict[str, dict[str, dict[str, list[int]]]] = {side: {} for side in SIDES}
     tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set()}
     for bench in benches:
+        if all(len([c for c in cells if c["bench"] == bench and c["side"] == side]) == 1 for side in SIDES):
+            whole.add(bench)
         for side in SIDES:
             found = [c for c in cells if c["bench"] == bench and c["side"] == side]
             if len(found) != 1:
@@ -454,6 +471,7 @@ def compare(
             for key in tools:
                 tools[key].add(str(cell.get(key)))
             for row, counts in cell["rows"].items():
+                read_in.setdefault(row, set()).add(bench)
                 if row in sides[side]:
                     refused.append(f"{row} on {side}: read in two benches")
                     continue
@@ -467,8 +485,17 @@ def compare(
     rows: dict[str, Any] = {}
     moved: list[str] = []
     unstable: list[str] = []
+    new: list[str] = []
+    removed: list[str] = []
     names = {"base": "A", "head": "B", "again": "A'"}
     for row in sorted(read):
+        held = [side for side in SIDES if row in sides[side]]
+        if read_in[row] <= whole and held == ["head"]:
+            new.append(row)
+            continue
+        if read_in[row] <= whole and held == ["base", "again"]:
+            removed.append(row)
+            continue
         missing = [names[side] for side in SIDES if row not in sides[side]]
         if missing:
             refused.append(f"{row}: not read on {', '.join(missing)}")
@@ -497,6 +524,9 @@ def compare(
         "moved_unclaimed": [row for row in moved if row not in claimed],
         "unstable": unstable,
         "cannot_judge": [row for row in claimed if row in unstable],
+        "new": new,
+        "removed": removed,
+        "claimed_one_side": [row for row in claimed if row in new or row in removed],
         "claimed_not_read": [row for row in claimed if row not in read],
         "setup_counted": [row for row in rows if row in with_setup],
         "refused": refused,
@@ -519,7 +549,10 @@ def cmd_compare(args: argparse.Namespace) -> int:
     result = compare(read_cells(Path(args.cells)), args.base, args.head, benches, claimed, not_run)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"rows read on A, B and A': {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}")
+    print(
+        f"rows read on A, B and A': {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}; "
+        f"new: {len(result['new'])}; removed: {len(result['removed'])}"
+    )
     for bench in result["not_run"]:
         print(f"NOT RUN {bench}: the benches input does not name it, so none of its rows is read")
     for row in result["moved"]:
@@ -542,6 +575,13 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"UNSTABLE {row}: {readings}")
     for row in result["cannot_judge"]:
         print(f"CANNOT JUDGE {row}: the change claims this row, and its counts are not exact on this run (its readings under UNSTABLE)")
+    for row in result["new"]:
+        print(f"NEW {row}: read on B alone, so not compared")
+    for row in result["removed"]:
+        print(f"REMOVED {row}: read on A and A' alone, so not compared")
+    for row in result["claimed_one_side"]:
+        kind = "new, read on B alone" if row in result["new"] else "removed, read on A and A' alone"
+        print(f"CANNOT COMPARE {row}: the rows input claims it, and it is {kind}, so it has no count on the other side")
     for row in result["claimed_not_read"]:
         print(f"NOT READ {row}: the rows input claims it and no counted bench holds it")
     for reason in result["refused"]:

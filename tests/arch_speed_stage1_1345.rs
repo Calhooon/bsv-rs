@@ -442,7 +442,7 @@ const STEP_4_READING: &str = "One reading holds a tag (#1348): the stage-1 count
 /// The step's other holds, each a phrase of its text: the base's script and its kind, a run of
 /// every target, the three cases a row is read by (a row one side holds, a row not exact, every
 /// other row by the rule's bounds), a stated row, and the timing comparisons that hold no tag.
-const STEP_4_HOLDS: [(&str, &str); 15] = [
+const STEP_4_HOLDS: [(&str, &str); 16] = [
     (
         "save that the head's own tag is excepted",
         "the step does not say what differs from the semver job's baseline",
@@ -456,8 +456,12 @@ const STEP_4_HOLDS: [(&str, &str); 15] = [
         "the step does not set apart a row one side holds",
     ),
     (
-        "a run whose refusals name such rows alone is read for every other row",
+        "so a run whose only finding is such rows is green and is read for every other row",
         "the step does not read the rest of a run that names a new or removed row",
+    ),
+    (
+        "`NEW <row>` or `REMOVED <row>` in its output and under `new` and `removed` in `stage1.json`, never as a refusal",
+        "the step does not say how the script names a new or removed row",
     ),
     (
         "a bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list",
@@ -507,8 +511,13 @@ const STEP_4_HOLDS: [(&str, &str); 15] = [
 
 /// What step 4 said until #1348: `bench.yml`'s A/B as the gate, against the newest `v*` tag; and
 /// what it said before the three cases: a row not exact dispatched again for ever, and a parity
-/// with the semver job's baseline it did not hold.
-const STEP_4_OLD: [(&str, &str); 4] = [
+/// with the semver job's baseline it did not hold; and what it said until the script named a new
+/// or removed row itself: such a row a refusal of the run.
+const STEP_4_OLD: [(&str, &str); 5] = [
+    (
+        "The run names each such row as a refusal",
+        "still names a new or removed row as a refusal",
+    ),
     (
         "Its `Benchmark Regression Check` is the gate",
         "still reads the timing A/B as a gate",
@@ -606,6 +615,10 @@ fn releasing_step_4_holds_a_tag_by_the_counts_against_the_last_published_release
         (
             "with no `benches` input",
             "-f benches='<target>' with no `benches` input",
+        ),
+        (
+            "The script names each such row, `NEW <row>`",
+            "The run names each such row as a refusal (`<row>: not read on ...`), The script names each such row, `NEW <row>`",
         ),
     ] {
         let planted = releasing.replacen(phrase, needle, 1);

@@ -330,9 +330,9 @@ class BenchesInput(unittest.TestCase):
             self.assertEqual(record["claimed_not_read"], [elsewhere])
 
 
-class RunRow(unittest.TestCase):
-    """One row run under a stand-in for valgrind on PATH, which writes the tool's documented
-    output where it is told to and prints what Criterion's test mode prints."""
+class StandInValgrind(unittest.TestCase):
+    """A stand-in for valgrind on PATH, which writes the tool's documented output where it is
+    told to and prints what Criterion's test mode prints."""
 
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()
@@ -382,6 +382,10 @@ class RunRow(unittest.TestCase):
     def tearDown(self) -> None:
         os.environ["PATH"] = self.path
         self.dir.cleanup()
+
+
+class RunRow(StandInValgrind):
+    """One row run under the stand-in for valgrind."""
 
     def test_both_tools_give_their_counts(self) -> None:
         exe = self.root / "script_bench"
@@ -460,6 +464,77 @@ class RunRow(unittest.TestCase):
         self.assertEqual((got["absent"], got["rows"], got["setup_counted"]), (True, {}, []))
 
 
+# The rows two release runs counted on B alone (#1348's reading of a release): nine of one bench
+# both commits declare, and the two of a bench target the base's manifest does not declare.
+RELEASE_NEW_ROWS = [
+    "Script Parsing/Script::chunks (1,000 OP_PUSHDATA1 pushes of 100 bytes)",
+    "Script Parsing/Script::chunks (1,000 OP_PUSHDATA2 pushes of 100 bytes)",
+    "Script Parsing/Script::chunks (1,000 OP_PUSHDATA4 pushes of 100 bytes)",
+    "Script Parsing/Script::chunks (1,000 pushes of 32 bytes)",
+    "Script Parsing/Script::chunks (10,000 one-byte opcodes)",
+    "Script Parsing/Script::truncated_push (1,000 OP_PUSHDATA1 pushes of 100 bytes)",
+    "Script Parsing/Script::truncated_push (1,000 OP_PUSHDATA2 pushes of 100 bytes)",
+    "Script Parsing/Script::truncated_push (1,000 OP_PUSHDATA4 pushes of 100 bytes)",
+    "Script Parsing/Script::truncated_push (1,000 pushes of 32 bytes)",
+    "beef_payment/common",
+    "beef_payment/large",
+]
+
+
+class ReleaseNewRows(StandInValgrind):
+    """The eleven new rows of two release runs, their cells written by the script's own
+    `measure` and read by its own `compare`: named new, and the run exits 0."""
+
+    def lister(self, name: str, rows: list[str]) -> Path:
+        exe = self.root / name
+        listing = "".join(f"printf '%s: benchmark\\n' '{row}'\n" for row in rows)
+        exe.write_text(f"#!/bin/sh\n{listing}", encoding="utf-8")
+        exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+        return exe
+
+    def test_the_release_runs_new_rows_are_named_and_the_run_exits_0(self) -> None:
+        trees = {"base": self.root / "tree-a", "head": self.root / "tree-b"}
+        trees["again"] = trees["base"]
+        trees["base"].mkdir()
+        trees["head"].mkdir()
+        manifest = '[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n'
+        (trees["base"] / "Cargo.toml").write_text(manifest, encoding="utf-8")
+        (trees["head"] / "Cargo.toml").write_text(manifest + '\n[[bench]]\nname = "beef_payment"\n', encoding="utf-8")
+        exes = {
+            (trees["base"], "script_bench"): self.lister("script_bench-a", [ROW, OTHER]),
+            (trees["head"], "script_bench"): self.lister("script_bench-b", [ROW, OTHER, *RELEASE_NEW_ROWS[:9]]),
+            (trees["head"], "beef_payment"): self.lister("beef_payment-b", RELEASE_NEW_ROWS[9:]),
+        }
+        cells = self.root / "cells"
+        with (
+            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench: exes[(tree, bench)]),
+            mock.patch.object(speed_stage1, "build_shim"),
+            mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+            mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
+            redirect_stdout(io.StringIO()),
+        ):
+            for bench in ("script_bench", "beef_payment"):
+                for side in speed_stage1.SIDES:
+                    argv = ["measure", "--tree", str(trees[side]), "--bench", bench, "--side", side]
+                    argv += ["--sha", B if side == "head" else A, "--scratch", str(self.root / "scratch")]
+                    argv += ["--output", str(cells / f"{bench}-{side}.json")]
+                    self.assertEqual(speed_stage1.main(argv), 0)
+        output = self.root / "stage1.json"
+        argv = ["compare", "--cells", str(cells), "--base", A, "--head", B]
+        argv += ["--benches", '["script_bench", "beef_payment"]', "--output", str(output)]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = speed_stage1.main(argv)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertNotIn("::error::", out.getvalue())
+        for row in RELEASE_NEW_ROWS:
+            self.assertIn(f"NEW {row}: read on B alone, so not compared\n", out.getvalue())
+        written = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(written["new"], sorted(RELEASE_NEW_ROWS))
+        self.assertEqual((written["removed"], written["refused"], written["verdict"]), ([], [], "read"))
+        self.assertEqual(sorted(written["rows"]), sorted([ROW, OTHER]))
+
+
 class ClaimedRows(unittest.TestCase):
     def test_an_id_holding_spaces_and_commas_is_one_row(self) -> None:
         sighash = "Sighash/compute_sighash (5 inputs, 5 outputs)"
@@ -510,18 +585,58 @@ class Compare(unittest.TestCase):
         self.assertEqual(result["moved"], [ROW])
         self.assertEqual(result["moved_unclaimed"], [])
 
-    def test_a_row_missing_on_one_side_is_refused(self) -> None:
-        result = self.judge(UNCHANGED, {ROW: UNCHANGED[ROW]})
+    def test_a_row_missing_on_one_read_of_a_side_is_refused(self) -> None:
+        # A holds the row and A' does not, or the reverse: a missing cell, never a new row
+        result = self.judge(UNCHANGED, UNCHANGED, again_rows={ROW: UNCHANGED[ROW]})
         self.assertEqual(result["verdict"], "refused")
-        self.assertIn(f"{OTHER}: not read on B", result["refused"])
+        self.assertIn(f"{OTHER}: not read on A'", result["refused"])
+        self.assertEqual((result["new"], result["removed"]), ([], []))
         result = self.judge({ROW: UNCHANGED[ROW]}, UNCHANGED, again_rows=UNCHANGED)
         self.assertIn(f"{OTHER}: not read on A", result["refused"])
         self.assertNotIn(OTHER, result["rows"])
+        self.assertEqual((result["new"], result["removed"]), ([], []))
+        # A' alone holds it, or A alone: refused, neither new nor removed
+        result = self.judge({ROW: UNCHANGED[ROW]}, {ROW: UNCHANGED[ROW]}, again_rows=UNCHANGED)
+        self.assertIn(f"{OTHER}: not read on A, B", result["refused"])
+        result = self.judge(UNCHANGED, {ROW: UNCHANGED[ROW]}, again_rows={ROW: UNCHANGED[ROW]})
+        self.assertIn(f"{OTHER}: not read on B, A'", result["refused"])
+        self.assertEqual((result["new"], result["removed"]), ([], []))
 
-    def test_a_bench_absent_on_one_side_refuses_its_rows(self) -> None:
-        result = self.judge({}, UNCHANGED, base_cell=cell("base", {}, absent="true"), again_rows=UNCHANGED)
+    def test_a_row_b_alone_holds_is_new_and_not_refused(self) -> None:
+        result = self.judge({ROW: UNCHANGED[ROW]}, UNCHANGED)
+        self.assertEqual(result["new"], [OTHER])
+        self.assertEqual(result["removed"], [])
+        self.assertEqual(result["refused"], [])
+        self.assertEqual(result["verdict"], "read")
+        self.assertNotIn(OTHER, result["rows"])
+
+    def test_a_row_a_and_a_prime_alone_hold_is_removed_and_not_refused(self) -> None:
+        result = self.judge(UNCHANGED, {ROW: UNCHANGED[ROW]})
+        self.assertEqual(result["removed"], [OTHER])
+        self.assertEqual(result["new"], [])
+        self.assertEqual(result["refused"], [])
+        self.assertEqual(result["verdict"], "read")
+
+    def test_a_bench_absent_on_one_side_names_its_rows_new(self) -> None:
+        absent = cell("base", {}, absent="true")
+        result = self.judge({}, UNCHANGED, base_cell=absent, again_cell=cell("again", {}, absent="true"))
+        self.assertEqual(result["new"], sorted(UNCHANGED))
+        self.assertEqual(result["refused"], [])
+
+    def test_a_row_of_a_bench_whose_cell_is_missing_is_not_named_new(self) -> None:
+        # B's cell of the bench read, A's and A' missing: refused for the cells, its rows not new
+        result = speed_stage1.compare([cell("head", UNCHANGED)], A, B, ["script_bench"], [])
+        self.assertEqual(result["new"], [])
         self.assertEqual(result["verdict"], "refused")
-        self.assertEqual(len(result["refused"]), 2)
+        self.assertIn(f"{ROW}: not read on A, A'", result["refused"])
+
+    def test_new_and_removed_rows_beside_a_moved_row(self) -> None:
+        third = "Script Parsing/Script::chunks (10,000 one-byte opcodes)"
+        base = {ROW: UNCHANGED[ROW], OTHER: UNCHANGED[OTHER]}
+        head = {ROW: PLANTED[ROW], third: counts(9000, 1, 8)}
+        result = self.judge(base, head)
+        self.assertEqual((result["moved"], result["new"], result["removed"]), ([ROW], [third], [OTHER]))
+        self.assertEqual(result["refused"], [])
 
     def test_a_count_that_disagrees_with_itself_is_unstable_not_moved(self) -> None:
         noisy = {ROW: {"instructions": [1873, 1874], "blocks": [2, 2], "bytes": [50, 50]}, OTHER: UNCHANGED[OTHER]}
@@ -598,12 +713,58 @@ class Compare(unittest.TestCase):
             self.assertIn(f"MOVED {ROW}: instructions 1873 to 1960, blocks 2 to 3, bytes 50 to 66\n", out.getvalue())
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["claimed"], ["x", ROW])
 
-            (cells / "head.json").write_text(json.dumps(cell("head", {ROW: PLANTED[ROW]})), encoding="utf-8")
+            (cells / "again.json").write_text(json.dumps(cell("again", {ROW: UNCHANGED[ROW]})), encoding="utf-8")
             out = io.StringIO()
             with redirect_stdout(out):
                 code = speed_stage1.main([*args, "--output", str(output)])
             self.assertEqual(code, 1)
-            self.assertIn(f"::error::refused: {OTHER}: not read on B", out.getvalue())
+            self.assertIn(f"::error::refused: {OTHER}: not read on A'", out.getvalue())
+
+    def run_command(self, base: dict, head: dict, rows: str = "") -> tuple[int, str, dict]:
+        with tempfile.TemporaryDirectory() as folder:
+            cells = Path(folder) / "cells"
+            cells.mkdir()
+            for side, found in (("base", base), ("head", head), ("again", base)):
+                (cells / f"{side}.json").write_text(json.dumps(cell(side, found)), encoding="utf-8")
+            output = Path(folder) / "stage1.json"
+            args = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]']
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = speed_stage1.main([*args, "--rows", rows, "--output", str(output)])
+            return code, out.getvalue(), json.loads(output.read_text(encoding="utf-8"))
+
+    def test_new_rows_alone_exit_0_and_are_listed(self) -> None:
+        code, out, written = self.run_command({ROW: UNCHANGED[ROW]}, UNCHANGED)
+        self.assertEqual(code, 0)
+        self.assertIn(f"NEW {OTHER}: read on B alone, so not compared", out)
+        self.assertNotIn("::error::", out)
+        self.assertEqual((written["new"], written["removed"], written["refused"]), ([OTHER], [], []))
+
+    def test_removed_rows_alone_exit_0_and_are_listed(self) -> None:
+        code, out, written = self.run_command(UNCHANGED, {ROW: UNCHANGED[ROW]})
+        self.assertEqual(code, 0)
+        self.assertIn(f"REMOVED {OTHER}: read on A and A' alone, so not compared", out)
+        self.assertNotIn("::error::", out)
+        self.assertEqual((written["new"], written["removed"], written["refused"]), ([], [OTHER], []))
+
+    def test_new_and_removed_rows_with_a_moved_row_exit_as_the_moved_row_does(self) -> None:
+        third = "Script Parsing/Script::chunks (10,000 one-byte opcodes)"
+        code, out, written = self.run_command(UNCHANGED, {ROW: PLANTED[ROW], third: counts(9000, 1, 8)})
+        self.assertEqual(code, 0)
+        self.assertIn(f"MOVED {ROW}: instructions 1873 to 1960, blocks 2 to 3, bytes 50 to 66 (not claimed)", out)
+        self.assertIn(f"NEW {third}: read on B alone, so not compared", out)
+        self.assertIn(f"REMOVED {OTHER}: read on A and A' alone, so not compared", out)
+        self.assertIn("new: 1; removed: 1", out)
+        self.assertEqual((written["moved"], written["new"], written["removed"]), ([ROW], [third], [OTHER]))
+
+    def test_a_claimed_new_or_removed_row_is_answered_in_words(self) -> None:
+        third = "Script Parsing/Script::chunks (10,000 one-byte opcodes)"
+        code, out, written = self.run_command(UNCHANGED, {ROW: UNCHANGED[ROW], third: counts(9000, 1, 8)}, rows=f"{third}; {OTHER}")
+        self.assertEqual(code, 0)
+        self.assertIn(f"CANNOT COMPARE {third}: the rows input claims it, and it is new, read on B alone", out)
+        self.assertIn(f"CANNOT COMPARE {OTHER}: the rows input claims it, and it is removed, read on A and A' alone", out)
+        self.assertEqual(written["claimed_one_side"], [third, OTHER])
+        self.assertEqual(written["claimed_not_read"], [])
 
 
 class OneRecipe(unittest.TestCase):
