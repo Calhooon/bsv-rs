@@ -178,6 +178,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_pushdrop_lock_with_wallet", 19, 0),
     ("fuzz_pushdrop_unlock_owned_wallet", 22, 0),
     ("fuzz_registry_record", 37, 0),
+    ("fuzz_script_asm", 28, 0),
     ("fuzz_script_cursor", 10, 0),
     ("fuzz_script_into_source_bytes", 10, 0),
     ("fuzz_script_numbers", 11, 0),

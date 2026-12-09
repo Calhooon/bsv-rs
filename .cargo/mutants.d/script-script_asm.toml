@@ -2,8 +2,9 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/script_asm.rs:73:37, `<` to `<=` in Script::from_asm (#603 shard A, PR #639;
-  # 71:37 before #723's comment, script.rs:91:37 before #634 moved the ASM code, 94:33 before
+  # src/script/script_asm.rs:155:21, `<` to `<=` in asm_hex_push (#603 shard A, PR #639;
+  # 77:37 in Script::from_asm before #1323 moved the arm to asm_hex_push, 71:37 before
+  # #723's comment, script.rs:91:37 before #634 moved the ASM code, 94:33 before
   # #639's fold). The comparison
   # bounds a hex token's direct push against OP_PUSHDATA1: at 76, the one length where the two
   # branches differ, `len as u8` is 0x4c, OP_PUSHDATA1 itself, so both write the same chunk
@@ -12,5 +13,5 @@ exclude_re = [
   # cold read with lengths 70 to 80 in five ASM shapes (0.97), the adversarial read with every
   # length 0 to 80 and 255, 256, 65535, 65536 through from_asm, to_binary, to_asm and the
   # interpreter byte-identical (EQUIVALENT, 0.99), the rule read (EQUIVALENT, 0.97).
-  '^src/script/script_asm\.rs:77:37: replace < with <= in Script::from_asm$',
+  '^src/script/script_asm\.rs:155:21: replace < with <= in asm_hex_push$',
 ]

@@ -1028,6 +1028,7 @@ jobs:
           - fuzz_pushdrop_lock_with_wallet
           - fuzz_pushdrop_unlock_owned_wallet
           - fuzz_registry_record
+          - fuzz_script_asm
           - fuzz_script_cursor
           - fuzz_script_into_source_bytes
           - fuzz_script_numbers
