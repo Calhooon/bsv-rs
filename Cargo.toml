@@ -4,7 +4,7 @@ version = "0.9.4"
 edition = "2021"
 # the lowest toolchain the library builds on (1.87 refuses slice::as_chunks); the gate's msrv job (bsv-stack-lean #139)
 rust-version = "1.88"
-description = "BSV SDK for Rust: primitives, the script interpreter, transactions and BEEF/SPV, BRC-42 wallets, BRC-103 auth, the overlay network. Ported from the TypeScript SDK, for native targets and wasm32."
+description = "A zero-unsafe Rust SDK for BSV whose Script interpreter is checked against a Lean specification of the node before every release: keys and cryptography, Script, transactions, streaming BEEF and SPV, BRC-100 wallets, BRC-103 authentication and overlay clients, on native targets and wasm32."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Calhooon/bsv-rs"
 documentation = "https://docs.rs/bsv-rs"
@@ -329,6 +329,10 @@ required-features = ["wallet", "http"]
 
 # The README's code blocks ARE these files (tests/readme_examples.rs pins the
 # bytes); `cargo build --examples --all-features` compiles every one.
+[[example]]
+name = "quickstart"
+required-features = ["script"]
+
 [[example]]
 name = "keys"
 required-features = ["primitives"]

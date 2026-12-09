@@ -1,1 +1,1 @@
-| `readme_examples.rs` | 1 | default | none | Every ```rust block of `README.md` that names an `examples/<name>.rs` file equals that file byte for byte, and every example appears in the README |
+| `readme_examples.rs` | 2 | default | none | Every ```rust block of `README.md` that names an `examples/<name>.rs` file equals that file byte for byte; every example is shown or linked (`](examples/<name>.rs)`), at most two shown in full; the README's first Rust block is the quick start, `examples/quickstart.rs` under `## Quick start`, in at most a dozen lines |

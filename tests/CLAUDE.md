@@ -288,7 +288,7 @@ Transaction test vectors in `tests/transaction/vectors/`:
 - **`registry_definition_checks.rs`** — The three resolves return a definition only when its fields pass the reference client's definition checks and it answers the query asked; recorded against `vectors/registry_definition_checks.json`
 
 ### Documentation (default features)
-- **`readme_examples.rs`** — The README's ```rust blocks that name an `examples/<name>.rs` file are those files byte for byte, and every example file appears in the README
+- **`readme_examples.rs`**: The README's ```rust blocks that name an `examples/<name>.rs` file are those files byte for byte, every example file is shown or linked, at most two are shown in full, and the quick start is `examples/quickstart.rs` in at most a dozen lines
 - **`front_page.rs`**: The README's first screen, each marked sentence worked out again from its producer in the tree, no version before the examples, the `cargo add` install line, the front files and the manifest's page fields; since #849 the security page's sentences on where an advisory is published and its closed table of the six advisories published through 2026-11-13, and since its fold of 2026-11-15 what is true of CVE ids (the six requests with their days, no rule claimed for a later advisory)
 
 ### Profiling (`dhat-profiling` feature)

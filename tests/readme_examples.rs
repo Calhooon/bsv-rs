@@ -2,11 +2,13 @@
 //!
 //! Every ```rust block in `README.md` that opens with a `// examples/<name>.rs`
 //! line must equal the body of that file (its doc block and lint attribute stripped),
-//! and every example file must appear in the README. The examples are
-//! compiled by `cargo build --examples --all-features` (CI), so a README
-//! snippet can never drift from something that builds. Edit the example file,
-//! then paste it into the README under its marker line; this test names the
-//! first divergent line.
+//! and every example file is either shown so or linked from the README
+//! (`](examples/<name>.rs)`). The quick start of the first screen is
+//! `examples/quickstart.rs` in at most a dozen lines, the README's first Rust block, and
+//! at most two examples are shown in full. The examples are compiled by
+//! `cargo build --examples --all-features` (CI), so a README snippet can never drift from
+//! something that builds. Edit the example file, then paste it into the README under its
+//! marker line; this test names the first divergent line.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::fs;
@@ -103,10 +105,55 @@ fn every_readme_snippet_is_an_example_file_and_every_example_is_in_the_readme() 
         }
         seen.push(name.clone());
     }
+    let shown = seen.len();
     seen.sort();
     seen.dedup();
+    assert_eq!(seen.len(), shown, "an example is shown twice in the README");
+    for name in &example_files {
+        let linked = readme.contains(&format!("](examples/{name}.rs)"));
+        assert!(
+            seen.contains(name) || linked,
+            "examples/{name}.rs is neither shown nor linked in the README"
+        );
+    }
+    assert!(
+        shown <= SHOWN_IN_FULL,
+        "the README shows {shown} examples in full; at most {SHOWN_IN_FULL}, the rest linked"
+    );
+}
+
+/// How many examples the README shows in full: the quick start and one more.
+const SHOWN_IN_FULL: usize = 2;
+/// The quick start's bound, in lines of Rust.
+const QUICK_START_LINES: usize = 12;
+
+#[test]
+fn the_quick_start_is_the_quickstart_example_in_at_most_a_dozen_lines() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = fs::read_to_string(root.join("README.md")).unwrap();
+    let blocks = readme_blocks(&readme);
+    let (name, body) = blocks.first().expect("the README shows no example");
     assert_eq!(
-        seen, example_files,
-        "every example file must be in the README exactly once"
+        name, "quickstart",
+        "the README's first Rust block is examples/{name}.rs, not the quick start"
+    );
+    assert_eq!(
+        body,
+        &example_body(&root.join("examples/quickstart.rs")),
+        "the quick start is not examples/quickstart.rs"
+    );
+    let lines = body.lines().count();
+    assert!(
+        lines <= QUICK_START_LINES,
+        "the quick start is {lines} lines of Rust; at most {QUICK_START_LINES}"
+    );
+    let quick = readme
+        .find("\n## Quick start\n")
+        .expect("no `## Quick start`");
+    let block = readme.find("// examples/quickstart.rs").unwrap();
+    let next = readme[quick + 1..].find("\n## ").map(|e| e + quick + 1);
+    assert!(
+        block > quick && next.is_none_or(|n| block < n),
+        "the quick start's block is not under `## Quick start`"
     );
 }
