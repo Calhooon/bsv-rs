@@ -5,7 +5,9 @@
 //! - its trigger: `workflow_dispatch` alone, with the inputs `base` and `head` required and
 //!   `rows` and `benches` beside them, so no pull request, push, tag, schedule or call starts
 //!   it; the plan hands `benches` to the script, and the comparison is told the benches the
-//!   plan left out;
+//!   plan left out; the input `narrow` fills an empty `benches` with the targets the change can
+//!   reach (`speed_stage1.py affected`), and the input `codegen_units` reaches the build of every
+//!   side through the one `measure` line;
 //! - its permissions: none at the workflow's level, and in each job `contents: read` alone; no
 //!   line reads a secret and no job dispatches a workflow;
 //! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure` on three
@@ -52,9 +54,14 @@ const DECIDING: &[(&str, &str)] = &[
         "sudo apt-get install -y --no-install-recommends valgrind",
     ),
     (
+        "plan",
+        "speed_stage1.py affected --repo . \"$BASE\" \"$HEAD\"",
+    ),
+    (
         "counts",
         "../guards/.github/scripts/speed_stage1.py measure",
     ),
+    ("counts", "--codegen-units \"$CODEGEN_UNITS\""),
     ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
     ("stage1", "--not-run \"$NOT_RUN\""),
@@ -109,7 +116,7 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
             ));
         }
     }
-    for input in ["rows", "benches"] {
+    for input in ["rows", "benches", "narrow", "codegen_units"] {
         if !text.contains(&format!("      {input}:\n")) {
             errors.push(format!("{FILE}: no input `{input}`"));
         }
@@ -258,6 +265,28 @@ fn a_trigger_or_an_input_changed_is_refused_1345() {
     refused(
         &planted(|t| t.replacen("      benches:\n", "      targets:\n", 1)),
         "no input `benches`",
+    );
+    refused(
+        &planted(|t| t.replacen("      narrow:\n", "      reach:\n", 1)),
+        "no input `narrow`",
+    );
+    refused(
+        &planted(|t| t.replacen("      codegen_units:\n", "      units:\n", 1)),
+        "no input `codegen_units`",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "speed_stage1.py affected --repo . \"$BASE\" \"$HEAD\"",
+                "speed_stage1.py benches",
+                1,
+            )
+        }),
+        "plan: no longer runs `speed_stage1.py affected",
+    );
+    refused(
+        &planted(|t| t.replacen(" --codegen-units \"$CODEGEN_UNITS\"", "", 1)),
+        "counts: no longer runs `--codegen-units",
     );
     refused(
         &planted(|t| t.replacen(" --only=\"$ONLY\"", "", 1)),
@@ -786,7 +815,7 @@ fn the_bench_map_names_every_target_and_every_module_1348() {
     let manifest = fs::read_to_string(root().join("Cargo.toml")).expect("Cargo.toml");
     let src = root().join("src");
     assert_eq!(map_refusals(&readme, &manifest, &src), Vec::<String>::new());
-    let row = "| `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` |\n";
+    let row = "| `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |\n";
     assert!(readme.contains(row), "the plant's anchor: {row}");
     refused(
         &map_refusals(&readme.replacen(row, "", 1), &manifest, &src),

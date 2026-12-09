@@ -80,6 +80,75 @@ of those under `claimed_one_side`, the claimed rows no counted bench holds under
 `claimed_not_read`) and exits 1 naming each refusal, 0 otherwise. A bench target that B's
 manifest no longer declares is not counted at all (the plan reads B's manifest), so none of its
 rows is named: its rows are the removed list, named by the reader from A's run or A's bench list.
+
+    python3 -B .github/scripts/speed_stage1.py affected [--repo <clone>] <base> <head>
+    python3 -B .github/scripts/speed_stage1.py verdict <stage1.json>
+
+`affected` names the bench targets a change can reach, from the map of `benches/README.md` ("Which
+benches reach which modules") as it stands at `<head>`, read through git and never copied here,
+and prints the list the workflow's `benches` input takes: the targets separated by `; `, in the
+order of `<head>`'s manifest, less the ones `EXCLUDED` holds; `none` when the change touches no
+measured code, or only code that excluded targets alone reach; `every target` when it touches a
+subtree of `src/` the map's table does not name (`src/util/`, `src/error.rs`, `src/lib.rs`, a
+module no row lists), as the map cannot place it. Outside `src/`:
+
+- a change to an input of every build (`BUILD_INPUTS`: the manifest, the lock file, the build
+  script, the toolchain file; anything under `.cargo/`) reaches every target;
+- a change to a file a bench target's build reads (its root, `benches/<name>.rs` or the manifest's
+  `path`, and every module file the root declares, to every depth: `benches/support/`,
+  `benches/wire_codec/`, a file under `tests/` a `#[path]` names), read at both commits, reaches
+  the targets that read it;
+- a change to a file a bench target reads when it runs, as the map's third column lists it for
+  that target (`bench_reads`: the file, or a file under a folder written with its `/`, read at
+  both commits: `tests/fixtures/wire/`, the recordings `wire_codec` decodes), reaches that target;
+- any other file under `benches/` but a document and `BENCH_RECORDS` reaches every target, as the
+  script cannot tell which target reads it; any other path outside `src/` reaches none.
+
+The script's tests hold the third column to the sources (`unlisted_reads`): a path of the tree a
+bench target's source names in a string literal (a `CARGO_MANIFEST_DIR` join, an `include_str!`
+or `include_bytes!`, a path it opens) that the column does not list for it is refused.
+
+Measured code is a path under `src/` that the library build compiles, by these rules:
+
+- a document under `src/` (a `.md` file) is not; any other file under `src/` is (a word list a
+  module reads with `include_str!` among them);
+- a test module is not: a file holding `#![cfg(test)]`, a file a `#[cfg(test)]` declaration
+  names (`#[cfg(test)] #[path = "x_tests.rs"] mod x_tests;`, or by the module's default path),
+  and every file such a file declares, read at both commits; a file is test code only when
+  every declaration of it is, so one a measured file also declares plainly is measured;
+- inside a file that is measured, a hunk is not measured when every line it adds or removes is
+  blank or a comment (`//`, `///`, `//!`), or lies inside an inline `#[cfg(test)] mod name { .. }`
+  block of the side it is on, its `#[cfg(test)]` line apart (adding or removing that line is
+  measured); any other line is measured, a block comment among them; a mode change of a measured
+  file is measured.
+
+Four doubts the scan does not see: a line of a multi-line string literal that is blank or opens
+with `//` is read as a comment, a block comment is read to its first `*/` (a nested one ends
+early), a bench that reads a file of the tree through a path built at run time from data or
+read from a variable of the environment, which no literal of its source names, and an
+`include_str!` or `include_bytes!` whose relative literal stands on a line after the macro's,
+which is read from the repository's root. A path a format literal builds with a placeholder
+(`format!("tests/fixtures/{name}.json")`) names no path whole, so the scan matches none.
+
+A deleted file is judged by `<base>`'s text and an added one by `<head>`'s; a rename is read as
+the deletion and the addition. Every other doubt reads as measured, so the list is a bound but for
+those four: a target it leaves out cannot move.
+
+`verdict` reads a `stage1.json` and prints one line, `rows <n> moved <n> faster <n> slower <n>
+new <n> removed <n>`, then `SLOWER <row>: ...` for each slower row, `NOT EXACT <row>` for each
+row the run could not judge, `NO TARGET COUNTED: ...` when the run counted no bench target and
+`REFUSED <reason>` for each refusal, by the rule of `docs/SPEED-LOOP.md` ("Each row's reading", the one
+form of it in code is `row_reading`): a row is slower when its instructions rise by more than
+`SLOWER_PERCENT` percent and by more than `SLOWER_INSTRUCTIONS`, or its heap blocks or bytes rise
+at all; faster when it is not slower and its instructions fall by both bounds or its heap blocks
+or bytes fall; level otherwise. Rows whose counts are not exact on the run are read by neither.
+It exits 1 when the comparison was refused (a refused record holds no verdict), 0 otherwise.
+`compare` prints the same line (and the `NO TARGET COUNTED` line) after its summary.
+
+`measure --codegen-units <n>` builds the bench with the bench profile's codegen units set to `n`
+(`CARGO_PROFILE_BENCH_CODEGEN_UNITS`, which overrides the manifest's profile on both sides alike);
+empty keeps the build as each commit's manifest sets it. The cell records it, `compare` refuses
+cells built with two settings and its heading says which build was counted.
 """
 
 from __future__ import annotations
@@ -95,7 +164,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from typing import Any
+from typing import Any, Callable
 
 # The modules beside this file are found in its own folder, searched ahead of every other,
 # also under `python3 -I`, which leaves a script's folder off the import path. That folder is
@@ -118,6 +187,41 @@ EXCLUDED = {
 
 # The features the bench tool measures with (`tools/bench-compare`).
 FEATURES = "wallet"
+
+# The two words `affected` prints beside a list of targets, which `benches --only` reads too.
+EVERY_TARGET = "every target"
+NO_TARGET = "none"
+
+# The section of `benches/README.md` that maps each bench target to the subtrees of `src/` it can
+# reach (#1348; held to the tree by `tests/arch_speed_stage1_1345.rs`).
+MAP_HEADING = "## Which benches reach which modules (#1348)"
+
+# The inputs of every bench target's build outside `src/`: a change to one reaches every target
+# (`affected`).
+BUILD_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml")
+BUILD_INPUT_FOLDERS = (".cargo/",)
+
+# The files under `benches/` that no bench build reads: the scoreboard's record, read by
+# `tools/bench-compare` alone. Any other file there that no target declares reaches every target.
+BENCH_RECORDS = {"benches/baseline.json"}
+
+# A string literal of a bench source that may name a path of the tree, and the macros whose
+# literal path is read from the source's own folder (`tree_reads`).
+PATH_LITERAL = re.compile(r'"(/?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]*)*)"')
+INCLUDE_MACRO = re.compile(r"\binclude_(?:str|bytes)!\s*\(")
+MANIFEST_DIR = re.compile(r"\bCARGO_MANIFEST_DIR\b")
+
+# The rule of `docs/SPEED-LOOP.md`, "Each row's reading": instructions move a row only past both
+# bounds; a heap count moves it by any difference (`row_reading`).
+SLOWER_PERCENT = 1
+SLOWER_INSTRUCTIONS = 50
+
+# The line `verdict` and `compare` print for a run that counted no bench target, so that its
+# `rows 0` is never read as a clean pass.
+NO_TARGET_COUNTED = "NO TARGET COUNTED: this run counted no bench target, so it judged no row and says nothing of speed"
+
+# The environment variable that sets the bench profile's codegen units for one build.
+CODEGEN_UNITS_ENV = "CARGO_PROFILE_BENCH_CODEGEN_UNITS"
 
 # The frames of Criterion's timed routine: `Bencher::iter`, `iter_custom`, `iter_batched` and
 # `iter_batched_ref` (and their `AsyncBencher` forms), each `#[inline(never)]` in Criterion 0.5.
@@ -205,8 +309,10 @@ def selected_benches(manifest: str, only: str | None) -> tuple[list[str], list[s
     is no chosen bench is refused (`ValueError`), in words that name the benches that exist."""
     chosen = chosen_benches(manifest)
     named = split_list(only)
-    if not named:
+    if not named or named == [EVERY_TARGET]:
         return chosen, []
+    if named == [NO_TARGET]:
+        return [], chosen
     faults = []
     for name in dict.fromkeys(named):
         if name in EXCLUDED:
@@ -229,6 +335,458 @@ def cmd_benches(args: argparse.Namespace) -> int:
     print("benches=" + json.dumps(benches, separators=(",", ":")))
     print("not_run=" + json.dumps(not_run, separators=(",", ":")))
     print(f"count={len(benches)}")
+    return 0
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def ticked(text: str) -> list[str]:
+    """The text inside each pair of backticks of `text`."""
+    return text.split("`")[1::2]
+
+
+def as_module(token: str) -> str:
+    """A name of the map as a top-level module of `src/`: `src/x/`, `src/x.rs`, `x.rs` or `x`."""
+    token = token.removeprefix("src/").removesuffix("/")
+    return token.removesuffix(".rs")
+
+
+def bench_map(readme: str) -> dict[str, list[str]]:
+    """The map's table: each bench target with the top-level subtrees of `src/` it can reach, read
+    from the rows of the section `MAP_HEADING` (a row opens with "| `"). A README without the
+    section is refused (`ValueError`)."""
+    readme = readme.replace("\r\n", "\n")
+    start = readme.find(MAP_HEADING)
+    if start < 0:
+        raise ValueError(f"benches/README.md has no section `{MAP_HEADING}`")
+    rest = readme[start + len(MAP_HEADING):]
+    end = rest.find("\n| bench |")
+    section = rest if end < 0 else rest[:end]
+    table: dict[str, list[str]] = {}
+    for line in section.splitlines():
+        if not line.startswith("| `"):
+            continue
+        cells = line.split("|")
+        if len(cells) < 4:
+            raise ValueError(f"a row of the map has no two cells: {line}")
+        subtrees = [as_module(t) for t in ticked(cells[2])]
+        for target in ticked(cells[1]):
+            table[target] = subtrees
+    return table
+
+
+def bench_reads(readme: str) -> dict[str, list[str]]:
+    """The map's third column: each bench target with the files and folders of the tree it reads
+    when it is built or when it runs, outside its declared modules (a folder ends with `/`). A row
+    with no third cell, or an empty one, reads none."""
+    readme = readme.replace("\r\n", "\n")
+    start = readme.find(MAP_HEADING)
+    if start < 0:
+        raise ValueError(f"benches/README.md has no section `{MAP_HEADING}`")
+    rest = readme[start + len(MAP_HEADING):]
+    end = rest.find("\n| bench |")
+    section = rest if end < 0 else rest[:end]
+    reads: dict[str, list[str]] = {}
+    for line in section.splitlines():
+        if not line.startswith("| `"):
+            continue
+        cells = line.split("|")
+        paths = ticked(cells[3]) if len(cells) > 4 else []
+        for target in ticked(cells[1]):
+            reads[target] = paths
+    return reads
+
+
+def read_reaches(listed: str, path: str) -> bool:
+    """Whether a changed `path` is a listed read: the file itself, or a file under a listed folder."""
+    return path == listed or (listed.endswith("/") and path.startswith(listed))
+
+
+def tree_reads(path: str, text: str, exists: Callable[[str], bool]) -> list[str]:
+    """The paths of the tree a bench source names in a string literal, each as the tree holds it:
+    a literal inside `include_str!` or `include_bytes!` read from the source's folder, any other
+    one from the repository's root, the manifest's folder (a `CARGO_MANIFEST_DIR` join, inside an
+    `include_str!` or `include_bytes!` too, as cargo resolves it; a path opened); a literal is a
+    path when `exists` finds it, a folder written with its `/`. A `#[path]` line is a module
+    declaration, not a read (`bench_files`)."""
+    out: list[str] = []
+    folder = Path(path).parent
+    for line in text.splitlines():
+        if PATH_ATTRIBUTE.match(line):
+            continue
+        included = INCLUDE_MACRO.search(line)
+        manifest = MANIFEST_DIR.search(line)
+        for found in PATH_LITERAL.finditer(line):
+            literal = found.group(1)
+            joined = manifest is not None and found.start() > manifest.start()
+            if included and found.start() > included.start() and not joined:
+                name = os.path.normpath(str(folder / literal))
+            else:
+                name = os.path.normpath(literal.lstrip("/"))
+            if name.startswith("..") or not exists(name):
+                continue
+            out.append(name)
+    return out
+
+
+def unlisted_reads(files: dict[str, set[str]], read: Callable[[str], str | None], exists: Callable[[str], bool],
+                   is_folder: Callable[[str], bool], listed: dict[str, list[str]]) -> list[str]:
+    """Each path of the tree a bench target's sources name that the map's third column does not
+    list for that target (`bench_reads`), one fault a line."""
+    faults: list[str] = []
+    for name in sorted(files):
+        for source in sorted(files[name]):
+            text = read(source)
+            if text is None:
+                continue
+            for found in tree_reads(source, text, exists):
+                key = found + "/" if is_folder(found) else found
+                if not any(read_reaches(entry, key) for entry in listed.get(name, [])):
+                    faults.append(f"`{source}` of the bench target `{name}` reads `{key}`, which the map does not list for it")
+    return faults
+
+
+def subtree_of(path: str) -> str:
+    """The top-level subtree of `src/` a path under it stands in: `src/x/..` and `src/x.rs` are
+    `x`, `src/lib.rs` is `lib`."""
+    rest = path.removeprefix("src/")
+    return as_module(rest.split("/", 1)[0])
+
+
+CFG_TEST = re.compile(r"^\s*#\[cfg\((?:test|all\(test\b[^]]*)\)\]\s*$")
+INNER_CFG_TEST = re.compile(r"^\s*#!\[cfg\((?:test|all\(test\b[^]]*)\)\]\s*$", re.MULTILINE)
+ATTRIBUTE = re.compile(r"^\s*#\[")
+PATH_ATTRIBUTE = re.compile(r'^\s*#\[path\s*=\s*"([^"]+)"\]\s*$')
+MOD_FILE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;")
+MOD_INLINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*\{")
+
+
+def declared_modules(path: str, text: str, root: bool = False) -> list[tuple[str, bool]]:
+    """The module files `path` declares (`mod x;`), each with whether its declaration is under
+    `#[cfg(test)]`, resolved as rustc resolves them: a `#[path]` from the declaring file's folder,
+    else `x.rs` or `x/mod.rs` under the folder the declaring file's own modules live in (its own
+    folder for a crate's root file, `root`)."""
+    folder = Path(path).parent
+    own = folder if root or Path(path).name in ("mod.rs", "lib.rs") else folder / Path(path).stem
+    lines = text.splitlines()
+    out: list[tuple[str, bool]] = []
+    for i, line in enumerate(lines):
+        found = MOD_FILE.match(line)
+        if not found:
+            continue
+        test = False
+        where: str | None = None
+        j = i - 1
+        while j >= 0 and ATTRIBUTE.match(lines[j]):
+            test = test or bool(CFG_TEST.match(lines[j]))
+            attr = PATH_ATTRIBUTE.match(lines[j])
+            if attr:
+                where = attr.group(1)
+            j -= 1
+        name = found.group(1)
+        if where is not None:
+            out.append((os.path.normpath(str(folder / where)), test))
+        else:
+            out.append((str(own / f"{name}.rs"), test))
+            out.append((str(own / name / "mod.rs"), test))
+    return out
+
+
+def tree_files(repo: Path, commit: str) -> dict[str, str]:
+    """Every `.rs` file under `src/` at `commit`, with its text."""
+    names = [n for n in git(repo, "ls-tree", "-r", "--name-only", commit, "--", "src").splitlines() if n.endswith(".rs")]
+    if not names:
+        return {}
+    batch = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "--batch"],
+        input="".join(f"{commit}:{n}\n" for n in names).encode("utf-8"),
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout
+    texts: dict[str, str] = {}
+    at = 0
+    for name in names:
+        header_end = batch.index(b"\n", at)
+        size = int(batch[at:header_end].split()[2])
+        body = batch[header_end + 1: header_end + 1 + size]
+        texts[name] = body.decode("utf-8", errors="replace")
+        at = header_end + 1 + size + 1
+    return texts
+
+
+def test_files(files: dict[str, str]) -> set[str]:
+    """The files of a tree that only a test build compiles: each holding `#![cfg(test)]`, each a
+    `#[cfg(test)]` declaration names, and each a test file declares, to every depth, less every
+    file a measured file also declares without `#[cfg(test)]`."""
+    tests = {path for path, text in files.items() if INNER_CFG_TEST.search(text)}
+    declared = {path: declared_modules(path, text) for path, text in files.items()}
+    for path in declared:
+        for child, test in declared[path]:
+            if test and child in files:
+                tests.add(child)
+    grown = True
+    while grown:
+        grown = False
+        for path in list(tests):
+            for child, _ in declared.get(path, []):
+                if child in files and child not in tests:
+                    tests.add(child)
+                    grown = True
+    # A file is test code only when every declaration of it is: one a measured file declares
+    # without `#[cfg(test)]` is measured (a file declared plainly and again by a test oracle),
+    # and so is each file it declares plainly in turn. A file holding `#![cfg(test)]` stays test.
+    inner = {path for path, text in files.items() if INNER_CFG_TEST.search(text)}
+    while True:
+        plain = {child for path, decl in declared.items() if path not in tests for child, test in decl if not test}
+        drop = {path for path in tests if path in plain and path not in inner}
+        if not drop:
+            return tests
+        tests -= drop
+
+
+RAW_STRING = re.compile(r'b?r(#*)"')
+LITERAL_OPENS = re.compile(r'b?r#*"|b"')
+CHAR_LITERAL = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'")
+
+
+def skip_literal(text: str, at: int) -> int:
+    """The index after the string, raw string or char literal that opens at `text[at]`, or `at + 1`
+    for a quote that opens none (a lifetime)."""
+    raw = RAW_STRING.match(text, at)
+    if raw:
+        close = '"' + raw.group(1)
+        end = text.find(close, raw.end())
+        return len(text) if end < 0 else end + len(close)
+    if text[at] == '"' or text.startswith('b"', at):
+        i = at + (2 if text[at] == "b" else 1)
+        while i < len(text):
+            if text[i] == "\\":
+                i += 2
+                continue
+            if text[i] == '"':
+                return i + 1
+            i += 1
+        return len(text)
+    char = CHAR_LITERAL.match(text, at)
+    return char.end() if char else at + 1
+
+
+def inline_test_lines(text: str) -> set[int]:
+    """The line numbers (from 1) inside an inline `#[cfg(test)] mod name { .. }` block, its other
+    attribute lines and its closing brace included; the `#[cfg(test)]` line itself is not, as
+    adding or removing it moves the block into or out of the build. A block whose end is not found
+    holds none."""
+    lines = text.splitlines(keepends=True)
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    inside: set[int] = set()
+    for i, line in enumerate(lines):
+        if not CFG_TEST.match(line):
+            continue
+        j = i + 1
+        while j < len(lines) and ATTRIBUTE.match(lines[j]):
+            j += 1
+        if j >= len(lines) or not MOD_INLINE.match(lines[j]):
+            continue
+        at = starts[j] + lines[j].index("{")
+        depth = 0
+        end = None
+        k = at
+        while k < len(text):
+            c = text[k]
+            if text.startswith("//", k):
+                nl = text.find("\n", k)
+                k = len(text) if nl < 0 else nl
+                continue
+            if text.startswith("/*", k):
+                close = text.find("*/", k + 2)
+                k = len(text) if close < 0 else close + 2
+                continue
+            if c == '"' or c == "'" or LITERAL_OPENS.match(text, k):
+                k = skip_literal(text, k)
+                continue
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    end = k
+                    break
+            k += 1
+        if end is None:
+            continue
+        last = text.count("\n", 0, end) + 1
+        inside.update(range(i + 2, last + 1))
+    return inside
+
+
+def is_comment_or_blank(line: str) -> bool:
+    stripped = line.strip()
+    return not stripped or stripped.startswith("//")
+
+
+def changed_lines(repo: Path, base: str, head: str) -> dict[str, tuple[list[tuple[int, str]], list[tuple[int, str]]]]:
+    """Each path under `src/` the diff of `base` to `head` changes, with the lines it removes (by
+    their number at `base`) and adds (by their number at `head`); renames read as a deletion and an
+    addition, and a path with no line (a mode change) is listed with none."""
+    out: dict[str, tuple[list[tuple[int, str]], list[tuple[int, str]]]] = {}
+    for name in git(repo, "diff", "--no-renames", "--name-only", base, head, "--", "src").splitlines():
+        out[name] = ([], [])
+    text = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-color", "-U0", base, head, "--", "src")
+    path: str | None = None
+    in_hunk = False
+    old = new = 0
+    for line in text.splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+            names = re.match(r"diff --git a/(.+) b/(.+)$", line)
+            path = None
+            if names:
+                path = names.group(2) if names.group(2) in out else names.group(1)
+                out.setdefault(path, ([], []))
+        elif line.startswith("@@ "):
+            found = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+            if found:
+                in_hunk = True
+                old, new = int(found.group(1)), int(found.group(2))
+        elif not in_hunk or path is None:
+            continue
+        elif line.startswith("-"):
+            out[path][0].append((old, line[1:]))
+            old += 1
+        elif line.startswith("+"):
+            out[path][1].append((new, line[1:]))
+            new += 1
+    return out
+
+
+def measured_paths(repo: Path, base: str, head: str) -> list[str]:
+    """The paths of the diff that change measured code (the module's doc: `affected`)."""
+    changes = changed_lines(repo, base, head)
+    if not changes:
+        return []
+    sides = {"base": tree_files(repo, base), "head": tree_files(repo, head)}
+    tests = {side: test_files(files) for side, files in sides.items()}
+    measured = []
+    for path, (removed, added) in sorted(changes.items()):
+        if path.endswith(".md"):
+            continue
+        if not path.endswith(".rs"):
+            measured.append(path)
+            continue
+        in_base, in_head = path in sides["base"], path in sides["head"]
+        test_in_base = not in_base or path in tests["base"]
+        test_in_head = not in_head or path in tests["head"]
+        if test_in_base and test_in_head:
+            continue
+        if not removed and not added:
+            measured.append(path)
+            continue
+        inline = {
+            "base": inline_test_lines(sides["base"].get(path, "")),
+            "head": inline_test_lines(sides["head"].get(path, "")),
+        }
+        lines = [("base", number, text) for number, text in removed] + [("head", number, text) for number, text in added]
+        if any(not is_comment_or_blank(text) and number not in inline[side] for side, number, text in lines):
+            measured.append(path)
+    return measured
+
+
+def builds_every_target(path: str) -> bool:
+    """Whether a changed path is an input of every build (`BUILD_INPUTS`, `BUILD_INPUT_FOLDERS`)."""
+    return path in BUILD_INPUTS or path.startswith(BUILD_INPUT_FOLDERS)
+
+
+def file_at(repo: Path, commit: str | None, path: str) -> str | None:
+    """The text of `path` at `commit` (the working tree when `None`), or `None` where it holds no
+    such file."""
+    if commit is None:
+        found_file = repo / path
+        return found_file.read_text(encoding="utf-8", errors="replace") if found_file.is_file() else None
+    found = subprocess.run(
+        ["git", "-C", str(repo), "show", f"{commit}:{path}"], check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    return found.stdout.decode("utf-8", errors="replace") if found.returncode == 0 else None
+
+
+def bench_sources(manifest: str) -> dict[str, list[str]]:
+    """Each `[[bench]]` of a manifest with the files that can be its root: its `path`, else
+    `benches/<name>.rs` and `benches/<name>/main.rs`, as cargo finds a target's root."""
+    out: dict[str, list[str]] = {}
+    for bench in tomllib.loads(manifest).get("bench", []):
+        name = str(bench["name"])
+        out[name] = [str(bench["path"])] if "path" in bench else [f"benches/{name}.rs", f"benches/{name}/main.rs"]
+    return out
+
+
+def bench_files(repo: Path, commit: str | None) -> dict[str, set[str]]:
+    """Each bench target of `commit`'s manifest (the working tree's when `None`) with the files its build reads outside `src/`: its
+    root and every module file the root declares, to every depth, under any configuration (a
+    support file under `benches/`, or one under `tests/` a `#[path]` names)."""
+    manifest = file_at(repo, commit, "Cargo.toml")
+    if manifest is None:
+        return {}
+    out: dict[str, set[str]] = {}
+    for name, roots in bench_sources(manifest).items():
+        files: set[str] = set()
+        todo = [(path, True) for path in roots]
+        while todo:
+            path, root = todo.pop()
+            if path in files:
+                continue
+            text = file_at(repo, commit, path)
+            if text is None:
+                continue
+            files.add(path)
+            todo += [(child, False) for child, _ in declared_modules(path, text, root)]
+        out[name] = files
+    return out
+
+
+def affected(repo: Path, base: str, head: str) -> str:
+    """The bench targets the change from `base` to `head` can reach, as `benches` takes them: the
+    targets joined by `; `, `none` or `every target` (the module's doc: `affected`)."""
+    changed = git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
+    if any(builds_every_target(path) for path in changed):
+        return EVERY_TARGET
+    order = chosen_benches(git(repo, "show", f"{head}:Cargo.toml"))
+    reached: set[str] = set()
+    outside = [path for path in changed if not path.startswith("src/")]
+    if outside:
+        reach: dict[str, set[str]] = {}
+        for commit in (base, head):
+            for name, files in bench_files(repo, commit).items():
+                reach.setdefault(name, set()).update(files)
+        reads: dict[str, list[str]] = {}
+        for commit in (base, head):
+            readme = file_at(repo, commit, "benches/README.md")
+            if readme is not None and MAP_HEADING in readme:
+                for name, listed in bench_reads(readme).items():
+                    reads.setdefault(name, []).extend(listed)
+        for path in outside:
+            hit = {name for name, files in reach.items() if path in files}
+            hit |= {name for name, listed in reads.items() if any(read_reaches(entry, path) for entry in listed)}
+            if hit:
+                reached |= hit
+            elif path.startswith("benches/") and not path.endswith(".md") and path not in BENCH_RECORDS:
+                return EVERY_TARGET
+    paths = measured_paths(repo, base, head)
+    if paths:
+        table = bench_map(git(repo, "show", f"{head}:benches/README.md"))
+        vocabulary = {subtree for subtrees in table.values() for subtree in subtrees}
+        subtrees = {subtree_of(path) for path in paths}
+        if not subtrees <= vocabulary:
+            return EVERY_TARGET
+        reached |= {t for t in order if subtrees & set(table.get(t, []))}
+    targets = [t for t in order if t in reached]
+    return "; ".join(targets) if targets else NO_TARGET
+
+
+def cmd_affected(args: argparse.Namespace) -> int:
+    print(affected(Path(args.repo), args.base, args.head))
     return 0
 
 
@@ -284,11 +842,34 @@ def ran_once(stdout: str, row: str) -> bool:
     return testing == [f"Testing {row}"] and "Success" in lines
 
 
-def build(tree: Path, bench: str) -> Path:
-    """Build one bench of the tree and give its executable."""
+def codegen_units(text: str | None) -> int | None:
+    """The `--codegen-units` setting: empty is none (the build as the manifest sets it), else a
+    whole number from 1 to 256; anything else is refused (`ValueError`)."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", text) or int(text) > 256:
+        raise ValueError(f"codegen units must be a whole number from 1 to 256, not {text!r}")
+    return int(text)
+
+
+def build_env(environ: dict[str, str], units: int | None) -> dict[str, str]:
+    """The build's environment: the job's, with the bench profile's codegen units set when asked
+    and left to the manifest (the variable removed) when not."""
+    env = dict(environ)
+    env.pop(CODEGEN_UNITS_ENV, None)
+    if units is not None:
+        env[CODEGEN_UNITS_ENV] = str(units)
+    return env
+
+
+def build(tree: Path, bench: str, units: int | None = None) -> Path:
+    """Build one bench of the tree and give its executable, with the bench profile's codegen
+    units set to `units` when given."""
     out = subprocess.run(
         ["cargo", "bench", "--no-run", "--features", FEATURES, "--bench", bench, "--message-format=json-render-diagnostics"],
         cwd=tree,
+        env=build_env(dict(os.environ), units),
         check=True,
         stdout=subprocess.PIPE,
         text=True,
@@ -382,7 +963,9 @@ def run_row(tree: Path, exe: Path, row: str, scratch: Path, tool: str, env: dict
 
 def cmd_measure(args: argparse.Namespace) -> int:
     tree = Path(args.tree)
+    units = codegen_units(args.codegen_units)
     cell: dict[str, Any] = {"bench": args.bench, "side": args.side, "sha": args.sha, "repeats": args.repeats}
+    cell["codegen_units"] = units
     cell["rustc"] = version(["rustc", "--version"])
     cell["valgrind"] = version(["valgrind", "--version"])
     manifest = (tree / "Cargo.toml").read_text(encoding="utf-8")
@@ -395,7 +978,7 @@ def cmd_measure(args: argparse.Namespace) -> int:
     if args.bench not in bench_names(manifest):
         cell["absent"] = True
     else:
-        exe = build(tree, args.bench)
+        exe = build(tree, args.bench, units)
         ids = listed(
             subprocess.run([str(exe), "--bench", "--list"], cwd=tree, check=True, stdout=subprocess.PIPE, text=True).stdout
         )
@@ -455,7 +1038,7 @@ def compare(
     whole: set[str] = set()
     read_in: dict[str, set[str]] = {}
     sides: dict[str, dict[str, dict[str, list[int]]]] = {side: {} for side in SIDES}
-    tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set()}
+    tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set(), "codegen_units": set()}
     for bench in benches:
         if all(len([c for c in cells if c["bench"] == bench and c["side"] == side]) == 1 for side in SIDES):
             whole.add(bench)
@@ -516,6 +1099,7 @@ def compare(
         "rustc": sorted(tools["rustc"]),
         "valgrind": sorted(tools["valgrind"]),
         "recipe": sorted(tools["recipe"]),
+        "codegen_units": sorted(tools["codegen_units"]),
         "benches": benches,
         "not_run": list(not_run or []),
         "excluded": EXCLUDED,
@@ -535,6 +1119,63 @@ def compare(
     }
 
 
+def row_reading(entry: dict[str, Any]) -> str:
+    """One row of `stage1.json` read by the rule of `docs/SPEED-LOOP.md` ("Each row's reading"):
+    `slower`, `faster` or `level`; `not exact` for a row whose counts the run could not judge."""
+    if "unstable" in entry["status"].values():
+        return "not exact"
+    a = {m: entry["base"][m][0] for m in METRICS}
+    b = {m: entry["head"][m][0] for m in METRICS}
+    rise = b["instructions"] - a["instructions"]
+
+    def past_bounds(change: int) -> bool:
+        return change > SLOWER_INSTRUCTIONS and change * 100 > a["instructions"] * SLOWER_PERCENT
+
+    if past_bounds(rise) or b["blocks"] > a["blocks"] or b["bytes"] > a["bytes"]:
+        return "slower"
+    if past_bounds(-rise) or b["blocks"] < a["blocks"] or b["bytes"] < a["bytes"]:
+        return "faster"
+    return "level"
+
+
+def verdict_lines(result: dict[str, Any]) -> list[str]:
+    """The verdict of a `stage1.json`: its one line of counts, each slower row with its counts and
+    each row the run could not judge."""
+    readings = {row: row_reading(entry) for row, entry in result["rows"].items()}
+    count = {kind: sum(1 for r in readings.values() if r == kind) for kind in ("faster", "slower")}
+    lines = [
+        f"rows {len(result['rows'])} moved {len(result['moved'])} faster {count['faster']} "
+        f"slower {count['slower']} new {len(result['new'])} removed {len(result['removed'])}"
+    ]
+    for row in sorted(readings):
+        entry = result["rows"][row]
+        if readings[row] == "slower":
+            changes = ", ".join(f"{m} {entry['base'][m][0]} to {entry['head'][m][0]}" for m in METRICS if entry["base"][m][0] != entry["head"][m][0])
+            lines.append(f"SLOWER {row}: {changes}")
+        elif readings[row] == "not exact":
+            lines.append(f"NOT EXACT {row}: its counts are not exact on this run, so it is read neither way")
+    if not result.get("benches"):
+        lines.append(NO_TARGET_COUNTED)
+    for reason in result.get("refused", []):
+        lines.append(f"REFUSED {reason}")
+    return lines
+
+
+def cmd_verdict(args: argparse.Namespace) -> int:
+    result = json.loads(Path(args.result).read_text(encoding="utf-8"))
+    for line in verdict_lines(result):
+        print(line)
+    return 1 if result.get("refused") else 0
+
+
+def build_heading(result: dict[str, Any]) -> str:
+    """What build the counts were read from, as the summary's heading says it."""
+    units = [u for u in result.get("codegen_units", []) if u != "None"]
+    if len(units) == 1 and len(result.get("codegen_units", [])) == 1:
+        return f"Built with the bench profile's codegen units set to {units[0]} on every side."
+    return "Built with the bench profile as each commit's manifest sets it."
+
+
 def claimed_rows(text: str | None) -> list[str]:
     """The claimed row ids of the `rows` input, separated by `;` or a line break: a Criterion
     id holds spaces and commas (`Script Parsing/...`, `compute_sighash (5 inputs, 5 outputs)`),
@@ -549,6 +1190,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     result = compare(read_cells(Path(args.cells)), args.base, args.head, benches, claimed, not_run)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(build_heading(result))
     print(
         f"rows read on A, B and A': {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}; "
         f"new: {len(result['new'])}; removed: {len(result['removed'])}"
@@ -586,6 +1228,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"NOT READ {row}: the rows input claims it and no counted bench holds it")
     for reason in result["refused"]:
         print(f"::error::refused: {reason}")
+    for line in verdict_lines(result):
+        if not line.startswith(("SLOWER ", "NOT EXACT ", "REFUSED ")):
+            print(line)
     return 1 if result["refused"] else 0
 
 
@@ -604,6 +1249,7 @@ def main(argv: list[str] | None = None) -> int:
     measure.add_argument("--side", required=True, choices=SIDES)
     measure.add_argument("--sha", required=True)
     measure.add_argument("--repeats", type=int, default=2)
+    measure.add_argument("--codegen-units", default="", help="the bench profile's codegen units for the build; empty, as the manifest sets them")
     measure.add_argument("--scratch", type=cli_paths.output_text, default=os.environ.get("RUNNER_TEMP", ".") + "/stage1-scratch")
     measure.add_argument("--output", required=True, type=cli_paths.output_text)
     measure.set_defaults(func=cmd_measure)
@@ -617,6 +1263,16 @@ def main(argv: list[str] | None = None) -> int:
     comp.add_argument("--not-run", default="", help="the bench targets the plan left out, as JSON")
     comp.add_argument("--output", required=True, type=cli_paths.output_text)
     comp.set_defaults(func=cmd_compare)
+
+    aff = sub.add_parser("affected")
+    aff.add_argument("--repo", default=str(ROOT), help="a clone holding both commits")
+    aff.add_argument("base")
+    aff.add_argument("head")
+    aff.set_defaults(func=cmd_affected)
+
+    verdict = sub.add_parser("verdict")
+    verdict.add_argument("result", help="a stage1.json")
+    verdict.set_defaults(func=cmd_verdict)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)
