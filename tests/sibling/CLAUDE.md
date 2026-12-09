@@ -516,9 +516,48 @@ answer is read as owed, and `report` decides as it did. One window is new and fa
 newest run still running when `owed` reads and completed when `report` would have read is now
 silence where `report` posted `NOT JUDGED: the judge posted nothing where a check is owed`; that
 run's own judgement posts, and the sweep names the head (`check absent`, with its re-judge) where
-a token started the run. The mint's input is still `app-id` (the action marks it deprecated);
-`client-id` waits for the environment variable `SIBLING_JUDGE_CLIENT_ID`, the owner's
-(`docs/lanes/fix-97-trampoline2.md`).
+a token started the run. The mint names the App by its client id, the input `client-id` from the
+environment's variable `SIBLING_JUDGE_CLIENT_ID`, and no `app-id` (#1358): the pinned action marks
+`app-id` deprecated (`Use 'client-id' instead.`) and reads it only where `client-id` is empty.
+`SIBLING_JUDGE_APP_ID` stays for `report --app-id` and the sweep, which name the App's checks by
+its numeric id.
+
+## A group of main's merge queue
+
+`sibling-judge` is a required check of `main`, and a required check no run reports on a group's
+head holds the queue until its timeout. So stage R takes `merge_group` on `main` (`branches:
+[main]`) and runs the same job on the group's head, the commit the queue merges; the stamp carries
+the pull request the group's branch names (`gh-readonly-queue/main/pr-<n>-<sha>`, read from
+`GITHUB_REF`, the step failing on any other). The trampoline needs no trigger of its own: it runs on
+the `workflow_run` of every completed stage R run, whatever started it, and posts on the run's head.
+
+The judge reads a group's run as a pull request's, rule for rule: the run is stage R of this
+repository (its path, its head's repository, the event `merge_group` beside `pull_request` and
+`workflow_dispatch`); the pull request is the one the run's branch names, read by its number,
+open, into the line and from this repository, the branch's queue the line's (`QUEUE_BRANCH`,
+`group_pull_request`), and silence otherwise (a group's head is never asked for the pull requests
+that carry it, since none does). What differs is the commit each comparison is made against. A
+pull request's head is compared with the line's tip; a group's head holds, under the pull request's
+own commits, the line's tip and, when a group is queued ahead of it, that group's commits. So the
+judge walks the pull request's commits down from the group's head, their count GitHub's (each one
+commit on one parent, the queue's method being rebase; anything else `REFUSED`, a count that does
+not read `NOT JUDGED`), and the commit under them is the group's base for that pull request:
+
+- **behind the line**: the group's base must hold the line's tip (`git merge-base
+  --is-ancestor <tip> <group base>`), else `REFUSED: behind main by N commits`, N counted from
+  the group's base; a group the queue built on the line's tip, or on a group ahead that holds it,
+  passes;
+- **the class**, **the pin** and **the column**: the diff, the pin and the column the rules compare
+  with are the group's base's, so a pull request queued behind another is judged by its own
+  commits (a judge change behind a crate change is a judge change, a crate change behind a pin
+  change is judged at the pin it holds), and named `the group's base` in the check;
+- **the stamp, the oracle's run, the stage R file's own change**: as for a pull request, the
+  stamp's pull request the group's.
+
+The check's header names the group's pull request and its base. A group is not swept (`sweep`
+lists open pull requests); a group that gets no check holds the queue until the queue's timeout
+and leaves it, and a re-judge (`gh workflow run sibling-judge.yml ... -f run_id=<run>`) or a
+re-run of its stage R posts one while the group stands.
 
 ## Where no check is posted, and the re-drives
 

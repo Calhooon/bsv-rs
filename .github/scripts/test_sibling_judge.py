@@ -1081,7 +1081,7 @@ class Interleavings(Base):
         answers[f"repos/{R}/actions/runs/{RUN + 1}"] = {**answers[f"repos/{R}/actions/runs/{RUN + 1}"], "event": "push"}
         check, gh, log, _ = self.judge_of(answers)
         self.assertEqual((check.post, gh.writes), ("no", []))
-        self.assertIn(f"run {RUN + 1}'s event is not pull_request or workflow_dispatch", log)
+        self.assertIn(f"run {RUN + 1}'s event is not pull_request, workflow_dispatch or merge_group", log)
         answers = w.answers()
         answers[f"repos/{R}/actions/runs/{RUN}"]["path"] = ".github/workflows/other.yml"
         check, gh, log, _ = self.judge_of(answers)
@@ -1236,7 +1236,7 @@ class ResolveInputs(Interleavings):
         w = self.world
         for name, fields, needle in (("a fork's", {"head_repository": {"id": 1}}, "head is not this repository's"),
                                      ("a null head repository", {"head_repository": None}, "head is not this repository's"),
-                                     ("a push run", {"event": "push"}, "event is not pull_request or workflow_dispatch"),
+                                     ("a push run", {"event": "push"}, "event is not pull_request, workflow_dispatch or merge_group"),
                                      ("no head sha", {"head_sha": None}, "names no head sha"),
                                      ("a short head sha", {"head_sha": w.head[:39]}, "names no head sha")):
             with self.subTest(name):
@@ -1653,7 +1653,7 @@ class Owed(Base):
 
         for name, change, needle in (("a fork's run", fork, "head is not this repository's"),
                                      ("a decoy at another path", decoy, "is not .github/workflows/sibling-run.yml"),
-                                     ("a push run", push, "event is not pull_request or workflow_dispatch"),
+                                     ("a push run", push, "event is not pull_request, workflow_dispatch or merge_group"),
                                      ("a closed pull request", closed, "no open pull request into beta"),
                                      ("a base of main", into_main, "no open pull request into beta"),
                                      ("a newer run still running", running, "is still running")):
@@ -2749,6 +2749,182 @@ class StageRScript(unittest.TestCase):
         manual = (HERE.parent.parent / "tests" / "sibling" / "CLAUDE.md").read_text()
         self.assertIn("python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head", manual)
         self.assertNotIn("sibling_harness.py raw --tree .", manual)
+
+
+
+class MergeGroup(Base):
+    """A group of main's merge queue (a stage R run of event `merge_group`) is judged by every rule a
+    pull request's head is, each comparison made against the group's base for its pull request (the
+    commit under the pull request's own commits in the group), which must hold main's tip; the
+    check is posted on the group's head. The run's record is in the form GitHub gives a run
+    (`fixtures/sibling_judge/run_merge_group.json`): the group's branch, no pull request."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        w = cls.world
+        # the line is main: main ahead of beta's tip, the judge's checkout main's tip
+        cls.main_tip = w.head_on({JUDGE_SCRIPT: "# the judge\n"}, base=w.beta)
+        git(w.upstream, "update-ref", "refs/heads/main", cls.main_tip)
+        git(w.judge, "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+        git(w.judge, "checkout", "-q", "--detach", cls.main_tip)
+
+    def group(self, head, number=7, commits=1, base="main", pr=None):
+        """GitHub's answers for a group whose head is `head`, built for pull request `number` of
+        `commits` commits into `base`."""
+        w = self.world
+        answers = w.answers(head=head, event="merge_group")
+        run = json.loads((FIXTURES / "run_merge_group.json").read_text())
+        run.update({"id": RUN, "head_sha": head, "head_branch": f"gh-readonly-queue/{base}/pr-{number}-{self.main_tip}"})
+        answers[f"repos/{R}/actions/runs/{RUN}"] = run
+        answers[LISTING.format(R=R, head=head)] = {"workflow_runs": [dict(run)]}
+        del answers[f"repos/{R}/commits/{head}/pulls"]
+        answers[f"repos/{R}/pulls/{number}"] = {
+            "number": number, "state": "open", "commits": commits,
+            "head": {"sha": "e" * 40, "ref": "lane/x", "repo": {"id": RID, "full_name": R}},
+            "base": {"ref": base, "repo": {"id": RID}}, **(pr or {})}
+        del answers[f"repos/{R}/branches/beta"]
+        answers[LINE_COMPARE] = ONE_LINE
+        answers[f"repos/{R}/branches/main"] = lambda: {"commit": {"sha": git(w.upstream, "rev-parse", "refs/heads/main")}}
+        return answers
+
+    def group_judged(self, head, answers=None, files=None, kind=1, **args):
+        w = self.world
+        return self.judged(head=head, answers=answers or self.group(head),
+                           files=files or w.raw_files(kind=kind, head=head), **args)
+
+    def test_the_saved_group_run_reads_as_github_gives_a_run(self):
+        saved = json.loads((FIXTURES / "run_merge_group.json").read_text())
+        self.assertEqual((saved["event"], saved["pull_requests"], saved["path"]),
+                         ("merge_group", [], sj.RUN_WORKFLOW))
+        found = sj.QUEUE_BRANCH.fullmatch(saved["head_branch"])
+        self.assertEqual((found.group("base"), found.group("number")), ("main", "7"))
+        # the event's own ref, as the landing script's fixture holds it, reads the same way
+        event = json.loads((HERE / "fixtures" / "landing_commit" / "merge_group_checks_requested.json").read_text())
+        found = sj.QUEUE_BRANCH.fullmatch(event["merge_group"]["head_ref"])
+        self.assertEqual((found.group("base"), found.group("number")), ("main", "104"))
+
+    def test_a_group_is_judged_green_owed_and_reported_on_the_groups_head(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, in a group\n"}, base=self.main_tip)
+        check, gh, log = self.group_judged(head)
+        self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", "GREEN"), log + check.text)
+        self.assertIn(f"merge group of pull request #7, its base {self.main_tip}", check.text)
+        self.assertIn(f"repos/{R}/pulls/7", gh.reads)
+        self.assertEqual(owed_of(self.group(head), self.dir.name)[1], "owed=yes\n")
+        code, gh, _ = Report.report(self, {**outputs(check), "JUDGED_RUN": str(check.run),
+                                           "JUDGED_ATTEMPT": str(check.attempt)}, self.group(head))
+        self.assertEqual(code, 0)
+        self.assertEqual([(b["head_sha"], b["conclusion"], b["name"]) for _, b in gh.writes],
+                         [(head, "success", "sibling-judge")])
+
+    def test_a_group_whose_base_does_not_hold_mains_tip_is_refused_with_its_count(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, on an older main\n"}, base=w.beta)
+        check, gh, _ = self.group_judged(head)
+        self.assertCheck(check, "REFUSED", "behind main by 1 commits")
+        self.assertIn(f"the group's base {w.beta} does not hold main's tip {self.main_tip}", check.text)
+        self.assertIn("queue the pull request again", check.text)
+        self.assertEqual(gh.writes, [])
+
+    def test_the_class_is_the_pull_requests_own_commits_behind_a_group_queued_ahead(self):
+        w = self.world
+        ahead = w.head_on({"src/lib.rs": "//! crate, the group ahead\n"}, base=self.main_tip)
+        script = ".github/scripts/sibling_harness_note.py"
+        head = w.head_on({script: "# the judge's file\n"}, base=ahead)
+        check, _, log = self.group_judged(head)
+        self.assertEqual((check.conclusion, check.title), ("success", f"JUDGE CHANGE: {script}"), log + check.text)
+        self.assertIn(f"its base {ahead}", check.text)
+        # two commits of the pull request read together: the judge's file and the crate's
+        both = w.head_on({"src/lib.rs": "//! crate, beside the judge\n"}, base=head)
+        check, _, _ = self.group_judged(both, answers=self.group(both, commits=2))
+        self.assertCheck(check, "REFUSED", "one pull request changes the judge and the crate")
+        self.assertIn(f"its base {ahead}", check.text)
+
+    def test_a_group_whose_commits_are_not_one_line_of_parents_is_refused(self):
+        w = self.world
+        side = w.head_on({"README.md": "a side\n"}, base=self.main_tip)
+        git(w.upstream, "checkout", "-q", "--detach", self.main_tip)
+        git(w.upstream, "merge", "-q", "--no-ff", "-m", "a merge", side)
+        merge = git(w.upstream, "rev-parse", "HEAD")
+        git(w.upstream, "checkout", "-q", "-f", "beta")
+        check, _, _ = self.group_judged(merge)
+        self.assertCheck(check, "REFUSED", "the group is not pull request #7's 1 commits on one line of parents")
+        # more commits than the group's history holds on one line
+        head = w.head_on({"src/lib.rs": "//! crate\n"}, base=self.main_tip)
+        check, _, _ = self.group_judged(head, answers=self.group(head, commits=10000))
+        self.assertCheck(check, "REFUSED", "on one line of parents")
+        for commits in (0, None, "1", 10001):
+            with self.subTest(commits=commits):
+                check, _, _ = self.group_judged(head, answers=self.group(head, commits=commits))
+                self.assertCheck(check, "NOT JUDGED", "count of commits does not read")
+
+    def test_the_pin_and_the_column_are_compared_with_the_groups_base(self):
+        w = self.world
+        # a pin change queued ahead: the group behind it is a crate change at the pin it holds
+        ahead = w.head_on({"tests/sibling/PIN": f"{w.pins[2]}\n", "tests/sibling/column.json": sh.column_text(w.column(2))},
+                          base=self.main_tip)
+        head = w.head_on({"src/lib.rs": "//! crate, behind a pin change\n"}, base=ahead)
+        check, _, log = self.group_judged(head, kind=2)
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
+        self.assertIn(f"pin {w.pins[2]}", check.text)
+        # the column moving a count outside a pin change: refused against the group's base
+        moved = w.head_on({"tests/sibling/column.json": sh.column_text(w.column(1, seed={"agree_block": 0}))},
+                          base=self.main_tip)
+        check, _, _ = self.group_judged(moved)
+        self.assertCheck(check, "REFUSED", "the column moves more than words")
+        self.assertIn("verdict side equal to the group's base's", check.text)
+        # the pin's rules: a pin the sibling's main does not hold
+        answers = self.group(head)
+        answers[f"repos/Calhooon/bsv-script-lean/compare/{w.pins[2]}...main"] = {"behind_by": 1, "ahead_by": 0}
+        check, _, _ = self.group_judged(head, answers=answers, kind=2)
+        self.assertCheck(check, "REFUSED", "the pin is not on the sibling's main")
+
+    def test_the_stamp_and_the_oracles_run_are_judged_on_a_group(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, the stamp\n"}, base=self.main_tip)
+        check, _, _ = self.group_judged(head, files=w.raw_files(head=head, pull_request=8))
+        self.assertCheck(check, "NOT JUDGED", "pull request: stamp 8, judged 7")
+        check, _, _ = self.group_judged(head, files=w.raw_files(head=head, pull_request=None))
+        self.assertCheck(check, "NOT JUDGED", "pull request: stamp None, judged 7")
+        words = w.words(1, {("seed", "seed-1"): ["invalid", "planted"]})
+        check, _, _ = self.group_judged(head, files=w.raw_files(head=head, words=words))
+        self.assertCheck(check, "RED", "the run differs from the node or from the column")
+
+    def test_a_group_that_changes_stage_rs_own_file_is_never_a_success(self):
+        w = self.world
+        head = w.head_on({".github/workflows/sibling-run.yml": "changed in a group\n"}, base=self.main_tip)
+        check, _, _ = self.group_judged(head)
+        self.assertEqual((check.post, check.conclusion), ("yes", "failure"), check.title)
+        self.assertEqual(check.title, "JUDGE CHANGE (stage R ran this head's own file): .github/workflows/sibling-run.yml")
+
+    def test_a_group_with_no_pull_request_owed_is_silent(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, silent\n"}, base=self.main_tip)
+
+        def silent(answers, needle):
+            check, gh, log = self.group_judged(head, answers=answers)
+            self.assertEqual((check.post, gh.writes), ("no", []), check.title)
+            self.assertIn(needle, log)
+            self.assertEqual(owed_of(answers, self.dir.name)[1], "owed=no\n")
+
+        answers = self.group(head)
+        answers[f"repos/{R}/actions/runs/{RUN}"]["head_branch"] = "lane/x"
+        silent(answers, "is not a branch of a merge queue")
+        silent(self.group(head, base="beta"), "a group of beta's merge queue, not of main's")
+        silent(self.group(head, pr={"state": "closed"}), "which is no open pull request into main")
+        silent(self.group(head, pr={"base": {"ref": "beta", "repo": {"id": RID}}}), "which is no open pull request into main")
+        silent(self.group(head, pr={"head": {"sha": "e" * 40, "ref": "x", "repo": {"id": 1}}}),
+               "which is no open pull request into main")
+        # a pull request into main of another repository: its base's repository is not this one
+        silent(self.group(head, pr={"base": {"ref": "main", "repo": {"id": 1}}}), "which is no open pull request into main")
+        # the answer is another pull request than the one the group's branch names
+        answers = self.group(head)
+        answers[f"repos/{R}/pulls/7"]["number"] = 8
+        silent(answers, "which is no open pull request into main")
+        # a group's head is never asked for the pull requests that carry it
+        check, gh, _ = self.group_judged(head)
+        self.assertNotIn(f"repos/{R}/commits/{head}/pulls", gh.reads)
 
 
 if __name__ == "__main__":

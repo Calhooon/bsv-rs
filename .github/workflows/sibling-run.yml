@@ -12,6 +12,10 @@ run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 # owed a check is the judge's question, not this file's. A run that reached a verdict ends success
 # whatever the verdict; a crate that does not build ends failure with no artifact. ci.yml's
 # `sibling` stays.
+# A group of main's merge queue (`merge_group`) runs the same job on the group's head, the commit
+# GitHub merges: `sibling-judge` is a required check of main, and a required check that no run
+# reports on a group holds the queue until its timeout. The group's branch names the pull request
+# it was built for, which the stamp carries; the judge reads the rest from the run.
 # The line: one line, `main`, once the history of `refs/heads/main` contains ONE_LINE_COMMIT (the
 # commit of the last prerelease of the 0.9 line, a commit of beta that only the minor's merge brings
 # to main), else the judge's line is `beta`; read by git in the step below, never by HEAD or a pull
@@ -19,6 +23,8 @@ run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 on:
   pull_request:
     branches: [beta, main]
+  merge_group:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -144,6 +150,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C sibling rev-parse HEAD)" = "$PIN"
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            # the pull request a group of main's queue was built for, by the group's branch
+            queue='^refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]{0,9})-[0-9a-f]{40}$'
+            [[ "$GITHUB_REF" =~ $queue ]] || { echo "::error::$GITHUB_REF is not a branch of main's merge queue"; exit 1; }
+            PULL_REQUEST="${BASH_REMATCH[1]}"
+          fi
           python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head --sibling sibling \
             --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \
             --head-sha "$HEAD_SHA" --pull-request "$PULL_REQUEST"
