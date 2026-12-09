@@ -914,7 +914,8 @@ fn a_push_to_main_runs_exactly_mains_required_set() {
 /// Every check `ci.yml` reports for `main` is reported by a job that runs on a group of its merge
 /// queue (`REQUIRED_ON_MAIN`, the constant the pull request's and the push's pins read), and no
 /// other job runs there (`sibling-judge`, the App's check `main` also requires, is no job of
-/// `ci.yml` and is not reported on a group): a required check silent on a group holds the queue until its timeout, since
+/// `ci.yml`: the node oracle's judge reports it on a group, its stage R taking `merge_group` on
+/// `main`): a required check silent on a group holds the queue until its timeout, since
 /// "the required status check will not be reported" (GitHub's "Events that trigger workflows",
 /// `merge_group`). The workflow listens for the event on `main` alone, the line whose queue it is.
 #[test]
