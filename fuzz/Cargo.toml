@@ -257,6 +257,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_script_parse_before"
+path = "fuzz_targets/fuzz_script_parse_before.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_script_cursor"
 path = "fuzz_targets/fuzz_script_cursor.rs"
 required-features = ["a8"]

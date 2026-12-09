@@ -223,9 +223,10 @@ websocket = ["auth", "dep:tokio-tungstenite", "dep:futures-util"]
 socketio = ["auth"]
 # UNSTABLE, off by default and NOT in `full` (#601): the interpreter's in-place
 # script cursor, built one step at a time behind its own flag. With the feature
-# off nothing it adds is compiled into the default build; with it on the
-# cursor and its equivalence property are built but nothing live reads them yet
-# (the interpreter is wired onto the cursor in a later step). It carries no
+# off the interpreter runs the parsed chunk list, as before #601; the chunk
+# parse itself reads through the cursor in every build (step 6), chunk for
+# chunk and decline for decline what it read before. With it on the
+# interpreter reads a source-bytes script in place through the cursor. It carries no
 # semver guarantee and may change or be removed until the interpreter's default
 # changes, which is a separate, measured decision.
 a8-read-in-place = ["script"]

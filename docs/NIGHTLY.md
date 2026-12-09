@@ -551,8 +551,10 @@ under `tracing`, which is outside `full`, so under `full,http` its two mutants
 rewrote unbuilt text and read `missed` in the complete run of 2026-11-04; the
 wire surface also runs `wire_tracing_sink` beside its selection
 (`SURFACE_TESTS`), where its kills live. The script surface's word is
-`full,http,a8-read-in-place` (#601): `src/script/cursor.rs` is compiled only
-under that unstable feature, outside `full`, so under `full,http` its mutants
+`full,http,a8-read-in-place` (#601): `src/script/cursor.rs` was compiled only
+under that unstable feature, outside `full`, until #601 step 6 put the chunk parse
+on it (its `count_from`, `push_only` and the interpreter's `Bytes` program still
+need it), so under `full,http` its mutants then
 read `missed` (0 caught of 106 on its pull request's probe); its kills are the
 library's own tests, which `--lib` runs. The number surface's word is
 `full,http,a8-numbers,internal-test-doors` (#514): `src/primitives/number/` and

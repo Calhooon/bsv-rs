@@ -7,7 +7,6 @@
 use super::chunk::ScriptChunk;
 use super::evaluation_error::{ScriptResource, ScriptResourceLimit};
 use super::op::*;
-use super::push_bounds::{push_end, push_overflows};
 use crate::primitives::from_hex;
 use crate::Result;
 

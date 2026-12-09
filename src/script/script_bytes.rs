@@ -1,6 +1,7 @@
 //! The chunk writer and the truncated-push scan over a [`Script`]'s bytes, the two free functions moved from `script.rs` (#1187).
 
-use super::{push_end, push_overflows, Script, ScriptChunk};
+use super::{Script, ScriptChunk};
+use crate::script::cursor::next_op;
 use crate::script::op::*;
 
 /// Serializes chunks to raw bytes, as the reference's `#writeChunkData` writes them
@@ -46,60 +47,19 @@ pub(super) fn serialize_chunks(chunks: &[ScriptChunk]) -> Vec<u8> {
     bytes
 }
 
-/// The index of the first truncated push in `bytes`, walking exactly as
-/// `Script::parse_chunks` walks (the same top-level `OP_RETURN` rule, the same
-/// conditional tracking), so the index names the same chunk.
+/// The index of the earliest truncated push in `bytes`: the instruction the
+/// cursor flags (`cursor::next_op`, the one walk `Script::parse_chunks` stands
+/// on too, #601 step 6), so the index names the same chunk. A truncated push
+/// ends the walk, and so does a top-level `OP_RETURN`, whose rest is data.
 pub(super) fn truncated_push_index(bytes: &[u8]) -> Option<usize> {
-    let length = bytes.len();
     let mut pos = 0;
+    let mut depth = 0i32;
     let mut index = 0usize;
-    let mut in_conditional_block = 0i32;
-    while pos < length {
-        let op = bytes[pos];
-        pos += 1;
-        if op == OP_RETURN && in_conditional_block == 0 {
-            return None;
+    while let Some(op) = next_op(bytes, pos, &mut depth) {
+        if op.truncated {
+            return Some(index);
         }
-        if op == OP_IF || op == OP_NOTIF || op == OP_VERIF || op == OP_VERNOTIF {
-            in_conditional_block += 1;
-        } else if op == OP_ENDIF {
-            in_conditional_block -= 1;
-        }
-        let declared: Option<usize> = if op > 0 && op < OP_PUSHDATA1 {
-            Some(op as usize)
-        } else if op == OP_PUSHDATA1 {
-            if push_overflows(length, pos, 1) {
-                return Some(index);
-            }
-            let n = bytes[pos] as usize;
-            pos += 1;
-            Some(n)
-        } else if op == OP_PUSHDATA2 {
-            if push_overflows(length, pos, 2) {
-                return Some(index);
-            }
-            let n = bytes[pos] as usize | ((bytes[pos + 1] as usize) << 8);
-            pos += 2;
-            Some(n)
-        } else if op == OP_PUSHDATA4 {
-            if push_overflows(length, pos, 4) {
-                return Some(index);
-            }
-            let n = bytes[pos] as usize
-                | ((bytes[pos + 1] as usize) << 8)
-                | ((bytes[pos + 2] as usize) << 16)
-                | ((bytes[pos + 3] as usize) << 24);
-            pos += 4;
-            Some(n)
-        } else {
-            None
-        };
-        if let Some(n) = declared {
-            if push_overflows(length, pos, n) {
-                return Some(index);
-            }
-            pos = push_end(length, pos, n);
-        }
+        pos = op.next;
         index += 1;
     }
     None

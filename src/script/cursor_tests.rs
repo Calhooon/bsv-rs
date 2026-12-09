@@ -394,3 +394,173 @@ fn the_fuzz_door_reports_the_walk_the_chunk_parse_reads() {
     assert!(push_only_for_test(&[OP_1, 0x01, 0xaa]));
     assert!(!push_only_for_test(&[OP_1, OP_CODESEPARATOR]));
 }
+
+#[test]
+fn the_unfolded_parse_is_the_folded_parse_below_the_top_level_601() {
+    // `parse_chunks_within` with the fold off reads through
+    // `next_op_unfolded` (#601 step 6). A script under more open conditionals
+    // than it can close is never at lexical depth 0, so the folded parse of
+    // `OP_IF`s then the script, past those `OP_IF`s, is its unfolded parse.
+    use crate::script::chunk_budget::parse_chunks_within;
+    let cases: [&[u8]; 8] = [
+        &[],
+        &[OP_RETURN],
+        &[OP_RETURN, 0x02, 0xaa, 0xbb, OP_1],
+        &[OP_1, OP_RETURN, OP_RETURN, 0x4c],
+        &[OP_ENDIF, OP_ENDIF, OP_RETURN, OP_IF, OP_RETURN, 0x01],
+        &[OP_IF, OP_RETURN, OP_ENDIF, OP_RETURN, 0x05, 0x01],
+        &[OP_RETURN, OP_PUSHDATA2, 0xff],
+        &[OP_PUSHDATA4, 0xff, 0xff, 0xff, 0xff, OP_RETURN],
+    ];
+    for bytes in cases {
+        let (unfolded, stopped) = parse_chunks_within(bytes, false, usize::MAX);
+        assert!(stopped.is_none());
+        let opened = bytes.len() + 1;
+        let mut under = vec![OP_IF; opened];
+        under.extend_from_slice(bytes);
+        let (folded, stopped) = parse_chunks_within(&under, true, usize::MAX);
+        assert!(stopped.is_none());
+        assert_eq!(unfolded, folded[opened..], "on {bytes:02x?}");
+        // With the fold off an OP_RETURN never carries data.
+        assert!(unfolded
+            .iter()
+            .all(|chunk| chunk.op != OP_RETURN || chunk.data.is_none()));
+    }
+    // And the fold on reads the same bytes otherwise: the rest is one chunk.
+    let (folded, _) = parse_chunks_within(&[OP_RETURN, 0x02, 0xaa, 0xbb, OP_1], true, usize::MAX);
+    assert_eq!(folded.len(), 1);
+    let (unfolded, _) =
+        parse_chunks_within(&[OP_RETURN, 0x02, 0xaa, 0xbb, OP_1], false, usize::MAX);
+    assert_eq!(unfolded.len(), 3);
+}
+
+/// The text of `fn <name>` in `source`, from its signature to the closing
+/// brace at the start of a line: a shape pin's reach.
+fn fn_text<'a>(source: &'a str, name: &str) -> &'a str {
+    let start = source
+        .find(&format!("fn {name}"))
+        .unwrap_or_else(|| panic!("fn {name} not found"));
+    let len = source[start..]
+        .find("\n}\n")
+        .unwrap_or_else(|| panic!("fn {name} has no closing brace"));
+    &source[start..start + len]
+}
+
+#[test]
+fn the_parse_chooses_the_fold_once_before_its_walk_601() {
+    // Remedy (a) of #601 step 6's third measurement: the chunk parse's hot
+    // loop (an instruction that carries no data) tests no runtime fold. The
+    // fold is a const parameter of the walk, chosen once by
+    // `parse_chunks_within`; a later edit that reads the `fold` argument
+    // inside the loop puts the test back on every instruction.
+    let source = include_str!("chunk_budget.rs");
+    let walk = fn_text(source, "parse_walk<const FOLD: bool>");
+    assert!(walk.contains("if FOLD {"), "{walk}");
+    assert!(
+        !walk.replace("next_op_unfolded", "").contains("fold"),
+        "the walk reads a runtime fold: {walk}"
+    );
+    let door = fn_text(source, "parse_chunks_within");
+    assert!(door.contains("parse_walk::<true>"), "{door}");
+    assert!(door.contains("parse_walk::<false>"), "{door}");
+}
+
+#[test]
+fn the_top_level_fold_is_a_cold_arm_601() {
+    // Remedy (c) of #601 step 6's third measurement: the top-level
+    // `OP_RETURN` fold is built in a cold function of its own, so the walk
+    // keeps it a branch; inline in `read_op`, its two next positions were a
+    // select every `OP_RETURN` below the top level waited on (`truncated_push`
+    // over 10,000 of them inside one `OP_IF` read 20.7 percent slower).
+    let source = include_str!("cursor.rs");
+    let read = fn_text(source, "read_op");
+    assert!(
+        read.contains("return Some(fold_return(length, body));"),
+        "{read}"
+    );
+    assert!(
+        !read.contains("next: length"),
+        "the fold is built inline: {read}"
+    );
+    let at = source.find("fn fold_return").expect("the fold's arm");
+    let head = &source[source[..at].rfind("///").unwrap_or(0)..at];
+    assert!(
+        head.contains("#[cold]"),
+        "the fold's arm is not cold: {head}"
+    );
+}
+
+#[test]
+fn each_conditional_moves_the_depth_by_its_rule_601() {
+    // The lexical IF depth read from the range test's offset: up for the four
+    // openers, none for OP_ELSE, down for OP_ENDIF, and none for the bytes on
+    // either side of the range or for an OP_RETURN below the top level.
+    use crate::script::op::{
+        OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OP_RETURN, OP_VERIF, OP_VERIFY, OP_VERNOTIF,
+    };
+    let rule: [(u8, i32); 9] = [
+        (OP_IF - 1, 0),
+        (OP_IF, 1),
+        (OP_NOTIF, 1),
+        (OP_VERIF, 1),
+        (OP_VERNOTIF, 1),
+        (OP_ELSE, 0),
+        (OP_ENDIF, -1),
+        (OP_VERIFY, 0),
+        (OP_RETURN, 0),
+    ];
+    for (op, change) in rule {
+        for start in [-3i32, -1, 1, 5] {
+            let mut depth = start;
+            let read = next_op(&[op], 0, &mut depth).expect("one instruction");
+            assert_eq!(depth, start + change, "opcode {op:#04x} at depth {start}");
+            assert_eq!((read.op, read.data, read.next), (op, None, 1));
+        }
+    }
+}
+
+#[test]
+fn the_conditionals_are_one_range_test_601() {
+    // The last slow cell of #601 step 6's fifth measurement: tested opener by
+    // opener and OP_ENDIF apart, an OP_ENDIF took three taken branches back to
+    // back before its chunk, and `chunks()` over alternating OP_IF/OP_ENDIF read
+    // about 10 percent slower than before step 6. The six conditional opcodes
+    // are one range test whose arm moves the depth with no branch and writes
+    // their chunk, ahead of OP_RETURN's test; a later edit that tests OP_ENDIF
+    // apart, or puts the fold's test back ahead of the range, fails here.
+    let source = include_str!("cursor.rs");
+    let read = fn_text(source, "read_op");
+    let range = read
+        .find("let k = u32::from(op).wrapping_sub(u32::from(OP_IF));")
+        .unwrap_or_else(|| panic!("no range test: {read}"));
+    assert!(
+        read.contains("if k <= u32::from(OP_ENDIF - OP_IF) {"),
+        "{read}"
+    );
+    let ret = read
+        .find("if op == OP_RETURN {")
+        .unwrap_or_else(|| panic!("no OP_RETURN test: {read}"));
+    assert!(
+        range < ret,
+        "OP_RETURN is tested ahead of the range: {read}"
+    );
+    // The depth's change is read from one 32-bit word that a walk's entry
+    // builds in one move: a 64-bit table took three, which a walk of a
+    // one-instruction script paid at every call (the `OP_PUSHDATA4` length cut
+    // under `truncated_push()` read 14.5 percent slower than before step 6).
+    assert!(
+        read.contains("const DELTA: u32 = 0x5530_0000;"),
+        "the depth's change is not the one-move word: {read}"
+    );
+    let code: String = read
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !code.contains("== OP_ENDIF")
+            && !code.contains("*depth -= 1")
+            && !code.contains("*depth += 1"),
+        "a conditional is tested apart: {read}"
+    );
+}
