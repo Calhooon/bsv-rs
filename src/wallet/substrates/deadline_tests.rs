@@ -3,8 +3,8 @@
 //! `Error::WalletDeadlineExceeded` and sent once; a call answered within its
 //! deadline is not cut; a zero deadline cuts; the deadline is off by default;
 //! a substrate built once is driven under each runtime on a connection of
-//! that runtime's, without hanging; and calls under one runtime share one
-//! connection.
+//! that runtime's, without hanging; and calls under one runtime share its
+//! pooled client.
 //! Hermetic loopback stubs, no default port.
 #![cfg(test)]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code
@@ -159,26 +159,64 @@ fn the_deadline_is_off_by_default_on_both_substrates_1388() {
 }
 
 /// A loopback stub that keeps each connection open and answers every request
-/// on it with a 200 and a short body, counting the connections it accepts. A
-/// client that reuses its pooled connection is counted once.
-fn keep_alive_stub() -> (String, Arc<AtomicUsize>) {
+/// on it with a 200 and a short body. It numbers the connections it accepts,
+/// from 0, and notes for each request it answers the number of the connection
+/// that carried it, before it writes the answer.
+struct KeepAliveStub {
+    url: String,
+    connections: Arc<AtomicUsize>,
+    served: Arc<std::sync::Mutex<Vec<usize>>>,
+}
+
+impl KeepAliveStub {
+    /// The connections accepted so far.
+    fn connections(&self) -> usize {
+        self.connections.load(Ordering::SeqCst)
+    }
+
+    /// The connection that carried the last request answered. Read after a
+    /// call returns, when calls are made one after another, it is the one
+    /// that carried that call.
+    fn last_served(&self) -> usize {
+        *self
+            .served
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .last()
+            .expect("a request was answered")
+    }
+}
+
+fn keep_alive_stub() -> KeepAliveStub {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
     let connections = Arc::new(AtomicUsize::new(0));
+    let served = Arc::new(std::sync::Mutex::new(Vec::new()));
     let counter = Arc::clone(&connections);
+    let log = Arc::clone(&served);
     std::thread::spawn(move || {
         for incoming in listener.incoming() {
             let Ok(stream) = incoming else { break };
-            counter.fetch_add(1, Ordering::SeqCst);
-            std::thread::spawn(move || answer_each_request(stream));
+            let number = counter.fetch_add(1, Ordering::SeqCst);
+            let log = Arc::clone(&log);
+            std::thread::spawn(move || answer_each_request(stream, number, &log));
         }
     });
-    (format!("http://{addr}"), connections)
+    KeepAliveStub {
+        url: format!("http://{addr}"),
+        connections,
+        served,
+    }
 }
 
 /// Answers every request read on `stream` (its head, then the body its
-/// `Content-Length` names) until the peer closes it.
-fn answer_each_request(mut stream: std::net::TcpStream) {
+/// `Content-Length` names) until the peer closes it, noting `number` in
+/// `served` for each before the answer is written.
+fn answer_each_request(
+    mut stream: std::net::TcpStream,
+    number: usize,
+    served: &std::sync::Mutex<Vec<usize>>,
+) {
     let mut pending = Vec::new();
     let mut buf = [0u8; 4096];
     loop {
@@ -203,6 +241,10 @@ fn answer_each_request(mut stream: std::net::TcpStream) {
             }
         }
         pending.drain(..whole);
+        served
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(number);
         let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok";
         if stream
             .write_all(answer)
@@ -214,8 +256,13 @@ fn answer_each_request(mut stream: std::net::TcpStream) {
     }
 }
 
-/// A wire call under `runtime`, answered within a ceiling.
-fn call_under(runtime: &tokio::runtime::Runtime, wire: &HttpWalletWire) {
+/// A wire call under `runtime`, answered within a ceiling; answers the
+/// number of the stub's connection that carried it.
+fn call_under(
+    runtime: &tokio::runtime::Runtime,
+    wire: &HttpWalletWire,
+    stub: &KeepAliveStub,
+) -> usize {
     let answer = runtime
         .block_on(async {
             tokio::time::timeout(
@@ -227,85 +274,113 @@ fn call_under(runtime: &tokio::runtime::Runtime, wire: &HttpWalletWire) {
         .expect("the call completes within the ceiling, no hang")
         .expect("the call is answered");
     assert_eq!(answer, b"ok");
+    stub.last_served()
 }
 
 /// A substrate built once (binding no runtime) is driven under each of two
-/// runtimes: each runtime's calls take a client of its own, so the stub sees
-/// one connection a runtime, reused by that runtime's later calls; and once a
-/// runtime stops, a call under the other is still answered within a ceiling.
+/// runtimes: no call under one runtime is carried on a connection a call
+/// under the other used, since each runtime's calls take a client of that
+/// runtime's; and once a runtime stops, a call under the other is answered
+/// within a ceiling, on none of the stopped runtime's connections.
+///
+/// The test names the connection that carried each call rather than counting
+/// connections: the store of runtimes' clients is the process's and keeps
+/// eight, and this binary's other tests call under runtimes of their own, so
+/// a runtime's client can leave the store between two of its calls and the
+/// runtime is given a new client and a new connection (an absent entry costs
+/// a connection, never a wait). A count of connections moves with that; which
+/// runtime a connection serves does not. The count of a runtime's reuse is
+/// held in `tests/wallet_http_pool_94.rs`, a process whose tests run one at a
+/// time.
 #[test]
 fn a_substrate_built_once_is_driven_under_each_runtime_without_hanging_1388() {
-    let _alone = one_at_a_time();
-    let (base_url, connections) = keep_alive_stub();
-    let wire = HttpWalletWire::new(None, Some(base_url)).expect("the wire is configured");
+    let stub = keep_alive_stub();
+    let wire = HttpWalletWire::new(None, Some(stub.url.clone())).expect("the wire is configured");
     let a = tokio::runtime::Runtime::new().expect("runtime a");
     let b = tokio::runtime::Runtime::new().expect("runtime b");
-    call_under(&a, &wire);
-    call_under(&b, &wire);
-    assert_eq!(
-        connections.load(Ordering::SeqCst),
-        2,
-        "one connection a runtime"
-    );
-    call_under(&a, &wire);
-    call_under(&b, &wire);
-    assert_eq!(
-        connections.load(Ordering::SeqCst),
-        2,
-        "each runtime reuses its own"
+    let mut under_a = std::collections::BTreeSet::new();
+    let mut under_b = std::collections::BTreeSet::new();
+    under_a.insert(call_under(&a, &wire, &stub));
+    under_b.insert(call_under(&b, &wire, &stub));
+    under_a.insert(call_under(&a, &wire, &stub));
+    under_b.insert(call_under(&b, &wire, &stub));
+    assert!(
+        under_a.is_disjoint(&under_b),
+        "a runtime is not handed the other's connection: a {under_a:?}, b {under_b:?}"
     );
     drop(a);
-    call_under(&b, &wire);
-    assert_eq!(connections.load(Ordering::SeqCst), 2);
+    let after = call_under(&b, &wire, &stub);
+    assert!(
+        !under_a.contains(&after),
+        "a call after a runtime stops is not carried on that runtime's connection: \
+         {after} among a's {under_a:?}"
+    );
 }
 
-/// Calls under one runtime share one pooled connection, whichever substrate
-/// built by `new` makes them: a hundred calls through two substrates are one
-/// connection at the stub (#94).
+/// The calls of one runtime share its pooled client, whichever substrate
+/// built by `new` makes them: a hundred calls through two substrates, in
+/// turn, take far fewer connections than calls, and a call of the second
+/// substrate is carried on the connection a call of the first had just used.
+///
+/// Two defects are guarded (#94). A client built for each call opens a
+/// connection a call: the bound of one connection for every ten calls
+/// catches it. A client built for each substrate opens one connection a
+/// substrate, two in all, inside that bound: the check that some call of the
+/// second substrate rode the connection the first had just used catches it,
+/// since two clients never hand each other a connection. That check is held
+/// over the whole run, not over one pair of calls, so a runtime's client
+/// leaving the store between two calls (the store is shared with this
+/// binary's other tests) moves no verdict. The count of a runtime's reuse is
+/// held, with the margin its own file states, in
+/// `tests/wallet_http_pool_94.rs`, a process whose tests run one at a time.
 #[tokio::test]
-async fn calls_under_one_runtime_share_one_connection_1388() {
-    let (base_url, connections) = keep_alive_stub();
-    let one = HttpWalletWire::new(None, Some(base_url.clone())).expect("wire one");
-    let two = HttpWalletWire::new(None, Some(base_url)).expect("wire two");
-    for round in 0..100 {
+async fn calls_under_one_runtime_share_its_pooled_client_1388() {
+    let stub = keep_alive_stub();
+    let one = HttpWalletWire::new(None, Some(stub.url.clone())).expect("wire one");
+    let two = HttpWalletWire::new(None, Some(stub.url.clone())).expect("wire two");
+    let mut rounds = Vec::with_capacity(SHARED_CALLS);
+    for round in 0..SHARED_CALLS {
         let wire = if round % 2 == 0 { &one } else { &two };
         let answer = wire
             .transmit_to_wallet(&get_version_frame())
             .await
             .expect("the call is answered");
         assert_eq!(answer, b"ok");
+        rounds.push((round, stub.last_served()));
     }
-    assert_eq!(connections.load(Ordering::SeqCst), 1);
+    let opened = stub.connections();
+    assert!(
+        (1..=SHARED_CALLS / 10).contains(&opened),
+        "{opened} connections for {SHARED_CALLS} calls"
+    );
+    assert!(
+        rounds
+            .windows(2)
+            .any(|w| w[0].0 % 2 == 0 && w[1].0 % 2 == 1 && w[0].1 == w[1].1),
+        "no call of the second substrate rode the connection the first had just used: \
+         a client a substrate ({rounds:?})"
+    );
 }
 
-/// The two tests that count a runtime's connections through the process's
-/// store run one at a time: the thousand calls of the one would otherwise
-/// lengthen the other's window, in which the store's other runtimes can push
-/// its runtime's entry out.
-static CONNECTION_COUNTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Holds [`CONNECTION_COUNTS`] for the test that takes it.
-fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
-    CONNECTION_COUNTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+/// The calls of the two sharing tests.
+const SHARED_CALLS: usize = 100;
 
 /// A program that builds a substrate for each call still reuses the runtime's
 /// pooled connection: a thousand calls, each through a substrate built for it,
-/// are one connection at the stub (#94).
+/// take far fewer connections than calls (#94), on the terms of the test
+/// above.
 #[test]
-fn a_substrate_built_for_each_call_shares_one_connection_1388() {
-    let _alone = one_at_a_time();
-    let (base_url, connections) = keep_alive_stub();
+fn a_substrate_built_for_each_call_shares_the_pooled_client_1388() {
+    const CALLS: usize = 1000;
+    let stub = keep_alive_stub();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("the runtime");
     runtime.block_on(async {
-        for _ in 0..1000 {
+        for _ in 0..CALLS {
             let wire =
-                HttpWalletWire::new(None, Some(base_url.clone())).expect("the wire is configured");
+                HttpWalletWire::new(None, Some(stub.url.clone())).expect("the wire is configured");
             let answer = wire
                 .transmit_to_wallet(&get_version_frame())
                 .await
@@ -313,5 +388,9 @@ fn a_substrate_built_for_each_call_shares_one_connection_1388() {
             assert_eq!(answer, b"ok");
         }
     });
-    assert_eq!(connections.load(Ordering::SeqCst), 1);
+    let opened = stub.connections();
+    assert!(
+        (1..=CALLS / 10).contains(&opened),
+        "{opened} connections for {CALLS} calls"
+    );
 }
