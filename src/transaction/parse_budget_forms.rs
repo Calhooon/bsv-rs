@@ -39,30 +39,49 @@ impl BeefParseBudget {
     /// `max_overhead_per_wire_byte` is the caller's to size; there is no default
     /// figure. A multiple admits an element when the element's overhead is at
     /// most the multiple times its wire bytes, so the least multiple that admits
-    /// a kind of element is its overhead over its wire bytes, rounded up. For
-    /// the worst valid shape of each kind (one an honest writer emits) the
-    /// figures, computed from the types' sizes, are (each column held `run`,
-    /// its doors tested on that target, or `proved at compile time`):
+    /// an element is its overhead over its wire bytes, rounded up, and the least
+    /// that admits every element of a kind the reader admits is the kind's
+    /// per-unit struct bytes over the fewest wire bytes a unit of it carries,
+    /// rounded up. For a BUMP the unit is a leaf: the reader's peak struct bytes
+    /// for one leaf (its decoder's leaf, its path leaf and its walk's hash node)
+    /// over the two wire bytes a duplicate leaf of a one-byte offset carries. For
+    /// a transaction it is the greatest of the transaction struct over the ten
+    /// wire bytes of a transaction with no input and no output (which the reader
+    /// parses; the rule that a transaction has an input and an output is judged
+    /// after the parse), an input struct over an input's 41 and an output struct
+    /// over an output's 9. A planner sizes a budget for a shape the table does
+    /// not list by the same rule. Computed from the types' sizes, each column
+    /// proven by a build for its target (the row below names it), the figures
+    /// are:
     ///
-    /// | Element (its worst valid shape) | 64-bit | `wasm32` | 32-bit x86 |
+    /// | Element (the worst shape the reader admits) | 64-bit | `wasm32` | 32-bit x86 |
     /// |---|---|---|---|
-    /// | How the column is held | run | proved at compile time | proved at compile time |
+    /// | How the column is proven | run on every pull request (the Test Suite job, its doors tested) | built on every pull request (the `checks` job's `cargo build --lib --target wasm32-unknown-unknown`) | run by the job `tests-32-bit` of `features.yml` (a dispatch, once a week and before every tag) |
     /// | A txid-only BEEF entry (a transaction struct for 33 wire bytes) | 8 | 5 | 5 |
-    /// | A raw transaction of many outputs of an empty locking script (an output struct for 9 wire bytes) | 14 | 8 | 8 |
-    /// | A BUMP proving a block's last transaction, every sibling below the top a duplicate, by its level count | 4 at 1 level, 18 or more at 16 to 35, 19 at 30 to 32, 15 at 64 | as 64-bit | 4 at 1 level, 17 or more at 16 to 35, 18 at 32, 14 at 64 |
+    /// | A raw transaction with no input and no output (a transaction struct for 10 wire bytes) | 25 | 16 | 16 |
+    /// | A BUMP holding a duplicate leaf at every one-byte offset of every level (a leaf's peak struct bytes for 2 wire bytes) | 68 | 68 | 64 |
     ///
-    /// (Many empty-script inputs: 8, 5 and 5, under the outputs'. Every figure
-    /// is a `const` assertion of the library, proved by any build; a build for
-    /// a target holds its table to its own `size_of`; a `u64` aligns to 8 on
-    /// `wasm32`, to 4 on 32-bit x86.) So 19, the greatest figure over the
-    /// three targets, is the multiple at or above which every valid element of
-    /// these kinds is admitted on any of them, and a smaller multiple REFUSES
-    /// VALID INPUT: under 19 a BUMP of 30 to 32 levels (on 64-bit and `wasm32`),
-    /// under 18 one of 16 to 35 levels on those and one of 32 on 32-bit x86, and
-    /// more below that, under 14 (8 on `wasm32` and 32-bit x86) a transaction of
-    /// many empty-script outputs, under 8 (5) a txid-only entry. A caller
-    /// chooses the multiple knowing which of these it refuses. A multiple of
-    /// zero refuses any element that adds overhead (an empty one is admitted).
+    /// (A transaction with an input and an output, many empty-script outputs
+    /// its worst: 14, 8 and 8. A BUMP proving a block's leftmost transaction at
+    /// block height 0 with every sibling a duplicate, at 64 levels: 39, 39 and
+    /// 37; proving a block's last transaction with every sibling below the top
+    /// a duplicate, at 30 to 32 levels (32 on 32-bit x86): 19, 19 and 18. Every
+    /// figure is a `const` assertion over each target's recorded sizes, and a
+    /// build for a target holds its table to its own `size_of`, the build the
+    /// row above names for each column; a `u64` aligns to 8 on `wasm32`, to 4
+    /// on 32-bit x86.)
+    /// So 68, the greatest figure over the three targets, is the multiple at or
+    /// above which every element the reader admits is admitted on any of them,
+    /// and a smaller
+    /// multiple REFUSES INPUT THE READER ADMITS: under 68 (64 on 32-bit x86) a
+    /// BUMP dense in duplicate leaves, under 39 (37 on 32-bit x86) a proof of a
+    /// block's leftmost transaction of 64 levels whose siblings are duplicates,
+    /// under 25 (16 on `wasm32` and 32-bit x86) a transaction with no input and
+    /// no output, under 14 (8 on `wasm32` and 32-bit x86) one of many
+    /// empty-script outputs, under 8 (5 on `wasm32` and 32-bit x86) a txid-only
+    /// entry. A caller chooses the
+    /// multiple knowing which of these it refuses. A multiple of zero refuses
+    /// any element that adds overhead (an empty one is admitted).
     #[must_use]
     pub fn per_element_overhead_multiple(max_overhead_per_wire_byte: u64) -> Self {
         Self(ParseBudgetRepr::PerElementMultiple(

@@ -1,13 +1,28 @@
 //! The struct sizes the proportional parse budget's charge is made of, by
 //! target, and the figures the rustdoc of
 //! [`BeefParseBudget::per_element_overhead_multiple`](super::BeefParseBudget::per_element_overhead_multiple)
-//! states, proved at compile time (bsv-rs #1293). Built with the library, so a
-//! build or `cargo check` for a target proves its column: the table of the
-//! build's own target is chosen by `cfg` (a target with none does not build)
-//! and held to the build's own `size_of` by a `const` assertion, and every
-//! figure of every table is a `const` assertion over its sizes and the wire
-//! layout of its shapes. The module's tests (`ratio_tests.rs`) hold the layout
-//! to the bytes this crate's writers write and each figure to its door.
+//! states, each a `const` assertion (bsv-rs #1293). The table of the build's
+//! own target is chosen by `cfg` (a target with none does not build) and held
+//! to the build's own `size_of` by a `const` assertion, and every figure of
+//! every table is a `const` assertion over its sizes and the wire layout of its
+//! shapes. A column is proven by a build for its target that compiles this
+//! module: the 64-bit column by the Test Suite job of `ci.yml` (its unit
+//! tests); the `wasm32` column by the `checks` job's step `wasm32 (combined)`,
+//! whose `cargo build --lib --target wasm32-unknown-unknown` builds this module
+//! into the library there (no test build compiles for `wasm32`); the 32-bit x86
+//! column by the job `tests-32-bit` of `features.yml` (`cargo test --target
+//! i686-unknown-linux-gnu --features full --lib --tests`), which runs on a
+//! dispatch, once a week and before every tag, and not on a pull request.
+//!
+//! Each figure is computed, never typed: a kind's ceiling is the rule (the
+//! per-element struct bytes the reader holds over the fewest wire bytes the
+//! element can carry, rounded up), and the worst shape of the kind the model
+//! enumerates (every level count from 1 to 64, the leaf placed at the block's
+//! last transaction, at its leftmost with every sibling a duplicate, and every
+//! one-byte offset of every level held by a duplicate) is held equal to it, so
+//! the ceiling is reached and not only bounded. The module's tests
+//! (`ratio_tests.rs`) hold each layout to the bytes this crate's writers write,
+//! each figure to its door, and a sweep of generated proofs under the ceiling.
 
 use super::{MerkleHash, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput};
 
@@ -87,7 +102,7 @@ impl Sizes {
     }
 
     pub(super) const fn bump(self, leaves: u64) -> u64 {
-        leaves * (self.stream_leaf + self.path_leaf + self.hash)
+        leaves * self.leaf_peak()
     }
 }
 
@@ -146,11 +161,72 @@ pub(super) const fn varint_len(v: u64) -> u64 {
     }
 }
 
-/// The leaves and wire bytes of `right_edge_bump(h)`, from its layout: block
-/// height 0 and the tree height, then for one level a lone hashed leaf at 0;
-/// else level 0 a txid leaf and a duplicate, each level up to the last but one
-/// a duplicate, the last a hash at 0. The test holds it to the writer's bytes.
-pub(super) const fn bump_shape(h: u32) -> (u64, u64) {
+/// The fewest wire bytes a BUMP leaf carries: a one-byte offset varint and its
+/// flag byte, a duplicate carrying no hash. Every leaf the reader admits
+/// carries at least these, so a BUMP's struct bytes over its wire bytes are at
+/// most a leaf's peak struct bytes over this.
+pub(super) const FEWEST_LEAF_WIRE: u64 = 2;
+
+/// The greatest offset a one-byte varint writes.
+pub(super) const ONE_BYTE_OFFSET: u64 = 0xfc;
+
+/// The fewest wire bytes of a transaction (its version, an input count and an
+/// output count of zero, its lock time), of an input (an outpoint, an empty
+/// script's length, its sequence) and of an output (an amount, an empty
+/// script's length). The reader parses a transaction with no input and no
+/// output (the node's rule that a transaction has both is judged after the
+/// parse, by `verify_structure`).
+pub(super) const FEWEST_TX_WIRE: u64 = 10;
+pub(super) const FEWEST_INPUT_WIRE: u64 = 41;
+pub(super) const FEWEST_OUTPUT_WIRE: u64 = 9;
+
+/// A txid-only entry's wire bytes: its format byte and its txid.
+pub(super) const TXID_ONLY_WIRE: u64 = 33;
+
+impl Sizes {
+    /// A BUMP leaf's peak struct bytes in the reader: the streaming decoder's
+    /// leaf, the path leaf and the walk's hash node (`peak_heap_per_leaf`).
+    pub(super) const fn leaf_peak(self) -> u64 {
+        self.stream_leaf + self.path_leaf + self.hash
+    }
+}
+
+/// The three placements of a BUMP's proven leaf the model enumerates, each at
+/// block height 0 (the shortest height varint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BumpShape {
+    /// The proof of a block's last transaction, `2^(h-1) + 1` of them: every
+    /// sibling below the top a duplicate, the top sibling a hash.
+    RightEdge,
+    /// The leftmost leaf (offset 0) with every sibling a duplicate.
+    CoinbaseSpine,
+    /// The leftmost leaf, and every one-byte offset of every level (1 to the
+    /// level's width, at most 252) held by a duplicate: the most leaves of the
+    /// fewest wire bytes a level carries.
+    Dense,
+}
+
+/// The shapes `worst_bump` reads.
+pub(super) const BUMP_SHAPES: [BumpShape; 3] = [
+    BumpShape::RightEdge,
+    BumpShape::CoinbaseSpine,
+    BumpShape::Dense,
+];
+
+/// The leaves and wire bytes of `shape` at `h` levels, from its layout. The
+/// test holds each to the writer's bytes.
+pub(super) const fn bump_shape(shape: BumpShape, h: u32) -> (u64, u64) {
+    match shape {
+        BumpShape::RightEdge => right_edge_shape(h),
+        BumpShape::CoinbaseSpine => coinbase_spine_shape(h),
+        BumpShape::Dense => dense_shape(h),
+    }
+}
+
+/// Block height 0 and the tree height, then for one level a lone hashed leaf at
+/// 0; else level 0 a txid leaf and a duplicate, each level up to the last but
+/// one a duplicate, the last a hash at 0.
+const fn right_edge_shape(h: u32) -> (u64, u64) {
     if h == 1 {
         return (1, 1 + 1 + 1 + 1 + 1 + 32);
     }
@@ -166,55 +242,112 @@ pub(super) const fn bump_shape(h: u32) -> (u64, u64) {
     (h as u64 + 1, wire)
 }
 
-/// The wire bytes of `empty_script_tx(n_in, n_out)`.
-pub(super) const fn tx_wire(n_in: u64, n_out: u64) -> u64 {
-    4 + varint_len(n_in) + n_in * 41 + varint_len(n_out) + n_out * 9 + 4
+/// Block height 0 and the tree height, then for one level a lone txid leaf at
+/// 0; else level 0 the txid at 0 and a duplicate at 1, each level above a
+/// duplicate at 1.
+const fn coinbase_spine_shape(h: u32) -> (u64, u64) {
+    if h == 1 {
+        return (1, 1 + 1 + 1 + 1 + 1 + 32);
+    }
+    let level_zero = 1 + (1 + 1 + 32) + (1 + 1);
+    let above = (h as u64 - 1) * (1 + 1 + 1);
+    (h as u64 + 1, 1 + 1 + level_zero + above)
 }
 
-/// The counts the transaction shapes take, each as `(1, n)` and `(n, 1)`.
+/// The duplicates a level of `width_log` (its width `2^width_log`) holds in
+/// the dense shape: every offset from 1 to the level's last, at most 252.
+const fn dense_duplicates(width_log: u32) -> u64 {
+    if width_log >= 8 {
+        ONE_BYTE_OFFSET
+    } else {
+        let last = (1u64 << width_log) - 1;
+        if last < ONE_BYTE_OFFSET {
+            last
+        } else {
+            ONE_BYTE_OFFSET
+        }
+    }
+}
+
+/// Block height 0 and the tree height, then each level `l` its leaf count and
+/// `dense_duplicates(h - l)` duplicates of one-byte offsets, level 0 the txid
+/// at 0 beside them.
+const fn dense_shape(h: u32) -> (u64, u64) {
+    let mut leaves = 0;
+    let mut wire = 1 + 1;
+    let mut l = 0;
+    while l < h {
+        let dups = dense_duplicates(h - l);
+        let count = if l == 0 { dups + 1 } else { dups };
+        wire += varint_len(count) + dups * FEWEST_LEAF_WIRE;
+        if l == 0 {
+            wire += 1 + 1 + 32;
+        }
+        leaves += count;
+        l += 1;
+    }
+    (leaves, wire)
+}
+
+/// The wire bytes of `empty_script_tx(n_in, n_out)`.
+pub(super) const fn tx_wire(n_in: u64, n_out: u64) -> u64 {
+    4 + varint_len(n_in)
+        + n_in * FEWEST_INPUT_WIRE
+        + varint_len(n_out)
+        + n_out * FEWEST_OUTPUT_WIRE
+        + 4
+}
+
+/// The counts the transaction shapes take, each as `(0, n)`, `(n, 0)`,
+/// `(1, n)` and `(n, 1)`, beside `(0, 0)`.
 pub(super) const TX_COUNTS: [u64; 9] = [1, 2, 3, 4, 8, 16, 64, 256, 4096];
 
-/// A BUMP's figure at `h` levels on a table.
-pub(super) const fn bump_k(s: Sizes, h: u32) -> u64 {
-    let (leaves, wire) = bump_shape(h);
+/// A BUMP shape's figure at `h` levels on a table.
+pub(super) const fn bump_k(s: Sizes, shape: BumpShape, h: u32) -> u64 {
+    let (leaves, wire) = bump_shape(shape, h);
     ceil_div(s.bump(leaves), wire)
 }
 
-/// The worst transaction of the shapes and the limits its two counts approach
-/// (an output's struct over its 9 wire bytes, an input's over its 41).
-pub(super) const fn tx_k(sizes: Sizes) -> u64 {
-    let mut most = ceil_div(sizes.output, 9);
-    let by_inputs = ceil_div(sizes.input, 41);
-    if by_inputs > most {
-        most = by_inputs;
-    }
-    let mut index = 0;
-    while index < TX_COUNTS.len() {
-        let count = TX_COUNTS[index];
-        let one_in = ceil_div(sizes.tx(1, count), tx_wire(1, count));
-        let one_out = ceil_div(sizes.tx(count, 1), tx_wire(count, 1));
-        if one_in > most {
-            most = one_in;
-        }
-        if one_out > most {
-            most = one_out;
-        }
-        index += 1;
-    }
-    most
+/// The rule for a BUMP: a leaf's peak struct bytes over the fewest wire bytes
+/// a leaf carries, rounded up. No BUMP the bytes can carry needs more.
+pub(super) const fn bump_ceiling(s: Sizes) -> u64 {
+    ceil_div(s.leaf_peak(), FEWEST_LEAF_WIRE)
 }
 
-/// A txid-only entry's figure: a transaction struct for 33 wire bytes.
-pub(super) const fn txid_only_k(s: Sizes) -> u64 {
-    ceil_div(s.tx(0, 0), 33)
-}
+/// A BUMP's least admitting multiple on a 64-bit target: a multiple, not a
+/// length.
+const BUMP_CEILING_SIXTY_FOUR: u64 = 68;
 
-/// The greatest BUMP figure over 1 to 64 levels.
+/// A BUMP's least admitting multiple on `wasm32`: a multiple, not a length.
+const BUMP_CEILING_WASM32: u64 = 68;
+
+/// A BUMP's least admitting multiple on 32-bit x86: a multiple, not a length.
+const BUMP_CEILING_X86_32: u64 = 64;
+
+/// The greatest BUMP figure over 1 to 64 levels and the three shapes.
 pub(super) const fn worst_bump(s: Sizes) -> u64 {
+    let mut k = 0;
+    let mut i = 0;
+    while i < BUMP_SHAPES.len() {
+        let mut h = 1;
+        while h <= DEEPEST {
+            let b = bump_k(s, BUMP_SHAPES[i], h);
+            if b > k {
+                k = b;
+            }
+            h += 1;
+        }
+        i += 1;
+    }
+    k
+}
+
+/// The greatest figure of one shape over 1 to 64 levels.
+pub(super) const fn worst_of_shape(s: Sizes, shape: BumpShape) -> u64 {
     let mut k = 0;
     let mut h = 1;
     while h <= DEEPEST {
-        let b = bump_k(s, h);
+        let b = bump_k(s, shape, h);
         if b > k {
             k = b;
         }
@@ -223,56 +356,120 @@ pub(super) const fn worst_bump(s: Sizes) -> u64 {
     k
 }
 
-/// Whether, for every level count, `bump_k(s, h) >= at_least` (and, when
-/// `exactly` is set, `== at_least`) holds at exactly the levels `lo..=hi`.
-pub(super) const fn levels_are(s: Sizes, at_least: u64, exactly: bool, lo: u32, hi: u32) -> bool {
-    let mut h = 1;
-    while h <= DEEPEST {
-        let k = bump_k(s, h);
-        let hit = if exactly {
-            k == at_least
-        } else {
-            k >= at_least
-        };
-        if hit != (lo <= h && h <= hi) {
-            return false;
-        }
-        h += 1;
+const fn max(a: u64, b: u64) -> u64 {
+    if a > b {
+        a
+    } else {
+        b
     }
-    true
 }
 
-// The figures the rustdoc of `per_element_overhead_multiple` states, proved at
-// compile time from each table's sizes: `cargo check --tests` on any target
-// proves all three columns, and a struct's size moved fails the build of the
-// target it moved on (`THIS_TARGET` above).
+/// The rule for a transaction: the greatest of its struct over the fewest
+/// wire bytes of a transaction, an input's over an input's and an output's
+/// over an output's. A transaction's struct bytes over its wire bytes lie
+/// between the least and the greatest of these, so none needs more.
+pub(super) const fn tx_ceiling(s: Sizes) -> u64 {
+    max(
+        ceil_div(s.transaction, FEWEST_TX_WIRE),
+        max(
+            ceil_div(s.input, FEWEST_INPUT_WIRE),
+            ceil_div(s.output, FEWEST_OUTPUT_WIRE),
+        ),
+    )
+}
+
+/// The worst transaction of the shapes, `(0, 0)` and every count of
+/// `TX_COUNTS` with zero or one of the other.
+pub(super) const fn tx_k(s: Sizes) -> u64 {
+    let mut most = ceil_div(s.tx(0, 0), tx_wire(0, 0));
+    let mut index = 0;
+    while index < TX_COUNTS.len() {
+        let n = TX_COUNTS[index];
+        let shapes = [(0, n), (n, 0), (1, n), (n, 1)];
+        let mut j = 0;
+        while j < shapes.len() {
+            let (i, o) = shapes[j];
+            most = max(most, ceil_div(s.tx(i, o), tx_wire(i, o)));
+            j += 1;
+        }
+        index += 1;
+    }
+    most
+}
+
+/// The worst transaction under the node's rule (at least one input and one
+/// output), and the limits its two counts approach (an output's struct over
+/// its 9 wire bytes, an input's over its 41).
+pub(super) const fn tx_k_node_rule(s: Sizes) -> u64 {
+    let mut most = max(
+        ceil_div(s.output, FEWEST_OUTPUT_WIRE),
+        ceil_div(s.input, FEWEST_INPUT_WIRE),
+    );
+    let mut index = 0;
+    while index < TX_COUNTS.len() {
+        let n = TX_COUNTS[index];
+        most = max(most, ceil_div(s.tx(1, n), tx_wire(1, n)));
+        most = max(most, ceil_div(s.tx(n, 1), tx_wire(n, 1)));
+        index += 1;
+    }
+    most
+}
+
+/// A txid-only entry's figure: a transaction struct for its 33 wire bytes.
+pub(super) const fn txid_only_k(s: Sizes) -> u64 {
+    ceil_div(s.tx(0, 0), TXID_ONLY_WIRE)
+}
+
+/// The multiple at or above which every element the reader admits is
+/// admitted on a table: the greatest of the three kinds' ceilings.
+pub(super) const fn element_ceiling(s: Sizes) -> u64 {
+    max(bump_ceiling(s), max(tx_ceiling(s), txid_only_k(s)))
+}
+
+// The figures the rustdoc of `per_element_overhead_multiple` states, computed
+// at compile time from each table's sizes: any build of this module holds the
+// arithmetic of all three tables, and a struct's size moved fails the build of
+// the target it moved on (`THIS_TARGET` above), which is what proves a column.
 const _: () = {
+    let tables = [Sizes::SIXTY_FOUR, Sizes::WASM32, Sizes::X86_32];
+    let mut i = 0;
+    while i < tables.len() {
+        let s = tables[i];
+        // Each ceiling is reached by a shape the model enumerates.
+        assert!(worst_bump(s) == bump_ceiling(s));
+        assert!(worst_of_shape(s, BumpShape::Dense) == bump_ceiling(s));
+        assert!(tx_k(s) == tx_ceiling(s));
+        assert!(element_ceiling(s) == bump_ceiling(s));
+        i += 1;
+    }
     let sixty_four = Sizes::SIXTY_FOUR;
     let wasm32 = Sizes::WASM32;
     let x86_32 = Sizes::X86_32;
-    // 64-bit and wasm32: a leaf's three structs are 136 bytes on both.
-    assert!(worst_bump(sixty_four) == 19 && worst_bump(wasm32) == 19);
-    assert!(levels_are(sixty_four, 19, true, 30, 32));
-    assert!(levels_are(wasm32, 19, true, 30, 32));
-    assert!(levels_are(sixty_four, 18, false, 16, 35));
-    assert!(levels_are(wasm32, 18, false, 16, 35));
-    assert!(bump_k(sixty_four, 20) == 18 && bump_k(wasm32, 20) == 18);
-    assert!(bump_k(sixty_four, 64) == 15 && bump_k(wasm32, 64) == 15);
-    assert!(bump_k(sixty_four, 1) == 4 && bump_k(wasm32, 1) == 4);
-    assert!(txid_only_k(sixty_four) == 8 && tx_k(sixty_four) == 14);
-    assert!(txid_only_k(wasm32) == 5 && tx_k(wasm32) == 8);
-    // 32-bit x86: a leaf's three structs are 128 bytes, so a BUMP's figures
-    // are lower and its deepest ratio is reached at 32 levels alone.
-    assert!(worst_bump(x86_32) == 18);
-    assert!(levels_are(x86_32, 18, true, 32, 32));
-    assert!(levels_are(x86_32, 17, false, 16, 35));
-    assert!(bump_k(x86_32, 20) == 17);
-    assert!(bump_k(x86_32, 64) == 14);
-    assert!(bump_k(x86_32, 1) == 4);
-    assert!(txid_only_k(x86_32) == 5 && tx_k(x86_32) == 8);
-    // The multiple a caller plans by is the greatest over the targets: 19.
-    assert!(worst_bump(sixty_four) >= tx_k(sixty_four));
-    assert!(worst_bump(sixty_four) >= txid_only_k(sixty_four));
-    assert!(worst_bump(wasm32) <= 19 && tx_k(wasm32) <= 19 && txid_only_k(wasm32) <= 19);
-    assert!(worst_bump(x86_32) <= 19 && tx_k(x86_32) <= 19 && txid_only_k(x86_32) <= 19);
+    // A leaf's peak struct bytes: 136 on 64-bit and wasm32, 128 on 32-bit x86.
+    assert!(bump_ceiling(sixty_four) == BUMP_CEILING_SIXTY_FOUR);
+    assert!(bump_ceiling(wasm32) == BUMP_CEILING_WASM32);
+    assert!(bump_ceiling(x86_32) == BUMP_CEILING_X86_32);
+    // The coinbase proof at 64 levels, every sibling a duplicate.
+    assert!(bump_k(sixty_four, BumpShape::CoinbaseSpine, 64) == 39);
+    assert!(bump_k(wasm32, BumpShape::CoinbaseSpine, 64) == 39);
+    assert!(bump_k(x86_32, BumpShape::CoinbaseSpine, 64) == 37);
+    // The proof of a block's last transaction, the earlier text's shape.
+    assert!(worst_of_shape(sixty_four, BumpShape::RightEdge) == 19);
+    assert!(worst_of_shape(wasm32, BumpShape::RightEdge) == 19);
+    assert!(worst_of_shape(x86_32, BumpShape::RightEdge) == 18);
+    // A transaction with no input and no output; under the node's rule.
+    assert!(tx_ceiling(sixty_four) == 25 && tx_ceiling(wasm32) == 16);
+    assert!(tx_ceiling(x86_32) == 16);
+    assert!(tx_k_node_rule(sixty_four) == 14 && tx_k_node_rule(wasm32) == 8);
+    assert!(tx_k_node_rule(x86_32) == 8);
+    // A txid-only entry.
+    assert!(txid_only_k(sixty_four) == 8 && txid_only_k(wasm32) == 5);
+    assert!(txid_only_k(x86_32) == 5);
+    // The multiple a caller plans by is the greatest over the targets: 68.
+    assert!(
+        max(
+            element_ceiling(sixty_four),
+            max(element_ceiling(wasm32), element_ceiling(x86_32))
+        ) == BUMP_CEILING_SIXTY_FOUR
+    );
 };

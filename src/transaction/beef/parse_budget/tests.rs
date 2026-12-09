@@ -143,7 +143,7 @@ fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
         "one wire byte over: admitted"
     );
 
-    // At a generous multiple a disproportionate element (its overhead far past
+    // At a multiple of 32 a disproportionate element (its overhead far past
     // the multiple of its wire) is refused, a well-proportioned one admitted.
     let gen = BeefParseBudget::per_element_overhead_multiple(32);
     let wire_bad = overhead / 33; // 32 * wire_bad < overhead for any per-leaf size
