@@ -19,9 +19,19 @@
 //!   through a path that is not a gated module is not seen;
 //! - the step `Build every test, bench and example under each feature and each
 //!   Clippy slice` of `features.yml`, on dispatch and before every tag: every
-//!   target built under each feature alone and under each slice of ci.yml's
-//!   Clippy step, under the workflow's `-Dwarnings`. This test holds that its
-//!   slices are the Clippy step's.
+//!   target built under each feature alone, under each slice of ci.yml's
+//!   Clippy step and under each module feature that does not turn `auth` on
+//!   beside `http`, under the workflow's `-Dwarnings`. This test holds that its
+//!   slices are the Clippy step's, and that it builds those module pairs.
+//!
+//! A third holds the module pairs with `http`: `overlay` with `http` and
+//! without `auth` once failed to build while every feature alone built, and no
+//! slice held the pair. This test holds that ci.yml's Clippy step lints
+//! `<module>,http` for each module feature that turns `overlay` on and not
+//! `auth`, and that the features workflow builds `<module>,http` for each
+//! module feature that does not turn `auth` on (both lists read from
+//! `Cargo.toml`'s `[features]` and `src/lib.rs`), so a pair taken out of
+//! either workflow fails here.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -420,5 +430,47 @@ fn the_features_workflow_builds_every_target_under_every_clippy_slice() {
     assert!(
         features_yml.contains("  RUSTFLAGS: -Dwarnings\n"),
         "features.yml builds under -Dwarnings"
+    );
+}
+
+/// `<module>,http` for each gated module whose features (itself included)
+/// pass `keep`, in the modules' order.
+fn http_pairs(keep: impl Fn(&BTreeSet<String>) -> bool) -> BTreeSet<String> {
+    let features = features(&read("Cargo.toml"));
+    gated_modules(&read("src/lib.rs"))
+        .into_iter()
+        .filter(|m| keep(&closure(&features, &BTreeSet::from([m.clone()]))))
+        .map(|m| format!("{m},http"))
+        .collect()
+}
+
+#[test]
+fn the_module_pairs_with_http_are_linted_and_built() {
+    let clippy = slices(step(&read(".github/workflows/ci.yml"), "Clippy"));
+    let built = slices(step(
+        &read(".github/workflows/features.yml"),
+        "Build every test, bench and example under each feature and each Clippy slice",
+    ));
+    let without_auth = |on: &BTreeSet<String>| !on.contains("auth");
+    let linted = http_pairs(|on| without_auth(on) && on.contains("overlay"));
+    let pairs = http_pairs(without_auth);
+    assert_eq!(
+        linted.len(),
+        4,
+        "the module features that turn `overlay` on and not `auth`: {linted:?}"
+    );
+    assert!(
+        pairs.len() >= 12,
+        "the module features that do not turn `auth` on: {pairs:?}"
+    );
+    let unlinted: Vec<_> = linted.difference(&clippy).collect();
+    assert!(
+        unlinted.is_empty(),
+        "module pairs with `http` that ci.yml's Clippy step does not lint: {unlinted:?}"
+    );
+    let unbuilt: Vec<_> = pairs.difference(&built).collect();
+    assert!(
+        unbuilt.is_empty(),
+        "module pairs with `http` whose targets features.yml does not build: {unbuilt:?}"
     );
 }

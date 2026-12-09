@@ -108,9 +108,13 @@ pub use calls::WalletCall;
 pub use encoding::{WireReader, WireWriter};
 pub use processor::WalletWireProcessor;
 pub use transceiver::WalletWireTransceiver;
-// The certificate binary (`auth`) is the pair's one reader outside this module.
+// Outside this module the certificate binary (`auth`) reads and writes a txid
+// through the pair, and the overlay lookup's binary answer (`overlay` with
+// `http`) reads one; each half is built where one of its users is.
+#[cfg(any(feature = "auth", all(feature = "overlay", feature = "http")))]
+pub(crate) use txid_codec::read_txid;
 #[cfg(feature = "auth")]
-pub(crate) use txid_codec::{read_txid, write_txid};
+pub(crate) use txid_codec::write_txid;
 
 use crate::primitives::{PublicKey, SeededIndexMap, SeededState};
 use crate::wallet::types::{Counterparty, Protocol};

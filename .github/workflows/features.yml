@@ -54,7 +54,10 @@ jobs:
       # ci.yml's Clippy step names: a target a slice cannot build carries the gate that skips
       # it (`#![cfg(feature = ...)]` at a test's head, `required-features` for a bench or an
       # example), and the workflow's -Dwarnings holds the dead code a slice's test build
-      # leaves. The slices are the Clippy step's, held by tests/arch_feature_gated_targets.rs.
+      # leaves. The slices are the Clippy step's, held by tests/arch_feature_gated_targets.rs,
+      # and after them each module feature that does not turn `auth` on beside `http` alone:
+      # `--each-feature` builds no pair, and a pair of `overlay` (or a module above it) with
+      # `http` and without `auth` once failed to build while every feature alone passed.
       - name: Build every test, bench and example under each feature and each Clippy slice
         run: |
           PATH="$RUNNER_TEMP/tools/bin:$PATH" cargo hack check --each-feature --clean-per-run --tests --benches --examples
@@ -64,7 +67,10 @@ jobs:
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
                        "auth,wallet,transaction,overlay,wasm" overlay \
-                       "transaction,http" "wallet,http" "full,a8-read-in-place" "full,a8-numbers"; do
+                       "transaction,http" "wallet,http" \
+                       "primitives,http" "script,http" "block,http" "compat,http" "totp,http" \
+                       "messages,http" "overlay,http" "storage,http" "registry,http" "kvstore,http" \
+                       "full,a8-read-in-place" "full,a8-numbers"; do
             echo "::group::$slice"
             cargo check --no-default-features --features "$slice" --tests --benches --examples
             cargo clean -p bsv-rs

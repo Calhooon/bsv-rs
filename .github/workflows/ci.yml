@@ -914,6 +914,13 @@ jobs:
           # under `transaction` without `wallet`, and under `wallet` without the rest.
           cargo clippy --no-default-features --features "transaction,http" -- -D warnings
           cargo clippy --no-default-features --features "wallet,http" -- -D warnings
+          # Four slices of `overlay` and the modules above it with `http` and without `auth`:
+          # the overlay lookup's binary answer is built there, and a crate-private import it
+          # reads, gated on `auth` alone, broke these four builds unseen.
+          cargo clippy --no-default-features --features "overlay,http" -- -D warnings
+          cargo clippy --no-default-features --features "storage,http" -- -D warnings
+          cargo clippy --no-default-features --features "registry,http" -- -D warnings
+          cargo clippy --no-default-features --features "kvstore,http" -- -D warnings
           # The unstable `a8-read-in-place` without the test doors (#601): --all-features
           # turns `internal-test-doors` on beside it, so code of the feature that only a
           # test door reads is dead in this slice, the one a consumer would build, and in no other
