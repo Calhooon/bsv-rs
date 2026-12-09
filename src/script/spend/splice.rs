@@ -10,7 +10,7 @@ use crate::script::script_num::ScriptNum;
 
 use super::limits::{reserve_element, MAX_SCRIPT_ELEMENT_SIZE};
 use super::num::number_text;
-use super::num::{self, Num, Number};
+use super::num::{Num, Number};
 use super::reference_read;
 use super::Spend;
 
@@ -81,7 +81,7 @@ impl Spend {
         let size = self.num2bin_size(&size_bn)?;
 
         let rawnum = self.pop_stack()?;
-        let minimal = num::minimally_encode(&rawnum);
+        let minimal = self.minimally_encode_within(&rawnum)?;
 
         if minimal.len() > size {
             return Err(self.error(
@@ -173,7 +173,7 @@ impl Spend {
             return Err(self.error("OP_BIN2NUM requires at least one item to be on the stack."));
         }
         let buf = self.pop_stack()?;
-        let result = num::minimally_encode(&buf);
+        let result = self.minimally_encode_within(&buf)?;
         // A result longer than the limit in force is refused as the
         // reference refuses it (`IsMinimallyEncoded(max)`,
         // `interpreter.cpp:1789-1790`: `SCRIPT_ERR_INVALID_NUMBER_RANGE`).
@@ -291,7 +291,7 @@ impl Spend {
                     // (`CScriptNum::operator<<=`, `script_num.cpp:305-308`); a
                     // right shift has no size test (`363-367`).
                     if opcode == OP_NOP7 {
-                        let current = x.encode().len() as u64;
+                        let current = encoded_len_of(&x);
                         match n_bn.to_u64().and_then(|n| current.checked_add(n / 8)) {
                             Some(size) if size <= max as u64 => {}
                             Some(size) => return Err(self.overflow_error(size, max)),
@@ -475,6 +475,17 @@ impl Spend {
     }
 }
 
+/// The length [`Number::encode`] would write for `x`, from the magnitude's
+/// bits alone (`ScriptNum::encoded_len`: one byte for each 8 bits and the
+/// sign's room, zero for zero), so the left shift's size test reads it without
+/// re-encoding the operand a second time off the stack (bsv-rs#1541).
+fn encoded_len_of(x: &Num) -> u64 {
+    match Number::bits(x) {
+        0 => 0,
+        bits => bits / 8 + 1,
+    }
+}
+
 /// `OP_NUM2BIN`'s result: `minimal` written into `result`, zero bytes of the
 /// size asked (allocated by the caller, fallibly), its sign bit moved to the
 /// last byte.
@@ -490,5 +501,78 @@ fn pad_into(minimal: &[u8], result: &mut [u8]) {
 
     if signbit != 0 {
         result[size - 1] |= 0x80;
+    }
+}
+
+#[cfg(test)]
+mod encoded_len_tests {
+    use super::{encoded_len_of, Num, Number};
+
+    /// The oracle: the length the minimal re-encode actually writes, sharing
+    /// no code with [`encoded_len_of`]'s bits computation.
+    fn oracle(x: &Num) -> u64 {
+        x.encode().len() as u64
+    }
+
+    /// A number read from `len` bytes whose top byte is `top`, the rest `fill`.
+    fn from_width(len: usize, top: u8, fill: u8) -> Num {
+        let mut bytes = vec![fill; len];
+        bytes[len - 1] = top;
+        Num::decode(&bytes, false).unwrap()
+    }
+
+    #[test]
+    fn encoded_len_of_equals_the_minimal_encoding_length_1541() {
+        let mut cases: Vec<Num> = vec![Num::from_i64(0)];
+        // The sign byte's room and the byte boundaries at small scale.
+        for v in [
+            1i64,
+            -1,
+            2,
+            -2,
+            126,
+            127,
+            128,
+            -128,
+            129,
+            254,
+            255,
+            256,
+            -256,
+            32_767,
+            32_768,
+            65_535,
+            65_536,
+            16_777_215,
+            16_777_216,
+            i64::MAX,
+            i64::MIN,
+            i64::MAX - 1,
+            i64::MIN + 1,
+        ] {
+            cases.push(Num::from_i64(v));
+        }
+        // Across byte boundaries at every scale, by this crate's own reader:
+        // the widest positive of each width (top byte `0x7f`, no sign byte),
+        // the widest negative (top byte `0xff`), and a non-minimal padding
+        // that re-encodes shorter (top byte `0x00`, magnitude in the low byte).
+        for len in [
+            1usize, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 1_000, 70_000,
+        ] {
+            cases.push(from_width(len, 0x7f, 0xff));
+            cases.push(from_width(len, 0xff, 0xff));
+            if len > 1 {
+                let mut padded = vec![0u8; len];
+                padded[0] = 0x05;
+                cases.push(Num::decode(&padded, false).unwrap());
+            }
+        }
+        for x in &cases {
+            assert_eq!(
+                encoded_len_of(x),
+                oracle(x),
+                "the shift's size test must read the minimal encoding's length"
+            );
+        }
     }
 }

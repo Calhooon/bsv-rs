@@ -192,6 +192,21 @@ impl Spend {
         read.map_err(|e| self.non_minimal(e))
     }
 
+    /// [`minimally_encode`] with the working memory it needs charged against
+    /// the step memory budget first, as [`read_number_within`](Self::read_number_within)
+    /// charges a number read (bsv-rs#1541): the charge is tested against the
+    /// budget and then probed on the allocator before the encode runs, so a
+    /// refusal is a decline, never an abort. The default mode's budget is
+    /// unbounded (`u64::MAX`), so no input is refused by its size there.
+    pub(super) fn minimally_encode_within(
+        &self,
+        bytes: &[u8],
+    ) -> Result<Vec<u8>, ScriptEvaluationError> {
+        let len = bytes.len() as u64;
+        self.number_room(len, 2 * len + 16)?;
+        Ok(minimally_encode(bytes))
+    }
+
     /// A non-minimal number's refusal (`ScriptNum::from_bytes`'s one error):
     /// in the default mode the reference's words at every number site
     /// (`BigNumber.ts:1684`, `Spend.ts:547`; bsv-rs#397), under a word this
