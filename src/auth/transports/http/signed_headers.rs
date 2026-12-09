@@ -22,9 +22,11 @@ pub(crate) enum HeaderClass {
     Unsigned,
 }
 
-/// The class of a header by its lower-cased name. The content type is
-/// read by the name's prefix, as this crate's client reads it (the root
-/// guide's divergence list, the content-type row of #1081).
+/// The class of a header by its lower-cased name. The content type is the
+/// name `content-type` alone, as the reference's client and server read it
+/// (`ts-stack@57c5f130` `AuthFetch.ts:742`, `authMiddlewareHelpers.ts:125`):
+/// a longer name that begins with it (`content-type-options`) is unsigned
+/// (#1501).
 pub(crate) fn header_class(lower: &str) -> HeaderClass {
     if lower.starts_with("x-bsv-") || lower == "authorization" {
         if lower.starts_with("x-bsv-auth") {
@@ -32,7 +34,7 @@ pub(crate) fn header_class(lower: &str) -> HeaderClass {
         } else {
             HeaderClass::Signed
         }
-    } else if lower.starts_with("content-type") {
+    } else if lower == "content-type" {
         HeaderClass::ContentType
     } else {
         HeaderClass::Unsigned
@@ -43,7 +45,7 @@ pub(crate) fn header_class(lower: &str) -> HeaderClass {
 /// caller holds them (any case, any order): ready for [`HttpRequest::headers`].
 ///
 /// A header is signed when its lower-cased name begins with `x-bsv-` but not
-/// with `x-bsv-auth`, is `authorization`, or begins with `content-type`; every
+/// with `x-bsv-auth`, or is `authorization` or `content-type`; every
 /// other header is left out. Each signed name is written lower-cased. The
 /// value is the one given, save the content type, which is written as the
 /// reference's `authenticatedContentType` gives it: a `multipart/form-data`
@@ -72,8 +74,9 @@ pub(crate) fn header_class(lower: &str) -> HeaderClass {
 /// `packages/sdk/src/auth/clients/AuthFetch.ts:733-752` (the client),
 /// `packages/middleware/auth-express-middleware/src/authMiddlewareHelpers.ts:120-140`
 /// (the server), `packages/sdk/src/auth/utils/paymentTransport.ts:84-90` (the
-/// content type). Both read the content type by its exact name, where this
-/// crate reads its prefix (the root guide's divergence list).
+/// content type). The content type is the name `content-type` alone, as both
+/// read it: a longer name that begins with it (`Content-Type-Options`) is
+/// left out with every other unsigned header (#1501).
 ///
 /// # Errors
 ///
@@ -90,6 +93,7 @@ pub(crate) fn header_class(lower: &str) -> HeaderClass {
 ///     ("X-Bsv-Z", "last"),
 ///     ("Accept", "text/plain"),
 ///     ("Content-Type", "application/json; charset=utf-8"),
+///     ("Content-Type-Options", "nosniff"), // left out: not `content-type`
 ///     ("x-bsv-auth-nonce", "left out"),
 ///     ("Authorization", "token"),
 ///     ("x-bsv-a", "first"),

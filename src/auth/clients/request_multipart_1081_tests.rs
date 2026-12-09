@@ -80,22 +80,24 @@ fn only_multipart_form_data_keeps_its_parameters_1081() {
     }
 }
 
-/// Stated, older than #1081: a header name beginning with `content-type` is
-/// read as the content type, as at the pin `ts-stack@edf6e03`
-/// (`AuthFetch.ts:591`), where the head takes the name `content-type` alone
-/// (`AuthFetch.ts:742-747`).
+/// A header whose name begins with `content-type` and is not `content-type`
+/// (`Content-Type-Options`) is no content type: the client refuses it as an
+/// unsupported header, in the reference's words, as the reference's client
+/// takes the name `content-type` alone (`AuthFetch.ts:742-747` at
+/// `ts-stack@57c5f130`) (#1501).
 #[test]
-fn a_content_type_prefixed_name_is_taken_as_the_content_type_stated_1081() {
-    let mut options = AuthFetchOptions::default();
-    options.headers.insert(
-        "content-type-x".into(),
-        "multipart/form-data; boundary=b".into(),
-    );
-    assert_eq!(
-        included_headers(&options).unwrap(),
-        [(
-            "content-type-x".into(),
-            "multipart/form-data; boundary=b".into()
-        )]
-    );
+fn a_content_type_prefixed_name_is_refused_as_unsupported_1501() {
+    for name in ["content-type-x", "Content-Type-Options", "content-typex"] {
+        let mut options = AuthFetchOptions::default();
+        options
+            .headers
+            .insert(name.into(), "multipart/form-data; boundary=b".into());
+        assert_eq!(
+            included_headers(&options).unwrap_err(),
+            crate::Error::AuthError(
+                "Unsupported header in the simplified fetch implementation. Only content-type, authorization, and x-bsv-* headers are supported.".into()
+            ),
+            "{name}"
+        );
+    }
 }
