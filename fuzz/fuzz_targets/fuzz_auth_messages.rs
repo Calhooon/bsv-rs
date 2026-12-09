@@ -56,7 +56,7 @@ fn signed_lists(headers: &[(String, String)]) {
             .filter(|n| {
                 (n.starts_with("x-bsv-") && !n.starts_with("x-bsv-auth"))
                     || n == "authorization"
-                    || (request && n.starts_with("content-type"))
+                    || (request && n == "content-type")
             })
             .collect();
         let count = signed.len();

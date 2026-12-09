@@ -173,7 +173,7 @@ const ALLOWED: &[(&str, &str, usize)] = &[
     ),
     (
         "src/auth/transports/http/signed_headers.rs",
-        "} else if lower.starts_with(\"content-type\") {",
+        "} else if lower == \"content-type\" {",
         1,
     ),
     // #416: the response's protocol message-type header, not an error text.

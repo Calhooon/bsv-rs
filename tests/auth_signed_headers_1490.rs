@@ -202,6 +202,45 @@ fn a_signed_name_given_twice_is_refused_in_the_request_readers_words_1490() {
     assert_eq!(signed_request_headers(unsigned).unwrap(), []);
 }
 
+/// A name that begins with `content-type` and is not `content-type`
+/// (`Content-Type-Options`) is no content type: a request's list leaves it
+/// out with every other unsigned header, as the reference's server does
+/// (`authMiddlewareHelpers.ts:120-131` at `ts-stack@57c5f130`, the name
+/// `content-type` alone), and a response's list leaves it out as it leaves
+/// out the content type itself (#1501).
+#[test]
+fn a_name_beginning_with_content_type_is_no_content_type_1501() {
+    let given = [
+        ("Content-Type", "application/json; charset=utf-8"),
+        ("Content-Type-Options", "nosniff"),
+        ("content-typex", "a/b"),
+        ("X-Bsv-A", "1"),
+    ];
+    assert_eq!(
+        signed_request_headers(given).unwrap(),
+        [
+            ("content-type".to_owned(), "application/json".to_owned()),
+            ("x-bsv-a".to_owned(), "1".to_owned()),
+        ]
+    );
+    assert_eq!(
+        signed_response_headers(given).unwrap(),
+        [("x-bsv-a".to_owned(), "1".to_owned())]
+    );
+    // Beside the content type, such a name is no second content type: the
+    // list is not refused as one name given twice.
+    let beside = [("content-type", "a/b"), ("content-type-x", "c/d")];
+    assert_eq!(
+        signed_request_headers(beside).unwrap(),
+        [("content-type".to_owned(), "a/b".to_owned())]
+    );
+    // Alone, it is left out.
+    assert_eq!(
+        signed_request_headers([("Content-Type-Options", "nosniff")]).unwrap(),
+        []
+    );
+}
+
 /// The names and values the generated header sets are drawn from: case
 /// variants of one name, every class of the rule, the content type's three
 /// shapes, an empty name, and text past ASCII.
@@ -240,7 +279,7 @@ fn oracle(given: &[(String, String)], request: bool) -> (Vec<String>, bool) {
         .filter(|name| {
             let signed = (name.starts_with("x-bsv-") && !name.starts_with("x-bsv-auth"))
                 || name == "authorization";
-            signed || (request && name.starts_with("content-type"))
+            signed || (request && name == "content-type")
         })
         .collect();
     let count = names.len();
