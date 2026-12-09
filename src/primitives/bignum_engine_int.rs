@@ -57,12 +57,13 @@ fn binary(
     small_op: impl FnOnce(i128, i128) -> Option<i128>,
     big_op: impl FnOnce(&BigInt, &BigInt) -> BigInt,
 ) -> E {
-    if let (Some(x), Some(y)) = (a.small_value(), b.small_value()) {
-        if let Some(result) = small_op(x, y).and_then(Int::from_small_value) {
-            return result;
-        }
-    }
-    from_big(big_op(&a.bigint(), &b.bigint()))
+    small_result(a, b, small_op).unwrap_or_else(|| from_big(big_op(&a.bigint(), &b.bigint())))
+}
+
+/// The small form's answer where both operands are small and it stays in
+/// the small range.
+fn small_result(a: &E, b: &E, small_op: impl FnOnce(i128, i128) -> Option<i128>) -> Option<E> {
+    small_op(a.small_value()?, b.small_value()?).and_then(Int::from_small_value)
 }
 
 // ----------------------------------------------------------------------------
@@ -148,6 +149,29 @@ pub(crate) fn sub(a: &E, b: &E) -> E {
     binary(a, b, i128::checked_sub, big::sub)
 }
 
+/// `a + b`, `a` taken: the small form's sum where both are small and it
+/// stays in the small range, else `num-bigint`'s owned sum.
+pub(crate) fn add_owned(a: E, b: &E) -> E {
+    match small_result(&a, b, i128::checked_add) {
+        Some(result) => result,
+        None => from_big(big::add_owned(a.into_bigint(), &b.bigint())),
+    }
+}
+
+/// `a + b`, both taken.
+pub(crate) fn add_owned_pair(a: E, b: E) -> E {
+    a.add(b)
+}
+
+/// `a - b`, `b` taken: the small form's difference where both are small and
+/// it stays in the small range, else `num-bigint`'s, into `b`'s buffer.
+pub(crate) fn sub_owned_rhs(a: &E, b: E) -> E {
+    match small_result(a, &b, i128::checked_sub) {
+        Some(result) => result,
+        None => from_big(big::sub_owned_rhs(&a.bigint(), b.into_bigint())),
+    }
+}
+
 /// `a * b`.
 pub(crate) fn mul(a: &E, b: &E) -> E {
     binary(a, b, i128::checked_mul, big::mul)
@@ -166,6 +190,11 @@ pub(crate) fn rem(a: &E, b: &E) -> E {
 /// `-a`.
 pub(crate) fn neg(a: &E) -> E {
     a.clone().neg()
+}
+
+/// `-a`, `a` taken.
+pub(crate) fn neg_owned(a: E) -> E {
+    a.neg()
 }
 
 /// `|a|`.
