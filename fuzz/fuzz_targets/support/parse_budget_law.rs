@@ -13,10 +13,10 @@
 use bsv_rs::transaction::{Beef, BeefParseBudget, MerklePath, Transaction};
 use bsv_rs::{Error, Result};
 
-/// The multiple an input names: its last byte, below 32, so the edge of
+/// The multiple an input names: its last byte, below 128, so the edge of
 /// every kind's figure is reached.
 pub fn multiple(data: &[u8]) -> u64 {
-    data.last().map_or(0, |b| u64::from(*b % 32))
+    data.last().map_or(0, |b| u64::from(*b % 128))
 }
 
 /// The plain answer and the budgeted answer, compared: equal, or the budgeted

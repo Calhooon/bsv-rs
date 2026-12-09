@@ -9,11 +9,13 @@
 //!
 //! The honest fixtures (a valid BUMP, a wide hash-leaf BUMP, a many-transaction
 //! bundle, a txid-only entry, a transaction of ordinary outputs) are built by
-//! this crate's own writers. The one low-wire BUMP a writer will not emit (a
-//! duplicate leaf carries no hash, and the merkle-path writer refuses a hashless
-//! leaf) is built from raw BRC-74 bytes (STATED): the pre-scan reads the leaf
+//! this crate's own writers. The one low-wire BUMP the readers refuse (five
+//! thousand duplicate leaves at one offset, a shape no writer of this crate
+//! emits) is built from raw BRC-74 bytes (STATED): the pre-scan reads the leaf
 //! count and refuses before the decoder runs, so the raw bytes need only be
-//! scan-readable.
+//! scan-readable. A BUMP dense in duplicate leaves at distinct offsets, which
+//! the readers admit, is written by this crate's writers in
+//! `src/transaction/beef/parse_budget/ratio_tests.rs`.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
@@ -25,9 +27,11 @@ use bsv_rs::transaction::{
 };
 use bsv_rs::{Error, Result};
 
-/// A generous multiple: an ordinary BUMP leaf or transaction output carries tens
-/// of wire bytes per struct, well inside this, while a duplicate-leaf BUMP's
-/// ratio runs far higher.
+/// A multiple above the figures of the honest shapes these tests write (a
+/// coinbase BUMP, a wide hash-leaf BUMP, ordinary transactions) and under the
+/// 68 a BUMP dense in duplicate leaves can need: a multiple under a kind's
+/// figure refuses input the reader admits (the table of
+/// `BeefParseBudget::per_element_overhead_multiple`).
 const K: u64 = 32;
 
 fn is_parse_limit<T>(r: &Result<T>) -> bool {
