@@ -13,6 +13,25 @@
 //! - BSV-specific: transaction signatures, BRC-42 key derivation, Shamir sharing
 
 pub mod bignum;
+// `BigNumber`'s engine (#514): `num-bigint`'s `BigInt`, or with the UNSTABLE
+// `a8-numbers` the crate-private `Int`, whose large form is the first engine.
+#[cfg(not(feature = "a8-numbers"))]
+#[path = "bignum_engine.rs"]
+mod bignum_engine;
+// Every function is the oracle's in the tests; the large form uses some.
+#[cfg(feature = "a8-numbers")]
+#[path = "bignum_engine_int.rs"]
+mod bignum_engine;
+#[cfg(feature = "a8-numbers")]
+#[allow(dead_code)]
+#[path = "bignum_engine.rs"]
+mod bignum_engine_big;
+// `BigNumber`'s own files built over the first engine, the oracle of the
+// differential tests under `a8-numbers` (#514).
+#[cfg(test)]
+#[cfg(feature = "a8-numbers")]
+#[path = "bignum_oracle.rs"]
+mod bignum_oracle;
 pub mod bsv;
 pub mod drbg;
 pub mod ec;

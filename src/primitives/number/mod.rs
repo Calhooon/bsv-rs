@@ -1,5 +1,6 @@
-//! One crate-private integer for the interpreter's script numbers (#514),
-//! behind the UNSTABLE `a8-numbers` feature.
+//! One crate-private integer for the interpreter's script numbers and, through
+//! `bignum_engine_int.rs`, `BigNumber`'s value (#514), behind the UNSTABLE
+//! `a8-numbers` feature.
 //!
 //! [`Int`] has two forms. The small form holds an `i128` inline, as two words
 //! so the type keeps an alignment of 8; it holds every value of
@@ -34,12 +35,22 @@ thread_local! {
     pub(crate) static MADE_FROM_U64: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+// How many large-engine values this thread built from a value held in the
+// small form: a test's witness that an operation on small operands is computed
+// in the small form (#514's `BigNumber` engine).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BIG_FROM_SMALL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The interpreter's integer under `a8-numbers`: a small inline form and a
 /// large form, held canonical (see the module's docs).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Int(Repr);
 
-#[derive(Clone, PartialEq, Eq)]
+// `Hash` is the derived one: the form is canonical, so two equal values are
+// held alike and hash alike.
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Repr {
     /// An `i128` in two's complement, as its low and high words.
     Small { lo: u64, hi: i64 },
@@ -117,7 +128,11 @@ impl Int {
     fn into_large(self) -> Large {
         match self.0 {
             Repr::Large(value) => value,
-            Repr::Small { .. } => large::from_i128(self.as_small().unwrap_or_default()),
+            Repr::Small { .. } => {
+                #[cfg(test)]
+                BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
+                large::from_i128(self.as_small().unwrap_or_default())
+            }
         }
     }
 
@@ -126,6 +141,43 @@ impl Int {
     #[cfg(any(test, feature = "internal-test-doors"))]
     pub(crate) fn is_small(&self) -> bool {
         matches!(self.0, Repr::Small { .. })
+    }
+
+    // ------------------------------------------------------------------
+    // The doors `BigNumber`'s engine on `Int` uses (`bignum_engine_int.rs`)
+    // ------------------------------------------------------------------
+
+    /// The small form's value, if this is one.
+    pub(crate) fn small_value(&self) -> Option<i128> {
+        self.as_small()
+    }
+
+    /// A value of the small range in the small form, or `None` outside it
+    /// (`i128::MIN`).
+    pub(crate) fn from_small_value(value: i128) -> Option<Self> {
+        Self::checked(Some(value))
+    }
+
+    /// The value in the large engine's form, borrowed where it is held so.
+    pub(crate) fn bigint(&self) -> std::borrow::Cow<'_, Large> {
+        match &self.0 {
+            Repr::Large(value) => std::borrow::Cow::Borrowed(value),
+            Repr::Small { .. } => {
+                #[cfg(test)]
+                BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
+                std::borrow::Cow::Owned(large::from_i128(self.as_small().unwrap_or_default()))
+            }
+        }
+    }
+
+    /// A large-engine value in its canonical form.
+    pub(crate) fn from_bigint(value: Large) -> Self {
+        Self::from_large(value)
+    }
+
+    /// The value in the large engine's form, moved out.
+    pub(crate) fn into_bigint(self) -> Large {
+        self.into_large()
     }
 
     // ------------------------------------------------------------------
@@ -383,6 +435,10 @@ impl std::fmt::Debug for Int {
         write!(f, "Int({})", self.to_dec_string())
     }
 }
+
+// Today's side of the engines' comparisons, read from `num-bigint` alone.
+#[cfg(any(test, feature = "internal-test-doors"))]
+pub(crate) mod bigint_script;
 
 #[cfg(test)]
 #[path = "number_tests.rs"]

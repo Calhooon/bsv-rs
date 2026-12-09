@@ -12,8 +12,8 @@
 //!   of `fuzz_script_spend`);
 //! - the count per target is `COUNTS`, the empty seeds counted in, as the
 //!   generator counts them, and named (`EMPTY`): libFuzzer leaves a file of
-//!   no bytes out of the corpus it loads, so its count for the seven targets
-//!   holding the eight empty seeds is lower by their empty seeds (two for
+//!   no bytes out of the corpus it loads, so its count for the eight targets
+//!   holding the nine empty seeds is lower by their empty seeds (two for
 //!   `fuzz_auth_messages`, one for each of the others).
 //!
 //! The sibling's seed rows (`lean-seed-*` of `fuzz_script_spend`) come from a
@@ -155,6 +155,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_base58", 4, 0),
     ("fuzz_beef_async_reader", 70, 0),
     ("fuzz_beef_parser", 69, 1),
+    ("fuzz_bignumber_readers", 78, 1),
     ("fuzz_bip32", 26, 0),
     ("fuzz_bip39", 276, 0),
     ("fuzz_broadcast_answers", 75, 0),
@@ -197,11 +198,12 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_wire_protocol", 24, 0),
 ];
 
-/// The seeds of no bytes: six written by the generator, #423's two kept.
+/// The seeds of no bytes: seven written by the generator, #423's two kept.
 const EMPTY: &[&str] = &[
     "fuzz_auth_messages/known423-1",
     "fuzz_auth_messages/response423-truncated_0",
     "fuzz_beef_parser/door-Truncated-bad_index-0-0",
+    "fuzz_bignumber_readers/bytes-zero",
     "fuzz_ecies/plain-0",
     "fuzz_endpoint_constructors/empty",
     "fuzz_messages_encrypted/plain-0",
@@ -445,7 +447,7 @@ fn the_seed_counts_take_the_empty_seeds_in_and_name_them(generated: &Tree) {
         .map(|(path, _)| path.as_str())
         .collect();
     assert_eq!(empty, EMPTY);
-    // Six are the generator's own, counted in by its report; #423's two are kept.
+    // Seven are the generator's own, counted in by its report; #423's two are kept.
     let written: Vec<&str> = EMPTY
         .iter()
         .copied()
@@ -455,6 +457,7 @@ fn the_seed_counts_take_the_empty_seeds_in_and_name_them(generated: &Tree) {
         written,
         [
             "fuzz_beef_parser/door-Truncated-bad_index-0-0",
+            "fuzz_bignumber_readers/bytes-zero",
             "fuzz_ecies/plain-0",
             "fuzz_endpoint_constructors/empty",
             "fuzz_messages_encrypted/plain-0",

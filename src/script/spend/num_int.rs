@@ -77,12 +77,17 @@ fn truth(holds: bool) -> Int {
 
 /// The differential door of the interpreter's two number engines (#514), built
 /// only with the UNSTABLE `a8-numbers` feature beside `internal-test-doors`:
-/// one operation on two script numbers through today's path (`ScriptNum` and
-/// `BigNumber`) and through `Int`, every answer compared.
+/// one operation on two script numbers through today's path (`ScriptNum`'s
+/// refusal, then the value and the arithmetic of `num-bigint`, the engine
+/// `BigNumber` holds without the flag, read and answered as a `BigInt` alone;
+/// with the flag `BigNumber` is on `Int` too, so neither its methods nor its
+/// canonical form sit on this side) and through `Int`, every answer compared.
 #[cfg(feature = "internal-test-doors")]
 mod agree {
-    use crate::primitives::BigNumber;
+    use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};
     use crate::script::script_num::ScriptNum;
+    use num_bigint::BigInt;
+    use num_traits::{Signed, ToPrimitive, Zero};
 
     use super::super::num::{Num, Number};
 
@@ -96,10 +101,11 @@ mod agree {
     /// rule. A shift's count is `b`'s value, capped at 65,536 bits; a division by
     /// zero is not run. Answers the result's minimal encoding where every answer
     /// agrees, the read's refusal in its words as `Ok(Err(..))` where both refuse
-    /// alike, and `Err` naming the first difference: the value's bytes, the
-    /// width, the sign, `to_i64`, `to_u64`, a refusal's words, the ordering, the
-    /// canonical form. NO PART OF THE API: the repository's own tests and fuzz
-    /// crate alone.
+    /// alike, and `Err` naming the first difference: the encoding, the
+    /// fallible encoding, the bit length, the byte length, the bits, the sign,
+    /// the zero test, `to_i64`, `to_u64`, the decimal text, the form, a
+    /// refusal's words or the ordering. NO PART OF THE API: the repository's own
+    /// tests and fuzz crate alone.
     #[doc(hidden)]
     pub fn number_engine_agree_for_test(
         op: u8,
@@ -108,7 +114,9 @@ mod agree {
         require_minimal: bool,
     ) -> Result<Result<Vec<u8>, String>, String> {
         let read = |bytes: &[u8]| {
-            let today = ScriptNum::from_bytes(bytes, require_minimal).map_err(|e| e.to_string());
+            let today = ScriptNum::from_bytes(bytes, require_minimal)
+                .map(|_| big_of_script_bytes(bytes))
+                .map_err(|e| e.to_string());
             let int = Num::decode(bytes, require_minimal).map_err(|e| e.to_string());
             match (today, int) {
                 (Ok(x), Ok(y)) => {
@@ -133,25 +141,26 @@ mod agree {
         let count = x2
             .to_u64()
             .map_or(SHIFT_COUNT_MAX, |n| n.min(SHIFT_COUNT_MAX));
+        let (a1, a2) = (x1, x2);
         let (x, y) = match op % 11 {
-            0 => (x1.add(&x2), y1.add(y2)),
-            1 => (x1.sub(&x2), y1.sub(y2)),
-            2 => (x1.mul(&x2), y1.mul(y2)),
-            3 | 4 if x2.is_zero() => return Ok(Ok(Vec::new())),
-            3 => (x1.div(&x2), y1.div(y2)),
-            4 => (x1.mod_floor(&x2), y1.rem(y2)),
-            5 => (x1.neg(), y1.neg()),
-            6 => (x1.abs(), y1.abs()),
-            7 => (x1.shl_bits(count), y1.shl_bits(count)),
+            0 => (&a1 + &a2, y1.add(y2)),
+            1 => (&a1 - &a2, y1.sub(y2)),
+            2 => (&a1 * &a2, y1.mul(y2)),
+            3 | 4 if a2.is_zero() => return Ok(Ok(Vec::new())),
+            3 => (&a1 / &a2, y1.div(y2)),
+            4 => (&a1 % &a2, y1.rem(y2)),
+            5 => (-&a1, y1.neg()),
+            6 => (BigInt::from(a1.magnitude().clone()), y1.abs()),
+            7 => (&a1 << count, y1.shl_bits(count)),
             8 => (
-                x1.shr_bits_toward_zero(count),
+                BigInt::from_biguint(a1.sign(), a1.magnitude() >> count),
                 y1.shr_bits_toward_zero(count),
             ),
             9 => (
-                BigNumber::from_i64(ordering(x1.cmp(&x2))),
+                BigInt::from(ordering(a1.cmp(&a2))),
                 Num::from_i64(ordering(y1.cmp(&y2))),
             ),
-            _ => (x1, y1),
+            _ => (a1, y1),
         };
         same(&x, &y, "the result")?;
         Ok(Ok(y.encode()))
@@ -162,36 +171,241 @@ mod agree {
         order as i64
     }
 
-    /// Every answer of a value compared: the encoding, the width, the sign, the
-    /// two conversions, the text, and the canonical form.
-    fn same(x: &BigNumber, y: &Num, what: &str) -> Result<(), String> {
-        let differs = |field: &str| Err(format!("{what}: {field} differs: today {x:?}, Int {y:?}"));
-        if ScriptNum::to_bytes(x) != y.encode() {
-            return differs("the encoding");
+    /// Every answer of a value compared, each on its own: the encoding, the
+    /// fallible encoding, the bit and byte lengths, the bits, the sign, the zero
+    /// test, `to_i64`, `to_u64`, the decimal text and the form.
+    fn same(x: &BigInt, y: &Num, what: &str) -> Result<(), String> {
+        compare(&Readings::of_big(x), &Readings::of_int(y))
+            .map_err(|field| format!("{what}: {field} differs: today {x:?}, Int {y:?}"))
+    }
+
+    /// The answers of one value the door compares, each read on its own.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Readings {
+        encoding: Vec<u8>,
+        fallible_encoding: Option<Vec<u8>>,
+        bit_length: usize,
+        byte_length: usize,
+        bits: u64,
+        negative: bool,
+        zero: bool,
+        to_i64: Option<i64>,
+        to_u64: Option<u64>,
+        decimal: String,
+        small: bool,
+    }
+
+    impl Readings {
+        /// Today's answers, read from the `BigInt` itself: no `BigNumber`
+        /// and no `Int` between the value and its readings.
+        fn of_big(v: &BigInt) -> Self {
+            let bits = v.bits();
+            let encoding = script_bytes_of_big(v);
+            Self {
+                // today's writer cannot fail short of the allocator: its fallible
+                // reading is its plain one, so this compares `Int`'s `try_encode` alone
+                fallible_encoding: Some(encoding.clone()),
+                encoding,
+                bit_length: crate::primitives::saturating_usize(bits),
+                byte_length: crate::primitives::saturating_usize(bits.div_ceil(8)),
+                bits,
+                negative: v.is_negative(),
+                zero: v.is_zero(),
+                to_i64: v.to_i64(),
+                to_u64: v.to_u64(),
+                decimal: v.to_string(),
+                // the canonical rule: small exactly when the magnitude is below 2^127
+                small: bits <= 127,
+            }
         }
-        if ScriptNum::try_to_bytes(x).ok() != y.try_encode().ok() {
-            return differs("the fallible encoding");
+
+        /// `Int`'s answers.
+        fn of_int(y: &Num) -> Self {
+            Self {
+                encoding: y.encode(),
+                fallible_encoding: y.try_encode().ok(),
+                bit_length: y.bit_length(),
+                byte_length: y.byte_length(),
+                bits: Number::bits(y),
+                negative: y.is_negative(),
+                zero: y.is_zero(),
+                to_i64: y.to_i64(),
+                to_u64: y.to_u64(),
+                decimal: y.to_dec_string(),
+                small: y.is_small(),
+            }
         }
-        if x.bit_length() != y.bit_length() || x.byte_length() != y.byte_length() {
-            return differs("the width");
+    }
+
+    /// The first reading that differs, by name; each reading is compared on
+    /// its own, so a difference in any one of them alone is refused.
+    fn compare(today: &Readings, int: &Readings) -> Result<(), &'static str> {
+        if today.encoding != int.encoding {
+            return Err("the encoding");
         }
-        if x.as_bigint().bits() != Number::bits(y) {
-            return differs("the bits");
+        if today.fallible_encoding != int.fallible_encoding {
+            return Err("the fallible encoding");
         }
-        if x.is_negative() != y.is_negative() || x.is_zero() != y.is_zero() {
-            return differs("the sign");
+        if today.bit_length != int.bit_length {
+            return Err("the bit length");
         }
-        if x.to_i64() != y.to_i64() || x.to_u64() != y.to_u64() {
-            return differs("a conversion");
+        if today.byte_length != int.byte_length {
+            return Err("the byte length");
         }
-        if x.to_dec_string() != y.to_dec_string() {
-            return differs("the decimal text");
+        if today.bits != int.bits {
+            return Err("the bits");
         }
-        // the canonical rule: small exactly when the magnitude is below 2^127
-        if y.is_small() != (x.bit_length() <= 127) {
-            return differs("the form");
+        if today.negative != int.negative {
+            return Err("the sign");
+        }
+        if today.zero != int.zero {
+            return Err("the zero test");
+        }
+        if today.to_i64 != int.to_i64 {
+            return Err("to_i64");
+        }
+        if today.to_u64 != int.to_u64 {
+            return Err("to_u64");
+        }
+        if today.decimal != int.decimal {
+            return Err("the decimal text");
+        }
+        if today.small != int.small {
+            return Err("the form");
         }
         Ok(())
+    }
+
+    // #514: the differential door's comparison refuses every difference it
+    // compares, each reading on its own: a door that answered `Ok` for any pair,
+    // or that compared two readings as one, would let a difference pass.
+    #[cfg(test)]
+    mod tests {
+        use super::{big_of_script_bytes, compare, same, script_bytes_of_big, Readings};
+        use crate::script::spend::num::Num;
+        use num_bigint::BigInt;
+
+        /// The readings of 5 on both sides.
+        fn agreeing() -> (Readings, Readings) {
+            let today = Readings::of_big(&BigInt::from(5));
+            let int = Readings::of_int(&Num::from_i64(5));
+            assert_eq!(compare(&today, &int), Ok(()));
+            (today, int)
+        }
+
+        /// The two sides agree but for the one reading `change` moves on the `Int`
+        /// side, which must be the one refused, by its name.
+        fn refused_alone(field: &str, change: impl FnOnce(&mut Readings)) {
+            let (today, mut int) = agreeing();
+            change(&mut int);
+            assert_ne!(today, int, "the change moved nothing");
+            assert_eq!(compare(&today, &int), Err(field));
+        }
+
+        #[test]
+        fn the_door_refuses_a_value_that_differs_514() {
+            let five = BigInt::from(5);
+            for other in [6, -5, 0, 4, i64::MAX] {
+                let y = Num::from_i64(other);
+                assert!(same(&five, &y, "probe").is_err(), "5 against {other}");
+            }
+            let large = BigInt::from(1) << 200u32;
+            assert!(same(&large, &Num::from_i64(1), "probe").is_err());
+            assert!(same(&five, &Num::from_i64(5), "probe").is_ok());
+            let refusal = same(&five, &Num::from_i64(6), "probe");
+            assert!(
+                refusal.is_err_and(|r| r.starts_with("probe: the encoding differs")),
+                "the refusal names the encoding"
+            );
+        }
+
+        /// Today's side reads and writes a script number from the `BigInt`
+        /// alone, held to hand-written encodings at the sign and width edges,
+        /// and its form reading turns at `2^127` (#514's fold).
+        #[test]
+        fn todays_side_reads_and_writes_the_bigint_alone_514() {
+            let cases: [(i64, &[u8]); 10] = [
+                (0, &[]),
+                (1, &[0x01]),
+                (-1, &[0x81]),
+                (127, &[0x7f]),
+                (128, &[0x80, 0x00]),
+                (-128, &[0x80, 0x80]),
+                (255, &[0xff, 0x00]),
+                (-255, &[0xff, 0x80]),
+                (256, &[0x00, 0x01]),
+                (-32_768, &[0x00, 0x80, 0x80]),
+            ];
+            for (value, bytes) in cases {
+                let v = BigInt::from(value);
+                assert_eq!(script_bytes_of_big(&v), bytes, "{value}");
+                assert_eq!(big_of_script_bytes(bytes), v, "{value}");
+            }
+            assert_eq!(big_of_script_bytes(&[0x80]), BigInt::from(0));
+            let top = (BigInt::from(1) << 127u32) - 1;
+            assert!(Readings::of_big(&top).small);
+            assert!(Readings::of_big(&-&top).small);
+            assert!(!Readings::of_big(&(&top + 1)).small);
+            let mut wide = vec![0u8; 16];
+            wide.push(0x80);
+            wide.push(0x80);
+            assert_eq!(script_bytes_of_big(&-(BigInt::from(1) << 135u32)), wide);
+        }
+
+        #[test]
+        fn the_encoding_alone_differing_is_refused_514() {
+            refused_alone("the encoding", |r| r.encoding.push(0));
+        }
+
+        #[test]
+        fn the_fallible_encoding_alone_differing_is_refused_514() {
+            refused_alone("the fallible encoding", |r| r.fallible_encoding = None);
+        }
+
+        #[test]
+        fn the_bit_length_alone_differing_is_refused_514() {
+            refused_alone("the bit length", |r| r.bit_length += 1);
+        }
+
+        #[test]
+        fn the_byte_length_alone_differing_is_refused_514() {
+            refused_alone("the byte length", |r| r.byte_length += 1);
+        }
+
+        #[test]
+        fn the_bits_alone_differing_is_refused_514() {
+            refused_alone("the bits", |r| r.bits += 1);
+        }
+
+        #[test]
+        fn the_sign_alone_differing_is_refused_514() {
+            refused_alone("the sign", |r| r.negative = !r.negative);
+        }
+
+        #[test]
+        fn the_zero_test_alone_differing_is_refused_514() {
+            refused_alone("the zero test", |r| r.zero = !r.zero);
+        }
+
+        #[test]
+        fn the_signed_conversion_alone_differing_is_refused_514() {
+            refused_alone("to_i64", |r| r.to_i64 = None);
+        }
+
+        #[test]
+        fn the_unsigned_conversion_alone_differing_is_refused_514() {
+            refused_alone("to_u64", |r| r.to_u64 = None);
+        }
+
+        #[test]
+        fn the_decimal_text_alone_differing_is_refused_514() {
+            refused_alone("the decimal text", |r| r.decimal.push('0'));
+        }
+
+        #[test]
+        fn the_form_alone_differing_is_refused_514() {
+            refused_alone("the form", |r| r.small = !r.small);
+        }
     }
 }
 #[cfg(feature = "internal-test-doors")]

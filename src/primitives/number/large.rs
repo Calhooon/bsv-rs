@@ -1,6 +1,7 @@
 //! The seam to the large form's engine: the one place [`Int`](super::Int)
-//! names its implementation, today `num-bigint`'s `BigInt` (the engine
-//! `BigNumber` uses, and the oracle of the differential tests).
+//! names its implementation, today `num-bigint`'s `BigInt` (`BigNumber`'s
+//! engine without `a8-numbers` and the large form of its engine with it, and the
+//! oracle of the differential tests).
 
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive};

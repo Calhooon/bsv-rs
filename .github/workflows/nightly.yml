@@ -962,6 +962,7 @@ jobs:
           - fuzz_base58
           - fuzz_beef_async_reader
           - fuzz_beef_parser
+          - fuzz_bignumber_readers
           - fuzz_bip32
           - fuzz_bip39
           - fuzz_broadcast_answers
@@ -1030,6 +1031,9 @@ jobs:
           # The two number engines' differential (#514) builds the fuzz
           # crate's `numbers` feature, the unstable `a8-numbers` alone.
           - target: fuzz_script_numbers
+            features: numbers
+          # `BigNumber`'s readers on the same engine (#514), the same feature.
+          - target: fuzz_bignumber_readers
             features: numbers
     env:
       FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}

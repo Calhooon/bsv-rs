@@ -1,40 +1,59 @@
 //! `Int`'s unit tests: the canonical rule at the small range's bounds, the
 //! script encoding at every length to 33 bytes, and every operation against
-//! `BigNumber` (today's engine) on generated values.
+//! `num-bigint`'s own arithmetic on generated values, each value read from its
+//! bytes and each answer read as a `BigInt` alone (this file is built with
+//! `a8-numbers` alone, where `BigNumber` is on `Int`, so no `BigNumber` and no
+//! `Int` sits on today's side).
 
+use super::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use super::Int;
-use crate::primitives::BigNumber;
 use crate::script::script_num::ScriptNum;
+use num_bigint::BigInt;
+use num_traits::{Signed, ToPrimitive, Zero};
+
+/// Today's engine's answer on two values, a `BigInt` alone.
+fn today(x: &BigInt, y: &BigInt, op: impl FnOnce(&BigInt, &BigInt) -> BigInt) -> BigInt {
+    op(x, y)
+}
 
 fn int(bytes: &[u8]) -> Int {
     Int::from_script_bytes(bytes)
 }
 
-fn big(bytes: &[u8]) -> BigNumber {
-    ScriptNum::from_bytes(bytes, false).unwrap_or_else(|e| panic!("{e}"))
+/// A script number read from its bytes as a `BigInt` alone, after
+/// `ScriptNum`'s refusal.
+fn big(bytes: &[u8]) -> BigInt {
+    ScriptNum::from_bytes(bytes, false).unwrap_or_else(|e| panic!("{e}"));
+    big_of_script_bytes(bytes)
 }
 
-fn agree(x: &BigNumber, y: &Int) {
-    assert_eq!(ScriptNum::to_bytes(x), y.to_script_bytes(), "{x:?} {y:?}");
+fn agree(v: &BigInt, y: &Int) {
+    // Today's answers are read from the `BigInt` alone: no `BigNumber` and no
+    // `Int` between the value and its readings.
+    let bits = v.bits();
+    assert_eq!(script_bytes_of_big(v), y.to_script_bytes(), "{v:?} {y:?}");
     assert_eq!(y.try_to_script_bytes().ok(), Some(y.to_script_bytes()));
-    assert_eq!(x.bit_length(), y.bit_length());
-    assert_eq!(x.byte_length(), y.byte_length());
-    assert_eq!(x.is_negative(), y.is_negative());
-    assert_eq!(x.is_zero(), y.is_zero());
-    assert_eq!(x.to_i64(), y.to_i64());
-    assert_eq!(x.to_u64(), y.to_u64());
-    assert_eq!(x.to_dec_string(), y.to_dec_string());
+    assert_eq!(bits, y.bits());
+    assert_eq!(crate::primitives::saturating_usize(bits), y.bit_length());
     assert_eq!(
-        y.is_small(),
-        x.bit_length() <= 127,
-        "the canonical form of {x:?}"
+        crate::primitives::saturating_usize(bits.div_ceil(8)),
+        y.byte_length()
     );
+    assert_eq!(v.is_negative(), y.is_negative());
+    assert_eq!(v.is_zero(), y.is_zero());
+    assert_eq!(v.to_i64(), y.to_i64());
+    assert_eq!(v.to_u64(), y.to_u64());
+    assert_eq!(v.to_string(), y.to_dec_string());
+    assert_eq!(y.is_small(), bits <= 127, "the canonical form of {v:?}");
 }
 
+/// The size is compared with the dependency's `BigInt`, today's value, and
+/// never with `BigNumber`, which under the flag holds `Int` itself and so
+/// grows with any fault of its size (#514's fold).
 #[test]
 fn the_type_is_the_size_of_todays_number_on_64_bit_targets_514() {
     #[cfg(target_pointer_width = "64")]
-    assert_eq!(std::mem::size_of::<Int>(), std::mem::size_of::<BigNumber>());
+    assert_eq!(std::mem::size_of::<Int>(), std::mem::size_of::<BigInt>());
 }
 
 /// On 32-bit targets the small form's two words and a tag, padded to a `u64`'s
@@ -96,19 +115,64 @@ fn every_operation_answers_as_todays_engine_on_generated_values_514() {
     for _ in 0..20_000 {
         let (a, b) = (rng.bytes(), rng.bytes());
         let (xa, xb, ya, yb) = (big(&a), big(&b), int(&a), int(&b));
-        assert_eq!(xa.cmp(&xb), ya.cmp(&yb), "{a:02x?} {b:02x?}");
-        assert_eq!(xa == xb, ya == yb);
-        agree(&xa.add(&xb), &ya.clone().add(yb.clone()));
-        agree(&xa.sub(&xb), &ya.clone().sub(yb.clone()));
-        agree(&xa.mul(&xb), &ya.clone().mul(yb.clone()));
+        let order = xa.cmp(&xb);
+        assert_eq!(order, ya.cmp(&yb), "{a:02x?} {b:02x?}");
+        assert_eq!(order.is_eq(), ya == yb);
+        agree(&today(&xa, &xb, |p, q| p + q), &ya.clone().add(yb.clone()));
+        agree(&today(&xa, &xb, |p, q| p - q), &ya.clone().sub(yb.clone()));
+        agree(&today(&xa, &xb, |p, q| p * q), &ya.clone().mul(yb.clone()));
         if !xb.is_zero() {
-            agree(&xa.div(&xb), &ya.clone().div(yb.clone()));
-            agree(&xa.mod_floor(&xb), &ya.clone().rem(yb.clone()));
+            agree(&today(&xa, &xb, |p, q| p / q), &ya.clone().div(yb.clone()));
+            agree(&today(&xa, &xb, |p, q| p % q), &ya.clone().rem(yb.clone()));
         }
-        agree(&xa.neg(), &ya.clone().neg());
-        agree(&xa.abs(), &ya.clone().abs());
+        agree(&today(&xa, &xa, |p, _| -p), &ya.clone().neg());
+        agree(
+            &today(&xa, &xa, |p, _| BigInt::from(p.magnitude().clone())),
+            &ya.clone().abs(),
+        );
         let n = rng.next() % 200;
-        agree(&xa.shl_bits(n), &ya.shl_bits(n));
-        agree(&xa.shr_bits_toward_zero(n), &ya.shr_bits_toward_zero(n));
+        agree(&today(&xa, &xa, |p, _| p << n), &ya.shl_bits(n));
+        agree(
+            &today(&xa, &xa, |p, _| {
+                BigInt::from_biguint(p.sign(), p.magnitude() >> n)
+            }),
+            &ya.shr_bits_toward_zero(n),
+        );
+    }
+}
+
+/// A result of large operands that falls back into the small range is demoted
+/// and answers as today's engine, read from the `BigInt` alone: a sum and a
+/// difference of two 17-byte operands at the values 0, 1, 2 and their
+/// negations, and a quotient and a remainder at 1, 2 and their negations
+/// (#514's fold: an oracle that read today's side through `BigNumber` passed a
+/// demotion fault, a demoted 2 held as 3).
+#[test]
+fn a_large_result_demoted_to_the_small_form_answers_as_todays_engine_514() {
+    let base = BigInt::from(1) << 130u32;
+    for k in [0i64, 1, 2] {
+        for sign in [1i64, -1] {
+            let small = BigInt::from(k * sign);
+            let a = &base + &small;
+            let (xa, xb) = (script_bytes_of_big(&a), script_bytes_of_big(&base));
+            let (ya, yb) = (int(&xa), int(&xb));
+            assert!(!ya.is_small() && !yb.is_small());
+            agree(&(&a - &base), &ya.clone().sub(yb.clone()));
+            agree(&(&base - &a), &yb.clone().sub(ya.clone()));
+            let product = &base * BigInt::from(k * sign);
+            let yp = int(&script_bytes_of_big(&product));
+            if k != 0 {
+                agree(&(&product / &base), &yp.clone().div(yb.clone()));
+                let d = (&base + BigInt::from(k)) * BigInt::from(sign);
+                agree(
+                    &(&d % &base),
+                    &int(&script_bytes_of_big(&d)).rem(yb.clone()),
+                );
+            }
+            agree(
+                &(&a + -&base),
+                &ya.clone().add(int(&script_bytes_of_big(&-&base))),
+            );
+        }
     }
 }

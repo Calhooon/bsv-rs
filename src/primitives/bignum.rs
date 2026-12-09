@@ -31,9 +31,8 @@
 //! let new_key = priv_key.add(&hmac_val).modulo(&order);
 //! ```
 
+use super::bignum_engine as engine;
 use crate::error::Error;
-use num_bigint::{BigInt, BigUint, Sign};
-use num_traits::{One, Zero};
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -64,7 +63,7 @@ use std::fmt;
 /// ```
 #[derive(Clone, PartialEq, Eq)]
 pub struct BigNumber {
-    inner: BigInt,
+    inner: engine::E,
 }
 
 impl BigNumber {
@@ -75,28 +74,28 @@ impl BigNumber {
     /// Creates a `BigNumber` with value zero.
     pub fn zero() -> Self {
         Self {
-            inner: BigInt::zero(),
+            inner: engine::zero(),
         }
     }
 
     /// Creates a `BigNumber` with value one.
     pub fn one() -> Self {
         Self {
-            inner: BigInt::one(),
+            inner: engine::one(),
         }
     }
 
     /// Creates a `BigNumber` from an i64 value.
     pub fn from_i64(val: i64) -> Self {
         Self {
-            inner: BigInt::from(val),
+            inner: engine::from_i64(val),
         }
     }
 
     /// Creates a `BigNumber` from a u64 value.
     pub fn from_u64(val: u64) -> Self {
         Self {
-            inner: BigInt::from(val),
+            inner: engine::from_u64(val),
         }
     }
 
@@ -138,12 +137,11 @@ impl BigNumber {
         }
 
         // Parse as unsigned hex
-        let uint = BigUint::parse_bytes(s.as_bytes(), 16)
+        let mut bigint = engine::parse_hex_unsigned(s)
             .ok_or_else(|| Error::InvalidHex(format!("Invalid hex string: {s}")))?;
 
-        let mut bigint = BigInt::from(uint);
         if is_negative {
-            bigint = -bigint;
+            bigint = engine::neg(&bigint);
         }
 
         Ok(Self { inner: bigint })
@@ -166,8 +164,7 @@ impl BigNumber {
             return Ok(Self::zero());
         }
 
-        let bigint = s
-            .parse::<BigInt>()
+        let bigint = engine::parse_dec(s)
             .map_err(|e| Error::InvalidHex(format!("Invalid decimal string: {e}")))?;
 
         Ok(Self { inner: bigint })
@@ -188,7 +185,7 @@ impl BigNumber {
             return Self::zero();
         }
         Self {
-            inner: BigInt::from_bytes_be(Sign::Plus, bytes),
+            inner: engine::from_bytes_be(bytes),
         }
     }
 
@@ -207,7 +204,7 @@ impl BigNumber {
             return Self::zero();
         }
         Self {
-            inner: BigInt::from_bytes_le(Sign::Plus, bytes),
+            inner: engine::from_bytes_le(bytes),
         }
     }
 
@@ -219,7 +216,7 @@ impl BigNumber {
             return Self::zero();
         }
         Self {
-            inner: BigInt::from_signed_bytes_be(bytes),
+            inner: engine::from_signed_bytes_be(bytes),
         }
     }
 
@@ -245,8 +242,7 @@ impl BigNumber {
         }
 
         let prefix = if self.is_negative() { "-" } else { "" };
-        let abs = self.inner.magnitude();
-        let hex = format!("{abs:x}");
+        let hex = engine::magnitude_hex(&self.inner);
 
         format!("{prefix}{hex}")
     }
@@ -267,7 +263,7 @@ impl BigNumber {
     /// ```
     #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
     pub fn to_bytes_be(&self, len: usize) -> Vec<u8> {
-        let bytes = self.inner.magnitude().to_bytes_be();
+        let bytes = engine::magnitude_bytes(&self.inner, true);
         let byte_len = bytes.len();
 
         // Handle zero case (returns [0] but we might want empty or padding)
@@ -301,7 +297,7 @@ impl BigNumber {
     /// ```
     #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
     pub fn to_bytes_le(&self, len: usize) -> Vec<u8> {
-        let bytes = self.inner.magnitude().to_bytes_le();
+        let bytes = engine::magnitude_bytes(&self.inner, false);
         let byte_len = bytes.len();
 
         // Handle zero case
@@ -338,7 +334,7 @@ impl BigNumber {
         if self.is_zero() {
             return Vec::new();
         }
-        self.inner.magnitude().to_bytes_be()
+        engine::magnitude_bytes(&self.inner, true)
     }
 
     /// Converts to little-endian bytes with minimum length (no padding).
@@ -348,7 +344,7 @@ impl BigNumber {
         if self.is_zero() {
             return Vec::new();
         }
-        self.inner.magnitude().to_bytes_le()
+        engine::magnitude_bytes(&self.inner, false)
     }
 
     /// Converts to a decimal string.
@@ -362,7 +358,7 @@ impl BigNumber {
     /// assert_eq!(n.to_dec_string(), "12345");
     /// ```
     pub fn to_dec_string(&self) -> String {
-        self.inner.to_string()
+        engine::to_dec_string(&self.inner)
     }
 }
 
@@ -427,13 +423,13 @@ impl PartialOrd for BigNumber {
 
 impl Ord for BigNumber {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.inner.cmp(&other.inner)
+        engine::cmp(&self.inner, &other.inner)
     }
 }
 
 impl std::hash::Hash for BigNumber {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.inner.hash(state);
+        engine::hash(&self.inner, state);
     }
 }
 

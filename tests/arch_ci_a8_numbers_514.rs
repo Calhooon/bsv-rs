@@ -42,7 +42,7 @@ fn the_32_bit_job_runs_the_number_type_s_unit_tests_with_the_flag_514() {
         .nth(1)
         .expect("features.yml has the `tests-32-bit` job");
     let job = job.split("\n  tests-").next().unwrap_or(job);
-    let line = "cargo test --target \"$TARGET_32\" --no-default-features --features \"transaction,a8-numbers,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: script::spend::num_int::";
+    let line = "cargo test --target \"$TARGET_32\" --no-default-features --features \"transaction,a8-numbers,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::";
     assert!(job.contains(line), "the 32-bit job lacks `{line}`");
     assert!(
         job.find("pointers are 32 bits wide") < job.find(line),
@@ -119,4 +119,10 @@ fn the_nightly_fuzzes_the_engines_under_the_numbers_feature_alone_514() {
     assert!(nightly.contains("          - fuzz_script_numbers\n"));
     assert!(nightly
         .contains("          - target: fuzz_script_numbers\n            features: numbers\n"));
+    assert!(fuzz.contains(
+        "name = \"fuzz_bignumber_readers\"\npath = \"fuzz_targets/fuzz_bignumber_readers.rs\"\nrequired-features = [\"numbers\"]\n"
+    ));
+    assert!(nightly.contains("          - fuzz_bignumber_readers\n"));
+    assert!(nightly
+        .contains("          - target: fuzz_bignumber_readers\n            features: numbers\n"));
 }

@@ -1,7 +1,8 @@
 #![no_main]
 //! The interpreter's two number engines on any operands (#514, behind the
 //! unstable `a8-numbers` feature): one operation on two script numbers through
-//! today's `ScriptNum` and `BigNumber` and through the small-form `Int`, every
+//! today's `ScriptNum` and `num-bigint`'s own arithmetic (the engine
+//! `BigNumber` holds without the flag) and through the small-form `Int`, every
 //! answer compared (the value's bytes, the width, the sign, `to_i64`,
 //! `to_u64`, the ordering, a refusal's words, the canonical form). Built under
 //! the fuzz crate's `numbers` feature alone. Never panics, save on a real

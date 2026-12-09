@@ -1,23 +1,30 @@
-//! The `Int` arm against the `BigNumber` arm, opcode by opcode (#514): every
-//! arm of the two opcode tables of [`Number`] holds the same answer on small,
-//! large and mixed operands, so a fault in one arm of the flag's table fails a
-//! library unit test; and the opcode that pushes the stack's depth makes its
-//! number through the flag's engine.
+//! The `Int` arm against today's engine, opcode by opcode (#514): every arm of
+//! the flag's opcode table of [`Number`] holds the answer of the same opcode
+//! written here over `num-bigint`'s `BigInt` (the engine `BigNumber` holds
+//! without the flag; with it `BigNumber` is on `Int`, so its arm would compare
+//! `Int` with itself), each operand read from its bytes and each answer written
+//! as a `BigInt` alone, on small, large and mixed operands, so a fault in one
+//! arm of the flag's table fails a library unit test; and the opcode that pushes
+//! the stack's depth makes its number through the flag's engine.
 
 use super::super::num::Number;
 use super::super::{Spend, SpendParams};
+use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use crate::primitives::number::{Int, MADE_FROM_U64};
-use crate::primitives::BigNumber;
 use crate::script::op::{
     OP_0NOTEQUAL, OP_1, OP_1ADD, OP_1SUB, OP_2DIV, OP_2MUL, OP_ABS, OP_ADD, OP_BOOLAND, OP_BOOLOR,
     OP_DEPTH, OP_DIV, OP_GREATERTHAN, OP_GREATERTHANOREQUAL, OP_LESSTHAN, OP_LESSTHANOREQUAL,
     OP_MAX, OP_MIN, OP_MOD, OP_MUL, OP_NEGATE, OP_NOP, OP_NOT, OP_NUMEQUAL, OP_NUMEQUALVERIFY,
     OP_NUMNOTEQUAL, OP_SUB,
 };
+use crate::script::script_num::ScriptNum;
 use crate::script::{LockingScript, UnlockingScript};
+use num_bigint::BigInt;
+use num_traits::{Signed, Zero};
 
-/// Small, at the small range's edge, past it, and of both signs.
-const OPERANDS: [&[u8]; 14] = [
+/// Small, at the small range's edge, past it, and of both signs; the last is
+/// twice the 17-byte `0x05` run, so their quotient is a large result demoted.
+const OPERANDS: [&[u8]; 15] = [
     &[],
     &[1],
     &[0x81],
@@ -44,6 +51,7 @@ const OPERANDS: [&[u8]; 14] = [
         0x00, 0x00, 0x80,
     ],
     &[0x07],
+    &[0x0a; 17],
 ];
 
 const UNARY: [u8; 9] = [
@@ -55,7 +63,7 @@ const UNARY: [u8; 9] = [
     OP_ABS,
     OP_NOT,
     OP_0NOTEQUAL,
-    // an opcode neither table names: both arms answer the operand
+    // an opcode neither table names: the `Int` arm and today's answer the operand
     OP_NOP,
 ];
 
@@ -76,12 +84,57 @@ const BINARY: [u8; 17] = [
     OP_GREATERTHANOREQUAL,
     OP_MIN,
     OP_MAX,
-    // an opcode neither table names: both arms answer zero
+    // an opcode neither table names: the `Int` arm and today's answer zero
     OP_NOP,
 ];
 
-fn big(bytes: &[u8]) -> BigNumber {
-    <BigNumber as Number>::decode(bytes, false).unwrap_or_else(|e| panic!("{e}"))
+/// A script number read from its bytes as a `BigInt` alone, after
+/// `ScriptNum`'s refusal.
+fn big(bytes: &[u8]) -> BigInt {
+    ScriptNum::from_bytes(bytes, false).unwrap_or_else(|e| panic!("{e}"));
+    big_of_script_bytes(bytes)
+}
+
+/// A comparison's result as a number: 1 when it holds, 0 otherwise.
+fn truth(holds: bool) -> BigInt {
+    BigInt::from(u8::from(holds))
+}
+
+/// Today's answer to a unary opcode, over the `BigInt` alone.
+fn today_unary(n: &BigInt, op: u8) -> BigInt {
+    match op {
+        OP_1ADD => n + 1u32,
+        OP_1SUB => n - 1u32,
+        OP_2MUL => n << 1u32,
+        OP_2DIV => n / 2u32,
+        OP_NEGATE => -n,
+        OP_ABS => n.abs(),
+        OP_NOT => truth(n.is_zero()),
+        OP_0NOTEQUAL => truth(!n.is_zero()),
+        _ => n.clone(),
+    }
+}
+
+/// Today's answer to a binary opcode, over the `BigInt` alone.
+fn today_binary(a: &BigInt, b: &BigInt, op: u8) -> BigInt {
+    match op {
+        OP_ADD => a + b,
+        OP_SUB => a - b,
+        OP_MUL => a * b,
+        OP_DIV => a / b,
+        OP_MOD => a % b,
+        OP_BOOLAND => truth(!a.is_zero() && !b.is_zero()),
+        OP_BOOLOR => truth(!a.is_zero() || !b.is_zero()),
+        OP_NUMEQUAL | OP_NUMEQUALVERIFY => truth(a == b),
+        OP_NUMNOTEQUAL => truth(a != b),
+        OP_LESSTHAN => truth(a < b),
+        OP_GREATERTHAN => truth(a > b),
+        OP_LESSTHANOREQUAL => truth(a <= b),
+        OP_GREATERTHANOREQUAL => truth(a >= b),
+        OP_MIN => a.min(b).clone(),
+        OP_MAX => a.max(b).clone(),
+        _ => BigInt::zero(),
+    }
 }
 
 fn int(bytes: &[u8]) -> Int {
@@ -89,11 +142,11 @@ fn int(bytes: &[u8]) -> Int {
 }
 
 #[test]
-fn both_number_arms_answer_every_unary_opcode_alike_514() {
+fn the_int_arm_answers_every_unary_opcode_as_todays_engine_514() {
     for op in UNARY {
         for a in OPERANDS {
             assert_eq!(
-                big(a).unary(op).encode(),
+                script_bytes_of_big(&today_unary(&big(a), op)),
                 int(a).unary(op).encode(),
                 "op {op:#x} on {a:02x?}"
             );
@@ -102,7 +155,7 @@ fn both_number_arms_answer_every_unary_opcode_alike_514() {
 }
 
 #[test]
-fn both_number_arms_answer_every_binary_opcode_alike_514() {
+fn the_int_arm_answers_every_binary_opcode_as_todays_engine_514() {
     for op in BINARY {
         for a in OPERANDS {
             for b in OPERANDS {
@@ -110,7 +163,7 @@ fn both_number_arms_answer_every_binary_opcode_alike_514() {
                     continue;
                 }
                 assert_eq!(
-                    big(a).binary(big(b), op).encode(),
+                    script_bytes_of_big(&today_binary(&big(a), &big(b), op)),
                     int(a).binary(int(b), op).encode(),
                     "op {op:#x} on {a:02x?} and {b:02x?}"
                 );

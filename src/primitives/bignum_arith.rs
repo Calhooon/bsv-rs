@@ -1,9 +1,6 @@
 //! `BigNumber`'s arithmetic, comparisons, bits, modular arithmetic, constants and conversions.
 
-use super::BigNumber;
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use super::{engine, BigNumber};
 use std::cmp::Ordering;
 
 impl BigNumber {
@@ -14,14 +11,14 @@ impl BigNumber {
     /// Adds two `BigNumber`s and returns a new `BigNumber`.
     pub fn add(&self, other: &BigNumber) -> BigNumber {
         Self {
-            inner: &self.inner + &other.inner,
+            inner: engine::add(&self.inner, &other.inner),
         }
     }
 
     /// Subtracts other from self and returns a new `BigNumber`.
     pub fn sub(&self, other: &BigNumber) -> BigNumber {
         Self {
-            inner: &self.inner - &other.inner,
+            inner: engine::sub(&self.inner, &other.inner),
         }
     }
 
@@ -29,7 +26,7 @@ impl BigNumber {
     /// reference's `bint::operator<<=`, OpenSSL `BN_lshift`).
     pub fn shl_bits(&self, bits: u64) -> BigNumber {
         Self {
-            inner: &self.inner << bits,
+            inner: engine::shl(&self.inner, bits),
         }
     }
 
@@ -37,16 +34,15 @@ impl BigNumber {
     /// zero (the reference's `bint::operator>>=`, OpenSSL `BN_rshift`), not the
     /// floor shift of a two's-complement integer: `-7 >> 1` is `-3` here.
     pub fn shr_bits_toward_zero(&self, bits: u64) -> BigNumber {
-        let (sign, magnitude) = self.inner.clone().into_parts();
         Self {
-            inner: BigInt::from_biguint(sign, magnitude >> bits),
+            inner: engine::shr_toward_zero(&self.inner, bits),
         }
     }
 
     /// Multiplies two `BigNumber`s and returns a new `BigNumber`.
     pub fn mul(&self, other: &BigNumber) -> BigNumber {
         Self {
-            inner: &self.inner * &other.inner,
+            inner: engine::mul(&self.inner, &other.inner),
         }
     }
 
@@ -58,7 +54,7 @@ impl BigNumber {
     pub fn div(&self, other: &BigNumber) -> BigNumber {
         assert!(!other.is_zero(), "Division by zero");
         Self {
-            inner: &self.inner / &other.inner,
+            inner: engine::div(&self.inner, &other.inner),
         }
     }
 
@@ -83,12 +79,12 @@ impl BigNumber {
     pub fn modulo(&self, other: &BigNumber) -> BigNumber {
         assert!(!other.is_zero(), "Division by zero");
 
-        let result = &self.inner % &other.inner;
+        let result = engine::rem(&self.inner, &other.inner);
 
         // Ensure positive result for negative dividends
-        if result.is_negative() {
+        if engine::is_negative(&result) {
             Self {
-                inner: result + BigInt::from(other.inner.magnitude().clone()),
+                inner: engine::add(&result, &engine::abs(&other.inner)),
             }
         } else {
             Self { inner: result }
@@ -105,21 +101,21 @@ impl BigNumber {
     pub fn mod_floor(&self, other: &BigNumber) -> BigNumber {
         assert!(!other.is_zero(), "Division by zero");
         Self {
-            inner: &self.inner % &other.inner,
+            inner: engine::rem(&self.inner, &other.inner),
         }
     }
 
     /// Returns the negation of this `BigNumber`.
     pub fn neg(&self) -> BigNumber {
         Self {
-            inner: -&self.inner,
+            inner: engine::neg(&self.inner),
         }
     }
 
     /// Returns the absolute value of this `BigNumber`.
     pub fn abs(&self) -> BigNumber {
         Self {
-            inner: self.inner.abs(),
+            inner: engine::abs(&self.inner),
         }
     }
 
@@ -130,7 +126,7 @@ impl BigNumber {
     /// Panics if exp is negative.
     pub fn pow(&self, exp: u32) -> BigNumber {
         Self {
-            inner: self.inner.pow(exp),
+            inner: engine::pow(&self.inner, exp),
         }
     }
 
@@ -145,32 +141,32 @@ impl BigNumber {
     /// Note: This type also implements `Ord`, so you can use standard comparison
     /// operators (`<`, `>`, `<=`, `>=`, `==`).
     pub fn compare(&self, other: &BigNumber) -> Ordering {
-        self.inner.cmp(&other.inner)
+        engine::cmp(&self.inner, &other.inner)
     }
 
     /// Returns true if this `BigNumber` is zero.
     pub fn is_zero(&self) -> bool {
-        self.inner.is_zero()
+        engine::is_zero(&self.inner)
     }
 
     /// Returns true if this `BigNumber` is negative.
     pub fn is_negative(&self) -> bool {
-        self.inner.is_negative()
+        engine::is_negative(&self.inner)
     }
 
     /// Returns true if this `BigNumber` is positive (greater than zero).
     pub fn is_positive(&self) -> bool {
-        self.inner.is_positive()
+        engine::is_positive(&self.inner)
     }
 
     /// Returns true if this `BigNumber` is odd.
     pub fn is_odd(&self) -> bool {
-        !self.inner.is_even()
+        !engine::is_even(&self.inner)
     }
 
     /// Returns true if this `BigNumber` is even.
     pub fn is_even(&self) -> bool {
-        self.inner.is_even()
+        engine::is_even(&self.inner)
     }
 
     // ========================================================================
@@ -181,7 +177,7 @@ impl BigNumber {
     ///
     /// Returns 0 for zero.
     pub fn bit_length(&self) -> usize {
-        crate::primitives::saturating_usize(self.inner.bits())
+        crate::primitives::saturating_usize(engine::bits(&self.inner))
     }
 
     /// Returns the number of bytes required to represent this number.
@@ -221,28 +217,29 @@ impl BigNumber {
         // Extended Euclidean algorithm
         let mut old_r = self.inner.clone();
         let mut r = modulus.inner.clone();
-        let mut old_s = BigInt::one();
-        let mut s = BigInt::zero();
+        let mut old_s = engine::one();
+        let mut s = engine::zero();
 
-        while !r.is_zero() {
-            let quotient = &old_r / &r;
+        while !engine::is_zero(&r) {
+            let quotient = engine::div(&old_r, &r);
             let temp_r = r.clone();
-            r = &old_r - &quotient * &r;
+            r = engine::sub(&old_r, &engine::mul(&quotient, &r));
             old_r = temp_r;
 
             let temp_s = s.clone();
-            s = &old_s - &quotient * &s;
+            s = engine::sub(&old_s, &engine::mul(&quotient, &s));
             old_s = temp_s;
         }
 
         // gcd must be 1 for inverse to exist
-        if old_r != BigInt::one() && old_r != -BigInt::one() {
+        let one = engine::one();
+        if old_r != one && old_r != engine::neg(&one) {
             return None;
         }
 
         // Ensure positive result
-        let result = if old_s.is_negative() {
-            old_s + &modulus.inner
+        let result = if engine::is_negative(&old_s) {
+            engine::add(&old_s, &modulus.inner)
         } else {
             old_s
         };
@@ -265,12 +262,12 @@ impl BigNumber {
             return BigNumber::one();
         }
 
-        let result = self.inner.modpow(&exp.inner, &modulus.inner);
+        let result = engine::modpow(&self.inner, &exp.inner, &modulus.inner);
 
         // Ensure non-negative result
-        if result.is_negative() {
+        if engine::is_negative(&result) {
             Self {
-                inner: result + &modulus.inner,
+                inner: engine::add(&result, &modulus.inner),
             }
         } else {
             Self { inner: result }
@@ -279,9 +276,8 @@ impl BigNumber {
 
     /// Computes the GCD of self and other.
     pub fn gcd(&self, other: &BigNumber) -> BigNumber {
-        use num_integer::Integer;
         Self {
-            inner: self.inner.gcd(&other.inner),
+            inner: engine::gcd(&self.inner, &other.inner),
         }
     }
 
@@ -322,13 +318,13 @@ impl BigNumber {
     ///
     /// Returns None if the value is too large or too small.
     pub fn to_i64(&self) -> Option<i64> {
-        self.inner.to_i64()
+        engine::to_i64(&self.inner)
     }
 
     /// Converts to u64 if the value fits and is non-negative.
     ///
     /// Returns None if the value is negative or too large.
     pub fn to_u64(&self) -> Option<u64> {
-        self.inner.to_u64()
+        engine::to_u64(&self.inner)
     }
 }
