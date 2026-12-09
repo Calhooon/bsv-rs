@@ -159,14 +159,28 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         "&& !lower.starts_with(\"x-bsv-auth\")",
         1,
     ),
+    // #1490: the signed header list's one name rule, read by the client's
+    // request and the transport's response (moved from `response_bounds.rs`).
     (
-        "src/auth/transports/http/response_bounds.rs",
-        "(name.starts_with(\"x-bsv-\") || *name == \"authorization\")",
+        "src/auth/transports/http/signed_headers.rs",
+        "if lower.starts_with(\"x-bsv-\") || lower == \"authorization\" {",
         2,
     ),
     (
-        "src/auth/transports/http/response_bounds.rs",
-        "&& !name.starts_with(\"x-bsv-auth\")",
+        "src/auth/transports/http/signed_headers.rs",
+        "if lower.starts_with(\"x-bsv-auth\") {",
+        1,
+    ),
+    (
+        "src/auth/transports/http/signed_headers.rs",
+        "} else if lower.starts_with(\"content-type\") {",
+        1,
+    ),
+    // #1081, moved by #1490 from `src/auth/clients/request.rs`: the reference's
+    // `authenticatedContentType`, a protocol media type, not an error text.
+    (
+        "src/auth/transports/http/signed_headers.rs",
+        "if media_type.to_lowercase() == \"multipart/form-data\" {",
         1,
     ),
     // #416: the response's protocol message-type header, not an error text.

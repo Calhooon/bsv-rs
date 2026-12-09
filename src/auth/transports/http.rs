@@ -43,6 +43,10 @@ mod unauthenticated;
 mod payload;
 pub use payload::{HttpRequest, HttpResponse};
 
+mod signed_headers;
+pub(crate) use signed_headers::{header_class, HeaderClass};
+pub use signed_headers::{signed_request_headers, signed_response_headers};
+
 /// Transport trait for sending/receiving auth messages.
 #[async_trait]
 pub trait Transport: Send + Sync {

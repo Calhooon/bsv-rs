@@ -226,6 +226,7 @@ auth/transports/http.rs			pub mod headers
 auth/transports/http.rs			pub struct SimplifiedFetchTransport
 auth/transports/http.rs			pub type TransportCallback = dyn Fn(AuthMessage) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync
 auth/transports/http.rs			pub use payload::{HttpRequest, HttpResponse}
+auth/transports/http.rs			pub use signed_headers::{signed_request_headers, signed_response_headers}
 auth/transports/http.rs		#[async_trait]	impl Transport for MockTransport
 auth/transports/http.rs		#[async_trait]	impl Transport for SimplifiedFetchTransport
 auth/transports/http.rs		#[async_trait]	pub trait Transport: Send + Sync
@@ -271,8 +272,10 @@ auth/transports/http/payload.rs	struct HttpResponse		pub body: Vec<u8>
 auth/transports/http/payload.rs	struct HttpResponse		pub headers: Vec<(String, String)>
 auth/transports/http/payload.rs	struct HttpResponse		pub request_id: [u8; 32]
 auth/transports/http/payload.rs	struct HttpResponse		pub status: u16
+auth/transports/http/signed_headers.rs			pub fn signed_request_headers(request_headers: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>) -> Result<Vec<(String, String)>>
+auth/transports/http/signed_headers.rs			pub fn signed_response_headers(response_headers: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>) -> Result<Vec<(String, String)>>
 auth/transports/mod.rs			pub mod http
-auth/transports/mod.rs			pub use http::{ headers, HttpRequest, HttpResponse, MockTransport, SimplifiedFetchTransport, Transport, TransportCallback}
+auth/transports/mod.rs			pub use http::{ headers, signed_request_headers, signed_response_headers, HttpRequest, HttpResponse, MockTransport, SimplifiedFetchTransport, Transport, TransportCallback}
 auth/transports/mod.rs		#[cfg(feature = "socketio")]	pub mod socketio
 auth/transports/mod.rs		#[cfg(feature = "socketio")]	pub use socketio::{ install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent, AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport, DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS}
 auth/transports/mod.rs		#[cfg(feature = "websocket")]	pub mod websocket_transport
