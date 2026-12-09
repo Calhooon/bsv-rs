@@ -405,10 +405,7 @@ async fn receive_loop(
                 };
 
                 // Dispatch to all registered callbacks
-                let cbs = callbacks.read().await;
-                for cb in cbs.iter() {
-                    let _ = cb(auth_message.clone()).await;
-                }
+                dispatch(&callbacks, &auth_message).await;
             }
             Some(Err(_)) => {
                 // Connection error - drop connection and exit
@@ -421,6 +418,15 @@ async fn receive_loop(
                 return;
             }
         }
+    }
+}
+
+/// Hands a received message to every callback in the list, in the list's
+/// order, under one read of the callback list.
+async fn dispatch(callbacks: &RwLock<Vec<Box<TransportCallback>>>, auth_message: &AuthMessage) {
+    let cbs = callbacks.read().await;
+    for cb in cbs.iter() {
+        let _ = cb(auth_message.clone()).await;
     }
 }
 
