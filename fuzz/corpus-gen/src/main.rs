@@ -56,6 +56,8 @@ mod p256_public_key;
 mod pushdrop_lock_with_wallet;
 // `fuzz_pushdrop_unlock_owned_wallet`'s seeds (#816).
 mod pushdrop_unlock_owned_wallet;
+// `fuzz_bignumber_readers`' seeds (#514).
+mod bignumber_readers;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse};
@@ -1173,6 +1175,7 @@ fn parser_corpora(base: &Path) {
     seed("read-non-minimal", 10, 1, &[0x01, 0x00], &[]);
     seed("read-negative-zero-loose", 10, 0, &[0x00, 0x80], &[]);
     numbers.report("fuzz_script_numbers");
+    bignumber_readers::bignumber_readers_corpus(base);
 
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");
     for (name, value) in vector_files() {

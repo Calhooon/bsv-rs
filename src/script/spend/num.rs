@@ -9,9 +9,11 @@
 //! form). [`Number`] is what the interpreter asks of a number beyond the
 //! methods both types share by name: the script's wire form, and the
 //! arithmetic opcodes' owned operations. The `BigNumber` arm is the
-//! interpreter's code before #514, moved here, built in every build so the
-//! flag's tests hold the two arms equal; the `Int` arm is `num_int.rs`'s,
-//! built with the flag alone.
+//! interpreter's code before #514, moved here, the shipped arm; under the
+//! flag `BigNumber` is on `Int`, so the flag's tests hold the `Int` arm
+//! against the same opcodes written over `num-bigint`'s `BigInt`
+//! (`num_int_tests.rs`); the `Int` arm is `num_int.rs`'s, built with the
+//! flag alone.
 
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::script_num::ScriptNum;

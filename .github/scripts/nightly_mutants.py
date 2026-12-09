@@ -57,12 +57,14 @@ SURFACES = {
     # time, so the script surface keeps measuring the shipped arm WITHOUT the feature and
     # leaves `num_int.rs` to this one (`SURFACE_EXCLUDES`): under one word, the other arm's
     # mutants would rewrite unbuilt text and read missed (the probe of #514's pull request).
-    "numbers": ["src/primitives/number/*.rs", "src/script/spend/num_int.rs"],
+    # `BigNumber`'s engine on the number type is built with the feature alone too.
+    "numbers": ["src/primitives/number/*.rs", "src/primitives/bignum_engine_int.rs",
+                "src/script/spend/num_int.rs"],
 }
 # #514: a file a surface's globs name that another surface measures, by the surface.
 SURFACE_EXCLUDES = {"script": ["src/script/spend/num_int.rs"]}
 # #514: the surfaces whose files are judged by the library's unit tests alone: the number
-# type's own tests, the opcode arms against the shipped engine's and the engines'
+# type's own tests, the flag's opcode arm against `num-bigint`'s and the engines'
 # differential are unit tests, and an integration binary that names `primitives` or `script`
 # reaches the number type only under a feature word it is not built with in the night.
 LIB_ONLY_SURFACES = ("numbers",)
@@ -77,7 +79,8 @@ SURFACE_HOMES = {
     "wire": ["src/wallet/wire/"],
     "substrates": ["src/wallet/substrates/"],
     "identity": ["src/identity/"],
-    "numbers": ["src/primitives/number/", "src/script/spend/num_int.rs"],
+    "numbers": ["src/primitives/number/", "src/primitives/bignum_engine_int.rs",
+                "src/script/spend/num_int.rs"],
 }
 # A file of a surface's home that no set measures, and why: each holds no code a mutant
 # can reach outside a test.
@@ -2327,9 +2330,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # #514: the script set is listed under its own word with `num_int.rs` left to the number
 # surface (`SURFACE_EXCLUDES`), so its listing holds the shipped arm's mutants alone, and the
 # number surface's set (the number type's two files and the interpreter's arm over it) is
-# listed under its word, the one that builds `a8-numbers`.
+# listed under its word, the one that builds `a8-numbers`; listed again when
+# `BigNumber`'s engine on the number type joined it.
 SET_MUTANTS = {"script": 2560, "beef": 1511, "merkle": 222, "wire": 746,
-               "substrates": 1153, "identity": 995, "numbers": 230}
+               "substrates": 1153, "identity": 995, "numbers": 313}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the

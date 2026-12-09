@@ -1,0 +1,265 @@
+//! `BigNumber`'s engine: `num-bigint`'s `BigInt`, the value every public
+//! method of `bignum.rs` and `bignum_arith.rs` holds and reaches through this
+//! one seam (#514). Each function is the expression the method wrote over the
+//! value before the seam, moved here unchanged.
+//!
+//! With the UNSTABLE `a8-numbers` feature the seam is `bignum_engine_int.rs`
+//! (the crate-private `Int`), and this file is still built: it is that
+//! engine's large form and, in the unit tests, the oracle (`bignum_oracle.rs`
+//! builds `BigNumber`'s own files over it).
+
+use num_bigint::{BigInt, BigUint, ParseBigIntError, Sign};
+use num_integer::Integer;
+use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::cmp::Ordering;
+
+/// The engine's value.
+pub(crate) type E = BigInt;
+
+/// The engine's value lent as a `BigInt` (the crate-private doors of
+/// `bignum_inner.rs`).
+#[cfg(feature = "script")]
+pub(crate) type BigRef<'a> = &'a BigInt;
+
+/// The value lent as a `BigInt`.
+#[cfg(feature = "script")]
+#[inline]
+pub(crate) fn as_big(value: &E) -> BigRef<'_> {
+    value
+}
+
+/// The value moved out as a `BigInt`.
+#[cfg(feature = "script")]
+#[inline]
+pub(crate) fn into_big(value: E) -> BigInt {
+    value
+}
+
+/// A `BigInt` as the engine's value.
+#[cfg(feature = "script")]
+#[inline]
+pub(crate) fn from_big(value: BigInt) -> E {
+    value
+}
+
+// ----------------------------------------------------------------------------
+// Construction
+// ----------------------------------------------------------------------------
+
+/// Zero.
+#[inline]
+pub(crate) fn zero() -> E {
+    BigInt::zero()
+}
+
+/// One.
+#[inline]
+pub(crate) fn one() -> E {
+    BigInt::one()
+}
+
+/// The value of an `i64`.
+#[inline]
+pub(crate) fn from_i64(value: i64) -> E {
+    BigInt::from(value)
+}
+
+/// The value of a `u64`.
+#[inline]
+pub(crate) fn from_u64(value: u64) -> E {
+    BigInt::from(value)
+}
+
+/// Hexadecimal digits read as an unsigned value, `None` for a text that is
+/// not hex.
+#[inline]
+pub(crate) fn parse_hex_unsigned(digits: &str) -> Option<E> {
+    BigUint::parse_bytes(digits.as_bytes(), 16).map(BigInt::from)
+}
+
+/// A decimal text, its sign included.
+#[inline]
+pub(crate) fn parse_dec(text: &str) -> Result<E, ParseBigIntError> {
+    text.parse::<BigInt>()
+}
+
+/// Big-endian bytes, unsigned.
+#[inline]
+pub(crate) fn from_bytes_be(bytes: &[u8]) -> E {
+    BigInt::from_bytes_be(Sign::Plus, bytes)
+}
+
+/// Little-endian bytes, unsigned.
+#[inline]
+pub(crate) fn from_bytes_le(bytes: &[u8]) -> E {
+    BigInt::from_bytes_le(Sign::Plus, bytes)
+}
+
+/// Big-endian bytes in two's complement.
+#[inline]
+pub(crate) fn from_signed_bytes_be(bytes: &[u8]) -> E {
+    BigInt::from_signed_bytes_be(bytes)
+}
+
+// ----------------------------------------------------------------------------
+// The magnitude's forms
+// ----------------------------------------------------------------------------
+
+/// The magnitude in lower-case hex, no leading zero (`0` for zero).
+#[inline]
+pub(crate) fn magnitude_hex(value: &E) -> String {
+    let abs = value.magnitude();
+    format!("{abs:x}")
+}
+
+/// The magnitude's bytes, big-endian or little-endian (`[0]` for zero).
+#[inline]
+pub(crate) fn magnitude_bytes(value: &E, big_endian: bool) -> Vec<u8> {
+    if big_endian {
+        value.magnitude().to_bytes_be()
+    } else {
+        value.magnitude().to_bytes_le()
+    }
+}
+
+/// The decimal text, its sign included.
+#[inline]
+pub(crate) fn to_dec_string(value: &E) -> String {
+    value.to_string()
+}
+
+// ----------------------------------------------------------------------------
+// Arithmetic
+// ----------------------------------------------------------------------------
+
+/// `a + b`.
+#[inline]
+pub(crate) fn add(a: &E, b: &E) -> E {
+    a + b
+}
+
+/// `a - b`.
+#[inline]
+pub(crate) fn sub(a: &E, b: &E) -> E {
+    a - b
+}
+
+/// `a * b`.
+#[inline]
+pub(crate) fn mul(a: &E, b: &E) -> E {
+    a * b
+}
+
+/// `a / b`, truncated toward zero; the caller has refused a zero divisor.
+#[inline]
+pub(crate) fn div(a: &E, b: &E) -> E {
+    a / b
+}
+
+/// `a % b`, of the dividend's sign; the caller has refused a zero divisor.
+#[inline]
+pub(crate) fn rem(a: &E, b: &E) -> E {
+    a % b
+}
+
+/// `-a`.
+#[inline]
+pub(crate) fn neg(a: &E) -> E {
+    -a
+}
+
+/// `|a|`.
+#[inline]
+pub(crate) fn abs(a: &E) -> E {
+    a.abs()
+}
+
+/// `a^exp`.
+#[inline]
+pub(crate) fn pow(a: &E, exp: u32) -> E {
+    a.pow(exp)
+}
+
+/// `a * 2^bits`, the sign kept.
+#[inline]
+pub(crate) fn shl(a: &E, bits: u64) -> E {
+    a << bits
+}
+
+/// A right shift of the magnitude, the sign kept (toward zero).
+#[inline]
+pub(crate) fn shr_toward_zero(a: &E, bits: u64) -> E {
+    let (sign, magnitude) = a.clone().into_parts();
+    BigInt::from_biguint(sign, magnitude >> bits)
+}
+
+/// `base^exp mod modulus`, as `BigInt::modpow` answers it; the caller has
+/// refused a zero modulus and a negative exponent.
+#[inline]
+pub(crate) fn modpow(base: &E, exp: &E, modulus: &E) -> E {
+    base.modpow(exp, modulus)
+}
+
+/// The greatest common divisor.
+#[inline]
+pub(crate) fn gcd(a: &E, b: &E) -> E {
+    a.gcd(b)
+}
+
+// ----------------------------------------------------------------------------
+// Reading the value
+// ----------------------------------------------------------------------------
+
+/// The order of `a` and `b`.
+#[inline]
+pub(crate) fn cmp(a: &E, b: &E) -> Ordering {
+    a.cmp(b)
+}
+
+/// Whether the value is zero.
+#[inline]
+pub(crate) fn is_zero(a: &E) -> bool {
+    a.is_zero()
+}
+
+/// Whether the value is below zero.
+#[inline]
+pub(crate) fn is_negative(a: &E) -> bool {
+    a.is_negative()
+}
+
+/// Whether the value is above zero.
+#[inline]
+pub(crate) fn is_positive(a: &E) -> bool {
+    a.is_positive()
+}
+
+/// Whether the value is even.
+#[inline]
+pub(crate) fn is_even(a: &E) -> bool {
+    a.is_even()
+}
+
+/// The magnitude's bits (0 for zero).
+#[inline]
+pub(crate) fn bits(a: &E) -> u64 {
+    a.bits()
+}
+
+/// The value as an `i64`, if it fits.
+#[inline]
+pub(crate) fn to_i64(a: &E) -> Option<i64> {
+    a.to_i64()
+}
+
+/// The value as a `u64`, if it is not negative and fits.
+#[inline]
+pub(crate) fn to_u64(a: &E) -> Option<u64> {
+    a.to_u64()
+}
+
+/// Feeds the value to a hasher.
+#[inline]
+pub(crate) fn hash<H: std::hash::Hasher>(a: &E, state: &mut H) {
+    std::hash::Hash::hash(a, state);
+}

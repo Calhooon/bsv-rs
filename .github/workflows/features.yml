@@ -221,12 +221,13 @@ jobs:
         run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
 
       # The number type of the unstable `a8-numbers` (#514) on 32 bits: its size pinned for
-      # this width at compile time and by a unit test, its unit tests, the opcode arms against
-      # the shipped engine's and the engines' differential (`internal-test-doors`). The rest of
+      # this width at compile time and by a unit test, its unit tests, the flag's opcode arm
+      # against `num-bigint`'s own arithmetic and the engines' differential (`internal-test-doors`), and
+      # `BigNumber`'s unit tests and differential with the type as its engine. The rest of
       # the suite runs with the feature off, below
       - name: Run the number type's unit tests with a8-numbers on 32 bits
         run: |
-          cargo test --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- primitives::number:: script::spend::num_int::
+          cargo test --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::
 
       - name: Run the unit and integration tests on 32 bits
         run: |

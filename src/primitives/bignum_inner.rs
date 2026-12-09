@@ -5,7 +5,7 @@
 //! `arithmetic_room.rs`); outside the crate a value crosses through its text
 //! (`to_hex` and `from_hex`, `to_dec_string` and `from_dec_str`).
 
-use super::BigNumber;
+use super::{engine, BigNumber};
 use num_bigint::BigInt;
 
 /// A script number's bytes as an integer: the magnitude little-endian, the
@@ -27,19 +27,25 @@ pub(crate) fn script_bytes_to_bigint(bytes: &[u8]) -> BigInt {
 }
 
 impl BigNumber {
-    /// The internal `BigInt`, borrowed. Crate-private (#843d23).
-    pub(crate) fn as_bigint(&self) -> &BigInt {
-        &self.inner
+    /// The internal `BigInt`, borrowed (built for the call where the value is
+    /// held in `Int`'s small form, under the UNSTABLE `a8-numbers`, #514).
+    /// Crate-private (#843d23).
+    pub(crate) fn as_bigint(&self) -> engine::BigRef<'_> {
+        engine::as_big(&self.inner)
     }
 
     /// The internal `BigInt`, moved out (the interpreter's owned arithmetic,
-    /// bsv-rs#374: no copy of the digits). Crate-private (#843d23).
+    /// bsv-rs#374: no copy of the digits; under the UNSTABLE `a8-numbers` a
+    /// value held in `Int`'s small form is built as a `BigInt` for the call).
+    /// Crate-private (#843d23).
     pub(crate) fn into_bigint(self) -> BigInt {
-        self.inner
+        engine::into_big(self.inner)
     }
 
     /// A `BigNumber` holding `inner`. Crate-private (#843d23).
     pub(crate) fn from_bigint(inner: BigInt) -> Self {
-        Self { inner }
+        Self {
+            inner: engine::from_big(inner),
+        }
     }
 }
