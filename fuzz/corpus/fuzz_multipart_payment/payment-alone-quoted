@@ -1,0 +1,6 @@
+------BsvPayment0011223344556677
+Content-Disposition: form-data; name="x-bsv-payment"
+Content-Type: application/json
+
+{"derivationPrefix":"AQ==","derivationSuffix":"Ag==","transaction":"AQID"}
+------BsvPayment0011223344556677--

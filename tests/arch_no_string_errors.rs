@@ -176,13 +176,6 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         "} else if lower.starts_with(\"content-type\") {",
         1,
     ),
-    // #1081, moved by #1490 from `src/auth/clients/request.rs`: the reference's
-    // `authenticatedContentType`, a protocol media type, not an error text.
-    (
-        "src/auth/transports/http/signed_headers.rs",
-        "if media_type.to_lowercase() == \"multipart/form-data\" {",
-        1,
-    ),
     // #416: the response's protocol message-type header, not an error text.
     // SimplifiedFetchTransport.ts:343-346 preserves this exact type.
     (

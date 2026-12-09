@@ -13,7 +13,11 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
 };
+#[allow(unused_imports)] // Read by some of the binaries that include this file.
+pub use wallet::default_txid;
 pub use wallet::TestWallet;
+#[allow(unused_imports)] // Read by some of the binaries that include this file.
+pub use wallet::{Abort, Answers, Submit};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 pub fn vector() -> Value {
@@ -145,12 +149,20 @@ pub struct Environment {
     pub action_tx: Arc<Mutex<Vec<u8>>>,
     /// The wallet refuses its identity key once an action is made (#1060).
     pub identity_fails_after_action: Arc<Mutex<bool>>,
+    /// The wallet's submissions by `sendWith` (#1488).
+    pub sends: Arc<Mutex<Vec<Value>>>,
+    /// The references the wallet was asked to abort (#1488).
+    pub aborts: Arc<Mutex<Vec<String>>>,
+    /// The wallet answers a submission `failed` (#1488).
+    pub submit_fails: Arc<Mutex<bool>>,
+    /// The wallet's other answers to the prepared payment's calls (#1488).
+    pub answers: Arc<Mutex<wallet::Answers>>,
 }
 
 impl Environment {
     /// The row's server, its answers to the paid presentations scripted (#1060).
     pub async fn scripted(name: &str, script: Vec<Reply>) -> Self {
-        Self::build(name, None, None, None, None, script).await
+        Self::build(name, None, None, None, None, script, Vec::new()).await
     }
     pub async fn new(name: &str) -> Self {
         Self::with_response_body(name, None).await
@@ -189,7 +201,23 @@ impl Environment {
         payment_header: Option<(String, String)>,
         flip: Option<(String, String)>,
     ) -> Self {
-        Self::build(name, body, status, payment_header, flip, Vec::new()).await
+        Self::build(
+            name,
+            body,
+            status,
+            payment_header,
+            flip,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await
+    }
+    /// The row's server, its general request at each index answered by the
+    /// row's 402 frame offering that index's transports, then the row's
+    /// frames (#1488).
+    pub async fn with_offers(name: &str, offers: &[&str]) -> Self {
+        let offers = offers.iter().map(|s| (*s).to_owned()).collect();
+        Self::build(name, None, None, None, None, Vec::new(), offers).await
     }
     async fn build(
         name: &str,
@@ -198,6 +226,7 @@ impl Environment {
         payment_header: Option<(String, String)>,
         flip: Option<(String, String)>,
         script: Vec<Reply>,
+        offers: Vec<String>,
     ) -> Self {
         let row = row(name);
         let mock = MockServer::start().await;
@@ -220,6 +249,7 @@ impl Environment {
             payment_header,
             flip,
             script,
+            offers,
         });
         Mock::given(wiremock::matchers::any())
             .respond_with(move |request: &Request| state.respond(request))
@@ -234,6 +264,10 @@ impl Environment {
         let reported_txid = Arc::clone(&wallet.reported_txid);
         let action_tx = Arc::clone(&wallet.action_tx);
         let identity_fails_after_action = Arc::clone(&wallet.identity_fails_after_action);
+        let sends = Arc::clone(&wallet.sends);
+        let aborts = Arc::clone(&wallet.aborts);
+        let submit_fails = Arc::clone(&wallet.submit_fails);
+        let answers = Arc::clone(&wallet.answers);
         let policy = (name == "receive_certificates")
             .then(|| serde_json::from_value(vector()["policy"].clone()).unwrap());
         let handler = name == "certificate_handler";
@@ -256,6 +290,10 @@ impl Environment {
             reported_txid,
             action_tx,
             identity_fails_after_action,
+            sends,
+            aborts,
+            submit_fails,
+            answers,
         }
     }
     pub fn url(&self) -> String {
@@ -328,6 +366,10 @@ struct ServerState {
     payment_header: Option<(String, String)>,
     flip: Option<(String, String)>,
     script: Vec<Reply>,
+    /// The `x-bsv-payment-transports` each general request at that index is
+    /// answered with, by the row's 402 frame (#1488); past the list, the
+    /// row's frames as before.
+    offers: Vec<String>,
 }
 impl ServerState {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -377,7 +419,12 @@ impl ServerState {
             .iter()
             .filter(|r| r["status"].is_number())
             .collect();
-        let frame = frames[index.min(frames.len() - 1)];
+        let offer = self.offers.get(index);
+        let frame = if offer.is_some() {
+            frames[0]
+        } else {
+            frames[index.min(frames.len() - 1)]
+        };
         let mut headers = frame["headers"].as_object().unwrap().clone();
         let request_id = if name == "mismatch" {
             headers["x-bsv-auth-request-id"]
@@ -395,7 +442,7 @@ impl ServerState {
         headers.insert("x-bsv-auth-your-nonce".into(), ours.clone().into());
         // A scripted answer is a message of its own: the row's frame keeps
         // its recorded nonce, which a second use of the frame would replay.
-        if matches!(step, Some(Reply::Signed { .. })) {
+        if matches!(step, Some(Reply::Signed { .. })) || (offer.is_some() && index > 0) {
             let mut nonce = [0x60; 32];
             nonce[0] = index as u8;
             headers.insert("x-bsv-auth-nonce".into(), to_base64(&nonce).into());
@@ -425,9 +472,10 @@ impl ServerState {
             payload = response.to_payload();
             headers.insert(name_h.clone(), value_h.clone().into());
         }
-        if let Some(header) = self
-            .payment_header
+        let offered = offer.map(|value| ("x-bsv-payment-transports".to_string(), value.clone()));
+        if let Some(header) = offered
             .as_ref()
+            .or(self.payment_header.as_ref())
             .filter(|_| frame["status"] == 402)
         {
             let mut response =

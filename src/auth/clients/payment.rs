@@ -1,4 +1,8 @@
-//! BRC-105 action, payment reuse and bounded retries (AuthFetch.ts:711-969).
+//! BRC-105 action, payment reuse and bounded retries (AuthFetch.ts:711-969);
+//! with the opt-in `AuthFetchOptions::payment_transport` (#1488), the payment
+//! prepared unsent, carried, then submitted (`ts-stack@57c5f130`
+//! `AuthFetch.ts:1075-1275`). Without it the payment is made and carried as
+//! the published client makes it (`payment_published.rs`).
 
 use super::{
     auth_fetch::{Answer, AuthFetch, AuthFetchOptions},
@@ -8,12 +12,16 @@ use super::{
     state::wait,
     Response,
 };
-use crate::auth::{utils::create_nonce, Transport};
-use crate::primitives::SeededHashSet;
+use crate::auth::utils::{
+    create_nonce, fresh_boundary, prepare_payment_transport, PaymentTransportLimits,
+    PreparedRequest,
+};
+use crate::auth::Transport;
+use crate::primitives::{SeededHashSet, SeededIndexMap};
 use crate::transaction::Txid;
 use crate::wallet::{
-    Counterparty, CreateActionArgs, CreateActionOptions, CreateActionOutput, GetPublicKeyArgs,
-    Protocol, SecurityLevel, WalletInterface,
+    Counterparty, CreateActionArgs, CreateActionOptions, CreateActionOutput, CreateActionResult,
+    GetPublicKeyArgs, Protocol, SecurityLevel, WalletInterface,
 };
 use crate::{
     primitives::{to_base64, PublicKey},
@@ -82,8 +90,10 @@ pub fn payment_transports_header(advertisement: Option<&str>) -> Result<(bool, b
     PaymentTransports::read(advertisement).map(|t| (t.header, t.multipart))
 }
 
+/// One payment of a request: its data, and how it is carried where the
+/// opt-in transport is on (`None` without it, the header alone).
 #[derive(Clone)]
-pub(super) struct PaymentContext(Arc<Mutex<PaymentData>>);
+pub(super) struct PaymentContext(Arc<Mutex<(PaymentData, Option<Carriage>)>>);
 
 #[derive(Clone)]
 struct PaymentData {
@@ -96,6 +106,43 @@ struct PaymentData {
     attempts: u32,
     maximum: u32,
 }
+
+/// The request as the caller gave it and as it is sent with its payment, kept
+/// so every presentation sends the same bytes and a later 402 that offers
+/// other transports re-prepares from the original (`ts-stack@57c5f130`
+/// `AuthFetch.ts:1015-1059`, `prepareExistingPaymentRequest`).
+#[derive(Clone)]
+struct Carriage {
+    method: String,
+    headers: SeededIndexMap<String, String>,
+    body: Option<Vec<u8>>,
+    limits: PaymentTransportLimits,
+    boundary: String,
+    sent: PreparedRequest,
+}
+
+impl Carriage {
+    fn prepare(
+        &self,
+        payment_json: &str,
+        transports: (bool, bool),
+    ) -> std::result::Result<PreparedRequest, crate::auth::PaymentTransportError> {
+        prepare_payment_transport(
+            payment_json,
+            &self.method,
+            &self.headers,
+            self.body.as_deref(),
+            transports,
+            &self.limits,
+            &self.boundary,
+        )
+    }
+}
+
+/// Returned when a later 402 no longer offers a transport the prepared
+/// payment can be carried by (`AuthFetch.ts:1053-1057`).
+const NO_DELIVERABLE_TRANSPORT: &str = "The authenticated server no longer supports a deliverable \
+     transport for this existing payment.";
 
 impl PaymentData {
     /// The `x-bsv-payment` header's text: the same bytes at every
@@ -111,17 +158,51 @@ impl PaymentData {
 }
 
 impl PaymentContext {
-    fn snapshot(&self) -> PaymentData {
+    fn new(data: PaymentData, carriage: Option<Carriage>) -> Self {
+        Self(Arc::new(Mutex::new((data, carriage))))
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, (PaymentData, Option<Carriage>)> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+    }
+    fn snapshot(&self) -> PaymentData {
+        self.lock().0.clone()
+    }
+    /// The request as sent with the payment, where the opt-in transport
+    /// carries it.
+    fn sent(&self) -> Option<PreparedRequest> {
+        self.lock().1.as_ref().map(|carriage| carriage.sent.clone())
+    }
+    /// A later 402 answering the paid request: the request as sent is kept
+    /// while the 402 still offers its transport, and is prepared again from
+    /// the original request otherwise (`AuthFetch.ts:1015-1059`); a payment
+    /// that no offered transport can carry gives up with the payment handed
+    /// back.
+    fn carry_again(&self, transports: PaymentTransports) -> Result<()> {
+        let (held, carriage) = self.lock().clone();
+        let Some(carriage) = carriage else {
+            return Ok(());
+        };
+        let offered = if carriage.sent.multipart {
+            transports.multipart
+        } else {
+            transports.header
+        };
+        if offered {
+            return Ok(());
+        }
+        let header = held.header()?;
+        let sent = carriage
+            .prepare(&header, transports.pair())
+            .map_err(|_| unresolved(&held, NO_DELIVERABLE_TRANSPORT.into()))?;
+        if let Some(carriage) = self.lock().1.as_mut() {
+            carriage.sent = sent;
+        }
+        Ok(())
     }
     fn increment(&self) {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .attempts += 1;
+        self.lock().0.attempts += 1;
     }
 }
 
@@ -143,7 +224,9 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         context: Option<PaymentContext>,
         retry: RetryBudget,
     ) -> Result<Answer> {
-        let (satoshis, server, prefix) = requirements(&response, options.method.as_deref())?;
+        let transported = options.payment_transport.is_some();
+        let (satoshis, server, prefix, transports) =
+            requirements(&response, options.method.as_deref(), transported)?;
         // A request authorizes one payment and reuses it while the answer's
         // requirements are unchanged. When a later answer carries different
         // requirements, the request stops and returns the reconcile message
@@ -151,7 +234,8 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         // `ts-stack@57c5f130` `AuthFetch.ts:874-894` does.
         let context = match context {
             None => {
-                self.create_payment(url, &options, &response, satoshis, server, prefix)
+                let wanted = (satoshis, server, prefix);
+                self.new_payment(url, &options, &response, wanted, transports)
                     .await?
             }
             Some(context) => {
@@ -159,6 +243,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                 if !requirements_match(&held, satoshis, server, prefix) {
                     return Err(unresolved(&held, REQUIREMENTS_CHANGED.into()));
                 }
+                context.carry_again(transports)?;
                 context
             }
         };
@@ -167,9 +252,17 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             if payment.attempts >= payment.maximum {
                 return Err(failed(url, &payment));
             }
-            options
-                .headers
-                .insert("x-bsv-payment".into(), payment.header()?);
+            match context.sent() {
+                Some(sent) => {
+                    options.headers = sent.headers;
+                    options.body = sent.body;
+                }
+                None => {
+                    options
+                        .headers
+                        .insert("x-bsv-payment".into(), payment.header()?);
+                }
+            }
             retry.initialize();
             context.increment();
             let outcome = Box::pin(self.fetch_inner(
@@ -186,67 +279,54 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         }
     }
 
+    /// A request's one payment: made as the published client makes it by
+    /// default, or prepared, carried and submitted with the opt-in transport.
+    async fn new_payment(
+        &self,
+        url: &str,
+        options: &AuthFetchOptions,
+        response: &Response,
+        wanted: (u64, &str, &str),
+        transports: PaymentTransports,
+    ) -> Result<PaymentContext> {
+        match options.payment_transport {
+            Some(limits) => {
+                self.create_payment(url, options, response, wanted, limits, transports)
+                    .await
+            }
+            None => {
+                self.create_published_payment(url, options, response, wanted)
+                    .await
+            }
+        }
+    }
+
+    /// The payment prepared, carried and submitted as the reference's head
+    /// does it (`ts-stack@57c5f130` `AuthFetch.ts:1075-1275`): the limits,
+    /// the presented payment and GET or HEAD without the header transport
+    /// refused before any wallet call; the client's identity, the suffix and
+    /// the derived key asked; the action created with `noSend`, so nothing is
+    /// broadcast; the request prepared with the payment; a preparation that
+    /// cannot carry the request, or whose frame passes the payload bound,
+    /// aborts the action and is refused in the reference's one sentence
+    /// ([`submit::PREPARATION_REFUSED`]), the action named in the refusal
+    /// where the wallet did not confirm the abort; else the prepared
+    /// transaction is submitted by `sendWith` before its first presentation.
     async fn create_payment(
         &self,
         url: &str,
         options: &AuthFetchOptions,
         response: &Response,
-        satoshis: u64,
-        server: &str,
-        prefix: &str,
+        (satoshis, server, prefix): (u64, &str, &str),
+        limits: PaymentTransportLimits,
+        transports: PaymentTransports,
     ) -> Result<PaymentContext> {
-        // Before any wallet call, refuse to authorize a payment for a request
-        // whose headers already name `x-bsv-payment`: a payment was presented
-        // and not accepted, and the caller reconciles it rather than
-        // authorizing a new one, as the reference does
-        // (`ts-stack@57c5f130` `AuthFetch.ts:1093-1098`, `createPaymentContext`;
-        // its other half, the changed-requirements stop, is above).
-        if options
-            .headers
-            .keys()
-            .any(|name| name.eq_ignore_ascii_case("x-bsv-payment"))
-        {
-            return Err(words(EXISTING_PAYMENT_REJECTED));
-        }
-        let suffix = create_nonce(self.wallet.as_ref(), None, self.originator.as_deref()).await?;
-        let output = self
-            .payment_output(satoshis, server, prefix, &suffix)
-            .await?;
-        let args = payment_action_args(url, options, response, prefix, &suffix, output)?;
-        let action = self
-            .wallet
-            .create_action(args, self.originator.as_deref())
-            .await?;
-        let transaction = action
-            .tx
-            .filter(|tx| !tx.is_empty() && tx.len() <= 16 * 1024 * 1024)
-            .ok_or_else(|| {
-                words(
-            "BRC-105 payment transaction must be a dense byte array of at most 16777216 bytes.")
-            })?;
-        let data = PaymentData {
-            satoshis,
-            server: server.into(),
-            prefix: prefix.into(),
-            suffix,
-            txid: payment_txid(action.txid, &transaction),
-            transaction: to_base64(&transaction),
-            attempts: 0,
-            maximum: options
-                .payment_retry_attempts
-                .filter(|n| *n > 0)
-                .unwrap_or(3),
-        };
-        self.confirm_identity(url, data).await
-    }
-
-    /// The client identity is asked after the action, as at `ts-stack@edf6e03`
-    /// (`AuthFetch.ts:885,922`; the head asks it before). The payment is made
-    /// by then, so a failure here hands it back rather than dropping it
-    /// (#1060).
-    async fn confirm_identity(&self, url: &str, data: PaymentData) -> Result<PaymentContext> {
-        if let Err(error) = self
-            .wallet
+        limits.check()?;
+        refuse_presented_payment(options)?;
+        let carriage = carriage(options, limits, transports)?;
+        // The client's identity is asked before the action, as the head asks
+        // it (`AuthFetch.ts:1116-1120`): its failure makes no payment.
+        self.wallet
             .get_public_key(
                 GetPublicKeyArgs {
                     identity_key: true,
@@ -254,18 +334,47 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                 },
                 self.originator.as_deref(),
             )
-            .await
-        {
-            return Err(unresolved(
-                &data,
-                format!(
-                    "Paid request to {} could not be sent after its payment was made: {error}",
-                    origin(url)
-                ),
-            ));
-        }
-        Ok(PaymentContext(Arc::new(Mutex::new(data))))
+            .await?;
+        let wanted = (satoshis, server, prefix);
+        let (suffix, action) = self
+            .payment_action(url, options, response, wanted, true)
+            .await?;
+        let names = submit::action_names(&action);
+        let maximum = options
+            .payment_retry_attempts
+            .filter(|n| *n > 0)
+            .unwrap_or(3);
+        let held = prepared(action, satoshis, server, prefix, suffix, maximum);
+        let (data, carriage) = self
+            .deliverable(url, options, held, carriage, transports, names)
+            .await?;
+        self.submit_prepared(&data).await?;
+        Ok(PaymentContext::new(data, Some(carriage)))
     }
+
+    /// The derivation suffix, the derived key and the payment action, made
+    /// with the published options or, `prepared`, the opt-in's
+    /// ([`payment_action_args`]).
+    async fn payment_action(
+        &self,
+        url: &str,
+        options: &AuthFetchOptions,
+        response: &Response,
+        (satoshis, server, prefix): (u64, &str, &str),
+        prepared: bool,
+    ) -> Result<(String, CreateActionResult)> {
+        let suffix = create_nonce(self.wallet.as_ref(), None, self.originator.as_deref()).await?;
+        let output = self
+            .payment_output(satoshis, server, prefix, &suffix)
+            .await?;
+        let args = payment_action_args(url, options, response, prefix, &suffix, output, prepared)?;
+        let action = self
+            .wallet
+            .create_action(args, self.originator.as_deref())
+            .await?;
+        Ok((suffix, action))
+    }
+
     async fn payment_output(
         &self,
         satoshis: u64,
@@ -310,6 +419,27 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
     }
 }
 
+/// Before any wallet call, refuse to authorize a payment for a request whose
+/// headers already name `x-bsv-payment`: a payment was presented and not
+/// accepted, and the caller reconciles it rather than authorizing a new one,
+/// as the reference does (`ts-stack@57c5f130` `AuthFetch.ts:1093-1098`,
+/// `createPaymentContext`; its other half, the changed-requirements stop, is
+/// in `pay_and_retry`).
+fn refuse_presented_payment(options: &AuthFetchOptions) -> Result<()> {
+    if options
+        .headers
+        .keys()
+        .any(|name| name.eq_ignore_ascii_case("x-bsv-payment"))
+    {
+        return Err(words(EXISTING_PAYMENT_REJECTED));
+    }
+    Ok(())
+}
+
+/// The payment action's arguments. `prepared` is the opt-in transport's
+/// order: the action made unsent (`noSend`, `acceptDelayedBroadcast: false`,
+/// the head's options, `AuthFetch.ts:1158-1165`) to be submitted once the
+/// request can carry it; without it the options are the published client's.
 fn payment_action_args(
     url: &str,
     options: &AuthFetchOptions,
@@ -317,6 +447,7 @@ fn payment_action_args(
     prefix: &str,
     suffix: &str,
     output: CreateActionOutput,
+    prepared: bool,
 ) -> Result<CreateActionArgs> {
     let labels = options.payment_labels(prefix, suffix)?;
     let known_txids = parse_known_txids_header(response.header("x-bsv-payment-known-txids"));
@@ -326,6 +457,8 @@ fn payment_action_args(
         outputs: Some(vec![output]),
         options: Some(CreateActionOptions {
             randomize_outputs: Some(false),
+            no_send: prepared.then_some(true),
+            accept_delayed_broadcast: prepared.then_some(false),
             known_txids,
             ..Default::default()
         }),
@@ -339,7 +472,8 @@ fn payment_action_args(
 fn requirements<'a>(
     response: &'a Response,
     method: Option<&str>,
-) -> Result<(u64, &'a str, &'a str)> {
+    transported: bool,
+) -> Result<(u64, &'a str, &'a str, PaymentTransports)> {
     let version = response.header("x-bsv-payment-version");
     if version != Some("1.0") {
         return Err(words(&format!("Unsupported x-bsv-payment-version response header. Client version: 1.0, Server version: {}", version.unwrap_or("null"))));
@@ -365,8 +499,10 @@ fn requirements<'a>(
     // retry, is retried by `pay_and_retry`'s loop with the same payment: a
     // stated difference (#1084).
     let transports = PaymentTransports::read(response.header("x-bsv-payment-transports"))?;
-    transports.require_header(method)?;
-    Ok((satoshis, server, prefix))
+    if !transported {
+        transports.require_header(method)?;
+    }
+    Ok((satoshis, server, prefix, transports))
 }
 
 /// The transports a 402 advertises in `x-bsv-payment-transports`, as the
@@ -412,11 +548,11 @@ impl PaymentTransports {
         Ok(transports)
     }
 
-    /// This client sends a payment in the `x-bsv-payment` header alone, so a
-    /// 402 that does not offer the header transport is refused before any
-    /// wallet call: for GET and HEAD in the reference's words
-    /// (`AuthFetch.ts:1107-1115`), for another method in this crate's, where the
-    /// reference would send a multipart body.
+    /// Without the opt-in transport this client sends a payment in the
+    /// `x-bsv-payment` header alone, so a 402 that does not offer the header
+    /// transport is refused before any wallet call: for GET and HEAD in the
+    /// reference's words (`AuthFetch.ts:1107-1115`), for another method in
+    /// this crate's, where the reference would send a multipart body.
     fn require_header(self, method: Option<&str>) -> Result<()> {
         if self.header {
             return Ok(());
@@ -429,6 +565,91 @@ impl PaymentTransports {
             "The server offers only the multipart payment transport, which this client does not send.",
         ))
     }
+
+    /// With the opt-in transport, a 402 that does not offer the header
+    /// transport is refused for GET and HEAD before any wallet call, in the
+    /// reference's words
+    /// (`AuthFetch.ts:1107-1115`); any other method is paid with a multipart
+    /// body (#1488).
+    fn require_header_for(self, method: &str) -> Result<()> {
+        let method = method.to_uppercase();
+        if !self.header && (method == "GET" || method == "HEAD") {
+            return Err(words("GET and HEAD require header payment support."));
+        }
+        Ok(())
+    }
+
+    fn pair(self) -> (bool, bool) {
+        (self.header, self.multipart)
+    }
+}
+
+/// The request as the caller gave it, kept to be prepared with the payment:
+/// GET and HEAD where the header transport is not offered are refused here,
+/// before any wallet call, as the reference refuses them
+/// (`AuthFetch.ts:1107-1115`); every other refusal of the carriage is the
+/// preparation's, after the action is created and before it is sent.
+fn carriage(
+    options: &AuthFetchOptions,
+    limits: PaymentTransportLimits,
+    transports: PaymentTransports,
+) -> Result<Carriage> {
+    let method = options.method.clone().unwrap_or_else(|| "GET".into());
+    transports.require_header_for(&method)?;
+    Ok(Carriage {
+        method,
+        headers: options.headers.clone(),
+        body: options.body.clone(),
+        limits,
+        boundary: fresh_boundary()?,
+        sent: PreparedRequest {
+            headers: SeededIndexMap::default(),
+            body: None,
+            multipart: false,
+        },
+    })
+}
+
+/// The created action read as a prepared payment: its transaction present
+/// and at most 16 MiB ([`submit::MAX_PAYMENT_TRANSACTION_BYTES`]) and its id known, the
+/// wallet's reported one or else the Atomic BEEF prefix's subject (no
+/// `sendWith` can name a payment without one). `None` is a preparation
+/// refused.
+fn prepared(
+    action: CreateActionResult,
+    satoshis: u64,
+    server: &str,
+    prefix: &str,
+    suffix: String,
+    maximum: u32,
+) -> Option<PaymentData> {
+    let transaction = action
+        .tx
+        .filter(|tx| !tx.is_empty() && tx.len() <= submit::MAX_PAYMENT_TRANSACTION_BYTES)?;
+    let txid = payment_txid(action.txid, &transaction)?;
+    Some(PaymentData {
+        satoshis,
+        server: server.into(),
+        prefix: prefix.into(),
+        suffix,
+        txid: Some(txid),
+        transaction: to_base64(&transaction),
+        attempts: 0,
+        maximum,
+    })
+}
+
+/// The request prepared with the payment (`preparePaymentTransport`,
+/// `AuthFetch.ts:1188-1193`). `None` is a request no offered transport can
+/// carry with this payment: the caller's action is aborted unsent.
+fn carry(
+    data: &PaymentData,
+    mut carriage: Carriage,
+    transports: PaymentTransports,
+) -> Option<Carriage> {
+    let header = data.header().ok()?;
+    carriage.sent = carriage.prepare(&header, transports.pair()).ok()?;
+    Some(carriage)
 }
 
 #[derive(Serialize)]
@@ -537,6 +758,12 @@ fn waits_too_long(url: &str, payment: &PaymentData, seconds: u64, ceiling: Optio
         payment.server
     )
 }
+
+#[path = "payment_submit.rs"]
+mod submit;
+
+#[path = "payment_published.rs"]
+mod published;
 
 #[cfg(test)]
 #[path = "payment_transports_1084_tests.rs"]

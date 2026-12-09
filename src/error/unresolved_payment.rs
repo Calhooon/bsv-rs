@@ -65,8 +65,11 @@ pub struct UnresolvedPayment {
     pub txid: Option<Txid>,
     /// The `x-bsv-payment` request header's text, byte for byte as sent, or
     /// as it would have been sent where the client gave up before presenting
-    /// it (a wallet failure after the payment action, or a retry counter the
-    /// caller set that ran out before the payment was presented).
+    /// it (a wallet failure after the payment action, a retry counter the
+    /// caller set that ran out before the payment was presented, or, with
+    /// the opt-in payment transport, a submission the wallet did not confirm
+    /// or an abort of a refused preparation the wallet did not confirm, where
+    /// the header is empty if none was written).
     pub header: String,
     /// Why the client gave up, with the attempts made, the amount and the
     /// paid server's identity key.

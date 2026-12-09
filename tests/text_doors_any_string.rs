@@ -649,6 +649,31 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             "registry/types/definitions.rs deserialize_wallet_protocol",
             |s| { registry::types::deserialize_wallet_protocol(s) }
         ),
+        door!(
+            "auth/utils/payment_transport.rs is_multipart_payment_type",
+            |s| { auth::utils::is_multipart_payment_type(s) }
+        ),
+        door!(
+            "auth/utils/payment_transport.rs authenticated_content_type",
+            |s| { auth::utils::authenticated_content_type(s) }
+        ),
+        door!("auth/utils/payment_transport.rs payment_boundary", |s| {
+            auth::utils::payment_boundary(s).map(str::to_owned)
+        }),
+        door!(
+            "auth/utils/payment_transport.rs build_multipart_payment",
+            |s: &str| { auth::build_multipart_payment(s, Some((s.as_bytes(), s)), 1 << 20, s) }
+        ),
+        door!(
+            "auth/utils/payment_transport_reader.rs parse_multipart_payment",
+            |s: &str| {
+                let framed = format!("multipart/form-data; boundary={s}");
+                (
+                    auth::parse_multipart_payment(s.as_bytes(), s, 1 << 20, 1 << 20),
+                    auth::parse_multipart_payment(s.as_bytes(), &framed, 1 << 20, 1 << 20),
+                )
+            }
+        ),
         door!("auth/utils/nonce.rs validate_nonce_format", |s| {
             auth::utils::validate_nonce_format(s)
         }),
@@ -732,4 +757,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 109;
+const DOORS: usize = 114;
