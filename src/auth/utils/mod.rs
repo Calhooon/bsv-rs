@@ -14,7 +14,8 @@ mod verifiable;
 
 pub use identity_key::assert_auth_identity_key;
 pub use nonce::{
-    create_nonce, get_nonce_random, validate_nonce_format, verify_nonce, NONCE_PROTOCOL,
+    create_nonce, get_nonce_random, validate_nonce_format, verify_nonce, verify_nonce_with_options,
+    NonceVerifyOptions, NONCE_PROTOCOL,
 };
 pub use payment_transport::{
     authenticated_content_type, build_multipart_payment, is_multipart_payment_type,

@@ -94,6 +94,6 @@ pub use types::{
 pub use utils::{
     assert_auth_identity_key, assert_requested_certificate_set, build_multipart_payment,
     create_nonce, parse_multipart_payment, validate_certificate_encoding, validate_certificates,
-    validate_requested_certificate_set, verify_nonce, MultipartPayment, PaymentTransportError,
-    PaymentTransportLimits,
+    validate_requested_certificate_set, verify_nonce, verify_nonce_with_options, MultipartPayment,
+    NonceVerifyOptions, PaymentTransportError, PaymentTransportLimits,
 };

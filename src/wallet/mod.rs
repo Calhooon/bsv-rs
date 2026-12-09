@@ -186,6 +186,9 @@ pub mod wire;
 
 // Re-export all public types
 pub use cached_key_deriver::{CacheConfig, CachedKeyDeriver};
+// Read by the nonce path's legacy opt-in (#1503); its only consumer is `auth`.
+#[cfg(feature = "auth")]
+pub(crate) use hmac_tag::HMAC_NOT_VALID_MESSAGE;
 pub use hmac_tag::{HmacKeyEncoding, HmacVerifyPolicy};
 pub use interface::{
     CryptoWallet, FullWallet, RevealCounterpartyKeyLinkageArgs,

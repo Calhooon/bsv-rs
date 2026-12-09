@@ -123,7 +123,7 @@ Re-exports from `mod.rs`:
 - `headers`, `TransportCallback`, `HttpRequest`, `HttpResponse`, `signed_request_headers`, `signed_response_headers` (transports; the signed header lists of a BRC-104 request and response, #1490)
 - `WebSocketTransport`, `WebSocketTransportOptions` (transports, gated behind `websocket` feature)
 - `current_time_ms`, `AuthMessage`, `MessageType`, `PeerSession`, `RequestedCertificateSet`, `RequestedCertificateTypes`, `AUTH_PROTOCOL_ID`, `AUTH_VERSION` (types)
-- `assert_requested_certificate_set`, `create_nonce`, `validate_certificate_encoding`, `validate_certificates`, `validate_requested_certificate_set`, `verify_nonce` (utils)
+- `assert_requested_certificate_set`, `create_nonce`, `validate_certificate_encoding`, `validate_certificates`, `validate_requested_certificate_set`, `verify_nonce`, `verify_nonce_with_options`, `NonceVerifyOptions` (utils)
 
 ### Types
 
@@ -374,7 +374,7 @@ Three implementations:
 
 ### Utils
 
-**Nonce functions**: `create_nonce()`, `verify_nonce()`, `validate_nonce_format()`, `get_nonce_random()` (protocol: `"server hmac"`)
+**Nonce functions**: `create_nonce()`, `verify_nonce()`, `verify_nonce_with_options()` (the #1503 opt-in for a host's own pre-#379 HMAC key encoding, off by default), `validate_nonce_format()`, `get_nonce_random()` (protocol: `"server hmac"`)
 
 **Validation functions**: `validate_certificates()`, `validate_certificate()`, `get_verifiable_certificates()` (holds each field of the wallet's result as its text, #261, and the wallet's `keyringForVerifier` strings as given, #268), `certificates_match_request()`
 

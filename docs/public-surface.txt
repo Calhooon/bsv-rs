@@ -157,7 +157,7 @@ auth/mod.rs			pub use session_handle::{SessionManagerHandle, SessionManagerReadG
 auth/mod.rs			pub use session_manager::SessionManager
 auth/mod.rs			pub use transports::{MockTransport, SimplifiedFetchTransport, Transport}
 auth/mod.rs			pub use types::{ current_time_ms, AuthMessage, MessageType, PeerSession, RequestedCertificateSet, RequestedCertificateTypes, AUTH_PROTOCOL_ID, AUTH_VERSION}
-auth/mod.rs			pub use utils::{ assert_auth_identity_key, assert_requested_certificate_set, build_multipart_payment, create_nonce, parse_multipart_payment, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set, verify_nonce, MultipartPayment, PaymentTransportError, PaymentTransportLimits}
+auth/mod.rs			pub use utils::{ assert_auth_identity_key, assert_requested_certificate_set, build_multipart_payment, create_nonce, parse_multipart_payment, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set, verify_nonce, verify_nonce_with_options, MultipartPayment, NonceVerifyOptions, PaymentTransportError, PaymentTransportLimits}
 auth/mod.rs		#[cfg(feature = "socketio")]	pub use transports::{ install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent, AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport, DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS}
 auth/mod.rs		#[cfg(feature = "websocket")]	pub use transports::{ WebSocketTransport, WebSocketTransportOptions, DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS}
 auth/peer.rs			pub struct Peer<W: WalletInterface, T: Transport>
@@ -415,16 +415,21 @@ auth/types.rs	struct RequestedCertificateSet		pub certifiers: Vec<String>
 auth/types.rs	struct RequestedCertificateSet		pub types: RequestedCertificateTypes
 auth/utils/identity_key.rs			pub fn assert_auth_identity_key(value: &str) -> Result<PublicKey>
 auth/utils/mod.rs			pub use identity_key::assert_auth_identity_key
-auth/utils/mod.rs			pub use nonce::{ create_nonce, get_nonce_random, validate_nonce_format, verify_nonce, NONCE_PROTOCOL}
+auth/utils/mod.rs			pub use nonce::{ create_nonce, get_nonce_random, validate_nonce_format, verify_nonce, verify_nonce_with_options, NonceVerifyOptions, NONCE_PROTOCOL}
 auth/utils/mod.rs			pub use payment_transport::{ authenticated_content_type, build_multipart_payment, is_multipart_payment_type, parse_multipart_payment, payment_boundary, MultipartPayment, PaymentTransportError, PaymentTransportLimits, BODY_PART_NAME, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_PAYMENT_BYTES, DEFAULT_MAX_PAYMENT_HEADER_BYTES, DEFAULT_MAX_REQUEST_HEADER_BYTES, PAYMENT_PART_NAME}
 auth/utils/mod.rs			pub use requested_set::assert_requested_certificate_set
 auth/utils/mod.rs			pub use validation::{ certificates_match_request, validate_certificate, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set}
 auth/utils/mod.rs			pub use verifiable::get_verifiable_certificates
 auth/utils/nonce.rs			pub async fn create_nonce<W: WalletInterface>(wallet: &W, counterparty: Option<&crate::primitives::PublicKey>, originator: Option<&str>) -> Result<String>
 auth/utils/nonce.rs			pub async fn verify_nonce<W: WalletInterface>(nonce: &str, wallet: &W, counterparty: Option<&crate::primitives::PublicKey>, originator: Option<&str>) -> Result<bool>
+auth/utils/nonce.rs			pub async fn verify_nonce_with_options<W: WalletInterface>(nonce: &str, wallet: &W, counterparty: Option<&crate::primitives::PublicKey>, originator: Option<&str>, options: NonceVerifyOptions) -> Result<bool>
 auth/utils/nonce.rs			pub const NONCE_PROTOCOL: &str
 auth/utils/nonce.rs			pub fn get_nonce_random(nonce: &str) -> Result<Vec<u8>>
 auth/utils/nonce.rs			pub fn validate_nonce_format(nonce: &str) -> Result<()>
+auth/utils/nonce.rs		#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]	pub struct NonceVerifyOptions
+auth/utils/nonce.rs	impl NonceVerifyOptions		pub fn accepting_legacy_hmac_key_encoding(mut self) -> Self
+auth/utils/nonce.rs	impl NonceVerifyOptions		pub fn accepts_legacy_hmac_key_encoding(&self) -> bool
+auth/utils/nonce.rs	impl NonceVerifyOptions		pub fn new() -> Self
 auth/utils/payment_transport.rs			impl Default for PaymentTransportLimits
 auth/utils/payment_transport.rs			impl From<PaymentTransportError> for crate::Error
 auth/utils/payment_transport.rs			impl fmt::Display for PaymentTransportError

@@ -49,7 +49,10 @@ pub(super) fn write_create_signature_result(result: &CreateSignatureResult) -> V
 
 /// Writes verifyHmac's result: nothing, or the reference's refusal of a false verdict.
 pub(super) fn write_verify_hmac_result(result: &VerifyHmacResult) -> Result<Vec<u8>, Error> {
-    verdict(result.valid, "HMAC is not valid")
+    verdict(
+        result.valid,
+        crate::wallet::hmac_tag::HMAC_NOT_VALID_MESSAGE,
+    )
 }
 
 /// Writes verifySignature's result: nothing, or the reference's refusal of a false verdict.
