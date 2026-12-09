@@ -1,6 +1,0 @@
-### Tests: `BigNumber`'s hash and the large-form moves of the number engines are pinned (#514)
-
-- **What changed.** `tests/bignum_hash_contract.rs` reads `BigNumber`'s `Hash` through the public type and a fixed `BuildHasher`: equal numbers built by several routes hash equal and are one entry of a `HashSet`, and distinct numbers give distinct hashes. Two unit tests move values on both sides of the 128-bit range out as a `BigInt` (`the_value_moved_out_as_a_bigint_is_the_value_held`, `the_value_moved_out_in_the_large_form_is_the_value_held_514`). The engine's `zero` answering `Default::default()` is stated equivalent in `.cargo/mutants.d/primitives-bignum_engine.toml`, and the equivalence check (`.github/scripts/mutants_entries.py`) reads a mutant the listing names twice, a source compiled under two module paths, as one.
-- **Why.** The mutation probe of the small-form number change left these mutants alive: no test read the hash or the large-form moves.
-- **The proof.** Each test fails under its mutant applied by hand and passes without it; `test_a_line_listed_twice_is_one_mutant_for_its_entry` fails on the checker's earlier reading.
-- **Migration.** None. Parity: none; no answer of the library moves.
