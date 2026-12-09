@@ -55,7 +55,7 @@ const SLACK: usize = 32 * 1024;
 const LARGER: &[(&str, usize, &str)] = &[
     (
         "CLAUDE.md",
-        481 * 1024,
+        488_183 + 4_096,
         "the root guide carries the rules and the list of every stated cross-SDK divergence, \
          one row a divergence",
     ),

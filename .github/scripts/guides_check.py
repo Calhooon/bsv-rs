@@ -115,7 +115,6 @@ ELSEWHERE = {
     "CBlock": "the node's",
     "MerkleComputation": "the node's",
     # the conformance corpus's (ts-stack/conformance)
-    "META.json": "the conformance corpus's",
     "merkle-path.json": "the conformance corpus's",
     "vectors/sdk/transactions/": "the conformance corpus's",
     # the Lean siblings' (bsv-script-lean, bsv-stack-lean) and the sibling harness's
