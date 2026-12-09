@@ -151,7 +151,7 @@ const KEPT: &[(&str, Family, usize, &str)] = &[
 /// `(target, seeds checked in, of them empty)`: the generator's count, which
 /// takes an empty seed as a seed. libFuzzer loads the non-empty ones.
 const COUNTS: &[(&str, usize, usize)] = &[
-    ("fuzz_auth_messages", 101, 2),
+    ("fuzz_auth_messages", 103, 2),
     ("fuzz_base58", 4, 0),
     ("fuzz_beef_async_reader", 70, 0),
     ("fuzz_beef_parser", 69, 1),

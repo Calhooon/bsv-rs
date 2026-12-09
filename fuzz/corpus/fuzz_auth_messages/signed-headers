@@ -1,0 +1,6 @@
+X-Bsv-Z: last
+Accept: text/plain
+Content-Type: multipart/form-data; boundary=b
+Authorization: token
+x-bsv-auth-nonce: left out
+x-bsv-a: first

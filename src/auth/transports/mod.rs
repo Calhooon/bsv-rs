@@ -49,8 +49,8 @@ pub mod websocket_transport;
 pub mod socketio;
 
 pub use http::{
-    headers, HttpRequest, HttpResponse, MockTransport, SimplifiedFetchTransport, Transport,
-    TransportCallback,
+    headers, signed_request_headers, signed_response_headers, HttpRequest, HttpResponse,
+    MockTransport, SimplifiedFetchTransport, Transport, TransportCallback,
 };
 
 #[cfg(feature = "websocket")]

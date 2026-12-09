@@ -14,10 +14,11 @@ This module provides transport layer implementations for sending and receiving a
 | `http.rs` | Transport trait, HTTP transport, mock transport; re-exports the payload types of `http/payload.rs` |
 | `http/payload.rs` | The BRC-104 general payload types `HttpRequest` and `HttpResponse` and their varint codec (`take`, `read_varint`, `write_varint`), moved unchanged from `http.rs` with their unit tests (#1187); the two `from_payload` share `read_request_id` and `take_field`. `HttpResponse::from_payload` reads its status, headers and body through the lenient readers (`read_varint`, `read_headers`, `read_body`), each refusal's words passed in by its caller, as before (#1325); `HttpRequest::from_payload` reads every length strictly (`read_strict_text`, `read_request_headers`, `read_strict_body`) under the reference's request bounds, each refusal in the reference's words (#1489) |
 | `http/payload_refusals_tests.rs` | #1325: every refusal of both `from_payload` by its exact words, on payloads `to_payload` builds and then cuts or changes at one place, and of two faults in one payload the one the reader meets earlier |
+| `http/signed_headers.rs` | #1490: the signed header list of a BRC-104 general message, public as `signed_request_headers` and `signed_response_headers` (re-exported at `auth::transports`, under `auth` alone, wasm32 included): from a message's headers as the caller holds them, the signed ones (a request: `x-bsv-*` but `x-bsv-auth*`, `authorization`, a name beginning `content-type`, its value as `authenticatedContentType` gives it; a response: the same less the content type), names lower-cased, ordered by `wallet::collation::sort_field_names`, a signed name given twice refused in the request reader's words (`Result`), so every list returned is one `HttpRequest::from_payload` reads back; the one name rule `header_class` (`pub(crate)`) is read by the client's refusals too. The client (`auth::clients::request`) and the transport's response reader (`response_bounds::signed_headers`) build their lists through it; tests `tests/auth_signed_headers_1490.rs` |
 | `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` |
 | `http/handshake.rs` | Handshake send/status/JSON words (#410), an empty 2xx answer to a non-initial message `Ok` unparsed (#1071), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) |
 | `http/body.rs` | #416: streaming caps, Content-Length check, 1 MiB handshake / 16 MiB application defaults, configurable through positive-safe-integer builders |
-| `http/response_bounds.rs` | #416: bounded hex signature, through the one form check `decode_signature_header` of `http.rs` (#1313); optional canonical 32-byte request ID; signed headers: 512, name 1–1,024 bytes, value ≤32,768 bytes, total ≤262,144 bytes; fetch's joined UTF-8 text; its tests `response_bounds_tests.rs` (#1313) |
+| `http/response_bounds.rs` | #416: bounded hex signature, through the one form check `decode_signature_header` of `http.rs` (#1313); optional canonical 32-byte request ID; signed headers: 512, name 1–1,024 bytes, value ≤32,768 bytes, total ≤262,144 bytes; fetch's joined UTF-8 text, the list itself `signed_response_headers` (#1490); its tests `response_bounds_tests.rs` (#1313) |
 | `http/general.rs` | General exchange moved from `http.rs`; applies response checks, preserves `certificateRequest`, omits an absent request ID; retains certificate header text for the Peer's JSON.stringify preimage (#426) |
 | `http/json_syntax.rs` | Node 22 JSON syntax diagnostics after serde refuses; iterative, input-bounded states, no fixed depth cutoff, 20-unit context (#410) |
 | `http/unauthenticated.rs` | A general answer's authentication (`http` feature, #354): `head` (the status, the status line's own reason phrase from hyper's `ext::ReasonPhrase`, the headers), `refuse_unauthenticated`, `sender` (the answer's identity key), the reference's `#validateResponseAuthentication` and `#createUnauthenticatedResponseError` with its body preview, an unsigned 429, 502, 503 or 504 a transport fault by `status_fault` |
@@ -219,6 +220,19 @@ Payload format: `[request_id: 32][status: varint][headers: varint+pairs][body: v
 `from_payload`, the transport payload decoder, reads the status varint into the `u16` status field through a checked conversion, refusing a value past `u16` with an `authenticated response status out of range` `AuthError` rather than folding it to its low 16 bits (#1244). It reads the field width alone; the HTTP status range 200 to 599 is the authenticated-response reader's (`Response::from_authenticated_payload`, `src/auth/clients/response.rs`), which matches the reference's `AuthFetch` bound.
 
 `from_payload` reads every length prefix (the status, the header count, each header name and value length and the body length) as a plain Bitcoin varint (`read_varint`): a non-minimal encoding is read for its value and the all-ones form is read as the empty sentinel. The reference's strict response reader reads each with `readVarIntNumStrict` and refuses a non-canonical length and one past `2^53 - 1`, and this crate's `Response::from_authenticated_payload` reads them that strict way through `crate::auth::compact_size`, as the request reader (`read_strict_len`) and the certificate reader do; the difference is stated in the root `CLAUDE.md` divergence list, pinned by `tests/auth_response_payload_varint_1489.rs` (#1489).
+
+### The signed header lists (#1490)
+
+```rust
+pub fn signed_request_headers(
+    request_headers: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+) -> Result<Vec<(String, String)>>
+pub fn signed_response_headers(
+    response_headers: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+) -> Result<Vec<(String, String)>>
+```
+
+The headers a BRC-104 request's or response's signature covers, from the message's headers as the caller holds them (any case, any order), ready for `HttpRequest::headers` or `HttpResponse::headers`: a request signs `x-bsv-*` but `x-bsv-auth*`, `authorization` and a name beginning `content-type` (a `multipart/form-data` value whole, any other its media type trimmed by `util::js_trim`), a response the same less the content type; names lower-cased, other values as given, ordered by the reference's `localeCompare` (`wallet::collation::sort_field_names`). A signed name given twice after lower-casing is refused, `Error::AuthError` in the words `HttpRequest::from_payload` gives a repeated header name (`Authenticated request contains duplicate header: <name>`, `SimplifiedFetchTransport.ts:666` at `ts-stack@edf6e03`), so every list returned is one that reader reads back; no rule selects an empty name. Every other header is left out, as the reference's express middleware leaves it out (`authMiddlewareHelpers.ts:120-140`, `index.ts:2086-2110` at `ts-stack@57c5f130`). `AuthFetch` refuses an `x-bsv-auth*` header or an unsigned one before it builds its list (`AuthFetch.ts:733-752`); the transport builds a received response's list from the headers as `fetch` reads them (`response_bounds::value`: repeated values joined with `, `, each trimmed) and bounds it after. One implementation: no other code of the crate selects, rewrites or orders a signed header (the general request's send filter in `http/general.rs` picks the headers it sends from a payload already built).
 
 ### BRC-104 HTTP Headers
 
@@ -522,8 +536,8 @@ From `mod.rs`:
 ```rust
 // Always exported
 pub use http::{
-    headers, HttpRequest, HttpResponse, MockTransport, SimplifiedFetchTransport, Transport,
-    TransportCallback,
+    headers, signed_request_headers, signed_response_headers, HttpRequest, HttpResponse,
+    MockTransport, SimplifiedFetchTransport, Transport, TransportCallback,
 };
 
 // Exported with websocket feature

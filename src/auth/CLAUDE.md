@@ -36,7 +36,7 @@ This module provides peer-to-peer authentication using the BRC-31 (Authrite) pro
 |---|---|
 | `clients/auth_fetch.rs` | Public constructors/options/fetch (`AuthFetchOptions` `#[non_exhaustive]` since #843d8a: `Default` and seven `with_` setters, `payment_wait_ceiling_ms` the opt-in wait of #1060), origin peers, retry counter, correlation and response deadline |
 | `clients/state.rs` | Shared session manager, certificate queue, 500 ms timer, requests and bounded drainable buffer |
-| `clients/request.rs` | Exact method/path/search/header/body payload and reference header collation; the content type signed and sent as `authenticatedContentType` at `ts-stack@57c5f130` has it (a `multipart/form-data` value whole, boundary and parameters bound; any other its media type), `request_multipart_1081_tests.rs` against the head's recorded payloads (#1081) |
+| `clients/request.rs` | Exact method/path/search/header/body payload; the signed header list `auth::transports::signed_request_headers` (#1490), after the client's refusals of an `x-bsv-auth*` or unsigned header; the content type signed and sent as `authenticatedContentType` at `ts-stack@57c5f130` has it (a `multipart/form-data` value whole, boundary and parameters bound; any other its media type), `request_multipart_1081_tests.rs` against the head's recorded payloads (#1081) |
 | `clients/response.rs` | Owned response and strict bounded answer parser; a mismatched ID is ignored |
 | `clients/transport.rs` | Reference Content-Type/UTF-8 checks and configured general-payload bounds at the Peer boundary |
 | `clients/labels.rs` | Reference base64 label conversion and ECMAScript whitespace; AuthFetchOptions::payment_labels |
@@ -117,7 +117,7 @@ Re-exports from `mod.rs`:
 - `AuthFetch`, `AuthFetchOptions`, `Response` (clients; also `parse_known_txids_header` (its ids `Txid`s since #843) and `payment_transports_header` (#1084) under `clients`)
 - `SessionManager` (session_manager); `SessionManagerHandle`, `SessionManagerReadGuard`, `SessionManagerWriteGuard` (session_handle, #843dforeign)
 - `MockTransport`, `SimplifiedFetchTransport`, `Transport` (transports)
-- `headers`, `TransportCallback`, `HttpRequest`, `HttpResponse` (transports)
+- `headers`, `TransportCallback`, `HttpRequest`, `HttpResponse`, `signed_request_headers`, `signed_response_headers` (transports; the signed header lists of a BRC-104 request and response, #1490)
 - `WebSocketTransport`, `WebSocketTransportOptions` (transports, gated behind `websocket` feature)
 - `current_time_ms`, `AuthMessage`, `MessageType`, `PeerSession`, `RequestedCertificateSet`, `RequestedCertificateTypes`, `AUTH_PROTOCOL_ID`, `AUTH_VERSION` (types)
 - `assert_requested_certificate_set`, `create_nonce`, `validate_certificate_encoding`, `validate_certificates`, `validate_requested_certificate_set`, `verify_nonce` (utils)

@@ -91,21 +91,22 @@ fn base64_shape(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/')
 }
 
+/// The signed headers of a received response: every header read as `fetch`
+/// reads it (`value`), the public list built from them
+/// (`super::signed_response_headers`), then the reference's bounds on that
+/// list, walked in byte order as `Headers.forEach` walks the names
+/// (`SimplifiedFetchTransport.ts:313-340` at `ts-stack@57c5f130`).
 pub(super) fn signed_headers(map: &HeaderMap) -> Result<Vec<(String, String)>> {
-    let mut names: Vec<_> = map
+    let read = map
         .keys()
-        .map(hyper::http::HeaderName::as_str)
-        .filter(|name| {
-            (name.starts_with("x-bsv-") || *name == "authorization")
-                && !name.starts_with("x-bsv-auth")
-        })
-        .collect();
+        .map(|name| (name.as_str(), value(map, name.as_str()).unwrap_or_default()));
+    let signed = super::signed_response_headers(read)?;
     // Headers.forEach walks byte-sorted names before the reference sorts the
     // signed subset by localeCompare. Preserve its first-refusal order too.
-    names.sort_unstable();
+    let mut by_bytes: Vec<_> = signed.iter().collect();
+    by_bytes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
     let mut total = 0;
-    for (index, name) in names.iter().enumerate() {
-        let text = value(map, name).unwrap_or_default();
+    for (index, (name, text)) in by_bytes.into_iter().enumerate() {
         if name.is_empty() || name.len() > 1024 || text.len() > 32 * 1024 {
             return Err(Error::AuthError(
                 "Authenticated response contains an oversized signed header".into(),
@@ -118,10 +119,5 @@ pub(super) fn signed_headers(map: &HeaderMap) -> Result<Vec<(String, String)>> {
             ));
         }
     }
-    // Header names are ASCII; the existing reference collation covers them.
-    crate::wallet::collation::sort_field_names(&mut names);
-    Ok(names
-        .into_iter()
-        .map(|name| (name.to_owned(), value(map, name).unwrap_or_default()))
-        .collect())
+    Ok(signed)
 }

@@ -767,6 +767,16 @@ fn auth_corpus(base: &Path) {
         "headers",
         b"x-bsv-auth-nonce: q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=\nx-bsv-auth-signature: MAYCAQECAQE=\n",
     );
+    // #1490: the signed header lists, every class of the rule and a signed
+    // name given twice in two cases.
+    auth.add(
+        "signed-headers",
+        b"X-Bsv-Z: last\nAccept: text/plain\nContent-Type: multipart/form-data; boundary=b\nAuthorization: token\nx-bsv-auth-nonce: left out\nx-bsv-a: first\n",
+    );
+    auth.add(
+        "signed-headers-twice",
+        b"X-Bsv-A: 1\nx-bsv-a: 2\ncontent-type: a/b\n",
+    );
     auth.add("engineio-open", br#"0{"sid":"abc","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}"#);
     auth.add("socketio-connect", b"0/custom,{\"token\":\"x\"}");
     auth.add("socketio-ack", b"312[\"ok\"]");

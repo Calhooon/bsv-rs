@@ -1,8 +1,8 @@
-//! AuthFetch.ts:572-674: request payload, header order and body defaults; the
-//! content type as `authenticatedContentType` at ts-stack@57c5f130 signs it (#1081).
+//! AuthFetch.ts:572-674: request payload and body defaults; the signed header
+//! list is `auth::transports::signed_request_headers` (#1490), the content type
+//! as `authenticatedContentType` at ts-stack@57c5f130 signs it (#1081).
 
 use super::{auth_fetch::AuthFetchOptions, response::words};
-use crate::primitives::SeededHashMap;
 use crate::{primitives::Writer, Result};
 
 pub(super) fn serialize(url: &url::Url, options: &AuthFetchOptions) -> Result<Vec<u8>> {
@@ -47,42 +47,26 @@ fn optional_text(writer: &mut Writer, value: &str) {
     }
 }
 
+/// The signed headers of the request: the public list
+/// (`auth::transports::signed_request_headers`), after the client's own
+/// refusals of an `x-bsv-auth*` header and of a header no request signs, in
+/// the reference's words (`AuthFetch.ts:733-752` at `ts-stack@57c5f130`); a
+/// name given twice in other cases is then the list's refusal, as the request
+/// reader refuses it (#1490).
 fn included_headers(options: &AuthFetchOptions) -> Result<Vec<(String, String)>> {
-    let mut headers = Vec::with_capacity(options.headers.len());
-    for (key, value) in &options.headers {
-        let key = key.to_lowercase();
-        let value = if key.starts_with("x-bsv-") || key == "authorization" {
-            if key.starts_with("x-bsv-auth") {
+    use crate::auth::transports::http::{header_class, HeaderClass};
+    for key in options.headers.keys() {
+        match header_class(&key.to_lowercase()) {
+            HeaderClass::Auth => {
                 return Err(words("No BSV auth headers allowed here!"));
             }
-            value.clone()
-        } else if key.starts_with("content-type") {
-            authenticated_content_type(value)
-        } else {
-            return Err(words("Unsupported header in the simplified fetch implementation. Only content-type, authorization, and x-bsv-* headers are supported."));
-        };
-        headers.push((key, value));
+            HeaderClass::Unsigned => {
+                return Err(words("Unsupported header in the simplified fetch implementation. Only content-type, authorization, and x-bsv-* headers are supported."));
+            }
+            HeaderClass::Signed | HeaderClass::ContentType => {}
+        }
     }
-    let mut names: Vec<_> = headers.iter().map(|(key, _)| key.as_str()).collect();
-    crate::wallet::collation::sort_field_names(&mut names);
-    let positions: SeededHashMap<_, _> =
-        names.iter().enumerate().map(|(n, key)| (*key, n)).collect();
-    let mut indices: Vec<_> = (0..headers.len()).collect();
-    indices.sort_by_key(|i| positions[headers[*i].0.as_str()]);
-    Ok(indices.into_iter().map(|i| headers[i].clone()).collect())
-}
-
-/// The signed and sent content type, the reference's `authenticatedContentType`
-/// (`paymentTransport.ts:84-90` at `ts-stack@57c5f130`): a `multipart/form-data`
-/// value whole, its boundary and parameters bound; any other its media type
-/// alone, as before (#1081).
-fn authenticated_content_type(value: &str) -> String {
-    let media_type = crate::util::js_trim(value.split(';').next().unwrap_or(""));
-    if media_type.to_lowercase() == "multipart/form-data" {
-        value.to_owned()
-    } else {
-        media_type.to_owned()
-    }
+    crate::auth::transports::signed_request_headers(&options.headers)
 }
 
 #[cfg(test)]

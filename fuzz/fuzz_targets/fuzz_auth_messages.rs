@@ -10,7 +10,9 @@
 //! certificate from bytes and from JSON; a requested certificate set (its
 //! JSON a fixed point, `types` in insertion order, #288; both validators,
 //! `Peer`'s the reference's, #294); the
-//! auth headers; a 402's payment-transport header (#1084); the wait a paid
+//! auth headers and the signed header lists built from them (#1490: no
+//! panic; each list lower-case, ordered, signed names alone, none twice, and
+//! read back equal by the payload readers); a 402's payment-transport header (#1084); the wait a paid
 //! answer's body names (#1060, through a test door); a nonce's format
 //! and its verification under both sets of HMAC inputs (#1098). The assertion
 //! is that each returns; the target also checks round trips: a payload, a
@@ -24,7 +26,10 @@ use bsv_rs::auth::transports::socketio::codec::{
     decode_event_args_text, decode_polling_batch, EngineIoPacket, SocketIoPacket,
 };
 use bsv_rs::auth::transports::socketio::parse_app_event_payload;
-use bsv_rs::auth::transports::{HttpRequest, HttpResponse, SimplifiedFetchTransport};
+use bsv_rs::auth::transports::{
+    signed_request_headers, signed_response_headers, HttpRequest, HttpResponse,
+    SimplifiedFetchTransport,
+};
 use bsv_rs::auth::utils::{get_nonce_random, validate_nonce_format, verify_nonce};
 use bsv_rs::auth::{
     assert_requested_certificate_set, validate_certificate_encoding,
@@ -33,6 +38,81 @@ use bsv_rs::auth::{
 };
 use libfuzzer_sys::fuzz_target;
 use std::sync::OnceLock;
+
+/// The signed header lists of a peer's headers (#1490): refused only for a
+/// signed name given twice; otherwise lower-case, in the order the function
+/// gives again, signed names alone, none twice, and read back equal.
+fn signed_lists(headers: &[(String, String)]) {
+    let pairs = || headers.iter().map(|(n, v)| (n.as_str(), v.as_str()));
+    for request in [true, false] {
+        let built = if request {
+            signed_request_headers(pairs())
+        } else {
+            signed_response_headers(pairs())
+        };
+        let mut signed: Vec<String> = headers
+            .iter()
+            .map(|(n, _)| n.to_lowercase())
+            .filter(|n| {
+                (n.starts_with("x-bsv-") && !n.starts_with("x-bsv-auth"))
+                    || n == "authorization"
+                    || (request && n.starts_with("content-type"))
+            })
+            .collect();
+        let count = signed.len();
+        signed.sort();
+        signed.dedup();
+        let Ok(list) = built else {
+            assert_ne!(signed.len(), count, "refused with no signed name twice");
+            continue;
+        };
+        assert_eq!(signed.len(), count, "a signed name kept twice");
+        let mut names: Vec<String> = list.iter().map(|(n, _)| n.clone()).collect();
+        assert!(names
+            .iter()
+            .all(|n| *n == n.to_lowercase() && !n.is_empty()));
+        names.sort();
+        assert_eq!(names, signed, "the signed names alone");
+        let again = if request {
+            signed_request_headers(list.clone())
+        } else {
+            signed_response_headers(list.clone())
+        };
+        assert_eq!(again.as_ref(), Ok(&list), "the list is in the stated order");
+        // The readers' byte bounds are theirs alone (a name past 1024 bytes,
+        // a value past 32 KiB, 512 headers): within them the list reads back.
+        let in_bounds = list.len() <= 512
+            && list
+                .iter()
+                .all(|(n, v)| n.len() <= 1024 && v.len() <= 32 * 1024)
+            && list.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>() <= 256 * 1024;
+        if request {
+            let written = HttpRequest {
+                request_id: [1; 32],
+                method: "POST".into(),
+                path: "/".into(),
+                search: String::new(),
+                headers: list,
+                body: Vec::new(),
+            };
+            if in_bounds {
+                let back = HttpRequest::from_payload(&written.to_payload())
+                    .expect("a signed request list reads back");
+                assert_eq!(back.headers, written.headers);
+            }
+        } else {
+            let written = HttpResponse {
+                request_id: [1; 32],
+                status: 200,
+                headers: list,
+                body: Vec::new(),
+            };
+            let back = HttpResponse::from_payload(&written.to_payload())
+                .expect("a signed response list reads back");
+            assert_eq!(back.headers, written.headers);
+        }
+    }
+}
 
 fn message(message: &AuthMessage) {
     let _ = message.validate();
@@ -220,6 +300,7 @@ fuzz_target!(|data: &[u8]| {
         .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
         .collect();
     let _ = transport().headers_to_message_fields(&headers);
+    signed_lists(&headers);
     let _ = validate_nonce_format(text);
     let _ = get_nonce_random(text);
     let _ = nonce(text);
