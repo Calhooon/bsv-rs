@@ -61,6 +61,17 @@ pub(super) fn is_valid_signature_encoding(sig: &[u8]) -> bool {
         return false;
     }
 
+    der_integers_are_minimal(sig, r_len, s_offset, s_len)
+}
+
+/// The last four checks of [`is_valid_signature_encoding`]: R not negative, R
+/// not excessively padded, S not negative, S not excessively padded. Each
+/// refuses with the one answer `false`, so their order is no verdict. Called
+/// once the frame's lengths are judged, so every index is inside `sig`.
+/// Marked `#[inline]`, as the two ASM reader helpers are, so the crate's code
+/// units are split as before the stretch was lifted out.
+#[inline]
+fn der_integers_are_minimal(sig: &[u8], r_len: usize, s_offset: usize, s_len: usize) -> bool {
     // Check R not negative
     if (sig[4] & 0x80) != 0 {
         return false;
@@ -441,3 +452,7 @@ impl Spend {
         Ok(pubkey.verify(&sighash, &tx_sig.signature))
     }
 }
+
+#[cfg(test)]
+#[path = "crypto_der_tests.rs"]
+mod der_tests;

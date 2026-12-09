@@ -18,10 +18,6 @@ impl Script {
     ///
     /// let script = Script::from_asm("OP_DUP OP_HASH160 abcd1234 OP_EQUALVERIFY OP_CHECKSIG").unwrap();
     /// ```
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "parsed push length fits byte"
-    )]
     pub fn from_asm(asm: &str) -> Result<Self> {
         let mut chunks = Vec::new();
 
@@ -48,43 +44,11 @@ impl Script {
                     i += 1;
                 }
                 _ if token.starts_with("0x") => {
-                    // The rest after an `OP_RETURN`, as raw bytes (`to_asm`);
-                    // an empty one is the bare `OP_RETURN`
-                    match chunks.last_mut() {
-                        Some(c)
-                            if c.op == OP_RETURN && c.data.is_none() && i + 1 == tokens.len() =>
-                        {
-                            let rest = from_hex(&token[2..])?;
-                            c.data = (!rest.is_empty()).then_some(rest);
-                        }
-                        _ => {
-                            return Err(crate::Error::ScriptParseError(format!(
-                                "{token}: raw bytes only end a script after OP_RETURN"
-                            )))
-                        }
-                    }
+                    asm_raw_rest(&mut chunks, token, i, &tokens)?;
                     i += 1;
                 }
                 None => {
-                    let mut hex = token.to_string();
-                    #[allow(unknown_lints, clippy::manual_is_multiple_of)]
-                    if hex.len() % 2 != 0 {
-                        hex = format!("0{hex}");
-                    }
-                    let data = from_hex(&hex)?;
-                    let len = data.len();
-
-                    let op = if len < OP_PUSHDATA1 as usize {
-                        len as u8
-                    } else if len < 256 {
-                        OP_PUSHDATA1
-                    } else if len < 65536 {
-                        OP_PUSHDATA2
-                    } else {
-                        OP_PUSHDATA4
-                    };
-
-                    chunks.push(ScriptChunk::new(op, Some(data)));
+                    asm_hex_push(&mut chunks, token)?;
                     i += 1;
                 }
                 Some(op) => {
@@ -149,4 +113,55 @@ impl Script {
             _ => format!("OP_RETURN 0x{}", to_hex(rest)),
         }
     }
+}
+
+/// A `0x` token of [`Script::from_asm`]: the rest after an `OP_RETURN`, as
+/// raw bytes (`to_asm`); an empty one is the bare `OP_RETURN`. Raw bytes
+/// stand only as the text's last token. Inlined into its caller, as the arm
+/// it was, so the crate's code units are split as before it was lifted out.
+#[inline]
+fn asm_raw_rest(chunks: &mut [ScriptChunk], token: &str, i: usize, tokens: &[&str]) -> Result<()> {
+    match chunks.last_mut() {
+        Some(c) if c.op == OP_RETURN && c.data.is_none() && i + 1 == tokens.len() => {
+            let rest = from_hex(&token[2..])?;
+            c.data = (!rest.is_empty()).then_some(rest);
+        }
+        _ => {
+            return Err(crate::Error::ScriptParseError(format!(
+                "{token}: raw bytes only end a script after OP_RETURN"
+            )))
+        }
+    }
+    Ok(())
+}
+
+/// A token of [`Script::from_asm`] that names no opcode: hex data (an odd
+/// length read with a leading `0`), pushed by the shortest push opcode.
+/// Inlined into its caller, as [`asm_raw_rest`] is.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "parsed push length fits byte"
+)]
+#[inline]
+fn asm_hex_push(chunks: &mut Vec<ScriptChunk>, token: &str) -> Result<()> {
+    let mut hex = token.to_string();
+    #[allow(unknown_lints, clippy::manual_is_multiple_of)]
+    if hex.len() % 2 != 0 {
+        hex = format!("0{hex}");
+    }
+    let data = from_hex(&hex)?;
+    let len = data.len();
+
+    let op = if len < OP_PUSHDATA1 as usize {
+        len as u8
+    } else if len < 256 {
+        OP_PUSHDATA1
+    } else if len < 65536 {
+        OP_PUSHDATA2
+    } else {
+        OP_PUSHDATA4
+    };
+
+    chunks.push(ScriptChunk::new(op, Some(data)));
+    Ok(())
 }

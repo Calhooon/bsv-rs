@@ -50,6 +50,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_script_asm"
+path = "fuzz_targets/fuzz_script_asm.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_transaction_parser"
 path = "fuzz_targets/fuzz_transaction_parser.rs"
 test = false

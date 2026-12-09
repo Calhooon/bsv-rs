@@ -173,7 +173,7 @@ fn the_unlock_signs_the_corpus_spend_and_it_verifies_crypto_p2pk_crypto_00001_00
 /// as a raw lock, spent by the entry's recorded unlock, is refused under the
 /// block word as the corpus records `crypto-00014`'s retagged key (every column
 /// `invalid`, `SCRIPT_ERR_PUBKEYTYPE`), in the words of this crate's branch of
-/// that predicate (`src/script/spend/crypto.rs:397-407`, its three arms the
+/// that predicate (`src/script/spend/crypto.rs:390-400`, its three arms the
 /// predicate's three: `04`, `02`/`03`, any other tag). Kills
 /// `p2pk.rs:125:28` (the guard `true`: `02`/`03` at 65 accepted) and
 /// `p2pk.rs:126:35` (the guard `true`: `04`/`06`/`07` at 33 accepted).
