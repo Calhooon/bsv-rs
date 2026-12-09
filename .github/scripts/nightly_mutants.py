@@ -228,6 +228,31 @@ def load_floors(path):
     return floors
 
 
+def floors_at_commit(path, judged=True):
+    """The floors the score step reads at the measured commit: `(floors, note)`.
+
+    `floors` is None where none is read, and `note` then says why: a probe of a diff
+    judges no floor (`note` None too: the report's header says so itself), or the commit
+    holds no record of them. The record moved from `docs/ratchets.json` to
+    `docs/ratchets/tree.json` (one file a module beside it), so a commit older than that
+    move reads the older file, whose `mutation_floors` member is the same; `note` names it.
+    A commit holding neither reads no floor: a probe prints its scores and is not red for
+    that reason, and every other run is red (`report`)."""
+    if not judged:
+        return None, None
+    path = Path(path)
+    if path.exists():
+        return load_floors(path), None
+    older = path.parent.with_suffix(".json")
+    if path.name == FLOORS_RECORD.name and path.parent.name == FLOORS_RECORD.parent.name:
+        if older.exists():
+            return load_floors(older), (f"read from `{older.as_posix()}`, the record this "
+                                        f"commit holds (older than `{path.as_posix()}`)")
+        return None, (f"neither `{path.as_posix()}` nor `{older.as_posix()}` is at this "
+                      f"commit")
+    return None, f"`{path.as_posix()}` is not at this commit"
+
+
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
@@ -355,16 +380,32 @@ PROBE_MODE = "probe"
 # beside a line it removes, `in_diff.rs`'s `affected_lines`) runs. Its floors are not judged:
 # a missed mutant is listed for a reader, and the floors judge complete runs alone.
 PROBE_DIFF = "probe.diff"
-# A probe gives each surface as many shards as keep a shard at or under this many of its
-# mutants (`probe_shards`): a probe of a diff the diff's, a probe of a file the file's,
-# counted by the tool's own listing with the shard's own command (`probe_listing`, `--list`
-# alone, nothing built: about two seconds a surface). A probe's shard is bounded at 60
-# minutes. Run 48090593272 ran 42 mutants of the BEEF surface in
-# 44 minutes of its run step (about 1.05 minutes a mutant) beside 4 of setup, so 40 is about
-# 46 minutes, inside the bound with room; runs 48073817919 and 48090627157 put a diff's 126
-# BEEF mutants in one shard (about 133 minutes at that rate) and were cancelled at the hour
-# with none run. The round-robin listing divides the diff's mutants among the shards evenly.
-PROBE_SHARD_MUTANTS = 40
+# A probe gives each surface as many shards as keep its largest shard expected within
+# PROBE_SHARD_BOUND_MINUTES at the surface's minutes a mutant (`probe_shards`), its mutants
+# a probe of a diff the diff's, a probe of a file the file's, counted by the tool's own
+# listing with the shard's own command (`probe_listing`, `--list` alone, nothing built:
+# about two seconds a surface). A probe's job is bounded at 60 minutes; the shard is sized
+# for 40, the third left to a slower runner and to mutants slower than the figure.
+#
+# The figure is a budget of minutes a mutant, not a fixed count, because what a shard costs
+# is its mutants' cost, and that differs by surface: a mutant stage one leaves alive, or one
+# that times out, runs the whole set (about 20 minutes a time on the BEEF surface), and a
+# count that suits one surface's mutants is past the hour on another's. Each figure is the
+# larger of two recorded rates, both whole job minutes over mutants so the setup is inside:
+# the slowest probe shard recorded, run 48208014598's BEEF shard 0/4, cancelled at its
+# 60-minute limit with its 32 mutants unfinished, so at least 1.875 minutes a mutant (the
+# three shards that ended took 44, 21 and 50 minutes for 32, 31 and 31 mutants, at most
+# 1.62; run 48090593272's 42 BEEF mutants took 48, 1.14); and the surface's own rate in
+# the last complete measurement in `docs/census` (`derived_shards`' `per_mutant`, held to
+# this table by the scripts' tests), above the probe figure on the substrates surface
+# alone. The `rest` surface spans every module and takes the largest. At 1.875 a shard
+# holds 21 mutants (39.4 minutes), at 2.2 it holds 18 (39.6). Until this budget a probe's
+# shard held 40 of any surface's mutants: run 48208014598 cut the diff's 126 BEEF mutants
+# into four shards of 31 and 32 and lost the slowest at the hour; at 21 they are six.
+PROBE_SHARD_BOUND_MINUTES = 40
+PROBE_MINUTES_PER_MUTANT = {"script": 1.875, "beef": 1.875, "merkle": 1.875, "wire": 1.875,
+                            "substrates": 2.2, "identity": 1.875, "numbers": 1.875,
+                            PROBE_REST: 2.2}
 STAGE_METHOD = ("stage one: --lib and the file's reaching rows, in place, one pass per "
                 "set of files sharing them; stage two: the shard's whole set on stage "
                 "one's survivors; a timeout of either is re-run once alone (#705, #781)")
@@ -2621,10 +2662,8 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
             if not files_by_surface.get(surface):
                 continue
             mutants = probe_mutants.get(surface, 0)
-            count = probe_shards(mutants)
-            rate = (max(MINUTES_PER_MUTANT.values()) if surface == PROBE_REST
-                    else MINUTES_PER_MUTANT[surface])
-            rate += (surface_targets or {}).get(surface, 0) * MINUTES_PER_TARGET
+            count = probe_shards(mutants, surface)
+            rate = probe_minutes_per_mutant(surface)
             matrix += [{"surface": surface, "shard": f"{i}/{count}",
                         "label": f"{surface}-{i}-{count}", "mutants": size,
                         "estimated_minutes": round(size * rate)}
@@ -2730,10 +2769,23 @@ def probe_diff_text(found):
             + ", ".join(f"`{f}`" for f in found["files"]) + ".")
 
 
-def probe_shards(mutants):
+def probe_minutes_per_mutant(surface):
+    """A probe's budget of minutes for one of the surface's mutants (PROBE_MINUTES_PER_MUTANT;
+    a surface the table does not name takes its largest)."""
+    return PROBE_MINUTES_PER_MUTANT.get(surface, max(PROBE_MINUTES_PER_MUTANT.values()))
+
+
+def probe_shard_mutants(surface):
+    """The most of a surface's mutants a probe's shard holds: as many as are expected within
+    PROBE_SHARD_BOUND_MINUTES at its minutes a mutant, one at least."""
+    return max(1, math.floor(PROBE_SHARD_BOUND_MINUTES / probe_minutes_per_mutant(surface)))
+
+
+def probe_shards(mutants, surface):
     """A surface's shards in a probe: none for no mutant, else as many as keep each at or
-    under PROBE_SHARD_MUTANTS."""
-    return math.ceil(mutants / PROBE_SHARD_MUTANTS) if mutants > 0 else 0
+    under the surface's `probe_shard_mutants`, so each is expected within
+    PROBE_SHARD_BOUND_MINUTES."""
+    return math.ceil(mutants / probe_shard_mutants(surface)) if mutants > 0 else 0
 
 
 def shard_sizes(mutants, count):
@@ -2797,13 +2849,15 @@ def planned_mutants(the_plan):
 
 def probe_shard_line(the_plan):
     """The plan's line on a probe's shards: each surface's mutants (the diff's or the
-    file's) and its shards, at most PROBE_SHARD_MUTANTS a shard."""
+    file's) and its shards, at most `probe_shard_mutants` a shard."""
     shards = Counter(entry["surface"] for entry in the_plan["matrix"])
     whose = "the diff's" if the_plan.get("probe_base") else "the file's"
     parts = [f"{surface} {plural(count, 'mutant')}, {plural(shards[surface], 'shard')}"
+             + (f" of at most {probe_shard_mutants(surface)}" if shards[surface] else "")
              for surface, count in (planned_mutants(the_plan) or {}).items()]
-    return (f"Shards of the probe (at most {PROBE_SHARD_MUTANTS} of {whose} mutants a "
-            f"shard): " + ("; ".join(parts) or "none") + ".")
+    return (f"Shards of the probe (of {whose} mutants, each shard expected within "
+            f"{PROBE_SHARD_BOUND_MINUTES} minutes at its surface's minutes a mutant): "
+            + ("; ".join(parts) or "none") + ".")
 
 
 def probe_diff_step(args):
@@ -2959,7 +3013,7 @@ def plan(args):
     if probe is not None or probe_base is not None:
         # Each surface's mutants (on the diff, or the file's), listed as its shards list
         # them, so a surface takes as many shards as keep each at or under
-        # PROBE_SHARD_MUTANTS, a probe of a file as a probe of a diff (#1183).
+        # the surface's `probe_shard_mutants`, a probe of a file as a probe of a diff (#1183).
         probe_mutants = {s: probe_listing(repo, s, f, result["surface_tests"][s],
                                           diff_path if probe_base is not None else None)
                          for s, f in by_surface.items()}
@@ -3211,11 +3265,23 @@ def report(args):
     commit = getattr(args, "commit", None)
     plan_path = getattr(args, "plan", None)
     the_plan = json.loads(Path(plan_path).read_text()) if plan_path else None
-    record = findings = None
+    record = findings = floors_note = None
+    floors_read = True
+    probe = bool(the_plan and the_plan.get("mode") == PROBE_MODE)
+    diff_probe = bool(probe and the_plan.get("probe_base"))
     try:
-        floors = load_floors(args.floors)
+        # A commit older than the floors record's split reads the older file. A probe at a
+        # commit with neither, or any probe of a diff, reads none: its finished shards'
+        # scores are still printed and it is not red for that reason. Every other run
+        # judges the floors, so one at a commit with neither record is red, naming it.
+        floors, floors_note = floors_at_commit(args.floors, judged=not diff_probe)
+        if floors is None and not probe:
+            raise ValueError(f"no floors record: {floors_note}; a run that judges the floors "
+                             f"cannot pass without them")
+        judged = floors_read = floors is not None
+        floors = floors or {}
         if the_plan is None:
-            result = collect(args.input, args.expected_shards, floors)
+            result = collect(args.input, args.expected_shards, floors, floors_judged=judged)
         elif the_plan["mode"] == PROBE_MODE:
             # The probe (#705): its shards judged as a night's are (#1183), nothing carried and no
             # record written, so no night carries from a probe. A probe of a diff judges no
@@ -3225,7 +3291,7 @@ def report(args):
             listed = planned_mutants(the_plan) is not None
             if expected or not (diff or listed):
                 result = collect(args.input, None, floors, planned=expected, floor_files=False,
-                                 floors_judged=diff is None)
+                                 floors_judged=diff is None and judged)
                 # #1183: a shard of any probe that did not run to its end is named, and the
                 # probe is red: its mutants are not judged, never read as nothing missed.
                 result["unfinished"] = unfinished_shards(args.input, the_plan["matrix"])
@@ -3258,7 +3324,8 @@ def report(args):
             # files against their floors, nothing carried and no record written (a record
             # holds every measured file; a night carries from a complete run of them all).
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
-            result = collect(args.input, None, floors, planned=expected, floor_files=False)
+            result = collect(args.input, None, floors, planned=expected, floor_files=False,
+                             floors_judged=judged)
             outside = sorted({s for s, _ in expected} - {the_plan["surface"]})
             if outside:
                 result["errors"].append(f"a plan of the {the_plan['surface']} surface "
@@ -3269,7 +3336,8 @@ def report(args):
             # Cut 7: the night's shards against the plan's, then the carried figures.
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
             if expected:
-                result = collect(args.input, None, floors, planned=expected, floor_files=False)
+                result = collect(args.input, None, floors, planned=expected, floor_files=False,
+                                 floors_judged=judged)
             else:
                 result = {"schema_version": 1, "cargo_mutants_version": "27.1.0",
                           "commits": [the_plan["commit"]], "complete": True,
@@ -3311,8 +3379,13 @@ def report(args):
                 "pass and again in its lone re-run (#781) is a timeout row below, neither a "
                 "survivor nor a kill; unviable mutants are excluded."] if rerun_rule else
                ["Score = caught / (caught + missed + timeout); unviable mutants are excluded."]),
-             f"Floors: {GATE_FLOOR}% on the gate paths; elsewhere `mutation_floors` "
-             f"in `{args.floors}` (#602).", "",
+             *(["Floors: none judged (a probe of a diff judges no floor)."] if diff_probe else
+               [f"Floors: {GATE_FLOOR}% on the gate paths; elsewhere `mutation_floors` "
+                f"in `{args.floors}` (#602)."] if floors_note is None else
+               [f"floors: not read at this commit ({floors_note})"]
+               if not floors_read else
+               [f"Floors: {GATE_FLOOR}% on the gate paths; elsewhere `mutation_floors`, "
+                f"{floors_note} (#602)."]), "",
              *([f"Source commit: `{commit}` (the dispatch's, #629).", ""] if commit else []),
              *([f"Mode: {result['mode']}; the carried figures are the record's, the complete "
                 f"run {carried_from['run_id']} at `{carried_from['commit']}` and the nights since "
@@ -3400,6 +3473,12 @@ def probe_surfaces(the_plan):
             for surface, files in the_plan.get("files", {}).items()}
 
 
+# Why a probe's shard did not finish when its own deadline stopped it; every other
+# unfinished shard's job was cancelled (a cancel, or the job's time limit, which GitHub
+# reports as cancelled) or failed before the shard's end.
+DEADLINE_WHY = "it reached its deadline"
+
+
 def unfinished_shards(root, matrix):
     """Each shard of a probe's plan that did not run to its end: no `run.json` (the job was
     cancelled, timed out or failed before its upload), a record stopped by its deadline, or
@@ -3414,7 +3493,7 @@ def unfinished_shards(root, matrix):
         if metadata is None:
             why = "no evidence: its job was cancelled, timed out or failed before its upload"
         elif metadata.get("incomplete"):
-            why = "it reached its deadline"
+            why = DEADLINE_WHY
         elif not metadata.get("finished"):
             why = ("it stopped before its end: its job was cancelled, timed out or failed "
                    "while it ran")
@@ -3435,8 +3514,11 @@ def probe_shard_count(result):
 
 
 def not_judged_lines(result):
-    """A probe's unfinished shards on the scoreboard (#1183), each named red."""
-    return [f"- NOT JUDGED `{row['surface']}` shard {row['shard']}: it did not finish "
+    """A probe's unfinished shards on the scoreboard (#1183), each named red: CANCELLED where
+    its job ended before the shard did, NOT JUDGED where its own deadline stopped it. The
+    shards that finished are scored in the table whatever these lines say."""
+    return [f"- {'NOT JUDGED' if row['why'] == DEADLINE_WHY else 'CANCELLED'} "
+            f"`{row['surface']}` shard {row['shard']}: it did not finish "
             f"({row['why']}); "
             + (f"its {row['mutants']} mutants are" if row["mutants"] is not None
                else "its mutants are")
@@ -3445,8 +3527,8 @@ def not_judged_lines(result):
 
 def file_probe_lines(result):
     """A probe of a file's lines on the scoreboard (#1183): each unfinished shard named red,
-    and each surface's mutants of the file and its shards, at most PROBE_SHARD_MUTANTS a
-    shard."""
+    and each surface's mutants of the file and its shards, at most the surface's
+    `probe_shard_mutants` a shard."""
     lines = not_judged_lines(result)
     for surface, held in (result.get("probe_surfaces") or {}).items():
         if held["mutants"] is None:
@@ -3456,7 +3538,7 @@ def file_probe_lines(result):
                          f"and the probe is green.")
         else:
             lines.append(f"- `{surface}`: {plural(held['mutants'], 'mutant')} of the file in "
-                         f"{plural(held['shards'], 'shard')}, at most {PROBE_SHARD_MUTANTS} "
+                         f"{plural(held['shards'], 'shard')}, at most {probe_shard_mutants(surface)} "
                          f"a shard.")
     return [""] + lines if lines else []
 

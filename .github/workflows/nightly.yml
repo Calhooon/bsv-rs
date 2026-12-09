@@ -38,12 +38,12 @@ on:
         required: false
         default: ''
       probe_file:
-        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep a shard at or under 40 of its mutants, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)
+        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep each expected within 40 minutes at its surface's minutes a mutant, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)
         required: false
         default: ''
 
       probe_base:
-        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/main` for a pull request into main; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, for each surface the diff touches and for its other files under src/ (`rest`, #1187) as many shards as keep a shard at or under 40 of the diff's mutants and none for a surface it gives none, a shard that does not finish red and named (#1183), the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor) and recorded nowhere; a diff that changes no file a probe measures ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
+        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/main` for a pull request into main; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, for each surface the diff touches and for its other files under src/ (`rest`, #1187) as many shards as keep each expected within 40 minutes at the surface's minutes a mutant and none for a surface it gives none, a shard that does not finish red and named (#1183), the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor) and recorded nowhere; a diff that changes no file a probe measures ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
         required: false
         default: ''
 
@@ -423,8 +423,10 @@ jobs:
     # three hours and more in all. Sixty is four times the longest green probe and ends such a
     # probe inside the hour; a timed-out probe's evidence is what its upload step reached,
     # and the score names the shard red (#1183). A probe, of a diff or of a file, is cut into
-    # shards of at most 40 of its mutants (`PROBE_SHARD_MUTANTS`), so a shard is expected
-    # inside the hour.
+    # shards each expected within 40 minutes at its surface's minutes a mutant
+    # (`PROBE_MINUTES_PER_MUTANT`, `probe_shard_mutants`: 21 of a BEEF diff's mutants a
+    # shard), the third of the hour left to a slower runner; run 48208014598's shards of 31
+    # and 32 BEEF mutants took 21 to 50 minutes and one was cancelled at the hour.
     timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 345 }}
     permissions:
       contents: read
@@ -893,6 +895,12 @@ jobs:
           path: ${{ runner.temp }}/mutation-results
           merge-multiple: true
 
+      # A commit older than the record's split into docs/ratchets/ holds the floors in
+      # docs/ratchets.json, which the step reads in its place. A probe of a diff judges no
+      # floor, and a probe at a commit holding neither prints every finished shard's
+      # scores with `floors: not read at this commit (<why>)` and is never red for want
+      # of a floor; every other run at such a commit is red, naming the missing record
+      # (run 48208014598 printed no score at all for want of docs/ratchets/tree.json).
       # #602: 80% on the gate paths (src/script/**, src/transaction/beef*.rs,
       # src/transaction/merkle_path.rs, src/transaction/merkle_path_walk.rs, #93); elsewhere the floor is the checked-out
       # ratchet record's `mutation_floors` member, the measured score rounded

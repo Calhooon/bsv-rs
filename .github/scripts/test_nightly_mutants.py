@@ -2238,21 +2238,79 @@ class RecordCarriesTheFigures(unittest.TestCase):
         errors = nightly.merge({"files": []}, self.plan([], {}), self.base, floors, "200")[2]
         self.assertEqual(errors, ["floor has no measured file: src/wallet/wire/absent.rs"])
 
-    def report(self, plan, results):
+    def report(self, plan, results, floors=None):
         (self.root / "base").mkdir(exist_ok=True)
         nightly.write_json(self.root / "base" / "record.json", self.base)
         nightly.write_json(self.root / "plan.json", plan)
         (self.root / "Cargo.lock").write_text("# the lock\n")
-        (self.root / "ratchets.json").write_text("{}")
+        if floors is None:
+            floors = self.root / "ratchets.json"
+            floors.write_text("{}")
         (self.root / "record").mkdir(exist_ok=True)
         output = self.root / "summary.json"
         with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
             status = nightly.report(argparse.Namespace(
                 input=results, output=output, expected_shards=None,
-                floors=self.root / "ratchets.json", commit="e" * 40, plan=self.root / "plan.json",
+                floors=floors, commit="e" * 40, plan=self.root / "plan.json",
                 base_record=self.root / "base", record_output=self.root / "record" / "record.json",
                 lockfile=self.root / "Cargo.lock", run_id="200"))
         return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+    # #1183: a run that judges the floors at a commit holding no floors record is red, naming
+    # it; one at a commit holding the record older than the split is judged by that record.
+    def commit_tree(self):
+        tree = self.root / "commit"
+        (tree / "docs").mkdir(parents=True, exist_ok=True)
+        return tree / "docs" / "ratchets" / "tree.json", tree / "docs" / "ratchets.json"
+
+    def assert_red_for_the_missing_record(self, status, result, split, older):
+        self.assertEqual((status, result["passed"], result["complete"]), (1, False, False))
+        self.assertEqual(result["errors"], [
+            f"invalid mutation evidence: no floors record: neither `{split.as_posix()}` nor "
+            f"`{older.as_posix()}` is at this commit; a run that judges the floors cannot "
+            f"pass without them"])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+
+    def test_a_night_at_a_commit_with_no_floors_record_stays_red_1183(self):
+        split, older = self.commit_tree()
+        plan = self.plan([{"surface": "beef", "shard": "0/1"}],
+                         {"beef": ["src/transaction/beef.rs"]})
+        status, result, _ = self.report(plan, self.night(*["CaughtMutant"] * 9, "MissedMutant"),
+                                        floors=split)
+        self.assert_red_for_the_missing_record(status, result, split, older)
+
+    def test_a_complete_run_at_a_commit_with_no_floors_record_stays_red_1183(self):
+        split, older = self.commit_tree()
+        plan = dict(self.plan([{"surface": "beef", "shard": "0/1"}],
+                              {"beef": ["src/transaction/beef.rs"]}), mode="complete")
+        status, result, _ = self.report(plan, self.night(*["CaughtMutant"] * 10), floors=split)
+        self.assert_red_for_the_missing_record(status, result, split, older)
+        # One surface of the complete run alone, and a run with no plan, judge floors too.
+        status, result, _ = self.report(dict(plan, surface="beef"),
+                                        self.night(*["CaughtMutant"] * 10), floors=split)
+        self.assert_red_for_the_missing_record(status, result, split, older)
+        output = self.root / "no-plan.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            status = nightly.report(argparse.Namespace(
+                input=self.night(*["CaughtMutant"] * 10), output=output, expected_shards=None,
+                floors=split))
+        self.assert_red_for_the_missing_record(status, json.loads(output.read_text()), split,
+                                               older)
+
+    def test_a_night_at_a_commit_with_the_older_record_is_judged_by_it_1183(self):
+        split, older = self.commit_tree()
+        older.write_text(json.dumps({"mutation_floors": {
+            "src/wallet/wire/reader.rs": {"percent": 95, "issue": self.ISSUE}}}))
+        plan = self.plan([{"surface": "beef", "shard": "0/1"}],
+                         {"beef": ["src/transaction/beef.rs"]})
+        status, result, markdown = self.report(
+            plan, self.night(*["CaughtMutant"] * 9, "MissedMutant"), floors=split)
+        self.assertEqual((status, result["errors"]), (0, []))
+        self.assertTrue(any(f.startswith("src/wallet/wire/reader.rs: carried 90.00% below "
+                                         "its 95%") for f in result["findings"]),
+                        result["findings"])
+        self.assertIn(f"`mutation_floors`, read from `{older.as_posix()}`, the record this "
+                      f"commit holds (older than `{split.as_posix()}`)", markdown)
 
     def test_705_a_probe_is_judged_and_writes_no_record(self):
         plan = dict(self.plan([{"surface": "beef", "shard": "0/1"}],
@@ -3251,15 +3309,16 @@ class ProbeOfADiff705(unittest.TestCase):
 
 class ProbeShardsByMutantCount1183(unittest.TestCase):
     """#1183: a probe of a diff gives each surface as many shards as keep a shard at or under
-    PROBE_SHARD_MUTANTS of the diff's mutants, counted by the tool's own listing on the diff;
-    a surface with none is given no shard."""
+    the surface's `probe_shard_mutants` of the diff's mutants, counted by the tool's own
+    listing on the diff; a surface with none is given no shard."""
 
     def test_the_count_of_shards_by_the_diff_s_mutants_1183(self):
-        self.assertEqual(nightly.PROBE_SHARD_MUTANTS, 40)
-        for mutants, shards in ((0, 0), (1, 1), (40, 1), (41, 2), (80, 2), (81, 3), (126, 4)):
-            self.assertEqual(nightly.probe_shards(mutants), shards, mutants)
-        self.assertEqual(nightly.shard_sizes(126, 4), [32, 32, 31, 31])
-        self.assertEqual(nightly.shard_sizes(41, 2), [21, 20])
+        self.assertEqual(nightly.probe_shard_mutants("script"), 21)
+        self.assertEqual(nightly.probe_shard_mutants("substrates"), 18)
+        for mutants, shards in ((0, 0), (1, 1), (21, 1), (22, 2), (42, 2), (43, 3), (126, 6)):
+            self.assertEqual(nightly.probe_shards(mutants, "script"), shards, mutants)
+        self.assertEqual(nightly.shard_sizes(126, 6), [21] * 6)
+        self.assertEqual(nightly.shard_sizes(22, 2), [11, 11])
 
     def test_the_matrix_of_a_probe_by_its_counts_1183(self):
         files = {"beef": ["src/transaction/beef.rs"], "wire": ["src/wallet/wire/reader.rs"],
@@ -3267,10 +3326,10 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
         matrix = nightly.shard_matrix(files, "probe", None, {"beef": 3, "wire": 2, "rest": 1},
                                       None, {"beef": 126, "wire": 40, "rest": 41, "script": 0})
         self.assertEqual([(m["surface"], m["shard"], m["label"], m["mutants"]) for m in matrix],
-                         [("beef", "0/4", "beef-0-4", 32), ("beef", "1/4", "beef-1-4", 32),
-                          ("beef", "2/4", "beef-2-4", 31), ("beef", "3/4", "beef-3-4", 31),
-                          ("wire", "0/1", "wire-0-1", 40),
-                          ("rest", "0/2", "rest-0-2", 21), ("rest", "1/2", "rest-1-2", 20)])
+                         [*((("beef", f"{i}/6", f"beef-{i}-6", 21) for i in range(6))),
+                          ("wire", "0/2", "wire-0-2", 20), ("wire", "1/2", "wire-1-2", 20),
+                          ("rest", "0/3", "rest-0-3", 14), ("rest", "1/3", "rest-1-3", 14),
+                          ("rest", "2/3", "rest-2-3", 13)])
         self.assertTrue(all(m["estimated_minutes"] > 0 for m in matrix))
         self.assertEqual(nightly.shard_matrix(files, "probe", None, {}, None, {}), [])
 
@@ -3286,28 +3345,29 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
         self.diff.edit("src/script/spend/flow.rs", "pub fn more() -> u8 { 1 }\n")
         self.fixture.git("commit", "-q", "-am", "the pull request")
 
-    def test_a_diff_of_126_mutants_on_one_surface_plans_four_shards_1183(self):
+    def test_a_diff_of_126_mutants_on_one_surface_plans_six_shards_1183(self):
         self.change()
         self.diff.listed = {"script": 126}
         planned = self.diff.plan("beta")
         self.assertEqual([(m["surface"], m["shard"], m["mutants"]) for m in planned["matrix"]],
-                         [("script", "0/4", 32), ("script", "1/4", 32), ("script", "2/4", 31),
-                          ("script", "3/4", 31)])
+                         [("script", f"{i}/6", 21) for i in range(6)])
         self.assertEqual((planned["shards"], planned["probe_base"]["mutants"]),
-                         (4, {"script": 126}))
+                         (6, {"script": 126}))
         # The listing is the shard's own: its surface, files, union of tests, the plan's diff.
         self.assertEqual(self.diff.listings,
                          [("script", ["src/script/script.rs", "src/script/spend/flow.rs"],
                            planned["surface_tests"]["script"], "probe.diff")])
-        self.assertIn("Shards of the probe (at most 40 of the diff's mutants a shard): "
-                      "script 126 mutants, 4 shards.", nightly.probe_shard_line(planned))
+        self.assertIn("Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
+                      "script 126 mutants, 6 shards of at most 21.",
+                      nightly.probe_shard_line(planned))
         # The plan prints the line to its log (#1183's fold).
-        self.assertIn("Shards of the probe (at most 40 of the diff's mutants a shard): "
-                      "script 126 mutants, 4 shards.\n", self.diff.printed.getvalue())
+        self.assertIn("Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
+                      "script 126 mutants, 6 shards of at most 21.\n",
+                      self.diff.printed.getvalue())
 
-    def test_a_diff_of_40_and_of_41_mutants_1183(self):
+    def test_a_diff_of_21_and_of_22_mutants_1183(self):
         self.change()
-        for count, shards in ((40, ["0/1"]), (41, ["0/2", "1/2"])):
+        for count, shards in ((21, ["0/1"]), (22, ["0/2", "1/2"])):
             self.diff.listed = {"script": count}
             planned = self.diff.plan("beta")
             self.assertEqual([m["shard"] for m in planned["matrix"]], shards, count)
@@ -3358,7 +3418,7 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
 class ProbeOfAFileShards1183(unittest.TestCase):
     """#1183's fold: a probe of a file is planned as a probe of a diff is: its mutants counted
     by the shard's own command with `--list` (no `--in-diff`), as many shards as keep each at
-    or under PROBE_SHARD_MUTANTS, none for a file of no mutant; and the plan's two lines a
+    or under the surface's `probe_shard_mutants`, none for a file of no mutant; and the plan's two lines a
     probe's job and its reader read have one form each."""
 
     def setUp(self):
@@ -3366,23 +3426,23 @@ class ProbeOfAFileShards1183(unittest.TestCase):
         self.diff.setUp()
         self.addCleanup(self.diff.doCleanups)
 
-    def test_a_file_of_126_mutants_plans_four_shards_by_its_own_listing_1183(self):
+    def test_a_file_of_126_mutants_plans_six_shards_by_its_own_listing_1183(self):
         self.diff.listed = {"script": 126}
         planned = self.diff.plan(None, probe="src/script/script.rs")
         self.assertEqual([(m["surface"], m["shard"], m["label"], m["mutants"])
                           for m in planned["matrix"]],
-                         [("script", "0/4", "script-0-4", 32), ("script", "1/4", "script-1-4", 32),
-                          ("script", "2/4", "script-2-4", 31), ("script", "3/4", "script-3-4", 31)])
-        self.assertEqual((planned["shards"], planned["probe_mutants"]), (4, {"script": 126}))
+                         [("script", f"{i}/6", f"script-{i}-6", 21) for i in range(6)])
+        self.assertEqual((planned["shards"], planned["probe_mutants"]), (6, {"script": 126}))
         # The listing is the shard's own, on the file, with no diff.
         self.assertEqual(self.diff.listings,
                          [("script", ["src/script/script.rs"],
                            planned["surface_tests"]["script"], None)])
-        self.assertIn("Shards of the probe (at most 40 of the file's mutants a shard): "
-                      "script 126 mutants, 4 shards.\n", self.diff.printed.getvalue())
+        self.assertIn("Shards of the probe (of the file's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
+                      "script 126 mutants, 6 shards of at most 21.\n",
+                      self.diff.printed.getvalue())
 
-    def test_a_file_of_40_41_and_no_mutant_1183(self):
-        for count, shards in ((40, ["0/1"]), (41, ["0/2", "1/2"]), (0, [])):
+    def test_a_file_of_21_22_and_no_mutant_1183(self):
+        for count, shards in ((21, ["0/1"]), (22, ["0/2", "1/2"]), (0, [])):
             self.diff.listed = {"script": count}
             planned = self.diff.plan(None, probe="src/script/script.rs")
             self.assertEqual([m["shard"] for m in planned["matrix"]], shards, count)
@@ -3425,19 +3485,19 @@ class ProbeOfAFileShards1183(unittest.TestCase):
             return nightly.probe_shard_line(plan)
 
         self.assertEqual(line({"wire": 4}, [("wire", "0/1")]),
-                         "Shards of the probe (at most 40 of the diff's mutants a shard): "
-                         "wire 4 mutants, 1 shard.")
+                         "Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
+                         "wire 4 mutants, 1 shard of at most 21.")
         self.assertEqual(line({"beef": 126, "rest": 41, "script": 0},
-                              [("beef", "0/4"), ("beef", "1/4"), ("beef", "2/4"), ("beef", "3/4"),
-                               ("rest", "0/2"), ("rest", "1/2")]),
-                         "Shards of the probe (at most 40 of the diff's mutants a shard): "
-                         "beef 126 mutants, 4 shards; rest 41 mutants, 2 shards; "
-                         "script 0 mutants, 0 shards.")
+                              [*(("beef", f"{i}/6") for i in range(6)),
+                               ("rest", "0/3"), ("rest", "1/3"), ("rest", "2/3")]),
+                         "Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
+                         "beef 126 mutants, 6 shards of at most 21; rest 41 mutants, 3 shards "
+                         "of at most 18; script 0 mutants, 0 shards.")
         self.assertEqual(line({}, []),
-                         "Shards of the probe (at most 40 of the diff's mutants a shard): none.")
+                         "Shards of the probe (of the diff's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): none.")
         self.assertEqual(line({"script": 1}, [("script", "0/1")], diff=False),
-                         "Shards of the probe (at most 40 of the file's mutants a shard): "
-                         "script 1 mutant, 1 shard.")
+                         "Shards of the probe (of the file's mutants, each shard expected within 40 minutes at its surface's minutes a mutant): "
+                         "script 1 mutant, 1 shard of at most 21.")
 
     def test_the_matrix_line_the_job_reads_has_one_form_1183(self):
         out = self.diff.repo / "github_output"
@@ -3449,18 +3509,18 @@ class ProbeOfAFileShards1183(unittest.TestCase):
             lines = dict(entry.split("=", 1) for entry in out.read_text().splitlines())
             return lines["shards"], lines["matrix"], lines["matrix_tail"], planned
 
-        shards, matrix, tail, planned = matrix_line(40)
+        shards, matrix, tail, planned = matrix_line(21)
         minutes = [m["estimated_minutes"] for m in planned["matrix"]]
-        self.assertEqual((shards, tail), ("1", "[]"))
+        self.assertEqual((shards, tail, minutes), ("1", "[]", [39]))
         self.assertEqual(matrix, '[{"surface":"script","shard":"0/1","label":"script-0-1",'
-                                 f'"mutants":40,"estimated_minutes":{minutes[0]}}}]')
-        shards, matrix, tail, planned = matrix_line(41)
+                                 f'"mutants":21,"estimated_minutes":{minutes[0]}}}]')
+        shards, matrix, tail, planned = matrix_line(22)
         minutes = [m["estimated_minutes"] for m in planned["matrix"]]
         self.assertEqual((shards, tail), ("2", "[]"))
         self.assertEqual(matrix, '[{"surface":"script","shard":"0/2","label":"script-0-2",'
-                                 f'"mutants":21,"estimated_minutes":{minutes[0]}}},'
+                                 f'"mutants":11,"estimated_minutes":{minutes[0]}}},'
                                  '{"surface":"script","shard":"1/2","label":"script-1-2",'
-                                 f'"mutants":20,"estimated_minutes":{minutes[1]}}}]')
+                                 f'"mutants":11,"estimated_minutes":{minutes[1]}}}]')
         self.assertEqual(matrix_line(0)[:3], ("0", "[]", "[]"))
 
 
@@ -3777,7 +3837,7 @@ class ProbeOfADiffShard705(unittest.TestCase):
         self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
                       "or failed before its upload); its 3 mutants are not judged",
                       summary["errors"])
-        self.assertIn("- NOT JUDGED `wire` shard 1/2: it did not finish", markdown)
+        self.assertIn("- CANCELLED `wire` shard 1/2: it did not finish", markdown)
 
     def test_a_cancelled_shard_is_red_named_and_never_read_as_nothing_missed_1183(self):
         plan = dict(self.w.PLAN, b1=("CaughtMutant", None, None))
@@ -3796,7 +3856,7 @@ class ProbeOfADiffShard705(unittest.TestCase):
                       summary["errors"])
         self.assertEqual(summary["unfinished"], [{"surface": "wire", "shard": "0/1",
                                                   "mutants": 4, "why": why}])
-        self.assertIn(f"- NOT JUDGED `wire` shard 0/1: it did not finish ({why}); its 4 "
+        self.assertIn(f"- CANCELLED `wire` shard 0/1: it did not finish ({why}); its 4 "
                       "mutants are not judged, and the probe is red.", markdown)
         self.assertNotIn("- No mutant missed.\n", markdown)
         self.assertIn("| UNFINISHED |", markdown)
@@ -3870,13 +3930,14 @@ class ProbeOfADiffShard705(unittest.TestCase):
         status, summary, markdown = self.file_report(artifact, one, {"wire": 4})
         self.assertEqual((status, summary["unfinished"]), (0, []), summary["errors"])
         self.assertIn("alone in 1 shard (#705, #1183)", markdown)
-        self.assertIn("- `wire`: 4 mutants of the file in 1 shard, at most 40 a shard.",
+        self.assertIn("- `wire`: 4 mutants of the file in 1 shard, at most 21 a shard.",
                       markdown)
         stopped = ("it stopped before its end: its job was cancelled, timed out or failed "
                    "while it ran")
-        for edit, why in ((lambda m: m.pop("finished"), stopped),
-                          (lambda m: (m.pop("finished"), m.update(incomplete={"by": "time"})),
-                           "it reached its deadline")):
+        for edit, why, label in ((lambda m: m.pop("finished"), stopped, "CANCELLED"),
+                                 (lambda m: (m.pop("finished"),
+                                             m.update(incomplete={"by": "time"})),
+                                  "it reached its deadline", "NOT JUDGED")):
             metadata = dict(finished)
             edit(metadata)
             nightly.write_json(manifest, metadata)
@@ -3884,7 +3945,7 @@ class ProbeOfADiffShard705(unittest.TestCase):
             self.assertEqual((status, summary["passed"], summary["complete"]), (1, False, False))
             self.assertIn(f"wire 0/1: did not finish ({why}); its 4 mutants are not judged",
                           summary["errors"])
-            self.assertIn(f"- NOT JUDGED `wire` shard 0/1: it did not finish ({why}); its 4 "
+            self.assertIn(f"- {label} `wire` shard 0/1: it did not finish ({why}); its 4 "
                           "mutants are not judged, and the probe is red.", markdown)
             self.assertIn("| UNFINISHED |", markdown)
         nightly.write_json(manifest, finished)
@@ -4645,6 +4706,137 @@ class NumberSurface514(unittest.TestCase):
         for kept in ("primitives::number::", "script::spend::num_int::"):
             self.assertFalse([s for s in skips if s in kept], kept)
         self.assertIn("wallet::", skips)
+
+
+class ScoreAtAnOlderCommitAndProbeShardMinutes1183(unittest.TestCase):
+    """Run 48208014598, a probe of a diff of 126 BEEF mutants in four shards: three ended in
+    21 to 50 minutes, the fourth was cancelled at the hour, and the score step printed no
+    score because the measured commit is older than the floors record's split (it holds
+    `docs/ratchets.json`, not `docs/ratchets/tree.json`). The score step reads the older
+    record, or none, and prints every finished shard's scores beside the cancelled shard's
+    name; a probe's shard is sized by its surface's minutes a mutant."""
+
+    def setUp(self):
+        self.shard = ProbeOfADiffShard705("test_705_the_package_keeps_the_tool_s_missed_txt")
+        self.shard.setUp()
+        self.addCleanup(self.shard.doCleanups)
+        self.w = self.shard.w
+        self.tree = Path(self.w.temp.name) / "commit"
+        (self.tree / "docs").mkdir(parents=True)
+        self.split = self.tree / "docs" / "ratchets" / "tree.json"
+
+    def score(self, artifact, plan, floors):
+        where = Path(self.w.temp.name)
+        nightly.write_json(where / "plan.json", plan)
+        output = where / "summary.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                patch("sys.stdout", new=io.StringIO()):
+            status = nightly.report(argparse.Namespace(
+                input=artifact, output=output, expected_shards=None, floors=floors,
+                commit="c" * 40, plan=where / "plan.json", base_record=None,
+                record_output=where / "record" / "record.json", lockfile=None, run_id="1"))
+        return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+    def file_plan(self):
+        return dict(self.shard.file_plan(), commit="c" * 40,
+                    matrix=[{"surface": "wire", "shard": "0/1", "mutants": 4}],
+                    probe_mutants={"wire": 4})
+
+    def test_the_score_reads_the_older_record_where_the_split_one_is_not_there(self):
+        artifact = self.shard.packaged_file()
+        self.assertFalse(self.split.exists())
+        older = self.tree / "docs" / "ratchets.json"
+        older.write_text(json.dumps({"mutation_floors": {self.w.A: {"percent": 100}}}))
+        status, summary, markdown = self.score(artifact, self.file_plan(), self.split)
+        self.assertEqual((status, summary["passed"]), (0, True), summary["errors"])
+        self.assertEqual({row["file"]: row["floor_percent"] for row in summary["files"]},
+                         {self.w.A: 100, self.w.B: 80})
+        self.assertIn(f"`mutation_floors`, read from `{older.as_posix()}`, the record this "
+                      f"commit holds (older than `{self.split.as_posix()}`)", markdown)
+        self.assertNotIn("invalid mutation evidence", markdown)
+        # A commit with neither record: no floor is read, the scores print, nothing fails
+        # for that reason.
+        older.unlink()
+        status, summary, markdown = self.score(artifact, self.file_plan(), self.split)
+        self.assertEqual((status, summary["passed"], summary["errors"]), (0, True, []))
+        self.assertIn(f"floors: not read at this commit (neither `{self.split.as_posix()}` "
+                      f"nor `{older.as_posix()}` is at this commit)", markdown)
+        self.assertIn(f"| `{self.w.A}` | ", markdown)
+        self.assertIn(f"| `{self.w.B}` | ", markdown)
+        self.assertTrue(all(row["passed"] is None for row in summary["files"]))
+        # A floors path other than the record names itself alone.
+        other = self.tree / "x.json"
+        self.assertEqual(nightly.floors_at_commit(other),
+                         (None, f"`{other.as_posix()}` is not at this commit"))
+
+    def test_a_cancelled_shard_is_named_beside_the_finished_shards_scores(self):
+        artifact = self.shard.packaged_diff(plan=dict(self.w.PLAN, b1=("CaughtMutant", None,
+                                                                         None)))
+        plan = dict(self.shard.diff_plan(), commit="c" * 40,
+                    matrix=[{"surface": "wire", "shard": "0/1", "mutants": 4},
+                            {"surface": "wire", "shard": "1/2", "mutants": 3}])
+        plan["probe_base"] = dict(plan["probe_base"], mutants={"wire": 7})
+        status, summary, markdown = self.score(artifact, plan, self.split)
+        # Red for the cancelled shard alone, never for the floors the commit lacks.
+        self.assertEqual((status, summary["passed"]), (1, False))
+        self.assertFalse([e for e in summary["errors"]
+                          if "invalid mutation evidence" in e or "ratchets" in e],
+                         summary["errors"])
+        self.assertIn("Floors: none judged (a probe of a diff judges no floor).", markdown)
+        self.assertNotIn("not read at this commit", markdown)
+        self.assertIn("- CANCELLED `wire` shard 1/2: it did not finish (no evidence: its job "
+                      "was cancelled, timed out or failed before its upload); its 3 mutants "
+                      "are not judged, and the probe is red.", markdown)
+        self.assertIn("wire 1/2: did not finish (no evidence: its job was cancelled, timed out "
+                      "or failed before its upload); its 3 mutants are not judged",
+                      summary["errors"])
+        rows = {row["file"]: row for row in summary["files"]}
+        self.assertEqual(sum(row["caught"] for row in rows.values()), 4)
+        self.assertIn(f"| `{self.w.A}` | ", markdown)
+        self.assertIn("Caught 4, missed 0, timeout 0, unviable 0.", markdown)
+
+
+class ProbeShardsByTheSurfaceMinutes(unittest.TestCase):
+    """A probe's shard is sized by its surface's minutes a mutant so that it is expected
+    within PROBE_SHARD_BOUND_MINUTES, under the job's 60, on the recorded figures."""
+
+    REPO = Path(__file__).resolve().parents[2]
+    # Run 48208014598's BEEF shards, whole job minutes and mutants: three ended, the fourth
+    # (32 mutants) was cancelled at its 60-minute limit, so its rate is at least 60 / 32.
+    RECORDED = [(44, 32), (21, 31), (50, 31), (60, 32)]
+
+    def test_the_heavy_surface_s_range_plans_shards_under_the_bound(self):
+        rate = max(minutes / mutants for minutes, mutants in self.RECORDED)
+        self.assertEqual(rate, 60 / 32)
+        self.assertGreaterEqual(nightly.probe_minutes_per_mutant("beef"), rate)
+        files = {"beef": ["src/transaction/beef_stream.rs",
+                          "src/transaction/beef_stream/decoder.rs"]}
+        matrix = nightly.shard_matrix(files, "probe", None, {}, None, {"beef": 126})
+        self.assertEqual([(m["shard"], m["mutants"]) for m in matrix],
+                         [(f"{i}/6", 21) for i in range(6)])
+        for entry in matrix:
+            self.assertLess(entry["mutants"] * rate, nightly.PROBE_SHARD_BOUND_MINUTES, entry)
+            self.assertLess(entry["estimated_minutes"], nightly.PROBE_SHARD_BOUND_MINUTES)
+        # The four shards of 31 and 32 the run planned were each past the bound by the
+        # recorded figure.
+        self.assertTrue(all(size * rate > nightly.PROBE_SHARD_BOUND_MINUTES
+                            for size in nightly.shard_sizes(126, 4)))
+
+    def test_every_surface_s_figure_is_at_least_its_measured_rate(self):
+        derived = nightly.derived_shards(self.REPO)
+        for surface in nightly.SURFACES:
+            self.assertGreaterEqual(nightly.probe_minutes_per_mutant(surface),
+                                    derived[surface]["per_mutant"], surface)
+            self.assertGreaterEqual(nightly.probe_minutes_per_mutant(surface), 60 / 32, surface)
+            shard = nightly.probe_shard_mutants(surface)
+            self.assertLessEqual(shard * nightly.probe_minutes_per_mutant(surface),
+                                 nightly.PROBE_SHARD_BOUND_MINUTES, surface)
+        self.assertEqual(nightly.probe_minutes_per_mutant(nightly.PROBE_REST),
+                         max(nightly.PROBE_MINUTES_PER_MUTANT.values()))
+        self.assertEqual(set(nightly.PROBE_MINUTES_PER_MUTANT),
+                         {*nightly.SURFACES, nightly.PROBE_REST})
+        self.assertEqual(nightly.probe_minutes_per_mutant("nosuch"),
+                         max(nightly.PROBE_MINUTES_PER_MUTANT.values()))
 
 
 if __name__ == "__main__":
