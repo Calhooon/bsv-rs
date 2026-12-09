@@ -45,7 +45,10 @@
 //! or the same refusal at the same offset, or the same spend refusal, decline
 //! or not-judged cause for the same transaction and input), the asynchronous
 //! reader answers the same again for the whole at once, and a resumed
-//! asynchronous reading answers the verdict of the whole. The tracker and the
+//! asynchronous reading answers the verdict of the whole. Every asynchronous
+//! reading is also driven once more after its verdict and must answer the same
+//! verdict, the reader being terminal once it reaches one (#1512). The tracker
+//! and the
 //! source never fail, so neither reading is an `Err`. The asynchronous reader
 //! is driven by `futures::executor::block_on`: no runtime, no socket, no
 //! clock; every future of it is ready when polled.
@@ -241,8 +244,18 @@ fn drive(
     chunking: Chunking,
 ) -> Verdict {
     let mut source = Chunks::new(bytes, chunking);
-    futures::executor::block_on(reader.run(&mut source, tracker))
-        .expect("neither the source nor the tracker fails")
+    let verdict = futures::executor::block_on(reader.run(&mut source, tracker))
+        .expect("neither the source nor the tracker fails");
+    // Terminal once it reaches a verdict: a re-drive of the held reader on the
+    // same source re-answers that verdict (#1512). The tracker never fails, so
+    // the first drive always reaches a verdict rather than a retryable error.
+    let again = futures::executor::block_on(reader.run(&mut source, tracker))
+        .expect("neither the source nor the tracker fails");
+    assert_eq!(
+        again, verdict,
+        "a re-driven asynchronous reader re-answers its verdict"
+    );
+    verdict
 }
 
 fn asynchronous(beef: &[u8], tracker: &Scripted, mode: &Mode, chunking: Chunking) -> Verdict {

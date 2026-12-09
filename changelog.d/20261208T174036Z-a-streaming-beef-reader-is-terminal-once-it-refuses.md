@@ -8,8 +8,8 @@ ends the decoder as well. The `BeefStream` iterator on it is a `FusedIterator`,
 returning `None` after it yields a refusal or reaches the source's end, so a
 loop that does not break on `Some(Err(StreamError::Refused(..)))` cannot drive
 the decoder again; a transport `Io` error is not terminal and the read may be
-retried. The crate's own readers (`Beef::from_binary`, `verify_stream`, the
-asynchronous verifier) take one pass and are unchanged.
+retried. The crate's own readers (`Beef::from_binary`, `verify_stream`) take
+one pass and are unchanged.
 `tests/beef_stream_terminal_1483.rs` pins the contract: focused decoder and
 stream cases over a BUMP whose root does not compute and over a BUMP with two
 leaves at one offset, a case that a transport error does not end the stream,

@@ -38,11 +38,20 @@ impl Judge {
     }
 
     pub(super) fn cursor(&self, decoder: &BeefDecoder) -> Cursor {
+        self.paused_cursor(&decoder.frame, self.resume_at)
+    }
+
+    /// The cursor of a reading standing at `frame`, `pending` naming the
+    /// transaction it is inside and the input it reached (`None` between two
+    /// elements): the index as a cursor keeps it, the subject the caller named.
+    /// Every cursor either reader takes, at a pause or between elements, is this
+    /// one shape (#1512).
+    pub(super) fn paused_cursor(&self, frame: &Frame, pending: Option<Pending>) -> Cursor {
         Cursor {
-            frame: decoder.frame.clone(),
+            frame: frame.clone(),
             index: self.index.for_cursor(),
             subject: self.subject,
-            pending: self.resume_at,
+            pending,
         }
     }
 
@@ -201,16 +210,14 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// transaction, the state before it and the input reached.
     pub fn cursor(&self) -> Cursor {
         match &self.held {
-            Some((Element::Tx { offset, txid, .. }, input)) => Cursor {
-                frame: self.boundary.clone(),
-                index: self.judge.index.for_cursor(),
-                subject: self.judge.subject,
-                pending: Some(Pending {
+            Some((Element::Tx { offset, txid, .. }, input)) => self.judge.paused_cursor(
+                &self.boundary,
+                Some(Pending {
                     offset: *offset,
                     txid: *txid,
                     input: *input,
                 }),
-            },
+            ),
             _ => self.judge.cursor(&self.source.decoder),
         }
     }
