@@ -34,6 +34,10 @@ pub(crate) mod idle_gap;
 /// `tests/arch_non_exhaustive_pins_819.rs` from the log of CI's doc step.
 pub(crate) mod non_exhaustive;
 pub(crate) mod time;
+/// A paused Tokio clock held to the wall clock's pace, for the tests of a
+/// time bound over a loopback socket (#1162).
+#[cfg(test)]
+pub(crate) mod wall_paced_clock_tests;
 
 /// JavaScript's `String.prototype.trim` white space: `WhiteSpace` and
 /// `LineTerminator` (ECMA-262), Unicode's `White_Space` with U+FEFF and without

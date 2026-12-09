@@ -5,28 +5,27 @@
 //! loopback server of its own (an ephemeral port), each under two seconds.
 
 use super::*;
+use crate::util::wall_paced_clock_tests::{hold_to_wall_pace, read_head, serve_on_runtime};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 
-/// A loopback server for one exchange: reads the request's head, then hands
-/// the stream to `f`.
-fn serve(f: impl FnOnce(std::net::TcpStream) + Send + 'static) -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    std::thread::spawn(move || {
-        if let Ok((mut s, _)) = listener.accept() {
-            let mut seen = Vec::new();
-            let mut buf = [0u8; 1024];
-            while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
-                match s.read(&mut buf) {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => seen.extend_from_slice(&buf[..n]),
-                }
-            }
-            f(s);
+/// A loopback server for one exchange on the test's runtime: reads the
+/// request's head, then hands the stream to `f`. On the wall-paced clock
+/// (`crate::util::wall_paced_clock_tests`) a host that holds the thread back
+/// holds the clock, the server and the idle gap together, so only the
+/// server's waits decide.
+async fn serve<F, Fut>(f: F) -> String
+where
+    F: FnOnce(tokio::net::TcpStream) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let addr = serve_on_runtime(|mut s| async move {
+        if read_head(&mut s).await.is_some() {
+            f(s).await;
         }
-    });
+    })
+    .await;
     format!("http://{addr}/file")
 }
 
@@ -55,20 +54,24 @@ fn the_default_downloader_client_carries_no_total_1162() {
 // A file whose body arrives a byte every 100 ms for 1.5 s, five times the
 // 300 ms idle bound (the scale of a large file read steadily past 30 s under
 // the default bound): read whole.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_slow_download_that_keeps_moving_is_read_whole_1162() {
-    let url = serve(|mut s| {
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n");
+    hold_to_wall_pace();
+    let url = serve(|mut s| async move {
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
+            .await;
         for _ in 0..15 {
-            std::thread::sleep(Duration::from_millis(100));
-            let _ = s.write_all(b"a");
-            let _ = s.flush();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _ = s.write_all(b"a").await;
+            let _ = s.flush().await;
         }
-    });
+    })
+    .await;
     let d = downloader(300);
     let client = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let expected: [u8; 32] = Sha256::digest(b"aaaaaaaaaaaaaaa").into();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let got = tokio::time::timeout(
         Duration::from_secs(10),
         d.try_download(&client, &url, &expected),
@@ -82,16 +85,20 @@ async fn a_slow_download_that_keeps_moving_is_read_whole_1162() {
 
 // A file whose body stops after its head: cut by the idle gap, not left
 // waiting.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stalled_download_is_cut_by_the_idle_gap_1162() {
-    let url = serve(|mut s| {
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
-        let _ = s.flush();
-        std::thread::sleep(Duration::from_secs(5));
-    });
+    hold_to_wall_pace();
+    let url = serve(|mut s| async move {
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+            .await;
+        let _ = s.flush().await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    })
+    .await;
     let d = downloader(300);
     let client = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let err = tokio::time::timeout(
         Duration::from_secs(2),
         d.try_download(&client, &url, &[0u8; 32]),
@@ -107,20 +114,24 @@ async fn a_stalled_download_is_cut_by_the_idle_gap_1162() {
 // 400 ms gap, its body 250 ms after it (500 ms from the request, past the gap
 // counted from the send), is read whole; the same head followed by a body
 // that stalls is cut by the gap.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_answers_head_moves_the_idle_clock_1162() {
-    let url = serve(|mut s| {
-        std::thread::sleep(Duration::from_millis(250));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n");
-        let _ = s.flush();
-        std::thread::sleep(Duration::from_millis(250));
-        let _ = s.write_all(b"abc");
-        let _ = s.flush();
-    });
+    hold_to_wall_pace();
+    let url = serve(|mut s| async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
+            .await;
+        let _ = s.flush().await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let _ = s.write_all(b"abc").await;
+        let _ = s.flush().await;
+    })
+    .await;
     let d = downloader(400);
     let client = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let expected: [u8; 32] = Sha256::digest(b"abc").into();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let got = tokio::time::timeout(
         Duration::from_secs(10),
         d.try_download(&client, &url, &expected),
@@ -131,12 +142,15 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
     assert_eq!(got.data, b"abc");
     assert!(started.elapsed() >= Duration::from_millis(450));
 
-    let url = serve(|mut s| {
-        std::thread::sleep(Duration::from_millis(250));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n");
-        let _ = s.flush();
-        std::thread::sleep(Duration::from_secs(5));
-    });
+    let url = serve(|mut s| async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
+            .await;
+        let _ = s.flush().await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    })
+    .await;
     let err = tokio::time::timeout(
         Duration::from_secs(3),
         d.try_download(&client, &url, &[0u8; 32]),
@@ -152,16 +166,17 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
 // connection `NeverSent`, a stall past the gap `MayHaveBeenReceived`, each in
 // the words of before; a host's 404 and a content hash that does not match
 // stay `Error::OverlayError`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_downloader_answers_the_one_class_for_every_fault_98() {
     use crate::TransportFault::{MayHaveBeenReceived, NeverSent, RateLimited};
+    hold_to_wall_pace();
     let d = downloader(300);
     let client =
         build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let answer = |head: &'static str| {
-        serve(move |mut s| {
-            let _ = s.write_all(head.as_bytes());
-            let _ = s.flush();
+        serve(move |mut s| async move {
+            let _ = s.write_all(head.as_bytes()).await;
+            let _ = s.flush().await;
         })
     };
     let closed = {
@@ -191,7 +206,7 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
             429,
         ),
     ] {
-        let url = answer(head);
+        let url = answer(head).await;
         let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
         let words = format!("HTTP {code}");
         assert!(
@@ -200,24 +215,27 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
             "{err:?}"
         );
     }
-    let url = serve(|mut s| {
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
-        let _ = s.flush();
-        std::thread::sleep(Duration::from_secs(5));
-    });
+    let url = serve(|mut s| async move {
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+            .await;
+        let _ = s.flush().await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    })
+    .await;
     let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
     assert!(
         matches!(&err, Error::TransportFault { fault: MayHaveBeenReceived, status: None, detail }
             if detail.ends_with("sent or received no byte for 300 ms")),
         "{err:?}"
     );
-    let url = answer("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+    let url = answer("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
     let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
     assert_eq!(
         err,
         Error::OverlayError(format!("HTTP 404 Not Found from {url}"))
     );
-    let url = answer("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc");
+    let url = answer("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await;
     let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
     assert_eq!(
         err,
@@ -227,15 +245,19 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
 
 // A body cut on the way is a fault of the way (#98): `MayHaveBeenReceived`
 // in the chunk read's words.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
+    hold_to_wall_pace();
     let d = downloader(2_000);
     let client =
         build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
-    let url = serve(|mut s| {
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
-        let _ = s.flush();
-    });
+    let url = serve(|mut s| async move {
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+            .await;
+        let _ = s.flush().await;
+    })
+    .await;
     let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
     assert!(
         matches!(&err, Error::TransportFault { fault: crate::TransportFault::MayHaveBeenReceived, status: None, detail }
