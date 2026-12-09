@@ -8,4 +8,12 @@ test phases summed, a fate `c` caught, `u` unviable, `m` missed, `t` timeout, `n
 the shard never reached it. Each run also holds each surface's recorded shard count
 (`shards`) and the positions of the two entries of each mutant the tool listed twice
 (`duplicates`, the first kept; one source compiled under two module paths). No name, path
-of a runner or log is kept.
+of a runner or log is kept. Each run's `stage_one_baselines` gives each of its stage-one
+sets (the values of `stage_one_set`) the worst baseline `[build, test]` seconds recorded for
+it over the run's shards, which bound a stage-one timeout's re-run in its own set.
+
+`probe_canary_rerun.json`: the probe of the diff `db0c2365..cc2c2e95` (run 48334896167,
+2026-12-09, the BEEF surface), cut from its seven shards' artifacts for
+`CanaryReplayOfItsTimeouts`: each shard's stage-one passes in order, each its baseline
+`[build, test]` seconds and every mutant `[fate, build, test]` in the tool's order, a fate as
+above. No name, path of a runner or log is kept.
