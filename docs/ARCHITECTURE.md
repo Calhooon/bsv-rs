@@ -270,7 +270,9 @@ crate-private module `primitives::random`), with `rand` 0.10 a development depen
 The `websocket` feature's `tokio-tungstenite` is then on its 0.30 line (tungstenite 0.30, on
 sha1 0.11, rand 0.10 and thiserror 2), and this crate's own `thiserror` on 2: the sha1, digest,
 block-buffer, crypto-common, cpufeatures, getrandom, rand_core and rand pairs close, and no
-thiserror pair opens. What is left is the four rows of `docs/duplicate-versions.txt`, each
+thiserror pair opens. hyper-util 0.1.22 then asks system-configuration 0.8, which closes the
+core-foundation pair, and takes windows-registry 0.101, which opens a `windows-link` pair (0.2 and
+0.101) in `all` and `native`. What is left is the four rows of `docs/duplicate-versions.txt`, each
 waiting on a release of another crate.
 
 **Semver.** `cargo-semver-checks` on every pull request that changes code,
