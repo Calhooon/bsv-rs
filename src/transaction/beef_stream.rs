@@ -727,4 +727,25 @@ pub struct AsyncStreamVerifier {
     /// txid-only, when it was read (bsv-rs#1296,
     /// [`AsyncStreamVerifier::last_entry_spend`]).
     last_spend: Option<(Hash32, Option<Hash32>, bool)>,
+    /// Terminal once a verdict is reached: a [`run`](AsyncStreamVerifier::run)
+    /// that reaches a verdict keeps it here, and every later `run` answers that
+    /// same verdict and reads no more, as the synchronous reader latches its
+    /// verdict (#1512). A retryable error (the source or the header lookup)
+    /// is not a verdict and is not kept here.
+    verdict: Option<Verdict>,
+    /// An element decoded but not yet folded when a retryable header-lookup
+    /// error paused its fold (its `from`, the input a resumed reading reached
+    /// in it, beside it): the next `run` re-asks the tracker and folds it,
+    /// never re-decoding it, so the read stays aligned (#1512).
+    unfolded: Option<(Element, u32)>,
+    /// The current chunk's unread bytes, kept when a retryable error paused the
+    /// reading mid-chunk: the next `run` resumes at the right byte rather than
+    /// skipping to the next chunk and losing an element (#1512).
+    remainder: Option<Vec<u8>>,
+    /// The frame before the element in hand: after the last element folded, as
+    /// [`StreamVerifier`]'s own boundary is. A [`cursor`](AsyncStreamVerifier::cursor)
+    /// taken while an element is held for a retryable error (`unfolded`) stands
+    /// here, before that element, with the input it reached, so a resume
+    /// re-reads it rather than skipping it (#1512).
+    boundary: Frame,
 }

@@ -7,8 +7,8 @@ use crate::transaction::chain_tracker::{ChainTracker, ChainTrackerError};
 
 use super::evaluation::Evaluation;
 use super::{
-    display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Hash32, Judge,
-    LastEntrySpend, Step, Verdict,
+    display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Frame, Hash32,
+    Judge, LastEntrySpend, Pending, Step, Verdict,
 };
 
 // ---------------------------------------------------------------------------
@@ -49,36 +49,45 @@ impl fmt::Display for AsyncVerifyError {
 impl std::error::Error for AsyncVerifyError {}
 
 impl AsyncStreamVerifier {
-    /// A reader at the start of a stream (see [`StreamVerifier::new`](super::StreamVerifier::new)).
-    pub fn new(subject: Option<Hash32>) -> Self {
+    /// A reader of `decoder` and `judge` whose reading stands at `boundary`
+    /// (the frame before the element the next `run` reads): the one field-init
+    /// of the three constructors, as `StreamVerifier`'s `from_parts` is theirs.
+    fn from_parts(decoder: BeefDecoder, judge: Judge, boundary: Frame) -> Self {
         Self {
-            decoder: BeefDecoder::new(),
-            judge: Judge::new(subject, BeefIndex::new()),
+            decoder,
+            judge,
             evaluation: Evaluation::NONE,
             last_spend: None,
+            verdict: None,
+            unfolded: None,
+            remainder: None,
+            boundary,
         }
+    }
+
+    /// A reader at the start of a stream (see [`StreamVerifier::new`](super::StreamVerifier::new)).
+    pub fn new(subject: Option<Hash32>) -> Self {
+        Self::from_parts(
+            BeefDecoder::new(),
+            Judge::new(subject, BeefIndex::new()),
+            Frame::start(),
+        )
     }
 
     /// The same for the BEEF's structure alone.
     pub fn structure_only(subject: Option<Hash32>) -> Self {
-        Self {
-            decoder: BeefDecoder::new(),
-            judge: Judge::new(subject, BeefIndex::structure_only()),
-            evaluation: Evaluation::NONE,
-            last_spend: None,
-        }
+        Self::from_parts(
+            BeefDecoder::new(),
+            Judge::new(subject, BeefIndex::structure_only()),
+            Frame::start(),
+        )
     }
 
     /// A reader resumed from a cursor; the source continues at
     /// [`Cursor::offset`].
     pub fn resume(cursor: Cursor) -> Self {
         let (frame, judge) = Judge::resumed(cursor);
-        Self {
-            decoder: BeefDecoder::at(frame),
-            judge,
-            evaluation: Evaluation::NONE,
-            last_spend: None,
-        }
+        Self::from_parts(BeefDecoder::at(frame.clone()), judge, frame)
     }
 
     /// Whether an unproven entry of the bundle spends its last full
@@ -90,95 +99,206 @@ impl AsyncStreamVerifier {
         self.judge.index.last_entry_spend(self.last_spend)
     }
 
-    /// The state after the elements read so far: meaningful between two
-    /// elements, so take it only when [`run`](Self::run) has returned.
+    /// The state after the elements read so far, or, paused mid-element for a
+    /// retryable error, the state before that element and the input it reached,
+    /// as [`StreamVerifier::cursor`](super::StreamVerifier::cursor) is at a
+    /// pause. A resume from it re-reads the held element rather than skipping
+    /// it (#1512), so it is faithful whether `run` returned a verdict or a
+    /// retryable error.
     pub fn cursor(&self) -> Cursor {
-        self.judge.cursor(&self.decoder)
+        match &self.unfolded {
+            // A transaction a retryable error paused before its fold: the frame
+            // and the index stand before it (`boundary`), and the pending names
+            // it and the input its scripts resume from (its scripts have not
+            // run; `from` is 0 unless this reading itself resumed into it).
+            Some((Element::Tx { offset, txid, .. }, from)) => self.judge.paused_cursor(
+                &self.boundary,
+                Some(Pending {
+                    offset: *offset,
+                    txid: *txid,
+                    input: *from,
+                }),
+            ),
+            // A BUMP a retryable root lookup paused: it carries no input, so the
+            // frame stands before it and a resume re-reads it whole. (Only a
+            // BUMP or an unproven transaction reaches the tracker and so is ever
+            // held here; any other element carries no input.)
+            Some(_) => self.judge.paused_cursor(&self.boundary, None),
+            // Between two elements (a verdict reached, or a retryable error in a
+            // release the index already holds): the decoder stands at a
+            // boundary and the index carries the held set, so a resume re-drains
+            // it. The reading before the first fold stands at the boundary too.
+            None => self.judge.cursor(&self.decoder),
+        }
     }
 
     /// Reads the source to its end, asking `tracker` for each BUMP's root as
     /// it streams.
+    ///
+    /// Terminal once it reaches a verdict: a later `run` answers that same
+    /// verdict and reads no more, as the synchronous reader latches its
+    /// verdict (#1512). A retryable error (the source or the header lookup
+    /// failed) is not a verdict: `run` may be driven again on the same
+    /// verifier and source, and the reading resumes at the byte it paused on.
     pub async fn run<S: AsyncByteSource>(
         &mut self,
         source: &mut S,
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
-        // A cursor taken between a release and its fold.
+        // Terminal: a re-drive re-answers the verdict and reads nothing.
+        if let Some(verdict) = &self.verdict {
+            return Ok(verdict.clone());
+        }
+        // A release a retryable error paused (the inner release below, or a
+        // cursor taken between a release and its fold). A held element a fold
+        // error paused is folded in the loop, so this runs ahead of it, over
+        // the transactions ready before it, as it did before the pause.
         if let Some(verdict) = self.release_all(tracker).await? {
-            return Ok(verdict);
+            return Ok(self.latch(verdict));
         }
         loop {
-            let chunk = source
-                .next_chunk()
-                .await
-                .map_err(AsyncVerifyError::Source)?;
-            let Some(chunk) = chunk else {
-                if let Err(r) = self.decoder.finish() {
-                    return Ok(r.into());
-                }
-                return Ok(self.judge.conclude(&self.decoder));
+            // The chunk a retryable error paused in (its unread remainder),
+            // else the next chunk.
+            let chunk = if let Some(remainder) = self.remainder.take() {
+                remainder
+            } else {
+                let Some(chunk) = source
+                    .next_chunk()
+                    .await
+                    .map_err(AsyncVerifyError::Source)?
+                else {
+                    if let Err(r) = self.decoder.finish() {
+                        return Ok(self.latch(r.into()));
+                    }
+                    let verdict = self.judge.conclude(&self.decoder);
+                    return Ok(self.latch(verdict));
+                };
+                chunk
             };
             let mut input = chunk.as_slice();
             loop {
-                let step = match self.decoder.next_raw(&mut input) {
-                    Ok(step) => step,
-                    Err(r) => return Ok(r.into()),
-                };
-                if let Err(r) = self.judge.check_named_subject(&self.decoder) {
-                    return Ok(r.into());
-                }
-                let folded = match step {
-                    Step::NeedMore | Step::Done => break,
-                    Step::Element(Element::Bump(bump)) => {
-                        let carried = match u32::try_from(bump.block_height) {
-                            Ok(height) => tracker
-                                .is_valid_root_for_height(&display_hex(&bump.root), height)
-                                .await
-                                .map_err(AsyncVerifyError::Headers)?,
-                            Err(_) => false,
-                        };
-                        self.judge.index.fold_bump_decoded(&bump, carried)
+                // The element to fold: a held one a retryable error paused
+                // before its fold (re-asked of the tracker, never re-decoded),
+                // else the next decoded element.
+                let (element, from) = if let Some(held) = self.unfolded.take() {
+                    held
+                } else {
+                    let step = match self.decoder.next_raw(&mut input) {
+                        Ok(step) => step,
+                        Err(r) => return Ok(self.latch(r.into())),
+                    };
+                    if let Err(r) = self.judge.check_named_subject(&self.decoder) {
+                        return Ok(self.latch(r.into()));
                     }
-                    Step::Element(other) => {
-                        // Peek the earliest held spender before the fold wakes
-                        // its waiters (bsv-rs#1296); see the sync reader. The
-                        // dup flag marks a repeated last-written txid.
-                        if let Some(candidate) = self.judge.index.candidate_for(&other) {
-                            self.last_spend = Some(candidate);
+                    let element = match step {
+                        Step::NeedMore | Step::Done => break,
+                        Step::Element(element) => element,
+                    };
+                    // The spend candidate and the input a resumed reading
+                    // reached are read once, before the fold's tracker call
+                    // (which may pause): a re-drive folds the held element
+                    // without re-reading them (bsv-rs#1296; see the sync
+                    // reader). The dup flag marks a repeated last-written txid.
+                    let from = match &element {
+                        Element::Bump(_) => 0,
+                        other => {
+                            if let Some(candidate) = self.judge.index.candidate_for(other) {
+                                self.last_spend = Some(candidate);
+                            }
+                            self.judge.start_of(other)
                         }
-                        let from = self.judge.start_of(&other);
-                        // An unproven transaction's spends read the mining
-                        // tip.
-                        let tip = if self.judge.index.check_spends
-                            && matches!(
-                                &other,
-                                Element::Tx {
-                                    bump_index: None,
-                                    ..
-                                }
-                            ) {
-                            tracker
-                                .mining_tip()
-                                .await
-                                .map_err(AsyncVerifyError::Headers)?
-                        } else {
-                            None
-                        };
-                        self.judge
-                            .index
-                            .fold_checked_from(&other, from, &mut || false, &self.evaluation, tip)
-                            .map(|_| ())
+                    };
+                    (element, from)
+                };
+                // Fold the element; a retryable header-lookup error keeps it
+                // and the chunk's unread remainder so the next `run` resumes
+                // at the right byte. A fold refusal is a terminal verdict.
+                let folded = match self.fold_element(&element, from, tracker).await {
+                    Ok(folded) => folded,
+                    Err(e) => {
+                        self.unfolded = Some((element, from));
+                        self.remainder = Some(input.to_vec());
+                        return Err(e);
                     }
                 };
-                if let Err(stop) = folded {
-                    return Ok(stop.into());
+                if let Some(verdict) = folded {
+                    return Ok(self.latch(verdict));
                 }
-                // The held transactions this element released.
-                if let Some(verdict) = self.release_all(tracker).await? {
-                    return Ok(verdict);
+                // The element folded: the decoder now stands at the boundary
+                // after it, which a cursor taken at the next element's pause
+                // stands at (the frame does not advance over a held element or a
+                // release).
+                self.boundary = self.decoder.frame.clone();
+                // The held transactions this element released. A retryable
+                // error keeps the remainder so the next `run` resumes the chunk
+                // after the top release above re-folds the waiters.
+                let woken = match self.release_all(tracker).await {
+                    Ok(woken) => woken,
+                    Err(e) => {
+                        self.remainder = Some(input.to_vec());
+                        return Err(e);
+                    }
+                };
+                if let Some(verdict) = woken {
+                    return Ok(self.latch(verdict));
                 }
             }
         }
+    }
+
+    /// Keeps `verdict` as the terminal state and answers it, so a later `run`
+    /// never reads past a verdict.
+    fn latch(&mut self, verdict: Verdict) -> Verdict {
+        self.verdict = Some(verdict.clone());
+        verdict
+    }
+
+    /// Asks the tracker for a decoded element's context and folds it in:
+    /// `Ok(None)` when it folds, `Ok(Some(verdict))` when the fold refuses (a
+    /// terminal verdict), and a retryable `Err` when the header lookup fails,
+    /// the element left for the caller to re-fold. The element is borrowed, so
+    /// a retryable error loses nothing.
+    async fn fold_element(
+        &mut self,
+        element: &Element,
+        from: u32,
+        tracker: &dyn ChainTracker,
+    ) -> Result<Option<Verdict>, AsyncVerifyError> {
+        let folded = match element {
+            Element::Bump(bump) => {
+                let carried = match u32::try_from(bump.block_height) {
+                    Ok(height) => tracker
+                        .is_valid_root_for_height(&display_hex(&bump.root), height)
+                        .await
+                        .map_err(AsyncVerifyError::Headers)?,
+                    Err(_) => false,
+                };
+                self.judge.index.fold_bump_decoded(bump, carried)
+            }
+            other => {
+                // An unproven transaction's spends read the mining tip.
+                let tip = if self.judge.index.check_spends
+                    && matches!(
+                        other,
+                        Element::Tx {
+                            bump_index: None,
+                            ..
+                        }
+                    ) {
+                    tracker
+                        .mining_tip()
+                        .await
+                        .map_err(AsyncVerifyError::Headers)?
+                } else {
+                    None
+                };
+                self.judge
+                    .index
+                    .fold_checked_from(other, from, &mut || false, &self.evaluation, tip)
+                    .map(|_| ())
+            }
+        };
+        Ok(folded.err().map(Into::into))
     }
 }
 
