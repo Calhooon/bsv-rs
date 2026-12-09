@@ -1148,8 +1148,8 @@ fn a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705() {
     let gone = nightly.replacen("      probe_file:\n", "      probe:\n", 1);
     assert!(probe_errors(&gone).contains(&"nightly.yml: no `probe_file` dispatch input".to_owned()));
     let on = nightly.replacen(
-        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep a shard at or under 40 of its mutants, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
-        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep a shard at or under 40 of its mutants, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep each expected within 40 minutes at its surface's minutes a mutant, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep each expected within 40 minutes at its surface's minutes a mutant, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
         1,
     );
     assert_eq!(

@@ -418,10 +418,11 @@ default) names one measured file: the plan's mode is `probe`, the file alone,
 the reach rule and the record unread and the lockfile resolved in the pin job.
 The plan counts the file's mutants by the shard's own command with `--list`
 alone, nothing built, and cuts them into shards as a probe of a diff's are (at
-most 40 a shard, `PROBE_SHARD_MUTANTS`, #1183; a file of no mutant no shard,
+most `probe_shard_mutants` a shard, #1183; a file of no mutant no shard,
 the score green and saying so); the score job judges the shards as a night's,
 names red every shard of the plan that did not run to its end, as a probe of a
-diff's (below), and writes no `mutation-record`, so no night carries from a
+diff's (below), reads the floors where the measured commit holds them (below,
+"The floors at an older commit"), and writes no `mutation-record`, so no night carries from a
 probe; the fuzz
 stage and the full-set dispatch on `main` skip (`tests/arch_nightly_cap.rs`
 pins the input and the two conditions). A probe is the smallest run that
@@ -446,12 +447,28 @@ green there with nothing built. Otherwise the plan (`--probe-base`, mode `probe`
 the diff beside `plan.json` with its digest and counts each surface's mutants
 on it (and the `rest` surface's, below) by the shard's own command with
 `--in-diff` and `--list` alone, nothing built (about two seconds a surface),
-then gives each surface as many shards as keep a shard at or under 40 of them
-(`PROBE_SHARD_MUTANTS`, #1183) and none to a surface the diff gives no mutant.
-A probe's shard is bounded at 60 minutes: run 48090593272 ran 42 BEEF mutants
-in 44 minutes of its run step beside 4 of setup, so 40 is expected inside the
-hour, where a diff's 126 BEEF mutants in one shard (runs 48073817919 and
-48090627157) were cancelled at the hour with none run. Each shard lists its
+then gives each surface as many shards as keep each expected within 40
+minutes at the surface's minutes a mutant (`PROBE_MINUTES_PER_MUTANT`,
+`probe_shard_mutants`, #1183) and none to a surface the diff gives no mutant.
+A probe's shard is bounded at 60 minutes, and sized for 40, the third left to
+a slower runner. The figure is a budget of minutes a mutant and not one count
+for every surface because a shard's cost is its mutants': a mutant stage one
+leaves alive, or one that times out, runs the whole set (about 20 minutes a
+time on the BEEF surface), so the same count is an hour on one surface and a
+quarter of it on another. Each surface's figure is the larger of the slowest
+probe shard recorded and the surface's own rate in the last complete
+measurement in `docs/census` (`derived_shards`' `per_mutant`, which the
+scripts' tests hold the table to), whole job minutes over mutants so the setup
+is inside. The slowest probe shard recorded is run 48208014598's: the diff's
+126 BEEF mutants cut into four shards of 32, 32, 31 and 31 (at most 40 a shard
+until then) ended in 44, 21 and 50 minutes, and shard 0/4 was cancelled at the
+hour with its 32 mutants unfinished, so at least 1.875 minutes a mutant; the
+substrates surface's measured 2.19 is the one above it, and the `rest` surface,
+which spans every module, takes the largest. At 1.875 a shard holds 21 mutants
+(39.4 minutes), so that range is six shards of 21; at 2.2, 18. Before that,
+run 48090593272 ran 42 BEEF mutants in 48 minutes, and a diff's 126 BEEF
+mutants in one shard (runs 48073817919 and 48090627157) were cancelled at the
+hour with none run. Each shard lists its
 candidates by cargo-mutants' own `--in-diff` of the diff (27.1.0), one of the
 round-robin shards of that listing, then runs the two stages and the lone
 re-run as a night's shard does. The score job lists each missed mutant (its
@@ -463,8 +480,25 @@ its digest, and is red only on missing or broken evidence: a shard of the plan
 that did not run to its end (no evidence, a record stopped by its deadline, or
 one without the `finished` mark a shard writes when it ends, which a job
 cancelled or timed out at its limit never writes) is named red with the count
-of its mutants not judged, its files read `UNFINISHED`, and the probe never
-reads as nothing missed. A diff whose lines meet no mutant runs no shard and
+of its mutants not judged (`CANCELLED` where its job ended first, `NOT JUDGED`
+where its own deadline stopped it), its files read `UNFINISHED`, the finished
+shards' scores printed beside it, and the probe never reads as nothing missed.
+
+**The floors at an older commit.** The score step reads the floors from the
+measured commit's `docs/ratchets/tree.json`. A commit older than the record's
+split into `docs/ratchets/` holds them in `docs/ratchets.json`, the same
+`mutation_floors` member, which the step reads in its place and names. A
+probe of a diff judges no floor: its header says `Floors: none judged (a probe
+of a diff judges no floor).` A probe of a file at a commit holding neither
+record reads none: it prints every finished shard's scores under `floors: not
+read at this commit (<why>)`, judges no row against a floor, and is not red
+for that reason (`floors_at_commit`). That leniency is a probe's alone: a
+night, a complete run, one surface of it, or a run with no plan, at a commit
+holding neither record, is red with `no floors record: neither ... is at this
+commit`, since a run meant to judge the floors never passes without reading
+them. Run 48208014598 probed a range whose
+commit predates the split and printed no score at all, the step failing on
+`No such file or directory: 'docs/ratchets/tree.json'`. A diff whose lines meet no mutant runs no shard and
 the score says so, green. No record is written, and the fuzz stage, both
 full-set dispatches and the bench skip.
 
@@ -534,7 +568,7 @@ secrets (the dependents' read token, the bench's corpus token), skip under
 either probe.
 
 A probe holds one slot a shard of its plan (each surface's, the `rest`
-surface's among them, at most 40 of its mutants a shard), and its shards run at
+surface's among them, at most its `probe_shard_mutants` a shard), and its shards run at
 most the run's `max_parallel` at once (the window's figure, or the dispatch's
 `heavy_max_parallel`), split into the window's waves and a tail as a night's
 are. The count of its shards has no bound of its own: a probe of more mutants
@@ -561,10 +595,10 @@ survivors of stage one, each running the whole set for about 222 seconds. Sixty
 is four times the longest green probe and ends such a probe inside the hour;
 a timed-out probe's evidence is what its upload step reached, and the score
 names the shard red (#1183). A probe, of a diff or of a file, is cut into
-shards of at most 40 of its mutants (`PROBE_SHARD_MUTANTS`), so a shard is
-expected inside the hour whatever the size of its diff or file; a shard whose
-mutants run slower than that still ends at the hour, named red, its mutants
-not judged.
+shards each expected within 40 minutes at its surface's minutes a mutant
+(`PROBE_MINUTES_PER_MUTANT`, above), so a shard is expected inside the hour
+whatever the size of its diff or file; a shard whose mutants run slower than
+that still ends at the hour, named red, its mutants not judged.
 
 The lone re-runs use copied source trees, with `--in-place` absent; the stages
 run in place (above). Both copies and build products are under the runner's
