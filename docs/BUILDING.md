@@ -1,0 +1,43 @@
+# Build, gate and records
+
+How the crate is built and checked, for whoever changes it. The
+[README](../README.md) links here; the rules are the root
+[CLAUDE.md](../CLAUDE.md).
+
+```sh
+cargo build --examples --all-features
+cargo test --test readme_examples --test merkle_path_lone_leaf --test script_work_budget --all-features
+cargo fmt --all -- --check
+```
+
+`tools/gates/run` runs on a contributor's machine the gates of `ci.yml`'s
+`test`, `lint`, `checks` and `semver` jobs, each by its step's own command
+(`--fast` for the gates that need no cargo; `CLAUDE.md`, "Checking a
+change"); the required checks it cannot run, `dependents` and
+`sibling-judge`, it names with `--list`.
+
+[.github/workflows/ci.yml](../.github/workflows/ci.yml) is the required set and
+the only workflow a push or a pull request starts: the tests, `lint`
+(formatting, clippy, deny, the ratchet and the Python scripts' ruff and
+mypy as steps), `checks` (vectors, the
+fixtures, the front page, the Release page script's tests, the secrets scan, Documentation and the combined wasm32 slice as
+steps) and the line checks, exactly the contexts the line's protection
+requires; each gate step prints its own `PASS` or `FAIL` line and the job's
+last step names every gate that failed. The checks that judge something other than the commit
+run on dispatch and before every tag, each in its own workflow: [bench.yml](../.github/workflows/bench.yml) (the benchmark
+build and the scoreboard on tags; regression comparisons on branch dispatches),
+[msrv.yml](../.github/workflows/msrv.yml),
+[features.yml](../.github/workflows/features.yml) (each feature alone, the
+other wasm32 slices, the tests on a 32-bit target and the tests with each of the
+unstable `a8-read-in-place` and `a8-numbers` on), [machete.yml](../.github/workflows/machete.yml) (unused
+dependencies) and [docs.yml](../.github/workflows/docs.yml) (workflow lint).
+The `checks` job's Documentation step runs `cargo doc --no-deps --all-features`
+with warnings denied (#515), then every item, private ones too, under
+rustdoc's own lint group (#1337).
+The CI badge reads `ci.yml` on `main`; a run cancelled because
+a newer push superseded it is never a red.
+`ci.yml` checks out the pinned external conformance corpus for the `checks` job's vectors step;
+a local run without that corpus can skip those tests and is not conformance
+evidence.
+[RELEASING.md](../RELEASING.md) defines the machine gate and trusted publication
+from tags. [CHANGELOG.md](../CHANGELOG.md) holds release and API migration notes.

@@ -1,14 +1,15 @@
 //! # bsv-rs
 //!
-//! A Rust SDK for BSV: cryptographic primitives, the Bitcoin Script
-//! interpreter, transactions with BEEF/SPV, BRC-42 wallets, BRC-103 mutual
-//! authentication, and the overlay network (SHIP/SLAP/STEAK), with storage,
-//! registry, key-value and identity clients on top. It is a reference-parity
-//! port of the TypeScript `@bsv/sdk` (cross-checked against the Go SDK),
-//! pinned by shared test vectors and the `ts-stack` conformance corpus, and it
-//! builds for `wasm32-unknown-unknown` (Cloudflare Workers, browsers).
+//! A zero-`unsafe` Rust SDK for BSV whose Script interpreter is checked against
+//! a Lean specification of the node before every release: keys and cryptography,
+//! Script, transactions, streaming BEEF and SPV, BRC-100 wallets, BRC-103
+//! authentication and overlay clients (SHIP, SLAP), with storage, registry,
+//! key-value and identity clients on top, on native targets and `wasm32`
+//! (`wasm32-unknown-unknown`: Cloudflare Workers, browsers). It reads and writes
+//! what the TypeScript and Go SDKs do, held to shared test vectors and the
+//! `ts-stack` conformance corpus, and states each difference.
 //!
-//! The README (`README.md`) is the guide: every code block in it is a file
+//! The README (`README.md`) is the guide: every Rust block in it is a file
 //! under `examples/` that CI compiles. Each module carries its own docs.
 //!
 //! ## Feature flags

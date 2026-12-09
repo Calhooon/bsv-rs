@@ -5,7 +5,7 @@
 //! The README ships inside every published crate and is frozen there: crates.io's page for 0.8.6
 //! read "0.7.1" and `=0.7.1` through seven releases. So the text before `## Examples` names no
 //! version; the install line is `cargo add` without one; each factual sentence of the first screen
-//! (everything before `## Install`) carries a marker, `<!-- F1 -->` and on, and the marker's
+//! (everything before `## Interoperability`) carries a marker, `<!-- F1 -->` and on, and the marker's
 //! producer below reads the tree ON THIS LINE and says what the sentence may say (its numbers, its
 //! names). A sentence whose producer this line lacks fails here, so it is absent from this line's
 //! README with its producer (D3); a number on the first screen without a marker fails; a marker
@@ -48,8 +48,19 @@ use std::path::PathBuf;
 const INSTALL: &str = "cargo add bsv-rs --features transaction,wallet";
 /// The first screen's bound in lines (the brief's 45).
 const FIRST_SCREEN_LINES: usize = 45;
-/// The heading that ends the first screen, and the one that ends the version-free text.
-const INSTALL_HEADING: &str = "## Install";
+/// The bound on the first screen's prose, in words: the words a reader reads outside the fenced
+/// code, the markers and the link targets left out.
+const FIRST_SCREEN_WORDS: usize = 350;
+/// The bound on one reason to choose the crate, in words, and on how many there are.
+const REASON_WORDS: usize = 45;
+const REASONS: usize = 6;
+/// The bound on the whole page, in lines: a page a reader finishes.
+const PAGE_LINES: usize = 250;
+/// The heading of the reasons, the heading of the install line and the quick start, the heading
+/// that ends the first screen, and the one that ends the version-free text.
+const REASONS_HEADING: &str = "## Why bsv-rs";
+const INSTALL_HEADING: &str = "## Quick start";
+const FIRST_SCREEN_END: &str = "## Interoperability";
 const EXAMPLES_HEADING: &str = "## Examples";
 
 fn root() -> PathBuf {
@@ -78,9 +89,54 @@ fn before<'a>(text: &'a str, heading: &str) -> &'a str {
     panic!("README.md has no `{heading}` line");
 }
 
-/// The first screen: everything before `## Install`.
+/// The first screen: everything before `## Interoperability`, the title, the positioning line,
+/// the reasons and the quick start.
 fn first_screen(readme: &str) -> &str {
-    before(readme, INSTALL_HEADING)
+    before(readme, FIRST_SCREEN_END)
+}
+
+/// The lines of a text outside its fenced code blocks, with their line numbers from 1: the
+/// code of a block is an example file's (`tests/readme_examples.rs`), not a sentence.
+fn prose_lines(text: &str) -> Vec<(usize, &str)> {
+    let mut fenced = false;
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if !fenced {
+            out.push((n + 1, line));
+        }
+    }
+    out
+}
+
+/// The words a reader reads on a line: its markers and its link targets left out, its code
+/// spans counted as words.
+fn reader_words(line: &str) -> usize {
+    let mut text = String::new();
+    let mut rest = line;
+    loop {
+        let comment = rest.find("<!--");
+        let target = rest.find("](");
+        let Some(at) = [comment, target].into_iter().flatten().min() else {
+            text.push_str(rest);
+            break;
+        };
+        text.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let skip = if Some(at) == comment {
+            tail.find("-->").map(|e| e + 3)
+        } else {
+            text.push(']');
+            tail.find(')').map(|e| e + 1)
+        };
+        rest = &tail[skip.unwrap_or(tail.len())..];
+    }
+    text.split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .count()
 }
 
 /// A line's prose: HTML comments, inline code and link targets removed (a number inside a URL,
@@ -1173,180 +1229,361 @@ fn performance_unit(prose: &str) -> Option<&'static str> {
     None
 }
 
+/// The lines of `docs/public-surface.txt` that hold `needle`, or the refusal: an item a
+/// sentence names is public on this line.
+fn public_item(needle: &str) -> Result<(), String> {
+    require(
+        &read("docs/public-surface.txt")?,
+        needle,
+        "docs/public-surface.txt",
+    )
+}
+
+/// A test file of `tests/` that exists on this line and holds `needle`: the test a sentence
+/// rests on (the Test Suite runs every file of `tests/`, `tests/arch_ci_runs_every_test.rs`).
+fn test_file(name: &str, needle: &str) -> Result<(), String> {
+    let file = format!("tests/{name}");
+    require(&read(&file)?, needle, &file)
+}
+
+/// `Cargo.toml`'s `[lints.<table>]` holds `key = "<level>"`.
+fn lint_level(table: &str, key: &str, level: &str) -> Result<(), String> {
+    let manifest = read("Cargo.toml")?;
+    let section = manifest
+        .split(&format!("\n[lints.{table}]\n"))
+        .nth(1)
+        .ok_or_else(|| format!("Cargo.toml has no [lints.{table}]"))?;
+    let section = section.split("\n[").next().unwrap_or(section);
+    let want = format!("{key} = \"{level}\"");
+    if section.lines().any(|l| l.trim() == want) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Cargo.toml's [lints.{table}] does not hold `{want}`"
+        ))
+    }
+}
+
+/// The feature names of `Cargo.toml`'s `[features]`.
+fn manifest_features() -> Result<BTreeSet<String>, String> {
+    let manifest = read("Cargo.toml")?;
+    let section = manifest
+        .split("\n[features]\n")
+        .nth(1)
+        .ok_or("Cargo.toml has no [features]")?;
+    let section = section.split("\n[").next().unwrap_or(section);
+    Ok(section
+        .lines()
+        .filter_map(|l| l.split_once(" = ").map(|(k, _)| k.trim().to_string()))
+        .filter(|k| !k.is_empty() && !k.starts_with('#'))
+        .collect())
+}
+
+/// The corpus total pinned in `tests/conformance_scripts.rs`, checked out at a pinned commit and
+/// run by a job of `ci.yml` with the corpus present.
+fn corpus_total() -> Result<u64, String> {
+    let file = "tests/conformance_scripts.rs";
+    let text = read(file)?;
+    let total = pinned_after(&text, "vectors.len(),", file)?;
+    let accounted = pinned_after(
+        &text,
+        "summary.run + summary.unsupported_total() + summary.skipped.len(),",
+        file,
+    )?;
+    if total != accounted {
+        return Err(format!(
+            "{file} pins {total} vectors and accounts for {accounted}"
+        ));
+    }
+    let ci = read(".github/workflows/ci.yml")?;
+    let at = ci
+        .find("repository: bsv-blockchain/ts-stack")
+        .ok_or("ci.yml checks out no ts-stack corpus")?;
+    let pinned = ci[at..].lines().take(4).any(|l| {
+        l.trim().strip_prefix("ref: ").is_some_and(|r| {
+            r.trim().len() == 40 && r.trim().chars().all(|c| c.is_ascii_hexdigit())
+        })
+    });
+    if !pinned {
+        return Err("ci.yml checks out the ts-stack corpus at no pinned commit".into());
+    }
+    // the corpus is run, not only checked out: a job runs the test (R5) with the corpus
+    // present, or the test skips and passes (the strength re-read's F-4: `ci.yml`'s
+    // `BSV_CONFORMANCE_DIR` and its `META.json` check; T9)
+    let job = judging_job("--test conformance_scripts", "runs the corpus")?;
+    for needle in [
+        "BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance",
+        "test -f \"$BSV_CONFORMANCE_DIR/META.json\"",
+    ] {
+        require(&job, needle, "the job of ci.yml that runs the corpus")?;
+    }
+    Ok(total)
+}
+
+/// The divergence list of `CLAUDE.md` holds rows, against both other SDKs.
+fn divergence_list() -> Result<(), String> {
+    let text = read("CLAUDE.md")?;
+    let heading = "## Known cross-SDK divergences (keep this list honest)";
+    let at = text
+        .find(heading)
+        .ok_or("CLAUDE.md has no divergence list")?;
+    let section = &text[at + heading.len()..];
+    let section = section.split("\n## ").next().unwrap_or(section);
+    let rows = section.lines().filter(|l| l.starts_with("- ")).count();
+    if rows == 0 {
+        return Err("CLAUDE.md's divergence list has no row".into());
+    }
+    for side in ["ts-stack", "go-sdk"] {
+        require(section, side, "CLAUDE.md's divergence list")?;
+    }
+    Ok(())
+}
+
+/// The sibling job of `ci.yml` judges the verdicts against bsv-script-lean before every tag is
+/// published: its condition admits a tag's call, and release.yml's publish waits on that call.
+/// Its figures: the entries the comparison agrees on, the entries and the undecided ones of
+/// `tests/sibling/column.json` (`sibling_counts`).
+fn sibling_before_every_tag() -> Result<Vec<u64>, String> {
+    let (agreed, entries, undecided) = sibling_counts(&read("tests/sibling/column.json")?)?;
+    let ci = read(".github/workflows/ci.yml")?;
+    let job = ci
+        .split("\n  sibling:\n")
+        .nth(1)
+        .ok_or("ci.yml has no sibling job")?;
+    let condition: String = job.lines().take(5).collect();
+    let judged = judging_job(
+        "\n    name: sibling\n",
+        "judges the script verdicts against bsv-script-lean",
+    )?;
+    require(&judged, "bsv-script-lean", "ci.yml's sibling job")?;
+    // "before every tag is published": a tag's call of ci.yml is a push of a tag, never a push
+    // to a branch, so the job's push clause admits it, and release.yml's publish waits on that
+    // call, so a divergence fails the release. The sentence names no branch: which pull
+    // requests run the job is the workflow's, and moves with it (`docs/lanes/fix-line-words.md`:
+    // the README of a release is its registry page for good)
+    sibling_admits_a_tag(&condition)?;
+    let release = read(".github/workflows/release.yml")?;
+    let call = release
+        .split("\n  ci:\n")
+        .nth(1)
+        .ok_or("release.yml has no `ci` job")?;
+    require(
+        call.lines().take(4).collect::<Vec<_>>().join("\n").as_str(),
+        "uses: ./.github/workflows/ci.yml",
+        "release.yml's ci job",
+    )?;
+    let publish = release
+        .split("\n  publish:\n")
+        .nth(1)
+        .ok_or("release.yml has no `publish` job")?;
+    let needs = publish
+        .lines()
+        .find(|l| l.trim_start().starts_with("needs:"))
+        .ok_or("release.yml's publish job names no `needs`")?;
+    if !needs.contains(" ci,") && !needs.contains(" ci]") && !needs.contains("[ci") {
+        return Err("release.yml's publish job does not wait on its ci call".into());
+    }
+    Ok(vec![agreed, entries, undecided])
+}
+
+/// The counts of a sibling column: the entries the comparison agrees on, the entries, and the
+/// undecided ones (pre-Genesis entries the node's words do not cover). Per corpus the agreed
+/// count is one figure under both words (`agree_block` equals `agree_mempool`), and the agreed
+/// and the undecided entries are every entry; a column where either fails has no figure to state.
+fn sibling_counts(text: &str) -> Result<(u64, u64, u64), String> {
+    let column: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("tests/sibling/column.json: {e}"))?;
+    let corpora = column["corpora"]
+        .as_object()
+        .filter(|c| !c.is_empty())
+        .ok_or("tests/sibling/column.json has no corpora")?;
+    let (mut agreed, mut entries, mut undecided) = (0u64, 0u64, 0u64);
+    for (name, corpus) in corpora {
+        let count = |key: &str| {
+            corpus[key].as_u64().ok_or(format!(
+                "tests/sibling/column.json: corpus `{name}` has no `{key}`"
+            ))
+        };
+        let (block, mempool) = (count("agree_block")?, count("agree_mempool")?);
+        let (all, open) = (count("entries")?, count("undecided")?);
+        if block != mempool {
+            return Err(format!(
+                "tests/sibling/column.json: corpus `{name}` agrees on {block} entries under the block word and {mempool} under the mempool word; the line states one figure"
+            ));
+        }
+        if block + open != all {
+            return Err(format!(
+                "tests/sibling/column.json: corpus `{name}` agrees on {block} and leaves {open} undecided of {all} entries; the two do not make the whole"
+            ));
+        }
+        agreed += block;
+        entries += all;
+        undecided += open;
+    }
+    Ok((agreed, entries, undecided))
+}
+
+/// A sentence that names a branch: the registry's page of a release outlives where a branch
+/// stands (since #1239).
+fn names_a_branch(line: &str) -> Result<(), String> {
+    if line.contains("`beta`") || line.contains("`main`") {
+        return Err("the line names a branch; the registry's page of a release outlives where a branch stands".into());
+    }
+    Ok(())
+}
+
+/// The claim the three front texts make in the same words: the comparison of the next producer
+/// covers the interpreter, before every release, and no more (the default mode is not compared).
+const POSITIONING_CLAIM: &str =
+    "whose Script interpreter is checked against a Lean specification of the node before every release";
+
+/// A count as the page writes it, with thousands commas (`13,765`).
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// What a marked sentence may say: it checks the line's names against the tree and returns the
 /// figures the line must state, exactly.
 type Producer = fn(&str) -> Result<Vec<u64>, String>;
 
+/// The markers of the first screen: the positioning line (F1) and the six reasons to choose the
+/// crate (F2 to F7). Each stands on the first screen, the rest below it.
+const FIRST_SCREEN_MARKERS: &[&str] = &["F1", "F2", "F3", "F4", "F5", "F6", "F7"];
+
 /// Every marker and its producer. A marker the README carries that is not here fails; a
 /// producer whose file this line lacks fails while the README carries its marker.
 const PRODUCERS: &[(&str, &str, Producer)] = &[
-    ("F1", "Cargo.toml's [features]", |_| {
-        let manifest = read("Cargo.toml")?;
-        let section = manifest
-            .split("\n[features]\n")
-            .nth(1)
-            .ok_or("Cargo.toml has no [features]")?;
-        let section = section.split("\n[").next().unwrap_or(section);
-        let names: BTreeSet<&str> = section
-            .lines()
-            .filter_map(|l| l.split_once(" = ").map(|(k, _)| k.trim()))
-            .collect();
-        for feature in [
-            "primitives",
-            "script",
-            "transaction",
-            "wallet",
-            "auth",
-            "overlay",
-            "wasm",
-        ] {
-            if !names.contains(feature) {
+    (
+        "F1",
+        "Cargo.toml's [features] and `unsafe_code`, ci.yml's sibling job and wasm32 build",
+        |line| {
+            let names = manifest_features()?;
+            for feature in [
+                "primitives",
+                "script",
+                "transaction",
+                "wallet",
+                "auth",
+                "overlay",
+                "wasm",
+            ] {
+                if !names.contains(feature) {
+                    return Err(format!(
+                        "Cargo.toml has no `{feature}` feature, which the sentence names"
+                    ));
+                }
+            }
+            if line.contains("zero-`unsafe`") {
+                lint_level("rust", "unsafe_code", "forbid")?;
+            }
+            // the line claims what the comparison covers: the interpreter, before every release
+            if !line.contains(POSITIONING_CLAIM) {
                 return Err(format!(
-                    "Cargo.toml has no `{feature}` feature, which the sentence names"
+                    "the line does not say `{POSITIONING_CLAIM}`; the comparison covers the interpreter under the node's words, not every verdict"
                 ));
             }
-        }
-        Ok(vec![])
-    }),
+            sibling_before_every_tag()?;
+            require(
+                &read(".github/workflows/ci.yml")?,
+                "--target wasm32-unknown-unknown",
+                "ci.yml",
+            )?;
+            Ok(vec![])
+        },
+    ),
     (
         "F2",
-        "the corpus total pinned in tests/conformance_scripts.rs and the corpus pin in ci.yml",
-        |_| {
-            let file = "tests/conformance_scripts.rs";
-            let text = read(file)?;
-            let total = pinned_after(&text, "vectors.len(),", file)?;
-            let accounted = pinned_after(
-                &text,
-                "summary.run + summary.unsupported_total() + summary.skipped.len(),",
-                file,
-            )?;
-            if total != accounted {
-                return Err(format!(
-                    "{file} pins {total} vectors and accounts for {accounted}"
-                ));
-            }
-            let ci = read(".github/workflows/ci.yml")?;
-            let at = ci
-                .find("repository: bsv-blockchain/ts-stack")
-                .ok_or("ci.yml checks out no ts-stack corpus")?;
-            let pinned = ci[at..].lines().take(4).any(|l| {
-                l.trim().strip_prefix("ref: ").is_some_and(|r| {
-                    r.trim().len() == 40 && r.trim().chars().all(|c| c.is_ascii_hexdigit())
-                })
-            });
-            if !pinned {
-                return Err("ci.yml checks out the ts-stack corpus at no pinned commit".into());
-            }
-            // the corpus is run, not only checked out: a job runs the test (R5) with the corpus
-            // present, or the test skips and passes (the strength re-read's F-4: `ci.yml`'s
-            // `BSV_CONFORMANCE_DIR` and its `META.json` check; the captain's ruling T9)
-            let job = judging_job("--test conformance_scripts", "runs the corpus")?;
-            for needle in [
-                "BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance",
-                "test -f \"$BSV_CONFORMANCE_DIR/META.json\"",
-            ] {
-                require(&job, needle, "the job of ci.yml that runs the corpus")?;
-            }
-            Ok(vec![total])
-        },
-    ),
-    ("F3", "CLAUDE.md's divergence list and rule 1", |line| {
-        let text = read("CLAUDE.md")?;
-        let heading = "## Known cross-SDK divergences (keep this list honest)";
-        let at = text
-            .find(heading)
-            .ok_or("CLAUDE.md has no divergence list")?;
-        let section = &text[at + heading.len()..];
-        let section = section.split("\n## ").next().unwrap_or(section);
-        let rows = section.lines().filter(|l| l.starts_with("- ")).count();
-        if rows == 0 {
-            return Err("CLAUDE.md's divergence list has no row".into());
-        }
-        for side in ["ts-stack", "go-sdk"] {
-            require(section, side, "CLAUDE.md's divergence list")?;
-        }
-        // the private channel is rule 1's exception, for rows stated since the owner's word of
-        // 2026-11-10; older rows stand as written, so the sentence speaks of a new row
-        // (the rule re-read's README.md:12; the captain's ruling T9)
-        for words in [
-            "a defect a peer's input can reach, it goes to its maintainers privately before any public line here names it",
-            "rows stated before that word stand as written",
-        ] {
-            require(&text, words, "CLAUDE.md's rule 1")?;
-        }
-        if line.contains("privately") && !line.contains("privately before a new row names it") {
-            return Err(
-                "the sentence speaks of every row; rule 1's exception binds a new one".into(),
-            );
-        }
-        Ok(vec![])
-    }),
-    (
-        "F4",
-        "tests/sibling/column.json's entries and corpora, and ci.yml's sibling job",
+        "tests/sibling/column.json's agreed, entries and undecided counts, ci.yml's sibling job, the two words",
         |line| {
-            if line.contains("`beta`") || line.contains("`main`") {
-                return Err("the line names a branch; the registry's page of a release outlives where a branch stands".into());
+            names_a_branch(line)?;
+            let figures = sibling_before_every_tag()?;
+            // the comparison leaves the pre-Genesis entries undecided: no sentence claims them all
+            let lower = line.to_lowercase();
+            for claim in ["every entry", "all entries", "each entry", "all the entries"] {
+                if lower.contains(claim) {
+                    return Err(format!(
+                        "the line says `{claim}`; the comparison leaves the undecided entries open"
+                    ));
+                }
             }
-            let text = read("tests/sibling/column.json")?;
-            let column: serde_json::Value = serde_json::from_str(&text)
-                .map_err(|e| format!("tests/sibling/column.json: {e}"))?;
-            let corpora = column["corpora"]
-                .as_object()
-                .ok_or("tests/sibling/column.json has no corpora")?;
-            let entries: u64 = corpora
-                .values()
-                .map(|c| c["entries"].as_u64().unwrap_or(0))
-                .sum();
-            let ci = read(".github/workflows/ci.yml")?;
-            let job = ci
-                .split("\n  sibling:\n")
-                .nth(1)
-                .ok_or("ci.yml has no sibling job")?;
-            let condition: String = job.lines().take(5).collect();
-            judging_job(
-                "\n    name: sibling\n",
-                "judges the script verdicts against bsv-script-lean",
-            )?;
-            // "before every tag is published": a tag's call of ci.yml is a push of a tag, never
-            // a push to a branch, so the job's push clause admits it, and release.yml's publish
-            // waits on that call, so a divergence fails the release. The sentence names no
-            // branch: which pull requests run the job is the workflow's, and moves with it
-            // (`docs/lanes/fix-line-words.md`: the README of a release is its registry page for
-            // good)
-            sibling_admits_a_tag(&condition)?;
-            let release = read(".github/workflows/release.yml")?;
-            let call = release
-                .split("\n  ci:\n")
-                .nth(1)
-                .ok_or("release.yml has no `ci` job")?;
-            require(
-                call.lines().take(4).collect::<Vec<_>>().join("\n").as_str(),
-                "uses: ./.github/workflows/ci.yml",
-                "release.yml's ci job",
-            )?;
-            let publish = release
-                .split("\n  publish:\n")
-                .nth(1)
-                .ok_or("release.yml has no `publish` job")?;
-            let needs = publish
-                .lines()
-                .find(|l| l.trim_start().starts_with("needs:"))
-                .ok_or("release.yml's publish job names no `needs`")?;
-            if !needs.contains(" ci,") && !needs.contains(" ci]") && !needs.contains("[ci") {
-                return Err("release.yml's publish job does not wait on its ci call".into());
+            // each figure read by its role, not by its place among the line's figures: the
+            // generic check compares them sorted, which lets two figures change places
+            let [agreed, entries, undecided] = figures[..] else {
+                return Err("the column gives no agreed, entries and undecided counts".into());
+            };
+            let said = prose(line);
+            for (role, words) in [
+                (
+                    "the agreed and the entries counts",
+                    format!("agree on {} of {} entries", thousands(agreed), thousands(entries)),
+                ),
+                (
+                    "the undecided count",
+                    format!("the other {} are pre-Genesis", thousands(undecided)),
+                ),
+            ] {
+                if !said.contains(&words) {
+                    return Err(format!(
+                        "the line does not say `{words}`, {role} of tests/sibling/column.json in their words"
+                    ));
+                }
             }
-            Ok(vec![entries, corpora.len() as u64])
+            // the comparison runs under the node's words, never the default mode: the line
+            // names both
+            for word in ["ScriptFlags::block", "ScriptFlags::standard"] {
+                if !line.contains(word) {
+                    return Err(format!(
+                        "the line does not name `{word}`; the comparison runs under the node's words"
+                    ));
+                }
+                let name = word.trim_start_matches("ScriptFlags::");
+                public_item(&format!("impl ScriptFlags\t\tpub fn {name}(era: ProtocolEra)"))?;
+            }
+            Ok(figures)
         },
     ),
     (
-        "F5",
-        "fuzz/Cargo.toml's [[bin]] targets and bounded_capacity",
+        "F3",
+        "Cargo.toml's lints, fuzz/Cargo.toml's [[bin]] targets and bounded_capacity",
         |line| {
             // fuzzing finds panics, it does not prove there are none: no absolute (the strength
             // re-read's F-4, the captain's ruling T9)
             if line.contains("never") {
                 return Err("the line says `never`; fuzzing does not prove an absence".into());
+            }
+            // the lints are denied, not every panic: `unreachable!` and indexing stand in the
+            // library
+            for claim in [
+                "panics denied",
+                "panics are denied",
+                "cannot panic",
+                "no panic",
+                "panic-free",
+                "panic free",
+            ] {
+                if line.to_lowercase().contains(claim) {
+                    return Err(format!(
+                        "the line says `{claim}`; three lints are denied, not every panic"
+                    ));
+                }
+            }
+            lint_level("rust", "unsafe_code", "forbid")?;
+            for lint in ["unwrap_used", "expect_used", "panic"] {
+                lint_level("clippy", lint, "deny")?;
+                // the line names the lints it says are denied, so the claim is theirs alone
+                if !line.contains(&format!("`{lint}`")) {
+                    return Err(format!(
+                        "the line does not name the lint `{lint}`; it says which lints are denied"
+                    ));
+                }
             }
             let fuzz = read("fuzz/Cargo.toml")?;
             let targets = fuzz.lines().filter(|l| l.trim() == "[[bin]]").count() as u64;
@@ -1358,29 +1595,99 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
             Ok(vec![targets])
         },
     ),
-    ("F6", "ci.yml's combined wasm32 slice", |line| {
-        let slice: BTreeSet<String> = wasm_slice()?.into_iter().filter(|f| f != "wasm").collect();
-        let said: BTreeSet<String> = code_spans(line)
-            .into_iter()
-            .filter(|s| !s.contains('-'))
-            .collect();
-        if said != slice {
-            return Err(format!(
-                "the README names the features {said:?}; ci.yml's combined wasm32 slice builds {slice:?} (and `wasm`)"
-            ));
-        }
-        require(
-            &read(".github/workflows/ci.yml")?,
-            "  pull_request:\n",
-            "ci.yml",
-        )?;
-        judging_job("SLICE_FEATURES: ", "builds the combined wasm32 slice")
-            .or_else(|_| judging_job("combined) features=", "builds the combined wasm32 slice"))?;
-        Ok(vec![])
-    }),
+    (
+        "F4",
+        "the owned fields of Transaction and Beef, the typed Txid and the framing law",
+        |line| {
+            // the private fields and the doors that repair what is derived: the law's tests
+            test_file("arch_owned_fields_843.rs", "fn ")?;
+            test_file("arch_field_writes_843.rs", "mod sealed")?;
+            test_file("transaction_identity_843.rs", "fn ")?;
+            test_file("beef_rows_843b.rs", "fn ")?;
+            public_item("transaction/transaction/fields.rs\timpl Transaction\t\tpub fn inputs_mut(&mut self)")?;
+            public_item("impl Beef\t\tpub fn edit_tx")?;
+            if read("docs/public-surface.txt")?.contains("invalidate_caches") {
+                return Err("a public `invalidate_caches` is back: a caller's duty".into());
+            }
+            // a Txid's width, read from its declaration
+            let surface = read("docs/public-surface.txt")?;
+            let width: u64 = surface
+                .lines()
+                .find_map(|l| l.split("pub struct Txid([u8; ").nth(1))
+                .and_then(|r| r.split(']').next())
+                .and_then(|w| w.parse().ok())
+                .ok_or("docs/public-surface.txt holds no `pub struct Txid([u8; N])`")?;
+            // a whole-buffer reader refuses a trailing byte: every reader door is a row
+            test_file(
+                "arch_reader_doors_framing_843.rs",
+                "a reader that takes a\n//! whole buffer or a whole text consumes all of it or refuses",
+            )?;
+            if line.contains("64") {
+                return Err("the line speaks of a transaction's length".into());
+            }
+            Ok(vec![width])
+        },
+    ),
+    (
+        "F5",
+        "the stream's and the one-input door's budgets, and ci.yml's combined wasm32 slice",
+        |line| {
+            for item in [
+                "pub struct StreamVerifier<",
+                "impl<R: Read, H: Headers> StreamVerifier<R, H>\t\tpub fn set_memory_limit(",
+                "impl<R: Read, H: Headers> StreamVerifier<R, H>\t\tpub fn set_work_limit(",
+                "transaction/spending.rs\t\t\tpub fn verify_input(",
+                "impl InputRules\t\tpub const fn with_memory_limit(",
+                "impl InputRules\t\tpub const fn with_work_limit(",
+                "enum InputRefusal\t\tDeclined(",
+            ] {
+                public_item(item)?;
+            }
+            // the features the line names are the combined slice's, exactly
+            let slice: BTreeSet<String> =
+                wasm_slice()?.into_iter().filter(|f| f != "wasm").collect();
+            let said: BTreeSet<String> = code_spans(line)
+                .into_iter()
+                .filter(|s| s.chars().all(|c| c.is_ascii_lowercase()))
+                .collect();
+            if said != slice {
+                return Err(format!(
+                    "the README names the features {said:?}; ci.yml's combined wasm32 slice builds {slice:?} (and `wasm`)"
+                ));
+            }
+            require(
+                &read(".github/workflows/ci.yml")?,
+                "  pull_request:\n",
+                "ci.yml",
+            )?;
+            judging_job("SLICE_FEATURES: ", "builds the combined wasm32 slice").or_else(|_| {
+                judging_job("combined) features=", "builds the combined wasm32 slice")
+            })?;
+            Ok(vec![])
+        },
+    ),
+    (
+        "F6",
+        "the corpus total pinned in tests/conformance_scripts.rs and CLAUDE.md's divergence list",
+        |line| {
+            if line.contains("maintainers hear") {
+                return Err("the line speaks of another SDK's maintainers".into());
+            }
+            if line.contains("default `primitives` and `script`") {
+                require(
+                    &read("Cargo.toml")?,
+                    "\ndefault = [\"primitives\", \"script\"]\n",
+                    "Cargo.toml",
+                )?;
+            }
+            let total = corpus_total()?;
+            divergence_list()?;
+            Ok(vec![total])
+        },
+    ),
     (
         "F7",
-        "ci.yml's semver job and release.yml's publish",
+        "ci.yml's semver job, release.yml's publish and attestations, release-checks.yml's package",
         |_| {
             // the sentence's two clauses on the one semver step, at any version of the tree
             semver_producer(
@@ -1395,6 +1702,30 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
                 "CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}",
                 "release.yml",
             )?;
+            // the package built twice and compared, its provenance and SBOM attested, and the
+            // page that says how to verify them
+            require(
+                &read(".github/workflows/release-checks.yml")?,
+                "name: Build the package twice and compare",
+                "release-checks.yml",
+            )?;
+            for action in ["actions/attest-build-provenance@", "actions/attest-sbom@"] {
+                require(&release, action, "release.yml")?;
+            }
+            let publish = release
+                .split("\n  publish:\n")
+                .nth(1)
+                .ok_or("release.yml has no `publish` job")?;
+            let needs = publish
+                .lines()
+                .find(|l| l.trim_start().starts_with("needs:"))
+                .ok_or("release.yml's publish job names no `needs`")?;
+            if !needs.contains(" attest]") && !needs.contains(" attest,") {
+                return Err("release.yml's publish job does not wait on its attestations".into());
+            }
+            let security = read("SECURITY.md")?;
+            require(&security, "\n## Verifying a release\n", "SECURITY.md")?;
+            require(&security, "gh attestation verify", "SECURITY.md")?;
             let mut scripts = Vec::new();
             files_under(&root().join(".github/scripts"), "fixtures", &mut scripts);
             for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
@@ -1454,13 +1785,27 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
             Ok(vec![])
         },
     ),
-    ("F8", "release.yml's tag forms", |line| {
-        // the sentence names no branch (`docs/lanes/fix-line-words.md`): a prerelease is a
-        // `-beta.N` tag, which release.yml admits beside the plain `vX.Y.Z`, and `cargo add`
-        // takes no prerelease
-        if line.contains("`beta`") || line.contains("`main`") {
-            return Err("the line names a branch; the registry's page of a release outlives where a branch stands".into());
-        }
+    (
+        "F8",
+        "the corpus pin, the fixtures' replay, the Go SDK's wallet wire vectors, the divergence list",
+        |line| {
+            corpus_total()?;
+            require(&read("docs/FIXTURES.md")?, "# ", "docs/FIXTURES.md")?;
+            judging_job("--test fixtures_replay ", "replays the recorded fixtures")?;
+            if line.contains("Go SDK's wallet wire vectors") {
+                test_file(
+                    "wallet_wire_cross_sdk_tests.rs",
+                    "`tests/vectors/wallet_wire/` (from go-sdk/",
+                )?;
+            }
+            divergence_list()?;
+            Ok(vec![])
+        },
+    ),
+    ("F9", "release.yml's tag forms", |line| {
+        // a prerelease is a `-beta.N` tag, which release.yml admits beside the plain `vX.Y.Z`,
+        // and `cargo add` takes no prerelease
+        names_a_branch(line)?;
         require(
             &read(".github/workflows/release.yml")?,
             r"\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]",
@@ -1468,7 +1813,7 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
         )?;
         Ok(vec![])
     }),
-    ("F9", "src/script/flags.rs's ProtocolEra::at_height", |_| {
+    ("F10", "src/script/flags.rs's ProtocolEra::at_height", |_| {
         let file = "src/script/flags.rs";
         let text = read(file)?;
         let at = text
@@ -1482,7 +1827,7 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
         }
         Ok(vec![])
     }),
-    ("F10", "SECURITY.md's audit sentence", |line| {
+    ("F11", "SECURITY.md's audit sentence", |line| {
         let security = read("SECURITY.md")?;
         require(
             &security,
@@ -1501,7 +1846,7 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
         )?;
         Ok(vec![])
     }),
-    ("F11", "the README itself: no performance figure", |_| {
+    ("F12", "the README itself: no performance figure", |_| {
         let readme = readme();
         for (n, line) in readme.lines().enumerate() {
             if let Some(unit) = performance_unit(&prose(line)) {
@@ -1514,7 +1859,7 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
         Ok(vec![])
     }),
     (
-        "F12",
+        "F13",
         "release.yml's release page and CHANGELOG.md's migrations",
         |_| {
             require(
@@ -1526,7 +1871,7 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
             Ok(vec![])
         },
     ),
-    ("F13", "docs/ARCHITECTURE.md", |_| {
+    ("F14", "docs/ARCHITECTURE.md", |_| {
         require(
             &read("docs/ARCHITECTURE.md")?,
             "## ",
@@ -1592,9 +1937,11 @@ fn the_install_line_is_cargo_add_without_a_version() {
     let readme = readme();
     let at = readme
         .find(&format!("\n{INSTALL_HEADING}\n"))
-        .expect("README.md has no `## Install`");
+        .expect("README.md has no `## Quick start`");
     let section = &readme[at + INSTALL_HEADING.len() + 2..];
-    let fence = section.find("```").expect("`## Install` has no code block");
+    let fence = section
+        .find("```")
+        .expect("`## Quick start` has no code block");
     let block = &section[fence + 3..];
     let (lang, body) = block.split_once('\n').unwrap();
     let body = &body[..body.find("```").expect("unclosed code block")];
@@ -1611,8 +1958,146 @@ fn the_first_screen_fits_its_bound() {
     let lines = first_screen(&readme).lines().count();
     assert!(
         lines <= FIRST_SCREEN_LINES,
-        "the first screen is {lines} lines before `{INSTALL_HEADING}`; at most {FIRST_SCREEN_LINES}"
+        "the first screen is {lines} lines before `{FIRST_SCREEN_END}`; at most {FIRST_SCREEN_LINES}"
     );
+}
+
+/// The page's budgets, so it cannot grow back: the first screen opens with the title, the
+/// positioning line and the reasons and ends with the quick start, whose Rust block starts inside
+/// the first screen's line bound; its prose stays under a word bound; there are at most six
+/// reasons, each under its own word bound; and the whole page stays under a line bound.
+fn page_budget_refusals(readme: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    let lines: Vec<&str> = readme.lines().collect();
+    if lines.len() > PAGE_LINES {
+        failures.push(format!(
+            "the page is {} lines; at most {PAGE_LINES}",
+            lines.len()
+        ));
+    }
+    let heading_at = |heading: &str| lines.iter().position(|l| l.trim_end() == heading);
+    let (Some(reasons), Some(install), Some(end)) = (
+        heading_at(REASONS_HEADING),
+        heading_at(INSTALL_HEADING),
+        heading_at(FIRST_SCREEN_END),
+    ) else {
+        failures.push(format!(
+            "the page lacks `{REASONS_HEADING}`, `{INSTALL_HEADING}` or `{FIRST_SCREEN_END}`"
+        ));
+        return failures;
+    };
+    if !(reasons < install && install < end) {
+        failures.push(format!(
+            "the first screen's headings are out of order: `{REASONS_HEADING}`, `{INSTALL_HEADING}`, then `{FIRST_SCREEN_END}`"
+        ));
+    }
+    match lines.iter().position(|l| l.trim_start() == "```rust") {
+        Some(at) if at < FIRST_SCREEN_LINES && at > install && at < end => {}
+        Some(at) => failures.push(format!(
+            "the page's first Rust block starts at line {}; it is the quick start's, inside the first {FIRST_SCREEN_LINES} lines",
+            at + 1
+        )),
+        None => failures.push("the page has no Rust block".into()),
+    }
+    let screen = first_screen(readme);
+    let words: usize = prose_lines(screen)
+        .iter()
+        .map(|(_, l)| reader_words(l))
+        .sum();
+    if words > FIRST_SCREEN_WORDS {
+        failures.push(format!(
+            "the first screen's prose is {words} words; at most {FIRST_SCREEN_WORDS}"
+        ));
+    }
+    let bullets: Vec<&str> = lines[reasons + 1..install]
+        .iter()
+        .copied()
+        .filter(|l| l.starts_with("- "))
+        .collect();
+    if bullets.len() > REASONS {
+        failures.push(format!(
+            "`{REASONS_HEADING}` holds {} reasons; at most {REASONS}",
+            bullets.len()
+        ));
+    }
+    for bullet in bullets {
+        let n = reader_words(bullet);
+        if n > REASON_WORDS {
+            failures.push(format!(
+                "a reason of {n} words; at most {REASON_WORDS}: {bullet}"
+            ));
+        }
+    }
+    failures
+}
+
+#[test]
+fn the_page_keeps_its_budgets() {
+    let failures = page_budget_refusals(&readme());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The budgets refuse a page that grows back: each plant is the tree's page with one budget
+/// broken and every other kept (a reason's line replaced rather than one added, the Rust block
+/// pushed down by blank lines, which carry no words), and it is refused in that budget's words
+/// alone, so a plant cannot pass on another budget's refusal.
+#[test]
+fn a_page_past_its_budgets_is_refused() {
+    let readme = readme();
+    let last_reason = readme
+        .lines()
+        .find(|l| l.starts_with("- ") && l.contains("<!-- F7 -->"))
+        .expect("README.md has no F7 reason");
+    let long_reason = format!("- **A reason.** {}", "word ".repeat(REASON_WORDS + 1));
+    let plants: Vec<(&str, String, &str)> = vec![
+        (
+            "a reason past its words",
+            readme.replacen(last_reason, &long_reason, 1),
+            "a reason of",
+        ),
+        (
+            "a seventh reason",
+            readme.replacen(last_reason, "- **Six.** f\n- **Seven.** g", 1),
+            "reasons; at most",
+        ),
+        (
+            "the first Rust block pushed down",
+            readme.replacen(
+                "\n## Quick start\n",
+                &format!("\n{}## Quick start\n", "\n".repeat(FIRST_SCREEN_LINES)),
+                1,
+            ),
+            "first Rust block starts at line",
+        ),
+        (
+            "the first screen's prose past its words",
+            readme.replacen(
+                &format!("\n{FIRST_SCREEN_END}\n"),
+                &format!(
+                    "\n{}\n\n{FIRST_SCREEN_END}\n",
+                    "word ".repeat(FIRST_SCREEN_WORDS)
+                ),
+                1,
+            ),
+            "first screen's prose is",
+        ),
+        (
+            "the page past its lines",
+            format!("{readme}{}", "a\n".repeat(PAGE_LINES)),
+            "the page is",
+        ),
+    ];
+    for (what, planted, words) in plants {
+        assert_ne!(planted, readme, "{what}: the plant changed nothing");
+        let refusals = page_budget_refusals(&planted);
+        assert!(!refusals.is_empty(), "{what}: the budgets let it through");
+        for refusal in &refusals {
+            assert!(
+                refusal.contains(words),
+                "{what}: refused by another budget, so its own check is not shown: {refusal}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1620,7 +2105,8 @@ fn every_marked_sentence_is_worked_out_again_from_its_producer() {
     let readme = readme();
     let mut seen = BTreeSet::new();
     let mut failures = Vec::new();
-    for (n, line) in first_screen(&readme).lines().enumerate() {
+    let screen = first_screen(&readme).lines().count();
+    for (n, line) in readme.lines().enumerate() {
         let all = markers(line);
         if all.len() > 1 {
             failures.push(format!(
@@ -1636,6 +2122,12 @@ fn every_marked_sentence_is_worked_out_again_from_its_producer() {
         if !seen.insert(id.clone()) {
             failures.push(format!("README.md:{}: marker {id} twice", n + 1));
             continue;
+        }
+        if FIRST_SCREEN_MARKERS.contains(&id.as_str()) && n >= screen {
+            failures.push(format!(
+                "README.md:{}: marker {id} stands below the first screen; it is one of the reasons the first screen gives",
+                n + 1
+            ));
         }
         let Some((_, source, produce)) = PRODUCERS.iter().find(|(p, _, _)| *p == id) else {
             failures.push(format!(
@@ -1667,11 +2159,147 @@ fn every_marked_sentence_is_worked_out_again_from_its_producer() {
     for (id, source, _) in PRODUCERS {
         if !seen.contains(*id) {
             failures.push(format!(
-                "marker {id} ({source}) is absent from the first screen: every producer's marker stands there once, or its sentence is checked by nothing (a sentence a line cannot back leaves with its producer)"
+                "marker {id} ({source}) is absent from the README: every producer's marker stands there once, or its sentence is checked by nothing (a sentence a line cannot back leaves with its producer)"
             ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// F2's figures are derived from the column, and a column whose counts do not add up states no
+/// figure: the tree's column gives the agreed, the entries and the undecided counts, and each
+/// plant (the two words' agreed counts apart in one corpus, the agreed and the undecided short
+/// of the entries) is refused in its own words.
+#[test]
+fn a_sibling_column_whose_counts_do_not_add_up_is_refused() {
+    let text = read("tests/sibling/column.json").unwrap();
+    let (agreed, entries, undecided) = sibling_counts(&text).unwrap();
+    assert_eq!(agreed + undecided, entries, "the tree's column");
+    let column: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let name = column["corpora"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    let plant = |key: &str, by: i64| {
+        let mut planted = column.clone();
+        let cell = &mut planted["corpora"][&name][key];
+        *cell = serde_json::json!(cell.as_i64().unwrap() + by);
+        planted.to_string()
+    };
+    for (what, planted, words) in [
+        (
+            "the mempool word's count apart",
+            plant("agree_mempool", -1),
+            "under the block word",
+        ),
+        (
+            "the undecided count short",
+            plant("undecided", 1),
+            "do not make the whole",
+        ),
+    ] {
+        match sibling_counts(&planted) {
+            Ok(counts) => panic!("{what}: the column is let through with {counts:?}"),
+            Err(why) => assert!(why.contains(words), "{what}: refused in other words: {why}"),
+        }
+    }
+    let both = {
+        let mut planted: serde_json::Value =
+            serde_json::from_str(&plant("agree_block", -1)).unwrap();
+        let cell = &mut planted["corpora"][&name]["agree_mempool"];
+        *cell = serde_json::json!(cell.as_i64().unwrap() - 1);
+        planted.to_string()
+    };
+    match sibling_counts(&both) {
+        Ok(counts) => panic!("both agreed counts short: let through with {counts:?}"),
+        Err(why) => assert!(why.contains("do not make the whole"), "both short: {why}"),
+    }
+}
+
+/// The refusals of the F2 and F3 producers, each on a plant of the tree's line: a reason that
+/// claims every entry, swaps two figures, states a figure the column does not give or drops a
+/// node word (F2), and one that says panics are denied or leaves the lints unnamed (F3). Each
+/// plant is refused for its own reason, in that reason's words.
+#[test]
+fn a_reason_that_claims_more_than_its_producer_holds_is_refused() {
+    let readme = readme();
+    let line = |id: &str| {
+        readme
+            .lines()
+            .find(|l| markers(l).first().map(String::as_str) == Some(id))
+            .unwrap()
+            .to_string()
+    };
+    let produce = |id: &str| PRODUCERS.iter().find(|(p, _, _)| *p == id).unwrap().2;
+    let (f2, f3) = (line("F2"), line("F3"));
+    let [agreed, entries, undecided] = sibling_before_every_tag().unwrap()[..] else {
+        panic!("the column gives three counts");
+    };
+    let (agreed, entries, undecided) =
+        (thousands(agreed), thousands(entries), thousands(undecided));
+    let swapped = format!("agree on {entries} of {agreed} entries");
+    let off = format!(
+        "the other {} are",
+        thousands(undecided.replace(',', "").parse::<u64>().unwrap() + 1)
+    );
+    let plants = [
+        (
+            "F2",
+            "a sentence that claims every entry",
+            f2.replace(
+                &format!("agree on {agreed} of"),
+                &format!("agree on every entry, {agreed} of"),
+            ),
+            "says `every entry`",
+        ),
+        (
+            "F2",
+            "the agreed and the entries counts swapped",
+            f2.replace(&format!("agree on {agreed} of {entries} entries"), &swapped),
+            "the agreed and the entries counts",
+        ),
+        (
+            "F2",
+            "an undecided count the column does not give",
+            f2.replace(&format!("the other {undecided} are"), &off),
+            "the undecided count",
+        ),
+        (
+            "F2",
+            "the mempool word dropped",
+            f2.replace("`ScriptFlags::standard`", "the mempool word"),
+            "does not name `ScriptFlags::standard`",
+        ),
+        (
+            "F3",
+            "panics denied",
+            f3.replace("three panic lints denied", "panics denied"),
+            "says `panics denied`",
+        ),
+        (
+            "F3",
+            "the lints left unnamed",
+            f3.replace(
+                "the Clippy lints `unwrap_used`, `expect_used` and `panic` to deny",
+                "its panic lints to deny",
+            ),
+            "does not name the lint `unwrap_used`",
+        ),
+    ];
+    for (id, what, planted, words) in plants {
+        let tree = if id == "F2" { &f2 } else { &f3 };
+        assert_ne!(&planted, tree, "{id}, {what}: the plant changed nothing");
+        match produce(id)(&planted) {
+            Ok(f) => panic!("{id}, {what}: the plant is let through with {f:?}"),
+            Err(why) => assert!(
+                why.contains(words),
+                "{id}, {what}: refused in other words: {why}"
+            ),
+        }
+    }
 }
 
 /// A publish job of `release.yml` with `steps` in place of its steps, for the token check's
@@ -1877,11 +2505,10 @@ fn the_composite_actions_are_counted() {
 #[test]
 fn every_figure_on_the_first_screen_carries_a_marker() {
     let readme = readme();
-    let unmarked: Vec<String> = first_screen(&readme)
-        .lines()
-        .enumerate()
+    let unmarked: Vec<String> = prose_lines(first_screen(&readme))
+        .into_iter()
         .filter(|(_, l)| marker(l).is_none() && !figures(&prose(l)).is_empty())
-        .map(|(n, l)| format!("README.md:{}: {l}", n + 1))
+        .map(|(n, l)| format!("README.md:{n}: {l}"))
         .collect();
     assert!(
         unmarked.is_empty(),
@@ -2998,4 +3625,260 @@ fn the_north_star_pages_former_shapes_are_refused_1356() {
             "{what}: not refused"
         );
     }
+}
+
+/// The three front texts, the README's positioning line, `Cargo.toml`'s `description` (the
+/// crates.io card) and the crate doc's opening paragraph (docs.rs's first screen), say what the
+/// crate is: none opens its argument with where it came from, each names the `wasm32` target,
+/// and each makes the one claim `POSITIONING_CLAIM` in its words (what the comparison covers).
+fn front_text_refusals(readme: &str, manifest: &str, lib: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    let positioning = readme
+        .lines()
+        .find(|l| markers(l).first().map(String::as_str) == Some("F1"))
+        .unwrap_or("")
+        .to_string();
+    let description = manifest
+        .split("\n[")
+        .next()
+        .unwrap_or("")
+        .lines()
+        .find_map(|l| l.strip_prefix("description = \""))
+        .map(|d| d.trim_end_matches('"').to_string())
+        .unwrap_or_default();
+    let opening: String = lib
+        .lines()
+        .skip_while(|l| !l.starts_with("//! A "))
+        .take_while(|l| *l != "//!")
+        .map(|l| l.trim_start_matches("//!").trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    for (what, text) in [
+        ("the README's positioning line", positioning.as_str()),
+        ("Cargo.toml's description", description.as_str()),
+        ("the crate doc's opening paragraph", opening.as_str()),
+    ] {
+        if text.is_empty() {
+            failures.push(format!("{what} is not found"));
+            continue;
+        }
+        let lower = text.to_lowercase();
+        for word in ["ported", "port of", "a port"] {
+            if lower.contains(word) {
+                failures.push(format!("{what} says `{word}`: {text}"));
+            }
+        }
+        for needed in ["Lean specification", "wasm32", POSITIONING_CLAIM] {
+            if !text.contains(needed) {
+                failures.push(format!("{what} does not name `{needed}`: {text}"));
+            }
+        }
+    }
+    let screen = first_screen(readme).to_lowercase();
+    if screen.contains("ported from") || screen.contains("port of") {
+        failures.push("the first screen says where the crate was ported from".into());
+    }
+    failures
+}
+
+#[test]
+fn the_front_texts_say_what_the_crate_is() {
+    let failures = front_text_refusals(
+        &readme(),
+        &read("Cargo.toml").unwrap(),
+        &read("src/lib.rs").unwrap(),
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // the claim `zero-unsafe` in the description and the crate doc rests on the lint
+    lint_level("rust", "unsafe_code", "forbid").unwrap();
+}
+
+#[test]
+fn a_front_text_that_opens_with_its_origin_is_refused() {
+    let readme = readme();
+    let manifest = read("Cargo.toml").unwrap();
+    let lib = read("src/lib.rs").unwrap();
+    let positioning = readme
+        .lines()
+        .find(|l| l.ends_with("<!-- F1 -->"))
+        .unwrap()
+        .to_string();
+    let description = manifest
+        .lines()
+        .find(|l| l.starts_with("description = \""))
+        .unwrap()
+        .to_string();
+    let plants = [
+        (
+            "the README",
+            readme.replace(&positioning, "Ported from the TypeScript SDK, for wasm32 and a Lean specification. <!-- F1 -->"),
+            manifest.clone(),
+            lib.clone(),
+        ),
+        (
+            "the manifest",
+            readme.clone(),
+            manifest.replace(&description, "description = \"BSV SDK for Rust. Ported from the TypeScript SDK, for native targets and wasm32.\""),
+            lib.clone(),
+        ),
+        (
+            "the crate doc",
+            readme.clone(),
+            manifest.clone(),
+            lib.replacen("//! A zero-", "//! A reference-parity port of the TypeScript SDK. A zero-", 1),
+        ),
+    ];
+    for (what, r, m, l) in plants {
+        assert!(
+            !front_text_refusals(&r, &m, &l).is_empty(),
+            "{what}: a text that opens with its origin is let through"
+        );
+    }
+}
+
+/// Each front text that says every Script verdict is checked, in place of what the comparison
+/// covers, is refused naming that text, the other two kept.
+#[test]
+fn a_front_text_that_claims_every_verdict_is_refused() {
+    let (readme, manifest, lib) = (
+        readme(),
+        read("Cargo.toml").unwrap(),
+        read("src/lib.rs").unwrap(),
+    );
+    let wide = "whose Script verdicts are checked against a Lean specification of the node";
+    let lib_claim = "whose Script interpreter is checked against\n//! a Lean specification of the node before every release";
+    assert!(
+        lib.contains(lib_claim),
+        "the crate doc's claim is not wrapped as this test reads it"
+    );
+    for (what, r, m, l) in [
+        (
+            "the README's positioning line",
+            readme.replace(POSITIONING_CLAIM, wide),
+            manifest.clone(),
+            lib.clone(),
+        ),
+        (
+            "Cargo.toml's description",
+            readme.clone(),
+            manifest.replace(POSITIONING_CLAIM, wide),
+            lib.clone(),
+        ),
+        (
+            "the crate doc's opening paragraph",
+            readme.clone(),
+            manifest.clone(),
+            lib.replace(lib_claim, wide),
+        ),
+    ] {
+        let refusals = front_text_refusals(&r, &m, &l);
+        assert_eq!(refusals.len(), 1, "{what}: {refusals:?}");
+        assert!(
+            refusals[0].starts_with(what) && refusals[0].contains(POSITIONING_CLAIM),
+            "{what}: refused in other words: {refusals:?}"
+        );
+    }
+}
+
+/// What the page never carries: a long dash or an en dash, a path in a home folder, a
+/// sentence about another SDK's maintainers, or where the crate came from
+/// (`docs/CONTRACTS.md` holds the contract prose, in its own words).
+fn page_word_refusals(readme: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (n, line) in readme.lines().enumerate() {
+        let lower = line.to_lowercase();
+        for (bad, what) in [
+            ("\u{2014}", "a long dash"),
+            ("\u{2013}", "an en dash"),
+            ("~/", "a path in a home folder"),
+            ("maintainers hear", "another SDK's maintainers"),
+            ("ported from", "where the crate came from"),
+        ] {
+            if lower.contains(&bad.to_lowercase()) {
+                failures.push(format!("README.md:{}: {what} (`{bad}`): {line}", n + 1));
+            }
+        }
+    }
+    failures
+}
+
+#[test]
+fn the_page_carries_no_refused_word() {
+    let failures = page_word_refusals(&readme());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_page_carrying_a_refused_word_is_refused() {
+    let readme = readme();
+    for plant in [
+        "a line \u{2014} with a long dash",
+        "a line with a path `~/work/some-clone`",
+        "its maintainers hear of it first",
+        "Ported from the TypeScript SDK",
+    ] {
+        let planted = format!("{readme}\n{plant}\n");
+        assert!(
+            !page_word_refusals(&planted).is_empty(),
+            "`{plant}` is let through"
+        );
+    }
+}
+
+/// The features table of `## Features` names every feature of `Cargo.toml`'s `[features]` but
+/// the test doors, which no consumer enables and the page never names.
+fn feature_table_refusals(readme: &str, features: &BTreeSet<String>) -> Vec<String> {
+    let mut failures = Vec::new();
+    let Some(at) = readme.find("\n## Features\n") else {
+        return vec!["the page has no `## Features`".into()];
+    };
+    let section = &readme[at + 1..];
+    let section = &section[..section[3..].find("\n## ").map_or(section.len(), |e| e + 3)];
+    let named: BTreeSet<String> = section
+        .lines()
+        .filter(|l| l.starts_with("| `"))
+        .flat_map(|l| {
+            let first = l.split(" | ").next().unwrap_or("");
+            code_spans(first)
+        })
+        .collect();
+    for feature in features {
+        if feature == "internal-test-doors" {
+            if readme.contains(feature.as_str()) {
+                failures.push(format!(
+                    "the page names `{feature}`, which no consumer enables"
+                ));
+            }
+            continue;
+        }
+        if feature != "default" && !named.contains(feature) {
+            failures.push(format!("the features table has no row for `{feature}`"));
+        }
+    }
+    for name in &named {
+        if !features.contains(name) {
+            failures.push(format!(
+                "the features table names `{name}`, no feature of Cargo.toml"
+            ));
+        }
+    }
+    failures
+}
+
+#[test]
+fn the_features_table_names_every_feature_of_the_manifest() {
+    let failures = feature_table_refusals(&readme(), &manifest_features().unwrap());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_features_table_that_drifts_from_the_manifest_is_refused() {
+    let readme = readme();
+    let mut features = manifest_features().unwrap();
+    features.insert("a-new-feature".into());
+    assert!(!feature_table_refusals(&readme, &features).is_empty());
+    let features = manifest_features().unwrap();
+    let planted = readme.replacen("| `tracing` |", "| `tracking` |", 1);
+    assert_ne!(planted, readme);
+    assert!(!feature_table_refusals(&planted, &features).is_empty());
 }
