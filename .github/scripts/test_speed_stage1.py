@@ -104,7 +104,7 @@ def dhat(points: list[tuple[int, int, list[int]]], batched: bool = True) -> str:
     )
 
 
-def cell(side: str, rows: dict[str, dict[str, list[int]]], bench: str = "script_bench", **over: str) -> dict:
+def cell(side: str, rows: dict[str, dict[str, list[int]]], bench: str = "script_bench", **over: object) -> dict:
     value = {
         "bench": bench,
         "side": side,
@@ -442,7 +442,7 @@ class RunRow(StandInValgrind):
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(speed_stage1.main(argv), 0)
-        build.assert_called_once_with(tree, "script_bench")
+        build.assert_called_once_with(tree, "script_bench", None)
         shim.assert_called_once_with(self.root / "scratch")
         got = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual((got["bench"], got["side"], got["sha"], got["repeats"]), ("script_bench", "head", B, 3))
@@ -507,7 +507,7 @@ class ReleaseNewRows(StandInValgrind):
         }
         cells = self.root / "cells"
         with (
-            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench: exes[(tree, bench)]),
+            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units: exes[(tree, bench)]),
             mock.patch.object(speed_stage1, "build_shim"),
             mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
             mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
@@ -957,6 +957,504 @@ class SecondCountOfA(unittest.TestCase):
         found = [cell("base", UNCHANGED), cell("head", UNCHANGED, recipe="1" * 64), cell("again", UNCHANGED)]
         result = speed_stage1.compare(found, A, B, ["script_bench"], [])
         self.assertTrue(any("more than one recipe" in r for r in result["refused"]))
+
+
+# The repository's own map and manifest, which `affected` reads at the head of a recorded diff.
+README = (ROOT / "benches" / "README.md").read_text(encoding="utf-8")
+CARGO = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+
+# A change under src/script/ reaches the targets of the map's second, third and fourth rows, less
+# the excluded ones, in the manifest's order.
+SCRIPT_TARGETS = "script_bench; beef_stream; beef_payment; merkle_path; transaction_sign_verify; wire_codec; script_spend; numbers"
+
+# The modules of the small tree the diffs are recorded in.
+SCRIPT_MOD = """//! The script module.
+pub mod chunk;
+#[cfg(test)]
+#[path = "chunk_tests.rs"]
+mod chunk_tests;
+
+pub fn length(bytes: &[u8]) -> usize {
+    bytes.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_brace_in_a_string_is_text() {
+        assert_eq!(format!("{{}}{}", '}'), "{}}");
+        assert_eq!(length(b"ab"), 2);
+    }
+}
+"""
+CHUNK = "pub fn first(bytes: &[u8]) -> Option<u8> {\n    bytes.first().copied()\n}\n"
+CHUNK_TESTS = "use super::*;\n\n#[test]\nfn first_is_read() {\n    assert_eq!(first(b\"a\"), Some(b'a'));\n}\n"
+SCRIPT_BENCH = '#[path = "../tests/support/script_seed.rs"]\nmod seed;\n\nfn main() {}\n'
+NUMBERS_BENCH = '#[path = "support/number_operands.rs"]\nmod number_operands;\n\nfn main() {}\n'
+WALLET = "pub fn name() -> &'static str {\n    \"wallet\"\n}\n"
+AUTH = "pub fn peer() -> u8 {\n    1\n}\n"
+
+
+class Affected(unittest.TestCase):
+    """`affected` on diffs recorded in a small repository of the test's own, holding this
+    repository's map and manifest."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.dir.name)
+        self.env = mock.patch.dict(
+            os.environ,
+            {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"},
+        )
+        self.env.start()
+        self.git("init", "-q", "-b", "main")
+        self.write({
+            "Cargo.toml": CARGO,
+            "README.md": "# a tree\n",
+            "benches/README.md": README,
+            "src/lib.rs": "pub mod auth;\npub mod script;\npub mod wallet;\n",
+            "src/script/mod.rs": SCRIPT_MOD,
+            "src/script/chunk.rs": CHUNK,
+            "src/script/chunk_tests.rs": CHUNK_TESTS,
+            "src/script/CLAUDE.md": "# Script\n",
+            "src/wallet/mod.rs": WALLET,
+            "src/auth/mod.rs": AUTH,
+            "tests/a_test.rs": "#[test]\nfn t() {}\n",
+            "benches/CLAUDE.md": "# Benches\n",
+            "benches/baseline.json": "{}\n",
+            "benches/script_bench.rs": SCRIPT_BENCH,
+            "benches/numbers.rs": NUMBERS_BENCH,
+            "benches/numbers_large.rs": NUMBERS_BENCH,
+            "benches/support/number_operands.rs": "pub fn operands() -> u8 {\n    1\n}\n",
+            "tests/support/script_seed.rs": "pub fn seed() -> u8 {\n    1\n}\n",
+        })
+        self.base = self.commit()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.dir.cleanup()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(self.repo), *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+    def write(self, files: dict[str, str]) -> None:
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+    def commit(self) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "a change")
+        return self.git("rev-parse", "HEAD").strip()
+
+    def change(self, files: dict[str, str]) -> str:
+        self.write(files)
+        head = self.commit()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(speed_stage1.main(["affected", "--repo", str(self.repo), self.base, head]), 0)
+        return out.getvalue().strip()
+
+    def test_a_change_under_src_script_reaches_the_rows_that_name_script(self) -> None:
+        got = self.change({"src/script/chunk.rs": CHUNK.replace(".first()", ".iter().next()")})
+        self.assertEqual(got, SCRIPT_TARGETS)
+        for excluded in ("numbers_large", "beef_stream_memory", "wallet_http"):
+            self.assertNotIn(excluded, got.split("; "))
+
+    def test_a_change_under_src_wallet_reaches_wire_codec(self) -> None:
+        self.assertEqual(self.change({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec")
+
+    def test_a_document_alone_reaches_none(self) -> None:
+        self.assertEqual(self.change({"README.md": "# another tree\n", "src/script/CLAUDE.md": "# Scripts\n"}), "none")
+
+    def test_a_test_file_alone_reaches_none(self) -> None:
+        got = self.change({
+            "tests/a_test.rs": "#[test]\nfn u() {}\n",
+            "src/script/chunk_tests.rs": CHUNK_TESTS.replace("first_is_read", "the_first_byte_is_read"),
+        })
+        self.assertEqual(got, "none")
+
+    def test_a_subtree_the_table_does_not_name_reaches_every_target(self) -> None:
+        self.assertEqual(self.change({"src/auth/mod.rs": AUTH.replace("1", "2")}), "every target")
+        self.assertEqual(self.change({"src/lib.rs": "pub mod auth;\npub mod script;\npub mod wallet;\npub mod util;\n"}), "every target")
+
+    def test_a_comment_or_an_inline_test_module_alone_reaches_none(self) -> None:
+        text = SCRIPT_MOD.replace("//! The script module.", "//! The script module, its parts.")
+        text = text.replace("pub fn length", "// the length of a script\npub fn length")
+        text = text.replace('assert_eq!(length(b"ab"), 2);', 'assert_eq!(length(b"abc"), 3);')
+        self.assertEqual(self.change({"src/script/mod.rs": text}), "none")
+
+    def test_code_beside_a_test_module_reaches_the_targets(self) -> None:
+        text = SCRIPT_MOD.replace("bytes.len()\n}", "bytes.len()\n}\n\npub fn empty(bytes: &[u8]) -> bool {\n    bytes.is_empty()\n}")
+        self.assertEqual(self.change({"src/script/mod.rs": text}), SCRIPT_TARGETS)
+
+    def test_a_file_a_test_declaration_names_stops_being_one_when_declared_plainly(self) -> None:
+        text = SCRIPT_MOD.replace('#[cfg(test)]\n#[path = "chunk_tests.rs"]\nmod chunk_tests;', '#[path = "chunk_tests.rs"]\npub mod chunk_tests;')
+        self.assertEqual(self.change({"src/script/mod.rs": text}), SCRIPT_TARGETS)
+        head = self.git("rev-parse", "HEAD").strip()
+        self.assertIn("src/script/chunk_tests.rs", speed_stage1.test_files(speed_stage1.tree_files(self.repo, self.base)))
+        self.assertNotIn("src/script/chunk_tests.rs", speed_stage1.test_files(speed_stage1.tree_files(self.repo, head)))
+
+    def from_base(self, files: dict[str, str]) -> str:
+        self.git("reset", "-q", "--hard", self.base)
+        return self.change(files)
+
+    def test_an_input_of_every_build_reaches_every_target(self) -> None:
+        for name, text in (
+            ("Cargo.toml", CARGO + "\n# a comment\n"),
+            ("Cargo.lock", "version = 4\n"),
+            ("build.rs", "fn main() {}\n"),
+            ("rust-toolchain.toml", '[toolchain]\nchannel = "1.100.1"\n'),
+            (".cargo/config.toml", "[build]\n"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.from_base({name: text}), "every target")
+
+    def test_a_bench_source_reaches_the_targets_that_read_it(self) -> None:
+        for files, want in (
+            ({"benches/script_bench.rs": SCRIPT_BENCH + "// more\n"}, "script_bench"),
+            ({"benches/support/number_operands.rs": "pub fn operands() -> u8 {\n    2\n}\n"}, "numbers"),
+            ({"tests/support/script_seed.rs": "pub fn seed() -> u8 {\n    2\n}\n"}, "script_bench"),
+            ({"benches/numbers_large.rs": NUMBERS_BENCH + "// more\n"}, "none"),
+            ({"benches/support/unread.rs": "pub fn x() {}\n"}, "every target"),
+            ({"benches/baseline.json": "{\"a\": 1}\n", "benches/CLAUDE.md": "# The benches\n"}, "none"),
+            (
+                {"benches/script_bench.rs": SCRIPT_BENCH + "// more\n", "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')},
+                "script_bench; wire_codec",
+            ),
+        ):
+            with self.subTest(files=sorted(files)):
+                self.assertEqual(self.from_base(files), want)
+
+    def test_a_file_a_bench_reads_when_it_runs_reaches_that_bench(self) -> None:
+        self.write({"tests/fixtures/wire/abortAction.json": '{"cases": []}\n', "tests/fixtures/other/x.json": "{}\n"})
+        self.base = self.commit()
+        self.assertEqual(self.from_base({"tests/fixtures/wire/abortAction.json": '{"cases": [1]}\n'}), "wire_codec")
+        self.assertEqual(self.from_base({"tests/fixtures/wire/getHeight.json": "{}\n"}), "wire_codec")
+        self.assertEqual(self.from_base({"tests/fixtures/other/x.json": '{"a": 1}\n'}), "none")
+        self.assertEqual(self.from_base({"tests/fixtures/wire.json": "{}\n"}), "none")
+
+    def test_a_read_the_base_listed_and_the_head_dropped_still_reaches(self) -> None:
+        self.write({"tests/fixtures/wire/abortAction.json": '{"cases": []}\n'})
+        self.base = self.commit()
+        readme = README.replace(" | `tests/fixtures/wire/` |", " | |", 1)
+        self.assertNotEqual(readme, README)
+        got = self.from_base({"benches/README.md": readme, "tests/fixtures/wire/abortAction.json": '{"cases": [1]}\n'})
+        self.assertEqual(got, "wire_codec")
+
+    def test_a_file_declared_plainly_and_by_a_test_oracle_is_measured(self) -> None:
+        # the tree's shape: `src/primitives/bignum.rs` is declared by its `mod.rs` and again, by
+        # `#[path]`, by a `#[cfg(test)]` oracle
+        mod = SCRIPT_MOD.replace("pub mod chunk;\n", 'pub mod chunk;\npub mod num;\n#[cfg(test)]\n#[path = "num_oracle.rs"]\nmod num_oracle;\n')
+        self.write({
+            "src/script/mod.rs": mod,
+            "src/script/num.rs": "pub fn n() -> u8 {\n    1\n}\n",
+            "src/script/num_oracle.rs": '#[path = "num.rs"]\nmod num;\n',
+        })
+        self.base = self.commit()
+        self.assertEqual(self.change({"src/script/num.rs": "pub fn n() -> u8 {\n    2\n}\n"}), SCRIPT_TARGETS)
+
+    def test_adding_or_removing_a_cfg_test_line_is_measured(self) -> None:
+        text = SCRIPT_MOD.replace("#[cfg(test)]\nmod tests {", "mod tests {")
+        self.assertEqual(self.change({"src/script/mod.rs": text}), SCRIPT_TARGETS)
+
+    def test_a_file_holding_an_inner_cfg_test_is_test_code(self) -> None:
+        self.write({
+            "src/script/mod.rs": SCRIPT_MOD.replace("pub mod chunk;\n", "pub mod chunk;\npub mod inner;\n"),
+            "src/script/inner.rs": "#![cfg(test)]\n\nfn a() -> u8 {\n    1\n}\n",
+        })
+        self.base = self.commit()
+        self.assertEqual(self.change({"src/script/inner.rs": "#![cfg(test)]\n\nfn a() -> u8 {\n    2\n}\n"}), "none")
+
+    def test_a_file_a_test_file_declares_is_test_code(self) -> None:
+        self.write({
+            "src/script/chunk_tests.rs": "mod helper;\n" + CHUNK_TESTS,
+            "src/script/chunk_tests/helper.rs": "pub fn h() -> u8 {\n    1\n}\n",
+        })
+        self.base = self.commit()
+        self.assertEqual(self.change({"src/script/chunk_tests/helper.rs": "pub fn h() -> u8 {\n    2\n}\n"}), "none")
+
+    def test_a_test_module_a_path_attribute_names_is_test_code(self) -> None:
+        self.write({
+            "src/script/mod.rs": SCRIPT_MOD.replace("pub mod chunk;\n", 'pub mod chunk;\n#[cfg(test)]\n#[path = "other/x_tests.rs"]\nmod x_tests;\n'),
+            "src/script/other/x_tests.rs": "#[test]\nfn x() {}\n",
+        })
+        self.base = self.commit()
+        self.assertEqual(self.change({"src/script/other/x_tests.rs": "#[test]\nfn y() {}\n"}), "none")
+
+    def test_braces_in_comments_and_raw_strings_inside_a_test_module_are_text(self) -> None:
+        def text(value: str) -> str:
+            return SCRIPT_MOD.replace(
+                "    use super::*;\n",
+                '    use super::*;\n    // }\n    /* } */\n    const RAW: &str = r##"a"}"##;\n    const VALUE: u8 = ' + value + ";\n",
+            )
+
+        self.write({"src/script/mod.rs": text("1")})
+        self.base = self.commit()
+        self.assertEqual(self.change({"src/script/mod.rs": text("2")}), "none")
+
+    def test_a_file_that_is_not_rust_is_measured(self) -> None:
+        self.assertEqual(self.change({"src/script/words.txt": "one\ntwo\n"}), SCRIPT_TARGETS)
+
+    def test_a_mode_change_of_a_measured_file_is_measured(self) -> None:
+        path = self.repo / "src" / "script" / "chunk.rs"
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        self.git("add", "--chmod=+x", "src/script/chunk.rs")
+        self.git("commit", "-q", "--no-gpg-sign", "-m", "a mode")
+        head = self.git("rev-parse", "HEAD").strip()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(speed_stage1.main(["affected", "--repo", str(self.repo), self.base, head]), 0)
+        self.assertEqual(out.getvalue().strip(), SCRIPT_TARGETS)
+
+
+class BenchMap(unittest.TestCase):
+    """The pin: every bench target of the manifest is in the map's table or in `EXCLUDED` with its
+    reason, and the table names no target the manifest does not declare."""
+
+    def faults(self, readme: str, manifest: str) -> list[str]:
+        table = speed_stage1.bench_map(readme)
+        names = speed_stage1.bench_names(manifest)
+        faults = [f"`{n}` is in neither the map nor EXCLUDED" for n in names if n not in table and not speed_stage1.EXCLUDED.get(n, "").strip()]
+        faults += [f"the map names `{t}`, no bench target" for t in table if t not in names]
+        faults += [f"EXCLUDED names `{t}`, no bench target" for t in speed_stage1.EXCLUDED if t not in names]
+        return faults
+
+    def test_the_map_and_the_manifest_agree(self) -> None:
+        self.assertEqual(self.faults(README, CARGO), [])
+        self.assertEqual(set(speed_stage1.bench_map(README)), set(speed_stage1.bench_names(CARGO)))
+
+    def test_a_target_missing_from_both_is_refused(self) -> None:
+        manifest = CARGO + '\n[[bench]]\nname = "new_bench"\n'
+        self.assertEqual(self.faults(README, manifest), ["`new_bench` is in neither the map nor EXCLUDED"])
+
+    def test_a_row_dropped_for_a_bench_not_excluded_is_refused(self) -> None:
+        row = "| `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |\n"
+        self.assertIn(row, README)
+        self.assertEqual(self.faults(README.replace(row, ""), CARGO), ["`wire_codec` is in neither the map nor EXCLUDED"])
+
+    def test_a_target_the_manifest_lacks_is_refused(self) -> None:
+        readme = README.replace("| `wire_codec` |", "| `wire_codec`, `old_bench` |", 1)
+        self.assertEqual(self.faults(readme, CARGO), ["the map names `old_bench`, no bench target"])
+
+    def test_a_readme_without_the_map_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            speed_stage1.bench_map(README.replace(speed_stage1.MAP_HEADING, "## The map"))
+
+
+class BenchReads(unittest.TestCase):
+    """The pin of the map's third column: every path of the tree a bench target's sources name in
+    a string literal is listed for that target, so a new run-time read cannot be added unseen."""
+
+    def files(self) -> dict[str, set[str]]:
+        return speed_stage1.bench_files(ROOT, None)
+
+    def faults(self, files: dict[str, set[str]], planted: dict[str, str], readme: str = README) -> list[str]:
+        def read(path: str) -> str | None:
+            return planted[path] if path in planted else speed_stage1.file_at(ROOT, None, path)
+
+        return speed_stage1.unlisted_reads(
+            files, read, lambda name: (ROOT / name).exists(), lambda name: (ROOT / name).is_dir(), speed_stage1.bench_reads(readme)
+        )
+
+    def test_every_read_of_the_tree_is_listed(self) -> None:
+        files = self.files()
+        self.assertIn("benches/wire_codec/support.rs", files["wire_codec"])
+        self.assertEqual(self.faults(files, {}), [])
+        self.assertEqual(speed_stage1.bench_reads(README)["wire_codec"], ["tests/fixtures/wire/"])
+        for name, listed in speed_stage1.bench_reads(README).items():
+            for entry in listed:
+                with self.subTest(target=name, read=entry):
+                    self.assertTrue((ROOT / entry).is_dir() if entry.endswith("/") else (ROOT / entry).is_file())
+
+    def test_the_wire_codec_read_unlisted_is_refused(self) -> None:
+        readme = README.replace(" | `tests/fixtures/wire/` |", " | |", 1)
+        self.assertNotEqual(readme, README)
+        self.assertEqual(
+            self.faults(self.files(), {}, readme),
+            ["`benches/wire_codec/support.rs` of the bench target `wire_codec` reads `tests/fixtures/wire/`, which the map does not list for it"],
+        )
+
+    def test_a_planted_read_is_refused(self) -> None:
+        files = self.files()
+        root = "benches/merkle_path.rs"
+        self.assertIn(root, files["merkle_path"])
+        text = (ROOT / root).read_text(encoding="utf-8")
+        for planted, read in (
+            ('\nconst P: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/sighash.json");\n', "tests/vectors/sighash.json"),
+            ('\nconst P: &[u8] = include_bytes!("../tests/vectors/drbg.json");\n', "tests/vectors/drbg.json"),
+            ('\nconst P: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/sighash.json"));\n', "tests/vectors/sighash.json"),
+            ('\nconst P: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/drbg.json"));\n', "tests/vectors/drbg.json"),
+            ('\nfn p() -> std::path::PathBuf { std::path::Path::new("tests/fixtures/wire").join("x") }\n', "tests/fixtures/wire/"),
+        ):
+            with self.subTest(read=read):
+                self.assertEqual(
+                    self.faults(files, {root: text + planted}),
+                    [f"`{root}` of the bench target `merkle_path` reads `{read}`, which the map does not list for it"],
+                )
+
+    def test_a_literal_that_names_no_path_of_the_tree_is_no_read(self) -> None:
+        text = 'c.bench_function("merkle_path/verify_depth20_10000", f);\nlet _ = "tests/fixtures/none_here.json";\n'
+        self.assertEqual(speed_stage1.tree_reads("benches/x.rs", text, lambda name: (ROOT / name).exists()), [])
+
+
+class NarrowedBenches(unittest.TestCase):
+    def test_none_counts_nothing_and_every_target_counts_all(self) -> None:
+        chosen = speed_stage1.chosen_benches(CARGO)
+        self.assertEqual(speed_stage1.selected_benches(CARGO, "none"), ([], chosen))
+        self.assertEqual(speed_stage1.selected_benches(CARGO, "every target"), (chosen, []))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(speed_stage1.main(["benches", "--tree", str(ROOT), "--only", "none"]), 0)
+        self.assertIn("count=0", out.getvalue().splitlines())
+
+
+class Verdict(unittest.TestCase):
+    def read(self, base_rows: dict, head_rows: dict, again_rows: dict | None = None) -> list[str]:
+        found = [cell("base", base_rows), cell("head", head_rows), cell("again", again_rows or base_rows)]
+        return speed_stage1.verdict_lines(speed_stage1.compare(found, A, B, ["script_bench"], []))
+
+    def test_an_unchanged_pair_is_level(self) -> None:
+        self.assertEqual(self.read(UNCHANGED, UNCHANGED), ["rows 2 moved 0 faster 0 slower 0 new 0 removed 0"])
+
+    def test_one_more_allocation_is_slower_and_named(self) -> None:
+        self.assertEqual(
+            self.read(UNCHANGED, PLANTED),
+            ["rows 2 moved 1 faster 0 slower 1 new 0 removed 0", f"SLOWER {ROW}: instructions 1873 to 1960, blocks 2 to 3, bytes 50 to 66"],
+        )
+
+    def test_instructions_move_a_row_only_past_both_bounds(self) -> None:
+        # past both bounds; and 51 instructions, past 50 but under 1 percent of 10,000
+        base = {ROW: counts(100_000, 2, 50), OTHER: counts(10_000, 3, 120)}
+        head = {ROW: counts(101_001, 2, 50), OTHER: counts(10_051, 3, 120)}
+        self.assertEqual(self.read(base, head)[0], "rows 2 moved 2 faster 0 slower 1 new 0 removed 0")
+        # exactly 1 percent, and a fall under 1 percent: level both
+        head = {ROW: counts(101_000, 2, 50), OTHER: counts(9_949, 3, 120)}
+        self.assertEqual(self.read(base, head)[0], "rows 2 moved 2 faster 0 slower 0 new 0 removed 0")
+        # instructions falling past both bounds, and one heap byte fewer
+        head = {ROW: counts(98_999, 2, 50), OTHER: counts(10_000, 3, 119)}
+        self.assertEqual(self.read(base, head)[0], "rows 2 moved 2 faster 2 slower 0 new 0 removed 0")
+
+    def test_a_row_not_exact_is_read_neither_way(self) -> None:
+        lines = self.read(UNCHANGED, PLANTED, again_rows={ROW: counts(1874, 2, 50), OTHER: counts(4021, 3, 120)})
+        self.assertEqual(lines[0], "rows 2 moved 0 faster 0 slower 0 new 0 removed 0")
+        self.assertTrue(lines[1].startswith(f"NOT EXACT {ROW}:"))
+
+    def test_the_rule_is_the_one_the_speed_loop_states(self) -> None:
+        doc = " ".join((ROOT / "docs" / "SPEED-LOOP.md").read_text(encoding="utf-8").split())
+        phrase = (
+            f"its instructions at B rise over A's by more than {speed_stage1.SLOWER_PERCENT} percent and by "
+            f"more than {speed_stage1.SLOWER_INSTRUCTIONS} instructions, or its heap blocks or its heap bytes rise at all"
+        )
+        self.assertIn(phrase, doc)
+
+    def test_the_command_prints_the_line_and_exits_by_the_refusals(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stage1.json"
+            result = speed_stage1.compare([cell("base", UNCHANGED), cell("head", PLANTED), cell("again", UNCHANGED)], A, B, ["script_bench"], [])
+            path.write_text(json.dumps(result), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(speed_stage1.main(["verdict", str(path)]), 0)
+            self.assertEqual(out.getvalue().splitlines()[0], "rows 2 moved 1 faster 0 slower 1 new 0 removed 0")
+            result = speed_stage1.compare([cell("base", UNCHANGED), cell("head", PLANTED)], A, B, ["script_bench"], [])
+            self.assertTrue(result["refused"])
+            path.write_text(json.dumps(result), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(speed_stage1.main(["verdict", str(path)]), 1)
+            refused = [line for line in out.getvalue().splitlines() if line.startswith("REFUSED ")]
+            self.assertEqual(refused, [f"REFUSED {reason}" for reason in result["refused"]])
+
+    def test_a_run_that_counted_no_target_says_so(self) -> None:
+        result = speed_stage1.compare([], A, B, [], [], speed_stage1.chosen_benches(CARGO))
+        lines = speed_stage1.verdict_lines(result)
+        self.assertEqual(lines[0], "rows 0 moved 0 faster 0 slower 0 new 0 removed 0")
+        self.assertIn(speed_stage1.NO_TARGET_COUNTED, lines)
+        counted = speed_stage1.compare([cell("base", UNCHANGED), cell("head", UNCHANGED), cell("again", UNCHANGED)], A, B, ["script_bench"], [])
+        self.assertNotIn(speed_stage1.NO_TARGET_COUNTED, speed_stage1.verdict_lines(counted))
+
+    def test_compare_prints_the_heading_first_and_the_verdict_last(self) -> None:
+        for units, heading in ((1, "Built with the bench profile's codegen units set to 1 on every side."),
+                               (None, "Built with the bench profile as each commit's manifest sets it.")):
+            with self.subTest(units=units), tempfile.TemporaryDirectory() as folder:
+                cells = Path(folder) / "cells"
+                cells.mkdir()
+                for side, rows in (("base", UNCHANGED), ("head", PLANTED), ("again", UNCHANGED)):
+                    (cells / f"script_bench-{side}.json").write_text(json.dumps(cell(side, rows, codegen_units=units)), encoding="utf-8")
+                argv = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]']
+                argv += ["--output", str(Path(folder) / "stage1.json")]
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(speed_stage1.main(argv), 0)
+                lines = out.getvalue().splitlines()
+                self.assertEqual(lines[0], heading)
+                self.assertEqual(lines[-1], "rows 2 moved 1 faster 0 slower 1 new 0 removed 0")
+
+
+class CodegenUnits(unittest.TestCase):
+    def test_the_setting_is_read_and_refused_out_of_form(self) -> None:
+        self.assertIsNone(speed_stage1.codegen_units(""))
+        self.assertEqual(speed_stage1.codegen_units("1"), 1)
+        for bad in ("0", "-1", "one", "257", "1.5"):
+            with self.assertRaises(ValueError):
+                speed_stage1.codegen_units(bad)
+
+    def test_the_build_sets_the_profile_only_when_asked(self) -> None:
+        env = speed_stage1.build_env({"PATH": "/bin", speed_stage1.CODEGEN_UNITS_ENV: "16"}, None)
+        self.assertNotIn(speed_stage1.CODEGEN_UNITS_ENV, env)
+        self.assertEqual(speed_stage1.build_env({"PATH": "/bin"}, 1)[speed_stage1.CODEGEN_UNITS_ENV], "1")
+
+    def test_build_hands_cargo_the_setting_on_both_sides_alike(self) -> None:
+        artifact = json.dumps({"reason": "compiler-artifact", "target": {"name": "script_bench", "kind": ["bench"]}, "executable": "/x/script_bench"})
+        for units in (1, None):
+            with (
+                self.subTest(units=units),
+                mock.patch.dict(os.environ, {speed_stage1.CODEGEN_UNITS_ENV: "16"}),
+                mock.patch.object(speed_stage1.subprocess, "run", return_value=mock.Mock(stdout=artifact + "\n")) as run,
+            ):
+                for tree in (Path("a"), Path("b")):
+                    self.assertEqual(speed_stage1.build(tree, "script_bench", units), Path("/x/script_bench"))
+                envs = [call.kwargs["env"] for call in run.call_args_list]
+                self.assertEqual([call.kwargs["cwd"] for call in run.call_args_list], [Path("a"), Path("b")])
+                self.assertEqual(len(envs), 2)
+                for env in envs:
+                    self.assertEqual(env.get(speed_stage1.CODEGEN_UNITS_ENV), None if units is None else str(units))
+                    self.assertEqual(env["PATH"], os.environ["PATH"])
+
+    def test_cells_of_two_settings_are_refused_and_the_heading_names_the_build(self) -> None:
+        one = [cell("base", UNCHANGED, codegen_units=1), cell("head", UNCHANGED, codegen_units=1), cell("again", UNCHANGED, codegen_units=1)]
+        result = speed_stage1.compare(one, A, B, ["script_bench"], [])
+        self.assertEqual(result["refused"], [])
+        self.assertEqual(speed_stage1.build_heading(result), "Built with the bench profile's codegen units set to 1 on every side.")
+        plain = speed_stage1.compare([cell("base", UNCHANGED), cell("head", UNCHANGED), cell("again", UNCHANGED)], A, B, ["script_bench"], [])
+        self.assertEqual(speed_stage1.build_heading(plain), "Built with the bench profile as each commit's manifest sets it.")
+        mixed = speed_stage1.compare([cell("base", UNCHANGED, codegen_units=1), cell("head", UNCHANGED), cell("again", UNCHANGED, codegen_units=1)], A, B, ["script_bench"], [])
+        self.assertTrue(any("codegen_units" in r for r in mixed["refused"]), mixed["refused"])
+
+    def test_measure_passes_the_setting_to_the_build(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder)
+            (tree / "Cargo.toml").write_text('[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n', encoding="utf-8")
+            exe = tree / "script_bench"
+            exe.write_text("#!/bin/sh\n", encoding="utf-8")
+            exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+            output = tree / "cell.json"
+            argv = ["measure", "--tree", str(tree), "--bench", "script_bench", "--side", "base", "--sha", A]
+            argv += ["--scratch", str(tree / "scratch"), "--output", str(output), "--codegen-units", "1"]
+            with (
+                mock.patch.object(speed_stage1, "build", return_value=exe) as build,
+                mock.patch.object(speed_stage1, "build_shim"),
+                mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(speed_stage1.main(argv), 0)
+            build.assert_called_once_with(tree, "script_bench", 1)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], 1)
 
 
 if __name__ == "__main__":

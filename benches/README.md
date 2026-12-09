@@ -27,16 +27,16 @@ can reach every subtree listed and no other, and a change under none of a
 target's subtrees cannot move its counts. `src/util/`, `src/error.rs`,
 `src/error/` and `src/lib.rs` stand under every module, so a change there
 reaches every target; `src/outward_client.rs` stands under `transaction` (its
-broadcasters, trackers and fee policy), so a change there reaches every target
-that reaches `transaction`.
+broadcasters, trackers and fee policy); the table does not name it, so
+`affected` reads a change there as reaching every target.
 
-| target | subtrees of `src/` it can reach |
-|---|---|
-| `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` |
-| `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` |
-| `beef_stream`, `beef_stream_memory`, `beef_payment`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` |
-| `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` |
-| `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use |
+| target | subtrees of `src/` it can reach | files of the tree it reads when it runs |
+|---|---|---|
+| `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` | |
+| `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` | |
+| `beef_stream`, `beef_stream_memory`, `beef_payment`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
+| `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |
+| `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use | |
 
 No target reaches `auth`, `messages`, `overlay`, `storage`, `registry`,
 `kvstore`, `identity`, `compat`, `totp`, `public_address.rs` or `send_rule`
@@ -46,6 +46,52 @@ those moves no count, and its speed, where it claims one, needs a bench of its o
 module a target starts to name, changes this table in the same pull request;
 `tests/arch_speed_stage1_1345.rs` refuses a target with no row, a path that
 does not exist, and a top-level module of `src/` this section does not name.
+
+The table is read by `.github/scripts/speed_stage1.py affected <base> <head>`,
+which narrows a pull request's counts to the targets its change can reach: it
+keeps the changed paths under `src/` that hold measured code (no document, no
+test module or file a `#[cfg(test)]` declaration names, no hunk of comments or
+of an inline `#[cfg(test)]` module alone), maps each one's top-level subtree
+through this table as it stands at `<head>`, drops the targets the script
+excludes, and prints the list the workflow's `benches` input takes, `none`
+when no measured code changed, or `every target` when a changed subtree is
+none of the table's (`src/util/`, `src/error.rs`, `src/lib.rs`, or a module no
+row names). A test file of `src/` is one every declaration of which is under
+`#[cfg(test)]`: a file declared plainly and again by a test module is measured,
+and adding or removing a `#[cfg(test)]` line is a measured change. Outside
+`src/`, a change to the manifest, the lock file, the build script, the
+toolchain file or anything under `.cargo/` reaches every target; a change to a
+bench target's own source (`benches/<target>.rs`) or to a file its source
+declares, to every depth (`benches/support/`, `benches/wire_codec/`, a file of
+`tests/` a `#[path]` names), reaches the targets that declare it; a change to
+a file the table's third column lists for a target, or to a file under a folder
+it lists (the wallet call recordings `wire_codec` reads when it runs), reaches
+that target; any other file under `benches/` but a document and
+`baseline.json` reaches every target, as the script cannot tell which target
+reads it; any other path outside `src/` reaches none. The script's tests
+refuse a bench source that names a path of the tree in a string literal (a
+`CARGO_MANIFEST_DIR` join, an `include_str!`, a path it opens) the third
+column does not list for its target; a path built at run time from data, or
+read from a variable of the environment, is outside what they can see. A path
+a format literal builds with a placeholder (`format!("tests/fixtures/{name}.json")`)
+names no path whole, so no read of it is matched. A dispatch with `-f narrow=true` and no `benches` asks the plan to
+fill `benches` that way; a release's counts stay whole, as `narrow` is off by
+default. The script's tests hold the table and the manifest to each other
+(every target in a row or excluded with its reason, no row naming a target the
+manifest lacks).
+
+The counts build each side with `cargo bench --no-run --features wallet` under
+the bench profile the commit's manifest sets. A dispatch with
+`-f codegen_units=1` builds both sides with one codegen unit for the bench
+profile instead (`CARGO_PROFILE_BENCH_CODEGEN_UNITS`), so a row whose count
+moves with how the compiler splits the crate into units can be read again with
+that split out of the way; the comparison's heading names the build it read,
+and cells built with two settings are refused. `python3 -B
+.github/scripts/speed_stage1.py verdict stage1.json` prints the run's one
+line, `rows <n> moved <n> faster <n> slower <n> new <n> removed <n>`, by the
+rule of `docs/SPEED-LOOP.md`, and names each slower row; a run that counted no
+target adds the line `NO TARGET COUNTED: ...`, so its `rows 0` is never read as
+a clean pass.
 
 | bench | one timed operation |
 |---|---|
