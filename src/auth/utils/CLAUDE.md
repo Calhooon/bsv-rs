@@ -33,6 +33,8 @@ These utilities are used internally by the `Peer` implementation but are also ex
 pub use nonce::{
     create_nonce,
     verify_nonce,
+    verify_nonce_with_options,
+    NonceVerifyOptions,
     validate_nonce_format,
     get_nonce_random,
     NONCE_PROTOCOL,
@@ -137,6 +139,20 @@ if !is_valid {
     return Err(Error::AuthError("Invalid peer nonce".into()));
 }
 ```
+
+### verify_nonce_with_options (#1503)
+
+```rust
+pub async fn verify_nonce_with_options<W: WalletInterface>(
+    nonce: &str,
+    wallet: &W,
+    counterparty: Option<&PublicKey>,
+    originator: Option<&str>,
+    options: NonceVerifyOptions,
+) -> Result<bool>
+```
+
+`verify_nonce` with `NonceVerifyOptions`. The default options are `verify_nonce`: the tag is recomputed under the current minimal-length HMAC key encoding alone (over the two #1098 input forms) and compared in constant time. `NonceVerifyOptions::accepting_legacy_hmac_key_encoding` also accepts a nonce whose tag a host made under the superseded 32-byte key encoding (the pre-#379 form), where the two encodings differ (about 1 in 256): on a miss of the current encoding the same data and tag go through the wallet's constant-time dual-encoding verifier (`verify_hmac`), which grants and counts the legacy encoding under its default policy (read through `ProtoWallet::legacy_hmac_acceptances`). The opt-in is off by default, for a host verifying its own self-issued values during a one-way 0.8 to 0.9 move, not a peer's tags; a wallet under `HmacVerifyPolicy::MinimalLengthOnly` refuses the legacy encoding whatever the opt-in. The opt-in is scheduled for removal in a later minor release (see `NonceVerifyOptions`).
 
 ### validate_nonce_format
 

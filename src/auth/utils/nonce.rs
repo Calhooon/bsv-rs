@@ -40,9 +40,24 @@
 //! `to_base64` writes, as `verifyNonce` does (`verifyNonce.ts:45-58`,
 //! `toBase64(buffer) !== nonce`): a text with whitespace, the URL-safe
 //! alphabet or missing padding is the door's `InvalidNonce` verdict.
+//!
+//! ## The pre-#379 HMAC key encoding opt-in (#1503)
+//!
+//! By default `verify_nonce` recomputes the tag under the current
+//! minimal-length BRC-56 HMAC key encoding alone (it tries the two input forms
+//! above, not two key encodings), so a nonce whose tag a host issued under the
+//! superseded 32-byte key encoding (the pre-#379 form) is refused when the
+//! encodings differ (a leading-zero key, about 1 in 256).
+//! [`verify_nonce_with_options`] with
+//! [`NonceVerifyOptions::accepting_legacy_hmac_key_encoding`] accepts that
+//! nonce too, for a host verifying its own self-issued values during a one-way
+//! 0.8 to 0.9 move. It is off by default; see [`NonceVerifyOptions`] for whose
+//! values, what it counts, and when it is removed.
 
 use crate::primitives::{from_base64, to_base64};
-use crate::wallet::{Counterparty, CreateHmacArgs, Protocol, SecurityLevel, WalletInterface};
+use crate::wallet::{
+    Counterparty, CreateHmacArgs, Protocol, SecurityLevel, VerifyHmacArgs, WalletInterface,
+};
 use crate::{Error, Result};
 
 /// Protocol for nonce HMAC computation.
@@ -182,6 +197,82 @@ fn decode_canonical_nonce(nonce: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Options for [`verify_nonce_with_options`]: a caller's migration window for
+/// a host's own self-issued nonces made before #379.
+///
+/// The default ([`NonceVerifyOptions::new`]) accepts the current key encoding
+/// alone, exactly as [`verify_nonce`]. The opt-in, turned on with
+/// [`NonceVerifyOptions::accepting_legacy_hmac_key_encoding`], ALSO accepts a
+/// nonce whose tag was made under the superseded 32-byte BRC-56 HMAC key
+/// encoding (the pre-#379 form), which the amended BRC and the TypeScript SDK
+/// no longer produce, in addition to the current minimal-length encoding, and
+/// only where the two encodings differ (a leading-zero key, about 1 in 256).
+///
+/// It is for a host verifying its OWN values that it issued under an earlier
+/// release during a one-way 0.8 to 0.9 move, not a peer's tags; turn it off
+/// once the host's earlier-issued values are drained. The legacy second chance
+/// is granted and counted by the wallet's constant-time HMAC verifier under its
+/// default policy; each acceptance by an in-process `ProtoWallet` is read
+/// through [`ProtoWallet::legacy_hmac_acceptances`](crate::wallet::ProtoWallet::legacy_hmac_acceptances),
+/// and a wallet reached through a substrate counts on its own side, if at all.
+/// A wallet under [`HmacVerifyPolicy::MinimalLengthOnly`](crate::wallet::HmacVerifyPolicy::MinimalLengthOnly)
+/// refuses the legacy encoding whatever this opt-in is.
+///
+/// With the opt-in on, a wallet whose HMAC miss reaches this crate as a plain
+/// failure (a wire processor frames the reference wallet's `HMAC is not valid`
+/// as code 1, `Wallet operation failed`) answers that error, where the default
+/// answers `false`; see [`verify_nonce_with_options`]' `# Errors`.
+///
+/// The opt-in is scheduled for removal in a later minor release.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NonceVerifyOptions {
+    accept_legacy_hmac_key_encoding: bool,
+}
+
+impl NonceVerifyOptions {
+    /// The default options: the current key encoding alone, as [`verify_nonce`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Accept a nonce whose tag was made under the superseded 32-byte BRC-56
+    /// HMAC key encoding (the pre-#379 form), for a host's own self-issued
+    /// values during a migration. See the type's documentation.
+    #[must_use]
+    pub fn accepting_legacy_hmac_key_encoding(mut self) -> Self {
+        self.accept_legacy_hmac_key_encoding = true;
+        self
+    }
+
+    /// Whether the legacy 32-byte key encoding is accepted.
+    #[must_use]
+    pub fn accepts_legacy_hmac_key_encoding(&self) -> bool {
+        self.accept_legacy_hmac_key_encoding
+    }
+}
+
+/// Whether `error` from the wallet's dual-encoding verifier is a clean
+/// non-match, as opposed to a key-derivation or transport error
+/// (`verify_nonce_with_options`'s legacy opt-in). A clean non-match is the
+/// in-process verifier's "not valid", a legacy tag refused by a wallet under
+/// the strict policy, or a [`WalletRefusal`](Error::WalletRefusal) of the
+/// [`InvalidHmac`](crate::WalletRefusalClass::InvalidHmac) class (an HTTP JSON
+/// substrate's framing of the reference's rejected HMAC, code 3, `invalidHmac`).
+/// A wire processor frames that rejection as a code-1 `Wallet operation failed`
+/// instead, which is NOT a clean miss and is returned as it came.
+fn is_clean_hmac_miss(error: &Error) -> bool {
+    match error {
+        Error::HmacLegacyKey { .. }
+        | Error::WalletRefusal {
+            class: crate::WalletRefusalClass::InvalidHmac,
+            ..
+        } => true,
+        Error::WalletError(message) => message.as_str() == crate::wallet::HMAC_NOT_VALID_MESSAGE,
+        _ => false,
+    }
+}
+
 /// Verifies a nonce.
 ///
 /// Checks that the HMAC portion of the nonce matches the expected value
@@ -190,7 +281,9 @@ fn decode_canonical_nonce(nonce: &str) -> Result<Vec<u8>> {
 /// (level 1, the key id the bytes' base64), accepted through the 0.9 line.
 /// A miss under the reference's inputs asks the wallet a second HMAC. A wallet
 /// error under the reference's inputs is returned as it came; the older inputs
-/// are not then asked.
+/// are not then asked. The tag is compared under the current minimal-length
+/// HMAC key encoding alone; see [`verify_nonce_with_options`] for a host's own
+/// pre-#379 values during a migration.
 ///
 /// # Arguments
 /// * `nonce` - Base64-encoded nonce to verify
@@ -205,6 +298,58 @@ pub async fn verify_nonce<W: WalletInterface>(
     wallet: &W,
     counterparty: Option<&crate::primitives::PublicKey>,
     originator: Option<&str>,
+) -> Result<bool> {
+    verify_nonce_with_options(
+        nonce,
+        wallet,
+        counterparty,
+        originator,
+        NonceVerifyOptions::new(),
+    )
+    .await
+}
+
+/// Verifies a nonce as [`verify_nonce`] does, with [`NonceVerifyOptions`].
+///
+/// With the default options this is exactly [`verify_nonce`]: the tag is
+/// recomputed under the current minimal-length HMAC key encoding (over the two
+/// #1098 input forms) and compared in constant time. With
+/// [`NonceVerifyOptions::accepting_legacy_hmac_key_encoding`] a nonce whose tag
+/// was made under the superseded 32-byte key encoding (the pre-#379 form) is
+/// also accepted: on a miss of the current encoding the same data and tag are
+/// routed through the wallet's constant-time dual-encoding HMAC verifier
+/// (`verify_hmac`), which grants and counts the legacy encoding under its
+/// default policy. The opt-in is for a host's own self-issued values during a
+/// one-way 0.8 to 0.9 move; see [`NonceVerifyOptions`].
+///
+/// # Arguments
+/// * `nonce` - Base64-encoded nonce to verify
+/// * `wallet` - Wallet for HMAC verification
+/// * `counterparty` - Optional counterparty for HMAC (None = self)
+/// * `originator` - Application originator
+/// * `options` - The verification options
+///
+/// # Errors
+/// `Error::InvalidNonce` for a non-canonical or wrong-length nonce; a wallet
+/// error from HMAC computation or verification is returned as it came. With the
+/// opt-in on, a wallet's HMAC miss is read as `false` only when it reaches this
+/// crate as an in-process `ProtoWallet`'s `HMAC is not valid`, as
+/// `HmacLegacyKey` under the strict policy, or as a `WalletRefusal` of the
+/// `InvalidHmac` class (an HTTP JSON substrate's framing of the reference's
+/// rejected HMAC); a wallet whose miss reaches the caller as any other plain
+/// failure (a wire processor frames the reference wallet's `HMAC is not valid`
+/// as `wallet error (code 1): Wallet operation failed`) returns that error with
+/// the opt-in on, where the default answers `false`: read any `Err` from this
+/// door as a refusal.
+///
+/// # Returns
+/// `true` if the nonce is valid, `false` otherwise
+pub async fn verify_nonce_with_options<W: WalletInterface>(
+    nonce: &str,
+    wallet: &W,
+    counterparty: Option<&crate::primitives::PublicKey>,
+    originator: Option<&str>,
+    options: NonceVerifyOptions,
 ) -> Result<bool> {
     use subtle::ConstantTimeEq;
 
@@ -230,6 +375,34 @@ pub async fn verify_nonce<W: WalletInterface>(
         let tag = nonce_tag(wallet, random_bytes, inputs, counterparty, originator).await?;
         if bool::from(tag.as_slice().ct_eq(hmac_bytes)) {
             return Ok(true);
+        }
+    }
+
+    // The opt-in's legacy second chance (#1503), asked only after every form
+    // the default reads has missed, so the opt-in never refuses a nonce the
+    // default accepts. A nonce issued before #379 carries the older inputs
+    // (#1098 came after #379), so those are asked before the reference's.
+    if options.accept_legacy_hmac_key_encoding {
+        for inputs in [NonceInputs::Older, NonceInputs::Reference] {
+            let (protocol_id, key_id) = inputs.protocol_and_key_id(random_bytes);
+            let mut hmac = [0u8; NONCE_HMAC_SIZE];
+            hmac.copy_from_slice(hmac_bytes);
+            let args = VerifyHmacArgs {
+                data: random_bytes.to_vec(),
+                hmac,
+                protocol_id,
+                key_id,
+                counterparty: counterparty.map(|pk| Counterparty::Other(pk.clone())),
+                ..Default::default()
+            };
+            let accepted = match wallet.verify_hmac(args, originator).await {
+                Ok(result) => result.valid,
+                Err(error) if is_clean_hmac_miss(&error) => false,
+                Err(error) => return Err(error),
+            };
+            if accepted {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

@@ -21,6 +21,12 @@ use super::key_args::VerifyHmacArgs;
 use super::types::Counterparty;
 use super::{KeyDeriverApi, ProtoWallet};
 
+/// The message of the [`Error::WalletError`] a verifier returns when a tag
+/// matches neither the minimal-length nor the legacy key. Shared so a caller
+/// routing through [`ProtoWallet::verify_hmac`] can tell a clean mismatch from
+/// a key-derivation or transport error (`verify_nonce`'s legacy opt-in).
+pub(crate) const HMAC_NOT_VALID_MESSAGE: &str = "HMAC is not valid";
+
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::wallet::HmacKeyEncoding;
 /// The key encoding a verified HMAC tag was made under.
@@ -97,7 +103,7 @@ impl HmacVerifier {
             return Ok(HmacKeyEncoding::MinimalLength);
         }
         if !legacy || leading_zero_bytes == 0 {
-            return Err(Error::WalletError("HMAC is not valid".to_string()));
+            return Err(Error::WalletError(HMAC_NOT_VALID_MESSAGE.to_string()));
         }
         if self.policy == HmacVerifyPolicy::MinimalLengthOnly {
             return Err(Error::HmacLegacyKey { leading_zero_bytes });

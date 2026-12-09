@@ -30,7 +30,10 @@ use bsv_rs::auth::transports::{
     signed_request_headers, signed_response_headers, HttpRequest, HttpResponse,
     SimplifiedFetchTransport,
 };
-use bsv_rs::auth::utils::{get_nonce_random, validate_nonce_format, verify_nonce};
+use bsv_rs::auth::utils::{
+    get_nonce_random, validate_nonce_format, verify_nonce, verify_nonce_with_options,
+    NonceVerifyOptions,
+};
 use bsv_rs::auth::{
     assert_requested_certificate_set, validate_certificate_encoding,
     validate_requested_certificate_set, AuthMessage, Certificate, RequestedCertificateSet,
@@ -150,6 +153,13 @@ fn wallet() -> &'static bsv_rs::wallet::ProtoWallet {
 /// text without a panic. The 48-byte form it reads is a verdict from a wallet
 /// that cannot fail (#1244).
 fn nonce(text: &str) -> Result<bool, bsv_rs::Error> {
+    let _ = futures::executor::block_on(verify_nonce_with_options(
+        text,
+        wallet(),
+        None,
+        None,
+        NonceVerifyOptions::new().accepting_legacy_hmac_key_encoding(),
+    ));
     futures::executor::block_on(verify_nonce(text, wallet(), None, None))
 }
 

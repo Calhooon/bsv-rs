@@ -69,7 +69,11 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "get_key_id get_fields_for_type",
         KEYS,
     ),
-    ("auth/utils/nonce.rs", "create_nonce verify_nonce", DERIVES),
+    (
+        "auth/utils/nonce.rs",
+        "create_nonce verify_nonce verify_nonce_with_options",
+        DERIVES,
+    ),
     ("auth/utils/validation.rs", "validate_certificates validate_certificate", KEYS),
     ("auth/utils/verifiable.rs", "get_verifiable_certificates", SENDS),
     ("compat/bip32.rs", "generate_hd_key_from_mnemonic", DERIVES),

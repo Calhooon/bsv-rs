@@ -7,7 +7,7 @@ use crate::auth::session_handle::SessionManagerHandle;
 use crate::auth::transports::{MockTransport, Transport};
 use crate::auth::utils::{
     create_nonce, get_verifiable_certificates, validate_certificate, validate_certificates,
-    verify_nonce,
+    verify_nonce, verify_nonce_with_options,
 };
 use crate::auth::Peer;
 use crate::primitives::{PrivateKey, PublicKey, SeededIndexMap};
@@ -130,6 +130,13 @@ fn nonce<V: Values, W: WalletInterface>(v: &V) {
     let wallet = v.any::<&W>();
     send(create_nonce(wallet, v.any(), v.any()));
     send(verify_nonce(v.any(), wallet, v.any(), v.any()));
+    send(verify_nonce_with_options(
+        v.any(),
+        wallet,
+        v.any(),
+        v.any(),
+        v.any(),
+    ));
 }
 
 // src/auth/utils/validation.rs
