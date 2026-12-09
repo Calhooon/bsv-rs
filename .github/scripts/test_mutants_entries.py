@@ -94,6 +94,13 @@ class Entries(unittest.TestCase):
         self.assertIn("  matches: src/a.rs:10:5: replace < with <= in f", out)
         self.assertIn("  matches: src/a.rs:10:5: replace < with > in f", out)
 
+    def test_a_line_listed_twice_is_one_mutant_for_its_entry(self):
+        # A source compiled under two module paths is listed once a path: the same line twice.
+        listing = {**LISTING, "src/a.rs": LISTING["src/a.rs"] * 2}
+        status, out, _ = run(CONFIG, listing)
+        self.assertEqual(status, 0, out)
+        self.assertNotIn("DOUBLE match", out)
+
     def test_a_shift_under_entries_of_one_text_pairs_them_in_line_order(self):
         listing = {**LISTING, "src/b.rs": ["src/b.rs:23:9: replace | with ^ in g",
                                            "src/b.rs:24:9: replace | with ^ in g"]}

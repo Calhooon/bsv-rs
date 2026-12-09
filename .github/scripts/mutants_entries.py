@@ -26,7 +26,10 @@ listed mutant. A miss prints the entry and its re-point: the listed mutants of
 the same text at the same column (else at any column) that no other entry
 holds; when the stale entries of one text and the free candidates are as many,
 they pair in line order (a shift keeps their order), else every candidate is
-printed and none is chosen. A double match prints every line it matches.
+printed and none is chosen. A double match prints every line it matches. Two listed
+lines of one text are one mutant: a source compiled under two module paths (a `#[path]`
+module declared twice, under two `cfg`s) is listed once a path, each line naming the same
+edit at the same place, which one entry excludes in every listing the tool makes.
 
 The folder's form is checked with them: an entry in `.cargo/mutants.toml`, a
 file of the folder that is no `<source-stem>.toml`, a file holding no entry (remove it
@@ -256,7 +259,8 @@ def cargo_listing(file):
 
 def check(entries, listing):
     """Each entry judged: (entry, matched lines, candidates, re-point or None)."""
-    listed = [Listed(raw) for raw in listing]
+    # A line listed twice is one edit at one place (a source reached by two module paths).
+    listed = [Listed(raw) for raw in dict.fromkeys(listing)]
     matched = {id(e): [m for m in listed if e.regex.search(m.raw)] for e in entries}
     held = {m.raw for ms in matched.values() if len(ms) == 1 for m in ms}
     stale = [e for e in entries if not matched[id(e)]]
