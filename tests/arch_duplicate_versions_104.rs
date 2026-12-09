@@ -345,9 +345,9 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
         ]
     );
 
-    let row = "all, native | core-foundation | 0.9, 0.10 | ";
-    assert_eq!(list.matches(row).count(), 1, "the core-foundation row");
-    let at = list.find(row).expect("core-foundation");
+    let row = "all, native | windows-link | 0.2, 0.101 | ";
+    assert_eq!(list.matches(row).count(), 1, "the windows-link row");
+    let at = list.find(row).expect("windows-link");
     let end = at + list[at..].find('\n').expect("the row's end") + 1;
     let dropped = format!("{}{}", &list[..at], &list[end..]);
     let errors = list_errors(&dropped);
@@ -358,7 +358,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
         "{errors:?}"
     );
 
-    let widened = list.replace(row, "all, native, wasm32 | core-foundation | 0.9, 0.10 | ");
+    let widened = list.replace(row, "all, native, wasm32 | windows-link | 0.2, 0.101 | ");
     assert_eq!(
         list_errors(&widened),
         [format!(
@@ -381,8 +381,8 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
 #[test]
 fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
     let list = arch_support::read(LIST);
-    let row = "all, native | core-foundation | 0.9, 0.10 | ";
-    let at = list.find(row).expect("core-foundation");
+    let row = "all, native | windows-link | 0.2, 0.101 | ";
+    let at = list.find(row).expect("windows-link");
     let end = at + list[at..].find('\n').expect("the row's end");
     let with = |new: &str| format!("{}{new}{}", &list[..at], &list[end..]);
     let one = |text: String, needle: &str| {
@@ -393,36 +393,34 @@ fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
         );
     };
     one(
-        with("all, native | core-foundation | 0.10, 0.11 |"),
-        "core-foundation: no reason",
+        with("all, native | windows-link | 0.10, 0.11 |"),
+        "windows-link: no reason",
     );
     one(
-        with("all, native | core-foundation | 0.10, 0.11"),
+        with("all, native | windows-link | 0.10, 0.11"),
         "3 cells, not",
     );
     one(
-        with("native, all | core-foundation | 0.10, 0.11 | r"),
+        with("native, all | windows-link | 0.10, 0.11 | r"),
         "each once in that order",
     );
     one(
-        with("all, all, native | core-foundation | 0.10, 0.11 | r"),
+        with("all, all, native | windows-link | 0.10, 0.11 | r"),
         "each once in that order",
     );
     one(
-        with("all, linux | core-foundation | 0.10, 0.11 | r"),
+        with("all, linux | windows-link | 0.10, 0.11 | r"),
         "each once in that order",
     );
     let form = "is not two or more distinct lines in order";
     for lines in REFUSED_LINES {
         one(
-            with(&format!("all, native | core-foundation | {lines} | r")),
+            with(&format!("all, native | windows-link | {lines} | r")),
             form,
         );
     }
     for lines in READ_LINES {
-        let errors = list_errors(&with(&format!(
-            "all, native | core-foundation | {lines} | r"
-        )));
+        let errors = list_errors(&with(&format!("all, native | windows-link | {lines} | r")));
         assert!(
             !errors.iter().any(|e| e.contains(form)),
             "`{lines}` is refused: {errors:?}"
@@ -434,11 +432,11 @@ fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
     );
     one(
         with("all, native | base64 | 0.10, 0.11 | r"),
-        "`base64` is not after `base64`",
+        "`base64` is not after `syn`",
     );
     one(
         with("all, native | aaa | 0.10, 0.11 | r"),
-        "`aaa` is not after `base64`",
+        "`aaa` is not after `syn`",
     );
 }
 

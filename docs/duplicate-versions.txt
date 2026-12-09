@@ -14,9 +14,10 @@
 # the list is meant to shrink. Measured 2026-11-14 at 80532565 (0.9.0-beta.7), the parents by
 # `cargo tree -i`, the newest releases read from crates.io that day; the census of 2026-11-09 is
 # docs/lanes/fix-104.md, this list's record docs/lanes/fix-104-dups.md. The `syn` row's parents read
-# again on 2026-12-07, when `tokio-tungstenite` 0.30 and `thiserror` 2 closed eight rows.
+# again on 2026-12-07, when `tokio-tungstenite` 0.30 and `thiserror` 2 closed eight rows. On
+# 2026-12-09 hyper-util 0.1.22 closed the `core-foundation` row and opened the `windows-link` one.
 
-all, native | base64 | 0.22, 0.23 | bsv-rs ("0.22"), reqwest 0.12 and wiremock 0.6.2 (dev, pinned) against hyper-util 0.1.21; ends with a wiremock release on base64 0.23 (0.6.5, the newest, asks 0.22), then this crate and reqwest 0.13 with it
-all, native | core-foundation | 0.9, 0.10 | system-configuration 0.7 (hyper-util's macOS proxy lookup) against security-framework 3; ends with a hyper-util release on system-configuration 0.8 (0.1.21, the newest, asks 0.7)
+all, native | base64 | 0.22, 0.23 | bsv-rs ("0.22"), reqwest 0.12 and wiremock 0.6.2 (dev, pinned) against hyper-util 0.1.22; ends with a wiremock release on base64 0.23 (0.6.5, the newest, asks 0.22), then this crate and reqwest 0.13 with it
 all, native, wasm32, default | syn | 2, 3 | zerocopy-derive 0.8 (under criterion's half, dev, in every graph) and openssl-macros 0.1 (all, native, through native-tls on Linux); ends with zerocopy-derive and openssl-macros on syn 3 (each the newest, on syn 2)
+all, native | windows-link | 0.2, 0.101 | windows-sys 0.61 (under tokio, mio, socket2, rustix and the rest), parking_lot_core 0.9 and backtrace 0.3 (both under dhat) against windows-registry 0.101 (hyper-util 0.1.22's Windows proxy lookup, which reqwest's default features turn on); ends when those crates release on the windows-link 0.101 line (tokio 1.54.1, backtrace 0.3.77 and parking_lot_core 0.10.0, each the newest, ask the 0.2 line)
 all, native, default | windows-sys | 0.52, 0.61 | memory-stats 1.2.0 (dev, Windows) against tokio, mio, rustix and the rest; ends with a memory-stats release past 1.2.0 (the newest, of 2024-06-26)
