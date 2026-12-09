@@ -464,14 +464,30 @@ assumed.
 **A probe's shard judges every mutant in stage one first (#1183).** It runs its
 stage-one passes whole and writes `run.json` (`stage_one_done`) before any
 confirmation starts, so a shard that stops later loses no stage-one verdict.
-Its confirmations then take the time left before its own stop: stage two runs
-on as many of stage one's survivors as fit (`stage_two_fits`: the whole set's
-baseline, then each survivor, at the worst recorded), and each timeout's lone
-re-run only where the most it can take fits (`rerun_fits`,
-`probe_rerun_seconds`: the whole set's baseline, the mutant's build, its tests
-to their limit). A confirmation that does not fit is not run, and one the stop
-reaches is stopped; neither takes back a stage-one verdict. The score names
-three fates apart: `MISSED`, a survivor stage two also left alive (or a
+Its confirmations then take the time left before its own stop. A mutant that
+timed out in stage one is re-run once alone in its own stage-one set (the
+stage's command for that mutant alone, `STAGE_ONE_RERUN_METHOD`), started only
+where the most it can take fits by its own pass's baseline (`rerun_fits`,
+`measured_rerun_seconds`: twice the pass's baseline build and tests, twice the
+mutant's own build, then its tests to their limit, the surface's floor or three
+times twice the baseline's tests); a kill there is a kill, a second timeout a
+timeout row, and a miss a survivor of stage one. Then stage two runs on as many
+survivors as fit (`stage_two_fits`: the whole set's baseline, then each
+survivor, at the worst recorded), and each stage-two timeout's lone re-run on
+the whole set only where the most it can take fits (`probe_rerun_seconds`, the
+recorded worst, as before: it builds a copied tree its in-place pass did not
+time). A mutant is
+re-run once: one re-run in its own set that then times out in stage two is
+`TIMEOUT, NOT RE-RUN`. These re-runs come before stage two, so the time one
+takes is time stage two does not have: a re-run that runs to its bound can
+leave a survivor `SURVIVED STAGE ONE, NOT CONFIRMED` that the order before would
+have confirmed. The judge reads a miss in a mutant's own set as a survivor of
+stage one only where stage one timed that mutant out; a re-run record that
+claims a miss for a mutant stage one caught, missed or found unviable is broken
+evidence, refused as a lone re-run of a mutant its pass did not time out, and
+the probe is red. A confirmation that does not fit is not run, and one the
+stop reaches is stopped; neither takes back a stage-one verdict. The score
+names three fates apart: `MISSED`, a survivor stage two also left alive (or a
 timeout its lone re-run left alive), the only one counted under missed;
 `SURVIVED STAGE ONE, NOT CONFIRMED`, a survivor stage two did not run on (a
 candidate: its reaching rows did not catch it); and `TIMEOUT, NOT RE-RUN`. The
@@ -487,9 +503,27 @@ less the setup before the run step, the grace a stopped pass is given and the
 package and upload after it. Stage one fits inside the first half by the plan,
 so the 60 minutes the earlier probes held suffice; the confirmations get the
 rest. On `rest` one survivor's stage two fits after a full stage one (623 plus
-565 seconds), two do not, and no lone re-run fits (up to 44 minutes by its
-worst): such a shard names them, and the reader dispatches a probe of the
-files concerned (`probe_file`) or reads the candidates.
+565 seconds), two do not, and no lone re-run of the whole set fits (up to 44
+minutes by its worst): such a shard names them, and the reader dispatches a
+probe of the files concerned (`probe_file`) or reads the candidates.
+
+**Why a stage-one timeout is re-run in its own set.** The probe of the diff
+`db0c2365..cc2c2e95` (run 48334896167, the BEEF surface, 126 mutants in 7
+shards) ended every shard inside 20 of its 50 minutes, caught 103 and missed
+none, and was red on five mutants `TIMEOUT, NOT RE-RUN`: a re-run of the whole
+set was charged up to 2,478 seconds, more than any shard had left. Each of the
+five had timed out in a stage-one pass whose baseline built in 6.5 to 10.8
+seconds and tested in 15.2 to 26.0, so its re-run in that set is bounded by
+under seven minutes. Twice the measured baseline is the margin: the re-run's
+baseline is timed again on the runner that timed the pass, and one set's
+baseline differed at most 2.06 times across that run's seven runners. The
+bound only decides whether a re-run starts; one that runs past it is stopped by
+the shard's own stop and is `TIMEOUT, NOT RE-RUN`, as before.
+`.github/scripts/fixtures/nightly_mutants/probe_canary_rerun.json` holds that
+run's stage-one passes, which `CanaryReplayOfItsTimeouts` replays: by the whole
+set's recorded worst five timeouts are not re-run and the longest shard ends at
+20 minutes; by each one's own pass all five are re-run, each taken to cost its
+whole bound, and the longest shard ends at 32.
 
 Until #1183's reshape a probe's shard was sized by a mean (40 minutes at a
 surface's minutes a mutant, 1.875 on BEEF, 2.2 on `rest`), bounded at 60.
@@ -506,17 +540,21 @@ survivor, and one shard of 18 had 8 survivors), and a timeout with its lone
 re-run costs 26 to 38 minutes. `.github/scripts/fixtures/nightly_mutants/probe_replay.json`
 holds every mutant's recorded seconds and the entries the tool listed twice,
 which `ProbeReplayOfThreeRuns1183` replays through the plan and the shard's
-shape. Under the default bound of 12 runner-hours:
+shape (each stage-one timeout's re-run in its own set taken to cost its whole
+bound, by its set's recorded baseline, `stage_one_baselines`). Under the default
+bound of 12 runner-hours:
 
-| run | shards | longest job (min) | mutants with a stage-one verdict | left out, each named | duplicates dropped |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 48262521729 | 7 | 31 | 126 | 0 | 0 |
-| 48262526165 | 12 | 45 | 120 | 147 | 64 |
-| 48262530615 | 12 | 51 | 108 | 270 | 0 |
+| run | shards | longest job (min) | mutants with a stage-one verdict | left out, each named | duplicates dropped | timeouts not re-run (whole set, own set) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 48262521729 | 7 | 47 | 126 | 0 | 0 | 5, 0 |
+| 48262526165 | 12 | 45 | 120 | 147 | 64 | 0, 0 |
+| 48262530615 | 12 | 51 | 108 | 270 | 0 | 0, 0 |
 
 Under a bound the dispatch's `probe_runner_hours` raises to 48, none is left
 out: 7, 27 and 44 shards, the longest job 54 minutes, every one of the 771
-mutants (835 less 64 duplicates) with its stage-one verdict.
+mutants (835 less 64 duplicates) with its stage-one verdict; the timeouts not
+re-run are 5, 6 and 1 with the whole set's re-run and 0, 0 and 0 with each in
+its own set.
 
 **A mutant the tool lists twice is judged once (#1183).** cargo-mutants lists a
 source compiled under two module paths (`src/primitives/mod.rs` compiles

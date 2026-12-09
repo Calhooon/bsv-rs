@@ -570,6 +570,14 @@ TEST_TIMEOUT_MULTIPLIER = 3
 TIMEOUT_RERUN = 1
 TIMEOUT_METHOD = ("re-run once alone (its exact name by --re, its line by --in-diff), "
                   "the baseline re-timed, the shard's timeouts, --jobs 1 (#781)")
+# A probe's shard re-runs a mutant that timed out in stage one in its own stage-one set, the
+# stage's command for that mutant alone, its baseline re-timed: the set it timed out under,
+# so its re-run's cost is that set's, not the whole set's. Its outcome is the mutant's (a
+# kill a kill, a second timeout a timeout row) but for a miss: a mutant its own set did not
+# catch is a survivor of stage one, confirmed by stage two as any other.
+STAGE_ONE_RERUN_METHOD = ("re-run once alone in its own stage-one set (the stage's command "
+                          "for the one mutant, its line by --in-diff), the baseline re-timed; "
+                          "a miss goes to stage two")
 # cargo-mutants 27.1.0 lists every `StructField` mutant of the files whatever `--re`
 # and `--exclude-re` say (`arithmetic_room.rs:179:13` on the script surface, nine in
 # all at 8264a95d); `--in-diff` of the mutant's line leaves them out, and the name
@@ -1058,17 +1066,25 @@ def lone_reruns(root, command, limits, environment):
     return reruns_of(root, timed_out, command, limits, environment)
 
 
-def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_names=()):
+def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_names=(),
+              own_sets=None, surface=None, first=0):
     """Each `(entry, out)` timed out in the pass whose output is `out`, re-run once alone
-    under `rerun/<n>/` by the shard's whole command (#781; #705's two stages share it). In a
-    probe's shard a re-run that does not fit inside the deadline (`rerun_fits`), or one the
-    deadline stops, is not run: the mutant's name goes to `not_run`, TIMEOUT, NOT RE-RUN
-    (#1183)."""
+    under `rerun/<n>/` (`n` from `first`) by the shard's whole command (#781; #705's two
+    stages share it). In a probe's shard a mutant that timed out in stage one is re-run in its
+    own stage-one set instead (`own_sets`, its name to its file's reaching rows, by
+    `stage_command` for that mutant alone, `surface` the shard's), and a re-run that does not
+    fit inside the deadline (`rerun_fits`: a re-run in its own set by its own pass's measured
+    baseline, `measured_rerun_seconds`; one of the whole set by the recorded worst, since it
+    builds a copied tree its pass did not), or one the deadline stops, is not run: the
+    mutant's name goes to `not_run`, TIMEOUT, NOT RE-RUN (#1183)."""
     reruns, status = [], 0
-    for index, (entry, out) in enumerate(timed_out):
+    for index, (entry, out) in enumerate(timed_out, start=first):
         mutant = entry["scenario"]["Mutant"]
+        own = None if own_sets is None else own_sets.get(mutant["name"])
         if (not_run is not None and PROBE_SURFACE is not None and DEADLINE is not None
-                and not rerun_fits(DEADLINE - time.monotonic(), PROBE_SURFACE)):
+                and not rerun_fits(DEADLINE - time.monotonic(), PROBE_SURFACE,
+                                   None if own is None
+                                   else measured_rerun_seconds(out, entry, PROBE_SURFACE))):
             not_run.append(mutant["name"])
             print(f"{mutant['name']}: its lone re-run does not fit inside the shard's deadline; "
                   f"TIMEOUT, NOT RE-RUN", flush=True)
@@ -1076,8 +1092,12 @@ def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_
         where = root / "rerun" / str(index)
         where.mkdir(parents=True)
         (where / "line.diff").write_text(line_diff(mutant))
-        lone = lone_command(command, mutant, where / "line.diff",
-                            mutant["name"] in twin_names) + limits + ["--output", str(where)]
+        if own is None:
+            lone = lone_command(command, mutant, where / "line.diff",
+                                mutant["name"] in twin_names) + limits + ["--output", str(where)]
+        else:
+            lone = stage_command(surface, [mutant], own, where / "line.diff",
+                                 halves=mutant["name"] in twin_names) + ["--output", str(where)]
         print(shlex.join(lone), flush=True)
         try:
             result = bounded_run(lone, environment, f"re-run {index}")
@@ -1098,7 +1118,11 @@ def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_
         kind = OUTCOMES.get(second["summary"]) if second else None
         reruns.append({
             "index": index, "file": mutant["file"], "mutant": mutant["name"],
-            "method": TIMEOUT_METHOD, "command": lone, "exit_code": result.returncode,
+            "method": TIMEOUT_METHOD if own is None else STAGE_ONE_RERUN_METHOD,
+            **({} if own is None else {"stage": 1, "tests": list(own),
+                                       **({"halves": True} if mutant["name"] in twin_names
+                                          else {})}),
+            "command": lone, "exit_code": result.returncode,
             "pass": {"outcome": "timeout", "seconds": seconds(entry), "log": entry.get("log_path"),
                      "test_timeout": test_timeout(out),
                      "named": log_names(out / entry["log_path"]) if entry.get("log_path") else None},
@@ -1308,16 +1332,42 @@ def fitting_survivors(survivors, twin_names, surface, seconds_left):
 
 def probe_confirmations(root, surface, metadata, survivors, timed_out, environment, whole,
                         twin_names):
-    """A probe's confirmations in the time its stage one left (#1183): stage two on as many
-    survivors as fit, then each timeout's lone re-run that fits. A survivor stage two did not
+    """A probe's confirmations in the time its stage one left (#1183): each stage-one
+    timeout's lone re-run in its own stage-one set that fits, then stage two on as many
+    survivors as fit (stage one's, and each re-run its own set did not catch), then the lone
+    re-run on the whole set of each stage-two timeout that fits. A survivor stage two did not
     run, or whose pass the deadline stopped, is not confirmed (`not_confirmed`); a timeout not
-    re-run is named (`reruns_not_run`). Nothing a confirmation does takes back a stage-one
-    verdict. Returns the shard's exit code."""
+    re-run is named (`reruns_not_run`), and so is a mutant re-run in its own set that then
+    times out in stage two (each mutant is re-run once). Nothing a confirmation does takes
+    back a stage-one verdict. Returns the shard's exit code."""
+    status, missed, not_run = 0, False, []
+    metadata["reruns"] = []
+    own_sets = {entry["scenario"]["Mutant"]["name"]:
+                list(metadata["stage_one"].get(entry["scenario"]["Mutant"]["file"], []))
+                for entry, _ in timed_out}
+    try:
+        reruns, rerun_status = reruns_of(
+            root, timed_out, metadata["command"], timeout_args(surface), environment, not_run,
+            twin_names, own_sets, surface)
+        metadata["reruns"] = reruns
+    finally:
+        if not_run:
+            metadata["reruns_not_run"] = list(not_run)
+    status = rerun_status if rerun_status not in (0, 2, 3) else 0
+    rerun_missed = [{"file": r["file"], "name": r["mutant"],
+                     "span": next(e["scenario"]["Mutant"]["span"] for e, _ in timed_out
+                                  if e["scenario"]["Mutant"]["name"] == r["mutant"])}
+                    for r in metadata["reruns"] if r["rerun"]["outcome"] == "missed"]
+    once = {m["name"] for m in rerun_missed}
+    survivors = survivors + rerun_missed
+    write_json(root / "run.json", metadata)
+    # Every stage-one timeout keeps the folder index `reruns_of` gave it, run or skipped, so
+    # a stage-two re-run starts past them all and never takes a skipped one's folder.
     left = float("inf") if DEADLINE is None else DEADLINE - time.monotonic()
     chosen, not_confirmed = fitting_survivors(survivors, twin_names, surface, left)
-    status, missed = 0, False
     parts = [part for part in ([m for m in chosen if m["name"] not in twin_names],
                                [m for m in chosen if m["name"] in twin_names]) if part]
+    second = []
     for index, part in enumerate(parts):
         halves = part[0]["name"] in twin_names
         where = root / "stage" / "2" / str(index)
@@ -1337,8 +1387,11 @@ def probe_confirmations(root, surface, metadata, survivors, timed_out, environme
             entry = entries.get(mutant["name"])
             if entry is None:
                 not_confirmed.append(mutant)
+            elif entry["summary"] == "Timeout" and mutant["name"] in once:
+                # Re-run once already, in its own set: it is not re-run a second time.
+                not_run.append(mutant["name"])
             elif entry["summary"] == "Timeout":
-                timed_out.append((entry, where / "mutants.out"))
+                second.append((entry, where / "mutants.out"))
             elif entry["summary"] == "MissedMutant":
                 missed = True
     if not_confirmed:
@@ -1346,16 +1399,17 @@ def probe_confirmations(root, surface, metadata, survivors, timed_out, environme
         print(f"{len(not_confirmed)} survivors of stage one not confirmed: stage two did not "
               f"fit before the shard's stop", flush=True)
     write_json(root / "run.json", metadata)
-    not_run = []
     try:
-        metadata["reruns"], rerun_status = reruns_of(
-            root, timed_out, metadata["command"], timeout_args(surface), environment, not_run,
-            twin_names)
+        more, more_status = reruns_of(
+            root, second, metadata["command"], timeout_args(surface), environment, not_run,
+            twin_names, first=len(timed_out))
+        metadata["reruns"] += more
     finally:
         if not_run:
-            metadata["reruns_not_run"] = not_run
-    status = status or (rerun_status if rerun_status not in (0, 2, 3) else 0)
-    metadata["exit_code"] = status or (3 if timed_out else 2 if missed or not_confirmed else 0)
+            metadata["reruns_not_run"] = list(not_run)
+    status = status or (more_status if more_status not in (0, 2, 3) else 0)
+    metadata["exit_code"] = status or (3 if timed_out or second else
+                                       2 if missed or not_confirmed else 0)
     write_json(root / "run.json", metadata)
     return metadata["exit_code"]
 
@@ -1486,7 +1540,9 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                 errors.append(f"{label}: two stages without the lone re-run (#705, #781)")
                 invalid_surfaces.add(label[0])
                 continue
-            results = staged_results(directory, metadata, candidates, label, errors)
+            own_missed = set()
+            results = staged_results(directory, metadata, candidates, label, errors,
+                                     own_missed)
             if probe_record:
                 stage_one_by_shard[f"{label[0]} {label[1]}"] = len(results)
             for key in sorted(identity(m) for m, _, _ in results.values()):
@@ -1500,6 +1556,12 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                     continue
                 final = kind
                 timed_out_in = None
+                if probe_record and name in own_missed:
+                    # Its re-run in its own set missed it: its verdict is stage two's. A miss
+                    # recorded for a mutant stage one did not time out is not in
+                    # `own_missed`: its record stays, and is refused below as a lone re-run
+                    # of a mutant its pass did not time out.
+                    reruns.pop(identity(mutant), None)
                 if stage == NOT_CONFIRMED:
                     # #1183: a survivor stage two did not run is no missed mutant.
                     final = "not_confirmed"
@@ -1522,7 +1584,12 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                     else:
                         whole_set = sorted({*shard_test_set(metadata["command"]),
                                             *SURFACE_TESTS.get(metadata["surface"], ())})
-                        if sorted(shard_test_set(rerun["command"])) != whole_set:
+                        if rerun.get("stage") == 1 and stage != "one":
+                            errors.append(f"{label}: lone re-run of {name} in a stage-one set "
+                                          f"for a timeout of stage two")
+                            continue
+                        if (rerun.get("stage") != 1
+                                and sorted(shard_test_set(rerun["command"])) != whole_set):
                             errors.append(f"{label}: lone re-run of {name} runs less than the "
                                           f"shard's whole set (#705)")
                             continue
@@ -1748,10 +1815,12 @@ def stage_outcome(directory, stage, label, errors):
 NOT_CONFIRMED = "unconfirmed"
 
 
-def staged_results(directory, metadata, candidates, label, errors):
+def staged_results(directory, metadata, candidates, label, errors, own_missed=None):
     """#705: each candidate's (mutant, outcome, stage) from a staged shard's evidence:
     stage one's verdict, or for a mutant stage one did not catch stage two's, its set the
-    shard's whole set; a timeout of either is the lone re-run's (`collect`)."""
+    shard's whole set; a timeout of either is the lone re-run's (`collect`). In a probe's
+    shard `own_missed`, where given, receives the stage-one timeouts whose re-run in their own
+    set missed them (`missed_in_own_set` of those that timed out in stage one)."""
     by_name = {m["name"]: m for m in candidates}
     whole = sorted({*shard_test_set(metadata["command"]),
                     *SURFACE_TESTS.get(metadata["surface"], ())})
@@ -1796,6 +1865,16 @@ def staged_results(directory, metadata, candidates, label, errors):
                          if set(given) - set(by_name) else ""))
     survivors = sorted(m for m, (e, _) in results.items() if e["summary"] == "MissedMutant")
     probe = bool(metadata.get("probe"))
+    if probe:
+        # A stage-one timeout its own set's re-run did not catch is a survivor of stage one
+        # (`own_missed`, filled for the caller). Only a timeout: a miss recorded for a
+        # mutant stage one caught, missed or found unviable makes it no survivor, and its
+        # record is left to the caller to refuse.
+        timed_out = {m for m, (e, _) in results.items() if e["summary"] == "Timeout"}
+        own = missed_in_own_set(metadata) & timed_out
+        if own_missed is not None:
+            own_missed.update(own)
+        survivors = sorted({*survivors, *own})
     if probe:
         # #1183: a probe's stage two runs on the survivors that fit, in a pass for the plain
         # ones and one for those the tool lists twice; a survivor it did not run is not
@@ -1883,8 +1962,42 @@ def rerun_evidence(directory, metadata, label, errors):
             errors.append(f"{label}: lone re-run of {rerun['mutant']} reads "
                           f"{mutants[0]['summary']}, its record {rerun['rerun']['outcome']}")
             continue
+        if rerun.get("stage") is not None and not stage_one_rerun_is_its_record(
+                metadata, rerun):
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} in its own set is not "
+                          f"its record's (a probe's shard, the file's reaching rows, the "
+                          f"stage's command for it alone)")
+            continue
         found[key] = {**rerun, "outcome": kind, "surface": label[0], "shard": label[1]}
     return found
+
+
+def stage_one_rerun_is_its_record(metadata, rerun):
+    """A re-run in a stage-one set (`STAGE_ONE_RERUN_METHOD`) is a probe's, stage one's, its
+    set its file's reaching rows, and its command the stage's for that mutant alone with the
+    shard's skips; only its paths may differ."""
+    if not metadata.get("probe") or rerun.get("stage") != 1:
+        return False
+    if bool(rerun.get("halves")) != (rerun["mutant"] in set(metadata.get("twins", ()))):
+        return False
+    tests = metadata.get("stage_one", {}).get(rerun["file"], [])
+    if sorted(rerun.get("tests", [])) != sorted(tests):
+        return False
+    skips = [arg[len("--cargo-test-arg=--skip="):] for arg in metadata["command"]
+             if arg.startswith("--cargo-test-arg=--skip=")]
+    expected = stage_command(metadata["surface"], [{"file": rerun["file"],
+                                                    "name": rerun["mutant"]}],
+                             rerun.get("tests", []), Path("line.diff"), skips,
+                             bool(rerun.get("halves")))
+    return command_form(rerun["command"]) == command_form(expected)
+
+
+def missed_in_own_set(metadata):
+    """The names a probe's records give a re-run in their own stage-one set that did not
+    catch them: for those stage one timed out, survivors of stage one, for stage two to
+    confirm (`staged_results`); for any other, a record the judge refuses."""
+    return {r["mutant"] for r in metadata.get("reruns", [])
+            if r.get("stage") == 1 and (r.get("rerun") or {}).get("outcome") == "missed"}
 
 
 def timeout_row(label, rerun):
@@ -3126,19 +3239,81 @@ def probe_rerun_seconds(surface):
     """The most one lone re-run of a timeout can take on a probe's surface (#781): the whole
     set's baseline re-timed, the mutant's build, then its tests to their limit, the surface's
     minimum or TEST_TIMEOUT_MULTIPLIER whole-set baselines, whichever is more."""
-    minimum = (max(MINIMUM_TEST_TIMEOUT.values()) if surface == PROBE_REST
-               else MINIMUM_TEST_TIMEOUT.get(surface, max(MINIMUM_TEST_TIMEOUT.values())))
+    minimum = minimum_test_timeout(surface)
     whole = probe_seconds(surface, "whole_baseline")
     return whole + probe_seconds(surface, "pass") + max(minimum, TEST_TIMEOUT_MULTIPLIER * whole)
 
 
-# By the recorded costs a lone re-run takes up to 2,478 seconds on beef and 2,642 on rest and
-# every unrecorded surface, so it fits only when stage one ends within about 9 and 6 minutes of
-# the run step: a stage-one timeout there is TIMEOUT, NOT RE-RUN in nearly every shard.
-def rerun_fits(seconds_left, surface):
+# By the recorded costs a lone re-run of the whole set takes up to 2,478 seconds on beef and
+# 2,642 on rest and every unrecorded surface, so it fits only when stage one ends within about
+# 9 and 6 minutes of the run step. The probe of 2026-12-09 (run 48334896167, the diff of
+# #1510's first canary) ended every shard's stage one inside 20 of its 50 minutes and still
+# left all five of its timeouts TIMEOUT, NOT RE-RUN by that figure. Each of the five had timed
+# out in a stage-one pass whose baseline took 6.5 to 10.8 seconds to build and 15.2 to 26.0 to
+# test; re-run in that set, the most it can take is under seven minutes
+# (`measured_rerun_seconds`), so a probe's shard re-runs a stage-one timeout in its own set and
+# bounds the re-run by its own pass's baseline.
+#
+# The margin on a measured baseline: the re-run's baseline is timed again before the mutant,
+# and the timeout cargo-mutants derives is TEST_TIMEOUT_MULTIPLIER times that new baseline. One
+# set's baseline differed at most 2.06 times between the canary's seven runners (beef_stream.rs'
+# set, 87.5 to 180.3 seconds of tests; decoder.rs' 14.0 to 26.1, 1.86 times); the re-run's is
+# timed on the runner that timed its pass, minutes later, so twice the measurement bounds it.
+# The bound only decides whether a re-run starts: one that runs past it is stopped by the
+# shard's own deadline and is TIMEOUT, NOT RE-RUN, as before.
+RERUN_BASELINE_MARGIN = 2
+
+
+def minimum_test_timeout(surface):
+    """The floor of a test timeout on a surface (`timeout_args`'): the dearest floor on `rest`
+    and on a surface with none of its own."""
+    if surface == PROBE_REST:
+        return max(MINIMUM_TEST_TIMEOUT.values())
+    return MINIMUM_TEST_TIMEOUT.get(surface, max(MINIMUM_TEST_TIMEOUT.values()))
+
+
+def phase_seconds(entry, phase):
+    """An outcome's seconds in one phase (`Build`, `Test`), 0 where it has none."""
+    return sum(p["duration"] for p in entry.get("phase_results") or () if p["phase"] == phase)
+
+
+def measured_rerun_seconds(out, entry, surface):
+    """The most a timed-out mutant's lone re-run in the set of the pass that timed it out (the
+    pass whose output is `out`) can take, by that pass's own baseline: the baseline timed again
+    (RERUN_BASELINE_MARGIN times the measured build and tests), the mutant's build (the margin
+    times its own build in the pass), then its tests to their limit, the surface's floor or
+    TEST_TIMEOUT_MULTIPLIER times the re-timed tests, whichever is more. None where the pass's
+    baseline cannot be read."""
+    path = Path(out) / "outcomes.json"
+    if not path.is_file():
+        return None
+    try:
+        outcomes = json.loads(path.read_text())["outcomes"]
+    except (ValueError, KeyError):
+        return None
+    base = [e for e in outcomes if e.get("scenario") == "Baseline" and e.get("summary") == "Success"]
+    if not base:
+        return None
+    build, tests = phase_seconds(base[0], "Build"), phase_seconds(base[0], "Test")
+    if tests <= 0:
+        return None
+    return rerun_bound(build, tests, phase_seconds(entry, "Build"), surface)
+
+
+def rerun_bound(build, tests, mutant_build, surface):
+    """`measured_rerun_seconds` from its three figures: a pass's baseline build and tests and
+    the mutant's own build, each in seconds."""
+    margin = RERUN_BASELINE_MARGIN
+    return (margin * (build + tests) + margin * mutant_build
+            + max(minimum_test_timeout(surface), TEST_TIMEOUT_MULTIPLIER * margin * tests))
+
+
+def rerun_fits(seconds_left, surface, cost=None):
     """A probe's shard re-runs a timeout alone only when the most that re-run can take is
-    inside what its deadline leaves; otherwise the timeout stands as the mutant's outcome."""
-    return seconds_left >= probe_rerun_seconds(surface)
+    inside what its deadline leaves: `cost`, its own pass's measured bound
+    (`measured_rerun_seconds`), or the recorded worst of a whole-set re-run where none was
+    measured; otherwise the timeout stands as the mutant's outcome."""
+    return seconds_left >= (probe_rerun_seconds(surface) if cost is None else cost)
 
 
 def probe_stage_one_seconds(surface, mutants, passes=None):

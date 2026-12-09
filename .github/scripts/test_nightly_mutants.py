@@ -3817,7 +3817,8 @@ class ProbeOfADiffShard705(unittest.TestCase):
 
     def test_705_the_shard_lists_by_the_plan_s_diff_and_the_re_run_names_one_diff(self):
         status, calls, metadata = self.w.run_night(night_plan=self.diff_plan())
-        listing, rerun = calls[0], calls[-1]
+        listing = calls[0]
+        [rerun] = [c for c in calls if "/rerun/" in " ".join(map(str, c))]
         self.assertIn("--list", listing)
         self.assertEqual(listing[listing.index("--in-diff") + 1],
                          str((Path(self.w.temp.name) / "probe.diff").resolve()))
@@ -4342,6 +4343,287 @@ class ProbeShardStageOneFirst1183(unittest.TestCase):
                 "probe_base": {"ref": "origin/main", "mutants": {"rest": 2}}}
         self.assertIn("Dropped: 1 mutant of rest the tool lists twice (one source under two "
                       "module paths), each judged once.", nightly.probe_shard_line(plan))
+
+
+class StageOneTimeoutReRunInItsOwnSet(unittest.TestCase):
+    """A probe's shard re-runs a mutant that timed out in stage one in its own stage-one set
+    (the stage's command for that mutant alone), bounded by its own pass's baseline, so the
+    re-run fits where the whole set's did not: the probe of 2026-12-09 (run 48334896167)
+    judged its 126 mutants in at most 20 of each shard's 50 minutes and left all five of its
+    timeouts TIMEOUT, NOT RE-RUN. A kill in the re-run is a kill, a second timeout a timeout
+    row, and a miss a survivor of stage one for stage two to confirm. The witness of #705:
+    b2 times out in stage one, in B's set, which is `--lib` alone."""
+
+    def setUp(self):
+        self.shard = ProbeOfADiffShard705("test_705_the_package_keeps_the_tool_s_missed_txt")
+        self.shard.setUp()
+        self.addCleanup(self.shard.doCleanups)
+        self.w = self.shard.w
+
+    def packaged(self):
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        return artifact
+
+    def reruns(self, calls):
+        return [c for c in calls if "/rerun/" in " ".join(map(str, c))]
+
+    def test_a_stage_one_timeout_is_re_run_in_its_own_stage_one_set(self):
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan())
+        [rerun] = self.reruns(calls)
+        # The stage's command for b2 alone, in place, in B's set: no binary of the whole set.
+        self.assertIn("--in-place", rerun)
+        self.assertFalse([a for a in rerun if a.startswith("--cargo-arg=--test=")])
+        self.assertEqual(rerun[rerun.index("--re") + 1],
+                         nightly.exact_name(self.w.mutants["b2"]["name"]))
+        self.assertTrue(rerun[rerun.index("--in-diff") + 1].endswith("line.diff"))
+        # It runs ahead of stage two, which a miss in it would join.
+        order = [i for i, c in enumerate(calls)
+                 if "/rerun/" in " ".join(map(str, c)) or "/stage/2/" in " ".join(map(str, c))]
+        self.assertEqual([("/rerun/" in " ".join(map(str, calls[i]))) for i in order],
+                         [True, False])
+        [record] = metadata["reruns"]
+        self.assertEqual((record["stage"], record["tests"], record["method"],
+                          record["rerun"]["outcome"]),
+                         (1, [], nightly.STAGE_ONE_RERUN_METHOD, "caught"))
+        self.assertNotIn("reruns_not_run", metadata)
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertEqual(summary["errors"], [])
+        kill = [k for k in summary["stage_kills"] if k["mutant"] == self.w.mutants["b2"]["name"]]
+        self.assertEqual(kill, [{"file": self.w.B, "mutant": self.w.mutants["b2"]["name"],
+                                 "stage": "rerun", "timed_out_in": "one"}])
+
+    def test_a_miss_in_its_own_set_is_confirmed_by_stage_two(self):
+        plan = dict(self.w.PLAN, b2=("Timeout", "CaughtMutant", "MissedMutant"))
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(), plan=plan)
+        [second] = [s for s in metadata["stages"] if s["stage"] == 2]
+        self.assertIn(self.w.mutants["b2"]["name"], second["mutants"])
+        self.assertEqual(len(self.reruns(calls)), 1)
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertEqual(summary["errors"], [])
+        kill = [k for k in summary["stage_kills"] if k["mutant"] == self.w.mutants["b2"]["name"]]
+        self.assertEqual([k["stage"] for k in kill], ["two"])
+
+    def test_a_miss_in_its_own_set_that_times_out_in_stage_two_is_not_re_run_twice(self):
+        plan = dict(self.w.PLAN, b2=("Timeout", "Timeout", "MissedMutant"))
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(), plan=plan)
+        self.assertEqual(len(self.reruns(calls)), 1)
+        self.assertEqual(metadata["reruns_not_run"], [self.w.mutants["b2"]["name"]])
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertEqual(summary["errors"], ["1 mutant TIMEOUT, NOT RE-RUN"])
+
+    def test_a_second_timeout_in_its_own_set_is_a_timeout_row(self):
+        plan = dict(self.w.PLAN, b2=("Timeout", None, "Timeout"))
+        self.w.run_night(night_plan=self.shard.diff_plan(), plan=plan)
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertEqual(summary["errors"], [])
+        self.assertEqual([r["mutant"] for r in summary["timeouts"]],
+                         [self.w.mutants["b2"]["name"]])
+        self.assertEqual(summary["timeouts"][0]["method"], nightly.STAGE_ONE_RERUN_METHOD)
+
+    def test_a_re_run_in_a_set_that_is_not_its_file_s_rows_is_refused(self):
+        self.w.run_night(night_plan=self.shard.diff_plan())
+        artifact = self.packaged()
+        manifest = artifact / "run" / "run.json"
+        metadata = json.loads(manifest.read_text())
+        rerun = metadata["reruns"][0]
+        rerun["tests"] = ["t_a"]
+        rerun["command"] = [*rerun["command"], "--cargo-arg=--test=t_a"]
+        nightly.write_json(manifest, metadata)
+        status, summary, _ = self.shard.report(artifact)
+        self.assertEqual(status, 1)
+        self.assertTrue([e for e in summary["errors"] if "in its own set is not its record's"
+                         in e], summary["errors"])
+
+    def test_a_re_run_fits_by_its_own_pass_s_baseline(self):
+        out = Path(self.w.temp.name) / "pass"
+        out.mkdir()
+        entry = {"scenario": {"Mutant": self.w.mutants["b2"]}, "summary": "Timeout",
+                 "phase_results": [{"phase": "Build", "duration": 10.1},
+                                   {"phase": "Test", "duration": 300.0}]}
+        outcomes = {"outcomes": [{"scenario": "Baseline", "summary": "Success",
+                                  "phase_results": [{"phase": "Build", "duration": 10.8},
+                                                    {"phase": "Test", "duration": 26.1}]},
+                                 entry]}
+        nightly.write_json(out / "outcomes.json", outcomes)
+        # Twice the baseline timed again, twice the mutant's build, then the beef floor (300
+        # seconds is more than three times twice 26.1).
+        cost = nightly.measured_rerun_seconds(out, entry, "beef")
+        self.assertAlmostEqual(cost, 2 * (10.8 + 26.1) + 2 * 10.1 + 300)
+        self.assertTrue(nightly.rerun_fits(cost, "beef", cost))
+        self.assertFalse(nightly.rerun_fits(cost - 1, "beef", cost))
+        # Past the floor, the multiplier of the re-timed tests decides.
+        self.assertAlmostEqual(nightly.rerun_bound(0, 100, 0, "beef"), 2 * 100 + 3 * 2 * 100)
+        # No readable baseline: the recorded worst of a whole-set re-run.
+        self.assertIsNone(nightly.measured_rerun_seconds(out / "none", entry, "beef"))
+        worst = nightly.probe_rerun_seconds("beef")
+        self.assertTrue(nightly.rerun_fits(worst, "beef", None))
+        self.assertFalse(nightly.rerun_fits(worst - 1, "beef", None))
+
+    def test_a_stage_one_timeout_is_started_by_its_measured_bound_where_the_whole_set_s_would_not_fit(self):
+        out = Path(self.w.temp.name) / "pass"
+        out.mkdir()
+        mutant = self.w.mutants["b2"]
+        entry = {"scenario": {"Mutant": mutant}, "summary": "Timeout",
+                 "phase_results": [{"phase": "Build", "duration": 10.1},
+                                   {"phase": "Test", "duration": 300.0}]}
+        nightly.write_json(out / "outcomes.json", {"outcomes": [
+            {"scenario": "Baseline", "summary": "Success",
+             "phase_results": [{"phase": "Build", "duration": 10.8},
+                               {"phase": "Test", "duration": 26.1}]}, entry]})
+        # 400 seconds left: the measured bound (394) fits, the recorded worst does not.
+        left = 400.0
+        self.assertLessEqual(nightly.rerun_bound(10.8, 26.1, 10.1, "beef"), left)
+        self.assertLess(left, nightly.probe_rerun_seconds("beef"))
+
+        def fake(command, environment, where):
+            done = Path(command[command.index("--output") + 1]) / "mutants.out"
+            done.mkdir(parents=True)
+            nightly.write_json(done / "outcomes.json", TimeoutReRun781.outcomes(
+                [(mutant, "Timeout")]))
+            return subprocess.CompletedProcess(command, 3)
+
+        def rerun(root, own_sets):
+            not_run = []
+            with patch.object(nightly, "DEADLINE", 1000.0), \
+                    patch.object(nightly, "PROBE_SURFACE", "beef"), \
+                    patch.object(nightly.time, "monotonic", return_value=1000.0 - left), \
+                    patch.object(nightly, "bounded_run", side_effect=fake), \
+                    patch.object(nightly, "test_skips", return_value=[]), \
+                    patch("sys.stdout", new=io.StringIO()):
+                reruns, _ = nightly.reruns_of(
+                    root, [(entry, out)], self.w.SHARD, nightly.timeout_args("beef"), {},
+                    not_run, (), own_sets, "beef")
+            return reruns, not_run
+
+        reruns, not_run = rerun(Path(self.w.temp.name) / "own", {mutant["name"]: []})
+        self.assertEqual((not_run, [r["mutant"] for r in reruns]), ([], [mutant["name"]]))
+        self.assertEqual(reruns[0]["rerun"]["outcome"], "timeout")
+        reruns, not_run = rerun(Path(self.w.temp.name) / "whole", None)
+        self.assertEqual((not_run, reruns), ([mutant["name"]], []))
+
+    def test_a_stage_one_timeout_of_a_file_with_reaching_rows_is_re_run_in_those_rows(self):
+        plan = dict(self.w.PLAN, a1=("Timeout", None, "CaughtMutant"))
+        status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(),
+                                                   plan=plan)
+        name = self.w.mutants["a1"]["name"]
+        [call] = [c for c in self.reruns(calls) if nightly.exact_name(name) in c]
+        self.assertEqual([a for a in call if a.startswith("--cargo-arg=--test=")],
+                         ["--cargo-arg=--test=t_a"])
+        self.assertIn("--in-place", call)
+        [record] = [r for r in metadata["reruns"] if r["mutant"] == name]
+        self.assertEqual((record["stage"], record["tests"], record["rerun"]["outcome"]),
+                         (1, ["t_a"], "caught"))
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertEqual(summary["errors"], [])
+
+    def test_a_skipped_own_set_re_run_leaves_no_index_a_stage_two_re_run_takes(self):
+        # b2 and a1 time out in stage one, B's set ahead of A's; b2's own bound is past what
+        # is left and a1's within it; b1 survives stage one and times out in stage two.
+        plan = dict(self.w.PLAN, a1=("Timeout", None, "CaughtMutant"),
+                    b1=("MissedMutant", "Timeout", "CaughtMutant"))
+        skipped = self.w.mutants["b2"]["name"]
+
+        def bound(out, entry, surface):
+            return 1e9 if entry["scenario"]["Mutant"]["name"] == skipped else 1.0
+
+        with patch.object(nightly, "measured_rerun_seconds", side_effect=bound):
+            status, calls, metadata = self.w.run_night(night_plan=self.shard.diff_plan(),
+                                                       plan=plan)
+        self.assertEqual(metadata["reruns_not_run"], [skipped])
+        records = {r["mutant"]: r["index"] for r in metadata["reruns"]}
+        self.assertEqual(set(records), {self.w.mutants["a1"]["name"],
+                                        self.w.mutants["b1"]["name"]})
+        self.assertEqual(len(set(records.values())), 2)
+        self.assertEqual(len(self.reruns(calls)), 2)
+        for mutant, index in records.items():
+            outcomes = json.loads((Path(self.w.temp.name) / "run" / "rerun" / str(index)
+                                   / "mutants.out" / "outcomes.json").read_text())["outcomes"]
+            self.assertEqual([e["scenario"]["Mutant"]["name"] for e in outcomes
+                              if e["scenario"] != "Baseline"], [mutant])
+        status, summary, _ = self.shard.report(self.packaged())
+        self.assertEqual(summary["errors"], ["1 mutant TIMEOUT, NOT RE-RUN"])
+
+    def forged(self, edit):
+        """The witness's shard packaged, its run record edited by `edit(metadata, run)`."""
+        self.w.run_night(night_plan=self.shard.diff_plan())
+        artifact = self.packaged()
+        manifest = artifact / "run" / "run.json"
+        metadata = json.loads(manifest.read_text())
+        edit(metadata, artifact / "run")
+        nightly.write_json(manifest, metadata)
+        return self.shard.report(artifact)
+
+    def test_a_miss_in_its_own_set_recorded_for_a_mutant_stage_one_caught_is_refused(self):
+        a1 = self.w.mutants["a1"]
+
+        def forge(metadata, run):
+            skips = [arg[len("--cargo-test-arg=--skip="):] for arg in metadata["command"]
+                     if arg.startswith("--cargo-test-arg=--skip=")]
+            folder = run / "rerun" / "7"
+            folder.mkdir(parents=True)
+            nightly.write_json(folder / "outcomes.json",
+                               TimeoutReRun781.outcomes([(a1, "MissedMutant")]))
+            metadata["reruns"].append({
+                **metadata["reruns"][0], "index": 7, "file": a1["file"],
+                "mutant": a1["name"], "tests": ["t_a"],
+                "command": nightly.stage_command(metadata["surface"], [a1], ["t_a"],
+                                                 folder / "line.diff", skips)
+                + ["--output", str(folder)],
+                "rerun": {**metadata["reruns"][0]["rerun"], "outcome": "missed"}})
+
+        status, summary, _ = self.forged(forge)
+        self.assertEqual(status, 1)
+        self.assertIn(f"('wire', '0/1'): a lone re-run of a mutant its pass did not time "
+                      f"out: {a1['name']}", summary["errors"])
+
+    def test_a_re_run_in_its_own_set_whose_twin_mark_is_not_the_shard_s_is_refused(self):
+        def forge(metadata, _):
+            rerun = metadata["reruns"][0]
+            rerun["halves"] = True
+            rerun["command"] = [*rerun["command"], *nightly.HALVES]
+
+        status, summary, _ = self.forged(forge)
+        self.assertEqual(status, 1)
+        self.assertTrue([e for e in summary["errors"] if "in its own set is not its record's"
+                         in e], summary["errors"])
+
+
+class CanaryReplayOfItsTimeouts(unittest.TestCase):
+    """Run 48334896167, the probe of the diff db0c2365..cc2c2e95 on the BEEF surface: its
+    seven shards' stage-one passes as recorded (`probe_canary_rerun.json`), each shard's clock
+    the listing's minute and every pass's baseline and mutants, then each timeout's re-run
+    where it fits inside the shard's stop. By the whole set's recorded worst all five were
+    TIMEOUT, NOT RE-RUN, as the run reported; by each one's own pass's baseline all five fit,
+    each taken to cost its whole bound."""
+
+    FIXTURE = (Path(__file__).resolve().parent / "fixtures" / "nightly_mutants"
+               / "probe_canary_rerun.json")
+
+    def replay(self, own):
+        shards = json.loads(self.FIXTURE.read_text())["shards"]
+        deadline = nightly.PROBE_SHARD_DEADLINE_MINUTES * 60
+        not_rerun, ends, timeouts = 0, [], 0
+        for passes in shards.values():
+            clock = nightly.PROBE_LISTING_SECONDS + sum(
+                sum(p["baseline"]) + sum(b + t for _, b, t in p["mutants"]) for p in passes)
+            for p in passes:
+                for fate, build, _ in p["mutants"]:
+                    if fate != "t":
+                        continue
+                    timeouts += 1
+                    cost = (nightly.rerun_bound(*p["baseline"], build, "beef") if own
+                            else None)
+                    if nightly.rerun_fits(deadline - clock, "beef", cost):
+                        clock += cost if own else nightly.probe_rerun_seconds("beef")
+                    else:
+                        not_rerun += 1
+            ends.append(clock)
+        return timeouts, not_rerun, math.ceil(max(ends) / 60)
+
+    def test_the_canary_s_five_timeouts_are_re_run_inside_their_shards(self):
+        self.assertEqual(self.replay(own=False), (5, 5, 20))
+        self.assertEqual(self.replay(own=True), (5, 0, 32))
 
 
 class TimingOfAPartialRun705(unittest.TestCase):
@@ -5248,6 +5530,7 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         recorded = json.loads(cls.FIXTURE.read_text())
+        cls.recorded = recorded
         cls.runs, cls.baselines = recorded["runs"], recorded["baselines"]
 
     def worst(self, rows, at, fate=None):
@@ -5266,19 +5549,26 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
         return [None if i in dropped else ((sets[row[0]],), i in doubled)
                 for i, row in enumerate(recorded["listing"][surface])]
 
-    def replay_shard(self, surface, mine, listing, deadline):
+    def replay_shard(self, surface, mine, listing, deadline, run=None, own_set=True):
         """One shard's run step on its mutants' recorded seconds (`mine`: `(row, twin)`): its
         listings, a stage-one pass for each distinct set (a set's twins a pass of their own),
         each at the surface's worst recorded baseline, every mutant's stage one (a mutant the
-        shard never reached at the listing's worst); then stage two on the survivors that fit
-        (`stage_two_fits`: the whole set's worst baseline a pass, each survivor its recorded
-        seconds or the worst recorded) and each timeout's lone re-run that fits (`rerun_fits`:
-        its recorded seconds, or the most one can take)."""
+        shard never reached at the listing's worst); then its confirmations. With `own_set`
+        (the shard's shape since a stage-one timeout is re-run in its own set) each stage-one
+        timeout's re-run that fits by its set's recorded baseline (`rerun_bound`, the most it
+        can take, which the replay takes it to take: a second timeout), then stage two on the
+        survivors that fit (`stage_two_fits`: the whole set's worst baseline a pass, each
+        survivor its recorded seconds or the worst recorded), then each stage-two timeout's
+        whole-set re-run that fits (`rerun_fits`, the most one can take). Without it, the
+        shape before: stage two first, then every timeout's whole-set re-run that fits (its
+        recorded seconds, or the most one can take)."""
         fits_two = getattr(nightly, "stage_two_fits", lambda *_: True)
         fits_rerun = getattr(nightly, "rerun_fits", lambda *_: True)
         rerun_worst = getattr(nightly, "probe_rerun_seconds", lambda _: 2303)(surface)
-        survivor_worst = max(self.worst(rows, 3) or 0 for run in self.runs.values()
-                             for rows in run["listing"].values())
+        bound_of = getattr(nightly, "rerun_bound", None)
+        own_set = own_set and bound_of is not None and run is not None
+        survivor_worst = max(self.worst(rows, 3) or 0 for run_ in self.runs.values()
+                             for rows in run_["listing"].values())
         stage_one_worst = self.worst([r for r in listing if r[1] != "t"], 1)
         baseline = self.baselines[surface]
         clock = (getattr(nightly, "PROBE_LISTING_SECONDS", 60)
@@ -5292,6 +5582,20 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
             elif fate == "t":
                 timeouts.append(row)
         stage_one_end = clock
+        fit, timeouts_fit, later = 0, 0, []
+        if own_set:
+            sets = self.runs[run]["stage_one_set"]
+            measured = self.recorded["stage_one_baselines"][run]
+            for row in timeouts:
+                build, tests = measured[str(sets[row[0]])]
+                cost = bound_of(build, tests, nightly.probe_seconds(surface, "pass"), surface)
+                if fits_rerun(deadline - clock, surface, cost):
+                    clock += cost
+                    fit += 1
+                    timeouts_fit += 1
+            all_timeouts, timeouts = len(timeouts), []
+        else:
+            all_timeouts = 0
         chosen = 0
         for count in range(1, len(survivors) + 1):
             passes = len({twin for _, twin in survivors[:count]})
@@ -5304,18 +5608,23 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
             for row, _ in confirmed:
                 clock += row[4] if row[4] is not None else survivor_worst
                 if row[3] == "t":
-                    timeouts.append(row)
-        fit = chosen
+                    later.append(row)
+        fit += chosen
+        timeouts += later
         for row in timeouts:
             if fits_rerun(deadline - clock, surface):
                 clock += row[6] if row[6] is not None else rerun_worst
                 fit += 1
+                timeouts_fit += 1
+        all_timeouts += len(timeouts)
         return {"stage_one_end": stage_one_end, "end": clock, "fit": fit,
-                "not_fit": len(survivors) + len(timeouts) - fit, "judged": len(mine)}
+                "not_fit": len(survivors) + all_timeouts - fit, "judged": len(mine),
+                "timeouts_not_rerun": all_timeouts - timeouts_fit}
 
-    def replay(self, run, bound=None):
+    def replay(self, run, bound=None, own_set=True):
         """One run replayed under the plan's runner bound (`bound` minutes; None the
-        default, PROBE_RUNNER_MINUTES)."""
+        default, PROBE_RUNNER_MINUTES); `own_set` False the shard's shape before a stage-one
+        timeout was re-run in its own set (`replay_shard`)."""
         recorded = self.runs[run]
         files = recorded["files"]
         limit = getattr(nightly, "PROBE_JOB_TIMEOUT_MINUTES", 60) * 60
@@ -5339,7 +5648,7 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
             rows = recorded["listing"].get(surface, [])
             mine = [(rows[i], slot[1]) for i, slot in enumerate(listing.get(surface, []))
                     if i % count == index and slot is not None]
-            shard = self.replay_shard(surface, mine, rows, deadline)
+            shard = self.replay_shard(surface, mine, rows, deadline, run, own_set)
             shard.update(label=row["label"], job=self.SETUP_SECONDS + shard["end"]
                          + self.AFTER_SECONDS)
             shards.append(shard)
@@ -5347,6 +5656,7 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
                 "kept": sum(kept.values()),
                 "dropped": sum(len(v) for v in (recorded.get("duplicates") or {}).values()),
                 "judged": sum(s["judged"] for s in shards),
+                "timeouts_not_rerun": sum(s["timeouts_not_rerun"] for s in shards),
                 "left_out": sum(len(o["names"]) for o in left_out.values()),
                 "left_out_counted": sum(o["mutants"] for o in left_out.values()),
                 "runner_minutes": len(shards) * limit // 60}
@@ -5372,14 +5682,17 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
                         self.assertEqual(result["left_out"], 0, run)
 
     def test_the_figures_the_replay_reads_1183(self):
-        for bound, expected in ((None, REPLAYED), (RAISED_BOUND, REPLAYED_RAISED)):
-            with self.subTest(bound=bound):
-                figures = {run: self.replay(run, bound) for run in self.RUNS}
+        for bound, expected, own_set in ((None, REPLAYED, True),
+                                         (RAISED_BOUND, REPLAYED_RAISED, True),
+                                         (None, REPLAYED_WHOLE_SET_RERUN, False),
+                                         (RAISED_BOUND, REPLAYED_RAISED_WHOLE_SET_RERUN, False)):
+            with self.subTest(bound=bound, own_set=own_set):
+                figures = {run: self.replay(run, bound, own_set) for run in self.RUNS}
                 self.assertEqual(
                     {run: (len(f["shards"]), max(math.ceil(s["job"] / 60) for s in f["shards"]),
                            f["judged"], f["left_out"], f["dropped"],
                            sum(s["fit"] for s in f["shards"]),
-                           sum(s["not_fit"] for s in f["shards"]))
+                           sum(s["not_fit"] for s in f["shards"]), f["timeouts_not_rerun"])
                      for run, f in figures.items()}, expected)
                 self.assertEqual(sum(f["judged"] + f["left_out"] + f["dropped"]
                                      for f in figures.values()), 835)
@@ -5454,13 +5767,24 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
 # survivor's stage two, a timeout's lone re-run) that fit before a shard's stop and that do
 # not; under the default bound (twelve runner-hours) and under a bound the dispatch's input
 # raises to 48, which cuts none of the three.
-REPLAYED = {"48262521729": (7, 31, 126, 0, 0, 0, 5),
-            "48262526165": (12, 45, 120, 147, 64, 3, 0),
-            "48262530615": (12, 51, 108, 270, 0, 11, 13)}
+# Each run's shards, the most minutes a shard's job takes, its mutants judged, left out by the
+# bound and dropped as a duplicate, the confirmations that fit and that did not, and of these
+# the timeouts not re-run (TIMEOUT, NOT RE-RUN): with a stage-one timeout re-run in its own set,
+# taken to cost its whole bound (`rerun_bound`).
+REPLAYED = {"48262521729": (7, 47, 126, 0, 0, 5, 0, 0),
+            "48262526165": (12, 45, 120, 147, 64, 3, 0, 0),
+            "48262530615": (12, 51, 108, 270, 0, 11, 13, 0)}
 RAISED_BOUND = 48 * 60
-REPLAYED_RAISED = {"48262521729": (7, 31, 126, 0, 0, 0, 5),
-                   "48262526165": (27, 54, 267, 0, 64, 5, 6),
-                   "48262530615": (44, 52, 378, 0, 0, 42, 68)}
+REPLAYED_RAISED = {"48262521729": (7, 47, 126, 0, 0, 5, 0, 0),
+                   "48262526165": (27, 54, 267, 0, 64, 11, 0, 0),
+                   "48262530615": (44, 52, 378, 0, 0, 43, 67, 0)}
+# The same runs under the shape before, every timeout re-run on the shard's whole set.
+REPLAYED_WHOLE_SET_RERUN = {"48262521729": (7, 31, 126, 0, 0, 0, 5, 5),
+                            "48262526165": (12, 45, 120, 147, 64, 3, 0, 0),
+                            "48262530615": (12, 51, 108, 270, 0, 11, 13, 0)}
+REPLAYED_RAISED_WHOLE_SET_RERUN = {"48262521729": (7, 31, 126, 0, 0, 0, 5, 5),
+                                   "48262526165": (27, 54, 267, 0, 64, 5, 6, 6),
+                                   "48262530615": (44, 52, 378, 0, 0, 42, 68, 1)}
 # How long before the shard's stop the replay's latest stage one ends, at least.
 STAGE_ONE_MARGIN = 15 * 60
 
