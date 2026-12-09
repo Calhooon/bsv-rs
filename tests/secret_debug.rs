@@ -605,7 +605,7 @@ fn an_arc_config_debug_prints_no_api_key() {
         ..ArcConfig::default()
     };
     assert_credential_hidden("ArcConfig", &config, &key);
-    assert!(format!("{config:?}").contains("https://arc.taal.com"));
+    assert!(format!("{config:?}").contains("https://arc.gorillapool.io"));
     let none = format!("{:?}", ArcConfig::default());
     assert!(none.contains("api_key: None"), "{none}");
 }

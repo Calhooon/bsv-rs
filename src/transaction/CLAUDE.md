@@ -412,7 +412,7 @@ pub enum BroadcastStatus { Success, Error }
 
 | Broadcaster | Format | Default | Config |
 |-------------|--------|---------|--------|
-| `ArcBroadcaster` (deprecated since 0.9.0, #350) | Raw tx hex (JSON `rawTx`) | none of this crate's: its deprecated `default()` is `arc.taal.com` | `ArcConfig` (deprecated) |
+| `ArcBroadcaster` (deprecated since 0.9.0, #350) | Raw tx hex (JSON `rawTx`) | none of this crate's: its deprecated `default()` is `arc.gorillapool.io`, the reference's host (#1506) | `ArcConfig` (deprecated) |
 | `TeranodeBroadcaster` | Extended Format (EF binary) | No default URL | `TeranodeConfig` |
 | `WhatsOnChainBroadcaster` | Raw tx hex | `mainnet()`, `testnet()`, `stn()` | `WocBroadcastConfig`, `WocBroadcastNetwork` |
 

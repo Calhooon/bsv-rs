@@ -23,7 +23,7 @@ mod tests {
     #[test]
     fn test_arc_config_default() {
         let config = ArcConfig::default();
-        assert_eq!(config.url, "https://arc.taal.com");
+        assert_eq!(config.url, "https://arc.gorillapool.io");
         assert!(config.api_key.is_none());
         assert_eq!(config.timeout_ms, 30_000);
     }
@@ -39,7 +39,7 @@ mod tests {
     #[test]
     fn test_arc_broadcaster_default() {
         let broadcaster = ArcBroadcaster::default();
-        assert_eq!(broadcaster.url(), "https://arc.taal.com");
+        assert_eq!(broadcaster.url(), "https://arc.gorillapool.io");
         assert!(broadcaster.api_key().is_none());
     }
 
