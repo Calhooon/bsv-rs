@@ -420,14 +420,24 @@ mod client {
         reference: Option<String>,
     ) -> bsv_rs::Error {
         let error = env.client.fetch(&env.url(), options).await.unwrap_err();
-        assert_eq!(env.actions.lock().unwrap().len(), 1, "created once");
+        assert_eq!(
+            env.actions.lock().unwrap().len(),
+            1,
+            "created once; the refusal: {error:?}"
+        );
         assert_eq!(
             *env.aborts.lock().unwrap(),
             reference.into_iter().collect::<Vec<_>>(),
-            "the abort's reference"
+            "the abort's reference; the refusal: {error:?}"
         );
-        assert!(env.sends.lock().unwrap().is_empty(), "never sent");
-        assert!(paid_requests(env).is_empty(), "never presented");
+        assert!(
+            env.sends.lock().unwrap().is_empty(),
+            "never sent; the refusal: {error:?}"
+        );
+        assert!(
+            paid_requests(env).is_empty(),
+            "never presented; the refusal: {error:?}"
+        );
         error
     }
 
@@ -442,6 +452,16 @@ mod client {
     fn post() -> AuthFetchOptions {
         on().with_method(Some("POST".into()))
     }
+
+    /// A response deadline far past any honest run, for a test whose unpaid
+    /// request carries megabytes. The harness's deadline of 2,000 ms bounds
+    /// each round trip, so on a slow or loaded runner such a request could
+    /// end in `Timed out waiting for authenticated response.` before the 402
+    /// came back, with no action made, and the refusal the test reads would
+    /// be the deadline's and not the preparation's. The transport's own
+    /// request timeout of 30 s still bounds each send, and ten minutes still
+    /// ends a test that hangs.
+    const NO_DEADLINE_MS: u64 = 600_000;
 
     /// A payment past the header bound to a server that offers the header
     /// alone cannot be carried: the action is created unsent, aborted, and
@@ -494,8 +514,9 @@ mod client {
     /// part and its framing are added.
     #[tokio::test]
     async fn a_body_past_the_body_bound_with_its_part_is_aborted_unsent_1488() {
-        let env =
+        let mut env =
             env_with_payment_header("payment", ("x-bsv-payment-transports", "multipart")).await;
+        env.client = env.client.with_response_timeout_ms(NO_DEADLINE_MS);
         let options = post()
             .with_headers([("content-type".to_owned(), "text/plain".to_owned())])
             .with_body(Some(vec![b'a'; 7 * 1024 * 1024 - 64]));
@@ -652,7 +673,11 @@ mod client {
     async fn a_prepared_request_past_the_payload_bound_is_aborted_before_submission_1488() {
         let mut env =
             env_with_payment_header("payment", ("x-bsv-payment-transports", "header")).await;
-        env.client = env.client.with_max_response_bytes(1 << 20).unwrap();
+        env.client = env
+            .client
+            .with_max_response_bytes(1 << 20)
+            .unwrap()
+            .with_response_timeout_ms(NO_DEADLINE_MS);
         let options = post()
             .with_headers([("content-type".to_owned(), "text/plain".to_owned())])
             .with_body(Some(vec![b'a'; 16 * 1024 * 1024 - 128]))
