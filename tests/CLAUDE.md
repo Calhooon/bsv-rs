@@ -341,7 +341,7 @@ Tests are organized by feature area:
 | **script** | `script_vectors_tests`, `template_tests` |
 | **transaction** | `sighash_tests`, `transaction_tests` |
 | **conformance corpus** | `conformance_scripts`, `conformance_beef` |
-| **transaction HTTP** | `broadcaster_http_tests`, `chaintracker_http_tests`, `live_policy_http_tests` |
+| **transaction HTTP** | `broadcaster_http_tests`, `arc_default_host_1506`, `chaintracker_http_tests`, `live_policy_http_tests` |
 | **wallet** | `wallet_tests`, `wallet_client_instance_335`, `wallet_client_interface_404`, `wallet_client_shared_404`, `wire_method_roundtrip_tests`, `wallet_wire_cross_sdk_tests` |
 | **messages** | `messages_tests` |
 | **compat** | `compat_bip39_tests`, `compat_bip39_nfkd`, `compat_integration_tests`, `compat_ecies_envelope_109`, `compat_ecies_bounds_333`, `compat_ecies_short_envelope_463` |

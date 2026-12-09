@@ -7,11 +7,11 @@ This module provides production-ready implementations of the [`Broadcaster`](../
 
 - **`TeranodeBroadcaster`** - Teranode transaction processing using Extended Format (EF/BRC-30) binary
 - **`WhatsOnChainBroadcaster`** - WhatsOnChain API, free tier available
-- **`ArcBroadcaster`** - TAAL's ARC (Avalanche Relay Client) service: **deprecated since 0.9.0** and nowhere a default
+- **`ArcBroadcaster`** - an ARC (Avalanche Relay Client) service: **deprecated since 0.9.0** and nowhere a default
 
 ## ARC is deprecated (#350)
 
-The owner's word of 2026-10-27: "arc is just deprecated, arcade is the standard". `ArcBroadcaster`, `ArcConfig`, `ArcBroadcaster::new` and `ArcBroadcaster::with_config` carry `#[deprecated(since = "0.9.0")]`; `ArcBroadcaster::default()` (`https://arc.taal.com`) and `ArcConfig::default()` are deprecated with their types (rustc refuses `#[deprecated]` on a trait impl block; naming the type warns). The type and its verdict below stay for a caller who names them, and their tests stay (`#[allow(deprecated)]`, ARC's wire). The reference keeps ARC undeprecated and as its default broadcaster (`ts-stack@edf6e03` `DefaultBroadcaster.ts:1-12`); this crate diverges under the owner's word (`CLAUDE.md`'s divergence list). This crate adds no ARCade client: ARCade is a service of the wallet toolbox and the overlay layer, not an SDK broadcaster at `edf6e03`. `tests/arch_arc_deprecated.rs` pins the attributes.
+Decided on 2026-10-27: ARC is deprecated, ARCade is the standard. `ArcBroadcaster`, `ArcConfig`, `ArcBroadcaster::new` and `ArcBroadcaster::with_config` carry `#[deprecated(since = "0.9.0")]`; `ArcBroadcaster::default()` and `ArcConfig::default()` (`https://arc.gorillapool.io`, the reference's default host, `ts-stack@57c5f130` `DefaultBroadcaster.ts:9`, since #1506; `https://arc.taal.com` until then, a host whose service is shut down, which answered `410 Gone` on its `/v1/policy` and `/v1/health` paths when read on 2026-12-09) are deprecated with their types (rustc refuses `#[deprecated]` on a trait impl block; naming the type warns). The type and its verdict below stay for a caller who names them, and their tests stay (`#[allow(deprecated)]`, ARC's wire). The reference keeps ARC undeprecated and as its default broadcaster (`ts-stack@edf6e03` `DefaultBroadcaster.ts:1-12`); this crate diverges by that decision (`CLAUDE.md`'s divergence list). This crate adds no ARCade client: ARCade is a service of the wallet toolbox and the overlay layer, not an SDK broadcaster at `edf6e03`. `tests/arch_arc_deprecated.rs` pins the attributes.
 
 These implementations require the `http` feature flag to enable actual network requests.
 
@@ -20,7 +20,7 @@ These implementations require the `http` feature flag to enable actual network r
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module root; re-exports all broadcasters |
-| `arc.rs` | ARC broadcaster implementation for TAAL's service (deprecated, #350) |
+| `arc.rs` | ARC broadcaster implementation (deprecated, #350; its default the reference's host since #1506) |
 | `arc_tests.rs` | The unit tests of `arc.rs` (its `#[cfg(test)]` child `unit_tests`): the configuration's defaults, the constructors, and the 2xx verdict, the recorded ARC bodies of `tests/vectors/arc_tx_status_verdicts.json` replayed through it |
 | `teranode.rs` | Teranode broadcaster using Extended Format binary data |
 | `whatsonchain.rs` | WhatsOnChain API broadcaster implementation |
@@ -75,7 +75,7 @@ Configuration for the ARC broadcaster:
 
 ```rust
 pub struct ArcConfig {
-    pub url: String,           // ARC API URL (default: "https://arc.taal.com")
+    pub url: String,           // ARC API URL (default: "https://arc.gorillapool.io", #1506)
     pub api_key: Option<String>, // Optional Bearer token for authentication
     pub timeout_ms: u64,       // Request timeout (default: 30,000 ms)
 }
@@ -83,7 +83,7 @@ pub struct ArcConfig {
 
 ### ArcBroadcaster (deprecated since 0.9.0)
 
-TAAL's ARC service broadcaster:
+The ARC service broadcaster (its default the reference's host since #1506):
 
 ```rust
 pub struct ArcBroadcaster {
@@ -94,7 +94,7 @@ pub struct ArcBroadcaster {
 impl ArcBroadcaster {
     pub fn new(url: &str, api_key: Option<String>) -> Result<Self>   // URL text bounded as the reference's (#1066)
     pub fn with_config(config: ArcConfig) -> Result<Self>   // then an api_key past 16 KiB or with a control character refused (#1066)
-    // impl Default: https://arc.taal.com, deprecated with the type
+    // impl Default: https://arc.gorillapool.io (#1506), deprecated with the type
     pub fn url(&self) -> &str
     pub fn api_key(&self) -> Option<&str>
 }

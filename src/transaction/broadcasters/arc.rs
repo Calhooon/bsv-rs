@@ -2,16 +2,19 @@
 //!
 //! Implements the [`Broadcaster`] trait for the ARC network.
 //!
-//! ARC is TAAL's transaction processing service that provides reliable
-//! transaction broadcasting with callback notifications.
+//! ARC is a transaction processing API that several operators run, providing
+//! transaction broadcasting with callback notifications. The type's `Default`
+//! names `https://arc.gorillapool.io`, the host the reference's default
+//! broadcaster uses (`ts-stack@57c5f130` `DefaultBroadcaster.ts:9`, #1506).
 //!
 //! # Deprecated
 //!
 //! [`ArcBroadcaster`] and [`ArcConfig`] are deprecated since 0.9.0 (bsv-rs#350,
-//! the owner's word of 2026-10-27: "arc is just deprecated, arcade is the
-//! standard") and are nowhere a default. The reference keeps ARC undeprecated
+//! decided on 2026-10-27: ARC is deprecated, ARCade is the standard, a service
+//! published today under the repository name `bsv-blockchain/broadcaster`)
+//! and are the default of no other door. The reference keeps ARC undeprecated
 //! and as its default broadcaster (`ts-stack@edf6e03`
-//! `DefaultBroadcaster.ts:1-12`); this crate diverges under that word. The
+//! `DefaultBroadcaster.ts:1-12`); this crate diverges by that decision. The
 //! type stays for a caller who names it, with its verdict below unchanged.
 //!
 //! # The verdict
@@ -56,7 +59,7 @@
 //!
 //! #[tokio::main]
 //! async fn main() {
-//!     let broadcaster = ArcBroadcaster::new("https://arc.taal.com", None).unwrap();
+//!     let broadcaster = ArcBroadcaster::new("https://arc.gorillapool.io", None).unwrap();
 //!     let tx = Transaction::from_hex("...").unwrap();
 //!
 //!     match broadcaster.broadcast(&tx).await {
@@ -343,7 +346,8 @@ mod verdict {
 )]
 #[derive(Clone)] // Debug redacts the key (credential_debug.rs)
 pub struct ArcConfig {
-    /// ARC API URL (e.g., `https://arc.taal.com`)
+    /// ARC API URL (default `https://arc.gorillapool.io`, the reference's
+    /// default host; any ARC service's URL is passed here)
     pub url: String,
     /// API key for authentication (optional)
     pub api_key: Option<String>,
@@ -351,10 +355,16 @@ pub struct ArcConfig {
     pub timeout_ms: u64,
 }
 
+/// The default ARC host: the reference's default broadcaster's mainnet host
+/// (`ts-stack@57c5f130` `DefaultBroadcaster.ts:9`). The host named here until
+/// #1506 answered `410 Gone` on its `/v1/policy` and `/v1/health` paths when
+/// read on 2026-12-09, its service shut down.
+const DEFAULT_ARC_URL: &str = "https://arc.gorillapool.io";
+
 impl Default for ArcConfig {
     fn default() -> Self {
         Self {
-            url: "https://arc.taal.com".to_string(),
+            url: DEFAULT_ARC_URL.to_string(),
             api_key: None,
             timeout_ms: 30_000,
         }
@@ -363,10 +373,11 @@ impl Default for ArcConfig {
 
 /// ARC broadcaster implementation.
 ///
-/// Broadcasts transactions to the BSV network via TAAL's ARC service.
+/// Broadcasts transactions to the BSV network through an ARC service.
 /// Deprecated since 0.9.0: ARC is deprecated, ARCade is the standard
-/// (bsv-rs#350); its `Default` (`https://arc.taal.com`) is deprecated with the
-/// type, a trait impl carrying no `#[deprecated]` of its own.
+/// (bsv-rs#350); its `Default` (`https://arc.gorillapool.io`, the reference's
+/// default host, #1506) is deprecated with the type, a trait impl carrying no
+/// `#[deprecated]` of its own.
 ///
 /// # Example
 ///
@@ -378,7 +389,7 @@ impl Default for ArcConfig {
 ///
 /// // Or with custom configuration
 /// let broadcaster = ArcBroadcaster::new(
-///     "https://arc.taal.com",
+///     "https://arc.gorillapool.io",
 ///     Some("your-api-key".to_string())
 /// ).unwrap();
 /// ```

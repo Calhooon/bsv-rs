@@ -192,7 +192,10 @@ fn the_constant_urls_keep_their_infallible_doors_1066() {
         BlockHeadersServiceTracker::default().base_url(),
         DEFAULT_HEADERS_URL
     );
-    assert_eq!(ArcBroadcaster::default().url(), "https://arc.taal.com");
+    assert_eq!(
+        ArcBroadcaster::default().url(),
+        "https://arc.gorillapool.io"
+    );
 }
 
 #[test]
