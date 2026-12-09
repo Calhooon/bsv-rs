@@ -27,6 +27,8 @@
 use std::net::TcpListener;
 use std::time::Duration;
 
+use tokio::io::AsyncWriteExt;
+
 use bsv_rs::auth::{AuthFetch, AuthFetchOptions};
 use bsv_rs::primitives::PrivateKey;
 use bsv_rs::transaction::{LivePolicy, LivePolicyConfig, TransportFault};
@@ -34,6 +36,9 @@ use bsv_rs::wallet::ProtoWallet;
 use bsv_rs::Error;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+
+#[path = "../src/util/wall_paced_clock_tests.rs"]
+mod wall_paced_clock;
 
 #[path = "support/body_stub.rs"]
 #[allow(dead_code)] // the stub's settled count, read by another file's cells
@@ -81,9 +86,34 @@ fn assert_fault(what: &str, err: &Error, fault: TransportFault, status: Option<u
     }
 }
 
+/// A loopback host on the test's runtime (`wall_paced_clock`) that reads
+/// one request's head and, for a `GET` of the policy's path alone, waits
+/// `wait` of the test's clock and writes `answer`; any other method or path
+/// is answered 418 at once, which no cell expects. It accepts one connection
+/// and closes its listener there, so a second request is refused, which no
+/// cell expects either: each cell pins one `GET /v1/policy`.
+async fn answer_once(wait: Duration, answer: &'static [u8]) -> String {
+    let addr = wall_paced_clock::serve_on_runtime(move |mut s| async move {
+        let head = wall_paced_clock::read_head(&mut s).await;
+        if !head.is_some_and(|(h, _, _)| h.starts_with("get /v1/policy ")) {
+            let _ = s
+                .write_all(b"HTTP/1.1 418 I'm a teapot\r\nContent-Length: 0\r\n\r\n")
+                .await;
+            return;
+        }
+        tokio::time::sleep(wait).await;
+        let _ = s.write_all(answer).await;
+        let _ = s.flush().await;
+    })
+    .await;
+    format!("http://{addr}")
+}
+
+// A refused connection, and a body that never ends after its head, bounded
+// by the policy's timeout: neither can be moved across its bound by a
+// runner's stall, so both stay on the wall clock.
 #[tokio::test]
-async fn the_live_policy_answers_the_one_class_for_every_fault_98() {
-    // A connection never made
+async fn the_live_policy_answers_a_refused_connection_and_a_stalled_body_98() {
     let refused = policy(&closed_port_url(), 30_000);
     let err = refused.refresh().await.unwrap_err();
     assert_fault(
@@ -94,85 +124,6 @@ async fn the_live_policy_answers_the_one_class_for_every_fault_98() {
         "Policy fetch failed: ",
     );
 
-    // A timeout, a 429, a 503 and a 502, each asked once
-    let limited = TransportFault::RateLimited {
-        retry_after_ms: Some(5_000),
-    };
-    for (what, answer, fault, status, words) in [
-        (
-            "timeout",
-            ResponseTemplate::new(200).set_delay(Duration::from_secs(5)),
-            TransportFault::MayHaveBeenReceived,
-            None,
-            "Policy fetch failed: ",
-        ),
-        (
-            "429",
-            ResponseTemplate::new(429).insert_header("Retry-After", "5"),
-            limited,
-            Some(429),
-            "Policy endpoint returned HTTP 429",
-        ),
-        (
-            "503",
-            ResponseTemplate::new(503),
-            TransportFault::MayHaveBeenReceived,
-            Some(503),
-            "Policy endpoint returned HTTP 503",
-        ),
-        (
-            "502",
-            ResponseTemplate::new(502),
-            TransportFault::MayHaveBeenReceived,
-            Some(502),
-            "Policy endpoint returned HTTP 502",
-        ),
-    ] {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/v1/policy"))
-            .respond_with(answer)
-            .expect(1)
-            .mount(&server)
-            .await;
-        let live = policy(&server.uri(), 300);
-        let err = live.refresh().await.unwrap_err();
-        assert_fault(what, &err, fault, status, words);
-        assert_eq!(live.cached_rate(), None, "{what}: nothing cached");
-    }
-
-    // A status the host states and a malformed 2xx body: its own class
-    for (what, answer, words) in [
-        (
-            "404",
-            ResponseTemplate::new(404),
-            "Policy endpoint returned HTTP 404",
-        ),
-        (
-            "500",
-            ResponseTemplate::new(500),
-            "Policy endpoint returned HTTP 500",
-        ),
-        (
-            "malformed",
-            ResponseTemplate::new(200).set_body_raw("{\"policy\": ", "application/json"),
-            "Failed to parse policy: ",
-        ),
-    ] {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/v1/policy"))
-            .respond_with(answer)
-            .expect(1)
-            .mount(&server)
-            .await;
-        let live = policy(&server.uri(), 300);
-        let err = live.refresh().await.unwrap_err();
-        assert_fee_model_error(what, &err, words);
-        assert_eq!(live.cached_rate(), None, "{what}: nothing cached");
-    }
-
-    // A body that never ends after its head, bounded by the policy's timeout
     let stub = body_stub::BodyStub::stalled().await;
     let ms = body_stub::DOOR_TIMEOUT.as_millis() as u64;
     let err = stub
@@ -188,6 +139,82 @@ async fn the_live_policy_answers_the_one_class_for_every_fault_98() {
         None,
         "Failed to parse policy: ",
     );
+}
+
+// Every other fault under a 300 ms timeout, each host on the test's runtime
+// and the test on the paused clock held to the wall clock's pace, so a
+// runner that holds the thread back cannot run the 300 ms out before an
+// answer given at once.
+#[tokio::test(start_paused = true)]
+async fn the_live_policy_answers_the_one_class_for_every_fault_98() {
+    wall_paced_clock::hold_to_wall_pace();
+    // A timeout, a 429, a 503 and a 502, each asked once
+    let limited = TransportFault::RateLimited {
+        retry_after_ms: Some(5_000),
+    };
+    for (what, wait, answer, fault, status, words) in [
+        (
+            "timeout",
+            Duration::from_secs(5),
+            &b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"[..],
+            TransportFault::MayHaveBeenReceived,
+            None,
+            "Policy fetch failed: ",
+        ),
+        (
+            "429",
+            Duration::ZERO,
+            &b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 5\r\nContent-Length: 0\r\n\r\n"[..],
+            limited,
+            Some(429),
+            "Policy endpoint returned HTTP 429",
+        ),
+        (
+            "503",
+            Duration::ZERO,
+            &b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"[..],
+            TransportFault::MayHaveBeenReceived,
+            Some(503),
+            "Policy endpoint returned HTTP 503",
+        ),
+        (
+            "502",
+            Duration::ZERO,
+            &b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"[..],
+            TransportFault::MayHaveBeenReceived,
+            Some(502),
+            "Policy endpoint returned HTTP 502",
+        ),
+    ] {
+        let live = policy(&answer_once(wait, answer).await, 300);
+        let err = live.refresh().await.unwrap_err();
+        assert_fault(what, &err, fault, status, words);
+        assert_eq!(live.cached_rate(), None, "{what}: nothing cached");
+    }
+
+    // A status the host states and a malformed 2xx body: its own class
+    for (what, answer, words) in [
+        (
+            "404",
+            &b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"[..],
+            "Policy endpoint returned HTTP 404",
+        ),
+        (
+            "500",
+            &b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n"[..],
+            "Policy endpoint returned HTTP 500",
+        ),
+        (
+            "malformed",
+            &b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"policy\": "[..],
+            "Failed to parse policy: ",
+        ),
+    ] {
+        let live = policy(&answer_once(Duration::ZERO, answer).await, 300);
+        let err = live.refresh().await.unwrap_err();
+        assert_fee_model_error(what, &err, words);
+        assert_eq!(live.cached_rate(), None, "{what}: nothing cached");
+    }
 }
 
 /// A transport that asks for the unauthenticated fallback, as #423's

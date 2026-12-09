@@ -1,7 +1,11 @@
 #![cfg(test)]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code
 use super::*;
+use crate::util::wall_paced_clock_tests::{
+    hold_to_wall_pace, read_head, serve_on_runtime as serve_runtime,
+};
 use std::io::{Read, Write};
+use tokio::io::AsyncWriteExt;
 
 /// Reads one request's head and, when it names a length, its body, at
 /// `pace` (bytes per read, pause between reads); answers the head's text
@@ -53,6 +57,39 @@ fn serve(f: impl FnOnce(std::net::TcpStream) + Send + 'static) -> String {
     format!("http://{addr}/x")
 }
 
+/// [`read_request`] on the test's runtime, paced by `tokio::time`.
+async fn read_request_on_runtime(
+    s: &mut tokio::net::TcpStream,
+    pace: Option<(usize, u64)>,
+) -> (String, usize) {
+    use tokio::io::AsyncReadExt;
+    let Some((head, length, mut got)) = read_head(s).await else {
+        return (String::new(), 0);
+    };
+    let (step, pause) = pace.unwrap_or((64 * 1024, 0));
+    let mut slow = vec![0u8; step];
+    while got < length {
+        if pause > 0 {
+            tokio::time::sleep(Duration::from_millis(pause)).await;
+        }
+        let n = s.read(&mut slow).await.unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        got += n;
+    }
+    (head, got)
+}
+
+/// A loopback server for one exchange on the test's runtime.
+async fn serve_on_runtime<F, Fut>(f: F) -> String
+where
+    F: FnOnce(tokio::net::TcpStream) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    format!("http://{}/x", serve_runtime(f).await)
+}
+
 async fn exchange(
     url: &str,
     body: Option<Vec<u8>>,
@@ -72,19 +109,25 @@ async fn exchange(
 }
 
 // An answer whose body arrives a byte every 100 ms for 1.5 s, five times the
-// 300 ms gap: steady progress, read whole.
-#[tokio::test]
+// 300 ms gap: steady progress, read whole. On the wall-paced clock, with the
+// server on the test's runtime, a host that holds the thread back holds the
+// clock with it, so only the pace decides.
+#[tokio::test(start_paused = true)]
 async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
-    let url = serve(|mut s| {
-        let _ = read_request(&mut s, None);
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n");
+    hold_to_wall_pace();
+    let url = serve_on_runtime(|mut s| async move {
+        let _ = read_request_on_runtime(&mut s, None).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
+            .await;
         for _ in 0..15 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            let _ = s.write_all(b"a");
-            let _ = s.flush();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _ = s.write_all(b"a").await;
+            let _ = s.flush().await;
         }
-    });
-    let started = std::time::Instant::now();
+    })
+    .await;
+    let started = tokio::time::Instant::now();
     let answer = tokio::time::timeout(Duration::from_secs(10), exchange(&url, None, 300))
         .await
         .expect("the ceiling");
@@ -92,7 +135,7 @@ async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
         answer.expect("no gap ran out").expect("read"),
         b"aaaaaaaaaaaaaaa"
     );
-    assert!(started.elapsed() >= Duration::from_millis(1_400));
+    assert!(started.elapsed() >= Duration::from_millis(1_500));
 }
 
 // A server that answers nothing: the exchange ends at the gap.
@@ -131,18 +174,24 @@ async fn an_answer_that_stops_mid_body_ends_at_the_idle_gap_1162() {
 // An 8 MiB upload the server reads at 64 KiB every 20 ms (about 2.6 s in
 // all, past the 1.5 s gap) is sent whole with its Content-Length and
 // answered: the body moving out keeps the exchange, which a bound from the
-// request's start (`reqwest`'s `read_timeout` or `timeout`) would cut.
-#[tokio::test]
+// request's start (`reqwest`'s `read_timeout` or `timeout`) would cut. On the
+// wall-paced clock, with the server on the test's runtime, a host that holds
+// the thread back holds the clock with it, so only the pace decides.
+#[tokio::test(start_paused = true)]
 async fn a_steady_slow_upload_is_sent_past_the_idle_gap_1162() {
     const SIZE: usize = 8 * 1024 * 1024;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let url = serve(move |mut s| {
-        let (head, got) = read_request(&mut s, Some((64 * 1024, 20)));
-        let _ = tx.send((head, got));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-        let _ = s.flush();
-    });
-    let started = std::time::Instant::now();
+    hold_to_wall_pace();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let url = serve_on_runtime(move |mut s| async move {
+        let seen = read_request_on_runtime(&mut s, Some((64 * 1024, 20))).await;
+        let _ = tx.send(seen);
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .await;
+        let _ = s.flush().await;
+    })
+    .await;
+    let started = tokio::time::Instant::now();
     let answer = tokio::time::timeout(
         Duration::from_secs(30),
         exchange(&url, Some(vec![7u8; SIZE]), 1_500),
@@ -154,7 +203,7 @@ async fn a_steady_slow_upload_is_sent_past_the_idle_gap_1162() {
         started.elapsed() > Duration::from_millis(1_500),
         "the upload was not slower than the gap, so it proves nothing"
     );
-    let (head, got) = rx.recv().expect("the server saw the request");
+    let (head, got) = rx.await.expect("the server saw the request");
     assert!(head.contains(&format!("content-length: {SIZE}")), "{head}");
     assert_eq!(got, SIZE);
 }

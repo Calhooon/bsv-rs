@@ -1,8 +1,12 @@
 #![cfg(test)]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code
 use super::*;
+use crate::util::wall_paced_clock_tests::{
+    hold_to_wall_pace, read_head, serve_on_runtime as serve_runtime,
+};
 use std::io::{Read, Write};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
 fn the_default_fallback_bound_is_thirty_seconds_1162() {
@@ -35,6 +39,23 @@ fn serve(f: impl FnOnce(std::net::TcpStream) + Send + 'static) -> String {
             f(s);
         }
     });
+    format!("http://{addr}/x")
+}
+
+/// [`serve`] on the test's runtime: reads the request's head, then runs `f`.
+/// On the wall-paced clock (`crate::util::wall_paced_clock_tests`) a host
+/// that holds the thread back holds the clock, the server and the idle gap
+/// together, so only the pace decides.
+async fn serve_on_runtime<F, Fut>(f: F) -> String
+where
+    F: FnOnce(tokio::net::TcpStream) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let addr = serve_runtime(|mut s| async move {
+        let _ = read_head(&mut s).await;
+        f(s).await;
+    })
+    .await;
     format!("http://{addr}/x")
 }
 
@@ -75,18 +96,22 @@ async fn the_fetch_fallback_ends_a_stalled_answer_at_its_idle_gap_1162() {
 // An answer arriving a byte every 100 ms for 1.5 s, past the 1 s gap, is
 // honest progress and is read whole: the default bounds no total. A total
 // bound of the same figure cut it. Each pause is a tenth of the gap (a third
-// until the full matrix of 2026-12-02), so a pause stretched five times by a
-// loaded runner is still inside it.
-#[tokio::test]
+// until the full matrix of 2026-12-02). The server and the gap keep the test's
+// wall-paced clock, so a runner that holds the thread back holds both.
+#[tokio::test(start_paused = true)]
 async fn the_fetch_fallback_reads_a_steady_slow_answer_past_its_gap_1162() {
-    let url = serve(|mut s| {
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n");
+    hold_to_wall_pace();
+    let url = serve_on_runtime(|mut s| async move {
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
+            .await;
         for _ in 0..15 {
-            std::thread::sleep(Duration::from_millis(100));
-            let _ = s.write_all(b"b");
-            let _ = s.flush();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _ = s.write_all(b"b").await;
+            let _ = s.flush().await;
         }
-    });
+    })
+    .await;
     let client = default_client_with_connect_timeout(300);
     let options = AuthFetchOptions::default();
     let answer = tokio::time::timeout(
@@ -128,20 +153,27 @@ async fn no_gap_waits_for_a_late_answer_1162() {
 }
 
 // The default fallback client follows no redirect: a 302 to a second host is
-// refused in the reference's words and the second host is never asked.
-#[tokio::test]
+// refused in the reference's words and the second host is never asked. Both
+// hosts keep the test's wall-paced clock, so a runner that holds the thread
+// back cannot run the 1 s gap out before the 302 is read.
+#[tokio::test(start_paused = true)]
 async fn the_default_fallback_client_follows_no_redirect_1162() {
+    hold_to_wall_pace();
     let (tx, rx) = std::sync::mpsc::channel();
-    let target = serve(move |mut s| {
+    let target = serve_on_runtime(move |mut s| async move {
         let _ = tx.send(());
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-    });
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .await;
+    })
+    .await;
     let location = target.clone();
-    let url = serve(move |mut s| {
+    let url = serve_on_runtime(move |mut s| async move {
         let head =
             format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
-        let _ = s.write_all(head.as_bytes());
-    });
+        let _ = s.write_all(head.as_bytes()).await;
+    })
+    .await;
     let options = AuthFetchOptions::default();
     let answer = tokio::time::timeout(
         Duration::from_secs(10),
@@ -185,53 +217,31 @@ const PACED_MS: u64 = 2_000;
 /// chunks over when the paced phase ends.
 const BODY: usize = 32 * 1024 * 1024;
 
-/// A loopback server that reads one request's body `step` bytes every
-/// `pause` ms for `paced_for` ms of its own clock, then the rest at once, and
-/// answers `ok`; reports the bytes read while paced and the body's count.
-/// With `paced_for` of `None` it reads nothing of the body and holds the
-/// connection until `release` is dropped.
-fn serve_paced(
+/// A loopback server on the test's runtime that reads one request's body
+/// `step` bytes every `pause` ms for `paced_for` ms of the test's clock, then
+/// the rest at once, and answers `ok`; reports the bytes read while paced and
+/// the body's count. With `paced_for` of `None` it reads nothing of the body
+/// and holds the connection open.
+async fn serve_paced(
     step: usize,
     pause: u64,
     paced_for: Option<u64>,
-    release: std::sync::mpsc::Receiver<()>,
-) -> (String, std::sync::mpsc::Receiver<(usize, usize)>) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-    let addr = listener.local_addr().expect("local addr");
-    std::thread::spawn(move || {
-        let Ok((mut s, _)) = listener.accept() else {
+) -> (String, tokio::sync::oneshot::Receiver<(usize, usize)>) {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let addr = serve_runtime(move |mut s| async move {
+        let Some((_, length, mut got)) = read_head(&mut s).await else {
             return;
-        };
-        let mut seen = Vec::new();
-        let mut buf = [0u8; 4096];
-        let head_end = loop {
-            let n = s.read(&mut buf).unwrap_or(0);
-            if n == 0 {
-                return;
-            }
-            seen.extend_from_slice(&buf[..n]);
-            if let Some(i) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
-                break i + 4;
-            }
         };
         let Some(paced_for) = paced_for else {
             // a host that stops taking the body
-            let _ = release.recv_timeout(Duration::from_secs(60));
+            std::future::pending::<()>().await;
             return;
         };
-        let head = String::from_utf8_lossy(&seen[..head_end]).to_lowercase();
-        let length = head
-            .lines()
-            .find_map(|l| l.strip_prefix("content-length:"))
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .unwrap_or(0);
-        let mut got = seen.len() - head_end;
         let mut slow = vec![0u8; step];
-        let paced = std::time::Instant::now();
+        let paced = tokio::time::Instant::now();
         while got < length && paced.elapsed() < Duration::from_millis(paced_for) {
-            std::thread::sleep(Duration::from_millis(pause));
-            let n = s.read(&mut slow).unwrap_or(0);
+            tokio::time::sleep(Duration::from_millis(pause)).await;
+            let n = s.read(&mut slow).await.unwrap_or(0);
             if n == 0 {
                 break;
             }
@@ -240,16 +250,19 @@ fn serve_paced(
         let while_paced = got;
         let mut fast = vec![0u8; 1024 * 1024];
         while got < length {
-            let n = s.read(&mut fast).unwrap_or(0);
+            let n = s.read(&mut fast).await.unwrap_or(0);
             if n == 0 {
                 break;
             }
             got += n;
         }
         let _ = tx.send((while_paced, got));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-        let _ = s.flush();
-    });
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .await;
+        let _ = s.flush().await;
+    })
+    .await;
     (format!("http://{addr}/x"), rx)
 }
 
@@ -262,12 +275,14 @@ fn post_body() -> AuthFetchOptions {
 // A 32 MiB body the host reads at 32 KiB every 10 ms for 2 s (past the 1.5 s
 // gap), then whole, is sent and answered: the request body goes through the
 // idle clock, each chunk the connection takes moving it. Its sibling below,
-// the same body to a host that stops taking it, is cut at the gap.
-#[tokio::test]
+// the same body to a host that stops taking it, is cut at the gap. The host
+// and the gap keep the test's wall-paced clock, so a runner that holds the
+// thread back holds both.
+#[tokio::test(start_paused = true)]
 async fn the_fallback_sends_a_steady_slow_body_past_its_gap_1162() {
-    let (_hold, release) = std::sync::mpsc::channel();
-    let (url, rx) = serve_paced(STEP, PAUSE_MS, Some(PACED_MS), release);
-    let started = std::time::Instant::now();
+    hold_to_wall_pace();
+    let (url, rx) = serve_paced(STEP, PAUSE_MS, Some(PACED_MS)).await;
+    let started = tokio::time::Instant::now();
     let answer = tokio::time::timeout(
         Duration::from_secs(60),
         fetch(
@@ -287,7 +302,7 @@ async fn the_fallback_sends_a_steady_slow_body_past_its_gap_1162() {
         started.elapsed() > Duration::from_millis(GAP_MS),
         "the upload was not slower than the gap, so it proves nothing"
     );
-    let (while_paced, whole) = rx.recv().expect("the host saw the body");
+    let (while_paced, whole) = rx.await.expect("the host saw the body");
     assert_eq!(whole, BODY);
     assert!(
         while_paced < BODY,
@@ -299,11 +314,11 @@ async fn the_fallback_sends_a_steady_slow_body_past_its_gap_1162() {
 // buffers fill, no chunk is taken, and the gap ends the exchange as a fault
 // of the way (the head left). The pair tells a body that moves from one that
 // stops.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_fallback_cuts_a_body_the_host_stops_taking_at_its_gap_matrix_b13() {
-    let (hold, release) = std::sync::mpsc::channel::<()>();
-    let (url, _rx) = serve_paced(STEP, PAUSE_MS, None, release);
-    let started = std::time::Instant::now();
+    hold_to_wall_pace();
+    let (url, _rx) = serve_paced(STEP, PAUSE_MS, None).await;
+    let started = tokio::time::Instant::now();
     let cut = tokio::time::timeout(
         Duration::from_secs(60),
         fetch(
@@ -316,7 +331,6 @@ async fn the_fallback_cuts_a_body_the_host_stops_taking_at_its_gap_matrix_b13() 
     )
     .await
     .expect("the gap must end the exchange before the ceiling");
-    drop(hold);
     assert_eq!(
         cut.unwrap_err(),
         Error::TransportFault {
@@ -332,21 +346,24 @@ async fn the_fallback_cuts_a_body_the_host_stops_taking_at_its_gap_matrix_b13() 
 }
 
 // The answer's head moves the clock: a head at 1.1 s and its body 1.1 s
-// later under a 2 s gap are read whole. The subject bounds the margin: each
-// wait must sit inside the gap and the two together past it, so no wait can
-// be a fifth of the gap; each now has 900 ms of a runner's stall before it
-// reaches the gap (150 ms until the full matrix of 2026-12-02, 250 ms under
-// 400 ms).
-#[tokio::test]
+// later under a 2 s gap are read whole: each wait sits inside the gap and
+// the two together past it. The server and the gap keep the test's
+// wall-paced clock, so a runner that holds the thread back holds both and
+// only the waits decide.
+#[tokio::test(start_paused = true)]
 async fn the_answers_head_moves_the_idle_clock_1162() {
-    let url = serve(|mut s| {
-        std::thread::sleep(Duration::from_millis(1_100));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n");
-        let _ = s.flush();
-        std::thread::sleep(Duration::from_millis(1_100));
-        let _ = s.write_all(b"ok");
-        let _ = s.flush();
-    });
+    hold_to_wall_pace();
+    let url = serve_on_runtime(|mut s| async move {
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+            .await;
+        let _ = s.flush().await;
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let _ = s.write_all(b"ok").await;
+        let _ = s.flush().await;
+    })
+    .await;
     let options = AuthFetchOptions::default();
     let answer = tokio::time::timeout(
         Duration::from_secs(10),
@@ -366,13 +383,18 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
 }
 
 // A body cut on the way is a fault of the way (#98), in the reference's
-// words.
-#[tokio::test]
+// words. The server and the gap keep the test's wall-paced clock, so a
+// runner that holds the thread back cannot run the gap out first.
+#[tokio::test(start_paused = true)]
 async fn a_fallback_body_cut_on_the_way_may_have_been_received_98() {
-    let url = serve(|mut s| {
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
-        let _ = s.flush();
-    });
+    hold_to_wall_pace();
+    let url = serve_on_runtime(|mut s| async move {
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+            .await;
+        let _ = s.flush().await;
+    })
+    .await;
     let client = default_client_with_connect_timeout(2_000);
     let err = fetch(
         &client,

@@ -8,8 +8,10 @@
 //! `tests/outward_request_timeout_1162.rs` unchanged otherwise.
 
 use super::*;
+use crate::util::wall_paced_clock_tests::{hold_to_wall_pace, read_head, serve_on_runtime};
 use std::io::{Read, Write};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const SMALL_TIMEOUT_MS: u64 = 300;
 /// How long a call is waited for before it fails as one that does not end:
@@ -18,67 +20,6 @@ const CEILING: Duration = Duration::from_secs(600);
 /// The idle gap an honest answer is given: a day, so the host's pace does not
 /// decide its verdict.
 const HONEST_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1_000;
-/// How many times a test of a paced server is run before it fails for a host
-/// that never let the server keep its pace: a run in which the server itself
-/// went silent for a whole idle gap says nothing of the uploader and is run
-/// again.
-const PACED_ATTEMPTS: u32 = 5;
-
-/// Keeps the longest time a paced server went between two steps, the time
-/// since its last step counted, so a test can tell a host that held the
-/// server itself past the idle gap from a cut while the server kept its pace.
-#[derive(Clone)]
-struct LongestGap {
-    started: std::time::Instant,
-    longest_us: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    last_us: std::sync::Arc<std::sync::atomic::AtomicU64>,
-}
-
-impl LongestGap {
-    fn new() -> Self {
-        Self {
-            started: std::time::Instant::now(),
-            longest_us: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            last_us: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        }
-    }
-
-    fn now_us(&self) -> u64 {
-        u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX)
-    }
-
-    /// Records a step of the server: the time since its last step is kept
-    /// when it is the longest so far.
-    fn step(&self) {
-        use std::sync::atomic::Ordering;
-        let now = self.now_us();
-        let last = self.last_us.swap(now, Ordering::SeqCst);
-        self.longest_us
-            .fetch_max(now.saturating_sub(last), Ordering::SeqCst);
-    }
-
-    /// Records the server's last step and that it has ended: from then on no
-    /// open gap is counted, so a cut after the server is done is the test's
-    /// failure and never the host's.
-    fn finish(&self) {
-        use std::sync::atomic::Ordering;
-        self.step();
-        self.last_us.store(u64::MAX, Ordering::SeqCst);
-    }
-
-    /// Whether the server went `gap_ms` or longer without a step so far.
-    fn reached(&self, gap_ms: u64) -> bool {
-        use std::sync::atomic::Ordering;
-        let last = self.last_us.load(Ordering::SeqCst);
-        let open = if last == u64::MAX {
-            0
-        } else {
-            self.now_us().saturating_sub(last)
-        };
-        self.longest_us.load(Ordering::SeqCst).max(open) >= gap_ms.saturating_mul(1_000)
-    }
-}
-
 fn uploader_at(url: String) -> StorageUploader {
     StorageUploader::holding(StorageUploaderConfig::new(url).with_allow_http(true))
 }
@@ -170,63 +111,51 @@ async fn the_storage_uploader_honest_answer_is_unchanged_1162() {
     assert_eq!(found.name.as_deref(), Some("f"));
 }
 
-/// A loopback server that answers with a head and then a body a byte every
-/// 100 ms, `n` bytes in all. Returns its base URL and the longest time it went
-/// between two writes.
-fn spawn_trickle_server(body: &'static [u8]) -> (String, LongestGap) {
-    let gap = LongestGap::new();
-    let kept = gap.clone();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-    let addr = listener.local_addr().expect("local addr");
-    std::thread::spawn(move || {
-        if let Ok((mut s, _)) = listener.accept() {
-            let mut buf = [0u8; 4096];
-            let _ = s.read(&mut buf);
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n",
-                body.len()
-            );
-            let _ = s.write_all(head.as_bytes());
-            kept.step();
-            for byte in body {
-                std::thread::sleep(Duration::from_millis(100));
-                let _ = s.write_all(&[*byte]);
-                let _ = s.flush();
-                kept.step();
-            }
-            kept.finish();
+/// A loopback server on the test's runtime that answers with a head and then
+/// a body a byte every 100 ms. Returns its base URL. On the wall-paced clock
+/// (`crate::util::wall_paced_clock_tests`) a host that holds the thread back
+/// holds the clock, the server and the idle gap together, so only the
+/// server's pace decides.
+async fn spawn_trickle_server(body: &'static [u8]) -> String {
+    let addr = serve_on_runtime(move |mut s| async move {
+        if read_head(&mut s).await.is_none() {
+            return;
         }
-    });
-    (format!("http://{addr}"), gap)
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n",
+            body.len()
+        );
+        let _ = s.write_all(head.as_bytes()).await;
+        for byte in body {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _ = s.write_all(&[*byte]).await;
+            let _ = s.flush().await;
+        }
+    })
+    .await;
+    format!("http://{addr}")
 }
 
 const FOUND: &[u8] = br#"{"status":"success","data":null}"#;
 
 // A storage host whose answer arrives steadily over 3 s, ten times the idle
 // gap: honest progress, read whole. A total bound of the same figure cut it.
-// A run in which the server itself went a whole idle gap between two bytes is
-// run again.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_storage_uploader_reads_a_steady_slow_answer_past_its_idle_gap_1162() {
-    for _ in 0..PACED_ATTEMPTS {
-        let (url, gap) = spawn_trickle_server(FOUND);
-        let uploader = uploader_at(url).with_idle_timeout_ms(SMALL_TIMEOUT_MS);
-        let found = tokio::time::timeout(CEILING, uploader.find_file("uhrp://abc"))
-            .await
-            .expect("the ceiling");
-        if found.is_err() && gap.reached(SMALL_TIMEOUT_MS) {
-            continue;
-        }
-        assert!(found.expect("a steady answer is read whole").is_none());
-        return;
-    }
-    panic!("the host never let the server keep its pace in {PACED_ATTEMPTS} runs");
+    hold_to_wall_pace();
+    let url = spawn_trickle_server(FOUND).await;
+    let uploader = uploader_at(url).with_idle_timeout_ms(SMALL_TIMEOUT_MS);
+    let found = tokio::time::timeout(CEILING, uploader.find_file("uhrp://abc"))
+        .await
+        .expect("the ceiling");
+    assert!(found.expect("a steady answer is read whole").is_none());
 }
 
 // A caller-set total still cuts the same steady answer.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_caller_set_total_cuts_the_steady_answer_1162() {
-    let (url, _) = spawn_trickle_server(FOUND);
+    hold_to_wall_pace();
+    let url = spawn_trickle_server(FOUND).await;
     let uploader = uploader_at(url)
         .with_idle_timeout_ms(HONEST_TIMEOUT_MS)
         .with_timeout_ms(SMALL_TIMEOUT_MS);
@@ -236,107 +165,75 @@ async fn a_caller_set_total_cuts_the_steady_answer_1162() {
     assert!(found.is_err(), "the caller's total did not cut the answer");
 }
 
-/// A storage host: `POST /upload` answered at once with the presigned URL of a
-/// second server, which reads the `PUT` body 64 KiB every 20 ms and answers
-/// 200. Returns the base URL, a receiver of the PUT's head and byte count and
-/// the longest time the second server went between two reads.
-fn spawn_slow_upload_host() -> (
-    String,
-    std::sync::mpsc::Receiver<(String, usize)>,
-    LongestGap,
-) {
-    let put = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let put_addr = put.local_addr().expect("addr");
-    let (tx, rx) = std::sync::mpsc::channel();
-    let gap = LongestGap::new();
-    let kept = gap.clone();
-    std::thread::spawn(move || {
-        if let Ok((mut s, _)) = put.accept() {
-            let mut seen = Vec::new();
-            let mut buf = [0u8; 4096];
-            let head_end = loop {
-                let n = s.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    return;
-                }
-                seen.extend_from_slice(&buf[..n]);
-                if let Some(i) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break i + 4;
-                }
-            };
-            let head = String::from_utf8_lossy(&seen[..head_end]).to_lowercase();
-            let length: usize = head
-                .lines()
-                .find_map(|l| l.strip_prefix("content-length:"))
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(0);
-            let mut got = seen.len() - head_end;
-            let mut slow = vec![0u8; 64 * 1024];
-            kept.step();
-            while got < length {
-                std::thread::sleep(Duration::from_millis(20));
-                let n = s.read(&mut slow).unwrap_or(0);
-                kept.step();
-                if n == 0 {
-                    break;
-                }
-                got += n;
+/// A storage host on the test's runtime: `POST /upload` answered at once with
+/// the presigned URL of a second server, which reads the `PUT` body 64 KiB
+/// every 20 ms and answers 200. Returns the base URL and a receiver of the
+/// PUT's head and byte count.
+async fn spawn_slow_upload_host() -> (String, tokio::sync::oneshot::Receiver<(String, usize)>) {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let put_addr = serve_on_runtime(move |mut s| async move {
+        let Some((head, length, mut got)) = read_head(&mut s).await else {
+            return;
+        };
+        let mut slow = vec![0u8; 64 * 1024];
+        while got < length {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let n = s.read(&mut slow).await.unwrap_or(0);
+            if n == 0 {
+                break;
             }
-            let _ = tx.send((head, got));
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
-            kept.finish();
+            got += n;
         }
-    });
-    let info: &'static str = Box::leak(
-        format!(
-            r#"{{"status":"success","uploadURL":"http://{put_addr}/put","requiredHeaders":{{}}}}"#
-        )
-        .into_boxed_str(),
+        let _ = tx.send((head, got));
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+            .await;
+    })
+    .await;
+    let info = format!(
+        r#"{{"status":"success","uploadURL":"http://{put_addr}/put","requiredHeaders":{{}}}}"#
     );
-    (spawn_immediate_server("200 OK", info), rx, gap)
+    let addr = serve_on_runtime(move |mut s| async move {
+        if read_head(&mut s).await.is_none() {
+            return;
+        }
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{info}",
+            info.len()
+        );
+        let _ = s.write_all(resp.as_bytes()).await;
+        let _ = s.flush().await;
+    })
+    .await;
+    (format!("http://{addr}"), rx)
 }
 
 // An 8 MiB file the presigned URL takes slowly (about 2.6 s, past the 1.5 s
 // idle gap) is sent whole with its Content-Length and published: the body
 // moving out keeps the exchange. A total bound of the same figure cut the
-// upload. The gap is wider than the other
-// tests' so the last bytes' drain out of the send buffers, which no clock
-// sees (the module doc of `idle_gap`), fits inside it. A run in which the
-// upload route's answer or the presigned server itself went a whole idle gap
-// without a step is run again.
-#[tokio::test]
+// upload. Both servers and the gap keep the test's wall-paced clock, so a
+// runner that holds the thread back holds them all.
+#[tokio::test(start_paused = true)]
 async fn a_steady_slow_upload_is_published_past_the_idle_gap_1162() {
     const SIZE: usize = 8 * 1024 * 1024;
     const GAP_MS: u64 = 1_500;
-    for _ in 0..PACED_ATTEMPTS {
-        let (url, seen, gap) = spawn_slow_upload_host();
-        let uploader = uploader_at(url).with_idle_timeout_ms(GAP_MS);
-        let file = UploadableFile::new(vec![5u8; SIZE], "application/octet-stream");
-        let started = std::time::Instant::now();
-        let result = tokio::time::timeout(CEILING, uploader.publish_file(&file, None))
-            .await
-            .expect("the ceiling");
-        let lost = match &result {
-            Err(Error::TransportFault { detail, .. }) => {
-                detail.starts_with("Failed to get upload info") || gap.reached(GAP_MS)
-            }
-            _ => false,
-        };
-        if lost {
-            continue;
-        }
-        assert!(result.expect("a steady upload is published").published);
-        assert!(
-            started.elapsed() > Duration::from_millis(GAP_MS),
-            "the upload was not slower than the gap, so it proves nothing"
-        );
-        let (head, got) = seen.recv().expect("the presigned URL saw the PUT");
-        assert!(head.starts_with("put /put"), "{head}");
-        assert!(head.contains(&format!("content-length: {SIZE}")), "{head}");
-        assert_eq!(got, SIZE);
-        return;
-    }
-    panic!("no run of {PACED_ATTEMPTS} published: the host never let the servers keep their pace, or the upload route failed each time");
+    hold_to_wall_pace();
+    let (url, seen) = spawn_slow_upload_host().await;
+    let uploader = uploader_at(url).with_idle_timeout_ms(GAP_MS);
+    let file = UploadableFile::new(vec![5u8; SIZE], "application/octet-stream");
+    let started = tokio::time::Instant::now();
+    let result = tokio::time::timeout(CEILING, uploader.publish_file(&file, None))
+        .await
+        .expect("the ceiling");
+    assert!(result.expect("a steady upload is published").published);
+    assert!(
+        started.elapsed() > Duration::from_millis(GAP_MS),
+        "the upload was not slower than the gap, so it proves nothing"
+    );
+    let (head, got) = seen.await.expect("the presigned URL saw the PUT");
+    assert!(head.starts_with("put /put"), "{head}");
+    assert!(head.contains(&format!("content-length: {SIZE}")), "{head}");
+    assert_eq!(got, SIZE);
 }
 
 // ---- the uploader under the chaos suite's patterns (#98, the census's row 7) ----
