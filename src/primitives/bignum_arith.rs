@@ -84,7 +84,7 @@ impl BigNumber {
         // Ensure positive result for negative dividends
         if engine::is_negative(&result) {
             Self {
-                inner: engine::add(&result, &engine::abs(&other.inner)),
+                inner: engine::add_owned_pair(result, engine::abs(&other.inner)),
             }
         } else {
             Self { inner: result }
@@ -223,11 +223,11 @@ impl BigNumber {
         while !engine::is_zero(&r) {
             let quotient = engine::div(&old_r, &r);
             let temp_r = r.clone();
-            r = engine::sub(&old_r, &engine::mul(&quotient, &r));
+            r = engine::sub_owned_rhs(&old_r, engine::mul(&quotient, &r));
             old_r = temp_r;
 
             let temp_s = s.clone();
-            s = engine::sub(&old_s, &engine::mul(&quotient, &s));
+            s = engine::sub_owned_rhs(&old_s, engine::mul(&quotient, &s));
             old_s = temp_s;
         }
 
@@ -239,7 +239,7 @@ impl BigNumber {
 
         // Ensure positive result
         let result = if engine::is_negative(&old_s) {
-            engine::add(&old_s, &modulus.inner)
+            engine::add_owned(old_s, &modulus.inner)
         } else {
             old_s
         };
@@ -267,7 +267,7 @@ impl BigNumber {
         // Ensure non-negative result
         if engine::is_negative(&result) {
             Self {
-                inner: engine::add(&result, &modulus.inner),
+                inner: engine::add_owned(result, &modulus.inner),
             }
         } else {
             Self { inner: result }

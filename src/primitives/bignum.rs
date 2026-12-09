@@ -141,7 +141,7 @@ impl BigNumber {
             .ok_or_else(|| Error::InvalidHex(format!("Invalid hex string: {s}")))?;
 
         if is_negative {
-            bigint = engine::neg(&bigint);
+            bigint = engine::neg_owned(bigint);
         }
 
         Ok(Self { inner: bigint })

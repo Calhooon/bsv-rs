@@ -144,6 +144,27 @@ pub(crate) fn sub(a: &E, b: &E) -> E {
     a - b
 }
 
+/// `a + b`, `a`'s buffer taken for the sum (the sign corrections of
+/// `mod_inverse` and `mod_pow`).
+#[inline]
+pub(crate) fn add_owned(a: E, b: &E) -> E {
+    a + b
+}
+
+/// `a + b`, both operands taken, the sum written into one of their buffers
+/// (`modulo`'s correction of a negative remainder).
+#[inline]
+pub(crate) fn add_owned_pair(a: E, b: E) -> E {
+    a + b
+}
+
+/// `a - b`, `b`'s buffer taken for the difference (the extended Euclid step
+/// of `mod_inverse`, `b` the product it has just built).
+#[inline]
+pub(crate) fn sub_owned_rhs(a: &E, b: E) -> E {
+    a - b
+}
+
 /// `a * b`.
 #[inline]
 pub(crate) fn mul(a: &E, b: &E) -> E {
@@ -165,6 +186,12 @@ pub(crate) fn rem(a: &E, b: &E) -> E {
 /// `-a`.
 #[inline]
 pub(crate) fn neg(a: &E) -> E {
+    -a
+}
+
+/// `-a`, `a`'s buffer taken (a negative hex text read).
+#[inline]
+pub(crate) fn neg_owned(a: E) -> E {
     -a
 }
 
