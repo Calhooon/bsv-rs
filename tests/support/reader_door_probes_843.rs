@@ -237,6 +237,29 @@ pub fn run() -> Vec<Outcome> {
                 )
             },
         ),
+        bytes(
+            "auth/utils/payment_transport_reader.rs",
+            "parse_multipart_payment",
+            &bsv_rs::auth::build_multipart_payment(
+                "{}",
+                Some((b"payload", "text/plain")),
+                1 << 20,
+                "b",
+            )
+            .unwrap()
+            .1,
+            |b| {
+                matches!(
+                    bsv_rs::auth::parse_multipart_payment(
+                        b,
+                        "multipart/form-data; boundary=b",
+                        1 << 20,
+                        1 << 20
+                    ),
+                    Ok(Some(_))
+                )
+            },
+        ),
         text(
             "auth/transports/socketio/codec.rs",
             "SocketIoPacket::decode",

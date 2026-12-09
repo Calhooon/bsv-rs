@@ -525,8 +525,10 @@ pub enum Error {
     /// The paid client stopped before an answer settled the payment: its
     /// attempts spent, the server's payment requirements changed, (with
     /// `AuthFetchOptions::payment_wait_ceiling_ms` set) a signed 503 naming
-    /// a wait above that ceiling, or a wallet failure after the action. The
-    /// record holds the payment's id and the `x-bsv-payment` header's text,
+    /// a wait above that ceiling, a wallet failure after the action, or,
+    /// with the opt-in `AuthFetchOptions::payment_transport` (#1488), a
+    /// submission the wallet did not confirm or an abort of a refused
+    /// preparation the wallet did not confirm. The record holds the payment's id and the `x-bsv-payment` header's text,
     /// which the caller may present again. Its display text is the one an
     /// [`Error::AuthError`] of the same words gives; the record is boxed to
     /// keep the unified error compact.

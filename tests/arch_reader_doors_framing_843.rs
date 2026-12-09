@@ -129,6 +129,11 @@ const ROWS: &[(&str, &str, Class)] = &[
         Probed,
     ),
     (
+        "auth/utils/payment_transport_reader.rs",
+        "parse_multipart_payment",
+        Probed,
+    ),
+    (
         "auth/transports/http/payload.rs",
         "HttpRequest::from_payload",
         Tested(HTTP, "an_http_request_refuses_a_trailing_byte_843"),
@@ -1146,7 +1151,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [82, 3, 51, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [83, 3, 51, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

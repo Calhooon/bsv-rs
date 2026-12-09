@@ -125,7 +125,10 @@ pub(crate) fn header_class(lower: &str) -> HeaderClass {
 pub fn signed_request_headers(
     request_headers: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
 ) -> Result<Vec<(String, String)>> {
-    signed_list(request_headers, Some(authenticated_content_type))
+    signed_list(
+        request_headers,
+        Some(crate::auth::utils::authenticated_content_type),
+    )
 }
 
 /// The signed headers of a BRC-104 response, from the response's headers as
@@ -227,19 +230,6 @@ fn refuse_repeated_name(ordered: &[(String, String)]) -> Result<()> {
             pair[1].0
         ))),
         None => Ok(()),
-    }
-}
-
-/// The signed and sent content type, the reference's `authenticatedContentType`
-/// (`paymentTransport.ts:84-90` at `ts-stack@57c5f130`): a `multipart/form-data`
-/// value whole, its boundary and parameters bound; any other its media type
-/// alone (#1081).
-fn authenticated_content_type(value: &str) -> String {
-    let media_type = crate::util::js_trim(value.split(';').next().unwrap_or(""));
-    if media_type.to_lowercase() == "multipart/form-data" {
-        value.to_owned()
-    } else {
-        media_type.to_owned()
     }
 }
 

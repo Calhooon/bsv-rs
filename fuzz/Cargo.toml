@@ -230,6 +230,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_multipart_payment"
+path = "fuzz_targets/fuzz_multipart_payment.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_host_answer_maps"
 path = "fuzz_targets/fuzz_host_answer_maps.rs"
 test = false

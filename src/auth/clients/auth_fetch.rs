@@ -75,6 +75,37 @@ pub struct AuthFetchOptions {
     /// and a 402 answering it is refused before any wallet call, no new
     /// payment authorized.
     pub payment_wait_ceiling_ms: Option<u64>,
+    /// The reference's payment transport, off by default (#1488). `None`
+    /// (the default): the payment is made and carried as the published
+    /// client makes it: one `createAction` that the wallet sends, its payment
+    /// in the `x-bsv-payment` header, and a 402 that does not offer the
+    /// header transport refused before any wallet call. The client's own
+    /// request reader holds an `x-bsv-payment` value, and a request's header
+    /// names and values together, to 262,144 bytes (`MAX_REQUEST_HEADER_BYTES`
+    /// of `transports/http/payload.rs`). A payment past that bound is refused
+    /// at the send, after the wallet has made and sent it: every presentation
+    /// is refused the same way, and once the attempts are spent the caller is
+    /// handed [`crate::Error::PaymentUnresolved`] with the payment's id and
+    /// its header text, in `Paid request to <origin> failed after <n>/<m>
+    /// attempts. Sent <satoshis> satoshis to <server>.`. A server may also
+    /// refuse a request whose headers pass its own, smaller limit; the
+    /// multipart transport of `Some(limits)` is for both cases.
+    /// `Some(limits)` turns on, together, what the reference's head does: the
+    /// payment carried in the header or as the `x-bsv-payment` part of a
+    /// `multipart/form-data` body by the reference's rule (when the payment
+    /// JSON is past the header bound, the server does not offer the header
+    /// transport, or the request is itself `multipart/form-data`), under
+    /// these limits; and the payment prepared unsent (`noSend`), aborted when
+    /// the request cannot carry it, then submitted by `sendWith` before it is
+    /// presented. Two things must be true before a caller turns it on (see
+    /// [`AuthFetchOptions::with_payment_transport`]): what the wallet must do
+    /// with `noSend` and `sendWith`, and what the paid door must sign. A
+    /// payment header the caller itself sets on a request is the caller's own
+    /// and is not held to the transport's header bound: that bound is on the
+    /// payment the client builds and chooses a transport for. The caller's
+    /// header is sent as written within the request reader's 262,144 bytes,
+    /// past which the request is refused before it is sent.
+    pub payment_transport: Option<crate::auth::PaymentTransportLimits>,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(AuthFetchOptions, bsv_rs::auth::AuthFetchOptions);
@@ -112,6 +143,52 @@ impl AuthFetchOptions {
     #[must_use]
     pub fn with_payment_retry_attempts(mut self, value: Option<u32>) -> Self {
         self.payment_retry_attempts = value;
+        self
+    }
+
+    /// Turns on the reference's payment transport under these limits
+    /// (#1488): the payment carried in the `x-bsv-payment` header or as a
+    /// part of a `multipart/form-data` body, by the reference's rule and
+    /// bounds, and the payment prepared unsent, aborted when the request
+    /// cannot carry it, then submitted before it is presented. The two go
+    /// together: the bounds can only be judged once the wallet has made the
+    /// payment, so the transport is never on without the order that keeps a
+    /// payment the request cannot carry from being broadcast.
+    /// [`crate::auth::PaymentTransportLimits::default`] holds the
+    /// reference's figures. Off by default: without this call the payment is
+    /// made and carried as the published client makes it, in the
+    /// `x-bsv-payment` header, up to the 262,144 bytes the client's own
+    /// request reader holds that header and a request's headers together to.
+    /// A payment past that bound is refused at the send after the wallet has
+    /// made and sent it, and once the attempts are spent the caller is handed
+    /// [`crate::Error::PaymentUnresolved`] with the payment's id and header
+    /// text (see [`AuthFetchOptions::payment_transport`]); a server may also
+    /// refuse a request whose headers pass its own, smaller limit. The
+    /// multipart transport is for both cases. A payment header the caller
+    /// itself sets on a request is the caller's own and is not held to the
+    /// transport's header bound; it is sent as written within the request
+    /// reader's 262,144 bytes, past which the request is refused before it
+    /// is sent.
+    ///
+    /// Before turning it on, two things must be true:
+    ///
+    /// - **The wallet** must answer a `createAction` carrying `noSend` by
+    ///   making the transaction unsent, and a later `createAction` that names
+    ///   that transaction in `sendWith` and carries no input and no output by
+    ///   sending that transaction and answering one `unproven` result that
+    ///   names it. A wallet that answers the second call by making a new
+    ///   transaction leaves the payment unsent, and the caller is handed
+    ///   [`crate::Error::PaymentUnresolved`].
+    /// - **The paid door** must check a `multipart/form-data` request's
+    ///   signature over the content type whole, boundary included, as
+    ///   [`crate::auth::utils::authenticated_content_type`] signs it. A 402's
+    ///   `x-bsv-payment-transports` says which transports a door offers, not
+    ///   which signing form it reads, so a caller cannot learn this from the
+    ///   answer and must know its door: a door that reads the media type
+    ///   alone refuses the request after the payment was submitted.
+    #[must_use]
+    pub fn with_payment_transport(mut self, value: crate::auth::PaymentTransportLimits) -> Self {
+        self.payment_transport = Some(value);
         self
     }
 

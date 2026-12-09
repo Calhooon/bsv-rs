@@ -19,6 +19,9 @@ These utilities are used internally by the `Peer` implementation but are also ex
 | `validation.rs` | Public certificate validation and encoding checks (the batch bounded at the reference's figure); Peer uses its own shared validator; the module's `#[path]` test child follows |
 | `validation_tests.rs` | `validation.rs`'s unit tests: matching a requested set, the certificate encoding checks and the requested set checks; a `#[path]` test child of `validation.rs`, moved from it for the file-size ratchet (#1187); compiled only while `validation.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` |
 | `verifiable.rs` | `get_verifiable_certificates`, the reference's `getVerifiableCertificates`: the subject (#582), the certifier's and type's requested-set membership before proveCertificate, the call refused outside it (#587) |
+| `payment_transport.rs` | The reference's multipart payment transport (#1488): the client's builder `build_multipart_payment` and preparation, a door's reader `parse_multipart_payment`, the boundary and content-type readers, `authenticated_content_type` (what is signed: a `multipart/form-data` content type whole, with the body's bytes as sent), `PaymentTransportLimits` and `PaymentTransportError`, over one set of constants; plain computation, every target under `auth` |
+| `payment_transport_reader.rs` | A door's reader `parse_multipart_payment` and `MultipartPayment`, the reference's `parseMultipartPayment`, a `#[path]` child of `payment_transport.rs` re-exported from it |
+| `payment_transport_tests.rs` | The preparation and the limits against the reference's recording `tests/vectors/payment_multipart_1488.json`; a `#[path]` test child of `payment_transport.rs` |
 | `requested_set.rs` | Requested-policy validation and canonical-base64 text/length checks |
 | `received_message.rs` | #445: received certificate bound and every required nonce, checked before handlers |
 

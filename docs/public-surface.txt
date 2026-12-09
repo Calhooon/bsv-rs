@@ -98,6 +98,7 @@ auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_headers(mut self, 
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_labels(mut self, value: Vec<String>) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_method(mut self, value: Option<String>) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_payment_retry_attempts(mut self, value: Option<u32>) -> Self
+auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_payment_transport(mut self, value: crate::auth::PaymentTransportLimits) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_payment_wait_ceiling_ms(mut self, value: Option<u64>) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_retry_counter(mut self, value: Option<u32>) -> Self
 auth/clients/auth_fetch.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T>		pub async fn fetch(&self, url: &str, options: AuthFetchOptions) -> Result<Response>
@@ -112,6 +113,7 @@ auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub headers: SeededIndexMap<
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub labels: Vec<String>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub method: Option<String>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub payment_retry_attempts: Option<u32>
+auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub payment_transport: Option<crate::auth::PaymentTransportLimits>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub payment_wait_ceiling_ms: Option<u64>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub retry_counter: Option<u32>
 auth/clients/labels.rs	impl AuthFetchOptions		pub fn payment_labels(&self, derivation_prefix: &str, derivation_suffix: &str) -> Result<Vec<String>>
@@ -155,7 +157,7 @@ auth/mod.rs			pub use session_handle::{SessionManagerHandle, SessionManagerReadG
 auth/mod.rs			pub use session_manager::SessionManager
 auth/mod.rs			pub use transports::{MockTransport, SimplifiedFetchTransport, Transport}
 auth/mod.rs			pub use types::{ current_time_ms, AuthMessage, MessageType, PeerSession, RequestedCertificateSet, RequestedCertificateTypes, AUTH_PROTOCOL_ID, AUTH_VERSION}
-auth/mod.rs			pub use utils::{ assert_auth_identity_key, assert_requested_certificate_set, create_nonce, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set, verify_nonce}
+auth/mod.rs			pub use utils::{ assert_auth_identity_key, assert_requested_certificate_set, build_multipart_payment, create_nonce, parse_multipart_payment, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set, verify_nonce, MultipartPayment, PaymentTransportError, PaymentTransportLimits}
 auth/mod.rs		#[cfg(feature = "socketio")]	pub use transports::{ install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent, AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport, DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS}
 auth/mod.rs		#[cfg(feature = "websocket")]	pub use transports::{ WebSocketTransport, WebSocketTransportOptions, DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS}
 auth/peer.rs			pub struct Peer<W: WalletInterface, T: Transport>
@@ -414,6 +416,7 @@ auth/types.rs	struct RequestedCertificateSet		pub types: RequestedCertificateTyp
 auth/utils/identity_key.rs			pub fn assert_auth_identity_key(value: &str) -> Result<PublicKey>
 auth/utils/mod.rs			pub use identity_key::assert_auth_identity_key
 auth/utils/mod.rs			pub use nonce::{ create_nonce, get_nonce_random, validate_nonce_format, verify_nonce, NONCE_PROTOCOL}
+auth/utils/mod.rs			pub use payment_transport::{ authenticated_content_type, build_multipart_payment, is_multipart_payment_type, parse_multipart_payment, payment_boundary, MultipartPayment, PaymentTransportError, PaymentTransportLimits, BODY_PART_NAME, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_PAYMENT_BYTES, DEFAULT_MAX_PAYMENT_HEADER_BYTES, DEFAULT_MAX_REQUEST_HEADER_BYTES, PAYMENT_PART_NAME}
 auth/utils/mod.rs			pub use requested_set::assert_requested_certificate_set
 auth/utils/mod.rs			pub use validation::{ certificates_match_request, validate_certificate, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set}
 auth/utils/mod.rs			pub use verifiable::get_verifiable_certificates
@@ -422,6 +425,40 @@ auth/utils/nonce.rs			pub async fn verify_nonce<W: WalletInterface>(nonce: &str,
 auth/utils/nonce.rs			pub const NONCE_PROTOCOL: &str
 auth/utils/nonce.rs			pub fn get_nonce_random(nonce: &str) -> Result<Vec<u8>>
 auth/utils/nonce.rs			pub fn validate_nonce_format(nonce: &str) -> Result<()>
+auth/utils/payment_transport.rs			impl Default for PaymentTransportLimits
+auth/utils/payment_transport.rs			impl From<PaymentTransportError> for crate::Error
+auth/utils/payment_transport.rs			impl fmt::Display for PaymentTransportError
+auth/utils/payment_transport.rs			impl std::error::Error for PaymentTransportError
+auth/utils/payment_transport.rs			pub const BODY_PART_NAME: &str
+auth/utils/payment_transport.rs			pub const DEFAULT_MAX_BODY_BYTES: usize
+auth/utils/payment_transport.rs			pub const DEFAULT_MAX_PAYMENT_BYTES: usize
+auth/utils/payment_transport.rs			pub const DEFAULT_MAX_PAYMENT_HEADER_BYTES: usize
+auth/utils/payment_transport.rs			pub const DEFAULT_MAX_REQUEST_HEADER_BYTES: usize
+auth/utils/payment_transport.rs			pub const PAYMENT_PART_NAME: &str
+auth/utils/payment_transport.rs			pub fn authenticated_content_type(content_type: &str) -> String
+auth/utils/payment_transport.rs			pub fn build_multipart_payment(payment_json: &str, payload: Option<(&[u8], &str)>, maximum_bytes: usize, boundary: &str) -> Result<(String, Vec<u8>), PaymentTransportError>
+auth/utils/payment_transport.rs			pub fn is_multipart_payment_type(content_type: &str) -> bool
+auth/utils/payment_transport.rs			pub fn payment_boundary(content_type: &str) -> Result<&str, PaymentTransportError>
+auth/utils/payment_transport.rs			pub use reader::{parse_multipart_payment, MultipartPayment}
+auth/utils/payment_transport.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub struct PaymentTransportLimits
+auth/utils/payment_transport.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct PaymentTransportError
+auth/utils/payment_transport.rs	impl PaymentTransportError		pub fn code(&self) -> &'static str
+auth/utils/payment_transport.rs	impl PaymentTransportError		pub fn is_size(&self) -> bool
+auth/utils/payment_transport.rs	impl PaymentTransportError		pub fn message(&self) -> &'static str
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn max_body_bytes(&self) -> usize
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn max_payment_bytes(&self) -> usize
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn max_payment_header_bytes(&self) -> usize
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn max_request_header_bytes(&self) -> usize
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn with_max_body_bytes(mut self, value: usize) -> Self
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn with_max_payment_bytes(mut self, value: usize) -> Self
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn with_max_payment_header_bytes(mut self, value: usize) -> Self
+auth/utils/payment_transport.rs	impl PaymentTransportLimits		pub fn with_max_request_header_bytes(mut self, value: usize) -> Self
+auth/utils/payment_transport_reader.rs			pub fn parse_multipart_payment(bytes: &[u8], content_type: &str, max_body_bytes: usize, max_payment_bytes: usize) -> Result<Option<MultipartPayment>, PaymentTransportError>
+auth/utils/payment_transport_reader.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct MultipartPayment
+auth/utils/payment_transport_reader.rs	impl MultipartPayment		pub fn body(&self) -> Option<&[u8]>
+auth/utils/payment_transport_reader.rs	impl MultipartPayment		pub fn content_type(&self) -> Option<&str>
+auth/utils/payment_transport_reader.rs	impl MultipartPayment		pub fn into_parts(self) -> (String, Option<Vec<u8>>, Option<String>)
+auth/utils/payment_transport_reader.rs	impl MultipartPayment		pub fn payment_json(&self) -> &str
 auth/utils/requested_set.rs			pub fn assert_requested_certificate_set(requested: &RequestedCertificateSet) -> Result<()>
 auth/utils/validation.rs			pub async fn validate_certificate<W: WalletInterface>(verifier_wallet: &W, cert: &VerifiableCertificate, sender_key: &PublicKey, certificates_requested: Option<&RequestedCertificateSet>, originator: Option<&str>) -> Result<()>
 auth/utils/validation.rs			pub async fn validate_certificates<W: WalletInterface>(verifier_wallet: &W, message: &AuthMessage, certificates_requested: Option<&RequestedCertificateSet>, originator: Option<&str>) -> Result<()>

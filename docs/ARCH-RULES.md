@@ -134,7 +134,7 @@ equality on either side, `Some(literal)` comparisons, and equality involving
 `to_string`/`to_owned`. It intentionally checks more than variables named
 `error`: renaming an error to `message` must not bypass the guard.
 
-The conservative scan needs **54 protocol comparisons in 25 files** allowed
+The conservative scan needs **53 protocol comparisons in 25 files** allowed
 as whole source lines, with duplicate-count ceilings. An entry that matches no
 line, or a ceiling above its line's copies, is red (#347): delete the entry
 with its line. Each file's comparisons, in the order `ALLOWED` names them:
@@ -152,7 +152,7 @@ with its line. Each file's comparisons, in the order `ALLOWED` names them:
 | `src/wallet/substrates/origin.rs` | 5 | The constructors' base URL path, scheme and loopback hosts (#323) |
 | `src/auth/transports/websocket_transport.rs` | 2 | WebSocket URL schemes |
 | `src/auth/transports/http/general.rs` | 5 | Auth header names and the certificateRequest message type (#416) |
-| `src/auth/transports/http/signed_headers.rs` | 5 | The signed header names of a request and a response, and the multipart content type (#416, #1081, #1490) |
+| `src/auth/transports/http/signed_headers.rs` | 4 | The signed header names of a request and a response (#416, #1081, #1490); the multipart content type read through `auth::utils::authenticated_content_type` since #1488 |
 | `src/auth/transports/http/unauthenticated.rs` | 1 | The answer's `Content-Type` `charset=`, for the refusal's body preview (#354) |
 | `src/auth/transports/socketio/mod.rs` | 1 | Socket.IO event name |
 | `src/transaction/broadcasters/arc.rs` | 2 | Structured ARC status values |

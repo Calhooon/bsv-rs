@@ -92,7 +92,8 @@ pub use types::{
     RequestedCertificateTypes, AUTH_PROTOCOL_ID, AUTH_VERSION,
 };
 pub use utils::{
-    assert_auth_identity_key, assert_requested_certificate_set, create_nonce,
-    validate_certificate_encoding, validate_certificates, validate_requested_certificate_set,
-    verify_nonce,
+    assert_auth_identity_key, assert_requested_certificate_set, build_multipart_payment,
+    create_nonce, parse_multipart_payment, validate_certificate_encoding, validate_certificates,
+    validate_requested_certificate_set, verify_nonce, MultipartPayment, PaymentTransportError,
+    PaymentTransportLimits,
 };
