@@ -5,6 +5,8 @@ use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::op::{opcode_to_name, OP_DIV, OP_MOD, OP_NUMEQUALVERIFY};
 use crate::script::script_num::ScriptNum;
 
+// `Number`'s infallible arms are the default build's alone (#514)
+#[cfg_attr(feature = "a8-numbers", allow(unused_imports))]
 use super::num::{Num, Number};
 use super::Spend;
 
@@ -27,7 +29,11 @@ impl Spend {
 
         // Owned arithmetic: the result takes the operand's digits
         // (`num.rs`, bsv-rs#374).
+        #[cfg(not(feature = "a8-numbers"))]
         let n = n.unary(opcode);
+        // the engine's refusal a decline (#514, the design's section 2.2)
+        #[cfg(feature = "a8-numbers")]
+        let n = self.unary_result(n, opcode, &lens)?;
         self.push_arithmetic_result(opcode, &lens, n)
     }
 
@@ -51,7 +57,10 @@ impl Spend {
             _ => {}
         }
         // Owned where the engine reuses an operand's digits for the result.
+        #[cfg(not(feature = "a8-numbers"))]
         let result = bn1.binary(bn2, opcode);
+        #[cfg(feature = "a8-numbers")]
+        let result = self.binary_result(bn1, bn2, opcode, &lens)?;
         self.push_arithmetic_result(opcode, &lens, result)?;
 
         if opcode == OP_NUMEQUALVERIFY {

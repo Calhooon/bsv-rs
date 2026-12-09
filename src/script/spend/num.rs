@@ -51,9 +51,12 @@ pub(crate) trait Number: Sized {
     /// The magnitude's bits (0 for zero).
     fn bits(&self) -> u64;
     /// A unary arithmetic opcode's result.
+    // under `a8-numbers` the interpreter asks `Int`'s fallible form (#514)
+    #[cfg_attr(feature = "a8-numbers", allow(dead_code))]
     fn unary(self, opcode: u8) -> Self;
     /// A binary arithmetic opcode's result, `self` the operand under the top
     /// one; a zero divisor of `OP_DIV` and `OP_MOD` is refused by the caller.
+    #[cfg_attr(feature = "a8-numbers", allow(dead_code))]
     fn binary(self, other: Self, opcode: u8) -> Self;
 }
 
@@ -181,7 +184,12 @@ impl Spend {
         // operand's shrink half again, asked first (bsv-rs#374)
         let len = bytes.len() as u64;
         self.number_room(len + others, len + len / 2 + 8)?;
-        Num::decode(bytes, self.require_minimal).map_err(|e| self.non_minimal(e))
+        #[cfg(not(feature = "a8-numbers"))]
+        let read = Num::decode(bytes, self.require_minimal);
+        // the engine's refusal a decline (#514, the design's section 2.2)
+        #[cfg(feature = "a8-numbers")]
+        let read = self.decode_number(bytes, len, others)?;
+        read.map_err(|e| self.non_minimal(e))
     }
 
     /// A non-minimal number's refusal (`ScriptNum::from_bytes`'s one error):

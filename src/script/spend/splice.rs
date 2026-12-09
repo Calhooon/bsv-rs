@@ -319,67 +319,79 @@ impl Spend {
                 let out = if opcode == OP_NOP7 {
                     if x.is_zero() {
                         x
-                    } else if let Some(max) = self.max_script_num_length() {
-                        // Under a word the size test above bounds the result, and
-                        // its exact length is known before the shift: the
-                        // magnitude's bits plus the count, one byte for each 8
-                        // bits and one for the sign's room. The reference's size
-                        // test after the shift (`script_num.cpp:315-316`,
-                        // SCRIPTNUM_OVERFLOW) and the node's charge of the pushed
-                        // result (`limitedstack.h:171`) are decided on it before
-                        // anything is allocated.
-                        let bits = (x.bit_length() as u64).saturating_add(n);
-                        let len = bits / 8 + 1;
-                        if len > max as u64 {
-                            return Err(self.overflow_error(len, max));
-                        }
-                        self.check_node_budget(
-                            self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64,
-                        )?;
-                        self.number_room(in_hand, 2 * len + 16)?;
-                        x.shl_bits(n)
                     } else {
-                        // the default mode: the result's size, before allocating
-                        // it, against the LOCAL budget, then the 1 GiB element
-                        // bound (OP_CAT's and OP_NUM2BIN's, the only bound an
-                        // uncapped budget leaves, bsv-rs#331; the exact length
-                        // is the word branch's)
-                        let bits = (x.bit_length() as u64).saturating_add(n);
-                        let bytes = bits / 8 + 2;
-                        if bytes > self.memory_limit() as u64 {
-                            return Err(self.resource_error(
-                                ScriptResource::ElementSize,
-                                crate::primitives::saturating_usize(bytes),
-                            ));
-                        }
-                        // Unreachable since #383 and pinned by no test: a readable
-                        // value (536,870,888 bits) shifted by at most INT_MAX is
-                        // 335 MB, and `shift_refusal` below refuses past 2^30 bits;
-                        // the word branch above never comes here. Kept as the
-                        // element bound's guard should either figure move.
-                        if bits / 8 + 1 > MAX_SCRIPT_ELEMENT_SIZE as u64 {
-                            return Err(self.error(&format!(
+                        // the room the shift's step asks first, by the mode
+                        let room = if let Some(max) = self.max_script_num_length() {
+                            // Under a word the size test above bounds the result, and
+                            // its exact length is known before the shift: the
+                            // magnitude's bits plus the count, one byte for each 8
+                            // bits and one for the sign's room. The reference's size
+                            // test after the shift (`script_num.cpp:315-316`,
+                            // SCRIPTNUM_OVERFLOW) and the node's charge of the pushed
+                            // result (`limitedstack.h:171`) are decided on it before
+                            // anything is allocated.
+                            let bits = (x.bit_length() as u64).saturating_add(n);
+                            let len = bits / 8 + 1;
+                            if len > max as u64 {
+                                return Err(self.overflow_error(len, max));
+                            }
+                            self.check_node_budget(
+                                self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64,
+                            )?;
+                            2 * len + 16
+                        } else {
+                            // the default mode: the result's size, before allocating
+                            // it, against the LOCAL budget, then the 1 GiB element
+                            // bound (OP_CAT's and OP_NUM2BIN's, the only bound an
+                            // uncapped budget leaves, bsv-rs#331; the exact length
+                            // is the word branch's)
+                            let bits = (x.bit_length() as u64).saturating_add(n);
+                            let bytes = bits / 8 + 2;
+                            if bytes > self.memory_limit() as u64 {
+                                return Err(self.resource_error(
+                                    ScriptResource::ElementSize,
+                                    crate::primitives::saturating_usize(bytes),
+                                ));
+                            }
+                            // Unreachable since #383 and pinned by no test: a readable
+                            // value (536,870,888 bits) shifted by at most INT_MAX is
+                            // 335 MB, and `shift_refusal` below refuses past 2^30 bits;
+                            // the word branch above never comes here. Kept as the
+                            // element bound's guard should either figure move.
+                            if bits / 8 + 1 > MAX_SCRIPT_ELEMENT_SIZE as u64 {
+                                return Err(self.error(&format!(
                                 "It's not currently possible to push data larger than {MAX_SCRIPT_ELEMENT_SIZE} bytes."
                             )));
-                        }
-                        // the reference's `new BigNumber(value << bits)`
-                        // (`Spend.ts:1066`) past V8's largest `BigInt` or its
-                        // longest string, its words before the shift
-                        // allocates; the budget's decline first
-                        if let Some(words) = reference_read::shift_refusal(bits) {
-                            self.ensure_stack_mem(crate::primitives::saturating_usize(
-                                bits / 8 + 1,
-                            ))?;
-                            return Err(self.error(words));
-                        }
-                        self.number_room(in_hand, 2 * bytes + 16)?;
-                        x.shl_bits(n)
+                            }
+                            // the reference's `new BigNumber(value << bits)`
+                            // (`Spend.ts:1066`) past V8's largest `BigInt` or its
+                            // longest string, its words before the shift
+                            // allocates; the budget's decline first
+                            if let Some(words) = reference_read::shift_refusal(bits) {
+                                self.ensure_stack_mem(crate::primitives::saturating_usize(
+                                    bits / 8 + 1,
+                                ))?;
+                                return Err(self.error(words));
+                            }
+                            2 * bytes + 16
+                        };
+                        self.number_room(in_hand, room)?;
+                        #[cfg(not(feature = "a8-numbers"))]
+                        let x = x.shl_bits(n);
+                        // the engine's refusal a decline (#514, the design's section 2.2)
+                        #[cfg(feature = "a8-numbers")]
+                        let x = self.shl_result(&x, n, in_hand)?;
+                        x
                     }
                 } else if n >= x.bit_length() as u64 {
                     Num::zero()
                 } else {
                     self.number_room(in_hand, 2 * x_bytes.len() as u64 + 16)?;
-                    x.shr_bits_toward_zero(n)
+                    #[cfg(not(feature = "a8-numbers"))]
+                    let x = x.shr_bits_toward_zero(n);
+                    #[cfg(feature = "a8-numbers")]
+                    let x = self.shr_result(&x, n, in_hand)?;
+                    x
                 };
                 self.push_number(out)?;
             }

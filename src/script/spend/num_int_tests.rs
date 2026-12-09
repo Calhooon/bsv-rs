@@ -200,3 +200,137 @@ fn op_depth_pushes_a_number_the_flag_s_engine_made_514() {
     assert_eq!(spend.stack, vec![vec![1], vec![1]]);
     assert_eq!(made, 1, "the depth's number was not made by `Int`");
 }
+
+/// `unlock` then `lock`, in the default mode at version 2.
+fn validate(unlock: &[u8], lock: &[u8]) -> Result<bool, crate::script::ScriptEvaluationError> {
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_binary(lock).unwrap_or_else(|e| panic!("{e}")),
+        transaction_version: 2,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::from_binary(unlock).unwrap_or_else(|e| panic!("{e}")),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: None,
+        work_limit: None,
+    });
+    spend.validate()
+}
+
+/// A 24-byte number (three limbs of 64 bits, six of 32) pushed twice, the
+/// top one negative where `negative_top`.
+fn two_wide_operands(negative_top: bool) -> Vec<u8> {
+    let mut operand = vec![0xff; 23];
+    operand.push(0x7f);
+    let mut unlock = Vec::new();
+    for i in 0..2 {
+        unlock.push(24);
+        unlock.extend_from_slice(&operand);
+        if i == 1 && negative_top {
+            if let Some(top) = unlock.last_mut() {
+                *top |= 0x80;
+            }
+        }
+    }
+    unlock
+}
+
+/// The step's verdict under an engine that refuses a buffer of more than
+/// `ceiling` bytes: a decline of the resource class, never a verdict.
+fn declined_under(
+    ceiling: usize,
+    unlock: &[u8],
+    lock: &[u8],
+) -> crate::script::ScriptResourceLimit {
+    let result = crate::primitives::number::with_engine_ceiling(ceiling, || validate(unlock, lock));
+    let error = match result {
+        Err(e) => e,
+        Ok(v) => panic!("ceiling {ceiling} lock {lock:02x?}: {v}"),
+    };
+    let limit = error
+        .resource_limit
+        .unwrap_or_else(|| panic!("a decline, not a verdict: {}", error.message));
+    assert_eq!(
+        limit.resource,
+        crate::script::ScriptResource::Stack,
+        "{}",
+        error.message
+    );
+    limit
+}
+
+// #514, the design's section 2.2: an engine reservation the allocator refuses
+// after the step's probe granted its room is the decline the probe gives, at
+// the read, the arithmetic and the shift alike; with the room granted the
+// same scripts run to their verdicts.
+#[test]
+fn an_engine_refusal_is_a_decline_at_the_read_the_binary_opcodes_and_the_left_shift_514() {
+    use crate::script::op::{OP_DROP, OP_NOP7};
+    let sites: [&[u8]; 5] = [
+        // the read: the operand's limbs
+        &[OP_1ADD, OP_DROP, OP_DROP, OP_1],
+        // the arithmetic: the sum's buffer grown by one limb (a difference
+        // of opposite signs is a sum of the magnitudes)
+        &[OP_ADD, OP_DROP, OP_1],
+        &[OP_SUB, OP_DROP, OP_1],
+        // the bridged product
+        &[OP_MUL, OP_DROP, OP_1],
+        // the left shift's result
+        &[OP_DROP, OP_1, OP_NOP7, OP_DROP, OP_1],
+    ];
+    for (i, lock) in sites.iter().enumerate() {
+        let unlock = two_wide_operands(i == 2);
+        let ran = validate(&unlock, lock);
+        assert!(matches!(ran, Ok(true)), "site {i} with room: {ran:?}");
+        // the read alone is refused at no room; every other site's operands
+        // are read in exactly 24 bytes and its result asks for more
+        let ceiling = if i == 0 { 0 } else { 24 };
+        declined_under(ceiling, &unlock, lock);
+    }
+}
+
+// #514, the design's section 2.2: a unary result and a right shift's result
+// refused by the engine after the read was granted are declines too (the
+// right shift's buffer is never larger than its read's, so it is refused by
+// count, the read's one reservation granted).
+#[test]
+fn an_engine_refusal_of_a_unary_result_or_a_right_shift_is_a_decline_514() {
+    use crate::script::op::{OP_DROP, OP_NOP8};
+    let unlock = two_wide_operands(false);
+    // the read's 24 bytes granted; the sum's buffer grown by one limb refused
+    let lock = [OP_1ADD, OP_DROP, OP_DROP, OP_1];
+    let unary = declined_under(24, &unlock, &lock);
+    // the read's decline holds what the sum's does: the operand's bytes in hand
+    let read = declined_under(0, &unlock, &lock);
+    assert_eq!(read.limit, unary.limit);
+    // a binary opcode's read holds both operands' bytes, as its sum's decline does
+    let lock = [OP_ADD, OP_DROP, OP_1];
+    let sum = declined_under(24, &unlock, &lock);
+    let read = declined_under(0, &unlock, &lock);
+    assert_eq!(
+        read.limit, sum.limit,
+        "the top operand's read holds the other's bytes too"
+    );
+    let lock = [OP_DROP, OP_1, OP_NOP8, OP_DROP, OP_1];
+    let ran = validate(&unlock, &lock);
+    assert!(
+        matches!(ran, Ok(true)),
+        "the right shift with room: {ran:?}"
+    );
+    let error = crate::primitives::number::with_engine_grants(1, || validate(&unlock, &lock))
+        .err()
+        .unwrap_or_else(|| panic!("the right shift ran with its buffer refused"));
+    let limit = error
+        .resource_limit
+        .unwrap_or_else(|| panic!("a decline, not a verdict: {}", error.message));
+    assert_eq!(
+        limit.resource,
+        crate::script::ScriptResource::Stack,
+        "{}",
+        error.message
+    );
+}

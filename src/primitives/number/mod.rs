@@ -6,14 +6,15 @@
 //! so the type keeps an alignment of 8; it holds every value of
 //! `-(2^127 - 1) ..= 2^127 - 1`, which is every script number of up to 16
 //! bytes, and none other (the canonical rule: a value in that range is always
-//! small, a value outside it always large). The large form is the current
-//! engine, reached through one seam ([`large`]), so nothing outside this
-//! module names its implementation. The node's own `CScriptNum` has the same
+//! small, a value outside it always large). The large form is this crate's
+//! own engine ([`large`]: a sign and a magnitude of limbs, multiply and
+//! divide through `num-bigint` until the design's later steps), so nothing
+//! outside this module names its implementation. The node's own `CScriptNum` has the same
 //! two-form shape (a machine integer and a big integer).
 //!
 //! A number of 16 bytes or fewer is read, computed on and written with no
 //! allocation of its own; the one allocation left is the pushed element. The
-//! answers are the current engine's, bit for bit: every operation of the small
+//! answers are `num-bigint`'s, bit for bit: every operation of the small
 //! form promotes to the large one wherever its result leaves the small range,
 //! and the differential tests hold the two engines equal on value, width, sign
 //! and every refusal.
@@ -21,6 +22,8 @@
 mod large;
 
 use large::Large;
+use num_bigint::BigInt;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::TryReserveError;
 
@@ -43,6 +46,24 @@ thread_local! {
     pub(crate) static BIG_FROM_SMALL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+pub(crate) use large::{with_engine_ceiling, with_engine_grants};
+
+/// An engine refusal reaching an operation that cannot return one (the
+/// infallible forms `BigNumber` and the interpreter's `Number` trait keep):
+/// handed to the allocator's failure handler, the end a failed allocation of
+/// `num-bigint`'s own vectors meets, so the engine adds no panic of its own.
+/// That end is an abort, not an unwind. Its layout is one limb's: for an
+/// allocator's refusal the handler's end; for a size past `usize`
+/// (`large::too_large`, a capacity overflow) the same abort, where the
+/// standard vectors' own growth panics `capacity overflow`.
+fn refused<T>(result: Result<T, TryReserveError>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(_) => std::alloc::handle_alloc_error(std::alloc::Layout::new::<large::Limb>()),
+    }
+}
+
 /// The interpreter's integer under `a8-numbers`: a small inline form and a
 /// large form, held canonical (see the module's docs).
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -54,7 +75,7 @@ pub(crate) struct Int(Repr);
 enum Repr {
     /// An `i128` in two's complement, as its low and high words.
     Small { lo: u64, hi: i64 },
-    /// A value outside the small range.
+    /// A value outside the small range, in the engine's own form.
     Large(Large),
 }
 
@@ -124,15 +145,35 @@ impl Int {
         }
     }
 
-    /// The value in the large engine's form.
-    fn into_large(self) -> Large {
+    /// The value in the large engine's form, its buffer reserved first.
+    fn into_large(self) -> Result<Large, TryReserveError> {
         match self.0 {
-            Repr::Large(value) => value,
+            Repr::Large(value) => Ok(value),
             Repr::Small { .. } => {
                 #[cfg(test)]
                 BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
                 large::from_i128(self.as_small().unwrap_or_default())
             }
+        }
+    }
+
+    /// The value in the large engine's form, borrowed where it is held so.
+    fn large_ref(&self) -> Result<Cow<'_, Large>, TryReserveError> {
+        match &self.0 {
+            Repr::Large(value) => Ok(Cow::Borrowed(value)),
+            Repr::Small { .. } => {
+                #[cfg(test)]
+                BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
+                large::from_i128(self.as_small().unwrap_or_default()).map(Cow::Owned)
+            }
+        }
+    }
+
+    /// A copy, a large value's buffer reserved first.
+    pub(crate) fn try_clone(&self) -> Result<Self, TryReserveError> {
+        match &self.0 {
+            Repr::Large(value) => Ok(Self(Repr::Large(value.try_clone()?))),
+            Repr::Small { .. } => Ok(self.clone()),
         }
     }
 
@@ -158,117 +199,229 @@ impl Int {
         Self::checked(Some(value))
     }
 
-    /// The value in the large engine's form, borrowed where it is held so.
-    pub(crate) fn bigint(&self) -> std::borrow::Cow<'_, Large> {
-        match &self.0 {
-            Repr::Large(value) => std::borrow::Cow::Borrowed(value),
+    /// The value as `num-bigint`'s `BigInt`, converted for the call: the
+    /// bridge of an operation with no rung of the engine's own.
+    pub(crate) fn bigint(&self) -> Cow<'_, BigInt> {
+        let value = match &self.0 {
+            Repr::Large(value) => refused(large::to_bigint(value)),
             Repr::Small { .. } => {
                 #[cfg(test)]
                 BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
-                std::borrow::Cow::Owned(large::from_i128(self.as_small().unwrap_or_default()))
+                BigInt::from(self.as_small().unwrap_or_default())
+            }
+        };
+        Cow::Owned(value)
+    }
+
+    /// A `BigInt` in its canonical form.
+    pub(crate) fn from_bigint(value: BigInt) -> Self {
+        let held = refused(Self::try_from_bigint(&value));
+        // today's value freed once the engine holds its copy
+        drop(value);
+        held
+    }
+
+    /// A `BigInt` in its canonical form, the engine's buffer reserved first.
+    fn try_from_bigint(value: &BigInt) -> Result<Self, TryReserveError> {
+        Ok(Self::from_large(large::from_bigint(value)?))
+    }
+
+    /// The value as a `BigInt`, moved out.
+    pub(crate) fn into_bigint(self) -> BigInt {
+        self.bigint().into_owned()
+    }
+
+    // ------------------------------------------------------------------
+    // Arithmetic: every operation that reaches the large form is fallible
+    // (`try_`), its infallible twin handing a refusal to the allocator's
+    // failure handler
+    // ------------------------------------------------------------------
+
+    /// `self + other`, or `self - other` where `subtract`, the large form in
+    /// `self`'s buffer.
+    fn try_add_signed(self, other: &Self, subtract: bool) -> Result<Self, TryReserveError> {
+        if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
+            let small = if subtract {
+                a.checked_sub(b)
+            } else {
+                a.checked_add(b)
+            };
+            if let Some(result) = Self::checked(small) {
+                return Ok(result);
             }
         }
+        let b = other.large_ref()?;
+        Ok(Self::from_large(large::add(
+            self.into_large()?,
+            &b,
+            subtract,
+        )?))
     }
 
-    /// A large-engine value in its canonical form.
-    pub(crate) fn from_bigint(value: Large) -> Self {
-        Self::from_large(value)
+    /// `self + other`, or `self - other` where `subtract`, both owned: the
+    /// result written into the longer operand's buffer, so the shorter one's
+    /// is never grown to the longer's length.
+    fn try_add_owned(self, other: Self, subtract: bool) -> Result<Self, TryReserveError> {
+        if other.bits() <= self.bits() {
+            return self.try_add_signed(&other, subtract);
+        }
+        // a - b = -(b - a)
+        let sum = other.try_add_signed(&self, subtract)?;
+        Ok(if subtract { sum.neg() } else { sum })
     }
-
-    /// The value in the large engine's form, moved out.
-    pub(crate) fn into_bigint(self) -> Large {
-        self.into_large()
-    }
-
-    // ------------------------------------------------------------------
-    // Arithmetic, owned: the large form reuses an operand's limbs
-    // ------------------------------------------------------------------
 
     /// `self + other`.
-    pub(crate) fn add(self, other: Self) -> Self {
-        self.binary(other, i128::checked_add, |x, y| x + y)
+    pub(crate) fn try_add(self, other: Self) -> Result<Self, TryReserveError> {
+        self.try_add_owned(other, false)
     }
 
     /// `self - other`.
-    pub(crate) fn sub(self, other: Self) -> Self {
-        self.binary(other, i128::checked_sub, |x, y| x - y)
+    pub(crate) fn try_sub(self, other: Self) -> Result<Self, TryReserveError> {
+        self.try_add_owned(other, true)
     }
 
-    /// `self * other`.
-    pub(crate) fn mul(self, other: Self) -> Self {
-        self.binary(other, i128::checked_mul, |x, y| x * y)
+    /// `self + other`, `other` borrowed.
+    pub(crate) fn try_add_ref(self, other: &Self) -> Result<Self, TryReserveError> {
+        self.try_add_signed(other, false)
+    }
+
+    /// `self - other`, `other` borrowed.
+    pub(crate) fn try_sub_ref(self, other: &Self) -> Result<Self, TryReserveError> {
+        self.try_add_signed(other, true)
+    }
+
+    /// `self + other`, `other` borrowed, infallible.
+    pub(crate) fn add_ref(self, other: &Self) -> Self {
+        refused(self.try_add_ref(other))
+    }
+
+    /// `self - other`, `other` borrowed, infallible.
+    pub(crate) fn sub_ref(self, other: &Self) -> Self {
+        refused(self.try_sub_ref(other))
+    }
+
+    /// A copy, infallible ([`try_clone`](Self::try_clone)).
+    pub(crate) fn copy(&self) -> Self {
+        refused(self.try_clone())
+    }
+
+    /// `self * other` (the multiply's rungs are the design's later steps:
+    /// through the bridge to `num-bigint` today).
+    pub(crate) fn try_mul(self, other: Self) -> Result<Self, TryReserveError> {
+        self.try_bridged(other, i128::checked_mul, large::mul)
     }
 
     /// `self / other`, truncated toward zero. The caller has refused a zero
     /// divisor (`i128::MIN / -1` cannot arise: `i128::MIN` is not small).
-    pub(crate) fn div(self, other: Self) -> Self {
-        self.binary(other, i128::checked_div, |x, y| x / y)
+    pub(crate) fn try_div(self, other: Self) -> Result<Self, TryReserveError> {
+        self.try_bridged(other, i128::checked_div, large::div)
     }
 
     /// `self % other`, of the dividend's sign. The caller has refused a zero
     /// divisor.
-    pub(crate) fn rem(self, other: Self) -> Self {
-        self.binary(other, i128::checked_rem, |x, y| x % y)
+    pub(crate) fn try_rem(self, other: Self) -> Result<Self, TryReserveError> {
+        self.try_bridged(other, i128::checked_rem, large::rem)
     }
 
-    /// A binary operation: the small form's where both operands are small and
-    /// its result stays in the small range, the large engine's otherwise.
-    fn binary(
+    /// A binary operation through the bridge: the small form's where both
+    /// operands are small and its result stays in the small range.
+    fn try_bridged(
         self,
         other: Self,
         small: impl FnOnce(i128, i128) -> Option<i128>,
-        large: impl FnOnce(Large, Large) -> Large,
-    ) -> Self {
+        bridged: impl FnOnce(Large, Large) -> Result<Large, TryReserveError>,
+    ) -> Result<Self, TryReserveError> {
         if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
             if let Some(result) = Self::checked(small(a, b)) {
-                return result;
+                return Ok(result);
             }
         }
-        Self::from_large(large(self.into_large(), other.into_large()))
+        Ok(Self::from_large(bridged(
+            self.into_large()?,
+            other.into_large()?,
+        )?))
     }
 
-    /// `-self`.
+    /// `self + other`.
+    pub(crate) fn add(self, other: Self) -> Self {
+        refused(self.try_add(other))
+    }
+
+    // the tests' and the differential door's infallible form
+    #[cfg(any(test, feature = "internal-test-doors"))]
+    /// `self - other`.
+    pub(crate) fn sub(self, other: Self) -> Self {
+        refused(self.try_sub(other))
+    }
+
+    // the tests' and the differential door's infallible form
+    #[cfg(any(test, feature = "internal-test-doors"))]
+    /// `self * other`.
+    pub(crate) fn mul(self, other: Self) -> Self {
+        refused(self.try_mul(other))
+    }
+
+    // the tests' and the differential door's infallible form
+    #[cfg(any(test, feature = "internal-test-doors"))]
+    /// `self / other`, truncated toward zero (the caller has refused a zero
+    /// divisor).
+    pub(crate) fn div(self, other: Self) -> Self {
+        refused(self.try_div(other))
+    }
+
+    // the tests' and the differential door's infallible form
+    #[cfg(any(test, feature = "internal-test-doors"))]
+    /// `self % other`, of the dividend's sign (the caller has refused a zero
+    /// divisor).
+    pub(crate) fn rem(self, other: Self) -> Self {
+        refused(self.try_rem(other))
+    }
+
+    /// `-self`: no allocation in either form.
     pub(crate) fn neg(self) -> Self {
-        match self.as_small() {
-            Some(a) => Self::small(-a),
-            None => Self::from_large(-self.into_large()),
+        match self.0 {
+            Repr::Large(value) => Self::from_large(large::neg(value)),
+            Repr::Small { .. } => Self::small(-self.as_small().unwrap_or_default()),
         }
     }
 
-    /// `|self|`.
+    /// `|self|`: no allocation in either form.
     pub(crate) fn abs(self) -> Self {
-        match self.as_small() {
-            Some(a) => Self::small(a.abs()),
-            None => Self::from_large(large::abs(self.into_large())),
+        match self.0 {
+            Repr::Large(value) => Self::from_large(large::abs(value)),
+            Repr::Small { .. } => Self::small(self.as_small().unwrap_or_default().abs()),
         }
     }
 
     /// `self * 2^bits`: a left shift of the magnitude, the sign kept.
-    pub(crate) fn shl_bits(&self, bits: u64) -> Self {
+    pub(crate) fn try_shl_bits(&self, bits: u64) -> Result<Self, TryReserveError> {
         if let Some(a) = self.as_small() {
             let magnitude = a.unsigned_abs();
             let width = u64::from(128 - magnitude.leading_zeros());
             if magnitude == 0 {
-                return Self::zero();
+                return Ok(Self::zero());
             }
             if width.saturating_add(bits) <= 127 {
                 // below 2^127: the width test above
                 let shifted = i128::try_from(magnitude << bits).unwrap_or(i128::MAX);
-                return Self::small(if a < 0 { -shifted } else { shifted });
+                return Ok(Self::small(if a < 0 { -shifted } else { shifted }));
             }
         }
-        match &self.0 {
-            Repr::Large(value) => Self::from_large(value << bits),
-            // a small value whose shift leaves the small range (a copy of two words)
-            Repr::Small { .. } => Self::from_large(self.clone().into_large() << bits),
-        }
+        Ok(Self::from_large(large::shl(&*self.large_ref()?, bits)?))
+    }
+
+    /// [`try_shl_bits`](Self::try_shl_bits), infallible.
+    pub(crate) fn shl_bits(&self, bits: u64) -> Self {
+        refused(self.try_shl_bits(bits))
     }
 
     /// A right shift of the magnitude by `bits`, the sign kept: a shift toward
     /// zero (the node's `bint::operator>>=`), `-7 >> 1` is `-3`.
-    pub(crate) fn shr_bits_toward_zero(&self, bits: u64) -> Self {
+    pub(crate) fn try_shr_bits_toward_zero(&self, bits: u64) -> Result<Self, TryReserveError> {
         let a = match &self.0 {
-            Repr::Large(value) => return Self::from_large(large::shr_toward_zero(value, bits)),
+            Repr::Large(value) => {
+                return Ok(Self::from_large(large::shr_toward_zero(value, bits)?))
+            }
             Repr::Small { .. } => self.as_small().unwrap_or_default(),
         };
         let magnitude = if bits >= 128 {
@@ -278,7 +431,13 @@ impl Int {
         };
         // no larger than the small range's magnitude
         let shifted = i128::try_from(magnitude).unwrap_or(i128::MAX);
-        Self::small(if a < 0 { -shifted } else { shifted })
+        Ok(Self::small(if a < 0 { -shifted } else { shifted }))
+    }
+
+    /// [`try_shr_bits_toward_zero`](Self::try_shr_bits_toward_zero),
+    /// infallible.
+    pub(crate) fn shr_bits_toward_zero(&self, bits: u64) -> Self {
+        refused(self.try_shr_bits_toward_zero(bits))
     }
 
     // ------------------------------------------------------------------
@@ -295,6 +454,14 @@ impl Int {
         match &self.0 {
             Repr::Small { hi, .. } => *hi < 0,
             Repr::Large(value) => large::is_negative(value),
+        }
+    }
+
+    /// Whether the value is even.
+    pub(crate) fn is_even(&self) -> bool {
+        match &self.0 {
+            Repr::Small { lo, .. } => lo & 1 == 0,
+            Repr::Large(value) => large::is_even(value),
         }
     }
 
@@ -333,11 +500,52 @@ impl Int {
     }
 
     /// The decimal text, as `BigNumber::to_dec_string` writes it.
-    pub(crate) fn to_dec_string(&self) -> String {
+    pub(crate) fn try_to_dec_string(&self) -> Result<String, TryReserveError> {
         match &self.0 {
-            Repr::Small { .. } => self.as_small().unwrap_or_default().to_string(),
-            Repr::Large(value) => value.to_string(),
+            Repr::Small { .. } => Ok(self.as_small().unwrap_or_default().to_string()),
+            Repr::Large(value) => large::to_dec_string(value),
         }
+    }
+
+    /// [`try_to_dec_string`](Self::try_to_dec_string), infallible.
+    pub(crate) fn to_dec_string(&self) -> String {
+        refused(self.try_to_dec_string())
+    }
+
+    /// The magnitude in lower-case hexadecimal, no leading zero (`0` for
+    /// zero).
+    pub(crate) fn magnitude_hex(&self) -> String {
+        match &self.0 {
+            Repr::Small { .. } => {
+                format!("{:x}", self.as_small().unwrap_or_default().unsigned_abs())
+            }
+            Repr::Large(value) => refused(large::magnitude_hex(value)),
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Unsigned and two's complement bytes (`BigNumber`'s byte forms)
+    // ------------------------------------------------------------------
+
+    /// Unsigned bytes, big-endian or little-endian.
+    pub(crate) fn from_magnitude_bytes(bytes: &[u8], big_endian: bool) -> Self {
+        let value = if big_endian {
+            large::from_be_magnitude(bytes)
+        } else {
+            large::from_le_magnitude(bytes)
+        };
+        Self::from_large(refused(value))
+    }
+
+    /// Big-endian bytes in two's complement.
+    pub(crate) fn from_signed_bytes_be(bytes: &[u8]) -> Self {
+        Self::from_large(refused(large::from_signed_be(bytes)))
+    }
+
+    /// The magnitude's bytes, big-endian or little-endian (`[0]` for zero).
+    pub(crate) fn magnitude_bytes(&self, big_endian: bool) -> Vec<u8> {
+        let large = refused(self.large_ref());
+        refused(large::magnitude_bytes(&large, big_endian))
     }
 
     // ------------------------------------------------------------------
@@ -346,10 +554,10 @@ impl Int {
 
     /// The value of a script number's bytes, its sign the top bit of the last
     /// byte; the caller has judged the encoding. Sixteen bytes or fewer are
-    /// read with no allocation.
-    pub(crate) fn from_script_bytes(bytes: &[u8]) -> Self {
+    /// read with no allocation; a longer number's limbs are reserved first.
+    pub(crate) fn try_from_script_bytes(bytes: &[u8]) -> Result<Self, TryReserveError> {
         let Some(&last) = bytes.last() else {
-            return Self::zero();
+            return Ok(Self::zero());
         };
         let negative = last & 0x80 != 0;
         if bytes.len() <= 16 {
@@ -358,9 +566,14 @@ impl Int {
             buf[bytes.len() - 1] &= 0x7f;
             // at most 127 bits: the small range
             let magnitude = i128::try_from(u128::from_le_bytes(buf)).unwrap_or(i128::MAX);
-            return Self::small(if negative { -magnitude } else { magnitude });
+            return Ok(Self::small(if negative { -magnitude } else { magnitude }));
         }
-        Self::from_large(large::from_script_bytes(bytes))
+        Ok(Self::from_large(large::from_script_bytes(bytes)?))
+    }
+
+    /// [`try_from_script_bytes`](Self::try_from_script_bytes), infallible.
+    pub(crate) fn from_script_bytes(bytes: &[u8]) -> Self {
+        refused(Self::try_from_script_bytes(bytes))
     }
 
     /// The minimal encoding's length: one byte for each 8 bits of the
@@ -392,13 +605,15 @@ impl Int {
     /// [`script_len`](Self::script_len).
     fn write_script(&self, bytes: &mut Vec<u8>) {
         let len = self.script_len();
-        match self.as_small() {
-            Some(a) => bytes.extend_from_slice(&a.unsigned_abs().to_le_bytes()[..len]),
-            None => {
-                if let Repr::Large(value) = &self.0 {
-                    large::write_magnitude(value, len, bytes);
-                }
-            }
+        match &self.0 {
+            Repr::Small { .. } => bytes.extend_from_slice(
+                &self
+                    .as_small()
+                    .unwrap_or_default()
+                    .unsigned_abs()
+                    .to_le_bytes()[..len],
+            ),
+            Repr::Large(value) => large::write_magnitude(value, len, bytes),
         }
         if self.is_negative() {
             if let Some(last) = bytes.last_mut() {
@@ -420,7 +635,7 @@ impl Ord for Int {
         // than every small one (the canonical rule), so a mixed pair is
         // ordered by the large value's sign.
         match (&self.0, &other.0) {
-            (Repr::Large(a), Repr::Large(b)) => a.cmp(b),
+            (Repr::Large(a), Repr::Large(b)) => large::cmp(a, b),
             (Repr::Large(a), Repr::Small { .. }) if large::is_negative(a) => Ordering::Less,
             (Repr::Large(_), Repr::Small { .. }) => Ordering::Greater,
             (Repr::Small { .. }, Repr::Large(b)) if large::is_negative(b) => Ordering::Greater,
