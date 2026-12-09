@@ -4,6 +4,7 @@ use std::fmt;
 use std::future::Future;
 
 use crate::transaction::chain_tracker::{ChainTracker, ChainTrackerError};
+use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 
 use super::evaluation::Evaluation;
 use super::{
@@ -276,15 +277,20 @@ impl AsyncStreamVerifier {
                 self.judge.index.fold_bump_decoded(bump, carried)
             }
             other => {
-                // An unproven transaction's spends read the mining tip.
-                let tip = if self.judge.index.check_spends
-                    && matches!(
-                        other,
+                // The mining tip is read whenever the fold checks spends and
+                // the entry is a transaction without a proof index or of a
+                // length the ambiguous-merkle-leaf rule sets aside, as the
+                // deferred-release path and the synchronous reader read it. A
+                // fold that judges an entry unproven reads the tip its finality
+                // check needs; a proven entry reads no tip.
+                let needs_tip = self.judge.index.check_spends
+                    && match other {
                         Element::Tx {
-                            bump_index: None,
-                            ..
-                        }
-                    ) {
+                            bump_index, body, ..
+                        } => bump_index.is_none() || is_ambiguous_merkle_leaf(body.raw.len()),
+                        _ => false,
+                    };
+                let tip = if needs_tip {
                     tracker
                         .mining_tip()
                         .await
