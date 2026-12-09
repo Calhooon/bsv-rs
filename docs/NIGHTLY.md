@@ -22,9 +22,11 @@ prerelease pin and before each minor tag. The probe of a pull request's own
 diff is unchanged. The rule, the record and the dispatch lines are
 in "Incremental nights and the complete run (cut 7)" below. A push to a
 protected branch runs `ci.yml`'s required set, nothing more (decided
-on 2026-10-27). Its `ci-full-main` job dispatches `ci.yml` on `main`, so the
-line's whole test matrix and `dependents` run at its tip (a pull request and a
-push run only the line's required set). It runs after the shards and the fuzz
+on 2026-10-27), and only when it changes a file the caches are keyed on; a
+scheduled run twice a day on `main` runs that set less `dependents`. Its
+`ci-full-main` job dispatches `ci.yml` on `main`, so the line's whole test
+matrix and `dependents` run at its tip (a pull request, a push and the
+scheduled run run only the line's required set). It runs after the shards and the fuzz
 targets, whatever their result, through the `bench` job it needs. Since the
 0.9.0 release `main` is the only line, and the leg that dispatched `beta`'s run
 first and waited for it (`ci-full-beta`, #682's folds) is removed (#1357). On
@@ -147,7 +149,8 @@ files) and refuses the run, before any shard, when an entry matches no listed
 mutant or more than one, printing the entry and its re-point (`STALE entry
 (no listed mutant): <entry>` then `re-point to <line>:<col>: <listed
 mutant>`, or every candidate when none is unique). CI's `checks` job runs the
-same check on every pull request and push, so a change that shifts a line
+same check on every pull request, on a push that runs `ci.yml` and on the
+scheduled run, so a change that shifts a line
 under an entry re-points it in the same commit; `mutants_entries.py --fix`
 rewrites each uniquely re-pointed entry and the `<line>:<col>` its comment
 names, by hand, never in a workflow. The job builds cargo-mutants for it, so
@@ -155,8 +158,9 @@ its timeout is 20 minutes. A pull request that inherits a stale entry from
 main (the line moved under a landing the PR did not make) stays blocked at
 `checks` until the entry is re-pointed on main (`mutants_entries.py --fix`,
 as #677 and #678 were) and the PR rebased; a red
-`mutants-entries` on main's own push run means a bypass landed a stale entry,
-and that run is read.
+`mutants-entries` on main's scheduled run (or a push run, where the push
+changes a file the caches are keyed on) means a bypass landed a stale entry,
+and that run is read by hand: no workflow or script reads it.
 `--fix` rewrites the stale entry's own file and no other. The same check
 refuses a fault of the folder's form: an entry in `.cargo/mutants.toml`
 (`ENTRIES in`), an entry in another source's file (`WRONG FILE entry in <file>`, with the file it belongs

@@ -2,7 +2,8 @@
 //! cache, installs nothing and builds nothing when its plan reaches no target (`build`
 //! false), and reports green from a last step; `lint` and `checks` install and build nothing
 //! when the plan reads the change as docs only (`docs_only`), their gates skipped and read
-//! as `SKIP` by the verdict step, `secrets` still scanning the commits; `semver` installs
+//! as `SKIP` by the verdict step, `secrets` still scanning the commits and `checks`'
+//! `package size` still measuring the package (its Markdown is packaged); `semver` installs
 //! and checks nothing on a docs-only change and reports green from a last step (#689). Each
 //! step after the
 //! plan carries the condition or a condition that implies it: a step without one would
@@ -178,15 +179,17 @@ fn test_suite_refusals(ci: &str) -> Vec<String> {
 }
 
 /// `lint`'s and `checks`' refusals: each step after the plan under `docs_only`'s negation or
-/// waiting on `ready` (which carries it), `secrets` running on a docs-only change, the
-/// verdict step reading a docs-only skip as `SKIP` for every gate but `secrets`.
+/// waiting on `ready` (which carries it), `secrets` and `checks`' `package size` running on a
+/// docs-only change, the verdict step reading a docs-only skip as `SKIP` for every gate but
+/// those (`package size` in `checks` alone, the job it is a step of).
 fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let found = after_plan(steps(job(ci, name)), name, &mut errors);
     for step in &found {
         let condition = step.condition.as_deref().unwrap_or_default();
         let verdict = step.name == "Every gate passed";
-        let secrets = step.id.as_deref() == Some("secrets");
+        let secrets = step.id.as_deref() == Some("secrets")
+            || (name == "checks" && step.id.as_deref() == Some("package-size"));
         let ready = step.id.as_deref() == Some("ready");
         let ok = if verdict {
             condition == VERDICT
@@ -196,6 +199,10 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
                 && step
                     .text
                     .contains("[ \"$DOCS_ONLY\" = true ] && [ \"$gate\" != secrets ]")
+                && (name != "checks"
+                    || step.text.contains(
+                        "[ \"$gate\" != secrets ] && [ \"$gate\" != \"package size\" ]; then",
+                    ))
         } else if secrets {
             condition == SECRETS
         } else {
@@ -210,6 +217,13 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
     }
     if name == "checks" && !found.iter().any(|s| s.id.as_deref() == Some("secrets")) {
         errors.push("checks: no secrets step after the plan".to_owned());
+    }
+    if name == "checks"
+        && !found
+            .iter()
+            .any(|s| s.id.as_deref() == Some("package-size"))
+    {
+        errors.push("checks: no package size step after the plan: a docs-only pull request would not measure the package".to_owned());
     }
     errors
 }
@@ -311,6 +325,22 @@ fn a_step_without_the_exit_is_refused_by_name() {
             "|| steps.plan.outputs.docs_only == 'true') }}",
             ") }}",
             "checks: `Scan the commits the event brings` runs under",
+        ),
+        // the package's size measured on a docs-only pull request too (#1485)
+        (
+            "        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}\n        run: |\n          trap 'if [ $? -eq 0 ]; then echo \"PASS package size\"",
+            "        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n        run: |\n          trap 'if [ $? -eq 0 ]; then echo \"PASS package size\"",
+            "checks: `package size` runs under",
+        ),
+        (
+            " && [ \"$gate\" != \"package size\" ]; then",
+            "; then",
+            "checks: `Every gate passed` runs under",
+        ),
+        (
+            "      - name: package size\n        id: package-size\n",
+            "      - name: package size\n        id: package-bytes\n",
+            "checks: no package size step after the plan",
         ),
         (
             "whole=true build=true",

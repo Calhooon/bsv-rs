@@ -280,7 +280,7 @@ its reason and its step.
 Since cut 4 (#667, `docs/lanes/ci-speed-4.md`) a pull request runs the
 binaries its changed files reach (`.github/scripts/affected_tests.py`, its
 tests `test_affected_tests.py`), and the whole suite runs on a push, a
-dispatch, a tag's call, a plan of everything and a pull request labeled
+scheduled run, a dispatch, a tag's call, a plan of everything and a pull request labeled
 `full-suite` (the landing run; the label read live through the API). The
 whole-suite step above stays the coverage, under the plan's `whole` flag. A
 step whose words carry a `$VARIABLE` is the reached step, never a whole-suite
@@ -323,7 +323,9 @@ events. The guard refuses, naming the job and the gate:
 
 - a gate whose step is gone, or a step with an `id:` that no verdict names;
 - a gate that does not run after an earlier gate failed (its `if:` is
-  `${{ !cancelled() && steps.ready.outcome == 'success' }}`, the setup green);
+  `${{ !cancelled() && steps.ready.outcome == 'success' }}`, the setup green;
+  `secrets`, and in `checks` `package size`, also on a docs-only plan:
+  `${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}`);
 - a gate that prints no `PASS <gate>` or `FAIL <gate>` line of its own (its
   exit trap);
 - a last step that is not `Every gate passed` on `!cancelled()`, does not
@@ -419,6 +421,21 @@ The required contexts become `lint` and `checks` in place of the nine;
 gates above and these two counts are held to `BUNDLES` and to the two
 constants by `tests/arch_ci_lines.rs` and that file.
 
+The same file holds `ci.yml`'s triggers: a pull request, a group of the
+merge queue, a dispatch and a tag's call carry no path filter, so no
+required context is skipped by a path test; the `push` trigger's `paths`
+are the files the cache steps' keys are made of, derived from each cache
+step read whole (its `with:` block included) by the rule of the action the
+step pins (`PUSH_PATHS` as ci.yml writes them: the manifest, a lockfile,
+each `.cargo/config.toml` and toolchain file at the root or below it, the
+node oracle's pin and `ci.yml`; a `Swatinem/rust-cache` step pinned to a
+commit other than `RUST_CACHE_PIN`, whose hashing rule is the one read, is
+refused, and a step of `actions/cache`, `actions/cache/save` or
+`actions/cache/restore` adds the files its `key:` hashes), since every other change ran the required set as a pull request
+on the tree that merges; and the `schedule` trigger is `SCHEDULE_CRONS`,
+whose run is a push to main's set less `dependents` (`SCHEDULE_ABSENT`),
+the seed of the caches main's pull requests restore.
+
 ## 8. A heavy run holds the runners of its window
 
 Every matrix that is a heavy run on the account's runners (a job that runs
@@ -446,7 +463,7 @@ give-up, the step under `set -euo pipefail` (#682's fourth fold); no dispatch of
 and none names `beta`, `main` the only line (#1357).
 `ci.yml`'s matrices (the Test Suite cells, the dependents) carry
 `max-parallel` at most 6, which a dispatch reads (the keeper's word (a),
-#682's second fold), as do a tag, a push to main and a pull request into
+#682's second fold), as do a tag, a push to main that runs `ci.yml` and a pull request into
 main for the dependents. A matrix cap does not bound a run's singleton jobs:
 main's dispatched run holds up to 22 for about a minute and a half. The
 figures of the account's runners above are held to the constants of

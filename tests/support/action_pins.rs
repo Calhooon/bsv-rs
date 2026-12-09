@@ -9,8 +9,10 @@
 //! version is left as written, so a test that asks for the mark still refuses it. That every
 //! workflow names an action by a well-formed id, one id within the workflows the updates reach
 //! and one within the judge's two, is held by `tests/arch_ci_scanning_1342.rs`; which id it is
-//! (the release's two attestation actions' among them) no test holds: it is read in the
-//! workflow's diff.
+//! (the release's two attestation actions' among them) no test holds, save
+//! `Swatinem/rust-cache`'s in `ci.yml`, which `tests/arch_ci_pr_runs_the_required_set.rs` holds
+//! to the commit whose hashing rule it derives the push trigger's paths by: every other id is
+//! read in the workflow's diff.
 #![allow(dead_code)] // Each test that includes this file uses a part of it.
 
 use std::collections::{BTreeMap, BTreeSet};

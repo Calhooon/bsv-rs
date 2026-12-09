@@ -1,8 +1,28 @@
 name: CI
 
 on:
+  # a push to a line runs only when it changes a file a cache step's key is made of: what
+  # Swatinem/rust-cache hashes for each workspace a step names (the manifest, the lockfile, every
+  # .cargo/config.toml, rust-toolchain and rust-toolchain.toml at the workspace's root or below
+  # it, and the same three at the checkout's root), the pin of the one workspace checked out from
+  # another repository (the sibling's harness), and this workflow (whose CARGO*/RUST* variables,
+  # cache inputs and the semver tool's key the keys read). Every other change reached the line
+  # through a pull request that ran the required set on the tree that merges (the line is linear
+  # and a landing is up to date with it), so a run on its push judged that tree twice;
+  # tests/arch_ci_pr_runs_the_required_set.rs derives the list from the cache steps
   push:
     branches: [main, beta]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/config.toml
+      - rust-toolchain
+      - rust-toolchain.toml
+      - '**/.cargo/config.toml'
+      - '**/rust-toolchain'
+      - '**/rust-toolchain.toml'
+      - tests/sibling/PIN
+      - .github/workflows/ci.yml
   pull_request:
     branches: [main, beta]
   # a pull request queued for main is tested once more as a group of the queue: the line's tip,
@@ -13,6 +33,14 @@ on:
     branches: [main]
   # a dispatch runs the suite on the ref it names (the nightly's, the weekly's, one by hand)
   workflow_dispatch:
+  # twice a day on the default branch (`main`): the run a push to main ran, less `dependents`,
+  # which saves no cache. It saves the caches a pull request restores in main's scope, so a
+  # compatible release of a dependency (the lockfile is resolved in the run, none is tracked),
+  # a new stable toolchain or a cache evicted after seven days unread is rebuilt here once and
+  # not by every pull request
+  schedule:
+    - cron: "17 5 * * *"
+    - cron: "17 17 * * *"
   # release.yml runs these same jobs on a version tag before it publishes
   workflow_call:
     secrets:
@@ -28,8 +56,11 @@ permissions:
 # protection (and the jobs `dependents` needs to decide), one test cell, `lint` and `checks`
 # among them; a push to beta or main runs the same set for its line, less the job that reads a
 # pull request (`semver`), plus the seed of `semver`'s tool cache (#696), which
-# judges nothing. A group of main's merge queue (`merge_group`) runs the contexts of main's
-# required set ci.yml reports (sibling-judge, the App's, is not one of them):
+# judges nothing; a push runs only when it changes a file the caches are keyed on (the `push`
+# trigger's paths). A scheduled run, twice a day on main, runs a push to main's set less
+# `dependents`, so the caches main's pull requests restore stay current. A group of main's
+# merge queue (`merge_group`) runs the contexts of main's required set ci.yml reports
+# (sibling-judge, the App's, is not one of them):
 # the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
 # base commit, and `dependents` as on a push to main. A dispatch (the nightly's, one by hand) and a
 # tag's call from release.yml add the five other test cells and run `dependents` on
@@ -65,7 +96,7 @@ jobs:
     name: Plan pinned dependents
     if: >-
       github.base_ref == 'main' ||
-      (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))
+      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -182,7 +213,7 @@ jobs:
     needs: [dependents-plan, dependent-check]
     if: >-
       always() && (github.base_ref == 'main' ||
-      (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta')))
+      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -403,14 +434,15 @@ jobs:
 
   # Speed loop three (#696, docs/lanes/ci-speed-3.md): `semver` runs on pull requests alone, and
   # a pull request's cache is read by that pull request's own re-runs only, so every pull
-  # request's opening run built the tool (241 to 294 s). A push to a line saves it under the key
-  # `semver` restores, in the line's scope, which every pull request into the line reads. The
+  # request's opening run built the tool (241 to 294 s). A push to a line, and the scheduled run
+  # on main, save it under the key `semver` restores, in the line's scope, which every pull
+  # request into the line reads. The
   # lookup downloads nothing on a hit; it judges nothing and is no required context.
   # tests/arch_ci_semver_tool_seed.rs pins the action, the path, the key, the toolchain and the
   # install to `semver`'s.
   semver-tool-seed:
     name: semver tool cache
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+    if: (github.event_name == 'push' || github.event_name == 'schedule') && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
     steps:
       - name: Cache the pinned semver tool
@@ -457,7 +489,8 @@ jobs:
       # The fleet's runner cap on a dispatch (#682's second fold; six since the keeper's line of
       # 10:0xZ 2026-11-03): a literal, the six cells at it (tests/arch_nightly_cap.rs)
       max-parallel: 6
-      # a pull request and a push to a line run the required cell alone, Test Suite
+      # a pull request, a push to a line and the scheduled run on main run the required cell
+      # alone, Test Suite
       # (ubuntu-latest, stable); a dispatch and a tag's call (whose event is the tag's push) the
       # six. GitHub names a cell by its values in the keys' order, so no name moves
       matrix:
@@ -472,7 +505,8 @@ jobs:
 
       # Speed round 1, cut 4 (#667, docs/lanes/ci-speed-4.md): a pull request runs the test
       # targets its changed files reach (`.github/scripts/affected_tests.py`, the #666 reach
-      # rule read the other way); the whole suite on a push to a line, a dispatch and a tag's
+      # rule read the other way); the whole suite on a push to a line, the scheduled run on main,
+      # a dispatch and a tag's
       # call, when the plan says everything (the manifest, the crate root, this workflow, the
       # plan's script), and once per landing: the sequencer labels the PR `full-suite` before it
       # pushes the rebased head, and the label is read live here, never by a `labeled` trigger
@@ -635,7 +669,8 @@ jobs:
       # lockfile generated in the step above (no lockfile is tracked); the workspace crate is
       # rebuilt every run. One shared key for the job's feature sets. A pull request restores
       # its base line's cache by the action's restore keys and saves one of its own only on a
-      # miss; a dispatch or a tag's call restores and never saves (the repository's 10 GB budget
+      # miss; a push to a line and the scheduled run on main save on a miss in the line's scope,
+      # which every pull request into it reads; a dispatch or a tag's call restores and never saves (the repository's 10 GB budget
       # stays with the required cell). A pull request saves only when its plan is the whole
       # suite (cut 4; the #680 fold): a plan that builds no library, or a subset that leaves the
       # memory, tracing or integration build unrun, would save a partial target under the shared
@@ -649,7 +684,7 @@ jobs:
           shared-key: test-suite
           cache-bin: "false"
           cache-on-failure: "true"
-          save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || (github.event_name == 'push' && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main')) }}
+          save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main')) }}
 
       - name: Install cargo-nextest
         if: steps.plan.outputs.build == 'true'
@@ -818,7 +853,7 @@ jobs:
         with:
           shared-key: lint
           cache-directories: ${{ runner.temp }}/bsv-rs-ratchet-target
-          save-if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && startsWith(github.ref, 'refs/heads/') }}
 
       # This library does not commit Cargo.lock. Resolve once, after the cache's key is taken;
       # Clippy builds on it and deny keeps it unchanged (--locked) for all three graphs
@@ -991,7 +1026,8 @@ jobs:
       # ~/.cargo/bin, every run after restores it (#699; tests/arch_ci_tool_cache_key.rs)
       CARGO_MUTANTS_VERSION: '27.1.0'
     steps:
-      # the full history: secrets scans the line's history on a push and a dispatch
+      # the full history: secrets scans the line's history on a push, the scheduled run and a
+      # dispatch
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -1003,7 +1039,8 @@ jobs:
       # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
       # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
-      # which carries it; `secrets` still scans its commits. Only a checkout runs before the
+      # which carries it; `secrets` still scans its commits and `package size` still measures
+      # the package (its Markdown is packaged). Only a checkout runs before the
       # plan, and every condition is one of the exact forms tests/arch_ci_docs_only_exit.rs
       # names; the keys the plan writes are tied to the ones read here (test_affected_tests.py).
       - name: Plan whether the change is docs only
@@ -1069,7 +1106,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: checks
-          save-if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && startsWith(github.ref, 'refs/heads/') }}
 
       # This library does not commit Cargo.lock. If a later lane supplies it, use that lock
       # unchanged; otherwise lock this job's resolve (after the cache's key is taken)
@@ -1103,7 +1140,7 @@ jobs:
       # the Release page generator and the front pages' reconciler (front_pages.py, run by
       # release.yml after the publish) on their recorded answers, so a change that breaks them
       # is red at its pull request, not after a tag published (a markdown-only change, which
-      # cannot reach them, skips it as it skips every gate but secrets); beside them, every
+      # cannot reach them, skips it as it skips every gate but secrets and package size); beside them, every
       # breaking entry of the changelog's [Unreleased] section and of the line in progress's
       # dated sections carries a migration the notes' reader takes, under a heading that says
       # `(breaking)` (test_changelog_breaks.py, read on the whole changelog of the tree); a pull
@@ -1337,10 +1374,15 @@ jobs:
       # the package's size (#1458): the `.crate` file `cargo package` writes from a clean copy
       # of the commit (never the workspace, which holds checkouts of other repositories) is at
       # most the ceiling package_size.py holds below the registry's upload limit, so a change
-      # that grows the package past it is red here and never at a tag's upload
+      # that grows the package past it is red here and never at a tag's upload. It runs on a
+      # docs-only pull request too, as `secrets` does: Markdown under src/, tests/rows/,
+      # changelog.d/ and CHANGELOG.md is packaged, and the check compiles nothing (it lists the
+      # package's files with the runner's cargo, a lockfile resolved if none is there; about two
+      # seconds on a hosted runner), so the pull request that grows the package is the run that
+      # measures it
       - name: package size
         id: package-size
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS package size"; else echo "FAIL package size"; fi' EXIT
           python3 -B .github/scripts/package_size.py check
@@ -1378,7 +1420,7 @@ jobs:
               failed+=("gate $pos (no name)")
             elif [ "$outcome" = success ]; then
               echo "PASS $gate"
-            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ]; then
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ] && [ "$gate" != "package size" ]; then
               echo "SKIP $gate (docs-only: nothing to build, #668)"
             else
               echo "FAIL $gate (gate $pos: ${outcome:-not run})"
@@ -1405,7 +1447,7 @@ jobs:
     name: sibling
     if: >-
       (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&
-      (github.event_name != 'push' || github.ref != 'refs/heads/main')
+      github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
       # The sibling's public edition (bsv-script-lean's home since 2026-10-27; the private
