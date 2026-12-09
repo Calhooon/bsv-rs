@@ -5,7 +5,9 @@
 //! word behind it (2026-10-26 for a pull request, 2026-10-27 for a push): the
 //! jobs a pull request runs are exactly the required contexts of its base
 //! line's branch protection, and a push to `beta` or `main` runs the same set,
-//! less the contexts that read a pull request ([`PULL_REQUEST_ONLY`]). A job
+//! less the contexts that read a pull request ([`PULL_REQUEST_ONLY`]); a push
+//! runs only when it changes a file the caches are keyed on ([`PUSH_PATHS`]),
+//! and a scheduled run on `main` runs a push's set less [`SCHEDULE_ABSENT`]. A job
 //! that runs but cannot refuse is load on GitHub and noise; a job that could
 //! refuse but is not required is a hole. The jobs a required job `needs` are
 //! part of it (`Plan pinned dependents` and each `dependent (<id>)` decide
@@ -105,6 +107,66 @@ const PULL_REQUEST_ONLY: &[(&str, &str)] = &[(
     "it reads the pull request's base; no push has one",
 )];
 
+/// The paths a push to a line runs `ci.yml` for, exactly, in the order ci.yml writes them: the
+/// files the cache steps' keys are made of, as [`cache_key_paths`] derives them from ci.yml's
+/// cache steps and the action's rule. A push changing none of them reached the line through a
+/// pull request that ran the required set on the tree that merges, so its run judged that tree
+/// a second time and saved no cache a pull request lacked.
+const PUSH_PATHS: &[&str] = &[
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/config.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "**/.cargo/config.toml",
+    "**/rust-toolchain",
+    "**/rust-toolchain.toml",
+    "tests/sibling/PIN",
+    ".github/workflows/ci.yml",
+];
+
+/// A workspace a cache step names whose files are not this tree's: (its root, the file of this
+/// tree that names the commit it is checked out at, reason). A change to its key's files reaches
+/// this repository only as a change of that file.
+const OUTSIDE_WORKSPACES: &[(&str, &str, &str)] = &[(
+    "sibling/harness",
+    "tests/sibling/PIN",
+    "the node oracle's harness, a checkout of another repository at the commit the pin names",
+)];
+
+/// The one commit of `Swatinem/rust-cache` whose hashing rule (`src/config.ts`, the lines
+/// [`cache_key_paths`] cites) the push paths are derived by: a cache step pinned to another
+/// commit is refused until the rule is read again at that commit and this constant moved.
+const RUST_CACHE_PIN: &str = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0";
+
+/// The `with:` inputs of `Swatinem/rust-cache` that make its key (`src/config.ts` at the commit
+/// ci.yml pins, `d1527c8f`, v2.9.3: `prefix-key`, `shared-key`, `key` and `add-job-id-key` at
+/// lines 73-85, `env-vars` at line 112, `add-rust-environment-hash-key` at lines 129 and 156,
+/// `workspaces` at lines 145-152), and of `actions/cache`, `actions/cache/save` and
+/// `actions/cache/restore` (`key`).
+const KEY_INPUTS: &[&str] = &[
+    "prefix-key",
+    "shared-key",
+    "key",
+    "add-job-id-key",
+    "env-vars",
+    "add-rust-environment-hash-key",
+    "workspaces",
+];
+
+/// The scheduled run's times, on the default branch (`main`): it keeps the caches a pull request
+/// into main restores current where no push changes a key's file (a dependency's compatible
+/// release moves the resolved lockfile, a new stable moves the toolchain's version, and an entry
+/// unread for seven days is evicted).
+const SCHEDULE_CRONS: &[&str] = &["17 5 * * *", "17 17 * * *"];
+
+/// Required contexts of main a scheduled run leaves out beside [`PULL_REQUEST_ONLY`], with the
+/// reason: (context, reason). The scheduled run is a push to main's set less these.
+const SCHEDULE_ABSENT: &[(&str, &str)] = &[(
+    "dependents",
+    "it restores and saves no cache; every pull request into main, a dispatch and a tag's call run it",
+)];
+
 /// Jobs a push to either line runs beside its required set, with the reason: (job id, reason).
 /// A seed judges nothing and reports no required context: it saves a cache under the key a
 /// pull-request-only job restores, in the line's scope, since a pull request's own cache is read
@@ -185,6 +247,15 @@ fn push(line: &'static str) -> Event {
         } else {
             "refs/heads/main"
         },
+    }
+}
+
+/// The scheduled run: GitHub runs it on the default branch's tip.
+const fn schedule() -> Event {
+    Event {
+        name: "schedule",
+        base_ref: "",
+        git_ref: "refs/heads/main",
     }
 }
 
@@ -601,6 +672,27 @@ fn push_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String>
     exact_refusals(ci, &push(line), line, &label, required, &absent, &seeds)
 }
 
+/// The refusals of the exact-set rule on the scheduled run: main's required set less
+/// [`PULL_REQUEST_ONLY`] and [`SCHEDULE_ABSENT`], which must not run, plus the [`PUSH_SEEDS`],
+/// which must.
+fn schedule_refusals(ci: &str) -> Vec<String> {
+    let absent: Vec<&str> = PULL_REQUEST_ONLY
+        .iter()
+        .chain(SCHEDULE_ABSENT)
+        .map(|(c, _)| *c)
+        .collect();
+    let seeds: Vec<&str> = PUSH_SEEDS.iter().map(|(id, _)| *id).collect();
+    exact_refusals(
+        ci,
+        &schedule(),
+        "main",
+        "a scheduled run",
+        REQUIRED_ON_MAIN,
+        &absent,
+        &seeds,
+    )
+}
+
 /// The refusals of the exact-set rule on a group of main's merge queue: every check `ci.yml`
 /// reports for main is reported on the group (the queue waits for each and merges nothing while
 /// one is silent), and nothing else runs; `semver`, which a push cannot judge, judges a
@@ -889,6 +981,202 @@ fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
     );
 }
 
+/// Every cache step is read by the rule of the commit it pins: a `Swatinem/rust-cache` step
+/// pinned to a commit other than [`RUST_CACHE_PIN`] is refused (its hashing rule unread), and a
+/// step of `actions/cache/save` or `actions/cache/restore` is a cache step like `actions/cache`:
+/// a file its `key:` hashes outside the push paths is refused.
+#[test]
+fn a_cache_step_is_read_by_its_pinned_rule_and_a_save_or_restore_step_by_its_key() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(trigger_refusals(&ci), Vec::<String>::new());
+    let raw = read_unmasked(".github/workflows/ci.yml");
+    assert_eq!(rust_cache_pin_refusals(&raw), Vec::<String>::new());
+    assert!(
+        cache_steps(&raw).iter().filter(|s| s.rust_cache).count() > 0,
+        "no rust-cache step"
+    );
+    // a rust-cache step pinned to another commit
+    let other = "Swatinem/rust-cache@0000000000000000000000000000000000000001";
+    let moved = raw.replacen(
+        &format!("{RUST_CACHE_PIN} # v2.9.3"),
+        &format!("{other} # v2.9.4"),
+        1,
+    );
+    assert_ne!(moved, raw, "no rust-cache step pins RUST_CACHE_PIN");
+    let refused = rust_cache_pin_refusals(&moved);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0].starts_with("the cache step at line ")
+            && refused[0].contains(&format!("pins `{other}`, not `{RUST_CACHE_PIN}`")),
+        "{refused:?}"
+    );
+    // a save step and a restore step whose key hashes a file outside the list
+    for action in ["actions/cache/save", "actions/cache/restore"] {
+        let planted = edited(
+            &ci,
+            "      - name: package size\n",
+            &format!(
+                "      - name: A planted cache step\n        uses: {action}@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0\n        with:\n          path: planted\n          key: planted-${{{{ hashFiles('deny.toml') }}}}\n\n      - name: package size\n"
+            ),
+        );
+        let refused = trigger_refusals(&planted);
+        assert_eq!(refused.len(), 1, "{action}: {refused:?}");
+        assert!(
+            refused[0].starts_with("ci.yml's push trigger's paths are")
+                && refused[0].contains("\"deny.toml\""),
+            "{action}: {refused:?}"
+        );
+    }
+}
+
+/// A push runs only for a change to a file the caches are keyed on, and a scheduled run on main
+/// runs a push to main's set less `dependents`, seeding the caches main's pull requests restore;
+/// a pull request's set is the one it had.
+#[test]
+fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(trigger_refusals(&ci), Vec::<String>::new());
+    assert_eq!(schedule_refusals(&ci), Vec::<String>::new());
+    for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
+        assert_eq!(pr_refusals(&ci, line, required), Vec::<String>::new());
+        assert_eq!(push_refusals(&ci, line, required), Vec::<String>::new());
+    }
+    // the list is the set the cache steps' keys are made of, derived from ci.yml's cache steps
+    // read whole, and PUSH_PATHS is that list as ci.yml writes it
+    let (keyed, unreadable) = cache_key_paths(&ci);
+    assert_eq!(unreadable, Vec::<String>::new());
+    // ... by the rule of the one rust-cache commit it was read at
+    assert_eq!(
+        rust_cache_pin_refusals(&read_unmasked(".github/workflows/ci.yml")),
+        Vec::<String>::new()
+    );
+    let mut written: Vec<String> = PUSH_PATHS.iter().map(|p| (*p).to_string()).collect();
+    written.sort_unstable();
+    assert_eq!(written, keyed);
+    let listed = PUSH_PATHS
+        .iter()
+        .map(|p| {
+            if p.starts_with('*') {
+                format!("      - '{p}'\n")
+            } else {
+                format!("      - {p}\n")
+            }
+        })
+        .collect::<String>();
+    let paths = format!("    paths:\n{listed}");
+    assert!(
+        ci.contains(&paths),
+        "ci.yml's push paths are not PUSH_PATHS in its order"
+    );
+
+    // the trigger a push ran on before: every push to a line
+    let every = edited(&ci, &paths, "");
+    assert_eq!(
+        trigger_refusals(&every),
+        ["ci.yml's push trigger has no `paths:`: a push runs the required set its pull request already ran"]
+    );
+    // a cache step whose `with:` names another workspace of this tree: its files join the keys
+    let workspace = edited(
+        &ci,
+        "          shared-key: test-suite\n",
+        "          shared-key: test-suite\n          workspaces: fuzz\n",
+    );
+    let refused = trigger_refusals(&workspace);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0].starts_with("ci.yml's push trigger's paths are")
+            && refused[0].contains("\"fuzz/Cargo.toml\""),
+        "{refused:?}"
+    );
+    // ... in a block value, beside the root
+    let block_value = edited(
+        &ci,
+        "          shared-key: checks\n",
+        "          shared-key: checks\n          workspaces: |\n            .\n            tools/ratchet -> target\n",
+    );
+    let refused = trigger_refusals(&block_value);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0].contains("\"tools/ratchet/Cargo.toml\""),
+        "{refused:?}"
+    );
+    // ... a workspace that is neither this tree's nor a row of OUTSIDE_WORKSPACES
+    let elsewhere = trigger_refusals(&edited(
+        &ci,
+        "          shared-key: lint\n",
+        "          shared-key: lint\n          workspaces: vendor/other\n",
+    ));
+    assert!(
+        elsewhere
+            .iter()
+            .any(|e| e.contains("names the workspace `vendor/other`, neither")),
+        "{elsewhere:?}"
+    );
+    // a cache step whose key hashes a file outside the list
+    let hashed = edited(
+        &ci,
+        "          shared-key: checks\n",
+        "          shared-key: checks\n          key: ${{ hashFiles('deny.toml') }}\n",
+    );
+    let refused = trigger_refusals(&hashed);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("\"deny.toml\""), "{refused:?}");
+    // ... the semver tool's key the same
+    let tool = ci.replacen(
+        "          key: semver-checks-0.51.0-rust-1.95.0-${{ runner.os }}-${{ runner.arch }}\n",
+        "          key: semver-checks-0.51.0-${{ hashFiles('rust-toolchain.toml', 'deny.toml') }}\n",
+        1,
+    );
+    let refused = trigger_refusals(&tool);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("\"deny.toml\""), "{refused:?}");
+    // a key this rule cannot follow to a file
+    let unread = trigger_refusals(&edited(
+        &ci,
+        "          shared-key: lint\n",
+        "          shared-key: lint\n          key: ${{ steps.plan.outputs.digest }}\n",
+    ));
+    assert!(
+        unread
+            .iter()
+            .any(|e| e.contains("reads `steps.plan.outputs.digest`")),
+        "{unread:?}"
+    );
+    // a key's file dropped from the list
+    let short = edited(&ci, "      - Cargo.lock\n", "");
+    assert_eq!(trigger_refusals(&short).len(), 1);
+    // no schedule
+    let unscheduled = edited(
+        &ci,
+        "  schedule:\n    - cron: \"17 5 * * *\"\n    - cron: \"17 17 * * *\"\n",
+        "",
+    );
+    assert_eq!(
+        trigger_refusals(&unscheduled),
+        ["ci.yml's schedule is [], not [\"17 5 * * *\", \"17 17 * * *\"]"]
+    );
+    // the dependents on a scheduled run
+    let dependents = ci.replace(" && github.event_name != 'schedule' && !(", " && !(");
+    assert_eq!(
+        schedule_refusals(&dependents),
+        [
+            "job `dependents-plan` may run on a scheduled run and its contexts are unreadable (a matrix written as one expression: ${{ steps.plan.outputs.matrix }})",
+            "job `dependent-check` may run on a scheduled run and its contexts are unreadable (a matrix written as one expression: ${{ fromJSON(needs.dependents-plan.outputs.matrix) }})",
+            "job `dependents` may run `dependents` on a scheduled run, which cannot judge it",
+        ]
+    );
+    // the seed off the scheduled run
+    let seed = edited(
+        &ci,
+        "    if: (github.event_name == 'push' || github.event_name == 'schedule') && startsWith(github.ref, 'refs/heads/')\n    runs-on",
+        "    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')\n    runs-on",
+    );
+    assert_eq!(
+        schedule_refusals(&seed),
+        ["push seed `semver-tool-seed` is not proven to run on a scheduled run; delete the entry or restore the job"]
+    );
+}
+
 #[test]
 fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
     let ci = read(".github/workflows/ci.yml");
@@ -1140,7 +1428,7 @@ fn an_unrequired_job_left_on_pull_requests_is_refused() {
 fn the_dependents_on_a_push_to_beta_are_refused() {
     let ci = edited(
         &read(".github/workflows/ci.yml"),
-        "    if: >-\n      github.base_ref == 'main' ||\n      (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))\n",
+        "    if: >-\n      github.base_ref == 'main' ||\n      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))\n",
         "    if: github.event_name != 'pull_request' || github.base_ref == 'main'\n",
     );
     assert!(push_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
@@ -1175,7 +1463,7 @@ fn a_pull_request_only_job_on_a_push_is_refused() {
 /// #696: the seed off a push is a stale entry, and on a pull request a context no line requires.
 #[test]
 fn a_push_seed_off_the_push_or_on_a_pull_request_is_refused() {
-    let seed = "    name: semver tool cache\n    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')\n";
+    let seed = "    name: semver tool cache\n    if: (github.event_name == 'push' || github.event_name == 'schedule') && startsWith(github.ref, 'refs/heads/')\n";
     let ci = edited(
         &read(".github/workflows/ci.yml"),
         seed,
@@ -1331,7 +1619,7 @@ const SIBLING_JOB: &str = r##"  sibling:
     name: sibling
     if: >-
       (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&
-      (github.event_name != 'push' || github.ref != 'refs/heads/main')
+      github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
       # The sibling's public edition (bsv-script-lean's home since 2026-10-27; the private
@@ -1498,16 +1786,321 @@ fn first_difference(
     ))
 }
 
-/// ci.yml's triggers carry no `paths` or `paths-ignore`.
+/// A cache step of ci.yml as [`cache_steps`] reads it.
+struct CacheStep {
+    /// Its first line's 1-based number.
+    at: usize,
+    /// Whether it is `Swatinem/rust-cache` (else `actions/cache`, `actions/cache/save` or
+    /// `actions/cache/restore`).
+    rust_cache: bool,
+    /// The action and the commit it is pinned to, as its `uses:` line writes them, the comment
+    /// after it left out (`Swatinem/rust-cache@d1527c8f...`).
+    uses: String,
+    /// Its `with:` inputs as (key, value), a block value (`|`) joined by newlines.
+    inputs: Vec<(String, String)>,
+}
+
+/// Each cache step of ci.yml (a `Swatinem/rust-cache`, `actions/cache`, `actions/cache/save` or
+/// `actions/cache/restore` step), read whole, its `with:` block included.
+fn cache_steps(ci: &str) -> Vec<CacheStep> {
+    let lines: Vec<&str> = ci.lines().collect();
+    let mut out = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let used = l.trim_start().trim_start_matches("- ");
+        if ![
+            "uses: Swatinem/rust-cache@",
+            "uses: actions/cache@",
+            "uses: actions/cache/save@",
+            "uses: actions/cache/restore@",
+        ]
+        .iter()
+        .any(|action| used.starts_with(action))
+        {
+            continue;
+        }
+        // the step opens at the `- ` line at or above the `uses:` line
+        let Some(open) = (0..=i)
+            .rev()
+            .find(|&j| lines[j].trim_start().starts_with("- "))
+        else {
+            continue;
+        };
+        let depth = indent(lines[open]);
+        let step: Vec<&str> = std::iter::once(lines[open])
+            .chain(
+                lines[open + 1..]
+                    .iter()
+                    .copied()
+                    .take_while(|l| l.trim().is_empty() || indent(l) > depth),
+            )
+            .collect();
+        let mut inputs: Vec<(String, String)> = Vec::new();
+        if let Some(with) = step.iter().position(|l| l.trim() == "with:") {
+            let at = indent(step[with]);
+            let mut child = None;
+            for l in &step[with + 1..] {
+                if l.trim().is_empty() || l.trim_start().starts_with('#') {
+                    continue;
+                }
+                if indent(l) <= at {
+                    break;
+                }
+                let deep = *child.get_or_insert(indent(l));
+                if indent(l) > deep {
+                    // a line of a block value
+                    if let Some(last) = inputs.last_mut() {
+                        if !last.1.is_empty() {
+                            last.1.push('\n');
+                        }
+                        last.1.push_str(l.trim());
+                    }
+                    continue;
+                }
+                let (k, v) = l.trim().split_once(':').unwrap_or((l.trim(), ""));
+                let v = v.trim();
+                let v = if v.starts_with('|') || v.starts_with('>') {
+                    ""
+                } else {
+                    v.trim_matches(|c| c == '"' || c == '\'')
+                };
+                inputs.push((k.to_string(), v.to_string()));
+            }
+        }
+        out.push(CacheStep {
+            at: open + 1,
+            rust_cache: used.starts_with("uses: Swatinem/rust-cache@"),
+            uses: used
+                .trim_start_matches("uses:")
+                .split('#')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            inputs,
+        });
+    }
+    out
+}
+
+/// The files the cache steps' keys are made of, sorted, and the refusals of a step whose key
+/// this rule cannot follow to a file. `Swatinem/rust-cache` at the commit ci.yml pins
+/// (`d1527c8f`, v2.9.3) hashes into a key (`src/config.ts`): `.cargo/config.toml`,
+/// `rust-toolchain` and `rust-toolchain.toml` at the checkout's root (line 157); for each
+/// workspace the `workspaces` input names (`.` when none, the part before `->`, lines 145-152)
+/// every `.cargo/config.toml`, `rust-toolchain` and `rust-toolchain.toml` at the workspace's
+/// root or below it (lines 164-167, `${root}/**/`), each member's `Cargo.toml` (lines 170-172,
+/// the members `cargo metadata --no-deps` names, `src/workspace.ts` lines 44-45) and the
+/// workspace's `Cargo.lock` (line 220), every such step pinned to [`RUST_CACHE_PIN`]
+/// ([`rust_cache_pin_refusals`]); and the rust version, the CARGO, CC, CFLAGS, CXX, CMAKE
+/// and RUST variables and the `env-vars` input (lines 101-123) and the inputs of
+/// [`KEY_INPUTS`], which ci.yml writes. So the list is: ci.yml itself; the three files at the
+/// root; for a workspace of this tree its manifest, its lockfile and the three globs under it (a
+/// manifest declaring `members` refused: its members' manifests are hashed too); for a
+/// workspace of [`OUTSIDE_WORKSPACES`] the file naming its commit; and every file a key input
+/// reads through `hashFiles(..)`, an expression other than that and `runner.os`/`runner.arch`
+/// refused as unreadable. A `.cargo/config` without `.toml` is read by cargo and hashed by no
+/// step, so a change to it alone leaves every key where it was.
+fn cache_key_paths(ci: &str) -> (Vec<String>, Vec<String>) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut paths: Vec<String> = vec![".github/workflows/ci.yml".to_string()];
+    let mut errors = Vec::new();
+    for CacheStep {
+        at,
+        rust_cache,
+        inputs,
+        ..
+    } in cache_steps(ci)
+    {
+        for (key, value) in &inputs {
+            if !KEY_INPUTS.contains(&key.as_str()) || (!rust_cache && key != "key") {
+                continue;
+            }
+            let mut rest = value.as_str();
+            while let Some(open) = rest.find("${{") {
+                let Some(close) = rest[open..].find("}}") else {
+                    break;
+                };
+                let expr = rest[open + 3..open + close].trim();
+                rest = &rest[open + close + 2..];
+                if let Some(args) = expr
+                    .strip_prefix("hashFiles(")
+                    .and_then(|a| a.strip_suffix(')'))
+                {
+                    paths.extend(
+                        args.split(',')
+                            .map(|a| a.trim().trim_matches(|c| c == '\'' || c == '"').to_string()),
+                    );
+                } else if expr != "runner.os" && expr != "runner.arch" {
+                    errors.push(format!(
+                        "the cache step at line {at}: its `{key}` reads `{expr}`, which this rule cannot follow to a file"
+                    ));
+                }
+            }
+        }
+        if !rust_cache {
+            continue;
+        }
+        paths.extend(
+            [
+                ".cargo/config.toml",
+                "rust-toolchain",
+                "rust-toolchain.toml",
+            ]
+            .map(String::from),
+        );
+        let named = inputs
+            .iter()
+            .find(|(k, _)| k == "workspaces")
+            .map_or(".", |(_, v)| v.as_str());
+        for workspace in named.lines().map(str::trim).filter(|w| !w.is_empty()) {
+            let dir = workspace
+                .split("->")
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .trim_end_matches('/');
+            if let Some((_, pin, _)) = OUTSIDE_WORKSPACES.iter().find(|(w, _, _)| *w == dir) {
+                paths.push((*pin).to_string());
+                continue;
+            }
+            let prefix = if dir == "." || dir.is_empty() {
+                String::new()
+            } else {
+                format!("{dir}/")
+            };
+            match fs::read_to_string(root.join(&prefix).join("Cargo.toml")) {
+                Err(_) => errors.push(format!(
+                    "the cache step at line {at} names the workspace `{dir}`, neither a manifest of this tree nor a row of OUTSIDE_WORKSPACES"
+                )),
+                Ok(manifest) if manifest.lines().any(|l| l.trim_start().starts_with("members")) => {
+                    errors.push(format!(
+                        "the cache step at line {at} names the workspace `{dir}`, whose members' manifests are hashed too: list them"
+                    ));
+                }
+                Ok(_) => {}
+            }
+            for file in [
+                "Cargo.toml",
+                "Cargo.lock",
+                "**/.cargo/config.toml",
+                "**/rust-toolchain",
+                "**/rust-toolchain.toml",
+            ] {
+                paths.push(format!("{prefix}{file}"));
+            }
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    (paths, errors)
+}
+
+/// The `Swatinem/rust-cache` steps of `raw` (ci.yml's text as written, its pins not masked)
+/// pinned to a commit other than [`RUST_CACHE_PIN`], whose hashing rule [`cache_key_paths`]
+/// follows: each is refused until the rule is read again at its commit and the constant moved.
+/// The other tests read the workflows through `action_pins::masked`, so that an update of an
+/// action's id moves none of them; this one reads the id, since the list it derives is that
+/// commit's.
+fn rust_cache_pin_refusals(raw: &str) -> Vec<String> {
+    cache_steps(raw)
+        .into_iter()
+        .filter(|step| step.rust_cache && step.uses != RUST_CACHE_PIN)
+        .map(|CacheStep { at, uses, .. }| {
+            format!(
+                "the cache step at line {at} pins `{uses}`, not `{RUST_CACHE_PIN}`, whose `src/config.ts` this rule follows: read the new commit's rule and move RUST_CACHE_PIN"
+            )
+        })
+        .collect()
+}
+
+/// ci.yml's text as written, its action pins not masked (a text `grown::growing` put in its
+/// place read for it), for [`rust_cache_pin_refusals`] alone.
+fn read_unmasked(path: &str) -> String {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(root.join(path))
+        .unwrap_or_else(|e| panic!("read {path}: {e}"))
+        .replace("\r\n", "\n");
+    grown::or_grown(path, text)
+}
+
+/// ci.yml's triggers carry no `paths` or `paths-ignore` but the `push` trigger's `paths:`,
+/// which is the set [`cache_key_paths`] derives from the cache steps of the same text, each once
+/// (and its refusals with it): a pull request, a group of the merge queue, a dispatch and a
+/// tag's call run on every change, so no required context is skipped by a path test. The
+/// `schedule` trigger is [`SCHEDULE_CRONS`].
 fn trigger_refusals(ci: &str) -> Vec<String> {
     let head = ci.split("\njobs:\n").next().unwrap_or_default();
-    head.lines()
-        .filter(|line| {
-            let key = line.trim_start();
-            key.starts_with("paths:") || key.starts_with("paths-ignore:")
-        })
-        .map(|line| format!("ci.yml's triggers carry a path filter: `{}`", line.trim()))
-        .collect()
+    let mut errors = Vec::new();
+    let mut trigger = "";
+    let mut in_paths = false;
+    let mut paths: Option<Vec<&str>> = None;
+    let mut crons: Vec<&str> = Vec::new();
+    for line in head.lines() {
+        let key = line.trim_start();
+        let indent = line.len() - key.len();
+        if key.is_empty() || key.starts_with('#') {
+            continue;
+        }
+        if indent == 0 {
+            trigger = "";
+            in_paths = false;
+            continue;
+        }
+        if indent == 2 {
+            trigger = key.trim_end_matches(':');
+            in_paths = false;
+            continue;
+        }
+        if indent == 4 {
+            in_paths = false;
+        }
+        if key.starts_with("paths:") || key.starts_with("paths-ignore:") {
+            if trigger == "push" && key == "paths:" && paths.is_none() {
+                in_paths = true;
+                paths = Some(Vec::new());
+            } else {
+                errors.push(format!(
+                    "ci.yml's triggers carry a path filter: `{}`",
+                    line.trim()
+                ));
+            }
+            continue;
+        }
+        if in_paths {
+            if let (Some(item), Some(list)) = (key.strip_prefix("- "), paths.as_mut()) {
+                list.push(item.trim().trim_matches(|c| c == '\'' || c == '"'));
+            }
+        }
+        if trigger == "schedule" {
+            if let Some(cron) = key.strip_prefix("- cron: ") {
+                crons.push(cron.trim_matches('"'));
+            }
+        }
+    }
+    let (keyed, unreadable) = cache_key_paths(ci);
+    errors.extend(unreadable);
+    match paths {
+        None => errors.push(
+            "ci.yml's push trigger has no `paths:`: a push runs the required set its pull request already ran"
+                .to_string(),
+        ),
+        Some(list) => {
+            let mut sorted = list.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            if sorted.len() != list.len() || sorted != keyed {
+                errors.push(format!(
+                    "ci.yml's push trigger's paths are {sorted:?}, not the files the cache steps' keys are made of, {keyed:?}"
+                ));
+            }
+        }
+    }
+    if crons != SCHEDULE_CRONS {
+        errors.push(format!(
+            "ci.yml's schedule is {crons:?}, not {SCHEDULE_CRONS:?}"
+        ));
+    }
+    errors
 }
 
 /// ci.yml's workflow-level keys are [`WORKFLOW_KEYS`], each once, wherever they sit in the file,
@@ -1658,7 +2251,9 @@ fn job_rule_refusals(ci: &str, job: &[&str]) -> Vec<String> {
 
 /// The `sibling` job judges on every event it runs on (#97's fold, the captain's ruling of
 /// 2026-11-10), and nothing in ci.yml can turn it green without judging (#853's second and third
-/// folds): its triggers carry no path filter, what it inherits from the workflow is
+/// folds): its triggers carry no path filter but the `push` trigger's `paths:`, the files the
+/// cache steps' keys are made of ([`trigger_refusals`]), which no pull request reads (the job
+/// judges every pull request into `beta` whatever it changes), what it inherits from the workflow is
 /// [`SIBLING_INHERITS`] and [`WORKFLOW_KEYS`], its whole text is [`SIBLING_JOB`] byte for byte,
 /// and the named rules of [`job_rule_refusals`] say why a change would matter. A required context
 /// whose job or judging step is skipped by a path test reports success without a judgment.
@@ -1728,8 +2323,8 @@ fn the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97() {
     // the job behind a plan job's output
     let job = edited(
         &ci,
-        "      (github.event_name != 'push' || github.ref != 'refs/heads/main')\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition",
-        "      (github.event_name != 'push' || github.ref != 'refs/heads/main') &&\n      needs.plan.outputs.reached == 'true'\n    needs: plan\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition",
+        "      github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main')\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition",
+        "      github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main') &&\n      needs.plan.outputs.reached == 'true'\n    needs: plan\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition",
     );
     let errors = sibling_refusals(&job);
     assert_eq!(errors.len(), 3, "{errors:?}");
@@ -1826,7 +2421,7 @@ fn the_sibling_step_is_pinned_and_no_failure_of_it_is_absorbed_97() {
         );
     }
     // continue-on-error on the job: its line named, the job's bytes changed
-    let site = "      (github.event_name != 'push' || github.ref != 'refs/heads/main')\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition";
+    let site = "      github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main')\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition";
     let job = edited(
         &ci,
         site,

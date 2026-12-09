@@ -10,7 +10,7 @@ reuses the night's readings (`test_rows`, `is_doc`, `is_test_only`,
 the night asks which mutants a change can create, this which tests can fail.
 
 A pull request runs the reached targets; the whole suite runs on a push to a
-line, on a dispatch and a tag's call, when the plan says everything, and on the
+line, on the scheduled run, on a dispatch and a tag's call, when the plan says everything, and on the
 landing run, which the sequencer marks with the `full-suite` label
 (docs/lanes/ci-speed-4.md).
 """
@@ -464,8 +464,8 @@ def is_documentation(path):
     `docs/` or anywhere), other than the Markdown a gate measures and any file of a gate's
     own tree. A file under `docs/` that is not Markdown is data a tool reads, never docs only:
     the files under `docs/ratchets/` are the ratchet's record (`tools/ratchet/src/record.rs`),
-    and a pull request loosening it that skipped the ratchet would land red on the line's push
-    run;
+    and a pull request loosening it that skipped the ratchet would land red on the line's next
+    scheduled run;
     `docs/dependents.lock` is the dependents job's list, the census JSON the oracle's."""
     return (path.endswith(".md") and path not in MEASURED_MARKDOWN
             and not path.startswith(GATE_TREES))

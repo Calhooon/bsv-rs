@@ -778,10 +778,11 @@ fn bundle(ci: &str, id: &str, gates: &[(&str, &str)]) -> Vec<String> {
             errors.push(format!("{id}: no step `{step_id}` for the gate {gate}"));
             continue;
         };
-        // `secrets` also runs on a docs-only change, whose `ready` is skipped (#668)
+        // `secrets` also runs on a docs-only change, whose `ready` is skipped (#668), and so
+        // does `package-size`, the package holding Markdown (#1485)
         let runs_after = step
             .contains("        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n")
-            || (*step_id == "secrets"
+            || ((*step_id == "secrets" || (id == "checks" && *step_id == "package-size"))
                 && step.contains("        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}\n"));
         if !runs_after {
             errors.push(format!(
