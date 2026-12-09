@@ -176,3 +176,24 @@ fn a_large_result_demoted_to_the_small_form_answers_as_todays_engine_514() {
         }
     }
 }
+
+#[test]
+fn the_value_moved_out_in_the_large_form_is_the_value_held_514() {
+    let bound = BigInt::from(i128::MAX);
+    let values = [
+        BigInt::zero(),
+        BigInt::from(1),
+        BigInt::from(-7),
+        BigInt::from(i64::MIN),
+        bound.clone(),
+        -bound.clone(),
+        &bound + BigInt::from(1),
+        -(&bound + BigInt::from(1)),
+        BigInt::from(1) << 300u32,
+        -(BigInt::from(1) << 300u32),
+    ];
+    for value in values {
+        let held = Int::from_bigint(value.clone());
+        assert_eq!(held.into_bigint(), value, "{value} moved out");
+    }
+}

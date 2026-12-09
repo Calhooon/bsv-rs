@@ -146,7 +146,8 @@ and the file reads below its true figure (fifteen `script.rs` entries after
 lists the mutants of every file the entries name (`cargo mutants --list
 --file <file> --no-config`, nothing built, about six seconds for the seven
 files) and refuses the run, before any shard, when an entry matches no listed
-mutant or more than one, printing the entry and its re-point (`STALE entry
+mutant or more than one (a line the tool lists twice, a source compiled
+under two module paths, is one mutant), printing the entry and its re-point (`STALE entry
 (no listed mutant): <entry>` then `re-point to <line>:<col>: <listed
 mutant>`, or every candidate when none is unique). CI's `checks` job runs the
 same check on every pull request, on a push that runs `ci.yml` and on the

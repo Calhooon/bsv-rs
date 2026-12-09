@@ -1,0 +1,13 @@
+# The equivalence entries of src/primitives/bignum_engine.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/primitives/bignum_engine.rs:52:5, `zero` to `Default::default()` (the probe run
+  # 48262526165 of the diff 602253080b..f99c3bf0e7, measured at 52:5). The rule: the file's value
+  # type is `E = BigInt` in every build that compiles it (as `bignum_engine` without `a8-numbers`,
+  # as `bignum_engine_big` with it; `src/primitives/mod.rs`), and num-bigint 0.4's
+  # `impl Default for BigInt` returns `Self::ZERO`, the value `BigInt::zero()` returns
+  # (`src/bigint.rs:130-135,210-213` of 0.4.8, the manifest's `num-bigint = "0.4"`), so the
+  # function answers the same value either way and no caller or test can tell them apart.
+  '^src/primitives/bignum_engine\.rs:52:5: replace zero -> E with Default::default\(\)$',
+]

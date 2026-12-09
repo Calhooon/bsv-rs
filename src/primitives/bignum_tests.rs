@@ -444,4 +444,41 @@ mod tests {
         assert!(a <= a);
         assert!(a >= a);
     }
+
+    /// The value moved out as a `BigInt` is the value held, for numbers on
+    /// both sides of the 128-bit range (under the unstable `a8-numbers` the
+    /// two internal forms), negative ones included.
+    #[test]
+    #[cfg(feature = "script")]
+    fn the_value_moved_out_as_a_bigint_is_the_value_held() {
+        use num_bigint::BigInt;
+        use std::str::FromStr;
+        for text in [
+            "0",
+            "1",
+            "-1",
+            "255",
+            "-9223372036854775808",
+            "18446744073709551615",
+            "170141183460469231731687303715884105727",
+            "-170141183460469231731687303715884105727",
+            "170141183460469231731687303715884105728",
+            "-170141183460469231731687303715884105728",
+            "1606938044258990275541962092341162602522202993782792835301376",
+        ] {
+            let expected = BigInt::from_str(text).unwrap();
+            let from_text = BigNumber::from_dec_str(text).unwrap();
+            assert_eq!(
+                from_text.into_bigint(),
+                expected,
+                "{text} read from its text"
+            );
+            let from_big = BigNumber::from_bigint(expected.clone());
+            assert_eq!(
+                from_big.into_bigint(),
+                expected,
+                "{text} built from a BigInt"
+            );
+        }
+    }
 }
