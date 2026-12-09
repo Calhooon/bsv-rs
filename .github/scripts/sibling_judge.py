@@ -35,6 +35,13 @@ not the line's tip (a `NOT JUDGED` failure, never a success and never silence).
           verdict of the App stands on it (a `NOT JUDGED` failure is none), or a judge of it is
           running, and the act for each gap; then the key's environment, read back.
 
+A group of `main`'s merge queue (event `merge_group`) is judged as a pull request is: its stage R
+run is the run of the group's head, the pull request is the one its branch names (read by its
+number, open, into the line, from this repository), and every rule is the pull request's, each
+comparison made against the group's base for that pull request (the commit under its own commits
+in the group: the line's tip, or the head of the group queued ahead of it), which must hold the
+line's tip; the check is posted on the group's head.
+
 One verdict per head: a judgement of a stage R run judges the newest stage R run of the same
 head (`resolve`), so a run nobody will judge (one a `GITHUB_TOKEN` dispatch started, which raises
 no `workflow_run`) never silences the run that would be, and the identity is read on the run
@@ -93,7 +100,13 @@ ONE_LINE_COMMIT = "d3aec0f0fbb38d6e56d51453aef24835d555f548"
 ONE_LINE_STATUSES = {"ahead": "main", "identical": "main", "diverged": "beta", "behind": "beta"}
 MAIN = "main"
 BETA = "beta"
-EVENTS = ("pull_request", "workflow_dispatch")
+EVENTS = ("pull_request", "workflow_dispatch", "merge_group")
+# a group of a merge queue (a stage R run of event `merge_group`): its branch, as the run names it
+# (`head_branch`, with or without `refs/heads/`), names the queue's base and the pull request the
+# group was built for; the group's head is the run's head
+QUEUE_BRANCH = re.compile(r"(?:refs/heads/)?gh-readonly-queue/(?P<base>[A-Za-z0-9._/-]+)/pr-(?P<number>[1-9][0-9]{0,9})-[0-9a-f]{40}")
+# the most commits of one pull request a group's walk reads (GitHub lists at most 250 a pull request)
+GROUP_COMMITS = 10000
 SIBLING_REPOSITORY = "Calhooon/bsv-script-lean"
 SIBLING_URL = f"https://github.com/{SIBLING_REPOSITORY}.git"
 PIN_PATH = "tests/sibling/PIN"
@@ -588,7 +601,21 @@ class Judgment:
         self.run_id = self.attempt = None
         self.artifact = None
         self.event = None
+        # a merge group's base for its pull request (`group_base`), set by `read_head`; None for a
+        # pull request's head, whose changes are read against the line's tip
+        self.group_base = None
         self.judge_paths = []
+
+    @property
+    def base(self):
+        """The commit the head's changes, pin and column are compared with: the line's tip for a
+        pull request's head, the group's base for its pull request for a merge group's."""
+        return self.group_base or self.beta
+
+    @property
+    def against(self):
+        """The name of `base` in the judge's words."""
+        return "the group's base" if self.group_base else self.line
 
     # -- the run and the pull request ------------------------------------------------------
     def identity(self, run_id):
@@ -601,8 +628,10 @@ class Judgment:
 
     def header(self):
         artifact = self.artifact or {}
+        group = [f"merge group of pull request #{(self.pr or {}).get('number')}, its base {self.group_base}"] if self.group_base else []
         return [
             f"head {self.head or 'not read'}",
+            *group,
             f"{self.line} {self.beta or 'not read'}",
             f"trampoline (main) {self.trampoline or 'not read'}",
             f"stage R run {self.run_id or 'not read'} attempt {self.attempt or 'not read'}",
@@ -662,12 +691,40 @@ class Judgment:
             self.git.ensure(self.head)
         except sh.Stop as error:
             raise Verdict(NOT_JUDGED, "the head's commit could not be fetched", [str(error)], act=self.redrive()) from error
+        if self.event == "merge_group":
+            self.group_base = self.group_base_of()
+            if not self.git.is_ancestor(self.beta, self.group_base):
+                behind = self.git.count(f"{self.group_base}..{self.beta}")
+                raise Verdict(REFUSED, f"behind {self.line} by {behind} commits",
+                              [f"the group's base {self.group_base} does not hold {self.line}'s tip {self.beta}: "
+                               "the queue builds a new group once the pull request holds it"],
+                              act=self.repush())
+            return
         if not self.git.is_ancestor(self.beta, self.head):
             behind = self.git.count(f"{self.head}..{self.beta}")
             raise Verdict(REFUSED, f"behind {self.line} by {behind} commits",
                           [f"the head does not hold {self.line}'s tip {self.beta}: rebase it on {self.line} and push; "
                            "the next push is judged"],
                           act=self.repush())
+
+    def group_base_of(self):
+        """The group's base for its pull request: the commit under the pull request's own commits
+        in the group, each of them one commit on one parent (the queue's rebase), their count the
+        pull request's as GitHub answers it."""
+        number = (self.pr or {}).get("number")
+        commits = (self.pr or {}).get("commits")
+        if type(commits) is not int or not 1 <= commits <= GROUP_COMMITS:  # pylint: disable=unidiomatic-typecheck
+            raise Verdict(NOT_JUDGED, f"pull request #{number}'s count of commits does not read",
+                          [f"GitHub answered commits {clean(repr(commits), 40)} for pull request #{number}"],
+                          act=self.redrive())
+        listed = self.git.run("rev-list", "--first-parent", "--parents", f"--max-count={commits}", self.head)
+        rows = [line.split() for line in listed.stdout.decode().splitlines()]
+        if len(rows) != commits or any(len(row) != 2 for row in rows):
+            raise Verdict(REFUSED, f"the group is not pull request #{number}'s {commits} commits on one line of parents",
+                          [f"the group's head {self.head} does not hold the pull request's {commits} commits each on one "
+                           "parent (the queue's method is rebase); its base for the pull request does not read"],
+                          act=self.repush())
+        return rows[-1][1]
 
     def blob_at(self, sha, path, word, what):
         found = self.git.entry(sha, path)
@@ -681,7 +738,7 @@ class Judgment:
 
     # -- the class ---------------------------------------------------------------------------
     def classify(self):
-        changes = self.git.changes(self.beta, self.head)
+        changes = self.git.changes(self.base, self.head)
         classes = {}
         for old, new, path in changes:
             kind = class_of(path)
@@ -714,10 +771,10 @@ class Judgment:
                           [f"{PIN_PATH} must be one line of 40 lower-case hex digits and a newline ({len(data)} bytes found)"],
                           act=self.repush())
         self.pin = data[:40].decode()
-        beta_pin = self.blob_at(self.beta, PIN_PATH, NOT_JUDGED, self.line)
+        beta_pin = self.blob_at(self.base, PIN_PATH, NOT_JUDGED, self.against)
         self.beta_pin = beta_pin[:40].decode() if PIN_TEXT.fullmatch(beta_pin) else None
         if self.kind != "P" and self.pin != self.beta_pin:
-            raise Verdict(REFUSED, "the pin moved outside a pin change", [f"head {self.pin}, {self.line} {self.beta_pin}"],
+            raise Verdict(REFUSED, "the pin moved outside a pin change", [f"head {self.pin}, {self.against} {self.beta_pin}"],
                           act=self.repush())
         if self.gh is None:
             self.unmade.append("the pin's place on the sibling's main (no GitHub read asked)")
@@ -738,7 +795,7 @@ class Judgment:
     # -- the column's rules ------------------------------------------------------------------
     def check_column(self, facts, beta_facts):
         head = json_blob(self.blob_at(self.head, COLUMN_PATH, REFUSED, "the head"), "the head's column")
-        beta = json_blob(self.blob_at(self.beta, COLUMN_PATH, NOT_JUDGED, self.line), f"{self.line}'s column", NOT_JUDGED)
+        beta = json_blob(self.blob_at(self.base, COLUMN_PATH, NOT_JUDGED, self.against), f"{self.against}'s column", NOT_JUDGED)
         if not isinstance(head, dict):
             raise Verdict(REFUSED, "the head's column is not an object", act=self.repush())
         self.column = head
@@ -769,15 +826,15 @@ class Judgment:
             if held:
                 raise Verdict(REFUSED, "the column moves more than words",
                               ["outside a pin change the column moves words alone: every count, corpus sha256, withheld "
-                               f"count and verdict side equal to {self.line}'s"], held, act=self.repush())
+                               f"count and verdict side equal to {self.against}'s"], held, act=self.repush())
             return
         problems = []
         for name in sorted(beta.get("corpora") or {}):
             if name not in (head.get("corpora") or {}):
-                problems.append(f"{name}: a corpus of {self.line}'s column is dropped")
+                problems.append(f"{name}: a corpus of {self.against}'s column is dropped")
         for name, gone in sorted((head.get("withheld") or {}).items()):
             if gone > (beta.get("withheld") or {}).get(name, 0):
-                problems.append(f"{name} withheld: {self.line} {(beta.get('withheld') or {}).get(name, 0)}, head {gone}")
+                problems.append(f"{name} withheld: {self.against} {(beta.get('withheld') or {}).get(name, 0)}, head {gone}")
         old_words, new_words = beta.get("words") or {}, head.get("words") or {}
         for name in sorted(old_words):
             for entry in sorted(old_words[name]):
@@ -793,7 +850,7 @@ class Judgment:
                 problems = problems[: sh.NAMED] + [f"and {len(problems) - sh.NAMED} more"]
             raise Verdict(REFUSED, "the pin move drops or rewords what it did not change",
                           ["a pin move drops no corpus and no judged entry, does not grow `withheld`, and keeps "
-                           f"{self.line}'s words on every entry it left unchanged"], problems, act=self.repush())
+                           f"{self.against}'s words on every entry it left unchanged"], problems, act=self.repush())
 
     # -- the stamp ---------------------------------------------------------------------------
     def check_stamp(self, files, facts):
@@ -853,6 +910,11 @@ class Judgment:
         return f"gh run rerun {self.run_id} --repo {self.repository}"
 
     def repush(self):
+        if self.group_base:
+            branch = ((self.pr or {}).get("head") or {}).get("ref")
+            branch = clean(branch, 200) if branch else "the pull request's branch"
+            return (f"# push a commit that fixes it to {branch} and queue the pull request again "
+                    "(its next group is judged)")
         branch = ((self.pr or {}).get("head") or {}).get("ref")
         branch = shlex.quote(clean(branch)) if branch else "<the pull request's branch>"
         return (f"# push a commit that fixes it to the pull request's branch (the push is judged), or:\n"
@@ -866,14 +928,15 @@ def names_of(kinds):
 
 def identity(gh, repository, repository_id, run_id):
     """(run, pull request, line) for a stage R run of this repository on an open pull request owed
-    a check (`is_owed`: into the line), the head as the run answers it; Silent otherwise."""
+    a check (`is_owed`: into the line), the head as the run answers it; Silent otherwise. A run of
+    a merge group names its pull request by its branch (`group_pull_request`)."""
     run = gh.get(f"repos/{repository}/actions/runs/{run_id}")
     if run.get("path") != RUN_WORKFLOW:
         raise Silent(f"run {run_id} is not {RUN_WORKFLOW} (by its path)")
     if (run.get("head_repository") or {}).get("id") != repository_id:
         raise Silent(f"run {run_id}'s head is not this repository's")
     if run.get("event") not in EVENTS:
-        raise Silent(f"run {run_id}'s event is not pull_request or workflow_dispatch")
+        raise Silent(f"run {run_id}'s event is not pull_request, workflow_dispatch or merge_group")
     head = run.get("head_sha") or ""
     if not SHA.fullmatch(head):
         raise Silent(f"run {run_id} names no head sha")
@@ -882,6 +945,8 @@ def identity(gh, repository, repository_id, run_id):
     except LineUnread as error:
         error.run = run
         raise
+    if run.get("event") == "merge_group":
+        return run, group_pull_request(gh, repository, repository_id, line, run_id, run), line
     pulls = gh.get(f"repos/{repository}/commits/{head}/pulls")
     for pr in sorted(pulls if isinstance(pulls, list) else [], key=lambda p: p.get("number") or 0):
         if (
@@ -893,6 +958,33 @@ def identity(gh, repository, repository_id, run_id):
         ):
             return run, pr, line
     raise Silent(f"no open pull request into {line} from this repository has head {head}")
+
+
+def group_pull_request(gh, repository, repository_id, line, run_id, run):
+    """The pull request a merge group's run was built for: its branch is a branch of the line's
+    merge queue, and the pull request it names is open, into the line and from this repository
+    (`is_owed`), as `identity` asks of a pull request's run; Silent otherwise. Its head is not the
+    group's head (the group holds its commits on the group's base), and is not compared."""
+    branch = run.get("head_branch")
+    found = QUEUE_BRANCH.fullmatch(branch) if isinstance(branch, str) else None
+    if found is None:
+        raise Silent(f"run {run_id}'s branch {clean(repr(branch), 200)} is not a branch of a merge queue")
+    if found.group("base") != line:
+        raise Silent(f"run {run_id} is a group of {clean(found.group('base'), 100)}'s merge queue, not of {line}'s")
+    number = int(found.group("number"))
+    pr = gh.get(f"repos/{repository}/pulls/{number}")
+    if (
+        isinstance(pr, dict)
+        and pr.get("number") == number
+        and pr.get("state") == "open"
+        and ((pr.get("head") or {}).get("repo") or {}).get("id") == repository_id
+        and ((pr.get("base") or {}).get("repo") or {}).get("id") == repository_id
+        and (pr.get("base") or {}).get("ref") == line
+        and is_owed(gh, repository, line, pr)
+    ):
+        return pr
+    raise Silent(f"run {run_id}'s group names pull request #{number}, which is no open pull request into {line} "
+                 "from this repository")
 
 
 # how long a judgement waits for a newer stage R run of its head still running, and how often it
@@ -930,7 +1022,7 @@ def resolve(gh, repository, repository_id, run_id, wait=0, sleep=None, clock=Non
     if (run.get("head_repository") or {}).get("id") != repository_id:
         raise Silent(f"run {run_id}'s head is not this repository's")
     if run.get("event") not in EVENTS:
-        raise Silent(f"run {run_id}'s event is not pull_request or workflow_dispatch")
+        raise Silent(f"run {run_id}'s event is not pull_request, workflow_dispatch or merge_group")
     head = run.get("head_sha") or ""
     if not SHA.fullmatch(head):
         raise Silent(f"run {run_id} names no head sha")

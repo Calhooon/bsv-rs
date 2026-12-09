@@ -177,7 +177,7 @@ jobs:
         if: steps.owed.outcome != 'success' || steps.owed.outputs.owed != 'no'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}
+          client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}
           private-key: ${{ secrets.SIBLING_JUDGE_KEY }}
           permission-checks: write
 

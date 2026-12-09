@@ -1,0 +1,6 @@
+### Fixed: the node oracle's judge mints its token through the App's client id
+
+- **What was wrong.** The trampoline `sibling-judge.yml` minted the GitHub App's token through the `app-id` input, which the pinned `actions/create-github-app-token` marks deprecated (`Use 'client-id' instead.`). A later release of the action that drops the input would stop the judge posting its check with no change of this repository's.
+- **What changed.** The mint step names `client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}`, the environment's variable, and no `app-id`; the pinned commit of the action, the key and `permission-checks: write` are unchanged. `SIBLING_JUDGE_APP_ID` stays for the report's `--app-id` and the sweep, which name the App's checks by its numeric id.
+- **Which tests pin it.** `tests/arch_ci_sibling_judge_97.rs`: `stage_j_holds_its_named_rules_97` holds that the mint step's inputs are the client id, the key and `permission-checks: write` alone, and refuses `app-id` in place of `client-id` and beside it (RED on the trampoline before this change); `the_two_workflows_of_the_judge_are_pinned_whole_97` pins the step's text.
+- **Migration.** None: the judge's workflow alone; no public item moves.

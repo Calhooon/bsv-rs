@@ -17,8 +17,8 @@
 //! read on `main`'s history by one witness ([`THE_WITNESS`], under the name `ONE_LINE_COMMIT` at
 //! stage R and in `sibling_judge.py`): one line once `main`'s history holds that commit, two
 //! otherwise, a refusal where neither answer reads, never `HEAD` or a pull request's ref and never a
-//! file of a tree ([`witness_refusals`]); stage R runs on pull requests into beta and main and
-//! checks out the line's tip. The wiring lane adds:
+//! file of a tree ([`witness_refusals`]); stage R runs on pull requests into beta and main and on
+//! a group of main's merge queue, and checks out the line's tip. The wiring adds:
 //! `.github/workflows/sibling-run.yml` (stage R) and `.github/workflows/sibling-judge.yml` (the
 //! trampoline) pinned whole, byte for byte, a failure naming the file's line, the pinned line and
 //! the line found; beside the bytes each workflow's named rules ([`run_refusals`],
@@ -765,6 +765,10 @@ run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 # owed a check is the judge's question, not this file's. A run that reached a verdict ends success
 # whatever the verdict; a crate that does not build ends failure with no artifact. ci.yml's
 # `sibling` stays.
+# A group of main's merge queue (`merge_group`) runs the same job on the group's head, the commit
+# GitHub merges: `sibling-judge` is a required check of main, and a required check that no run
+# reports on a group holds the queue until its timeout. The group's branch names the pull request
+# it was built for, which the stamp carries; the judge reads the rest from the run.
 # The line: one line, `main`, once the history of `refs/heads/main` contains ONE_LINE_COMMIT (the
 # commit of the last prerelease of the 0.9 line, a commit of beta that only the minor's merge brings
 # to main), else the judge's line is `beta`; read by git in the step below, never by HEAD or a pull
@@ -772,6 +776,8 @@ run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 on:
   pull_request:
     branches: [beta, main]
+  merge_group:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -897,6 +903,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C sibling rev-parse HEAD)" = "$PIN"
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            # the pull request a group of main's queue was built for, by the group's branch
+            queue='^refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]{0,9})-[0-9a-f]{40}$'
+            [[ "$GITHUB_REF" =~ $queue ]] || { echo "::error::$GITHUB_REF is not a branch of main's merge queue"; exit 1; }
+            PULL_REQUEST="${BASH_REMATCH[1]}"
+          fi
           python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head --sibling sibling \
             --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \
             --head-sha "$HEAD_SHA" --pull-request "$PULL_REQUEST"
@@ -1103,7 +1115,7 @@ jobs:
         if: steps.owed.outcome != 'success' || steps.owed.outputs.owed != 'no'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}
+          client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}
           private-key: ${{ secrets.SIBLING_JUDGE_KEY }}
           permission-checks: write
 
@@ -1424,10 +1436,12 @@ fn run_refusals(text: &str) -> Vec<String> {
         != [
             "  pull_request:",
             "    branches: [beta, main]",
+            "  merge_group:",
+            "    branches: [main]",
             "  workflow_dispatch:",
         ]
     {
-        errors.push(format!("{file}: its triggers are not `pull_request` into beta and main (`branches` exactly `[beta, main]`) and `workflow_dispatch` alone: {on:?}"));
+        errors.push(format!("{file}: its triggers are not `pull_request` into beta and main (`branches` exactly `[beta, main]`), `merge_group` of main's queue (`branches` exactly `[main]`) and `workflow_dispatch` alone: {on:?}"));
     }
     if text.lines().any(|l| {
         let k = code(l).trim_start();
@@ -1678,12 +1692,12 @@ fn judge_refusals(text: &str) -> Vec<String> {
                     .collect();
                 if inputs
                     != [
-                        "app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}",
+                        "client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}",
                         concat!("private-key: ${{ secrets.", "SIBLING_JUDGE_KEY }}"),
                         "permission-checks: write",
                     ]
                 {
-                    errors.push(format!("{file}: the token step's inputs are not the App's id, its key and `permission-checks: write` alone: {inputs:?}"));
+                    errors.push(format!("{file}: the token step's inputs are not the App's client id, its key and `permission-checks: write` alone: {inputs:?}"));
                 }
             }
         }
@@ -2052,6 +2066,9 @@ fn stage_r_holds_its_named_rules_97() {
         ("into beta alone", "    branches: [beta, main]\n", "    branches: [beta]\n".into(), "its triggers are not"),
         ("into main alone", "    branches: [beta, main]\n", "    branches: [main]\n".into(), "its triggers are not"),
         ("into a third branch", "    branches: [beta, main]\n", "    branches: [beta, main, other]\n".into(), "its triggers are not"),
+        ("no merge group", "  merge_group:\n    branches: [main]\n", "".into(), "its triggers are not"),
+        ("a group of beta's queue", "  merge_group:\n    branches: [main]\n", "  merge_group:\n    branches: [beta, main]\n".into(), "its triggers are not"),
+        ("a group of any queue", "  merge_group:\n    branches: [main]\n", "  merge_group:\n".into(), "its triggers are not"),
         ("a checkout of beta by name", "      # the head's pin, never the line's", "      - name: Check out beta\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          ref: refs/heads/beta\n          path: judge\n          persist-credentials: false\n\n      # the head's pin, never the line's".into(), "is not the line's checkout"),
         ("the tip unchecked", "          test \"$(git -C judge rev-parse HEAD)\" = \"$tip\"\n", "".into(), "is not the line's checkout"),
         ("main's history unread", "+refs/heads/main:refs/line/main", "+refs/heads/beta:refs/line/main".into(), "is not the line's checkout"),
@@ -2100,6 +2117,7 @@ fn stage_j_holds_its_named_rules_97() {
         "          private-key: ${{ secrets.",
         "SIBLING_JUDGE_KEY }}\n"
     );
+    let client_line = "          client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}\n";
     let plants: &[(&str, &str, String, &str)] = &[
         ("a pull_request trigger", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n".into(), "its triggers are not"),
         ("every conclusion's event", "    types: [completed]\n", "    types: [requested, completed]\n".into(), "its triggers are not"),
@@ -2118,6 +2136,8 @@ fn stage_j_holds_its_named_rules_97() {
         ("an output in run", "            --judge-result \"$JUDGE_RESULT\" --details-url \"$DETAILS_URL\"\n", "            --judge-result \"${{ needs.judge.result }}\" --details-url \"$DETAILS_URL\"\n".into(), "an expression inside a `run:` block"),
         ("a wider token", "          permission-checks: write\n", "          permission-checks: write\n          permission-contents: write\n".into(), "the token step's inputs"),
         ("the key from elsewhere", key_line, "          private-key: ${{ vars.KEY }}\n".into(), "the token step's inputs"),
+        ("the deprecated app id", client_line, "          app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}\n".into(), "the token step's inputs"),
+        ("the app id beside the client id", client_line, format!("{client_line}          app-id: ${{{{ vars.SIBLING_JUDGE_APP_ID }}}}\n"), "the token step's inputs"),
         ("credentials kept", "          persist-credentials: false\n", "          persist-credentials: true\n".into(), "checkout `persist-credentials` is not `false`"),
         ("a shallow beta", "          fetch-depth: 0\n", "          fetch-depth: 1\n".into(), "checkout `fetch-depth` is not `0`"),
         ("the head checked out", "          ref: refs/heads/${{ steps.line.outputs.line }}\n", "          ref: ${{ github.event.workflow_run.head_sha }}\n".into(), "checkout `ref` is not `refs/heads/${{ steps.line.outputs.line }}`"),

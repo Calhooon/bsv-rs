@@ -1,0 +1,14 @@
+{
+  "conclusion": "success",
+  "event": "merge_group",
+  "head_branch": "gh-readonly-queue/main/pr-7-929f8209d40f77f4abc622a499c93a83babdbe64",
+  "head_repository": {
+    "id": 1189676804
+  },
+  "head_sha": "2ffea6db159f6b6c47a24e778fb9ef40cf6b1c7d",
+  "id": 1,
+  "path": ".github/workflows/sibling-run.yml",
+  "pull_requests": [],
+  "run_attempt": 1,
+  "status": "completed"
+}

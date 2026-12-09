@@ -198,13 +198,16 @@ a step of the required `checks` job since the small gates were bundled
 The node oracle's judge (#97) runs beside `ci.yml` on a pull request into
 the judge's line: `main` once `main`'s history contains the commit
 `ONE_LINE_COMMIT` (`d3aec0f0`, tagged `v0.9.0-beta.13`, a commit of `beta`
-that only the minor's merge brings to `main`), else `beta` (today `beta`),
+that only the minor's merge brings to `main`), else `beta` (today `main`),
 read on `main`'s branch by git at stage R and by GitHub's comparison in the
 script, a refusal where neither answer reads. `sibling-run.yml` (stage R, no secret) uploads the raw
 output and `sibling-judge.yml`, the trampoline on `main`, judges it with the
-line's files and posts the App's check `sibling-judge`, required by no
-protection yet (`RELEASING.md` step 25; `tests/sibling/CLAUDE.md`, "The line";
-`tests/arch_ci_sibling_judge_97.rs`).
+line's files and posts the App's check `sibling-judge`, a required check of
+`main`, reported on a pull request's head and on a group's head (`RELEASING.md`
+step 25; `tests/sibling/CLAUDE.md`, "The line"; `tests/arch_ci_sibling_judge_97.rs`).
+A group of `main`'s merge queue runs stage R too (`merge_group`), and the judge judges
+it by the pull request's rules against the group's base and posts the check on the
+group's head (`tests/sibling/CLAUDE.md`, "A group of main's merge queue").
 Benchmark regression comparisons skip tag refs and remain on branch dispatches;
 the tag still builds the benchmarks and collects the scoreboard.
 
