@@ -505,3 +505,10 @@ witnesses serve T2 (verifiable evidence) and T5 (fewer trusted claims); Cargo
 requirements and semver lints serve T4 (executable rules); CI and reproducible
 commands serve T6 (executable). These are design connections, not claims of
 chain or script verification by this lane.
+
+## Notes moved from the root guide
+
+The root `CLAUDE.md`'s section "Downstreams to keep in mind" kept these two notes beside this document's tables; they stand here as they were written, each with its date, save their referents, which are adjusted to this page:
+
+- The LOW workers have no row in this document's tables (the pin table under "Rust consumers" and "App trees"): `~/bsv/bsv-low/workers/low-watchtower` (`wallet`, `auth`, `transaction`, `wasm`), `low-monitor` (`transaction`, `wasm`) and `crates/low-tower-key`, kept as the root guide's section "Downstreams to keep in mind" named them (not checked on 2026-11-14).
+- Local clones, for the grep the root guide's section "Downstreams to keep in mind" asks in its last sentence (grep their `Cargo.toml`s and their code before you publish): the host that held the clones on 2026-11-14 held `~/bsv/bsv-overlay-cloudflare`, `~/bsv/rust-message-box`, `~/bsv/bsv-middleware-cloudflare`, `~/bsv/bsv-middleware-rs` and `~/bsv/chaintracks-cloudflare`; `~/bsv/bsv-middleware-cloudflare-public` and `~/bsv/rust-chaintracks`, the two paths that section named until then, are no folder there (the table's rows are `bsv-middleware-cloudflare`, `bsv-middleware-rs` and `chaintracks-cloudflare`).
