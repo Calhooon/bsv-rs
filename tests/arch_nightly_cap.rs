@@ -1142,14 +1142,13 @@ fn a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705() {
     let plan = read(".github/scripts/nightly_mutants.py");
     assert!(plan.contains("planner.add_argument(\"--probe\""));
     // #1183's fold: a probe of a file is cut into shards by its mutants, listed as a diff's.
-    assert!(plan.contains(
-        "        probe_mutants = {s: probe_listing(repo, s, f, result[\"surface_tests\"][s],"
-    ));
+    assert!(plan
+        .contains("        entries = {s: probe_entries(repo, s, f, result[\"surface_tests\"][s],"));
     let gone = nightly.replacen("      probe_file:\n", "      probe:\n", 1);
     assert!(probe_errors(&gone).contains(&"nightly.yml: no `probe_file` dispatch input".to_owned()));
     let on = nightly.replacen(
-        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep each expected within 40 minutes at its surface's minutes a mutant, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
-        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in as many shards as keep each expected within 40 minutes at its surface's minutes a mutant, a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file (a mutant the tool lists twice judged once) in as many shards as end each one's stage one within 30 minutes of its 60-minute job by the worst recorded stage-one costs, every mutant judged in stage one before stage two or a lone re-run starts and each confirmation run only where it fits before the shard's 50-minute stop (a survivor it leaves SURVIVED STAGE ONE, NOT CONFIRMED, a timeout TIMEOUT, NOT RE-RUN, each red and named), at most 12 runner-hours of shards unless probe_runner_hours raises it, 12 at once (past the bound a share of each surface's shards, every mutant left out named), a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file (a mutant the tool lists twice judged once) in as many shards as end each one's stage one within 30 minutes of its 60-minute job by the worst recorded stage-one costs, every mutant judged in stage one before stage two or a lone re-run starts and each confirmation run only where it fits before the shard's 50-minute stop (a survivor it leaves SURVIVED STAGE ONE, NOT CONFIRMED, a timeout TIMEOUT, NOT RE-RUN, each red and named), at most 12 runner-hours of shards unless probe_runner_hours raises it, 12 at once (past the bound a share of each surface's shards, every mutant left out named), a shard that does not finish red and named (#1183), with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
         1,
     );
     assert_eq!(

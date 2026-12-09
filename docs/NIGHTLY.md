@@ -418,8 +418,9 @@ as it holds any other.
 default) names one measured file: the plan's mode is `probe`, the file alone,
 the reach rule and the record unread and the lockfile resolved in the pin job.
 The plan counts the file's mutants by the shard's own command with `--list`
-alone, nothing built, and cuts them into shards as a probe of a diff's are (at
-most `probe_shard_mutants` a shard, #1183; a file of no mutant no shard,
+alone, nothing built, and cuts them into shards as a probe of a diff's are (each
+shard's stage one inside half its job by the worst recorded stage-one costs,
+`probe_count`, #1183; a file of no mutant no shard,
 the score green and saying so); the score job judges the shards as a night's,
 names red every shard of the plan that did not run to its end, as a probe of a
 diff's (below), reads the floors where the measured commit holds them (below,
@@ -448,42 +449,108 @@ green there with nothing built. Otherwise the plan (`--probe-base`, mode `probe`
 the diff beside `plan.json` with its digest and counts each surface's mutants
 on it (and the `rest` surface's, below) by the shard's own command with
 `--in-diff` and `--list` alone, nothing built (about two seconds a surface),
-then gives each surface as many shards as keep each expected within 40
-minutes at the surface's minutes a mutant (`PROBE_MINUTES_PER_MUTANT`,
-`probe_shard_mutants`, #1183) and none to a surface the diff gives no mutant.
-A probe's shard is bounded at 60 minutes, and sized for 40, the third left to
-a slower runner. The figure is a budget of minutes a mutant and not one count
-for every surface because a shard's cost is its mutants': a mutant stage one
-leaves alive, or one that times out, runs the whole set (about 20 minutes a
-time on the BEEF surface), so the same count is an hour on one surface and a
-quarter of it on another. Each surface's figure is the larger of the slowest
-probe shard recorded and the surface's own rate in the last complete
-measurement in `docs/census` (`derived_shards`' `per_mutant`, which the
-scripts' tests hold the table to), whole job minutes over mutants so the setup
-is inside. The slowest probe shard recorded is run 48208014598's: the diff's
-126 BEEF mutants cut into four shards of 32, 32, 31 and 31 (at most 40 a shard
-until then) ended in 44, 21 and 50 minutes, and shard 0/4 was cancelled at the
-hour with its 32 mutants unfinished, so at least 1.875 minutes a mutant; the
-substrates surface's measured 2.19 is the one above it, and the `rest` surface,
-which spans every module, takes the largest. At 1.875 a shard holds 21 mutants
-(39.4 minutes), so that range is six shards of 21; at 2.2, 18. Before that,
-run 48090593272 ran 42 BEEF mutants in 48 minutes, and a diff's 126 BEEF
-mutants in one shard (runs 48073817919 and 48090627157) were cancelled at the
-hour with none run. Each shard lists its
+then gives each surface as few round-robin shards as end each one's stage one
+within half its job, by the worst recorded stage-one costs (`probe_count`,
+`probe_stage_one_seconds`, #1183), and none to a surface the diff gives no
+mutant. A shard's stage one is charged its listings, one baseline for each of
+its distinct stage-one sets, every mutant at the worst recorded mean of a
+shard's stage-one mutants, and the recorded worst share of timeouts (2 of 18)
+at the timeout's cost (`PROBE_RECORDED_SECONDS`, `PROBE_TIMEOUT_SHARE`; a
+surface with no record of a cost takes the dearest recorded). The plan reads
+each surface's listing for it (`probe_slots`): shard `i` of `n` holds the
+listing's positions `i`, `i + n`, ..., so a shard's sets are counted, not
+assumed.
+
+**A probe's shard judges every mutant in stage one first (#1183).** It runs its
+stage-one passes whole and writes `run.json` (`stage_one_done`) before any
+confirmation starts, so a shard that stops later loses no stage-one verdict.
+Its confirmations then take the time left before its own stop: stage two runs
+on as many of stage one's survivors as fit (`stage_two_fits`: the whole set's
+baseline, then each survivor, at the worst recorded), and each timeout's lone
+re-run only where the most it can take fits (`rerun_fits`,
+`probe_rerun_seconds`: the whole set's baseline, the mutant's build, its tests
+to their limit). A confirmation that does not fit is not run, and one the stop
+reaches is stopped; neither takes back a stage-one verdict. The score names
+three fates apart: `MISSED`, a survivor stage two also left alive (or a
+timeout its lone re-run left alive), the only one counted under missed;
+`SURVIVED STAGE ONE, NOT CONFIRMED`, a survivor stage two did not run on (a
+candidate: its reaching rows did not catch it); and `TIMEOUT, NOT RE-RUN`. The
+probe is red while a survivor is not confirmed or a timeout not re-run, each
+named; a `MISSED` mutant is listed for a reader and fails nothing in a probe of a diff, as before (a probe of a file still judges its floors). A
+survivor an unfinished shard did not confirm is never counted as missed. The totals line
+says the mutants judged at stage one, missed (confirmed), not confirmed,
+timeouts not re-run and not judged.
+
+The job's limit is 60 minutes and the shard's stop 50, derived in one place
+(`PROBE_JOB_TIMEOUT_MINUTES`, `PROBE_SHARD_DEADLINE_MINUTES`): the job's limit
+less the setup before the run step, the grace a stopped pass is given and the
+package and upload after it. Stage one fits inside the first half by the plan,
+so the 60 minutes the earlier probes held suffice; the confirmations get the
+rest. On `rest` one survivor's stage two fits after a full stage one (623 plus
+565 seconds), two do not, and no lone re-run fits (up to 44 minutes by its
+worst): such a shard names them, and the reader dispatches a probe of the
+files concerned (`probe_file`) or reads the candidates.
+
+Until #1183's reshape a probe's shard was sized by a mean (40 minutes at a
+surface's minutes a mutant, 1.875 on BEEF, 2.2 on `rest`), bounded at 60.
+Three probes in a row lost most of their shards at the hour (runs 48262521729,
+48262526165 and 48262530615, 2026-12-09): of 835 mutants listed, their score
+jobs counted 818 outcomes (the `Caught, missed, timeout, unviable` lines: 124,
+319 and 375), the missed among them survivors of stage one that stage two never
+reached. They printed stage one caught 103, 270 and 228, stage two 0, 0 and 3,
+the lone re-runs 0, 0 and 0: stage one had run in every shard, and the hours
+went to the confirmations. A stage-one pass costs
+42 seconds a mutant on the mean (79 at worst), but a survivor's stage two runs
+the whole set (on `rest` a 10-minute baseline, then up to 9.4 minutes a
+survivor, and one shard of 18 had 8 survivors), and a timeout with its lone
+re-run costs 26 to 38 minutes. `.github/scripts/fixtures/nightly_mutants/probe_replay.json`
+holds every mutant's recorded seconds and the entries the tool listed twice,
+which `ProbeReplayOfThreeRuns1183` replays through the plan and the shard's
+shape. Under the default bound of 12 runner-hours:
+
+| run | shards | longest job (min) | mutants with a stage-one verdict | left out, each named | duplicates dropped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 48262521729 | 7 | 31 | 126 | 0 | 0 |
+| 48262526165 | 12 | 45 | 120 | 147 | 64 |
+| 48262530615 | 12 | 51 | 108 | 270 | 0 |
+
+Under a bound the dispatch's `probe_runner_hours` raises to 48, none is left
+out: 7, 27 and 44 shards, the longest job 54 minutes, every one of the 771
+mutants (835 less 64 duplicates) with its stage-one verdict.
+
+**A mutant the tool lists twice is judged once (#1183).** cargo-mutants lists a
+source compiled under two module paths (`src/primitives/mod.rs` compiles
+`bignum_engine.rs` as `bignum_engine` and `bignum_engine_big`) once a path, two
+entries the same in every field; run 48262526165 ran 64 such mutants twice. The
+plan counts each once by its file, line, column and replacement
+(`mutant_key`, `kept_entries`) and says how many it dropped; the shard holding
+the later copy drops it (`drop_twins`, reading the surface's whole listing), and
+the shard holding the first runs it in a pass of its own by the first of two
+slices of the tool's listing (`HALVES`: `--sharding slice --shard 0/2`), since
+the tool lists every first copy ahead of every second. Each shard lists its
 candidates by cargo-mutants' own `--in-diff` of the diff (27.1.0), one of the
-round-robin shards of that listing, then runs the two stages and the lone
-re-run as a night's shard does. The score job lists each missed mutant (its
+round-robin shards of that listing. The score job lists each missed mutant (its
 file, the lines of its span, the mutation and the stage whose set it survived)
 with the counts, sums each surface's shards (its mutants on the diff, its
 shards, caught, missed, timeout and unviable), judges no floor (the floors
-judge complete runs alone), checks that each shard ran on the plan's diff by
-its digest, and is red only on missing or broken evidence: a shard of the plan
-that did not run to its end (no evidence, a record stopped by its deadline, or
-one without the `finished` mark a shard writes when it ends, which a job
-cancelled or timed out at its limit never writes) is named red with the count
-of its mutants not judged (`CANCELLED` where its job ended first, `NOT JUDGED`
-where its own deadline stopped it), its files read `UNFINISHED`, the finished
-shards' scores printed beside it, and the probe never reads as nothing missed.
+judge complete runs alone), and checks that each shard ran on the plan's diff
+by its digest. A shard of the plan that did not run to its end (no evidence, a
+record stopped by its deadline, one a pass of which failed its unmutated
+baseline, named with the tests that failed, or one without the `finished` mark
+a shard writes when it ends, which a job cancelled or timed out at its limit
+never writes) is named red with the count of its mutants without a stage-one
+verdict (`CANCELLED` where its job ended first, `NOT JUDGED` where its own stop
+or a failed baseline did), its files read `UNFINISHED`, every verdict it wrote
+scored beside the finished shards', and the probe never reads as nothing
+missed. A pass whose baseline failed does not stop the shard: its other passes
+and its confirmations run.
+
+**The tool is built once a run (#1183).** The pin job builds cargo-mutants from
+its versioned source at `CARGO_MUTANTS_VERSION` (27.1.0, the pin `ci.yml`'s
+`checks` job installs) and carries the binary to every shard in the plan's
+artifact; a shard installs it, refuses any other version, and builds nothing.
+Each shard built it until then, 83 seconds on the mean (60 to 102) on the three
+probes' shards.
 
 **The floors at an older commit.** The score step reads the floors from the
 measured commit's `docs/ratchets/tree.json`. A commit older than the record's
@@ -569,12 +636,12 @@ secrets (the dependents' read token, the bench's corpus token), skip under
 either probe.
 
 A probe holds one slot a shard of its plan (each surface's, the `rest`
-surface's among them, at most its `probe_shard_mutants` a shard), and its shards run at
+surface's among them, each cut so its stage one fits half its job), and its shards run at
 most the run's `max_parallel` at once (the window's figure, or the dispatch's
 `heavy_max_parallel`), split into the window's waves and a tail as a night's
-are. The count of its shards has no bound of its own: a probe of more mutants
-takes more waves and so longer, never more of the nightly's slots than its
-`max_parallel` gives it. A full run's
+are. The count of its shards is bounded by its runner minutes (below): a probe
+of more mutants than they hold is cut and names what it leaves out, and never
+takes more of the nightly's slots than its `max_parallel` gives it. A full run's
 concurrency group is the dispatched ref's (`nightly-<ref>`), one run at a time,
 never cancelled in progress. A probe's group carries the head it measures and
 its file after a space (`nightly-<ref> probe <head> <file>`: its `probe_head`,
@@ -589,17 +656,36 @@ shared the full run's group, so a third dispatch cancelled the second while
 both waited behind the first (run 46545563679, 2026-12-01). A third dispatch of
 one head and file still cancels that pair's pending second.
 
-A probe's shard and its tail are bounded at 60 minutes (`timeout-minutes`), a
-full run's at 360. The green probes of 2026-11-30 held their shard 8 to 15
-minutes (whole runs 12 to 18); one held its shard past ninety minutes on 49
-survivors of stage one, each running the whole set for about 222 seconds. Sixty
-is four times the longest green probe and ends such a probe inside the hour;
-a timed-out probe's evidence is what its upload step reached, and the score
-names the shard red (#1183). A probe, of a diff or of a file, is cut into
-shards each expected within 40 minutes at its surface's minutes a mutant
-(`PROBE_MINUTES_PER_MUTANT`, above), so a shard is expected inside the hour
-whatever the size of its diff or file; a shard whose mutants run slower than
-that still ends at the hour, named red, its mutants not judged.
+A probe's shard and its tail are bounded at 60 minutes (`timeout-minutes`,
+`PROBE_JOB_TIMEOUT_MINUTES`, which the scripts' tests pin to the workflow's
+literal), a full run's at 345. The shard stops itself before that: `run` takes, for
+a probe's plan, the smaller of the step's `--deadline-minutes` and
+`PROBE_SHARD_DEADLINE_MINUTES`, which is derived from the job's limit in one
+place (60 less 5 minutes of setup before the run step, the 2 a stopped pass is
+given to end, and 3 for the package and the upload: 50). A confirmation the stop
+reaches is stopped and named (above); a shard its stop reaches inside stage one,
+which the plan's sizing keeps it from, writes its record with `not_judged`, every
+mutant of it without a stage-one verdict by name, and its package and upload
+still run, so the score names the shard `NOT JUDGED` with those mutants; a shard
+whose job is cancelled is still named `CANCELLED`.
+
+**A probe's runner minutes are said before a shard starts, and bounded.** The
+plan writes `probe_runner_minutes` (its shards and their job limits in all,
+the bound and why) and prints them with the shards' line. The bound,
+`PROBE_RUNNER_MINUTES`, is 12 runner-hours by default (12 shards of 60
+minutes), which cuts two of the three recorded diffs (their plans take 7, 27
+and 44 shards); the dispatch's `probe_runner_hours` raises it for one run, to at
+most 96 (`probe_runner_bound`), and a plan without a probe refuses it. A
+probe's shard jobs run at most 12 at once (`PROBE_MAX_PARALLEL`), whatever the
+window's figure or `heavy_max_parallel` gives. A probe past its bound is cut,
+not refused: it keeps a share of each surface's
+round-robin shards from shard 0 (one each to begin with, then by each surface's
+shards), so what it keeps of a surface is a uniform sample of its mutants, and
+`probe_left_out` names every mutant it leaves out by the tool's own listing
+(the i-th mutant listed is shard i mod n's), printed `LEFT OUT by the bound`
+on the scoreboard. A refusal would tell a reader nothing of a large diff; the
+sample tells them its survivors' share and names what was not run, which a
+probe of the files the reader cares for can then measure.
 
 The lone re-runs use copied source trees, with `--in-place` absent; the stages
 run in place (above). Both copies and build products are under the runner's
@@ -1243,7 +1329,7 @@ with no two-stage measurement plans each surface's count from its set as it stan
 were stopped is refused by name (no fixed minutes to plan from).
 
 A shard never runs to the runner's limit: the mutants job's `timeout-minutes` is
-345 (60 under a probe), and the run step's `--deadline-minutes 315` stops the
+345 (120 under a probe), and the run step's `--deadline-minutes 315` stops the
 shard ahead of it: it stops the pass in progress (an interrupt to cargo-mutants, which puts
 back a source it mutates in place and ends its tests, then after two minutes a kill
 of the pass's whole session, so no test it started runs on into the package step)
