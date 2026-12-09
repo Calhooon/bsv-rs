@@ -115,6 +115,11 @@ Benchmarks for script parsing, template construction, signing, and serialization
 - `Script::from_hex (P2PKH)` - Parse P2PKH script from hex string
 - `Script::from_binary (P2PKH)` - Parse P2PKH script from binary
 - `Script::from_asm (P2PKH)` - Parse P2PKH script from ASM string
+- `Script::chunks (10,000 one-byte opcodes)` - The chunk parse of a script never parsed, 10,000 `OP_NOP` (the parse alone on the clock: the script is built in the setup and dropped after the timing; #601 step 6)
+- `Script::chunks (1,000 pushes of 32 bytes)` - The same parse over 1,000 direct pushes
+- `Script::truncated_push (1,000 pushes of 32 bytes)` - The truncated-push walk over those pushes, no chunk built
+- `Script::chunks (1,000 OP_PUSHDATA1 pushes of 100 bytes)`, and the same for `OP_PUSHDATA2` and `OP_PUSHDATA4` - The chunk parse over 1,000 length-prefixed pushes of each form (the cursor's `OP_PUSHDATA1/2/4` arm)
+- `Script::truncated_push (1,000 OP_PUSHDATA1 pushes of 100 bytes)`, and the same for `OP_PUSHDATA2` and `OP_PUSHDATA4` - The truncated-push walk over those pushes, no chunk built
 
 #### Script Type Detection
 - `is_p2pkh` - Detect P2PKH script type

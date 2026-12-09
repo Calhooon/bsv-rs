@@ -1,6 +1,8 @@
-//! Index arithmetic shared by the two script-chunk walkers (`parse_chunks` in
-//! `script.rs` and `truncated_push_index` in `script_bytes.rs`) so that no push arm ever forms
-//! `pos + declared` — a sum that wraps a 32-bit `usize` when an `OP_PUSHDATA4`
+//! Index arithmetic of the script cursor (`cursor.rs`, the one walk the chunk
+//! parse and `truncated_push_index` stand on since #601 step 6) so that no push arm forms
+//! `pos + declared` before the bytes remaining have bounded it (the cursor's
+//! whole push alone forms it, after `push_overflows` answered false): unchecked,
+//! the sum wraps a 32-bit `usize` when an `OP_PUSHDATA4`
 //! declares a length near `u32::MAX`, reversing the data slice and aborting the
 //! process on the `wasm32` production target (a crafted five-byte script).
 //! `pos <= length` is a walker invariant and `declared` is the push length read
@@ -10,7 +12,9 @@
 
 /// An index type a push length is bounded in. `bytes_left` is a saturating
 /// subtraction, the bytes a buffer still holds at a position.
-pub(crate) trait PushIndex: Copy + Ord + core::ops::Add<Output = Self> {
+pub(crate) trait PushIndex:
+    Copy + Ord + core::ops::Add<Output = Self> + core::ops::Sub<Output = Self>
+{
     /// `self` minus `rhs`, never below zero.
     fn bytes_left(self, rhs: Self) -> Self;
 }
@@ -42,10 +46,15 @@ pub(crate) fn push_end<I: PushIndex>(length: I, pos: I, declared: I) -> I {
 /// Whether a push of `declared` bytes starting at `pos` runs past `length`.
 /// Compares `declared` with the bytes remaining rather than forming
 /// `pos + declared`. Equal to `pos + declared > length` for every push that
-/// fits the index type.
+/// fits the index type and starts inside the script (`pos <= length`). `pos`
+/// is at most `length` at both of the cursor's calls (a push's body follows
+/// an opcode byte the script holds, its data follows length bytes the script
+/// holds), so the bytes remaining are a plain subtraction that cannot wrap: no
+/// clamp to zero, which a walk over whole pushes would pay at every push.
 #[inline]
 pub(crate) fn push_overflows<I: PushIndex>(length: I, pos: I, declared: I) -> bool {
-    declared > length.bytes_left(pos)
+    debug_assert!(pos <= length, "a push starts inside the script");
+    declared > length - pos
 }
 
 #[cfg(test)]
@@ -54,11 +63,11 @@ mod tests {
     use crate::script::op::OP_PUSHDATA4;
     use crate::script::Script;
 
-    // The cursor's declaration in `mod.rs` under its feature: a build that
-    // drops it fails here instead of running none of the cursor's tests.
-    #[cfg(feature = "a8-read-in-place")]
+    // The cursor's declaration in `mod.rs`, in every build since the chunk
+    // parse stands on it (#601 step 6): a build that drops it fails here
+    // instead of running none of the cursor's tests.
     #[test]
-    fn the_cursor_is_compiled_under_its_feature() {
+    fn the_cursor_is_compiled_in_every_build() {
         assert_eq!(crate::script::cursor::count_from(&[], 0, 0), 0);
     }
 

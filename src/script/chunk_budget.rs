@@ -1,4 +1,5 @@
-//! The chunk-materialisation memory budget: the walk that charges one
+//! The chunk-materialisation memory budget: the parse (over the cursor's
+//! walk, `cursor.rs`) that charges one
 //! `ScriptChunk`'s header (several times an opcode's own byte) against a
 //! budget and refuses BEFORE the push that would exceed it, so a many-opcode
 //! script's chunk-header memory is bounded by the budget in force. The push
@@ -11,12 +12,8 @@
 //! ceiling, declining past it and never answering a shorter list.
 
 use super::chunk::ScriptChunk;
+use super::cursor::{next_op, next_op_unfolded};
 use super::evaluation_error::{ScriptResource, ScriptResourceLimit};
-use super::op::{
-    OP_ENDIF, OP_IF, OP_NOTIF, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4, OP_RETURN, OP_VERIF,
-    OP_VERNOTIF,
-};
-use super::push_bounds::push_end;
 
 /// The default ceiling on the chunk-HEADER memory a `Script` materialisation
 /// may hold: `size_of::<ScriptChunk>()` per chunk (a 32-byte header native per
@@ -76,11 +73,15 @@ fn copy_push_data(
     Ok(data)
 }
 
-/// The chunk walk ([`super::Script::parse_chunks`]'s core), charging
+/// The chunk parse ([`super::Script::parse_chunks`]'s core), charging
 /// `size_of::<ScriptChunk>()` of header memory per chunk against `header_budget`
-/// and refusing BEFORE the push that would exceed it. `fold` is the reference's
-/// `#parseChunks` fold of a top-level `OP_RETURN` (`Script.ts:608-611`), off
-/// for the node's `GetOp`. Returns the chunks parsed and `Some` when it stopped
+/// and refusing BEFORE the push that would exceed it. The walk is the cursor's
+/// (`cursor::next_op`, the crate's one walk over a script's bytes, #601 step
+/// 6): this function decides no instruction boundary, it charges, reserves and
+/// copies what the cursor yields, in that order for each instruction. `fold`
+/// is the reference's `#parseChunks` fold of a top-level `OP_RETURN`
+/// (`Script.ts:608-611`), off for the node's `GetOp`. Returns the chunks parsed
+/// and `Some` when it stopped
 /// early: the bounded doors (`chunks_within`) turn it into a decline and drop
 /// the partial walk; with no ceiling (`usize::MAX`) only an allocator refusal
 /// stops it, which the accessors treat as the allocation failure it is.
@@ -89,130 +90,69 @@ pub(crate) fn parse_chunks_within(
     fold: bool,
     header_budget: usize,
 ) -> (Vec<ScriptChunk>, Option<ScriptResourceLimit>) {
+    // The fold is chosen once, before the walk: each setting has a loop of its
+    // own, so no instruction of a long script tests it (the no-data arm's loop
+    // is the parse's hot loop; #601 step 6's measurement read it 15 percent
+    // slower at one placement of the code and level at another).
+    if fold {
+        parse_walk::<true>(bytes, header_budget)
+    } else {
+        parse_walk::<false>(bytes, header_budget)
+    }
+}
+
+/// [`parse_chunks_within`]'s walk for one setting of the fold, `FOLD`.
+fn parse_walk<const FOLD: bool>(
+    bytes: &[u8],
+    header_budget: usize,
+) -> (Vec<ScriptChunk>, Option<ScriptResourceLimit>) {
     let unit = core::mem::size_of::<ScriptChunk>();
     let mut chunks: Vec<ScriptChunk> = Vec::new();
     let mut header_mem: usize = 0;
-    let length = bytes.len();
     let mut pos = 0;
-    let mut in_conditional_block = 0i32;
+    let mut depth = 0i32;
 
-    while pos < length {
-        let op = bytes[pos];
-        pos += 1;
-
-        // Handle OP_RETURN outside conditional blocks
-        if fold && op == OP_RETURN && in_conditional_block == 0 {
-            if let Some(limit) = reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget) {
-                return (chunks, Some(limit));
+    loop {
+        let read = if FOLD {
+            next_op(bytes, pos, &mut depth)
+        } else {
+            next_op_unfolded(bytes, pos, &mut depth)
+        };
+        let Some(op) = read else {
+            break;
+        };
+        // In each arm the header is charged and its slot reserved before the
+        // chunk is written, and before any byte of a push is copied, so a
+        // refusal comes before the allocation it would need.
+        match op.data {
+            // An instruction that carries no data is its opcode alone: its
+            // chunk is written directly, so no data vector is built or moved
+            // for it (the common instruction of a long script).
+            None => {
+                if let Some(limit) =
+                    reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget)
+                {
+                    return (chunks, Some(limit));
+                }
+                chunks.push(ScriptChunk::new_opcode(op.op));
             }
-            let data = if pos < length {
-                match copy_push_data(&bytes[pos..], header_budget, header_mem) {
-                    Ok(data) => Some(data),
+            // The cursor's range lies inside the script (`pos < next <=
+            // length`), so `get` always answers; an empty slice is what a
+            // range that did not would copy, never a panic.
+            Some(range) => {
+                if let Some(limit) =
+                    reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget)
+                {
+                    return (chunks, Some(limit));
+                }
+                let src = bytes.get(range).unwrap_or(&[]);
+                match copy_push_data(src, header_budget, header_mem) {
+                    Ok(data) => chunks.push(ScriptChunk::new(op.op, Some(data))),
                     Err(limit) => return (chunks, Some(limit)),
                 }
-            } else {
-                None
-            };
-            chunks.push(ScriptChunk::new(op, data));
-            break;
+            }
         }
-
-        // Track conditional blocks
-        if op == OP_IF || op == OP_NOTIF || op == OP_VERIF || op == OP_VERNOTIF {
-            in_conditional_block += 1;
-        } else if op == OP_ENDIF {
-            in_conditional_block -= 1;
-        }
-
-        // Handle push operations
-        if op > 0 && op < OP_PUSHDATA1 {
-            let len = op as usize;
-            let end = push_end(length, pos, len);
-            if let Some(limit) = reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget) {
-                return (chunks, Some(limit));
-            }
-            let data = match copy_push_data(&bytes[pos..end], header_budget, header_mem) {
-                Ok(data) => data,
-                Err(limit) => return (chunks, Some(limit)),
-            };
-            chunks.push(ScriptChunk::new(op, Some(data)));
-            pos = end;
-        } else if op == OP_PUSHDATA1 {
-            let len = if pos < length { bytes[pos] as usize } else { 0 };
-            // .min(length): a bare trailing 0x4c (truncated PUSHDATA1)
-            // previously advanced pos past the buffer and PANICKED on the
-            // start>end slice below; truncated script bytes must never panic
-            // (conformance regression script-012; PUSHDATA2/4 arms already
-            // clamp).
-            pos = (pos + 1).min(length);
-            let end = push_end(length, pos, len);
-            if let Some(limit) = reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget) {
-                return (chunks, Some(limit));
-            }
-            let data = match copy_push_data(&bytes[pos..end], header_budget, header_mem) {
-                Ok(data) => data,
-                Err(limit) => return (chunks, Some(limit)),
-            };
-            chunks.push(ScriptChunk::new(op, Some(data)));
-            pos = end;
-        } else if op == OP_PUSHDATA2 {
-            let b0 = if pos < length { bytes[pos] as usize } else { 0 };
-            let b1 = if pos + 1 < length {
-                bytes[pos + 1] as usize
-            } else {
-                0
-            };
-            let len = b0 | (b1 << 8);
-            pos = (pos + 2).min(length);
-            let end = push_end(length, pos, len);
-            if let Some(limit) = reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget) {
-                return (chunks, Some(limit));
-            }
-            let data = match copy_push_data(&bytes[pos..end], header_budget, header_mem) {
-                Ok(data) => data,
-                Err(limit) => return (chunks, Some(limit)),
-            };
-            chunks.push(ScriptChunk::new(op, Some(data)));
-            pos = end;
-        } else if op == OP_PUSHDATA4 {
-            let b0 = if pos < length {
-                u32::from(bytes[pos])
-            } else {
-                0
-            };
-            let b1 = if pos + 1 < length {
-                u32::from(bytes[pos + 1])
-            } else {
-                0
-            };
-            let b2 = if pos + 2 < length {
-                u32::from(bytes[pos + 2])
-            } else {
-                0
-            };
-            let b3 = if pos + 3 < length {
-                u32::from(bytes[pos + 3])
-            } else {
-                0
-            };
-            let len = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) as usize;
-            pos = (pos + 4).min(length);
-            let end = push_end(length, pos, len);
-            if let Some(limit) = reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget) {
-                return (chunks, Some(limit));
-            }
-            let data = match copy_push_data(&bytes[pos..end], header_budget, header_mem) {
-                Ok(data) => data,
-                Err(limit) => return (chunks, Some(limit)),
-            };
-            chunks.push(ScriptChunk::new(op, Some(data)));
-            pos = end;
-        } else {
-            if let Some(limit) = reserve_chunk(&mut chunks, &mut header_mem, unit, header_budget) {
-                return (chunks, Some(limit));
-            }
-            chunks.push(ScriptChunk::new_opcode(op));
-        }
+        pos = op.next;
     }
 
     (chunks, None)

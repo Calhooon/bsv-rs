@@ -237,7 +237,7 @@ impl Spend {
 
     /// The instruction count of the active `Chunks` script, for `op_return`'s
     /// top-level jump (the chunk path, and every feature-off build). A `Bytes`
-    /// program never reaches this (its jump reads [`Spend::active_source_bytes`]
+    /// program never reaches this (its jump reads `Spend::active_source_bytes`
     /// first); it answers 0 to stay total.
     pub(super) fn active_chunk_len(&self) -> usize {
         match self.active_program() {

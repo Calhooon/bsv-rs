@@ -1,41 +1,72 @@
-//! A crate-private cursor that reads a script's instructions in place.
+//! A crate-private cursor that reads a script's instructions in place: the
+//! crate's one walk over a script's bytes.
 //!
-//! Step 1 of #601 (`docs/a8/design-601-read-in-place.md`), behind the unstable
-//! `a8-read-in-place` feature. This module is PURELY ADDITIVE: nothing on the
-//! verify path reads it yet (the interpreter is wired onto it at step 3), so its
-//! functions are exercised only by the equivalence property below until then.
-//! With the feature off the module is not compiled: nothing it adds is in the
-//! default build.
+//! #601 (`docs/a8/design-601-read-in-place.md`). Built at step 1 behind the
+//! unstable `a8-read-in-place` feature and read by the interpreter's `Bytes`
+//! program since step 3; since step 6 the chunk parse stands on it too
+//! (`chunk_budget::parse_chunks_within`, and through it `Script::parse_chunks`,
+//! and `Script::truncated_push`), so the module is compiled in every build and
+//! no second loop decides where an instruction begins or ends. With the feature
+//! off only the instruction read ([`next_op`], [`next_op_unfolded`]) is
+//! compiled; `count_from` and `push_only` are the interpreter's `Bytes`
+//! program's and are built with the feature (and for the unit tests and the
+//! test doors).
 //!
-//! `next_op` walks as the chunk parse walks (`chunk_budget::parse_chunks_within`
-//! with its `OP_RETURN` fold on, the reference's `#parseChunks`): the node's
-//! `GetOp` (bitcoin-sv v1.2.3 `6504a3aff`, `src/script/script.h:140-198`) for the
-//! instruction boundaries, with this crate's two existing readings kept: the
-//! lexical IF depth with no floor and the top-level `OP_RETURN` taking the rest
-//! of the script as its data (#634), and a push cut short by the end of the
-//! script read as a shorter push flagged `truncated` (the lenient parse the
+//! `next_op` is the node's `GetOp` (bitcoin-sv v1.2.3 `6504a3aff`,
+//! `src/script/script.h:140-198`) for the instruction boundaries, with this
+//! crate's two readings kept: the lexical IF depth with no floor and the
+//! top-level `OP_RETURN` taking the rest of the script as its data (#634, the
+//! reference's `#parseChunks`), and a push cut short by the end of the script
+//! read as a shorter push flagged `truncated` (the lenient parse the
 //! TypeScript SDK keeps; the node's `GetOp` returns false and the interpreter
-//! fails the script where its walk reaches such a push). It is not
-//! `spend::script_code`'s `next_op`, the node's `GetOp2` unfolded, which refuses
-//! a push cut short. Its arithmetic is
+//! fails the script where its walk reaches such a push).
+//! `next_op_unfolded` is the same read with no `OP_RETURN` fold, for the one
+//! caller that reads the rest after a fold (`script_asm.rs`). It is not
+//! `spend::script_code`'s `next_op`, the node's `GetOp2` for `FindAndDelete`,
+//! which refuses a push cut short and keeps the bytes after a failed read: a
+//! walk of other rules, kept beside the bytes it deletes from. The original
+//! digest's scriptCode walk (`primitives::bsv::sighash::dispatch`, `GetOp2`)
+//! and the pay-to-script-hash step's push read (`p2sh_redeem::last_push`, a
+//! cut push no push) keep theirs for the same reason. The cursor's arithmetic is
 //! [`push_bounds`](super::push_bounds)' (`push_end`, `push_overflows`), so a
 //! length near `u32::MAX` cannot wrap a 32-bit `usize` on the `wasm32` target.
-//! [`count_from`] and [`push_only`] drive the one `next_op` walk with no body
-//! read, so no second loop can drift from it; the equivalence property pins all
-//! three against the chunk parse (`Script::chunks`, `truncated_push`,
-//! `is_push_only`), the oracle the flag-off verify path keeps.
-
-// Step 1 is purely additive: these are wired into the interpreter at step 3 of
-// #601 and are exercised only by the equivalence property until then.
-#![allow(dead_code)]
+//! A whole push alone forms its next position by additions, the direct push's
+//! `body + declared` and an `OP_PUSHDATA1/2/4`'s `body + header + declared`,
+//! after `push_overflows` has held the sum inside the script; the clamps are
+//! the cut pushes', in cold arms (`cut_push_end`, `cut_pushdata`), so a walk
+//! over pushes of any form waits on no clamp; the top-level `OP_RETURN` fold is
+//! a cold arm too (`fold_return`), so the walk keeps it a branch. The check
+//! itself pays no clamp: a push's body and an `OP_PUSHDATA1/2/4`'s data each
+//! start inside the script, so `push_overflows` reads the bytes remaining by a
+//! plain subtraction (on x86-64 a clamp to zero there cost each `OP_PUSHDATA1`
+//! push of a walk one instruction more than the walk of before).
+//! `count_from` and `push_only` drive the one `next_op` walk with no body
+//! read. The equivalence property (`cursor_tests.rs`) pins the walk against
+//! the chunk parse built on it, and `tests/script_parse_on_cursor_601.rs` and
+//! the fuzz target `fuzz_script_parse_before` pin that parse against the walk
+//! as it stood before step 6, kept as the oracle in
+//! `fuzz/fuzz_targets/support/chunk_walk_before_601.rs`, which shares no code
+//! with this module.
 
 use core::ops::Range;
 
+#[cfg(any(test, feature = "a8-read-in-place"))]
+use super::op::OP_16;
 use super::op::{
-    OP_16, OP_ENDIF, OP_IF, OP_NOTIF, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4, OP_RETURN,
-    OP_VERIF, OP_VERNOTIF,
+    OP_ENDIF, OP_IF, OP_NOTIF, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4, OP_RETURN, OP_VERIF,
+    OP_VERNOTIF,
 };
 use super::push_bounds::{push_end, push_overflows};
+
+// The conditional opcodes are six consecutive values, the four openers, then
+// OP_ELSE, then OP_ENDIF: `read_op`'s one range test and the depth change it
+// reads from the offset rest on that order.
+const _: () = assert!(
+    OP_NOTIF == OP_IF + 1
+        && OP_VERIF == OP_IF + 2
+        && OP_VERNOTIF == OP_IF + 3
+        && OP_ENDIF == OP_IF + 5
+);
 
 /// One instruction read in place from a script's bytes, the cursor's yield for
 /// a single `GetOp`.
@@ -64,7 +95,23 @@ pub(crate) struct Op {
 /// rule (up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/`OP_VERNOTIF`, down on `OP_ENDIF`,
 /// no floor), as `Script::parse_chunks` tracks `in_conditional_block`. Returns
 /// `None` at or past the end of the script.
+#[inline]
 pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
+    read_op(bytes, pos, depth, true)
+}
+
+/// [`next_op`] with no fold: an `OP_RETURN` is an opcode that carries no data
+/// at every depth, as the node's `GetOp` reads it. For the rest of a script
+/// after a folded `OP_RETURN` (`script_asm.rs`), where no second fold applies.
+#[inline]
+pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
+    read_op(bytes, pos, depth, false)
+}
+
+/// The one instruction read both doors share. `fold` is the top-level
+/// `OP_RETURN` rule, on for [`next_op`] and off for [`next_op_unfolded`].
+#[inline(always)]
+fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> {
     let length = bytes.len();
     if pos >= length {
         return None;
@@ -72,66 +119,111 @@ pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
     let op = bytes[pos];
     let body = pos + 1;
 
-    // The top-level OP_RETURN fold (#634): at lexical depth 0 it takes the rest
-    // of the script as its data and ends the walk, before the depth is touched
-    // (OP_RETURN is not a conditional opcode).
-    if op == OP_RETURN && *depth == 0 {
-        let data = if body < length {
-            Some(body..length)
-        } else {
-            None
-        };
+    // The lexical IF depth, with no floor: a stray OP_ENDIF drives it negative,
+    // so a later top-level OP_RETURN is not folded (`686a51` is three chunks).
+    // The six conditional opcodes (0x63 to 0x68: the four openers, OP_ELSE,
+    // OP_ENDIF) carry no data and are read under one range test, taken on the
+    // 32-bit value so a byte below OP_IF wraps past it; the depth's change is
+    // read from the offset with no branch (up for the openers, none for
+    // OP_ELSE, down for OP_ENDIF), so each reaches its chunk on one path.
+    // Tested opener by opener and OP_ENDIF apart, an OP_ENDIF took three taken
+    // branches back to back before its chunk, and the parse of alternating
+    // conditionals read about 10 percent slower than the hand-written loop it
+    // replaced; OP_RETURN, tested after this range, keeps the walks that cross
+    // it at an OP_RETURN below the top level on the path they had.
+    let k = u32::from(op).wrapping_sub(u32::from(OP_IF));
+    if k <= u32::from(OP_ENDIF - OP_IF) {
+        // Two signed bits an offset from the top, the lowest offset first:
+        // 01, 01, 01, 01, 00, 11 (1, 1, 1, 1, 0, -1). The offset's field is
+        // shifted to the top and read back by an arithmetic shift; the word
+        // is one 16-bit immediate, so a walk's entry builds it in one move
+        // (a 64-bit table of bytes took three at every call, which a walk of
+        // a one-instruction script pays in full).
+        const DELTA: u32 = 0x5530_0000;
+        *depth += (DELTA << (2 * k)).cast_signed() >> 30;
         return Some(Op {
             op,
-            data,
-            next: length,
+            data: None,
+            next: body,
             truncated: false,
         });
     }
 
-    // The lexical IF depth, with no floor: a stray OP_ENDIF drives it negative,
-    // so a later top-level OP_RETURN is not folded (`686a51` is three chunks).
-    if op == OP_IF || op == OP_NOTIF || op == OP_VERIF || op == OP_VERNOTIF {
-        *depth += 1;
-    } else if op == OP_ENDIF {
-        *depth -= 1;
+    // OP_RETURN carries no data. At lexical depth 0 it is the top-level fold
+    // (#634): the rest of the script is its data and the walk ends, a cold arm
+    // of its own (`fold_return`), so it stays a branch and every other
+    // opcode's next position is formed without a select on the depth.
+    if op == OP_RETURN {
+        if fold && *depth == 0 {
+            return Some(fold_return(length, body));
+        }
+        return Some(Op {
+            op,
+            data: None,
+            next: body,
+            truncated: false,
+        });
     }
 
     if op > 0 && op < OP_PUSHDATA1 {
         // A direct push: the opcode value is the byte count.
         let declared = op as usize;
-        let truncated = push_overflows(length, body, declared);
-        let end = push_end(length, body, declared);
-        Some(Op {
-            op,
-            data: Some(body..end),
-            next: end,
-            truncated,
-        })
-    } else if op == OP_PUSHDATA1 || op == OP_PUSHDATA2 || op == OP_PUSHDATA4 {
-        // One, two or four little-endian length bytes, then the data. A length
-        // byte past the end: the push is truncated and its data clamps to the
-        // end whatever this value is (0 by convention; no test can see it).
-        let header: usize = match op {
-            OP_PUSHDATA1 => 1,
-            OP_PUSHDATA2 => 2,
-            _ => 4,
-        };
-        let mut le = [0u8; 4];
-        for (i, byte) in le.iter_mut().take(header).enumerate() {
-            *byte = bytes.get(body + i).copied().unwrap_or(0);
+        if push_overflows(length, body, declared) {
+            // Cut short by the end of the script: the data clamps to the end.
+            let end = cut_push_end(length, body, declared);
+            Some(Op {
+                op,
+                data: Some(body..end),
+                next: end,
+                truncated: true,
+            })
+        } else {
+            // A whole push: `declared` is at most the bytes left after `body`,
+            // so the sum lies inside the script and cannot wrap. The next
+            // position is formed from the opcode alone and does not wait on
+            // the clamp, which the truncated arm keeps.
+            let end = body + declared;
+            Some(Op {
+                op,
+                data: Some(body..end),
+                next: end,
+                truncated: false,
+            })
         }
-        let declared = u32::from_le_bytes(le) as usize;
-        let data_start = push_end(length, body, header);
-        let truncated =
-            push_overflows(length, body, header) || push_overflows(length, data_start, declared);
-        let end = push_end(length, data_start, declared);
-        Some(Op {
-            op,
-            data: Some(data_start..end),
-            next: end,
-            truncated,
-        })
+    } else if op == OP_PUSHDATA1 || op == OP_PUSHDATA2 || op == OP_PUSHDATA4 {
+        // One, two or four little-endian length bytes, then the data. One
+        // branch on the two overflows: when the length bytes and the data are
+        // both whole, the length is read at its own width and the data's start
+        // and the next position are plain additions (each held inside the
+        // script by the check before it, so neither can wrap); every push the
+        // script's end cuts short takes the cold arm (`cut_pushdata`), so a
+        // walk over whole pushes waits on no clamp.
+        let whole = match op {
+            // `body` is at most the script's length, so `body + 4` cannot wrap.
+            OP_PUSHDATA1 => bytes.get(body).map(|&b| (body + 1, usize::from(b))),
+            OP_PUSHDATA2 => match bytes.get(body..body + 2) {
+                Some(&[b0, b1]) => Some((body + 2, usize::from(u16::from_le_bytes([b0, b1])))),
+                _ => None,
+            },
+            _ => match bytes.get(body..body + 4) {
+                Some(&[b0, b1, b2, b3]) => {
+                    Some((body + 4, u32::from_le_bytes([b0, b1, b2, b3]) as usize))
+                }
+                _ => None,
+            },
+        };
+        match whole {
+            Some((data_start, declared)) if !push_overflows(length, data_start, declared) => {
+                let end = data_start + declared;
+                Some(Op {
+                    op,
+                    data: Some(data_start..end),
+                    next: end,
+                    truncated: false,
+                })
+            }
+            _ => Some(cut_pushdata(bytes, op, body)),
+        }
     } else {
         // An opcode that carries no data: OP_0, OP_1NEGATE, OP_1..=OP_16 and
         // every non-push opcode (an OP_RETURN below the top level among them).
@@ -144,6 +236,65 @@ pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
     }
 }
 
+/// A top-level `OP_RETURN` (#634): the rest of the script is its data, `None`
+/// when it is the script's last byte, and the walk ends. It is read once a
+/// script at most, so it is cold: the arm of [`read_op`] that reaches it stays
+/// a predicted branch on the depth, and the next position of every other
+/// instruction (an `OP_RETURN` below the top level among them) is formed
+/// without waiting on a select between the body and the script's length.
+#[cold]
+#[inline]
+fn fold_return(length: usize, body: usize) -> Op {
+    let data = if body < length {
+        Some(body..length)
+    } else {
+        None
+    };
+    Op {
+        op: OP_RETURN,
+        data,
+        next: length,
+        truncated: false,
+    }
+}
+
+/// The clamped end of a direct push the script's end cuts short. Cold, so the
+/// whole push's arm of [`read_op`] stays a branch of its own and its next
+/// position is one addition after the opcode's load: folded into the arm as a
+/// likely path, the clamp becomes a select that every push of a walk waits on.
+/// Cold and not kept out of line: a call made once a script, at the walk's
+/// end, cost a script of one cut push more than the clamp it moved.
+#[cold]
+#[inline]
+fn cut_push_end(length: usize, body: usize, declared: usize) -> usize {
+    push_end(length, body, declared)
+}
+
+/// An `OP_PUSHDATA1/2/4` push the script's end cuts short, its length bytes or
+/// its data. Either way the push runs to the end of the script, so its data
+/// is the bytes after the length bytes the script holds (none when the length
+/// bytes are cut) and the walk ends there; the declared length is not read,
+/// since no answer depends on it. Cold, so the whole push's arm of
+/// [`read_op`] stays a branch of its own and forms its next position by
+/// additions alone, with no select every push of a walk would wait on.
+#[cold]
+#[inline]
+fn cut_pushdata(bytes: &[u8], op: u8, body: usize) -> Op {
+    let length = bytes.len();
+    let header: usize = match op {
+        OP_PUSHDATA1 => 1,
+        OP_PUSHDATA2 => 2,
+        _ => 4,
+    };
+    let data_start = push_end(length, body, header);
+    Op {
+        op,
+        data: Some(data_start..length),
+        next: length,
+        truncated: true,
+    }
+}
+
 /// The number of instructions from `pos` to the end of the script, starting at
 /// lexical depth `depth`. `pos` must be an instruction boundary the walk
 /// reached at lexical depth `depth`; a position inside a push reads a
@@ -151,6 +302,7 @@ pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
 /// it cannot drift from the fetch. Its only Bytes-path purpose (step 3) is
 /// advancing the instruction counter past a top-level `OP_RETURN` so a later
 /// error's `pc` is identical (design row 14).
+#[cfg(any(test, feature = "a8-read-in-place"))]
 pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i32) -> usize {
     let mut pos = pos;
     let mut depth = depth;
@@ -166,6 +318,7 @@ pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i32) -> usize {
 /// `Script::is_push_only` rule read in place: a push cut short by the end counts
 /// as a push here, as it does there, where the node's `IsPushOnly` answers false
 /// (its `GetOp` fails). Drives the one [`next_op`] walk.
+#[cfg(any(test, feature = "a8-read-in-place"))]
 pub(crate) fn push_only(bytes: &[u8]) -> bool {
     let mut pos = 0;
     let mut depth = 0i32;
@@ -182,7 +335,12 @@ pub(crate) fn push_only(bytes: &[u8]) -> bool {
 /// the opcode, the byte range of its push data, whether it is the truncated
 /// push, and `count_from`'s answer from the boundary it was read at, at the
 /// depth the walk carried there.
-#[cfg(any(test, feature = "internal-test-doors"))]
+// Built beside `a8-read-in-place` alone, as `mod.rs` re-exports it: with the
+// doors feature alone it would be a `pub` item no path reaches (`unreachable_pub`).
+#[cfg(any(
+    test,
+    all(feature = "a8-read-in-place", feature = "internal-test-doors")
+))]
 #[doc(hidden)]
 pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
 
@@ -191,7 +349,12 @@ pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
 /// part of the API, it may change or vanish in any release. Each instruction
 /// `next_op` yields from position 0 at depth 0, in order, with
 /// `count_from` asked from that instruction's position and depth.
-#[cfg(any(test, feature = "internal-test-doors"))]
+// Built beside `a8-read-in-place` alone, as `mod.rs` re-exports it: with the
+// doors feature alone it would be a `pub` item no path reaches (`unreachable_pub`).
+#[cfg(any(
+    test,
+    all(feature = "a8-read-in-place", feature = "internal-test-doors")
+))]
 #[doc(hidden)]
 pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
     let mut steps = Vec::new();
@@ -210,7 +373,12 @@ pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
 
 /// `push_only` for this repository's fuzz crate alone (`fuzz_script_cursor`,
 /// through the `internal-test-doors` feature): no part of the API.
-#[cfg(any(test, feature = "internal-test-doors"))]
+// Built beside `a8-read-in-place` alone, as `mod.rs` re-exports it: with the
+// doors feature alone it would be a `pub` item no path reaches (`unreachable_pub`).
+#[cfg(any(
+    test,
+    all(feature = "a8-read-in-place", feature = "internal-test-doors")
+))]
 #[doc(hidden)]
 pub fn push_only_for_test(bytes: &[u8]) -> bool {
     push_only(bytes)

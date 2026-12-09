@@ -1056,6 +1056,38 @@ fn parser_corpora(base: &Path) {
     cursor.add("codeseparator", &[0xab, 0x51, 0xab]);
     cursor.report("fuzz_script_cursor");
 
+    // The shipped parse against the walk of before (#601 step 6): two bytes
+    // of a budget in chunk headers (little-endian), then the script. The
+    // cursor's shapes under 65,535 headers, one header and three.
+    let mut before = Corpus::new(base, "fuzz_script_parse_before");
+    let shapes: [(&str, &[u8]); 10] = [
+        ("p2pkh-framed", &framed),
+        ("direct-push", &[0x51, 0x02, 0xaa, 0xbb, 0x60]),
+        ("direct-push-cut", &[0x51, 0x05, 0xaa]),
+        ("pushdata1-cut-length", &[0x4c]),
+        ("pushdata2-cut-data", &[0x4d, 0x05, 0x00, 0xcc]),
+        (
+            "pushdata4-high-bytes",
+            &[0x4e, 0x01, 0x00, 0x00, 0x80, 0xdd],
+        ),
+        ("return-fold", &[0x51, 0x6a, 0xde, 0xad]),
+        ("return-in-if", &[0x63, 0x6a, 0x68, 0x6a, 0x51]),
+        ("stray-endif-return", &[0x68, 0x6a, 0x51]),
+        ("codeseparator", &[0xab, 0x51, 0xab]),
+    ];
+    for (name, script) in shapes {
+        for (tag, budget) in [
+            ("all", [0xff, 0xff]),
+            ("one", [0x01, 0x00]),
+            ("three", [0x03, 0x00]),
+        ] {
+            let mut input = budget.to_vec();
+            input.extend_from_slice(script);
+            before.add(&format!("{name}-{tag}"), &input);
+        }
+    }
+    before.report("fuzz_script_parse_before");
+
     // The selector primitive (#601 step 2): a from_binary script of each shape
     // yields its exact bytes. The same shape families as the cursor: the
     // Bytes program reads these bytes where the chunk path reads their parse.
