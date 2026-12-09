@@ -26,11 +26,13 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # A', the rows whose counts moved (and those of them the `rows` input does not claim), the rows
 # whose counts hold their setup, and the rows whose counts are not exact on this run (a side's
 # own runs disagree, or A and A' do), named apart with every reading, never moved and never
-# same; a claimed row among them is named as one the run cannot judge. A moved row is
-# information, never a failure; the run is red when the comparison is refused (a row one side
-# holds and another does not, a row two benches of one side read, a bench's cell missing,
-# doubled or read at another commit, the cells read with more than one toolchain, valgrind or
-# recipe).
+# same; a claimed row among them is named as one the run cannot judge. It lists too the rows B
+# alone holds (`new`) and the rows A and A' alone hold (`removed`), each named, neither compared
+# nor a refusal; a claimed row among them is named as one that cannot be compared. A moved row
+# is information, never a failure; the run is red when the comparison is refused (a row one
+# read of a side holds and the other does not, A without A' or A' without A, a row two benches
+# of one side read, a bench's cell missing, doubled or read at another commit, the cells read
+# with more than one toolchain, valgrind or recipe), never for a new or removed row.
 #
 # The input `benches` narrows the run to the bench targets it names (empty, every one): the plan
 # refuses a name that is no target it reads, before any job starts, naming the targets; the

@@ -79,9 +79,13 @@ of three cases, so that no row holds a change or a release for ever:
 
 - (a) A row that B holds alone is new, and a row that A holds alone is
   removed: neither is compared, neither reads `SLOWER` and neither holds a
-  tag. The script names each such row as a refusal (`<row>: not read on ...`,
-  beside its target's empty cell where the target is on one side alone), and a
-  run whose refusals name such rows alone is read for every other row. A bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list. A
+  tag. The script names each such row, `NEW <row>` or `REMOVED <row>` in its
+  output and under `new` and `removed` in `stage1.json`, never as a refusal (a
+  target on one side alone among them, beside its empty cell), so a run whose
+  only finding is such rows is green and is read for every other row; a row
+  that one read of a side holds and the other does not (A without A', or the
+  reverse) is a missing cell, still refused, and a claimed row that is new or
+  removed is named `CANNOT COMPARE`. A bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list. A
   release's changelog entry names both lists when they are not empty; a
   change's own text names them the same way.
 - (b) A row whose counts are not exact on the run is read once more by the
