@@ -52,6 +52,18 @@ pub(super) async fn refusal(
             return review_actions::read(&body, method, review, binding, budget);
         }
     }
+    classified(status, transport, &text, method)
+}
+
+/// The error an answer with an error status is once neither its busy word nor
+/// its code-5 results name it: a 429's wait, the wallet's class by name or
+/// code (#137), a gateway status, or the wallet's error with the answer's text.
+fn classified(
+    status: StatusCode,
+    transport: Option<TransportFault>,
+    text: &str,
+    method: &str,
+) -> Error {
     let detail = format!("HTTP {status} for {method}: {text}");
 
     // A 429, whatever the body, is a rate limit with its wait
@@ -68,7 +80,7 @@ pub(super) async fn refusal(
 
     // The wallet's error body: its class by name or code (#137), else
     // a numeric code with its description
-    if let Some(error) = wallet_error_from_body(&text) {
+    if let Some(error) = wallet_error_from_body(text) {
         return error;
     }
 

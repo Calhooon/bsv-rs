@@ -131,7 +131,7 @@ The connect handshake (`connect_async_with_config`, with `connection_config()`) 
 
 Features:
 - Lazy connection: WebSocket connection established on first `send()` call
-- Background receive loop: spawns a tokio task that reads incoming messages and dispatches to all registered callbacks
+- Background receive loop: spawns a tokio task that reads incoming messages and dispatches to all registered callbacks (`receive_loop` reads and decodes each message; `dispatch` hands it to every callback under one read of the list)
 - JSON-serialized `AuthMessage` payloads over WebSocket text frames (also accepts binary frames); written with `to_string` and read with `from_str`, so the signed certificate texts pass through as transmitted (#280)
 - Connection dropped on send/receive errors (matches Go SDK behavior); a receive loop clears the stored sink only while it is still its own connection's, so an earlier connection's loop, ending at its deadline, its close or its error, leaves a later connection's sink in place (#1162)
 - Read deadline (`read_deadline_secs`, 30 s by default, Go's figure): the receive loop drops the connection once no inbound message or control frame arrives for it, the timer reset by each inbound message or control frame, where Go's deadline is set at each send (#1162)

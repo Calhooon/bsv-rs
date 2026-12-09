@@ -8,7 +8,7 @@ use crate::transaction::broadcasters::transport_fault as fault;
 use crate::wallet::validation::validate_originator;
 use crate::wallet::wire::{WalletCall, WalletWire};
 use crate::{Error, TransportFault};
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, RequestBuilder, StatusCode};
 use std::time::Duration;
 
 /// HTTP transport for the `WalletWire` binary protocol.
@@ -194,64 +194,67 @@ impl WalletWire for HttpWalletWire {
 
         // The caller's deadline, when set, bounds the whole call (send and
         // answer); off by default (a wallet call waits on its user).
-        super::origin::within_deadline(self.deadline, call_name, async {
-            let response = request
-                .send()
-                .await
-                .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {e}")))?;
-            if response.status().is_redirection() {
-                return Err(super::origin::redirect_refused(
-                    response.status(),
-                    call_name,
-                ));
-            }
-            // Check status: the wire has no busy word, so a fault is the
-            // status's, read before the body
-            if !response.status().is_success() {
-                let code = response.status();
-                let fault = fault::status_fault(code, response.headers());
-                // Bound the error body before buffering it (the shared
-                // wallet-substrate reader): an over-bound body is refused before the
-                // allocation it would need.
-                let body = super::result_values::response_bytes(
-                    response,
-                    "HTTPWalletWire",
-                    "failed to read response body",
-                )
-                .await
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .unwrap_or_default();
-                let detail = format!("HTTP {code} for {call_name}: {body}");
-                let status = Some(code.as_u16());
-                return Err(match (fault, code) {
-                    (
-                        Some(fault @ TransportFault::RateLimited { .. }),
-                        StatusCode::TOO_MANY_REQUESTS,
-                    ) => Error::TransportFault {
-                        fault,
-                        status,
-                        detail,
-                    },
-                    (Some(_), _) => Error::WalletTransport { status, detail },
-                    (None, _) => Error::WalletError(detail),
-                });
-            }
-
-            // Return response bytes, bounded before buffering (the shared
-            // wallet-substrate reader `result_values::response_bytes`, the same the
-            // JSON substrate uses): an over-bound body is refused before the
-            // allocation it would need.
-            let bytes = super::result_values::response_bytes(
-                response,
-                "HTTPWalletWire",
-                "failed to read response body",
-            )
-            .await?;
-
-            Ok(bytes)
-        })
-        .await
+        super::origin::within_deadline(self.deadline, call_name, exchange(request, call_name)).await
     }
+}
+
+/// The call's exchange: the request sent, a redirect refused, an error status
+/// read as its fault before its body, and a success answer's bytes, each body
+/// bounded before it is buffered.
+async fn exchange(request: RequestBuilder, call_name: &str) -> Result<Vec<u8>, Error> {
+    let response = request
+        .send()
+        .await
+        .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {e}")))?;
+    if response.status().is_redirection() {
+        return Err(super::origin::redirect_refused(
+            response.status(),
+            call_name,
+        ));
+    }
+    // Check status: the wire has no busy word, so a fault is the
+    // status's, read before the body
+    if !response.status().is_success() {
+        let code = response.status();
+        let fault = fault::status_fault(code, response.headers());
+        // Bound the error body before buffering it (the shared
+        // wallet-substrate reader): an over-bound body is refused before the
+        // allocation it would need.
+        let body = super::result_values::response_bytes(
+            response,
+            "HTTPWalletWire",
+            "failed to read response body",
+        )
+        .await
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+        let detail = format!("HTTP {code} for {call_name}: {body}");
+        let status = Some(code.as_u16());
+        return Err(match (fault, code) {
+            (Some(fault @ TransportFault::RateLimited { .. }), StatusCode::TOO_MANY_REQUESTS) => {
+                Error::TransportFault {
+                    fault,
+                    status,
+                    detail,
+                }
+            }
+            (Some(_), _) => Error::WalletTransport { status, detail },
+            (None, _) => Error::WalletError(detail),
+        });
+    }
+
+    // Return response bytes, bounded before buffering (the shared
+    // wallet-substrate reader `result_values::response_bytes`, the same the
+    // JSON substrate uses): an over-bound body is refused before the
+    // allocation it would need.
+    let bytes = super::result_values::response_bytes(
+        response,
+        "HTTPWalletWire",
+        "failed to read response body",
+    )
+    .await?;
+
+    Ok(bytes)
 }
 
 /// The caller deadline (#1388), its own `impl` block so the knob sits apart
