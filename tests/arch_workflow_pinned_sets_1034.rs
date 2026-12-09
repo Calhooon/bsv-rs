@@ -309,6 +309,18 @@ fn set_errors_of(files: &[(String, Vec<Pair>)]) -> Vec<String> {
             .iter()
             .map(|(a, b, c)| ((*a).to_owned(), (*b).to_owned(), (*c).to_owned()))
             .collect();
+        // Where the workflows hold a row of `EITHER_FORM`'s new form, it is expected in place of
+        // today's, so the set is read in either of its two forms (`EITHER_FORM`'s comment).
+        for (set, today, new) in EITHER_FORM {
+            let new = (new.0.to_owned(), new.1.to_owned(), new.2.to_owned());
+            if set == name && found.contains(&new) {
+                if let Some((a, b, c)) = today {
+                    let today = (a.to_owned(), b.to_owned(), c.to_owned());
+                    expected.retain(|r| *r != today);
+                }
+                expected.push(new);
+            }
+        }
         expected.sort();
         let mut rest = expected.clone();
         for row in &found {
@@ -373,6 +385,62 @@ fn every_set_equals_its_pin_on_the_tree_1034() {
     }
     let errors = set_errors(&files);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn the_judges_two_changes_are_held_in_either_form_1034() {
+    let files = files();
+    const NO_GROUP: &str = "    branches: [beta, main]\n";
+    const GROUP: &str = "    branches: [beta, main]\n  merge_group:\n    branches: [main]\n";
+    const APP_ID: &str = "          app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}\n";
+    const CLIENT_ID: &str = "          client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}\n";
+    // each change in its form of today and in the judge's, from whichever form the tree holds
+    let form = |files: &[(String, String)], file: &str, today: &str, new: &str, judges: bool| {
+        let text = &files.iter().find(|(n, _)| n == file).expect(file).1;
+        let (from, to) = if judges { (today, new) } else { (new, today) };
+        if text.contains(from) {
+            planted(files, file, |t| t.replacen(from, to, 1))
+        } else {
+            assert!(text.contains(to), "{file}: neither form");
+            files.to_vec()
+        }
+    };
+    let mut copies = 0;
+    for group in [false, true] {
+        for client_id in [false, true] {
+            let copy = form(&files, "sibling-run.yml", NO_GROUP, GROUP, group);
+            let copy = form(&copy, "sibling-judge.yml", APP_ID, CLIENT_ID, client_id);
+            let errors = set_errors(&copy);
+            assert!(
+                errors.is_empty(),
+                "group {group}, client id {client_id}: {}",
+                errors.join("\n")
+            );
+            copies += 1;
+        }
+    }
+    assert_eq!(copies, 4);
+    // the event is held for stage R alone: another workflow taking it is refused
+    let copy = planted(&files, "docs.yml", |t| {
+        t.replacen("\non:\n", "\non:\n  merge_group:\n", 1)
+    });
+    refused_by(&set_errors(&copy), "TRIGGERS");
+    // the two inputs at once are neither form
+    let today = form(&files, "sibling-judge.yml", APP_ID, CLIENT_ID, false);
+    let both = planted(&today, "sibling-judge.yml", |t| {
+        t.replacen(APP_ID, &format!("{APP_ID}{CLIENT_ID}"), 1)
+    });
+    refused_by(&set_errors(&both), "EXPRESSIONS");
+    // any other line of the report job in the judge's form moves its digest from both
+    let judges = form(&files, "sibling-judge.yml", APP_ID, CLIENT_ID, true);
+    let moved = planted(&judges, "sibling-judge.yml", |t| {
+        t.replacen(
+            "          permission-checks: write\n",
+            "          permission-checks: read\n",
+            1,
+        )
+    });
+    refused_by(&set_errors(&moved), "HOLDERS");
 }
 
 #[test]
@@ -605,6 +673,39 @@ const CALLS: [(&str, &str, &str); 10] = [
         "release.yml",
         "jobs/checks/uses",
         "./.github/workflows/release-checks.yml",
+    ),
+];
+/// The rows each set is read with in either form: `(set, today's row, the new row)`, the new
+/// row expected in place of today's where the workflows hold it (today's `None`: a row added).
+/// The node oracle's judge takes the merge queue's event in stage R and mints its token through
+/// the App's client id in a change of the judge's own files, which lands apart from the crate's,
+/// so each set is held in either form, today's and the judge's, and neither landing leaves this
+/// test red on `main`. The report job's digest is held in the form of each. The change that
+/// follows the judge's writes the new rows into their sets and removes this list.
+type Either = (
+    &'static str,
+    Option<(&'static str, &'static str, &'static str)>,
+    (&'static str, &'static str, &'static str),
+);
+const EITHER_FORM: [Either; 3] = [
+    ("TRIGGERS", None, ("sibling-run.yml", "on", "merge_group")),
+    (
+        "EXPRESSIONS",
+        Some((
+            "sibling-judge.yml",
+            "jobs/report/steps/[3]/with/app-id",
+            "${{ vars.SIBLING_JUDGE_APP_ID }}",
+        )),
+        (
+            "sibling-judge.yml",
+            "jobs/report/steps/[3]/with/client-id",
+            "${{ vars.SIBLING_JUDGE_CLIENT_ID }}",
+        ),
+    ),
+    (
+        "HOLDERS",
+        Some(("sibling-judge.yml", "jobs/report", "e20a4169e1dcea32")),
+        ("sibling-judge.yml", "jobs/report", "2e50ff7811371de6"),
     ),
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
