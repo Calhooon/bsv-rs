@@ -3,11 +3,11 @@
   "metrics": {
     "files_over_800": 0,
     "unwrap_expect": 0,
-    "functions_over_60": 8,
+    "functions_over_60": 7,
     "cognitive_complexity_over_25": 0,
     "missing_docs": 0,
     "duplicate_windows_40": 1611,
-    "pedantic_warnings": 167
+    "pedantic_warnings": 166
   },
   "files_over_800": []
 }

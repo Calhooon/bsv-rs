@@ -80,17 +80,6 @@ impl Cursor {
     /// [`from_binary`](Self::from_binary) refuses any other.
     /// A paused cursor appends the transaction and the input reached.
     pub fn to_binary(&self) -> Vec<u8> {
-        fn put_hash(w: &mut Writer, h: &Option<Hash32>) {
-            match h {
-                Some(h) => {
-                    w.write_u8(1);
-                    w.write_bytes(h);
-                }
-                None => {
-                    w.write_u8(0);
-                }
-            }
-        }
         let mut w = Writer::new();
         let held = &self.index.deferred.held;
         let metered = self.index.script_work.txid.is_some();
@@ -117,96 +106,9 @@ impl Cursor {
         // presence byte.
         cursor_tip::write_entry(&mut w, &index.last_raw);
         cursor_tip::write_entry(&mut w, &index.subject_entry);
-        w.write_var_int(index.bumps.len() as u64);
-        for (height, root) in &index.bumps {
-            w.write_u64_le(*height);
-            w.write_bytes(root);
-        }
-        let mut proven: Vec<(&Hash32, &u64)> = index.proven.iter().collect();
-        proven.sort_unstable();
-        w.write_var_int(proven.len() as u64);
-        for (txid, position) in proven {
-            w.write_bytes(txid);
-            w.write_u64_le(*position);
-        }
-        let mut again: Vec<&(Hash32, u64)> = index.proven_again.iter().collect();
-        again.sort_unstable();
-        w.write_var_int(again.len() as u64);
-        for (txid, position) in again {
-            w.write_bytes(txid);
-            w.write_u64_le(*position);
-        }
-        let mut txs: Vec<(&Hash32, &TxEntry)> = index.txs.iter().collect();
-        txs.sort_unstable_by_key(|(txid, _)| *txid);
-        w.write_var_int(txs.len() as u64);
-        for (txid, entry) in txs {
-            w.write_bytes(txid);
-            w.write_u64_le(entry.at);
-            // BSC6 flags byte: bit 1 the raw bit, bit 0 the ambiguous-length
-            // set-aside mark (CVE-2017-12842), set only on a raw entry.
-            w.write_u8((u8::from(entry.raw) << 1) | u8::from(entry.proof_set_aside));
-            match entry.coinbase_height {
-                Some(height) => {
-                    w.write_u8(1);
-                    w.write_u64_le(height);
-                }
-                None => {
-                    w.write_u8(0);
-                }
-            }
-            match &entry.outputs {
-                None => {
-                    w.write_var_int(0);
-                }
-                Some(outputs) => {
-                    w.write_var_int(outputs.len() as u64);
-                    for slot in outputs {
-                        match slot {
-                            None => {
-                                w.write_u8(0);
-                            }
-                            Some(out) => {
-                                w.write_u8(1);
-                                w.write_u64_le(out.satoshis);
-                                w.write_var_bytes(&out.script);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // The atomic walk's edges (0.8.1): the inputs counted, then each raw
-        // transaction's prevs, by txid ascending.
-        w.write_u64_le(index.inputs);
-        let mut edges: Vec<(&Hash32, &TxEntry)> = index
-            .txs
-            .iter()
-            .filter(|(_, e)| !e.prevs.is_empty())
-            .collect();
-        edges.sort_unstable_by_key(|(txid, _)| *txid);
-        w.write_var_int(edges.len() as u64);
-        for (txid, entry) in edges {
-            w.write_bytes(txid);
-            w.write_var_int(entry.prevs.len() as u64);
-            for prev in &entry.prevs {
-                w.write_bytes(prev);
-            }
-        }
-        match &index.wanted {
-            None => {
-                w.write_u8(0);
-            }
-            Some(wanted) => {
-                w.write_u8(1);
-                let mut wanted: Vec<&(Hash32, u32)> = wanted.iter().collect();
-                wanted.sort_unstable();
-                w.write_var_int(wanted.len() as u64);
-                for (txid, vout) in wanted {
-                    w.write_bytes(txid);
-                    w.write_u32_le(*vout);
-                }
-            }
-        }
+        Self::write_index_proofs(&mut w, index);
+        Self::write_index_txs(&mut w, index);
+        Self::write_index_edges(&mut w, index);
         // BSC6 carries the held set and the metered work by explicit presence
         // bytes (the magic no longer tells them apart): the held transactions
         // (bsv-rs#240) by offset, each its index entry, then the current
@@ -473,5 +375,123 @@ impl Cursor {
             subject,
             pending,
         })
+    }
+
+    /// The BUMP roots, the proven txids and the txids proven again, as
+    /// [`Cursor::to_binary`] writes them.
+    fn write_index_proofs(w: &mut Writer, index: &BeefIndex) {
+        w.write_var_int(index.bumps.len() as u64);
+        for (height, root) in &index.bumps {
+            w.write_u64_le(*height);
+            w.write_bytes(root);
+        }
+        let mut proven: Vec<(&Hash32, &u64)> = index.proven.iter().collect();
+        proven.sort_unstable();
+        w.write_var_int(proven.len() as u64);
+        for (txid, position) in proven {
+            w.write_bytes(txid);
+            w.write_u64_le(*position);
+        }
+        let mut again: Vec<&(Hash32, u64)> = index.proven_again.iter().collect();
+        again.sort_unstable();
+        w.write_var_int(again.len() as u64);
+        for (txid, position) in again {
+            w.write_bytes(txid);
+            w.write_u64_le(*position);
+        }
+    }
+
+    /// The transactions of the index, by txid ascending, as
+    /// [`Cursor::to_binary`] writes them.
+    fn write_index_txs(w: &mut Writer, index: &BeefIndex) {
+        let mut txs: Vec<(&Hash32, &TxEntry)> = index.txs.iter().collect();
+        txs.sort_unstable_by_key(|(txid, _)| *txid);
+        w.write_var_int(txs.len() as u64);
+        for (txid, entry) in txs {
+            w.write_bytes(txid);
+            w.write_u64_le(entry.at);
+            // BSC6 flags byte: bit 1 the raw bit, bit 0 the ambiguous-length
+            // set-aside mark (CVE-2017-12842), set only on a raw entry.
+            w.write_u8((u8::from(entry.raw) << 1) | u8::from(entry.proof_set_aside));
+            match entry.coinbase_height {
+                Some(height) => {
+                    w.write_u8(1);
+                    w.write_u64_le(height);
+                }
+                None => {
+                    w.write_u8(0);
+                }
+            }
+            match &entry.outputs {
+                None => {
+                    w.write_var_int(0);
+                }
+                Some(outputs) => {
+                    w.write_var_int(outputs.len() as u64);
+                    for slot in outputs {
+                        match slot {
+                            None => {
+                                w.write_u8(0);
+                            }
+                            Some(out) => {
+                                w.write_u8(1);
+                                w.write_u64_le(out.satoshis);
+                                w.write_var_bytes(&out.script);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The inputs counted, the atomic walk's edges and the outputs wanted, as
+    /// [`Cursor::to_binary`] writes them.
+    fn write_index_edges(w: &mut Writer, index: &BeefIndex) {
+        // The atomic walk's edges (0.8.1): the inputs counted, then each raw
+        // transaction's prevs, by txid ascending.
+        w.write_u64_le(index.inputs);
+        let mut edges: Vec<(&Hash32, &TxEntry)> = index
+            .txs
+            .iter()
+            .filter(|(_, e)| !e.prevs.is_empty())
+            .collect();
+        edges.sort_unstable_by_key(|(txid, _)| *txid);
+        w.write_var_int(edges.len() as u64);
+        for (txid, entry) in edges {
+            w.write_bytes(txid);
+            w.write_var_int(entry.prevs.len() as u64);
+            for prev in &entry.prevs {
+                w.write_bytes(prev);
+            }
+        }
+        match &index.wanted {
+            None => {
+                w.write_u8(0);
+            }
+            Some(wanted) => {
+                w.write_u8(1);
+                let mut wanted: Vec<&(Hash32, u32)> = wanted.iter().collect();
+                wanted.sort_unstable();
+                w.write_var_int(wanted.len() as u64);
+                for (txid, vout) in wanted {
+                    w.write_bytes(txid);
+                    w.write_u32_le(*vout);
+                }
+            }
+        }
+    }
+}
+
+/// A hash present (`1` then its 32 bytes) or absent (`0`), as the cursor writes it.
+fn put_hash(w: &mut Writer, h: &Option<Hash32>) {
+    match h {
+        Some(h) => {
+            w.write_u8(1);
+            w.write_bytes(h);
+        }
+        None => {
+            w.write_u8(0);
+        }
     }
 }
