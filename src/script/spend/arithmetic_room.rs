@@ -311,7 +311,8 @@ fn element_bound() -> usize {
 /// and its refusal is a decline where the arithmetic's would be an abort.
 /// Never inlined, so the frame keeps its name in the symbol table of a build
 /// without debug info: `tests/script_budget_before_allocation_348.rs` finds
-/// the reservation by it in dhat's backtraces (bsv-rs#401).
+/// the reservation by it in dhat's backtraces where the build names frames
+/// (bsv-rs#401), and by the exact size it asks where it does not.
 #[cfg(not(test))]
 #[inline(never)]
 fn reserve(len: usize) -> Result<(), TryReserveError> {

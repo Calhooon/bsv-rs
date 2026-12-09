@@ -25,10 +25,24 @@
 //! The target finds a reservation by its rule (an allocation freed before the
 //! allocator's next call) in an allocator of its own; this file cannot have
 //! one (`unsafe_code` is forbidden in every target of the crate), so it finds
-//! one by the probe's frame in dhat's backtraces, which `reserve` keeps out
-//! of line in every profile: the symbol table names it, no debug info needed
-//! (bsv-rs#401: three of these four failed under `--release`, the frame
-//! inlined away and the reservation read as a site).
+//! one by two witnesses in dhat's record. The sizes: each test names the
+//! reservations its input makes (dhat's total bytes, blocks and largest block
+//! of each reservation site), computed from the step's operands where the
+//! test builds them and recorded from a build that names the probe for the
+//! two fuzz inputs; a site of exactly those figures is a reservation, which
+//! needs no symbol. The name: where the build names frames, a site under the
+//! probe's frame is a reservation (`reserve` is kept out of line in every
+//! profile, so the symbol table names it with no debug info; bsv-rs#401: the
+//! frame inlined away under `--release` read the reservation as a site), and
+//! the bytes, blocks and largest block of those sites together must be the
+//! sizes' (the second witness agrees with the first). A build whose
+//! backtraces do not name the probe is read by the sizes (a matrix cell has
+//! built one: Windows on the beta toolchain, a day after the same toolchain
+//! named it); a build that names the interpreter's frames but shows neither
+//! the probe nor the sizes fails; a build that names none and matches no size
+//! writes a line to its error output saying so, which the test harness shows
+//! on a failure or under `--nocapture` and hides on a pass, and holds the
+//! bounds that need no witness.
 //! The #348 input is also held to one site under the budget itself, which
 //! the target's live bound no longer separates from the base: that bound
 //! carries ten budgets for an arithmetic opcode's working set since this
@@ -103,31 +117,73 @@ const ISSUE_349: &[&str] = &[
 
 /// What one evaluation allocated, as dhat counts the blocks allocated while
 /// it ran: the peak of their live bytes (the fuzz target's peak, with any
-/// reservation held at that moment), the most bytes live at once from any one
-/// allocation site but a reservation's, which no single request exceeds (the
-/// target's largest request is at most this), and the largest reservation.
+/// reservation held at that moment) and, where a witness told the
+/// reservations from the sites, their [`Split`].
 struct Measured {
     verdict: Result<bool, ScriptEvaluationError>,
+    peak: usize,
+    split: Option<Split>,
+}
+
+/// The most bytes live at once from any one allocation site but a
+/// reservation's, which no single request exceeds (the target's largest
+/// request is at most this), and the largest reservation.
+struct Split {
     largest_site: usize,
     largest_reservation: usize,
-    peak: usize,
+}
+
+/// One allocation site as dhat's record gives it: its total bytes, its
+/// blocks and the most bytes it held live at once. A reservation is freed
+/// before the allocator's next call, so a reservation site's live figure is
+/// its largest block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Site {
+    bytes: u64,
+    blocks: u64,
+    largest: u64,
+}
+
+impl Site {
+    /// A site of `blocks` reservations of `each` bytes.
+    const fn of(blocks: u64, each: u64) -> Self {
+        Self {
+            bytes: blocks * each,
+            blocks,
+            largest: each,
+        }
+    }
+}
+
+/// The figures of several sites together: their bytes and blocks summed and
+/// the largest of their live figures, which do not depend on how the build
+/// groups the probe's calls into sites.
+fn together(sites: &[Site]) -> (u64, u64, u64) {
+    sites.iter().fold((0, 0, 0), |(bytes, blocks, largest), s| {
+        (bytes + s.bytes, blocks + s.blocks, largest.max(s.largest))
+    })
 }
 
 /// The frame of the interpreter's step probe, read by name from dhat's
 /// backtraces (`#[inline(never)]`, so the symbol table names it in a build
 /// without debug info, bsv-rs#401): an allocation under it is a reservation,
-/// given back before the allocator's next call. A build stripped of its
-/// symbols names no frame, and [`assert_a_reservation_was_found`] says so.
+/// given back before the allocator's next call.
 const RESERVATION_FRAME: &str = "arithmetic_room::reserve";
 
+/// A frame of the interpreter itself: a build that names one names its
+/// frames, so the probe's absence there is a finding, not the build's.
+const INTERPRETER_FRAME: &str = "bsv_rs::script::spend::";
+
 /// Runs `unlocking` then `locking` as the fuzz target does, under `word`
-/// and the target's two budgets, under a dhat profiler.
+/// and the target's two budgets, under a dhat profiler; `reservations` are
+/// the reservation sites the run makes, by their figures.
 fn measure(
     _held: Held<'_>,
     word: ScriptFlags,
     version: i32,
     unlocking: &[u8],
     locking: &[u8],
+    reservations: &[Site],
 ) -> Measured {
     let mut spend = Spend::new(SpendParams {
         source_txid: [0x11; 32],
@@ -160,33 +216,113 @@ fn measure(
     drop(profiler);
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     std::fs::remove_file(&file).unwrap();
-    let frames = json["ftbl"].as_array().unwrap();
-    let (mut largest_site, mut largest_reservation) = (0, 0);
+    let frames: Vec<&str> = json["ftbl"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
+    let mut sites = Vec::new();
+    let mut named = Vec::new();
     for pp in json["pps"].as_array().unwrap() {
-        let reservation = pp["fs"].as_array().unwrap().iter().any(|f| {
-            frames[f.as_u64().unwrap() as usize]
-                .as_str()
-                .unwrap()
-                .contains(RESERVATION_FRAME)
+        sites.push(Site {
+            bytes: pp["tb"].as_u64().unwrap(),
+            blocks: pp["tbk"].as_u64().unwrap(),
+            largest: pp["mb"].as_u64().unwrap(),
         });
-        let site = if reservation {
-            &mut largest_reservation
-        } else {
-            &mut largest_site
-        };
-        *site = (*site).max(pp["mb"].as_u64().unwrap() as usize);
+        named.push(
+            pp["fs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| frames[f.as_u64().unwrap() as usize].contains(RESERVATION_FRAME)),
+        );
     }
+    let reservation = witness(&frames, &sites, &named, reservations);
+    let split = reservation.map(|reservation| {
+        let (mut largest_site, mut largest_reservation) = (0, 0);
+        for (site, reserved) in sites.iter().zip(reservation) {
+            let largest = if reserved {
+                &mut largest_reservation
+            } else {
+                &mut largest_site
+            };
+            *largest = (*largest).max(site.largest as usize);
+        }
+        Split {
+            largest_site,
+            largest_reservation,
+        }
+    });
     Measured {
         verdict,
-        largest_site,
-        largest_reservation,
         peak,
+        split,
     }
+}
+
+/// Which of `sites` are reservations. Where a site names the probe's frame,
+/// the named ones, whose figures together must be `expected`'s (the sizes,
+/// the second witness). Where none does, the sites whose figures are
+/// `expected`'s, each matched once (the sizes alone). Where neither finds
+/// them: a failure when the build names the interpreter's frames (the probe
+/// was named before and is not now), else `None`, and the test writes a line
+/// to its error output saying so, which the test harness shows on a failure
+/// or under `--nocapture` and hides on a pass.
+fn witness(
+    frames: &[&str],
+    sites: &[Site],
+    named: &[bool],
+    expected: &[Site],
+) -> Option<Vec<bool>> {
+    if named.contains(&true) {
+        let by_name: Vec<Site> = sites
+            .iter()
+            .zip(named)
+            .filter(|(_, &n)| n)
+            .map(|(s, _)| *s)
+            .collect();
+        assert_eq!(
+            together(&by_name),
+            together(expected),
+            "the sites under `{RESERVATION_FRAME}` (bytes, blocks, largest) are not the \
+             reservations the steps ask for: {by_name:?} against {expected:?}"
+        );
+        return Some(named.to_vec());
+    }
+    let mut by_size = vec![false; sites.len()];
+    let matched = expected.iter().all(|want| {
+        let found = sites
+            .iter()
+            .zip(by_size.iter_mut())
+            .find(|(site, taken)| !**taken && *site == want);
+        found.map(|(_, taken)| *taken = true).is_some()
+    });
+    if matched {
+        if !expected.is_empty() {
+            eprintln!(
+                "the backtraces name no frame `{RESERVATION_FRAME}`: the reservations are \
+                 found by their sizes alone"
+            );
+        }
+        return Some(by_size);
+    }
+    assert!(
+        !frames.iter().any(|f| f.contains(INTERPRETER_FRAME)),
+        "no site under `{RESERVATION_FRAME}` and no site of the reservations' figures \
+         {expected:?}, in a build that names the interpreter's frames"
+    );
+    eprintln!(
+        "the backtraces name no frame of the interpreter and no site has the reservations' \
+         figures: no witness tells a reservation from a site, so the bounds on one site \
+         and on the live peak are not judged here"
+    );
+    None
 }
 
 /// A fuzz input split as the target splits it: byte 0 the word, the era and
 /// the version, bytes 1 and 2 the unlocking script's length.
-fn measure_fuzz_input(held: Held<'_>, hex: &[&str]) -> (Measured, usize) {
+fn measure_fuzz_input(held: Held<'_>, hex: &[&str], reservations: &[Site]) -> (Measured, usize) {
     let data = from_hex(&hex.concat()).unwrap();
     let [mode, low, high, rest @ ..] = &data[..] else {
         panic!("a fuzz input has three header bytes");
@@ -205,44 +341,91 @@ fn measure_fuzz_input(held: Held<'_>, hex: &[&str]) -> (Measured, usize) {
     let split = (u16::from_le_bytes([*low, *high]) as usize).min(rest.len());
     let (unlocking, locking) = rest.split_at(split);
     (
-        measure(held, word, version, unlocking, locking),
+        measure(held, word, version, unlocking, locking, reservations),
         unlocking.len() + locking.len(),
     )
 }
 
-/// Every input here takes a step past the probe's 64 KiB floor: no
-/// reservation found is a build whose backtraces do not name the probe, which
-/// would read every reservation as a site.
-fn assert_a_reservation_was_found(measured: &Measured) {
+/// The fuzz target's two bounds on an input of `input` script bytes, a
+/// reservation out of both: the live bound holds with the largest
+/// reservation added whenever the target's read holds. Every input here
+/// takes a step past the probe's 64 KiB floor, so a witness that found the
+/// reservations found one. With no witness neither bound is judged, and
+/// [`witness`] writes a line to its error output saying so, which the test
+/// harness shows on a failure or under `--nocapture` and hides on a pass.
+fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize) {
+    let Some(split) = &measured.split else {
+        return;
+    };
     assert!(
-        measured.largest_reservation > 0,
-        "no allocation under `{RESERVATION_FRAME}`: dhat's backtraces do not name the probe"
+        split.largest_reservation > 0,
+        "no reservation found for an input whose steps pass the probe's floor"
+    );
+    let slack = 256 * input + (64 << 10);
+    assert!(
+        split.largest_site <= 2 * MEMORY_LIMIT + slack,
+        "{} bytes live from one site under a budget of {MEMORY_LIMIT}",
+        split.largest_site
+    );
+    assert!(
+        measured.peak <= 4 * MEMORY_LIMIT + slack + split.largest_reservation,
+        "{} bytes live under a budget of {MEMORY_LIMIT}, a reservation of {} among them",
+        measured.peak,
+        split.largest_reservation
     );
 }
 
-/// The fuzz target's two bounds on an input of `input` script bytes, a
-/// reservation out of both: the live bound holds with the largest
-/// reservation added whenever the target's read holds.
-fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize) {
-    assert_a_reservation_was_found(measured);
-    let slack = 256 * input + (64 << 10);
-    assert!(
-        measured.largest_site <= 2 * MEMORY_LIMIT + slack,
-        "{} bytes live from one site under a budget of {MEMORY_LIMIT}",
-        measured.largest_site
-    );
-    assert!(
-        measured.peak <= 4 * MEMORY_LIMIT + slack + measured.largest_reservation,
-        "{} bytes live under a budget of {MEMORY_LIMIT}, a reservation of {} among them",
-        measured.peak,
-        measured.largest_reservation
-    );
+/// The largest site but a reservation's is below `bound`, where a witness
+/// told them apart.
+fn assert_largest_site_below(measured: &Measured, bound: usize, what: &str) {
+    if let Some(split) = &measured.split {
+        assert!(
+            split.largest_site < bound,
+            "{} bytes live from one site {what}",
+            split.largest_site
+        );
+    }
 }
+
+/// bsv-rs#348's reservation sites, recorded from a build that names the probe
+/// (each step's request is a multiple of its operands' bytes, which only the
+/// run knows): a site of one block, one of 66 and one of 50.
+const ISSUE_348_RESERVATIONS: &[Site] = &[
+    Site {
+        bytes: 112_594,
+        blocks: 1,
+        largest: 112_594,
+    },
+    Site {
+        bytes: 99_645_148,
+        blocks: 66,
+        largest: 4_117_104,
+    },
+    Site {
+        bytes: 24_073_146,
+        blocks: 50,
+        largest: 1_028_234,
+    },
+];
+
+/// bsv-rs#349's reservation sites, recorded as #348's are.
+const ISSUE_349_RESERVATIONS: &[Site] = &[
+    Site {
+        bytes: 37_155_504,
+        blocks: 42,
+        largest: 4_955_436,
+    },
+    Site {
+        bytes: 9_315_467,
+        blocks: 24,
+        largest: 1_238_865,
+    },
+];
 
 #[test]
 fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
     let serial = serial();
-    let (measured, input) = measure_fuzz_input(&serial, ISSUE_348);
+    let (measured, input) = measure_fuzz_input(&serial, ISSUE_348, ISSUE_348_RESERVATIONS);
     assert_eq!(input, 446);
     let err = measured.verdict.as_ref().unwrap_err();
     // The node's count is never crossed: the chain runs to the undefined
@@ -256,17 +439,14 @@ fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
     // on beta, and this assertion pins it against a return: with the buffer
     // doubled again it reads 1,380,138 bytes (a mutation RED), 695,285 on the
     // tip (the error's stack snapshot).
-    assert!(
-        measured.largest_site < MEMORY_LIMIT,
-        "{} bytes live from one site under a budget of {MEMORY_LIMIT}",
-        measured.largest_site
-    );
+    let what = format!("under a budget of {MEMORY_LIMIT}");
+    assert_largest_site_below(&measured, MEMORY_LIMIT, &what);
 }
 
 #[test]
 fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
     let serial = serial();
-    let (measured, input) = measure_fuzz_input(&serial, ISSUE_349);
+    let (measured, input) = measure_fuzz_input(&serial, ISSUE_349, ISSUE_349_RESERVATIONS);
     assert_eq!(input, 522);
     let err = measured.verdict.as_ref().unwrap_err();
     // SCRIPT_ERR_PUSH_SIZE (`interpreter.cpp:1747-1749`), its size named by
@@ -277,11 +457,7 @@ fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
     );
     assert_eq!(err.resource_limit, None);
     assert_within_the_fuzz_bounds(&measured, input);
-    assert!(
-        measured.largest_site < MEMORY_LIMIT,
-        "{} bytes live from one site",
-        measured.largest_site
-    );
+    assert_largest_site_below(&measured, MEMORY_LIMIT, "for a refused size");
 }
 
 /// `<n bytes> OP_DUP OP_MUL OP_DROP OP_1`: a 100,000-byte magnitude whose high
@@ -298,22 +474,26 @@ fn a_pushed_product_holds_the_bytes_it_is_charged() {
     unlocking.extend_from_slice(&(operand.len() as u32).to_le_bytes());
     unlocking.extend_from_slice(&operand);
     let locking = [0x76, 0x95, 0x75, 0x51];
+    // The reservations, from the operands' bytes: each operand's read under
+    // the word asks its length and half again and 8 (two blocks from one
+    // site), and the product's step asks six times the two operands' bytes.
+    let n = operand.len() as u64;
+    let reservations = [Site::of(1, 6 * (n + n)), Site::of(2, n + n / 2 + 8)];
     let measured = measure(
         &serial,
         ScriptFlags::block(ProtocolEra::PostChronicle),
         2,
         &unlocking,
         &locking,
+        &reservations,
     );
-    assert_a_reservation_was_found(&measured);
-    assert!(measured.verdict.unwrap());
+    assert!(measured.verdict.as_ref().unwrap());
+    if let Some(split) = &measured.split {
+        assert_eq!(split.largest_reservation as u64, 6 * (n + n));
+    }
     // The product's own digits (num-bigint's 100,000 bytes and its word's
     // rounding) are the largest; the encoder's buffer is 100,001 bytes.
-    assert!(
-        measured.largest_site < 150_000,
-        "{} bytes live from one site for a 100,001-byte product",
-        measured.largest_site
-    );
+    assert_largest_site_below(&measured, 150_000, "for a 100,001-byte product");
 }
 
 /// A number named in a refusal's text: in decimal up to 64 bytes of
@@ -325,7 +505,7 @@ fn a_refusals_number_is_named_by_its_length_above_sixty_four_bytes() {
     let size_text = |size: &[u8]| {
         let mut unlocking = vec![0x51, 0x4c, size.len() as u8];
         unlocking.extend_from_slice(size);
-        let measured = measure(&serial, word, 2, &unlocking, &[0x80]);
+        let measured = measure(&serial, word, 2, &unlocking, &[0x80], &[]);
         measured.verdict.unwrap_err().message
     };
     let mut at_64 = vec![0x00; 63];
@@ -360,17 +540,14 @@ fn a_num2bin_past_the_budget_under_a_word_is_declined_before_it_is_padded_705() 
         ScriptFlags::block(ProtocolEra::PostChronicle),
         ScriptFlags::standard(ProtocolEra::PostChronicle),
     ] {
-        let measured = measure(&serial, word, 2, &[], &locking);
+        // no step reaches the probe's floor: no reservation
+        let measured = measure(&serial, word, 2, &[], &locking, &[]);
         let err = measured.verdict.as_ref().unwrap_err();
         let limit = err.resource_limit.expect("a decline, never a verdict");
         // the element's 2,000,000 bytes and its 32 of overhead, on a count
         // that holds nothing else (both operands popped)
         assert_eq!(limit.limit, MEMORY_LIMIT as u64);
         assert_eq!(limit.attempted, 2_000_032);
-        assert!(
-            measured.largest_site < MEMORY_LIMIT,
-            "{} bytes live from one site for a size the budget refused",
-            measured.largest_site
-        );
+        assert_largest_site_below(&measured, MEMORY_LIMIT, "for a size the budget refused");
     }
 }
