@@ -420,7 +420,7 @@ mod cases {
     /// both limb widths below. A square is the one operand twice, as
     /// `OP_DUP OP_MUL` gives it.
     #[test]
-    fn the_multiplys_rungs_answer_as_the_plain_oracle_514() {
+    fn the_multiply_rungs_answer_as_the_plain_oracle_514() {
         const RUNGS: [usize; 9] = [287, 288, 289, 415, 416, 417, 576, 580, 1000];
         // the unbalanced form's blocks of a `long` by `short` byte product at
         // `width`-byte limbs (the shorter at the Karatsuba threshold, 36 limbs

@@ -407,7 +407,7 @@ fn the_amount_refusal_stands_ahead_of_a_subject_not_held_on_both_doors_817() {
 /// and the parent as a subject was not found. It replaces
 /// `a_parent_the_index_was_never_given_stays_in_its_childs_closure_817`.
 #[test]
-fn a_parent_put_in_place_of_an_entry_is_found_and_kept_in_its_childs_closure_843b() {
+fn a_parent_put_in_place_of_an_entry_is_found_and_kept_in_its_child_closure_843b() {
     let parent = spending(&"17".repeat(32));
     let child = spending(&parent.id());
     let other = spending(&"18".repeat(32));

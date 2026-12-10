@@ -287,20 +287,20 @@ fn class(len: usize) -> usize {
 /// One case: two operands, every linear operation through the four paths.
 fn case(a: &Plain, b: &Plain, shift: usize) {
     let (ea, eb) = (engine(a), engine(b));
-    let (ba, bb) = (big(a), big(b));
+    let (big_a, big_b) = (big(a), big(b));
     let (na, nb) = (bn(a), bn(b));
     let ctx = || format!("a {a:?} b {b:?} shift {shift}");
 
     // the representation's reading and the oracles' agree on the operands
     assert_eq!(of_engine(&ea), *a, "{}", ctx());
-    assert_eq!(to_bigint(&ea).unwrap(), ba, "{}", ctx());
-    assert_eq!(of_engine(&from_bigint(&ba).unwrap()), *a, "{}", ctx());
+    assert_eq!(to_bigint(&ea).unwrap(), big_a, "{}", ctx());
+    assert_eq!(of_engine(&from_bigint(&big_a).unwrap()), *a, "{}", ctx());
     assert_eq!(bits(&ea), p_bits(&a.mag) as u64, "{}", ctx());
     assert_eq!(is_even(&ea), !p_bit(&a.mag, 0), "{}", ctx());
     assert_eq!(is_negative(&ea), a.negative, "{}", ctx());
     assert_eq!(
         to_i128(&ea),
-        num_traits::ToPrimitive::to_i128(&ba),
+        num_traits::ToPrimitive::to_i128(&big_a),
         "{}",
         ctx()
     );
@@ -308,7 +308,7 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
     // compare
     let want = p_cmp(a, b);
     assert_eq!(cmp(&ea, &eb), want, "cmp {}", ctx());
-    assert_eq!(ba.cmp(&bb), want, "cmp {}", ctx());
+    assert_eq!(big_a.cmp(&big_b), want, "cmp {}", ctx());
     assert_eq!(na.compare(&nb), want, "cmp {}", ctx());
     assert_eq!(ea == eb, want == Ordering::Equal, "eq {}", ctx());
 
@@ -321,7 +321,11 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
         };
         let e = add(ea.try_clone().unwrap(), &eb, subtract).unwrap();
         assert_eq!(of_engine(&e), want, "add {subtract} {}", ctx());
-        let g = if subtract { &ba - &bb } else { &ba + &bb };
+        let g = if subtract {
+            &big_a - &big_b
+        } else {
+            &big_a + &big_b
+        };
         assert_eq!(of_big(&g), want, "add {subtract} {}", ctx());
         let n = if subtract { na.sub(&nb) } else { na.add(&nb) };
         assert_eq!(of_bn(&n), want, "add {subtract} {}", ctx());
@@ -361,19 +365,19 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
         "shr {}",
         ctx()
     );
-    let g = BigInt::from_biguint(ba.sign(), ba.magnitude() >> shift);
+    let g = BigInt::from_biguint(big_a.sign(), big_a.magnitude() >> shift);
     assert_eq!(of_big(&g), want, "shr {}", ctx());
 
     // the byte forms: little-endian, big-endian, two's complement, script
     let le = magnitude_bytes(&ea, false).unwrap();
     let be = magnitude_bytes(&ea, true).unwrap();
-    assert_eq!(le, ba.magnitude().to_bytes_le(), "le {}", ctx());
-    assert_eq!(be, ba.magnitude().to_bytes_be(), "be {}", ctx());
+    assert_eq!(le, big_a.magnitude().to_bytes_le(), "le {}", ctx());
+    assert_eq!(be, big_a.magnitude().to_bytes_be(), "be {}", ctx());
     assert_eq!(
         of_engine(&from_be_magnitude(&be).unwrap()),
         Plain::new(false, a.mag.clone())
     );
-    let signed = ba.to_signed_bytes_be();
+    let signed = big_a.to_signed_bytes_be();
     assert_eq!(
         from_signed_be(&signed).unwrap(),
         ea,
@@ -404,12 +408,12 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
     if a.mag.len() <= 512 {
         let want = p_dec(a);
         assert_eq!(to_dec_string(&ea).unwrap(), want, "dec {}", ctx());
-        assert_eq!(ba.to_string(), want, "dec {}", ctx());
+        assert_eq!(big_a.to_string(), want, "dec {}", ctx());
         assert_eq!(na.to_dec_string(), want, "dec {}", ctx());
     }
     let want = p_hex(a);
     assert_eq!(magnitude_hex(&ea).unwrap(), want, "hex {}", ctx());
-    assert_eq!(format!("{:x}", ba.magnitude()), want, "hex {}", ctx());
+    assert_eq!(format!("{:x}", big_a.magnitude()), want, "hex {}", ctx());
 }
 
 #[test]
@@ -522,18 +526,18 @@ fn the_multiply_and_the_bridged_divide_are_num_bigints_514() {
         for _ in 0..8 {
             let a = Plain::new(rng.next() & 1 == 1, magnitude(&mut rng, len, 0));
             let b = Plain::new(rng.next() & 1 == 1, magnitude(&mut rng, len / 2 + 1, 0));
-            let (ba, bb) = (big(&a), big(&b));
+            let (big_a, big_b) = (big(&a), big(&b));
             assert_eq!(
                 to_bigint(&mul(engine(&a), engine(&b)).unwrap()).unwrap(),
-                &ba * &bb
+                &big_a * &big_b
             );
             assert_eq!(
                 to_bigint(&div(engine(&a), engine(&b)).unwrap()).unwrap(),
-                &ba / &bb
+                &big_a / &big_b
             );
             assert_eq!(
                 to_bigint(&rem(engine(&a), engine(&b)).unwrap()).unwrap(),
-                &ba % &bb
+                &big_a % &big_b
             );
         }
     }

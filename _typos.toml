@@ -6,9 +6,6 @@
 # The workflows and scripts under `.github/` are read too.
 ignore-hidden = false
 extend-exclude = [
-  # The crate's own sources and their guides: their comments are mended with the function cut
-  # that holds each file, and the check reads them from then on.
-  "/src/",
   # A released section is not edited (the changelog is fragments under `changelog.d/`).
   "/CHANGELOG.md",
   # Shared vectors, the fuzz corpus and recorded answers are bytes the other SDKs hold.
@@ -27,6 +24,10 @@ extend-exclude = [
   "/.github/workflows/sibling-judge.yml",
   "/tests/arch_ci_sibling_judge_97.rs",
   "/.github/scripts/**/*sibling_*",
+  # The BIP-39 word lists: the standard's own words, in nine languages.
+  "/src/compat/bip39/wordlists/*.txt",
+  # A collation table written by a script: a code point and its weights a row.
+  "/src/wallet/collation_latin1.txt",
   # A worktree's `.git` is a file naming its folder.
   "/.git",
 ]
@@ -51,9 +52,20 @@ extend-ignore-re = [
   # `packages/sdk/src/script/Spend.ts`, the OP_ELSE and OP_ENDIF refusals).
   "requires a preceeding OP_IF",
   # Text in another language or a planted malformed input, as written.
-  "\\bCaf\\\\u",
+  "\\b[Cc]af\\\\u",
   "'\\{\"a\":\\[1,tre,",
   "'truX'",
+  "val\\\\\"ue",
+  # Test vectors as their standards write them: RFC 4648's base64 of `fo` (section 10) and
+  # RFC 6070's PBKDF2 password, and an input split in two (`hel` and `lo`).
+  "b\"fo\"",
+  "b\"hel\"",
+  "\\bpasswordPASSWORDpassword\\b",
+  # BIP-32's notation for its serializations, and the plural of an abbreviation.
+  "\\bser(32|256)\\b",
+  "\\bOTPs\\b",
+  # A variable of a guide's example, the secret Bob derives from Alice's key.
+  "\\bshared_ba\\b",
   # A word's stem in a pattern.
   "\\(\\?:execut\\|",
   # The prefix of a word written in capitals beside its suffix.
@@ -66,13 +78,15 @@ extend-ignore-re = [
   "::reserv\\.\\.\\.",
   # A case name of a shared vector.
   "\\braw_sharing_a_matching_entrys_bump\\b",
-  # Names of unit tests under `src/`, renamed with the function cut that holds each file,
-  # and the name of a test removed before, as the records name it.
+  # The names of tests renamed or removed since, as the dated records under `docs/lanes/`
+  # and two tests' docs name them: a record keeps its words. Each is the exact name, so a new
+  # name of the same shape is read.
   "\\bthe_history_walk_keeps_to_the_entrys_controller_843\\b",
-  "\\bthe_bytes_held_are_the_entrys_fields_counted_[0-9a-z_]*",
-  "\\ba_held_entrys_output_values_[0-9a-z_]*",
+  "\\bthe_bytes_held_are_the_entrys_fields_counted_817\\b",
+  "\\ba_held_entrys_output_values_hold_under_money_range_817\\b",
   "\\bmerge_beef_keeps_the_source_entrys_txid_621\\b",
-  "\\b[0-9a-z_]*_childs_closure_[0-9a-z_]*",
+  "\\ba_parent_the_index_was_never_given_stays_in_its_childs_closure_817\\b",
+  "\\ba_parent_put_in_place_of_an_entry_is_found_and_kept_in_its_childs_closure_843b\\b",
   "\\ba_no_op_edit_keeps_the_entrys_is_valid_817\\b",
 ]
 

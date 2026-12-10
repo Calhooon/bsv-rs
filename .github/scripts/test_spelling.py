@@ -82,6 +82,37 @@ class SpellingTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(".github/scripts/planted.py:1:", result.stdout)
 
+    def test_a_misspelling_under_src_is_refused(self):
+        """The crate's sources are read: a comment and a unit test's name in a module, a
+        guide, and a module beside the word lists, which are left out by their extension."""
+        planted = (
+            ("src/planted.rs", f"// the {PRECEDING} entry\n", 1),
+            (
+                "src/planted_tests.rs",
+                f"#[test]\nfn a_matching_{ENTRIES}_bump_is_kept() {{}}\n",
+                2,
+            ),
+            ("src/CLAUDE.md", f"The {UNPARSABLE} text.\n", 1),
+            ("src/compat/bip39/wordlists/mod.rs", f"// the {PRECEDING} entry\n", 1),
+        )
+        for relative, text, line in planted:
+            with self.subTest(relative=relative):
+                result = self.planted(relative, text)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"{relative}:{line}:", result.stdout)
+
+    def test_a_new_name_beside_a_listed_old_name_is_refused(self):
+        """A renamed test's old name is listed as written; a new name of its shape is read."""
+        for name in (
+            f"a_new_test_kept_in_its_child{'s'}_closure_900",
+            f"the_bytes_held_are_the_{ENTRIES}_fields_counted_900",
+            f"a_held_{ENTRIES}_output_values_900",
+        ):
+            with self.subTest(name=name):
+                result = self.planted("src/planted_tests.rs", f"#[test]\nfn {name}() {{}}\n")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("src/planted_tests.rs:2:", result.stdout)
+
     def test_a_commit_id_a_key_and_the_listed_words_pass(self):
         result = self.planted(
             "docs/planted.md",
@@ -91,7 +122,12 @@ class SpellingTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_excluded_paths_are_not_read(self):
-        for relative in ("src/planted.rs", "tests/vectors/planted.txt", "CHANGELOG.md"):
+        for relative in (
+            "src/compat/bip39/wordlists/planted.txt",
+            "src/wallet/collation_latin1.txt",
+            "tests/vectors/planted.txt",
+            "CHANGELOG.md",
+        ):
             with self.subTest(relative=relative):
                 result = self.planted(relative, f"// the {PRECEDING} entry\n")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

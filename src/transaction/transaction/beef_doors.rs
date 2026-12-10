@@ -88,7 +88,7 @@ impl Transaction {
         // lastTx.txid`. The middle preference matters: an Atomic BEEF names its
         // subject in the header, and wallet serializers do NOT all place the
         // subject last in wire order. Falling straight to `txs.last()` handed
-        // back a PARENT for such beefs — the mis-pick behind the
+        // back a PARENT for such beefs: the wrong pick behind the
         // zanaadu#284 stored-BEEF corruption and a wrong-subject hazard for any
         // caller validating "the" transaction of an atomic submit.
         let target = match txid {

@@ -668,7 +668,7 @@ fn sweep_514_l2() {
         for n in [64usize, 128, 192, 256, 320, 384, 448, 512, 640, 768, 1024] {
             let a = limbs(&mut rng, n, Kind::Random);
             let b = limbs(&mut rng, n, Kind::Random);
-            let (ba, bb) = (
+            let (big_a, big_b) = (
                 to_bigint(&value(false, &a)).unwrap(),
                 to_bigint(&value(false, &b)).unwrap(),
             );
@@ -680,7 +680,7 @@ fn sweep_514_l2() {
             });
             let theirs = least(7, || {
                 for _ in 0..reps {
-                    std::hint::black_box(&ba * &bb);
+                    std::hint::black_box(&big_a * &big_b);
                 }
             });
             let ours_sq = least(7, || {
@@ -690,7 +690,7 @@ fn sweep_514_l2() {
             });
             let theirs_sq = least(7, || {
                 for _ in 0..reps {
-                    std::hint::black_box(&ba * &ba);
+                    std::hint::black_box(&big_a * &big_a);
                 }
             });
             let short = limbs(&mut rng, n / 4, Kind::Random);
@@ -702,7 +702,7 @@ fn sweep_514_l2() {
             });
             let theirs_un = least(7, || {
                 for _ in 0..reps {
-                    std::hint::black_box(&ba * &bs);
+                    std::hint::black_box(&big_a * &bs);
                 }
             });
             println!(
