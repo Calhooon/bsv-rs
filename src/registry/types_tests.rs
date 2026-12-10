@@ -427,3 +427,282 @@ fn every_definition_type_of_the_definition_reads_back_from_its_text_843d9() {
         );
     }
 }
+
+// The three definitions' PushDrop field readers and writers, pinned on every
+// refusal's words and every answer: the count, each field's UTF-8 in field
+// order, the protocol identifier read between its field and the next, and the
+// certificate's fields map read leniently. The expected words and bytes are
+// written here from the field layout alone.
+
+/// Bytes that are not UTF-8, and the reader's words for them.
+fn not_utf8() -> (Vec<u8>, String) {
+    let bytes = vec![0xf0, 0x28, 0x8c, 0x28];
+    let words = String::from_utf8(bytes.clone()).unwrap_err().to_string();
+    (bytes, words)
+}
+
+fn refusal(words: String) -> crate::Error {
+    crate::Error::InvalidDefinitionData(words)
+}
+
+fn sample_basket() -> BasketDefinitionData {
+    BasketDefinitionData::new("b_id", "Basket")
+        .with_icon_url("https://i/b")
+        .with_description("about b")
+        .with_documentation_url("https://d/b")
+}
+
+fn sample_protocol() -> ProtocolDefinitionData {
+    ProtocolDefinitionData::new(
+        crate::wallet::Protocol::new(crate::wallet::SecurityLevel::Counterparty, "proto"),
+        "Protocol",
+    )
+    .with_icon_url("https://i/p")
+    .with_description("about p")
+    .with_documentation_url("https://d/p")
+}
+
+fn sample_certificate() -> CertificateDefinitionData {
+    CertificateDefinitionData::new("Y2VydA==", "Certificate")
+        .with_icon_url("https://i/c")
+        .with_description("about c")
+        .with_documentation_url("https://d/c")
+        .with_field("email", CertificateFieldDescriptor::text("Email"))
+}
+
+/// The basket's six fields, the protocol's six and the certificate's seven,
+/// each with the name its refusal gives.
+const BASKET_NAMES: [&str; 6] = [
+    "basketID",
+    "name",
+    "iconURL",
+    "description",
+    "documentationURL",
+    "registryOperator",
+];
+const PROTOCOL_NAMES: [&str; 6] = [
+    "protocolID JSON",
+    "name",
+    "iconURL",
+    "description",
+    "documentationURL",
+    "registryOperator",
+];
+const CERTIFICATE_NAMES: [&str; 7] = [
+    "type",
+    "name",
+    "iconURL",
+    "description",
+    "documentationURL",
+    "fields JSON",
+    "registryOperator",
+];
+
+/// Every refusal of one reader: a count one short, one over and none, each
+/// field alone not UTF-8, and every pair of such fields refused by the lower.
+fn refusals_hold<T>(
+    read: fn(&[Vec<u8>]) -> crate::Result<T>,
+    good: &[Vec<u8>],
+    kind: &str,
+    names: &[&str],
+) {
+    let n = names.len();
+    for len in [n - 1, n + 1, 0] {
+        let mut fields = good.to_vec();
+        fields.resize(len, b"x".to_vec());
+        assert_eq!(
+            read(&fields).err(),
+            Some(refusal(format!(
+                "Expected {n} fields for {kind}, got {len}"
+            ))),
+            "{kind} with {len} fields"
+        );
+    }
+    let (bad, words) = not_utf8();
+    for i in 0..n {
+        for j in i..n {
+            let mut fields = good.to_vec();
+            fields[i] = bad.clone();
+            fields[j] = bad.clone();
+            assert_eq!(
+                read(&fields).err(),
+                Some(refusal(format!("Invalid {}: {words}", names[i]))),
+                "{kind} fields {i} and {j} not UTF-8"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_definition_field_reader_refusal_keeps_its_words_and_field_order() {
+    let operator = "02abc123";
+    let basket = sample_basket().to_pushdrop_fields(operator);
+    refusals_hold(
+        BasketDefinitionData::from_pushdrop_fields,
+        &basket,
+        "basket",
+        &BASKET_NAMES,
+    );
+    let protocol = sample_protocol().to_pushdrop_fields(operator).unwrap();
+    refusals_hold(
+        ProtocolDefinitionData::from_pushdrop_fields,
+        &protocol,
+        "protocol",
+        &PROTOCOL_NAMES,
+    );
+    let certificate = sample_certificate().to_pushdrop_fields(operator).unwrap();
+    refusals_hold(
+        CertificateDefinitionData::from_pushdrop_fields,
+        &certificate,
+        "certificate",
+        &CERTIFICATE_NAMES,
+    );
+}
+
+#[test]
+fn the_protocol_identifier_is_judged_before_the_fields_after_it() {
+    let good = sample_protocol().to_pushdrop_fields("02abc123").unwrap();
+    let (bad, _) = not_utf8();
+    let format_words = serde_json::from_str::<Vec<serde_json::Value>>("not json")
+        .unwrap_err()
+        .to_string();
+    for later in 1..good.len() {
+        let mut fields = good.clone();
+        fields[0] = b"not json".to_vec();
+        fields[later] = bad.clone();
+        assert_eq!(
+            ProtocolDefinitionData::from_pushdrop_fields(&fields).err(),
+            Some(refusal(format!(
+                "Invalid wallet protocol format: {format_words}"
+            ))),
+            "a bad identifier and field {later} not UTF-8"
+        );
+    }
+    let mut fields = good;
+    fields[0] = b"[3,\"proto\"]".to_vec();
+    assert_eq!(
+        ProtocolDefinitionData::from_pushdrop_fields(&fields).err(),
+        Some(refusal("Security level must be 0, 1, or 2".to_string()))
+    );
+}
+
+#[test]
+fn a_certificate_fields_map_that_is_not_json_reads_as_empty() {
+    let mut fields = sample_certificate().to_pushdrop_fields("02abc123").unwrap();
+    fields[5] = b"{not json".to_vec();
+    let read = CertificateDefinitionData::from_pushdrop_fields(&fields).unwrap();
+    assert!(read.fields.is_empty());
+    assert_eq!(read.cert_type, "Y2VydA==");
+}
+
+#[test]
+fn every_definition_writes_its_fields_in_layout_order_and_reads_them_back() {
+    let operator = "02abc123";
+    let texts =
+        |list: &[&str]| -> Vec<Vec<u8>> { list.iter().map(|t| t.as_bytes().to_vec()).collect() };
+
+    let basket = sample_basket();
+    let written = basket.to_pushdrop_fields(operator);
+    assert_eq!(
+        written,
+        texts(&[
+            "b_id",
+            "Basket",
+            "https://i/b",
+            "about b",
+            "https://d/b",
+            operator
+        ])
+    );
+    let read = BasketDefinitionData::from_pushdrop_fields(&written).unwrap();
+    assert_eq!(read.definition_type, DefinitionType::Basket);
+    assert_eq!(
+        (
+            read.basket_id.as_str(),
+            read.name.as_str(),
+            read.icon_url.as_str(),
+            read.description.as_str(),
+            read.documentation_url.as_str(),
+            read.registry_operator.as_str()
+        ),
+        (
+            "b_id",
+            "Basket",
+            "https://i/b",
+            "about b",
+            "https://d/b",
+            operator
+        )
+    );
+
+    let protocol = sample_protocol();
+    let written = protocol.to_pushdrop_fields(operator).unwrap();
+    assert_eq!(
+        written,
+        texts(&[
+            "[2,\"proto\"]",
+            "Protocol",
+            "https://i/p",
+            "about p",
+            "https://d/p",
+            operator
+        ])
+    );
+    let read = ProtocolDefinitionData::from_pushdrop_fields(&written).unwrap();
+    assert_eq!(read.definition_type, DefinitionType::Protocol);
+    assert_eq!(read.protocol_id, protocol.protocol_id);
+    assert_eq!(
+        (
+            read.name.as_str(),
+            read.icon_url.as_str(),
+            read.description.as_str(),
+            read.documentation_url.as_str(),
+            read.registry_operator.as_str()
+        ),
+        (
+            "Protocol",
+            "https://i/p",
+            "about p",
+            "https://d/p",
+            operator
+        )
+    );
+
+    let certificate = sample_certificate();
+    let written = certificate.to_pushdrop_fields(operator).unwrap();
+    let map = "{\"email\":{\"friendlyName\":\"Email\",\"description\":\"\",\"type\":\"text\",\"fieldIcon\":\"\"}}";
+    assert_eq!(
+        written,
+        texts(&[
+            "Y2VydA==",
+            "Certificate",
+            "https://i/c",
+            "about c",
+            "https://d/c",
+            map,
+            operator
+        ])
+    );
+    let read = CertificateDefinitionData::from_pushdrop_fields(&written).unwrap();
+    assert_eq!(read.definition_type, DefinitionType::Certificate);
+    assert_eq!(
+        (
+            read.cert_type.as_str(),
+            read.name.as_str(),
+            read.icon_url.as_str(),
+            read.description.as_str(),
+            read.documentation_url.as_str(),
+            read.registry_operator.as_str()
+        ),
+        (
+            "Y2VydA==",
+            "Certificate",
+            "https://i/c",
+            "about c",
+            "https://d/c",
+            operator
+        )
+    );
+    assert_eq!(read.fields.len(), 1);
+    assert_eq!(read.fields["email"].friendly_name, "Email");
+}

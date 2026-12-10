@@ -98,48 +98,33 @@ impl BasketDefinitionData {
 
     /// Builds PushDrop fields for this definition.
     pub fn to_pushdrop_fields(&self, registry_operator: &str) -> Vec<Vec<u8>> {
-        vec![
-            self.basket_id.as_bytes().to_vec(),
-            self.name.as_bytes().to_vec(),
-            self.icon_url.as_bytes().to_vec(),
-            self.description.as_bytes().to_vec(),
-            self.documentation_url.as_bytes().to_vec(),
-            registry_operator.as_bytes().to_vec(),
-        ]
+        texts_as_fields(&[
+            &self.basket_id,
+            &self.name,
+            &self.icon_url,
+            &self.description,
+            &self.documentation_url,
+            registry_operator,
+        ])
     }
 
     /// Creates from PushDrop fields.
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
-        if fields.len() != 6 {
-            return Err(crate::Error::InvalidDefinitionData(format!(
-                "Expected 6 fields for basket, got {}",
-                fields.len()
-            )));
-        }
-
-        let basket_id = String::from_utf8(fields[0].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid basketID: {e}")))?;
-        let name = String::from_utf8(fields[1].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {e}")))?;
-        let icon_url = String::from_utf8(fields[2].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {e}")))?;
-        let description = String::from_utf8(fields[3].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid description: {e}"))
-        })?;
-        let documentation_url = String::from_utf8(fields[4].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {e}"))
-        })?;
-        let registry_operator = String::from_utf8(fields[5].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {e}"))
-        })?;
+        let [basket_id, name, icon_url, description, documentation_url, registry_operator] = fields
+        else {
+            return Err(field_count_refusal(6, "basket", fields));
+        };
+        let basket_id = field_text(basket_id, "basketID")?;
+        let texts = DescriptiveTexts::read(name, icon_url, description, documentation_url)?;
+        let registry_operator = field_text(registry_operator, "registryOperator")?;
 
         Ok(Self {
             definition_type: DefinitionType::Basket,
             basket_id,
-            name,
-            icon_url,
-            description,
-            documentation_url,
+            name: texts.name,
+            icon_url: texts.icon_url,
+            description: texts.description,
+            documentation_url: texts.documentation_url,
             registry_operator,
         })
     }
@@ -247,51 +232,35 @@ impl ProtocolDefinitionData {
         let protocol_json =
             serde_json::json!([protocol.security_level as u8, protocol.protocol_name]).to_string();
 
-        Ok(vec![
-            protocol_json.as_bytes().to_vec(),
-            self.name.as_bytes().to_vec(),
-            self.icon_url.as_bytes().to_vec(),
-            self.description.as_bytes().to_vec(),
-            self.documentation_url.as_bytes().to_vec(),
-            registry_operator.as_bytes().to_vec(),
-        ])
+        Ok(texts_as_fields(&[
+            &protocol_json,
+            &self.name,
+            &self.icon_url,
+            &self.description,
+            &self.documentation_url,
+            registry_operator,
+        ]))
     }
 
     /// Creates from PushDrop fields.
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
-        if fields.len() != 6 {
-            return Err(crate::Error::InvalidDefinitionData(format!(
-                "Expected 6 fields for protocol, got {}",
-                fields.len()
-            )));
-        }
-
-        let protocol_json = String::from_utf8(fields[0].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid protocolID JSON: {e}"))
-        })?;
+        let [protocol_id, name, icon_url, description, documentation_url, registry_operator] =
+            fields
+        else {
+            return Err(field_count_refusal(6, "protocol", fields));
+        };
+        let protocol_json = field_text(protocol_id, "protocolID JSON")?;
         let protocol_id = deserialize_wallet_protocol(&protocol_json)?;
-
-        let name = String::from_utf8(fields[1].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {e}")))?;
-        let icon_url = String::from_utf8(fields[2].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {e}")))?;
-        let description = String::from_utf8(fields[3].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid description: {e}"))
-        })?;
-        let documentation_url = String::from_utf8(fields[4].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {e}"))
-        })?;
-        let registry_operator = String::from_utf8(fields[5].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {e}"))
-        })?;
+        let texts = DescriptiveTexts::read(name, icon_url, description, documentation_url)?;
+        let registry_operator = field_text(registry_operator, "registryOperator")?;
 
         Ok(Self {
             definition_type: DefinitionType::Protocol,
             protocol_id,
-            name,
-            icon_url,
-            description,
-            documentation_url,
+            name: texts.name,
+            icon_url: texts.icon_url,
+            description: texts.description,
+            documentation_url: texts.documentation_url,
             registry_operator,
         })
     }
@@ -512,58 +481,94 @@ impl CertificateDefinitionData {
         let fields_json = serde_json::to_string(&self.fields)
             .map_err(|e| crate::Error::RegistryError(format!("Failed to serialize fields: {e}")))?;
 
-        Ok(vec![
-            self.cert_type.as_bytes().to_vec(),
-            self.name.as_bytes().to_vec(),
-            self.icon_url.as_bytes().to_vec(),
-            self.description.as_bytes().to_vec(),
-            self.documentation_url.as_bytes().to_vec(),
-            fields_json.as_bytes().to_vec(),
-            registry_operator.as_bytes().to_vec(),
-        ])
+        Ok(texts_as_fields(&[
+            &self.cert_type,
+            &self.name,
+            &self.icon_url,
+            &self.description,
+            &self.documentation_url,
+            &fields_json,
+            registry_operator,
+        ]))
     }
 
     /// Creates from PushDrop fields.
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
-        if fields.len() != 7 {
-            return Err(crate::Error::InvalidDefinitionData(format!(
-                "Expected 7 fields for certificate, got {}",
-                fields.len()
-            )));
-        }
+        let [cert_type, name, icon_url, description, documentation_url, cert_fields, registry_operator] =
+            fields
+        else {
+            return Err(field_count_refusal(7, "certificate", fields));
+        };
+        let cert_type = field_text(cert_type, "type")?;
+        let texts = DescriptiveTexts::read(name, icon_url, description, documentation_url)?;
 
-        let cert_type = String::from_utf8(fields[0].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid type: {e}")))?;
-        let name = String::from_utf8(fields[1].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid name: {e}")))?;
-        let icon_url = String::from_utf8(fields[2].clone())
-            .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid iconURL: {e}")))?;
-        let description = String::from_utf8(fields[3].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid description: {e}"))
-        })?;
-        let documentation_url = String::from_utf8(fields[4].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid documentationURL: {e}"))
-        })?;
-
-        let fields_json = String::from_utf8(fields[5].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid fields JSON: {e}"))
-        })?;
+        let fields_json = field_text(cert_fields, "fields JSON")?;
         let cert_fields: SeededHashMap<String, CertificateFieldDescriptor> =
             serde_json::from_str(&fields_json).unwrap_or_default();
 
-        let registry_operator = String::from_utf8(fields[6].clone()).map_err(|e| {
-            crate::Error::InvalidDefinitionData(format!("Invalid registryOperator: {e}"))
-        })?;
+        let registry_operator = field_text(registry_operator, "registryOperator")?;
 
         Ok(Self {
             definition_type: DefinitionType::Certificate,
             cert_type,
-            name,
-            icon_url,
-            description,
-            documentation_url,
+            name: texts.name,
+            icon_url: texts.icon_url,
+            description: texts.description,
+            documentation_url: texts.documentation_url,
             fields: cert_fields,
             registry_operator,
+        })
+    }
+}
+
+// =============================================================================
+// The PushDrop fields the three definitions share
+// =============================================================================
+
+/// The texts of a definition's PushDrop fields as the fields' bytes, in the
+/// order given.
+fn texts_as_fields(texts: &[&str]) -> Vec<Vec<u8>> {
+    texts.iter().map(|text| text.as_bytes().to_vec()).collect()
+}
+
+/// A definition's refusal of a field count other than its layout's
+/// `expected`, naming the definition's `kind`.
+fn field_count_refusal(expected: usize, kind: &str, fields: &[Vec<u8>]) -> crate::Error {
+    crate::Error::InvalidDefinitionData(format!(
+        "Expected {expected} fields for {kind}, got {}",
+        fields.len()
+    ))
+}
+
+/// One PushDrop field read as text, refused naming the field when its bytes
+/// are not UTF-8.
+fn field_text(field: &[u8], name: &str) -> crate::Result<String> {
+    String::from_utf8(field.to_vec())
+        .map_err(|e| crate::Error::InvalidDefinitionData(format!("Invalid {name}: {e}")))
+}
+
+/// Fields 1 to 4 of every definition's layout: the name, the icon URL, the
+/// description and the documentation URL, read in that order.
+struct DescriptiveTexts {
+    name: String,
+    icon_url: String,
+    description: String,
+    documentation_url: String,
+}
+
+impl DescriptiveTexts {
+    /// The four fields as text, each refused in turn as `field_text` refuses.
+    fn read(
+        name: &[u8],
+        icon_url: &[u8],
+        description: &[u8],
+        documentation_url: &[u8],
+    ) -> crate::Result<Self> {
+        Ok(Self {
+            name: field_text(name, "name")?,
+            icon_url: field_text(icon_url, "iconURL")?,
+            description: field_text(description, "description")?,
+            documentation_url: field_text(documentation_url, "documentationURL")?,
         })
     }
 }
