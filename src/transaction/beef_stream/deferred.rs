@@ -541,12 +541,6 @@ pub(super) fn read_held(
     pos: u64,
     known: impl Fn(&Hash32) -> bool,
 ) -> Result<(), &'static str> {
-    let underflow = |_| "bytes cut short";
-    let hash = |r: &mut Reader| -> Result<Hash32, &'static str> {
-        let mut h = [0u8; 32];
-        h.copy_from_slice(r.read_bytes(32).map_err(underflow)?);
-        Ok(h)
-    };
     let n = count(r, 8 + 32 + 1 + 1 + 48 + 1)?;
     let mut previous: Option<u64> = None;
     for _ in 0..n {
@@ -563,55 +557,8 @@ pub(super) fn read_held(
         if offset.checked_add(wire_len).is_none_or(|end| end > pos) {
             return Err("a held transaction past its frame");
         }
-        let n_inputs = count(r, 48)?;
-        let mut inputs = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 48));
-        for _ in 0..n_inputs {
-            inputs.push(HeldInput {
-                at: r.read_u64_le().map_err(underflow)?,
-                prev: hash(r)?,
-                vout: r.read_u32_le().map_err(underflow)?,
-                sequence: r.read_u32_le().map_err(underflow)?,
-            });
-        }
-        let held_spends = match r.read_u8().map_err(underflow)? {
-            0 if !spends => None,
-            1 if spends => {
-                let version = r.read_u32_le().map_err(underflow)?;
-                let lock_time = r.read_u32_le().map_err(underflow)?;
-                let mut unlocking =
-                    Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 1));
-                for _ in 0..n_inputs {
-                    unlocking.push(r.read_var_bytes().map_err(underflow)?.into());
-                }
-                let n_outputs = count(r, 17)?;
-                let mut outputs =
-                    Vec::with_capacity(bounded_capacity(n_outputs, r.remaining(), 17));
-                let mut total = 0u64;
-                for _ in 0..n_outputs {
-                    let at = r.read_u64_le().map_err(underflow)?;
-                    let satoshis = r.read_u64_le().map_err(underflow)?;
-                    // The fold's sums hold under MoneyRange, as the decoder
-                    // checked it of the bytes this entry was held from.
-                    if satoshis > MAX_MONEY || satoshis > MAX_MONEY - total {
-                        return Err("an output value outside MoneyRange");
-                    }
-                    total += satoshis;
-                    let script = r.read_var_bytes().map_err(underflow)?.into();
-                    outputs.push(HeldOutput {
-                        at,
-                        satoshis,
-                        script,
-                    });
-                }
-                Some(Box::new(HeldSpends {
-                    version,
-                    lock_time,
-                    unlocking: unlocking.into(),
-                    outputs: outputs.into(),
-                }))
-            }
-            _ => return Err("a held transaction's spends byte"),
-        };
+        let (n_inputs, inputs) = read_held_inputs(r)?;
+        let held_spends = read_held_spends(r, spends, n_inputs)?;
         let missing: SeededHashSet<Hash32> = inputs
             .iter()
             .map(|input| input.prev)
@@ -631,4 +578,78 @@ pub(super) fn read_held(
         );
     }
     Ok(())
+}
+
+/// The refusal of a held set the bytes end inside.
+fn underflow(_: crate::Error) -> &'static str {
+    "bytes cut short"
+}
+
+/// A 32-byte hash of the held set.
+fn hash(r: &mut Reader) -> Result<Hash32, &'static str> {
+    let mut h = [0u8; 32];
+    h.copy_from_slice(r.read_bytes(32).map_err(underflow)?);
+    Ok(h)
+}
+
+/// A held transaction's inputs, with their count.
+fn read_held_inputs(r: &mut Reader) -> Result<(usize, Vec<HeldInput>), &'static str> {
+    let n_inputs = count(r, 48)?;
+    let mut inputs = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 48));
+    for _ in 0..n_inputs {
+        inputs.push(HeldInput {
+            at: r.read_u64_le().map_err(underflow)?,
+            prev: hash(r)?,
+            vout: r.read_u32_le().map_err(underflow)?,
+            sequence: r.read_u32_le().map_err(underflow)?,
+        });
+    }
+    Ok((n_inputs, inputs))
+}
+
+/// What a held transaction keeps for its spend checks, behind its presence byte: present
+/// exactly when the index checks spends.
+fn read_held_spends(
+    r: &mut Reader,
+    spends: bool,
+    n_inputs: usize,
+) -> Result<Option<Box<HeldSpends>>, &'static str> {
+    let held_spends = match r.read_u8().map_err(underflow)? {
+        0 if !spends => None,
+        1 if spends => {
+            let version = r.read_u32_le().map_err(underflow)?;
+            let lock_time = r.read_u32_le().map_err(underflow)?;
+            let mut unlocking = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 1));
+            for _ in 0..n_inputs {
+                unlocking.push(r.read_var_bytes().map_err(underflow)?.into());
+            }
+            let n_outputs = count(r, 17)?;
+            let mut outputs = Vec::with_capacity(bounded_capacity(n_outputs, r.remaining(), 17));
+            let mut total = 0u64;
+            for _ in 0..n_outputs {
+                let at = r.read_u64_le().map_err(underflow)?;
+                let satoshis = r.read_u64_le().map_err(underflow)?;
+                // The fold's sums hold under MoneyRange, as the decoder
+                // checked it of the bytes this entry was held from.
+                if satoshis > MAX_MONEY || satoshis > MAX_MONEY - total {
+                    return Err("an output value outside MoneyRange");
+                }
+                total += satoshis;
+                let script = r.read_var_bytes().map_err(underflow)?.into();
+                outputs.push(HeldOutput {
+                    at,
+                    satoshis,
+                    script,
+                });
+            }
+            Some(Box::new(HeldSpends {
+                version,
+                lock_time,
+                unlocking: unlocking.into(),
+                outputs: outputs.into(),
+            }))
+        }
+        _ => return Err("a held transaction's spends byte"),
+    };
+    Ok(held_spends)
 }

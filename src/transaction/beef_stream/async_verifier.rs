@@ -168,83 +168,124 @@ impl AsyncStreamVerifier {
                     .await
                     .map_err(AsyncVerifyError::Source)?
                 else {
-                    if let Err(r) = self.decoder.finish() {
-                        return Ok(self.latch(r.into()));
-                    }
-                    let verdict = self.judge.conclude(&self.decoder);
-                    return Ok(self.latch(verdict));
+                    return Ok(self.conclude());
                 };
                 chunk
             };
             let mut input = chunk.as_slice();
             loop {
-                // The element to fold: a held one a retryable error paused
-                // before its fold (re-asked of the tracker, never re-decoded),
-                // else the next decoded element.
-                let (element, from) = if let Some(held) = self.unfolded.take() {
-                    held
-                } else {
-                    let step = match self.decoder.next_raw(&mut input) {
-                        Ok(step) => step,
-                        Err(r) => return Ok(self.latch(r.into())),
-                    };
-                    if let Err(r) = self.judge.check_named_subject(&self.decoder) {
-                        return Ok(self.latch(r.into()));
-                    }
-                    let element = match step {
-                        Step::NeedMore | Step::Done => break,
-                        Step::Element(element) => element,
-                    };
-                    // The spend candidate and the input a resumed reading
-                    // reached are read once, before the fold's tracker call
-                    // (which may pause): a re-drive folds the held element
-                    // without re-reading them (bsv-rs#1296; see the sync
-                    // reader). The dup flag marks a repeated last-written txid.
-                    let from = match &element {
-                        Element::Bump(_) => 0,
-                        other => {
-                            if let Some(candidate) = self.judge.index.candidate_for(other) {
-                                self.last_spend = Some(candidate);
-                            }
-                            self.judge.start_of(other)
-                        }
-                    };
-                    (element, from)
+                let (element, from) = match self.next_to_fold(&mut input) {
+                    Next::Fold(element, from) => (element, from),
+                    Next::Drained => break,
+                    Next::Verdict(verdict) => return Ok(verdict),
                 };
-                // Fold the element; a retryable header-lookup error keeps it
-                // and the chunk's unread remainder so the next `run` resumes
-                // at the right byte. A fold refusal is a terminal verdict.
-                let folded = match self.fold_element(&element, from, tracker).await {
-                    Ok(folded) => folded,
-                    Err(e) => {
-                        self.unfolded = Some((element, from));
-                        self.remainder = Some(input.to_vec());
-                        return Err(e);
-                    }
-                };
-                if let Some(verdict) = folded {
-                    return Ok(self.latch(verdict));
+                let folded = self.fold_element(&element, from, tracker).await;
+                if let Some(answer) = self.after_fold(folded, element, from, input) {
+                    return answer;
                 }
-                // The element folded: the decoder now stands at the boundary
-                // after it, which a cursor taken at the next element's pause
-                // stands at (the frame does not advance over a held element or a
-                // release).
-                self.boundary = self.decoder.frame.clone();
-                // The held transactions this element released. A retryable
-                // error keeps the remainder so the next `run` resumes the chunk
-                // after the top release above re-folds the waiters.
-                let woken = match self.release_all(tracker).await {
-                    Ok(woken) => woken,
-                    Err(e) => {
-                        self.remainder = Some(input.to_vec());
-                        return Err(e);
-                    }
-                };
-                if let Some(verdict) = woken {
-                    return Ok(self.latch(verdict));
+                let woken = self.release_all(tracker).await;
+                if let Some(answer) = self.after_release(woken, input) {
+                    return answer;
                 }
             }
         }
+    }
+
+    /// The verdict at the source's end, latched.
+    fn conclude(&mut self) -> Verdict {
+        if let Err(r) = self.decoder.finish() {
+            return self.latch(r.into());
+        }
+        let verdict = self.judge.conclude(&self.decoder);
+        self.latch(verdict)
+    }
+
+    /// The element to fold: a held one a retryable error paused before its
+    /// fold (re-asked of the tracker, never re-decoded), else the next decoded
+    /// element; [`Next::Drained`] when `input` holds no whole element, and
+    /// [`Next::Verdict`], latched, when the decoder or the named subject refuses.
+    fn next_to_fold(&mut self, input: &mut &[u8]) -> Next {
+        if let Some((element, from)) = self.unfolded.take() {
+            return Next::Fold(element, from);
+        }
+        let step = match self.decoder.next_raw(input) {
+            Ok(step) => step,
+            Err(r) => return Next::Verdict(self.latch(r.into())),
+        };
+        if let Err(r) = self.judge.check_named_subject(&self.decoder) {
+            return Next::Verdict(self.latch(r.into()));
+        }
+        let element = match step {
+            Step::NeedMore | Step::Done => return Next::Drained,
+            Step::Element(element) => element,
+        };
+        // The spend candidate and the input a resumed reading
+        // reached are read once, before the fold's tracker call
+        // (which may pause): a re-drive folds the held element
+        // without re-reading them (bsv-rs#1296; see the sync
+        // reader). The dup flag marks a repeated last-written txid.
+        let from = match &element {
+            Element::Bump(_) => 0,
+            other => {
+                if let Some(candidate) = self.judge.index.candidate_for(other) {
+                    self.last_spend = Some(candidate);
+                }
+                self.judge.start_of(other)
+            }
+        };
+        Next::Fold(element, from)
+    }
+
+    /// What a fold's answer leaves `run` to do: `Some` is `run`'s own answer,
+    /// `None` reads on. A retryable header-lookup error keeps the element and
+    /// the chunk's unread remainder so the next `run` resumes at the right
+    /// byte; a fold refusal is a terminal verdict, latched.
+    fn after_fold(
+        &mut self,
+        folded: Result<Option<Verdict>, AsyncVerifyError>,
+        element: Element,
+        from: u32,
+        input: &[u8],
+    ) -> Option<Result<Verdict, AsyncVerifyError>> {
+        let folded = match folded {
+            Ok(folded) => folded,
+            Err(e) => {
+                self.unfolded = Some((element, from));
+                self.remainder = Some(input.to_vec());
+                return Some(Err(e));
+            }
+        };
+        if let Some(verdict) = folded {
+            return Some(Ok(self.latch(verdict)));
+        }
+        // The element folded: the decoder now stands at the boundary
+        // after it, which a cursor taken at the next element's pause
+        // stands at (the frame does not advance over a held element or a
+        // release).
+        self.boundary = self.decoder.frame.clone();
+        None
+    }
+
+    /// What the release of the held transactions an element woke leaves `run`
+    /// to do: `Some` is `run`'s own answer, `None` reads on. A retryable error
+    /// keeps the remainder so the next `run` resumes the chunk after its top
+    /// release re-folds the waiters.
+    fn after_release(
+        &mut self,
+        woken: Result<Option<Verdict>, AsyncVerifyError>,
+        input: &[u8],
+    ) -> Option<Result<Verdict, AsyncVerifyError>> {
+        let woken = match woken {
+            Ok(woken) => woken,
+            Err(e) => {
+                self.remainder = Some(input.to_vec());
+                return Some(Err(e));
+            }
+        };
+        if let Some(verdict) = woken {
+            return Some(Ok(self.latch(verdict)));
+        }
+        None
     }
 
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
@@ -306,6 +347,16 @@ impl AsyncStreamVerifier {
         };
         Ok(folded.err().map(Into::into))
     }
+}
+
+/// What [`AsyncStreamVerifier::run`] does after it asks for the element to fold.
+enum Next {
+    /// Fold this element, its scripts from this input.
+    Fold(Element, u32),
+    /// The chunk holds no whole element: read the next chunk.
+    Drained,
+    /// A refusal, already latched: `run` answers it.
+    Verdict(Verdict),
 }
 
 /// [`verify_stream`](super::verify_stream) over an asynchronous source and the crate's

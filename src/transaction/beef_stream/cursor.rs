@@ -141,57 +141,9 @@ impl Cursor {
     /// ...")`; past the bytes left, a retained output's script length is [`crate::Error::ReaderUnderflow`]
     /// and a held transaction's is `BeefError("not a cursor: bytes cut short")`, on every target.
     pub fn from_binary(bin: &[u8]) -> crate::Result<Self> {
-        fn bad(what: &str) -> crate::Error {
-            crate::Error::BeefError(format!("not a cursor: {what}"))
-        }
-        fn hash(r: &mut Reader) -> crate::Result<Hash32> {
-            let mut h = [0u8; 32];
-            h.copy_from_slice(r.read_bytes(32)?);
-            Ok(h)
-        }
-        fn opt_hash(r: &mut Reader) -> crate::Result<Option<Hash32>> {
-            match r.read_u8()? {
-                0 => Ok(None),
-                1 => Ok(Some(hash(r)?)),
-                _ => Err(bad("a presence byte")),
-            }
-        }
         let mut r = Reader::new(bin);
-        let (bsc3, bsc4, metered, bsc6) = match r.read_bytes(4)? {
-            magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true),
-            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false),
-            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false, false),
-            magic if magic == CURSOR_MAGIC => (true, false, false, false),
-            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false, false),
-            _ => return Err(bad("the leading word")),
-        };
-        let check_spends = match r.read_u8()? {
-            0 => false,
-            1 => true,
-            _ => return Err(bad("the mode byte")),
-        };
-        let subject = opt_hash(&mut r)?;
-        let pos = r.read_u64_le()?;
-        let k = r.read_u64_le()?;
-        let phase = match r.read_u8()? {
-            0 => Phase::Head,
-            1 => Phase::Bumps,
-            2 => Phase::Txs,
-            _ => return Err(bad("the phase byte")),
-        };
-        let version = r.read_u32_le()?;
-        let frame_subject = opt_hash(&mut r)?;
-        let bumps_left = r.read_u64_le()?;
-        let txs_left = r.read_u64_le()?;
-        let frame = Frame {
-            pos,
-            k,
-            phase,
-            version,
-            subject: frame_subject,
-            bumps_left,
-            txs_left,
-        };
+        let (bsc3, bsc4, metered, bsc6) = Self::read_magic(&mut r)?;
+        let (check_spends, subject, frame_subject, frame) = Self::read_frame(&mut r)?;
 
         let mut index = BeefIndex::with_spend_checks(check_spends);
         index.steps = r.read_u64_le()?;
@@ -205,20 +157,111 @@ impl Cursor {
         } else {
             None
         };
+        Self::read_index_proofs(&mut r, &mut index)?;
+        Self::read_index_txs(&mut r, &mut index, bsc3, bsc6)?;
+        Self::read_index_edges(&mut r, &mut index, bsc3)?;
+        // The readers hold the index to a subject once one is known: the
+        // caller's, or the prefix's once the header is read. The subject's txid
+        // is seeded so a resume that folds more records its entry; the two raw
+        // entries are held to what the rest of the cursor says.
+        index.subject = subject.or(frame_subject);
+        index.atomic = subject.is_some() || frame_subject.is_some();
+        index.check_raw_entries(frame.pos).map_err(bad)?;
+        index.check_recorded_proofs().map_err(bad)?;
+        Self::read_wanted(&mut r, &mut index)?;
+        Self::read_held_set(
+            &mut r,
+            &mut index,
+            &frame,
+            check_spends,
+            bsc4,
+            metered,
+            bsc6,
+        )?;
+        Self::read_metered_work(&mut r, &mut index, metered, bsc6)?;
+        let pending = Self::read_pending(&mut r, &index, &frame)?;
+        if !r.is_empty() {
+            return Err(bad("bytes after its end"));
+        }
+        Ok(Self {
+            frame,
+            index,
+            subject,
+            pending,
+        })
+    }
+
+    /// The magic, as what it says of the layout: BSC3 or later, BSC4, BSC5 (metered), BSC6.
+    fn read_magic(r: &mut Reader) -> crate::Result<(bool, bool, bool, bool)> {
+        let (bsc3, bsc4, metered, bsc6) = match r.read_bytes(4)? {
+            magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true),
+            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false),
+            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false, false),
+            magic if magic == CURSOR_MAGIC => (true, false, false, false),
+            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false, false),
+            _ => return Err(bad("the leading word")),
+        };
+        Ok((bsc3, bsc4, metered, bsc6))
+    }
+
+    /// The mode byte, the caller's subject, the frame's subject and the decoder's frame.
+    fn read_frame(r: &mut Reader) -> crate::Result<(bool, Option<Hash32>, Option<Hash32>, Frame)> {
+        let check_spends = match r.read_u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(bad("the mode byte")),
+        };
+        let subject = opt_hash(r)?;
+        let pos = r.read_u64_le()?;
+        let k = r.read_u64_le()?;
+        let phase = match r.read_u8()? {
+            0 => Phase::Head,
+            1 => Phase::Bumps,
+            2 => Phase::Txs,
+            _ => return Err(bad("the phase byte")),
+        };
+        let version = r.read_u32_le()?;
+        let frame_subject = opt_hash(r)?;
+        let bumps_left = r.read_u64_le()?;
+        let txs_left = r.read_u64_le()?;
+        let frame = Frame {
+            pos,
+            k,
+            phase,
+            version,
+            subject: frame_subject,
+            bumps_left,
+            txs_left,
+        };
+        Ok((check_spends, subject, frame_subject, frame))
+    }
+
+    /// The BUMP roots, the proven txids and the txids proven again.
+    fn read_index_proofs(r: &mut Reader, index: &mut BeefIndex) -> crate::Result<()> {
         for _ in 0..r.read_var_int()? {
             let height = r.read_u64_le()?;
-            index.bumps.push((height, hash(&mut r)?));
+            index.bumps.push((height, hash(r)?));
         }
         for _ in 0..r.read_var_int()? {
-            let txid = hash(&mut r)?;
+            let txid = hash(r)?;
             index.proven.insert(txid, r.read_u64_le()?);
         }
         for _ in 0..r.read_var_int()? {
-            let txid = hash(&mut r)?;
+            let txid = hash(r)?;
             index.proven_again.insert((txid, r.read_u64_le()?));
         }
+        Ok(())
+    }
+
+    /// The transactions of the index. `bsc3` and `bsc6` say which flag bits the magic allows.
+    fn read_index_txs(
+        r: &mut Reader,
+        index: &mut BeefIndex,
+        bsc3: bool,
+        bsc6: bool,
+    ) -> crate::Result<()> {
         for _ in 0..r.read_var_int()? {
-            let txid = hash(&mut r)?;
+            let txid = hash(r)?;
             let at = r.read_u64_le()?;
             let flags = r.read_u8()?;
             let raw = flags & 2 == 2;
@@ -237,25 +280,7 @@ impl Cursor {
                 _ => return Err(bad("a coinbase height presence byte")),
             };
             let n = r.read_var_int()?;
-            let outputs = if n == 0 {
-                None
-            } else {
-                let mut outputs = Vec::new();
-                for _ in 0..n {
-                    outputs.push(match r.read_u8()? {
-                        0 => None,
-                        1 => {
-                            let satoshis = r.read_u64_le()?;
-                            Some(Retained {
-                                satoshis,
-                                script: cursor_ranges::var_bytes(&mut r)?.into(),
-                            })
-                        }
-                        _ => return Err(bad("a presence byte")),
-                    });
-                }
-                Some(outputs.into_boxed_slice())
-            };
+            let outputs = Self::read_outputs(r, n)?;
             index.txs.insert(
                 txid,
                 TxEntry {
@@ -270,13 +295,42 @@ impl Cursor {
                 },
             );
         }
+        Ok(())
+    }
+
+    /// A transaction's retained outputs, `n` of them: none retained when `n` is 0.
+    fn read_outputs(r: &mut Reader, n: u64) -> crate::Result<Option<Box<[Option<Retained>]>>> {
+        let outputs = if n == 0 {
+            None
+        } else {
+            let mut outputs = Vec::new();
+            for _ in 0..n {
+                outputs.push(match r.read_u8()? {
+                    0 => None,
+                    1 => {
+                        let satoshis = r.read_u64_le()?;
+                        Some(Retained {
+                            satoshis,
+                            script: cursor_ranges::var_bytes(r)?.into(),
+                        })
+                    }
+                    _ => return Err(bad("a presence byte")),
+                });
+            }
+            Some(outputs.into_boxed_slice())
+        };
+        Ok(outputs)
+    }
+
+    /// The inputs counted and the atomic walk's edges, which a BSC2 cursor does not carry.
+    fn read_index_edges(r: &mut Reader, index: &mut BeefIndex, bsc3: bool) -> crate::Result<()> {
         // A BSC2 cursor carries no edges: the walk from it reaches less and
         // refuses more, never accepts wrongly.
         if bsc3 {
             index.inputs = r.read_u64_le()?;
             let mut previous: Option<Hash32> = None;
             for _ in 0..r.read_var_int()? {
-                let txid = hash(&mut r)?;
+                let txid = hash(r)?;
                 if previous.is_some_and(|p| p >= txid) {
                     return Err(bad("edges out of order"));
                 }
@@ -284,7 +338,7 @@ impl Cursor {
                 let n = r.read_var_int()?;
                 let mut prevs = Vec::new();
                 for _ in 0..n {
-                    prevs.push(hash(&mut r)?);
+                    prevs.push(hash(r)?);
                 }
                 match index.txs.get_mut(&txid) {
                     Some(entry) if entry.raw && !prevs.is_empty() => {
@@ -294,26 +348,36 @@ impl Cursor {
                 }
             }
         }
-        // The readers hold the index to a subject once one is known: the
-        // caller's, or the prefix's once the header is read. The subject's txid
-        // is seeded so a resume that folds more records its entry; the two raw
-        // entries are held to what the rest of the cursor says.
-        index.subject = subject.or(frame_subject);
-        index.atomic = subject.is_some() || frame_subject.is_some();
-        index.check_raw_entries(frame.pos).map_err(bad)?;
-        index.check_recorded_proofs().map_err(bad)?;
+        Ok(())
+    }
+
+    /// The outputs wanted, behind their presence byte.
+    fn read_wanted(r: &mut Reader, index: &mut BeefIndex) -> crate::Result<()> {
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
                 let mut wanted = SeededHashSet::default();
                 for _ in 0..r.read_var_int()? {
-                    let txid = hash(&mut r)?;
+                    let txid = hash(r)?;
                     wanted.insert((txid, r.read_u32_le()?));
                 }
                 Some(wanted)
             }
             _ => return Err(bad("a presence byte")),
         };
+        Ok(())
+    }
+
+    /// The transactions held for a parent (bsv-rs#240), where the cursor carries them.
+    fn read_held_set(
+        r: &mut Reader,
+        index: &mut BeefIndex,
+        frame: &Frame,
+        check_spends: bool,
+        bsc4: bool,
+        metered: bool,
+        bsc6: bool,
+    ) -> crate::Result<()> {
         // BSC6 and BSC5 carry a held-set presence byte; BSC4 is held by its
         // magic; BSC2/BSC3 hold nothing.
         let has_held = if bsc6 || metered {
@@ -326,12 +390,22 @@ impl Cursor {
             bsc4
         };
         if has_held {
-            let BeefIndex { deferred, txs, .. } = &mut index;
-            read_held(&mut r, deferred, check_spends, frame.pos, |txid| {
+            let BeefIndex { deferred, txs, .. } = index;
+            read_held(r, deferred, check_spends, frame.pos, |txid| {
                 txs.contains_key(txid)
             })
             .map_err(bad)?;
         }
+        Ok(())
+    }
+
+    /// The current transaction's charged work, where the cursor carries it.
+    fn read_metered_work(
+        r: &mut Reader,
+        index: &mut BeefIndex,
+        metered: bool,
+        bsc6: bool,
+    ) -> crate::Result<()> {
         // BSC6 carries a metered-work presence byte after the held set; an
         // earlier magic's metered flag is its magic (BSC5).
         let has_metered = if bsc6 {
@@ -345,10 +419,19 @@ impl Cursor {
         };
         if has_metered {
             index.script_work = WorkSpent {
-                txid: Some(hash(&mut r)?),
+                txid: Some(hash(r)?),
                 total: r.read_u64_le()?,
             };
         }
+        Ok(())
+    }
+
+    /// The pause inside a transaction, when bytes are left: the transaction and the input reached.
+    fn read_pending(
+        r: &mut Reader,
+        index: &BeefIndex,
+        frame: &Frame,
+    ) -> crate::Result<Option<Pending>> {
         let pending = if r.is_empty() {
             None
         } else {
@@ -356,7 +439,7 @@ impl Cursor {
                 return Err(bad("a presence byte"));
             }
             let offset = r.read_u64_le()?;
-            let txid = hash(&mut r)?;
+            let txid = hash(r)?;
             let input = r.read_u32_le()?;
             cursor_ranges::check_pause(&index.deferred, frame.pos, offset, &txid, input)
                 .map_err(bad)?;
@@ -366,15 +449,7 @@ impl Cursor {
                 input,
             })
         };
-        if !r.is_empty() {
-            return Err(bad("bytes after its end"));
-        }
-        Ok(Self {
-            frame,
-            index,
-            subject,
-            pending,
-        })
+        Ok(pending)
     }
 
     /// The BUMP roots, the proven txids and the txids proven again, as
@@ -493,5 +568,26 @@ fn put_hash(w: &mut Writer, h: &Option<Hash32>) {
         None => {
             w.write_u8(0);
         }
+    }
+}
+
+/// A refusal of bytes that are no cursor, naming what is wrong.
+fn bad(what: &str) -> crate::Error {
+    crate::Error::BeefError(format!("not a cursor: {what}"))
+}
+
+/// A 32-byte hash.
+fn hash(r: &mut Reader) -> crate::Result<Hash32> {
+    let mut h = [0u8; 32];
+    h.copy_from_slice(r.read_bytes(32)?);
+    Ok(h)
+}
+
+/// A hash present (`1` then its 32 bytes) or absent (`0`), as the cursor reads it.
+fn opt_hash(r: &mut Reader) -> crate::Result<Option<Hash32>> {
+    match r.read_u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(hash(r)?)),
+        _ => Err(bad("a presence byte")),
     }
 }
