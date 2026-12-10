@@ -40,31 +40,65 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads an unsigned byte.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when no byte remains.
     pub fn read_u8(&mut self) -> Result<u8, Error> {
         self.inner.read_u8().map_err(reference_error)
     }
 
     /// Reads a signed byte.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when no byte remains.
     pub fn read_i8(&mut self) -> Result<i8, Error> {
         self.inner.read_i8().map_err(reference_error)
     }
 
     /// Reads a 16-bit unsigned integer in little-endian.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when fewer than two
+    /// bytes remain.
     pub fn read_u16_le(&mut self) -> Result<u16, Error> {
         self.inner.read_u16_le().map_err(reference_error)
     }
 
     /// Reads a 32-bit unsigned integer in little-endian.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when fewer than four
+    /// bytes remain.
     pub fn read_u32_le(&mut self) -> Result<u32, Error> {
         self.inner.read_u32_le().map_err(reference_error)
     }
 
     /// Reads a 64-bit unsigned integer in little-endian.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when fewer than eight
+    /// bytes remain.
     pub fn read_u64_le(&mut self) -> Result<u64, Error> {
         self.inner.read_u64_le().map_err(reference_error)
     }
 
     /// Reads a fixed number of bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when fewer than `len`
+    /// bytes remain.
     pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8], Error> {
         self.inner.read_bytes(len).map_err(reference_error)
     }
@@ -75,6 +109,13 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads an unsigned varint.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] in the reference's words,
+    /// `ReaderUint8Array read exceeds available data`, when the bytes end
+    /// inside the varint, and [`Error::NonCanonicalVarInt`] for a varint not
+    /// written in its shortest form.
     pub fn read_var_int(&mut self) -> Result<u64, Error> {
         self.inner.read_var_int().map_err(reference_error)
     }

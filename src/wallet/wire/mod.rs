@@ -666,15 +666,18 @@ pub(crate) fn write_key_related_params(
 /// ```
 #[async_trait::async_trait]
 pub trait WalletWire: Send + Sync {
-    /// Transmits a binary message to the wallet and receives a response.
+    /// Transmits `message` to the wallet and returns its binary response.
     ///
-    /// # Arguments
+    /// # Errors
     ///
-    /// * `message` - The binary message to send
-    ///
-    /// # Returns
-    ///
-    /// The binary response from the wallet
+    /// The implementation's own error, for a message it could not deliver or
+    /// an answer it could not receive; [`WalletWireTransceiver`] returns it as
+    /// it stands. The crate's `HttpWalletWire` (feature `http`) answers
+    /// [`Error::WalletRefusal`] of class `InvalidParameter` for an originator
+    /// the reference's validator refuses, [`Error::WalletTransport`] or
+    /// [`Error::TransportFault`] for what it reads as a transport fault,
+    /// [`Error::WalletDeadlineExceeded`] for a call its deadline cut, and
+    /// [`Error::WalletError`] for every other frame, failure or answer.
     async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, Error>;
 }
 

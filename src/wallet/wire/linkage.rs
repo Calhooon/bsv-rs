@@ -102,6 +102,17 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     /// the counterparty's key, the verifier's key; the result the three keys,
     /// the revelation time, the encrypted linkage and its proof
     /// (`WalletWireTransceiver.ts:790-849` at `ts-stack@edf6e03`; #406).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter` for an argument the
+    /// reference's argument rules refuse, before a byte is sent, and
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes; then
+    /// [`Error::WalletError`], in the reference's words, for an answer whose
+    /// keys are short or not compressed points, whose revelation time is not
+    /// UTF-8, whose linkage or proof is short, that has bytes after its last
+    /// member, or that the reference's result rules refuse for the request
+    /// sent; the call path's errors (the type's doc).
     pub async fn reveal_counterparty_key_linkage(
         &self,
         args: RevealCounterpartyKeyLinkageArgs,
@@ -151,6 +162,18 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     /// the protocol, the key ID, the encrypted linkage and its proof and the
     /// proof type (`WalletWireTransceiver.ts:851-924` at `ts-stack@edf6e03`;
     /// #406).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter` for an argument the
+    /// reference's argument rules refuse, before a byte is sent, and
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes; then
+    /// [`Error::WalletError`], in the reference's words, for an answer whose
+    /// keys are short or not compressed points, whose security level is not 0,
+    /// 1 or 2, whose protocol name or key ID is not UTF-8, whose linkage, proof
+    /// or proof type is short, that has bytes after its last member, or that
+    /// the reference's result rules refuse for the request sent; the call
+    /// path's errors (the type's doc).
     pub async fn reveal_specific_key_linkage(
         &self,
         args: RevealSpecificKeyLinkageArgs,

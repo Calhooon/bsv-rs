@@ -11,6 +11,16 @@ use crate::Error;
 
 impl<T: WalletWire> WalletWireTransceiver<T> {
     /// Discovers certificates by identity key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidHex`] for an identity key that is not hex, before a byte
+    /// is sent; [`Error::WalletError`], in the reference's words, for an answer
+    /// whose total is above `u32::MAX`, that holds more certificates than
+    /// `limit` (10 when absent) or than its total, whose entry the reader
+    /// refuses ([`WireReader::read_identity_certificate`]), or that the
+    /// reference's result rules refuse for the request sent; the call path's
+    /// errors (the type's doc).
     pub async fn discover_by_identity_key(
         &self,
         args: DiscoverByIdentityKeyArgs,
@@ -39,6 +49,17 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Discovers certificates by attributes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for an attribute named `__proto__`,
+    /// `constructor` or `prototype`, before a byte is sent; then
+    /// [`Error::WalletError`], in the reference's words, for an answer whose
+    /// total is above `u32::MAX`, that holds more certificates than `limit` (10
+    /// when absent) or than its total, whose entry the reader refuses
+    /// ([`WireReader::read_identity_certificate`]), or that the reference's
+    /// result rules refuse for the request sent; the call path's errors (the
+    /// type's doc).
     pub async fn discover_by_attributes(
         &self,
         args: DiscoverByAttributesArgs,

@@ -111,6 +111,11 @@ impl WireWriter {
     /// (absent) as nine `0xFF`, as TS `writeVarIntNum` and Go
     /// `WriteNegativeOne` do (#149). Any other negative is refused, the
     /// field named: no reader of the wire keeps it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] naming `field` for a value below -1; nothing is
+    /// written then.
     pub fn write_signed_var_int(&mut self, field: &str, val: i64) -> Result<&mut Self, Error> {
         if val < -1 {
             return Err(Error::WalletError(format!(
@@ -196,6 +201,13 @@ impl WireWriter {
     }
 
     /// Writes an outpoint from a string (txid.vout format).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a text that is not `<txid>.<vout>`, a txid
+    /// that is not 64 characters and a `vout` that is not a `u32`;
+    /// [`Error::InvalidHex`] for a txid that is not hex. Nothing is written
+    /// then.
     pub fn write_outpoint_string(&mut self, outpoint: &str) -> Result<&mut Self, Error> {
         let parsed = Outpoint::from_string(outpoint)?;
         Ok(self.write_outpoint(&parsed))
@@ -252,6 +264,12 @@ impl WireWriter {
     }
 
     /// Writes a 32-byte txid from hex string.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidHex`] for a text that is not hex, and
+    /// [`Error::WalletError`] for one that does not decode to 32 bytes. Nothing
+    /// is written then.
     pub fn write_txid_hex(&mut self, txid: &str) -> Result<&mut Self, Error> {
         let bytes = from_hex(txid)?;
         if bytes.len() != 32 {
@@ -371,6 +389,15 @@ impl WireWriter {
     /// given (`:311`). Since bsv-rs#246 the reference's three bounds too: more
     /// than 100,000 fields (`:57-58`), a value over 1 MiB (`:76-79`), a frame
     /// over 16 MiB (`:315-319`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for each refusal the paragraph above names (in
+    /// the readers' words, but the 16 MiB frame's, in the reference writer's),
+    /// for a type or serial number that is not base64 of
+    /// 32 bytes, and for a revocation outpoint that is not `<txid>.<vout>` with
+    /// a `u32` index; [`Error::InvalidHex`] for a signature, or the outpoint's
+    /// txid, that is not hex. Nothing is written then.
     pub fn write_wallet_certificate(
         &mut self,
         cert: &WalletCertificate,
@@ -381,6 +408,10 @@ impl WireWriter {
 
     /// Writes an optional `WalletCertificate`: no present flag for one the
     /// certificate writer refuses.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::write_wallet_certificate`]; `None` refuses nothing.
     pub fn write_optional_wallet_certificate(
         &mut self,
         cert: Option<&WalletCertificate>,
@@ -404,6 +435,14 @@ impl WireWriter {
     /// a varint length, certifierInfo's name, iconUrl and description as plain
     /// strings and trust a byte, the public keyring's values as raw bytes, the
     /// decrypted fields as strings. Every member is required by the type (#105).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a trust outside 1 to 10, before a byte is
+    /// written, and for a public keyring value that is not base64; and the
+    /// certificate's refusals, as [`Self::write_wallet_certificate`] gives
+    /// them. A refusal at a keyring value leaves the bytes written before it in
+    /// the writer.
     pub fn write_identity_certificate(
         &mut self,
         cert: &IdentityCertificate,
