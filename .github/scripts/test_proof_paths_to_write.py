@@ -92,7 +92,6 @@ OUTSIDE = {
     ".github/scripts/proof_lint_cells.py": "reads two commits and writes nothing",
     ".github/scripts/published_base.py": "reads the tags and the registry's index and prints a tag, writing nothing",
     ".github/scripts/proof_mutant_listing.py": "reads two commits and writes nothing",
-    ".github/scripts/line.sh": "prints the line and writes nothing",
     ".github/scripts/semver_rule.sh": "prints the rule and writes nothing",
     ".github/scripts/test-runner-memory-ceiling.sh": "writes the file an environment variable names, no argument",
     ".github/scripts/sibling_harness.py": "the node oracle judge's own file, changed only by a pull request of the "

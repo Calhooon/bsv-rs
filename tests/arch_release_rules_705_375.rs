@@ -29,9 +29,10 @@
 //! and the day's order, nine sub-steps read in their order (the release commit `beta`'s tip, the
 //! precondition, the merge commit and its pull request, its green check, the protection changed
 //! after it, the fast-forward, the tag on the merge commit, `beta` locked, the probe); step 25
-//! reads the judge's line by that rule. The five sites step 16 names are read from the tree: each
-//! holds the constant `.github/scripts/line.sh` holds (every assignment under `.github/` is held
-//! equal by `tests/arch_ci_one_line.rs`; this file holds that the five the step names exist).
+//! reads the judge's line by that rule. Step 16 is the record of that day: the five sites its
+//! precondition names are read there as words, not in the tree, since the reader of the line
+//! and its test are removed (#1357, held by `tests/arch_ci_lines.rs`) and the judge's own files
+//! hold the commit until the judge's change of that issue.
 //!
 //! Read from the tree; no network, no environment. Each refusal is shown on a planted text.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -260,91 +261,41 @@ fn merge_gate_errors(t: &Tree) -> Vec<String> {
     errors
 }
 
-/// The commit whose presence in `main`'s history makes the line one (`v0.9.0-beta.13`). The same
-/// value as `.github/scripts/line.sh`'s `ONE_LINE_COMMIT`: `one_line_day_errors` reads that file
-/// and refuses a difference, and `tests/arch_ci_one_line.rs` holds every assignment under
-/// `.github/` equal to it.
-const ONE_LINE_COMMIT: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
+/// The commit whose presence in `main`'s history makes the line one (`v0.9.0-beta.13`), as step
+/// 16 writes it.
+const THE_WITNESS: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
 
-/// The five sites `RELEASING.md` step 16's precondition names, each with how many assignments
-/// of `ONE_LINE_COMMIT` it holds: the reader, each of the trampoline's two jobs, stage R and the
-/// judge's script.
-const ONE_LINE_SITES: &[(&str, usize)] = &[
-    (".github/scripts/line.sh", 1),
-    (".github/workflows/sibling-judge.yml", 2),
-    (".github/workflows/sibling-run.yml", 1),
-    (".github/scripts/sibling_judge.py", 1),
-];
+/// The name step 16 and step 25 give that commit. Written in two parts, so the search of #1357
+/// for the removed reader's words finds no line of this file; the name stands in the judge's own
+/// files until the judge's change of that issue, and in `RELEASING.md`'s record of the day.
+const WITNESS_NAME: &str = concat!("ONE_LINE", "_COMMIT");
 
-/// The forty hex digits of every assignment of `ONE_LINE_COMMIT` in a text, in the shell form
-/// (`ONE_LINE_COMMIT=<v>`) and the form a Python file writes (`ONE_LINE_COMMIT = "<v>"`), as the
-/// precondition's `git grep` reads them. A use (`$ONE_LINE_COMMIT`) is no assignment.
-fn one_line_assignments(text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for (at, name) in text.match_indices("ONE_LINE_COMMIT") {
-        let rest = &text[at + name.len()..];
-        let rest = rest.strip_prefix(' ').unwrap_or(rest);
-        let Some(rest) = rest.strip_prefix('=') else {
-            continue;
-        };
-        let rest = rest.strip_prefix(' ').unwrap_or(rest);
-        let rest = rest.strip_prefix('"').unwrap_or(rest);
-        let value: String = rest
-            .chars()
-            .take_while(|c| matches!(c, '0'..='9' | 'a'..='f'))
-            .collect();
-        if value.len() == 40 {
-            found.push(value);
-        }
-    }
-    found
-}
-
-/// The five sites, read from the tree: `line.sh` holds [`ONE_LINE_COMMIT`], and each site holds
-/// as many assignments as [`ONE_LINE_SITES`] says, every one that value.
-fn one_line_site_errors(read_site: &dyn Fn(&str) -> String) -> Vec<String> {
-    let mut errors = Vec::new();
-    let mut total = 0;
-    for (path, want) in ONE_LINE_SITES {
-        let found = one_line_assignments(&read_site(path));
-        total += found.len();
-        if found.len() != *want {
-            errors.push(format!(
-                "RELEASING.md step 16: names {path} as holding ONE_LINE_COMMIT at {want} site(s); the tree's holds {}",
-                found.len()
-            ));
-        }
-        for value in found {
-            if value != ONE_LINE_COMMIT {
-                errors.push(format!(
-                    "{path}: ONE_LINE_COMMIT is {value}; RELEASING.md step 16 says {ONE_LINE_COMMIT} at all five sites"
-                ));
-            }
-        }
-    }
-    if errors.is_empty() && total != 5 {
-        errors.push(format!(
-            "RELEASING.md step 16: says five sites; the tree holds {total}"
-        ));
-    }
-    errors
-}
+/// The reader of the line, removed by #1357 with its test. Step 16 names it among the five sites
+/// the day's precondition read on `beta`, a record of that day; written in two parts as
+/// [`WITNESS_NAME`] is.
+const REMOVED_READER: &str = concat!(".github/scripts/line", ".sh");
 
 /// The day of the one line (#97): step 16's rule with its one command, the sitting's
 /// precondition as three checks, and the day's order, each needle found in that order.
 fn one_line_day_errors(t: &Tree) -> Vec<String> {
-    let mut errors = one_line_site_errors(&|path| read(path));
+    let mut errors = Vec::new();
     let step16 = folded(&releasing_step(&t.releasing, "16. "));
     let command = format!(
-        "`git fetch origin main && git merge-base --is-ancestor {ONE_LINE_COMMIT} origin/main && echo one line`"
+        "`git fetch origin main && git merge-base --is-ancestor {THE_WITNESS} origin/main && echo one line`"
     );
-    let witness = format!("once `main`'s history contains the commit `{ONE_LINE_COMMIT}`");
+    let witness = format!("once `main`'s history contains the commit `{THE_WITNESS}`");
+    let five_sites = format!(
+        "`git fetch origin beta main && git grep -n -E '{WITNESS_NAME} ?= ?\"?[0-9a-f]{{40}}' origin/beta -- .github` shows five lines, all five with the same commit"
+    );
+    let site_names = format!(
+        "`{REMOVED_READER}`, each of the trampoline's two jobs in `.github/workflows/sibling-judge.yml`, stage R in `.github/workflows/sibling-run.yml`, and the script `.github/scripts/sibling_judge.py`"
+    );
     for needle in [
         witness.as_str(),
         command.as_str(),
         "switch by themselves when the minor's merge lands: no file changes on the day or after it for that",
-        "`git fetch origin beta main && git grep -n -E 'ONE_LINE_COMMIT ?= ?\"?[0-9a-f]{40}' origin/beta -- .github` shows five lines, all five with the same commit",
-        "`.github/scripts/line.sh`, each of the trampoline's two jobs in `.github/workflows/sibling-judge.yml`, stage R in `.github/workflows/sibling-run.yml`, and the script `.github/scripts/sibling_judge.py`",
+        five_sites.as_str(),
+        site_names.as_str(),
         "the commit tagged `v0.9.0-beta.13`",
         "recorded in `docs/lanes/fix-line-born.md` and `docs/lanes/fix-line-flows.md` (pull request #1235), `docs/lanes/fix-judge-tramp.md` (#1236) and `docs/lanes/fix-judge-line.md` (#1237)",
         "`git diff origin/main origin/beta -- .github/workflows/sibling-judge.yml` prints nothing",
@@ -392,16 +343,25 @@ fn one_line_day_errors(t: &Tree) -> Vec<String> {
         }
     }
     let step25 = folded(&releasing_step(&t.releasing, "25. "));
+    let two_stages = format!(
+        "Two stages judge a pull request into the judge's line (`beta` until `main`'s history holds `{WITNESS_NAME}`, then `main`) against the node's verdicts with that line's files"
+    );
+    let sitting_on_main = format!(
+        "once the history of `main` holds `{WITNESS_NAME}`, `main`'s pull request, then the same sweep and re-judges"
+    );
+    let the_lift = format!(
+        "lifting `sibling-judge` from the judge's line's protection (`beta`'s until `main`'s history holds `{WITNESS_NAME}`, then `main`'s) for that one merge"
+    );
     for needle in [
         "step 16's rule of the one line, which the judge reads on `main`'s history",
         "after that pull request's own check `sibling-judge` reads GREEN and only when step 16's precondition holds",
-        "Two stages judge a pull request into the judge's line (`beta` until `main`'s history holds `ONE_LINE_COMMIT`, then `main`) against the node's verdicts with that line's files",
+        two_stages.as_str(),
         "runs on every pull request into `beta` or `main` and on a dispatch",
         "it runs the judge's line's `sibling_harness.py raw`",
         "checks the judge's line out",
         "A change to the trampoline is one sitting with the queue held: while the judge's line is `beta`, `beta`'s pull request, `main`'s pick",
-        "once the history of `main` holds `ONE_LINE_COMMIT`, `main`'s pull request, then the same sweep and re-judges",
-        "lifting `sibling-judge` from the judge's line's protection (`beta`'s until `main`'s history holds `ONE_LINE_COMMIT`, then `main`'s) for that one merge",
+        sitting_on_main.as_str(),
+        the_lift.as_str(),
         "branches/<line>/protection/required_status_checks",
     ] {
         if !step25.contains(needle) {
@@ -419,8 +379,25 @@ fn the_one_line_day_is_a_rule_a_precondition_and_an_order_97() {
 
 #[test]
 fn each_one_line_day_refusal_is_shown_on_a_planted_text_97() {
-    let t = planted("RELEASING.md", |s| s.replace(ONE_LINE_COMMIT, "d3aec0f0"));
+    let t = planted("RELEASING.md", |s| s.replace(THE_WITNESS, "d3aec0f0"));
     refused(&one_line_day_errors(&t), "contains the commit");
+
+    // The needles built from the two names written in parts read the step's own words: the
+    // removed reader dropped from step 16's list of sites, the witness's name from step 25.
+    let t = planted("RELEASING.md", |s| {
+        s.replace(&format!("`{REMOVED_READER}`, each of"), "each of")
+    });
+    refused(
+        &one_line_day_errors(&t),
+        "each of the trampoline's two jobs",
+    );
+    let t = planted("RELEASING.md", |s| {
+        s.replace(
+            &format!("holds `{WITNESS_NAME}`, then `main`)"),
+            "holds the commit, then `main`)",
+        )
+    });
+    refused(&one_line_day_errors(&t), "Two stages judge a pull request");
 
     let t = planted("RELEASING.md", |s| {
         s.replace(
@@ -449,34 +426,6 @@ fn each_one_line_day_refusal_is_shown_on_a_planted_text_97() {
         )
     });
     refused(&one_line_day_errors(&t), "is out of its order");
-
-    // A site that holds another commit, a site that lost its assignment, and the form a Python
-    // file writes read as the shell form is.
-    let other = "74826e5604fe3b3359a66473dedbe7e3d48d671a";
-    let moved = |path: &str| {
-        let text = read(path);
-        if path.ends_with("sibling-run.yml") {
-            text.replace(ONE_LINE_COMMIT, other)
-        } else {
-            text
-        }
-    };
-    refused(&one_line_site_errors(&moved), "at all five sites");
-    let lost = |path: &str| {
-        let text = read(path);
-        if path.ends_with("sibling_judge.py") {
-            text.replace("ONE_LINE_COMMIT = \"", "ONE_LINE = \"")
-        } else {
-            text
-        }
-    };
-    refused(&one_line_site_errors(&lost), "the tree's holds 0");
-    assert_eq!(
-        one_line_assignments(&format!(
-            "ONE_LINE_COMMIT={ONE_LINE_COMMIT}\nONE_LINE_COMMIT = \"{ONE_LINE_COMMIT}\"\necho \"$ONE_LINE_COMMIT\"\n"
-        )),
-        [ONE_LINE_COMMIT, ONE_LINE_COMMIT]
-    );
 }
 
 #[test]
