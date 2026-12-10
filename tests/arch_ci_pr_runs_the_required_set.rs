@@ -4,21 +4,21 @@
 //! The keeper's rule for every public repository of the stack, the owner's
 //! word behind it (2026-10-26 for a pull request, 2026-10-27 for a push): the
 //! jobs a pull request runs are exactly the required contexts of its base
-//! line's branch protection, and a push to `beta` or `main` runs the same set,
+//! line's branch protection (`main`, the only line, #1357), and a push to `main` runs the same set,
 //! less the contexts that read a pull request ([`PULL_REQUEST_ONLY`]); a push
 //! runs only when it changes a file the caches are keyed on ([`PUSH_PATHS`]),
 //! and a scheduled run on `main` runs a push's set less [`SCHEDULE_ABSENT`]. A job
 //! that runs but cannot refuse is load on GitHub and noise; a job that could
 //! refuse but is not required is a hole. The jobs a required job `needs` are
 //! part of it (`Plan pinned dependents` and each `dependent (<id>)` decide
-//! `dependents`). A dispatch on each line (the nightly's, one by hand) and a
+//! `dependents`). A dispatch on any branch (the nightly's, one by hand) and a
 //! tag's call from release.yml (its event the tag's push) run every job, save
 //! the few named in [`NOT_ON_THE_FULL_SET`], and every cell of the test
 //! matrix. The jobs that judge something other than the commit live in
 //! workflows of their own (bench.yml, msrv.yml, features.yml, machete.yml,
 //! docs.yml for actionlint, which the `workflows` step of `checks` also runs
 //! since #1340), which no push and no pull request starts.
-//! Documentation belongs to ci.yml's required set on both lines (#515), a step of `checks`
+//! Documentation belongs to ci.yml's required set (#515), a step of `checks`
 //! since the small gates were bundled into `lint` and `checks` (docs/lanes/ci-speed-2.md).
 //!
 //! This guard reads `.github/workflows/*.yml` (no network, no environment)
@@ -53,45 +53,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-/// `beta`'s required contexts as the tree intends them, not a live snapshot (this guard reads no
-/// network): the speed cut's (docs/lanes/ci-speed-2.md) less the job that held `beta` to carry
-/// `main`, removed since `main` is the only line (#1357; its context leaves `beta`'s protection
-/// with it), and `sibling`, which is listed AHEAD of its PATCH. Live on 2026-11-14 (`gh api
-/// repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '{strict, checks}'`,
-/// read at beta `6232488b`): `strict: true` and five contexts, `Test Suite (ubuntu-latest,
-/// stable)`, `semver`, `lint`, `checks` and that job's context, each bound to app 15368 (GitHub
-/// Actions); no `sibling`. So the `sibling` job runs and judges on every pull request into beta,
-/// and a red one does not block a merge until the PATCH (Calhooon/bsv-rs#97's comment of
-/// 2026-11-14, fact 1). The list keeps it because the exact-set rule below reads this list as
-/// the jobs a pull request may run: without the entry the job is refused as one left on.
-///
-/// The App's entry, `{context: sibling-judge, app_id: 5700082}` (RELEASING.md step 25), is not
-/// in the live protection either (it becomes a required check on `main` at the minor's merge and
-/// never on `beta`, RELEASING.md step 25) and does
-/// not belong in this list when it is: no workflow job reports that context (the App posts it;
+/// The App's check `sibling-judge` (RELEASING.md step 25), required on `main`, does not belong
+/// in [`REQUIRED_ON_MAIN`]: no workflow job reports that context (the App posts it;
 /// `tests/arch_ci_sibling_judge_97.rs` refuses a job of that id or name), and this guard proves
-/// each entry by a job of `ci.yml`, so it would refuse the name here as a context nothing runs.
+/// each entry by a job of `ci.yml`, so it would refuse the name there as a context nothing runs.
 ///
-/// The speed cut's five: `lint` carries Rustfmt, Clippy, deny and
-/// ratchet, `checks` carries vectors, fixtures, front page, secrets, Documentation and wasm32 (combined),
-/// each a step with its own `PASS`/`FAIL` line. The twelve before, read 2026-11-02 by
-/// `gh api repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '.contexts'`:
-/// the five below less `lint` and `checks`, plus the nine contexts they replace. The captain
-/// PATCHes the protection at the landing and reads it back.
-const REQUIRED_ON_BETA: &[&str] = &[
-    "Test Suite (ubuntu-latest, stable)",
-    "lint",
-    "checks",
-    "semver",
-    // the node's oracle (#97, S1; the decision of 2026-11-10): beta's line alone. Listed ahead of the PATCH: not in beta's live protection on 2026-11-14
-    // (five contexts, read by `gh api`; the constant's comment), required there only once the
-    // protection is PATCHed and read back
-    "sibling",
-];
-
-/// `main`'s required contexts that `ci.yml` reports, not a live snapshot. Since `main` is the
-/// only line no job holds a pull request into main to a source on beta (#1357), so main's
-/// protection requires no such context.
+/// `main`'s required contexts that `ci.yml` reports, not a live snapshot. `main` is the only line
+/// (#1357): ci.yml's triggers name no other branch and no condition reads another line's ref
+/// (`tests/arch_ci_lines.rs`). The speed cut's five: `lint` carries Rustfmt, Clippy, deny and
+/// ratchet, `checks` carries vectors, fixtures, front page, secrets, Documentation and wasm32
+/// (combined), each a step with its own `PASS`/`FAIL` line.
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
@@ -238,15 +209,13 @@ const fn merge_group() -> Event {
     }
 }
 
+/// A push to `line`; `main` is the only line ci.yml's `push` trigger names.
 fn push(line: &'static str) -> Event {
+    assert_eq!(line, "main", "ci.yml runs on a push to main alone");
     Event {
         name: "push",
         base_ref: "",
-        git_ref: if line == "beta" {
-            "refs/heads/beta"
-        } else {
-            "refs/heads/main"
-        },
+        git_ref: "refs/heads/main",
     }
 }
 
@@ -799,7 +768,7 @@ fn exact_refusals(
 }
 
 /// The refusals of the full set: every job runs (or may, by a plan's output)
-/// on a dispatch on each line and on a tag's call, save the named exceptions,
+/// on a dispatch on a branch, on a dispatch on main and on a tag's call, save the named exceptions,
 /// and the matrix jobs run every cell; an exception no run needs is stale.
 fn full_refusals(ci: &str, excuses: &[(&str, &str, &str)]) -> Vec<String> {
     let all = jobs(ci);
@@ -810,9 +779,9 @@ fn full_refusals(ci: &str, excuses: &[(&str, &str, &str)]) -> Vec<String> {
             Event {
                 name: "workflow_dispatch",
                 base_ref: "",
-                git_ref: "refs/heads/beta",
+                git_ref: "refs/heads/topic",
             },
-            "beta-dispatch",
+            "branch-dispatch",
         ),
         (
             Event {
@@ -827,7 +796,7 @@ fn full_refusals(ci: &str, excuses: &[(&str, &str, &str)]) -> Vec<String> {
             Event {
                 name: "push",
                 base_ref: "",
-                git_ref: "refs/tags/v0.9.0-beta.2",
+                git_ref: "refs/tags/v0.9.7",
             },
             "tag",
         ),
@@ -888,20 +857,8 @@ fn stale_exceptions(
 }
 
 #[test]
-fn a_pull_request_into_beta_runs_exactly_betas_required_set() {
-    let errors = pr_refusals(&read(".github/workflows/ci.yml"), "beta", REQUIRED_ON_BETA);
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
-}
-
-#[test]
 fn a_pull_request_into_main_runs_exactly_mains_required_set() {
     let errors = pr_refusals(&read(".github/workflows/ci.yml"), "main", REQUIRED_ON_MAIN);
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
-}
-
-#[test]
-fn a_push_to_beta_runs_exactly_betas_required_set() {
-    let errors = push_refusals(&read(".github/workflows/ci.yml"), "beta", REQUIRED_ON_BETA);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
@@ -1038,10 +995,14 @@ fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
     let ci = read(".github/workflows/ci.yml");
     assert_eq!(trigger_refusals(&ci), Vec::<String>::new());
     assert_eq!(schedule_refusals(&ci), Vec::<String>::new());
-    for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
-        assert_eq!(pr_refusals(&ci, line, required), Vec::<String>::new());
-        assert_eq!(push_refusals(&ci, line, required), Vec::<String>::new());
-    }
+    assert_eq!(
+        pr_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        push_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        Vec::<String>::new()
+    );
     // the list is the set the cache steps' keys are made of, derived from ci.yml's cache steps
     // read whole, and PUSH_PATHS is that list as ci.yml writes it
     let (keyed, unreadable) = cache_key_paths(&ci);
@@ -1157,7 +1118,7 @@ fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
         ["ci.yml's schedule is [], not [\"17 5 * * *\", \"17 17 * * *\"]"]
     );
     // the dependents on a scheduled run
-    let dependents = ci.replace(" && github.event_name != 'schedule' && !(", " && !(");
+    let dependents = ci.replace(" && github.event_name != 'schedule')", ")");
     assert_eq!(
         schedule_refusals(&dependents),
         [
@@ -1181,8 +1142,8 @@ fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
 #[test]
 fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
     let ci = read(".github/workflows/ci.yml");
-    assert!(ci.contains("  pull_request:\n    branches: [main, beta]\n"));
-    assert!(ci.contains("  push:\n    branches: [main, beta]\n"));
+    assert!(ci.contains("  pull_request:\n    branches: [main]\n"));
+    assert!(ci.contains("  push:\n    branches: [main]\n"));
     // a step of `checks`, its warnings denied
     let checks = ci
         .split("\n  checks:\n")
@@ -1195,11 +1156,9 @@ fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
         "      - name: Documentation\n        id: docs\n        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n        env:\n          RUSTDOCFLAGS: -Dwarnings\n"
     ));
     assert!(checks.contains("          cargo doc --no-deps --all-features\n"));
-    for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
-        assert!(required.contains(&"checks"));
-        assert!(pr_refusals(&ci, line, required).is_empty());
-        assert!(push_refusals(&ci, line, required).is_empty());
-    }
+    assert!(REQUIRED_ON_MAIN.contains(&"checks"));
+    assert!(pr_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
+    assert!(push_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
     assert!(
         !read(".github/workflows/docs.yml").contains("cargo doc"),
         "release.yml already runs Documentation through ci.yml"
@@ -1389,59 +1348,33 @@ fn a_required_job_gated_off_pull_requests_is_refused() {
             &format!("  {id}:\n    name: {name}\n"),
             &format!("  {id}:\n    name: {name}\n    if: github.event_name != 'pull_request'\n"),
         );
-        for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
-            let errors = pr_refusals(&ci, line, required);
-            assert_eq!(
-                errors,
-                [format!(
-                    "`{name}` is required on {line} but no job is proven to run it on a pull request into {line}"
-                )]
-            );
-        }
-    }
-}
-
-#[test]
-fn an_unrequired_job_left_on_pull_requests_is_refused() {
-    let ci = with_unrequired_job(&read(".github/workflows/ci.yml"), None);
-    let errors = pr_refusals(&ci, "beta", REQUIRED_ON_BETA);
-    assert_eq!(
-        errors,
-        ["job `extra` runs `Unrequired check` on a pull request into beta, not a required context there"]
-    );
-    // the old condition, off pull requests alone, puts it back on the push run
-    let ci = with_unrequired_job(
-        &read(".github/workflows/ci.yml"),
-        Some("github.event_name != 'pull_request'"),
-    );
-    assert!(pr_refusals(&ci, "beta", REQUIRED_ON_BETA).is_empty());
-    for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
+        let errors = pr_refusals(&ci, "main", REQUIRED_ON_MAIN);
         assert_eq!(
-            push_refusals(&ci, line, required),
+            errors,
             [format!(
-                "job `extra` runs `Unrequired check` on a push to {line}, not a required context there"
+                "`{name}` is required on main but no job is proven to run it on a pull request into main"
             )]
         );
     }
 }
 
 #[test]
-fn the_dependents_on_a_push_to_beta_are_refused() {
-    let ci = edited(
-        &read(".github/workflows/ci.yml"),
-        "    if: >-\n      github.base_ref == 'main' ||\n      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))\n",
-        "    if: github.event_name != 'pull_request' || github.base_ref == 'main'\n",
-    );
-    assert!(push_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
-    // the plan's old condition (every event but a pull request into beta) puts it and the
-    // consumer checks back on beta's push; the plan's `outputs.matrix` reads as a matrix
-    // expression, unreadable where the jobs decide nothing
+fn an_unrequired_job_left_on_pull_requests_is_refused() {
+    let ci = with_unrequired_job(&read(".github/workflows/ci.yml"), None);
+    let errors = pr_refusals(&ci, "main", REQUIRED_ON_MAIN);
     assert_eq!(
-        push_refusals(&ci, "beta", REQUIRED_ON_BETA),
-        [
-            "job `dependents-plan` may run on a push to beta and its contexts are unreadable (a matrix written as one expression: ${{ steps.plan.outputs.matrix }})",
-            "job `dependent-check` may run on a push to beta and its contexts are unreadable (a matrix written as one expression: ${{ fromJSON(needs.dependents-plan.outputs.matrix) }})",
-        ]
+        errors,
+        ["job `extra` runs `Unrequired check` on a pull request into main, not a required context there"]
+    );
+    // the old condition, off pull requests alone, puts it back on the push run
+    let ci = with_unrequired_job(
+        &read(".github/workflows/ci.yml"),
+        Some("github.event_name != 'pull_request'"),
+    );
+    assert!(pr_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
+    assert_eq!(
+        push_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        ["job `extra` runs `Unrequired check` on a push to main, not a required context there"]
     );
 }
 
@@ -1456,8 +1389,8 @@ fn a_pull_request_only_job_on_a_push_is_refused() {
         "",
     );
     assert_eq!(
-        push_refusals(&ci, "beta", REQUIRED_ON_BETA),
-        ["job `semver` may run `semver` on a push to beta, which cannot judge it"]
+        push_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        ["job `semver` may run `semver` on a push to main, which cannot judge it"]
     );
 }
 
@@ -1470,20 +1403,14 @@ fn a_push_seed_off_the_push_or_on_a_pull_request_is_refused() {
         seed,
         "    name: semver tool cache\n    if: github.event_name == 'pull_request'\n",
     );
-    for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
-        assert_eq!(
-            push_refusals(&ci, line, required),
-            [format!(
-                "push seed `semver-tool-seed` is not proven to run on a push to {line}; delete the entry or restore the job"
-            )]
-        );
-        assert_eq!(
-            pr_refusals(&ci, line, required),
-            [format!(
-                "job `semver-tool-seed` runs `semver tool cache` on a pull request into {line}, not a required context there"
-            )]
-        );
-    }
+    assert_eq!(
+        push_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        ["push seed `semver-tool-seed` is not proven to run on a push to main; delete the entry or restore the job"]
+    );
+    assert_eq!(
+        pr_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        ["job `semver-tool-seed` runs `semver tool cache` on a pull request into main, not a required context there"]
+    );
 }
 
 /// #347: a full-set exception naming no job, or a job that runs on an event it
@@ -1496,7 +1423,7 @@ fn a_stale_full_set_exception_is_refused_naming_the_entry() {
     assert_eq!(
         full_refusals(&read(".github/workflows/ci.yml"), &excuses),
         [
-            "full-set exception `lint` on *: the job runs (or may) on beta-dispatch; delete or narrow the entry",
+            "full-set exception `lint` on *: the job runs (or may) on branch-dispatch; delete or narrow the entry",
             "full-set exception `gone` on tag names no job of ci.yml; delete the entry",
         ]
     );
@@ -1517,12 +1444,12 @@ fn the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell() {
             "job `test` runs `Test Suite (windows-latest, stable)` on a pull request into main, not a required context there",
         ]
     );
-    let errors = push_refusals(&ci, "beta", REQUIRED_ON_BETA);
+    let errors = push_refusals(&ci, "main", REQUIRED_ON_MAIN);
     assert_eq!(
         errors,
         [
-            "job `test` runs `Test Suite (macos-15-intel, stable)` on a push to beta, not a required context there",
-            "job `test` runs `Test Suite (windows-latest, stable)` on a push to beta, not a required context there",
+            "job `test` runs `Test Suite (macos-15-intel, stable)` on a push to main, not a required context there",
+            "job `test` runs `Test Suite (windows-latest, stable)` on a push to main, not a required context there",
         ]
     );
 }
@@ -1534,17 +1461,17 @@ fn a_job_on_a_condition_the_parser_cannot_decide_is_refused_both_ways() {
         &read(".github/workflows/ci.yml"),
         Some("contains(github.event.pull_request.body, '[docs]')"),
     );
-    let errors = pr_refusals(&ci, "beta", REQUIRED_ON_BETA);
+    let errors = pr_refusals(&ci, "main", REQUIRED_ON_MAIN);
     assert_eq!(
         errors,
-        ["job `extra` runs `Unrequired check` on a pull request into beta, not a required context there"]
+        ["job `extra` runs `Unrequired check` on a pull request into main, not a required context there"]
     );
     let ci = edited(
         &read(".github/workflows/ci.yml"),
         "  lint:\n    name: lint\n",
         "  lint:\n    name: lint\n    if: contains(github.event.pull_request.body, '[lint]')\n",
     );
-    assert_eq!(pr_refusals(&ci, "beta", REQUIRED_ON_BETA).len(), 1);
+    assert_eq!(pr_refusals(&ci, "main", REQUIRED_ON_MAIN).len(), 1);
 }
 
 #[test]
@@ -1597,6 +1524,104 @@ fn the_evaluator_reads_the_files_idioms() {
     );
 }
 
+/// The `sibling` job's cache rule (#1357): its `save-if`, read from `ci.yml`'s `sibling` job,
+/// evaluated by the evaluator of the required set on each event that still starts a run, each a
+/// refusal naming the event where the rule saves and should not, or does not save and should.
+/// It saves on a dispatch on `main` alone (the nightly's, the weekly's), in `main`'s scope,
+/// where a tag's call and a later dispatch restore it.
+fn sibling_cache_refusals(ci: &str) -> Vec<String> {
+    // the job's lines, to the next key at the jobs' indent
+    let job: Vec<&str> = ci
+        .split("\n  sibling:\n")
+        .nth(1)
+        .unwrap_or_default()
+        .lines()
+        .take_while(|line| line.trim().is_empty() || indent(line) > 2)
+        .collect();
+    let Some(rule) = job
+        .iter()
+        .find_map(|line| line.trim().strip_prefix("save-if: "))
+    else {
+        return vec!["the sibling job holds no cache save-if".to_owned()];
+    };
+    let dispatch = |git_ref: &'static str| Event {
+        name: "workflow_dispatch",
+        base_ref: "",
+        git_ref,
+    };
+    let events: [(&str, Event, bool); 7] = [
+        ("a pull request into main", pull_request("main"), false),
+        ("a group of main's merge queue", merge_group(), false),
+        ("a push to main", push("main"), false),
+        ("the scheduled run", schedule(), false),
+        ("a dispatch on main", dispatch("refs/heads/main"), true),
+        (
+            "a dispatch on another branch",
+            dispatch("refs/heads/topic"),
+            false,
+        ),
+        (
+            "a tag's call",
+            Event {
+                name: "push",
+                base_ref: "",
+                git_ref: "refs/tags/v0.9.7",
+            },
+            false,
+        ),
+    ];
+    events
+        .iter()
+        .filter_map(|(what, event, saves)| {
+            let read = evaluate(rule, event).truthy();
+            (read != Some(*saves)).then(|| {
+                format!("the sibling cache on {what}: saves {read:?}, should save {saves}: {rule}")
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_sibling_cache_is_saved_by_a_dispatch_on_main_alone_1357() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(sibling_cache_refusals(&ci), Vec::<String>::new());
+    let now = "save-if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}";
+    let sibling = ci.split("\n  sibling:\n").nth(1).expect("the sibling job");
+    assert_eq!(sibling.matches(now).count(), 1, "the plant's site");
+    let plant = |rule: &str| {
+        let (head, job) = ci.split_once("\n  sibling:\n").expect("the sibling job");
+        sibling_cache_refusals(&format!(
+            "{head}\n  sibling:\n{}",
+            job.replacen(now, rule, 1)
+        ))
+    };
+    for (rule, refused) in [
+        // the form before #1357: a push to beta, which no run of the file is
+        (
+            "save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/beta' }}",
+            &["a dispatch on main"][..],
+        ),
+        (
+            "save-if: ${{ github.event_name == 'workflow_dispatch' }}",
+            &["a dispatch on another branch"][..],
+        ),
+        (
+            "save-if: ${{ github.ref == 'refs/heads/main' }}",
+            &["a push to main", "the scheduled run"][..],
+        ),
+        (
+            "save-if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}",
+            &["a push to main", "the scheduled run", "a dispatch on another branch", "a tag's call"][..],
+        ),
+    ] {
+        let errors = plant(rule);
+        assert_eq!(errors.len(), refused.len(), "{rule}: {errors:?}");
+        for (error, what) in errors.iter().zip(refused) {
+            assert!(error.starts_with(&format!("the sibling cache on {what}:")), "{rule}: {errors:?}");
+        }
+    }
+}
+
 /// The `sibling` job, byte for byte, from its key line to its last line (#853's third fold, the
 /// scoped re-read of the second: a pin of the judging step alone left the job's other lines
 /// open). A step inserted before the judging step (one rewriting `tests/sibling/column.json` or
@@ -1619,7 +1644,7 @@ fn the_evaluator_reads_the_files_idioms() {
 const SIBLING_JOB: &str = r##"  sibling:
     name: sibling
     if: >-
-      (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&
+      github.event_name != 'pull_request' && github.event_name != 'merge_group' &&
       github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
@@ -1678,12 +1703,14 @@ const SIBLING_JOB: &str = r##"  sibling:
         with:
           toolchain: 1.95.0
 
+      # saved by a dispatch on main (the nightly's, the weekly's), in main's scope, where a tag's
+      # call and a later dispatch restore it
       - name: Cache the harness's build
         uses: Swatinem/rust-cache@PINNED_COMMIT
         with:
           shared-key: sibling
           workspaces: sibling/harness -> ../../sibling-target
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/beta' }}
+          save-if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
       - name: sibling
         shell: bash
@@ -2254,7 +2281,7 @@ fn job_rule_refusals(ci: &str, job: &[&str]) -> Vec<String> {
 /// 2026-11-10), and nothing in ci.yml can turn it green without judging (#853's second and third
 /// folds): its triggers carry no path filter but the `push` trigger's `paths:`, the files the
 /// cache steps' keys are made of ([`trigger_refusals`]), which no pull request reads (the job
-/// judges every pull request into `beta` whatever it changes), what it inherits from the workflow is
+/// judges every dispatch whatever it changes), what it inherits from the workflow is
 /// [`SIBLING_INHERITS`] and [`WORKFLOW_KEYS`], its whole text is [`SIBLING_JOB`] byte for byte,
 /// and the named rules of [`job_rule_refusals`] say why a change would matter. A required context
 /// whose job or judging step is skipped by a path test reports success without a judgment.
@@ -2341,8 +2368,8 @@ fn the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97() {
     // a path filter on the trigger
     let paths = edited(
         &ci,
-        "  pull_request:\n    branches: [main, beta]\n",
-        "  pull_request:\n    branches: [main, beta]\n    paths: ['src/script/**']\n",
+        "  pull_request:\n    branches: [main]\n",
+        "  pull_request:\n    branches: [main]\n    paths: ['src/script/**']\n",
     );
     assert_eq!(
         sibling_refusals(&paths),
@@ -2597,16 +2624,8 @@ fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
         assert!(read(".github/workflows/ci.yml").contains("(#909)\n    if: "));
         grown::holding(&[
             (
-                "a_pull_request_into_beta_runs_exactly_betas_required_set",
-                a_pull_request_into_beta_runs_exactly_betas_required_set,
-            ),
-            (
                 "a_pull_request_into_main_runs_exactly_mains_required_set",
                 a_pull_request_into_main_runs_exactly_mains_required_set,
-            ),
-            (
-                "a_push_to_beta_runs_exactly_betas_required_set",
-                a_push_to_beta_runs_exactly_betas_required_set,
             ),
             (
                 "a_push_to_main_runs_exactly_mains_required_set",
@@ -2635,10 +2654,6 @@ fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
             (
                 "an_unrequired_job_left_on_pull_requests_is_refused",
                 an_unrequired_job_left_on_pull_requests_is_refused,
-            ),
-            (
-                "the_dependents_on_a_push_to_beta_are_refused",
-                the_dependents_on_a_push_to_beta_are_refused,
             ),
             (
                 "a_pull_request_only_job_on_a_push_is_refused",
@@ -2755,19 +2770,13 @@ fn every_scripts_test_file_is_run_by_a_job_of_a_pull_request() {
     );
 }
 
-/// The count of either line's required contexts section 7 of `docs/ARCH-RULES.md` does not
-/// state as the constants hold it, or `None`.
+/// The count of main's required contexts section 7 of `docs/ARCH-RULES.md` does not state as
+/// the constant holds it, or `None`.
 fn first_differing_rules_count(rules: &str) -> Option<String> {
-    let counts = [
-        format!(
-            "`REQUIRED_ON_BETA` ({})",
-            rules::words(REQUIRED_ON_BETA.len())
-        ),
-        format!(
-            "`REQUIRED_ON_MAIN` ({})",
-            rules::words(REQUIRED_ON_MAIN.len())
-        ),
-    ];
+    let counts = [format!(
+        "`REQUIRED_ON_MAIN` ({})",
+        rules::words(REQUIRED_ON_MAIN.len())
+    )];
     rules::first_missing_phrase("7.", rules::section(rules, "7."), &counts)
 }
 

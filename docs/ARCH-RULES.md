@@ -416,12 +416,14 @@ a finding; and the tag's job is bounded at 15 minutes, as a gating job that
 hangs would hold the release.
 
 The required contexts become `lint` and `checks` in place of the nine;
-`tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_BETA` (five) and
-`REQUIRED_ON_MAIN` (five) carry them, the contexts `ci.yml` reports. The
-gates above and these two counts are held to `BUNDLES` and to the two
-constants by `tests/arch_ci_lines.rs` and that file.
+`tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_MAIN` (five)
+carries them, the contexts `ci.yml` reports. The gates above and this count
+are held to `BUNDLES` and to the constant by `tests/arch_ci_lines.rs` and
+that file.
 
-The same file holds `ci.yml`'s triggers: a pull request, a group of the
+The same file holds `ci.yml`'s triggers: `main` the one branch of the
+`push` and `pull_request` triggers, and no condition reading another
+line's ref (#1357, `tests/arch_ci_lines.rs`); a pull request, a group of the
 merge queue, a dispatch and a tag's call carry no path filter, so no
 required context is skipped by a path test; the `push` trigger's `paths`
 are the files the cache steps' keys are made of, derived from each cache
