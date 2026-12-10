@@ -142,6 +142,26 @@ async fn an_arc_broadcast_answer_over_the_bound_is_refused_1179() {
     );
 }
 
+/// A non-2xx ARC answer whose body is past the cap stays a `PARSE_ERROR`: the
+/// over-bound body is refused before the HTTP status is read as the code.
+#[tokio::test]
+#[allow(deprecated)] // ARC's own row (#350)
+async fn a_non_2xx_arc_answer_over_the_bound_stays_a_parse_error_1530() {
+    let server = server_answering(400, over_body()).await;
+    let failure = ArcBroadcaster::new(&server.uri(), None)
+        .unwrap()
+        .with_max_response_bytes(CAP)
+        .unwrap()
+        .broadcast(&test_transaction())
+        .await
+        .expect_err("an over-bound answer must be refused");
+    assert_eq!(failure.code, "PARSE_ERROR");
+    assert!(
+        failure.description.contains("response limit"),
+        "expected a response-limit refusal, got {failure:?}"
+    );
+}
+
 /// The Teranode broadcaster refuses a success body past its cap. RED before:
 /// the whole body was read as the success message.
 #[tokio::test]

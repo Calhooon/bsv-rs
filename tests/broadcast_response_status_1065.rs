@@ -281,25 +281,21 @@ async fn an_arc_success_reads_its_status_as_a_safe_integer_1065() {
     assert_eq!(response.arc_status, Some(200));
 }
 
-/// `failedArcResponse` (`ARC.ts:135-139`): a non-2xx's code is its `status`
-/// when a bounded word or a safe integer, else `UNKNOWN` here.
+/// A non-2xx answer's code is the HTTP status, as the reference's
+/// `failedArcResponse(response.status, ...)` reads it (`ts-stack@57c5f130`
+/// `ARC.ts:271`, `code = status.toString()` at `:130-139`), never the body's
+/// `status` member, as WhatsOnChain and Teranode already answer it. Each case
+/// serves a body `status` of 465, a value that is not the HTTP status, so the
+/// code proves it reads the status line.
 #[tokio::test]
-async fn an_arc_failure_names_its_status_as_the_reference_reads_it_1065() {
-    for (status, expected) in [
-        (serde_json::json!(465), "465"),
-        (serde_json::json!(465.0), "465"),
-        (serde_json::json!(70000), "70000"),
-        (serde_json::json!("ERR_FEE"), "ERR_FEE"),
-        (serde_json::json!(""), "UNKNOWN"),
-        (serde_json::json!(4.5), "UNKNOWN"),
-        (serde_json::json!(null), "UNKNOWN"),
-    ] {
+async fn a_non_2xx_arc_failure_names_the_http_status_as_the_reference_reads_it_1530() {
+    for http_status in [400u16, 404, 410, 500] {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1/tx"))
             .respond_with(
-                ResponseTemplate::new(400)
-                    .set_body_json(serde_json::json!({"status": status, "detail": "no"})),
+                ResponseTemplate::new(http_status)
+                    .set_body_json(serde_json::json!({"status": 465, "detail": "no"})),
             )
             .expect(1)
             .mount(&server)
@@ -309,9 +305,80 @@ async fn an_arc_failure_names_its_status_as_the_reference_reads_it_1065() {
             .expect("a bounded URL")
             .broadcast(&tx())
             .await
-            .expect_err("a 400 is a failure");
-        assert_eq!(failure.code, expected, "{status}");
-        assert_eq!(failure.description, "no", "{status}");
+            .expect_err("a non-2xx is a failure");
+        assert_eq!(failure.code, http_status.to_string(), "{http_status}");
+        assert_eq!(failure.description, "no", "{http_status}");
+    }
+}
+
+/// A conforming ARC answer carries its HTTP status in its body's `status`
+/// member too, so a non-2xx answer whose body `status` equals the HTTP status
+/// answers that status as its `code` (`ts-stack@57c5f130` `ARC.ts:271`,
+/// `:130-139`).
+#[tokio::test]
+async fn a_conforming_non_2xx_arc_answer_names_the_http_status_as_its_code_1530() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/tx"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(serde_json::json!({"status": 400, "detail": "no"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    #[allow(deprecated)] // ARC's wire (#350)
+    let failure = ArcBroadcaster::new(&server.uri(), None)
+        .expect("a bounded URL")
+        .broadcast(&tx())
+        .await
+        .expect_err("a non-2xx is a failure");
+    assert_eq!(failure.code, "400");
+    assert_eq!(failure.description, "no");
+}
+
+/// A non-2xx answer whose body is not an ARC envelope (no JSON, or a member of
+/// the wrong type) answers the HTTP status as its code, with `Unknown error`
+/// as its description, as `failedArcResponse` reads the code from the status
+/// before the body (`ts-stack@57c5f130` `ARC.ts:271`, `:130-139`): the body
+/// was parsed before the status was read until this change, so a non-envelope
+/// body answered a parse error, not the status.
+#[tokio::test]
+async fn a_non_2xx_arc_answer_whose_body_is_no_envelope_names_the_http_status_1530() {
+    for (http_status, body) in [
+        (400u16, ""),
+        (404, "Not Found"),
+        (500, r#"{"detail": 5}"#),
+        (410, r#"{"extraInfo": [1]}"#),
+        // A well-formed `detail` beside a wrong-typed member: the body does not
+        // decode whole, so the description is `Unknown error` and the detail is
+        // dropped, where the reference reads each member on its own and keeps
+        // it (`ARC.ts:145-163`; the parity note).
+        (400, r#"{"detail": "x", "extraInfo": 5}"#),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/tx"))
+            .respond_with(ResponseTemplate::new(http_status).set_body_string(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        #[allow(deprecated)] // ARC's wire (#350)
+        let failure = ArcBroadcaster::new(&server.uri(), None)
+            .expect("a bounded URL")
+            .broadcast(&tx())
+            .await
+            .expect_err("a non-2xx is a failure");
+        assert_eq!(
+            failure.code,
+            http_status.to_string(),
+            "{http_status}: {body:?}"
+        );
+        assert_eq!(
+            failure.description, "Unknown error",
+            "{http_status}: {body:?}"
+        );
+        assert_eq!(failure.transport_fault(), None, "{http_status}: {body:?}");
     }
 }
 

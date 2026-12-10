@@ -28,7 +28,7 @@
 //!
 //! - `DOUBLE_SPEND_ATTEMPTED`, `REJECTED`, `INVALID`, `MALFORMED`,
 //!   `MINED_IN_STALE_BLOCK`, and any status or `extraInfo` containing `ORPHAN`,
-//!   are a [`BroadcastFailure`] whose `code` is the status word, whose
+//!   are a [`BroadcastFailure`](crate::transaction::BroadcastFailure) whose `code` is the status word, whose
 //!   `description` is the status word and the `extraInfo`, and whose `more`
 //!   carries `extraInfo` and `competingTxs` when ARC sent them;
 //! - a 2xx with no `txStatus` is a failure (`ERR_INVALID_RESPONSE`), never a
@@ -40,7 +40,14 @@
 //! - `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`,
 //!   `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED` and
 //!   `IMMUTABLE` are a [`BroadcastResponse`](crate::transaction::BroadcastResponse) whose `message` is the status word
-//!   and whose `competing_txs` are ARC's, normalized to lower case.
+//!   and whose `competing_txs` are ARC's, normalized to lower case;
+//! - any non-2xx answer that is not a transport fault is a [`BroadcastFailure`](crate::transaction::BroadcastFailure)
+//!   whose `code` is the HTTP status as a string, whatever a body within the
+//!   response bound holds (a body past the bound is `PARSE_ERROR`, before it is
+//!   read) (`failedArcResponse`, `ts-stack@57c5f130` `ARC.ts:271`, `:130-139`),
+//!   whose `description` is the body's `detail`, else its `title`, else
+//!   `Unknown error` (a body that does not decode whole answers `Unknown
+//!   error`).
 //!
 //! Before 0.3.34 every 2xx was a success with the status word as its message,
 //! so a wallet recorded as accepted a transaction the node refused.
@@ -49,7 +56,7 @@
 //! (Calhooon/bsv-rs#87): a 429, or a 503 with `Retry-After`, is `RATE_LIMITED`
 //! with its wait in `more`; a 502, 503 or 504 is `MAY_HAVE_BEEN_RECEIVED`; a
 //! failure to send is `NEVER_SENT` or `MAY_HAVE_BEEN_RECEIVED`
-//! ([`BroadcastFailure::transport_fault`]). None is a verdict on the
+//! ([`BroadcastFailure::transport_fault`](crate::transaction::BroadcastFailure::transport_fault)). None is a verdict on the
 //! transaction.
 //!
 //! # Example
@@ -81,9 +88,12 @@ use async_trait::async_trait;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::transaction::endpoint_text::{bounded_endpoint_text, bounded_key_text};
-use crate::transaction::{
-    BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
-};
+use crate::transaction::{BroadcastResult, Broadcaster, Transaction};
+// The `http` broadcast path builds its failure through
+// `verdict::arc_failure_response`; these two are named only by the no-`http`
+// stub broadcast (the unit tests name `BroadcastStatus` for themselves).
+#[cfg(not(feature = "http"))]
+use crate::transaction::{BroadcastFailure, BroadcastStatus};
 
 /// The refusal of an ARC URL that is empty, longer than 2048 UTF-8 bytes or
 /// holds a control character, the reference constructor's words
@@ -159,27 +169,12 @@ mod verdict {
         /// by `snapshot_competing_txs` (`status_word.rs`).
         #[serde(rename = "competingTxs")]
         pub(crate) competing_txs: Option<Value>,
-        /// Any JSON value: the success keeps it when it is a safe integer
-        /// (`ARC.ts:124-125`), a failure names it as its code
-        /// (`failedArcResponse`, `ARC.ts:135-139`).
+        /// Any JSON value: the success keeps it as the numeric `arcStatus` when
+        /// it is a safe integer (`ARC.ts:124-125`). A non-2xx answer's code is
+        /// the HTTP status, not this member.
         pub(crate) status: Option<Value>,
         pub(crate) title: Option<String>,
         pub(crate) detail: Option<String>,
-    }
-
-    /// A non-2xx answer's code: its `status` when that is a bounded word or a
-    /// safe integer, as `failedArcResponse` reads it (`ARC.ts:135-139`, whose
-    /// `ERR_UNKNOWN` is `UNKNOWN` here, as before).
-    pub(crate) fn failure_code(status: Option<&Value>) -> String {
-        match status {
-            Some(Value::String(word)) if bounded_text(word, MAX_ARC_STATUS_BYTES, false) => {
-                word.clone()
-            }
-            Some(value) => {
-                safe_integer(value).map_or_else(|| "UNKNOWN".to_string(), |n| n.to_string())
-            }
-            None => "UNKNOWN".to_string(),
-        }
     }
 
     fn failure(code: &str, txid: Txid, description: &str) -> BroadcastFailure {
@@ -189,6 +184,28 @@ mod verdict {
             txid: Some(txid),
             description: description.to_string(),
             more: None,
+        }
+    }
+
+    /// The failure on a non-2xx answer: the HTTP status as the `code` whatever
+    /// the body holds, so a body that is no ARC envelope leaves it (`ARC.ts:130-145`,
+    /// `failedArcResponse`). The body's `detail`, else its `title`, else
+    /// `Unknown error` is the description, and its `extraInfo` is `more`.
+    pub(crate) fn arc_failure_response(
+        status: u16,
+        parsed: Result<ArcTxResponse, serde_json::Error>,
+        txid: Txid,
+    ) -> BroadcastFailure {
+        let body = parsed.unwrap_or_default();
+        BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: status.to_string(),
+            txid: Some(txid),
+            description: body
+                .detail
+                .or(body.title)
+                .unwrap_or_else(|| "Unknown error".to_string()),
+            more: body.extra_info.map(Value::String),
         }
     }
 
@@ -542,23 +559,19 @@ impl Broadcaster for ArcBroadcaster {
             |e| fault::body_failure(&e, txid, "Failed to parse response"),
         )
         .await?;
-        let body: verdict::ArcTxResponse = serde_json::from_slice(&bytes).map_err(|e| {
-            fault::broadcast_parse_error(txid, "Failed to parse response", &e.to_string())
-        })?;
-
+        let parsed = serde_json::from_slice::<verdict::ArcTxResponse>(&bytes);
         if status_code.is_success() {
+            let body = parsed.map_err(|e| {
+                fault::broadcast_parse_error(txid, "Failed to parse response", &e.to_string())
+            })?;
             verdict::arc_success_verdict(body, txid)
         } else {
-            Err(BroadcastFailure {
-                status: BroadcastStatus::Error,
-                code: verdict::failure_code(body.status.as_ref()),
-                txid: Some(txid),
-                description: body
-                    .detail
-                    .or(body.title)
-                    .unwrap_or_else(|| "Unknown error".to_string()),
-                more: body.extra_info.map(serde_json::Value::String),
-            })
+            // The HTTP status is the code whatever the body holds (the module docs).
+            Err(verdict::arc_failure_response(
+                status_code.as_u16(),
+                parsed,
+                txid,
+            ))
         }
     }
 

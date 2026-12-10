@@ -341,6 +341,15 @@ fuzz_target!(|data: &[u8]| {
             // whatever the service wrote, never another id, never a zero one.
             if let Err(failure) = &answered {
                 assert!(failure.txid.is_none_or(|id| id == tx.txid()));
+                // ARC.ts:130-139 (`failedArcResponse`): a non-2xx that is not a
+                // transport fault answers the HTTP status as its code.
+                if !(200..300).contains(&status) && failure.transport_fault().is_none() {
+                    assert_eq!(
+                        failure.code,
+                        status.to_string(),
+                        "a non-2xx ARC code is its status"
+                    );
+                }
             }
             if let Ok(response) = answered {
                 assert_eq!(response.txid, tx.txid());

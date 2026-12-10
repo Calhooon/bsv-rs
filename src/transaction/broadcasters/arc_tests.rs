@@ -6,6 +6,7 @@ use super::*;
 mod tests {
     use super::verdict::ArcTxResponse;
     use super::*;
+    use crate::transaction::BroadcastStatus;
     use crate::transaction::Txid;
 
     /// The verdict for the transaction whose id is `expected`'s text.
