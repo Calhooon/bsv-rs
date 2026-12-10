@@ -32,9 +32,22 @@
 //! ```
 
 mod block_headers_service;
+#[cfg(feature = "http")]
+mod request;
 mod whatsonchain;
+#[cfg(test)]
+mod without_http_tests;
 
 pub use block_headers_service::{
     BlockHeadersServiceConfig, BlockHeadersServiceTracker, DEFAULT_HEADERS_URL,
 };
 pub use whatsonchain::{WhatsOnChainTracker, WocNetwork, DEFAULT_WOC_TIMEOUT_MS};
+
+/// A tracker's answer to a question asked in a build without the `http`
+/// feature: it has no way to ask its service.
+#[cfg(not(feature = "http"))]
+fn http_not_enabled() -> super::ChainTrackerError {
+    super::ChainTrackerError::NetworkError(
+        "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
+    )
+}

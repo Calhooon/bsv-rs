@@ -218,8 +218,8 @@ const KNOWN_SEND_FILES: &[&str] = &[
     "transaction/broadcasters/arc.rs",
     "transaction/broadcasters/teranode.rs",
     "transaction/broadcasters/whatsonchain.rs",
-    "transaction/chain_trackers/block_headers_service.rs",
-    "transaction/chain_trackers/whatsonchain.rs",
+    // the chain trackers' one request (both trackers send through it).
+    "transaction/chain_trackers/request.rs",
     "transaction/fee_models/live_policy.rs",
     // storage (the downloader, #1162: connect bound and idle gap, a total
     // only when set; the uploader sends through the idle gap's exchange
@@ -483,8 +483,7 @@ fn every_door_bounded_before_1162_keeps_its_timeout_1162() {
         "transaction/broadcasters/arc.rs",
         "transaction/broadcasters/teranode.rs",
         "transaction/broadcasters/whatsonchain.rs",
-        "transaction/chain_trackers/block_headers_service.rs",
-        "transaction/chain_trackers/whatsonchain.rs",
+        "transaction/chain_trackers/request.rs",
         "transaction/fee_models/live_policy.rs",
     ] {
         let t = code_only(&read(f).expect(f));
@@ -743,13 +742,8 @@ const FAULT_CLASS: &[(&str, &[&str], &str)] = &[
         "reads an answer its caller classified; its sends are its unit tests'",
     ),
     (
-        "transaction/chain_trackers/block_headers_service.rs",
-        &["fault::tracker_send_error"],
-        "",
-    ),
-    (
-        "transaction/chain_trackers/whatsonchain.rs",
-        &["fault::tracker_send_error"],
+        "transaction/chain_trackers/request.rs",
+        &["fault::tracker_send_error", "fault::tracker_status_error"],
         "",
     ),
     (

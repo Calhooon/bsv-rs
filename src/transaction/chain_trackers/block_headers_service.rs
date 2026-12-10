@@ -32,7 +32,7 @@
 use async_trait::async_trait;
 
 #[cfg(feature = "http")]
-use crate::transaction::broadcasters::transport_fault as fault;
+use super::request::{read_answer, response_cap};
 use crate::transaction::endpoint_text::{bounded_endpoint_text, bounded_key_text};
 use crate::transaction::{ChainTracker, ChainTrackerError};
 
@@ -207,9 +207,7 @@ impl BlockHeadersServiceTracker {
         mut self,
         max_response_bytes: usize,
     ) -> Result<Self, ChainTrackerError> {
-        self.max_response_bytes =
-            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
-                .map_err(|m| ChainTrackerError::Other(m.to_string()))?;
+        self.max_response_bytes = response_cap(max_response_bytes)?;
         Ok(self)
     }
 
@@ -223,6 +221,16 @@ impl BlockHeadersServiceTracker {
     #[must_use]
     pub fn auth_token(&self) -> Option<&str> {
         self.config.auth_token.as_deref()
+    }
+
+    /// A GET of `url` with the configured bearer token, when one is set.
+    #[cfg(feature = "http")]
+    fn get(&self, url: &str) -> reqwest::RequestBuilder {
+        let request = self.client.get(url);
+        match self.config.auth_token {
+            Some(ref token) => request.header("Authorization", format!("Bearer {token}")),
+            None => request,
+        }
     }
 }
 
@@ -250,38 +258,13 @@ impl ChainTracker for BlockHeadersServiceTracker {
         }
 
         let url = format!("{}/api/v1/chain/header/{}", self.config.base_url, height);
-
-        let mut request = self.client.get(&url);
-
-        if let Some(ref token) = self.config.auth_token {
-            request = request.header("Authorization", format!("Bearer {token}"));
-        }
-
-        let response = request
-            .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::tracker_send_error(&e))?;
-
-        if response.status().as_u16() == 404 {
-            return Err(ChainTrackerError::BlockNotFound(height));
-        }
-
-        if !response.status().is_success() {
-            return Err(fault::tracker_status_error(&response));
-        }
-
-        // Bound the body before buffering it (the configured-party response
-        // reader): an over-bound answer is refused before the allocation.
-        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
+        let header: HeaderResponse = read_answer(
+            self.get(&url),
+            self.config.timeout_ms,
+            Some(height),
             self.max_response_bytes,
-            || fault::tracker_body_too_large(self.max_response_bytes),
-            |e| fault::tracker_body_error(&e),
         )
         .await?;
-        let header: HeaderResponse = serde_json::from_slice(&bytes)
-            .map_err(|e| fault::tracker_parse_error(e.to_string()))?;
 
         // Handle both possible field names
         let merkle_root = header
@@ -301,9 +284,7 @@ impl ChainTracker for BlockHeadersServiceTracker {
         _root: &str,
         _height: u32,
     ) -> Result<bool, ChainTrackerError> {
-        Err(ChainTrackerError::NetworkError(
-            "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-        ))
+        Err(super::http_not_enabled())
     }
 
     #[cfg(feature = "http")]
@@ -319,34 +300,13 @@ impl ChainTracker for BlockHeadersServiceTracker {
         }
 
         let url = format!("{}/api/v1/chain/tip", self.config.base_url);
-
-        let mut request = self.client.get(&url);
-
-        if let Some(ref token) = self.config.auth_token {
-            request = request.header("Authorization", format!("Bearer {token}"));
-        }
-
-        let response = request
-            .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::tracker_send_error(&e))?;
-
-        if !response.status().is_success() {
-            return Err(fault::tracker_status_error(&response));
-        }
-
-        // Bound the body before buffering it (the configured-party response
-        // reader): an over-bound answer is refused before the allocation.
-        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
+        let info: ChainInfo = read_answer(
+            self.get(&url),
+            self.config.timeout_ms,
+            None,
             self.max_response_bytes,
-            || fault::tracker_body_too_large(self.max_response_bytes),
-            |e| fault::tracker_body_error(&e),
         )
         .await?;
-        let info: ChainInfo = serde_json::from_slice(&bytes)
-            .map_err(|e| fault::tracker_parse_error(e.to_string()))?;
 
         // Handle various possible field names
         info.height
@@ -359,9 +319,7 @@ impl ChainTracker for BlockHeadersServiceTracker {
 
     #[cfg(not(feature = "http"))]
     async fn current_height(&self) -> Result<u32, ChainTrackerError> {
-        Err(ChainTrackerError::NetworkError(
-            "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-        ))
+        Err(super::http_not_enabled())
     }
 }
 

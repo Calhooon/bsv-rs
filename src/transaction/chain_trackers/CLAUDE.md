@@ -13,9 +13,11 @@ Available implementations:
 
 | File | Purpose |
 |------|---------|
-| `mod.rs` | Module root; re-exports all trackers and constants |
+| `mod.rs` | Module root; re-exports all trackers and constants; `http_not_enabled`, the trackers' one answer to a question asked in a build without `http`, held by `without_http_tests.rs` |
 | `whatsonchain.rs` | WhatsOnChain API implementation of `ChainTracker` |
 | `block_headers_service.rs` | Block Headers Service implementation of `ChainTracker` |
+| `without_http_tests.rs` | The trackers' unit tests in a build without `http` (#1328): both questions at both trackers answer `NetworkError` in `http_not_enabled`'s words; built by the 32-bit job's `--lib` run under `full` |
+| `request.rs` | The trackers' one request (`http` only): `read_answer` sends the GET a tracker hands it under the tracker's timeout, reads a `404` as `BlockNotFound` where the call names a height, the status before the body, the body under the tracker's response cap, then the answer's JSON, each refusal through `../broadcasters/transport_fault.rs`; and `response_cap`, the judgment of a caller's cap both `with_max_response_bytes` make; both trackers ask through it (#1328) |
 
 ## Feature Requirements
 
