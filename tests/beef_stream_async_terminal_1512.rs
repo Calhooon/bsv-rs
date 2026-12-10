@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bsv_rs::primitives::Writer;
 use bsv_rs::script::{LockingScript, UnlockingScript};
-use bsv_rs::transaction::beef_stream::{display_hex, AsyncByteSource, Verdict};
+use bsv_rs::transaction::beef_stream::{display_hex, AsyncByteSource, Kind, Verdict};
 use bsv_rs::transaction::{
     verify_stream, AsyncStreamVerifier, Beef, BeefStream, BeefTx, ChainTracker, ChainTrackerError,
     Cursor, Element, MerkleHash, MerklePath, MerklePathLeaf, MockChainTracker, Transaction,
@@ -315,6 +315,57 @@ async fn a_held_verifier_re_answers_a_subject_mismatch_1512() {
     assert_eq!(
         again, first,
         "a re-driven verifier re-answers the subject mismatch"
+    );
+}
+
+#[tokio::test]
+async fn a_subject_mismatch_is_answered_before_the_leading_bump_is_folded_1320() {
+    // Two rules fail on this reading: the caller names a subject the prefix
+    // does not carry, and no header carries the leading BUMP's root. The
+    // subject is judged once the header is read, ahead of the fold of the
+    // element decoded with it, so the verdict names the subject at the
+    // prefix's bytes, never the BUMP's root, from the asynchronous reader at
+    // each chunk size below and from the synchronous reader alike.
+    let (atomic, _) = one_proven_tx_atomic();
+    let no_roots = MockChainTracker::new(900_000);
+    let named = [0xFF; 32];
+    let sync = verify_stream(atomic.as_slice(), &no_roots, Some(named)).unwrap();
+    assert!(
+        matches!(
+            sync,
+            Verdict::Invalid {
+                offset: 4,
+                kind: Kind::SubjectMissing,
+                ..
+            }
+        ),
+        "the synchronous reader names the subject: {sync:?}"
+    );
+    // Of these sizes the whole-buffer one is the one that decodes the BUMP in
+    // the call that reads the header; keep it in the set.
+    for size in [1, 7, 36, 37, atomic.len()] {
+        let mut src = Chunks::new(atomic.clone(), size);
+        let mut v = AsyncStreamVerifier::new(Some(named));
+        let verdict = v.run(&mut src, &no_roots).await.unwrap();
+        assert_eq!(verdict, sync, "chunks of {size} bytes");
+        // The refusal is terminal: a later drive answers it and reads no more.
+        let reads = src.reads;
+        let again = v.run(&mut src, &no_roots).await.unwrap();
+        assert_eq!(again, sync, "a later drive, chunks of {size} bytes");
+        assert_eq!(src.reads, reads, "a later drive reads no chunk");
+    }
+    // The control: with the prefix's own subject named, the same reading is
+    // refused for the root, so both rules do fail on these bytes.
+    let own = verify_stream(atomic.as_slice(), &no_roots, None).unwrap();
+    assert!(
+        matches!(
+            own,
+            Verdict::Invalid {
+                kind: Kind::RootNotCarried,
+                ..
+            }
+        ),
+        "without the mismatch the root is what is refused: {own:?}"
     );
 }
 

@@ -4,7 +4,8 @@
 //! entries. Each cursor is this crate's writer's: a field of the state it
 //! serializes is changed and written again by the same writer, or its bytes
 //! are cut. The survivors of the 0.9.0 complete mutation run in `deferred.rs`
-//! (#817), each test RED on the mutants its comment names.
+//! (#817) and of the line #1320's cut added there (`underflow`), each test RED
+//! on the mutants its comment names.
 #![cfg(test)] // Test-only, file-wide: the lexical architecture guards read it so.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 
@@ -270,4 +271,25 @@ fn a_pause_is_resumed_in_the_held_transaction_it_names_and_no_other_817() {
         }
         other => panic!("the earlier copy's input 0 was not judged: {other:?}"),
     }
+}
+
+/// A cursor whose bytes end inside a held entry is refused in the held set's
+/// words: the work presence byte and one byte of the entry's last output
+/// script are cut, so the count is read and the script is not.
+///
+/// Kills: `underflow` 585:5 (both).
+#[test]
+fn a_cursor_cut_inside_a_held_entry_is_refused_as_bytes_cut_short_1320() {
+    let (parent, child) = family(2);
+    let cursor = holding(&parent, &child, true);
+    let bytes = cursor.to_binary();
+    assert_eq!(Cursor::from_binary(&bytes).unwrap(), cursor);
+    let end = bytes.len();
+    // The last output's script (`006a` behind its length), then the work
+    // presence byte.
+    assert_eq!(bytes[end - 4..], [2, 0, 0x6a, 0]);
+    assert_eq!(
+        Cursor::from_binary(&bytes[..end - 2]).unwrap_err(),
+        not_a_cursor("bytes cut short")
+    );
 }

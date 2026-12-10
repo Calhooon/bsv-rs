@@ -508,14 +508,14 @@ fn a_coinbase_height_of_a_later_carrier_is_read() {
 fn the_cursor_reader_reads_no_length_through_the_target_width_conversion() {
     // On a 64-bit host the shared reader and `var_bytes` answer alike, so the
     // call site is held by its text: the cursor reader reads an output script
-    // through `var_bytes`, never through the reader's own conversion.
+    // through `var_bytes`, never through the reader's own conversion. The
+    // text read is the whole file: the reader, the private functions it reads
+    // through and the writer's, which read nothing.
     let src = include_str!("cursor.rs");
-    let start = src
-        .find("pub fn from_binary(bin: &[u8]) -> crate::Result<Self>")
-        .unwrap();
-    let body = &src[start..start + src[start..].find("\n    }\n").unwrap()];
-    assert!(body.contains("cursor_ranges::var_bytes(&mut r)"));
-    assert!(!body.contains("read_var_bytes") && !body.contains("read_var_int_num"));
+    assert!(src.contains("pub fn from_binary(bin: &[u8]) -> crate::Result<Self>"));
+    assert!(src.contains("fn read_outputs(") && src.contains("fn read_pending("));
+    assert!(src.contains("cursor_ranges::var_bytes(r)"));
+    assert!(!src.contains("read_var_bytes") && !src.contains("read_var_int_num"));
 }
 
 #[test]
