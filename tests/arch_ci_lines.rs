@@ -209,6 +209,146 @@ fn no_job_holds_a_pull_request_into_main_to_beta_1357() {
     }
 }
 
+/// The judge's own files under `.github` (#97): its two workflows and every script whose path
+/// below `.github/scripts/` has `sibling_` in a part, as the judge's class rule reads them. They
+/// change in a pull request of the judge alone, so they are read apart here.
+fn is_the_judges(path: &str) -> bool {
+    path == ".github/workflows/sibling-run.yml"
+        || path == ".github/workflows/sibling-judge.yml"
+        || path
+            .strip_prefix(".github/scripts/")
+            .is_some_and(|rest| rest.split('/').any(|part| part.contains("sibling_")))
+}
+
+/// Whether `text` names the file `name` as a word: the name not run on from a longer one
+/// (a name run on from a longer one, a prefix before it or a letter after it, is not that name).
+fn names_file(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// Every file under `dir` (a path from the root), its path from the root with `/`, sorted.
+fn files_under(root: &std::path::Path, dir: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(at) = todo.pop() {
+        for entry in fs::read_dir(root.join(&at)).unwrap_or_else(|e| panic!("read {at}: {e}")) {
+            let entry = entry.expect("an entry");
+            let path = format!("{at}/{}", entry.file_name().to_string_lossy());
+            if entry.file_type().expect("its type").is_dir() {
+                todo.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The files under `.github/workflows` and `.github/scripts`, the judge's own aside, whose text
+/// names the file `name`.
+fn naming_outside_the_judge(files: &[(String, String)], name: &str) -> Vec<String> {
+    files
+        .iter()
+        .filter(|(path, text)| !is_the_judges(path) && names_file(text, name))
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
+/// One line (#1357): the reader of the line, which no workflow sourced once every job that read
+/// the line was removed, is gone with its test, and no workflow or script under `.github` names
+/// it, the judge's own files read apart (they hold the line's commit until the judge's change of
+/// that issue). The two names are written in two parts, so the issue's search over `.github` and
+/// `tests` finds no line here.
+#[test]
+fn no_line_reader_is_left_1357() {
+    let reader = concat!("line", ".sh");
+    let reader_path = format!(".github/scripts/{reader}");
+    let test = concat!("tests/arch_ci_one", "_line.rs");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for path in [reader_path.as_str(), test] {
+        assert!(!root.join(path).exists(), "{path} is back");
+    }
+    let mut files = Vec::new();
+    for dir in [".github/workflows", ".github/scripts"] {
+        for path in files_under(&root, dir) {
+            // a fixture that is not text names nothing
+            if let Ok(text) = fs::read_to_string(root.join(&path)) {
+                files.push((path, text));
+            }
+        }
+    }
+    assert!(
+        files.iter().any(|(p, _)| p == ".github/workflows/ci.yml")
+            && files
+                .iter()
+                .any(|(p, _)| p == ".github/scripts/rows_from_sources.py"),
+        "the workflows and the scripts are read"
+    );
+    let named = naming_outside_the_judge(&files, reader);
+    assert!(named.is_empty(), "files naming {reader_path}: {named:?}");
+
+    // Each refusal shown on a planted text: a step that sources the reader, a script that names
+    // it, both found outside the judge's files; inside them, and a longer name, not.
+    let plant = |path: &str, text: &str| vec![(path.to_owned(), text.to_owned())];
+    for (path, text) in [
+        (
+            ".github/workflows/ci.yml",
+            format!("        run: . .github/scripts/{reader}\n"),
+        ),
+        (
+            ".github/workflows/weekly.yml",
+            format!("        run: bash {reader_path} one\n"),
+        ),
+        (
+            ".github/scripts/landing_commit.py",
+            format!("READER = \"{reader_path}\"\n"),
+        ),
+        (
+            ".github/scripts/fixtures/a/b.txt",
+            format!("see {reader}.\n"),
+        ),
+    ] {
+        assert_eq!(
+            naming_outside_the_judge(&plant(path, &text), reader),
+            [path],
+            "{path}: {text}"
+        );
+    }
+    for (path, text) in [
+        (
+            ".github/workflows/sibling-judge.yml",
+            format!("# {reader_path}\n"),
+        ),
+        (
+            ".github/workflows/sibling-run.yml",
+            format!("# {reader_path}\n"),
+        ),
+        (
+            ".github/scripts/sibling_judge.py",
+            format!("# {reader_path}\n"),
+        ),
+        (
+            ".github/scripts/fixtures/sibling_judge/x.json",
+            format!("\"{reader_path}\"\n"),
+        ),
+        (
+            ".github/workflows/ci.yml",
+            format!("run: ./off{reader} && ./{reader}x\n"),
+        ),
+    ] {
+        assert!(
+            naming_outside_the_judge(&plant(path, &text), reader).is_empty(),
+            "{path}: {text}"
+        );
+    }
+}
+
 #[test]
 fn ci_yml_has_a_workflows_shape() {
     let errors = shape("ci.yml", &read(".github/workflows/ci.yml"));

@@ -195,8 +195,8 @@ of beta's history can; nothing in a tree can be deleted to take it away; and wha
 later moves nothing.
 
 Two sites read it, each itself, each carrying the forty digits once under the name
-`ONE_LINE_COMMIT` (`tests/arch_ci_sibling_judge_97.rs` holds both, `.github/scripts/line.sh` the
-canonical copy where it stands):
+`ONE_LINE_COMMIT` (`tests/arch_ci_sibling_judge_97.rs` holds both; the reader of the line that
+held a third copy is removed, #1357):
 
 - Stage R's step `Check out the line` (`sibling-run.yml`) fetches `refs/heads/main` with its history
   and no tree, and the commit by its id, then asks `git merge-base --is-ancestor`: 0 is one line
