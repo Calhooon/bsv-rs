@@ -1,6 +1,6 @@
 #![no_main]
 //! An arbitrary unlocking and locking script pair through `Spend` under the
-//! node's block word and its standard word (CLAUDE.md, the contracts), with a
+//! node's block word and its standard word (docs/CONTRACTS.md, the contracts in short), with a
 //! small work budget and the local memory budget set. The assertion is no
 //! panic and no allocation past the budget, never a verdict: a counting
 //! allocator's largest single request and live peak within the budget's

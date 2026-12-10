@@ -31,7 +31,7 @@
 //! - each of the six issues the loop opens with has an entry whose Change
 //!   cell opens with its number (an entry that names the issue in passing
 //!   is not that issue's entry);
-//! - `benches/README.md`, `benches/CLAUDE.md`, the root guide and
+//! - `benches/README.md`, `benches/CLAUDE.md`, the layout (`docs/LAYOUT.md`) and
 //!   the tests' guide (this binary's row, `tests/rows/arch_speed_loop_record_1183.md`) point
 //!   at the record.
 //!
@@ -735,7 +735,7 @@ fn the_bench_guide_and_the_root_guide_point_at_the_speed_record_1183() {
     for (file, name) in [
         ("benches/README.md", "../docs/SPEED-LOOP.md"),
         ("benches/CLAUDE.md", "`docs/SPEED-LOOP.md`"),
-        ("CLAUDE.md", "`docs/SPEED-LOOP.md`"),
+        ("docs/LAYOUT.md", "`docs/SPEED-LOOP.md`"),
         // the tests' guide names the record in this binary's row, one row a file
         (
             "tests/rows/arch_speed_loop_record_1183.md",

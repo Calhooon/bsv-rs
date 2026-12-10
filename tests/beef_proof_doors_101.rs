@@ -98,7 +98,7 @@ fn a_sixty_four_byte_entry_answers_no_index_as_find_bump_answers_no_bump_101() {
     assert_eq!(
         f.to_binary().len(),
         64,
-        "the length the readers set aside (the root guide's BEEF contract)"
+        "the length the readers set aside (the BEEF contract of docs/CONTRACTS.md)"
     );
     let mut beef = Beef::new();
     beef.merge_raw_tx(f.to_binary(), None).unwrap();
@@ -246,8 +246,8 @@ fn link_proofs_links_a_txid_only_entry_a_bump_proves_101() {
     );
 }
 
-/// `link_proofs` counts an entry the readers set aside (the root guide's BEEF
-/// contract): it is given the index as a merge gives it one, and its public
+/// `link_proofs` counts an entry the readers set aside (the BEEF contract
+/// of `docs/CONTRACTS.md`): it is given the index as a merge gives it one, and its public
 /// proof words stay those of an entry with no proof.
 #[test]
 fn link_proofs_counts_an_entry_set_aside_though_its_word_stays_none_101() {

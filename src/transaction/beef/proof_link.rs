@@ -19,7 +19,7 @@ impl Beef {
     /// in order). [`find_bump`](Self::find_bump) is this index's BUMP.
     ///
     /// `None` when no BUMP holds the txid, and for an entry the readers set
-    /// aside (the BEEF contract of the root `CLAUDE.md`), which
+    /// aside (the BEEF contract of `docs/CONTRACTS.md`), which
     /// answers as one with no proof whatever its BUMP holds
     /// (`BeefTx::proof_vouches`). The answer does not read the entry's own
     /// index: an entry with no index, or one naming another BUMP, gets the
@@ -36,8 +36,8 @@ impl Beef {
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
     pub fn find_bump_index(&self, txid: Txid) -> Option<usize> {
-        // An entry the readers set aside (the BEEF contract of the root
-        // `CLAUDE.md`) answers as one with no proof, so a caller reading this
+        // An entry the readers set aside (the BEEF contract of
+        // `docs/CONTRACTS.md`) answers as one with no proof, so a caller reading this
         // word to decide "proven" is right with no change of its own.
         if self
             .find_txid(txid)
@@ -62,7 +62,7 @@ impl Beef {
     /// it, as the reference keeps one. Answers the entry's
     /// [`BeefTx::bump_index`] after the call: `None` when no BUMP holds the
     /// txid, and for an entry the readers set aside (the BEEF contract of
-    /// the root `CLAUDE.md`), which is given the index as a merge gives it one
+    /// `docs/CONTRACTS.md`), which is given the index as a merge gives it one
     /// and answers as unproven to every public proof word.
     ///
     /// The answer is an index, never a verdict: an index the entry already

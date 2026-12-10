@@ -1,6 +1,6 @@
 #![no_main]
 //! An arbitrary unlocking and locking script pair through `Spend` in the
-//! default mode, no `set_flags` (CLAUDE.md, the contracts: the TypeScript
+//! default mode, no `set_flags` (docs/CONTRACTS.md, the contracts in short: the TypeScript
 //! reference's verdicts), under `fuzz_script_spend`'s work budget, counting
 //! allocator and bounds (`spend/mod.rs`; bsv-rs#398). The word target picks
 //! a node word for every input, so until this target the default mode's own

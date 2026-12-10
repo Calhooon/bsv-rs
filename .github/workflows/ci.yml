@@ -588,7 +588,8 @@ jobs:
           # bench.yml's A/B and RELEASING.md step 4's counts read, on planted tags and index
           # answers; nothing built, no network
           python3 -B -m unittest discover -s .github/scripts -p 'test_published_base.py'
-          # every file and item a guide (`CLAUDE.md`, `docs/DIVERGENCES.md`) names is in the tree, and no
+          # every file and item a guide (`CLAUDE.md`, `docs/DIVERGENCES.md`, `docs/LAYOUT.md`,
+          # `docs/CONTRACTS.md`) names is in the tree, and no
           # guide's table states a file's line count (#1329), and the check's own tests on
           # their planted faults; here, a guide being docs only, before that exit
           python3 -B .github/scripts/guides_check.py --check

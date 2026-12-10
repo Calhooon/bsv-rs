@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Every file and item a guide names is in the tree, and no guide's table states a file's line count (#1329).
 
-A guide is a `CLAUDE.md` anywhere in the repository, and the list of cross-SDK divergences
-(`docs/DIVERGENCES.md`), which names files and items as a guide does, is read as one. Its
+A guide is a `CLAUDE.md` anywhere in the repository, and three pages that name files and
+items as a guide does are read as one: the list of cross-SDK divergences
+(`docs/DIVERGENCES.md`), the layout of the tree (`docs/LAYOUT.md`) and the contracts
+(`docs/CONTRACTS.md`), the last two holding what the root guide carried. Its
 prose is for a person to read; three kinds of fact in it can be checked by a machine, and
 this script checks them:
 
@@ -53,8 +55,12 @@ from nightly_mutants import cell_spans  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = "CLAUDE.md"
-# The document read as a guide beside them: the list of cross-SDK divergences.
+# The documents read as guides beside them: the list of cross-SDK divergences, and the layout
+# and the contracts the root guide carried.
 DIVERGENCES = "docs/DIVERGENCES.md"
+LAYOUT = "docs/LAYOUT.md"
+CONTRACTS = "docs/CONTRACTS.md"
+PAGES = (DIVERGENCES, LAYOUT, CONTRACTS)
 # Folders no guide describes: build output, the VCS, dependencies.
 SKIP_DIRS = {".git", "target", "node_modules", "artifacts"}
 # The extensions a path of this tree is read by; another repository's files carry others
@@ -227,7 +233,7 @@ class Tree:
         return word in self.words or f"read_{word}" in self.words or f"write_{word}" in self.words
 
     def guides(self):
-        return [f for f in self.files if f.name == GUIDE or f.as_posix() == DIVERGENCES]
+        return [f for f in self.files if f.name == GUIDE or f.as_posix() in PAGES]
 
     def resolve(self, guide, section, span):
         """The tree's file or folder a path span names from `guide` under `section` (a folder
