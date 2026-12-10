@@ -1,0 +1,23 @@
+# The equivalence entries of src/primitives/number/large/ntt.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/primitives/number/large/ntt.rs:700:32, `-` to `+` and to `/` in `whole` (#514, step
+  # L3). The rule: `emit` reads a coefficient past its buffers' ends as zero (`get`, then
+  # `unwrap_or(0)`), and the product has `ca + cb - 1` coefficients, so the mutants' one or two
+  # more push zeros into the accumulator, which writes zero limbs past the product's top and
+  # adds nothing (`add_limb` of a zero returns at its first slot). Only the cost of those pushes
+  # moves, which no count a test reads reaches. Planted by hand, every test of the transforms
+  # stays green.
+  '^src/primitives/number/large/ntt\.rs:700:32: replace - with \+ in whole$',
+  '^src/primitives/number/large/ntt\.rs:700:32: replace - with / in whole$',
+  # src/primitives/number/large/ntt.rs:116:35, `-` to `+` and to `/` in `roots` (#514, step
+  # L3). The rule: each prime is `c * 2^k + 1` with `k` at least `NTT_MAX_LOG` (a `const`
+  # assertion of the field) and every `log` asked is at most that, so `p >> log` equals
+  # `(p - 1) >> log` for `log >= 1`, and `(p + 1) >> log` does too for `log >= 2`; at `log = 1`
+  # a level of `h = 1` reads one twiddle, the zeroth power, which is one whatever the root,
+  # from the tables and from `running` alike. Planted by hand, every test of the transforms
+  # stays green.
+  '^src/primitives/number/large/ntt\.rs:116:35: replace - with \+ in roots$',
+  '^src/primitives/number/large/ntt\.rs:116:35: replace - with / in roots$',
+]

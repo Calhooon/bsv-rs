@@ -167,6 +167,31 @@ fn truth(holds: bool) -> Int {
     Int::from_i64(i64::from(holds))
 }
 
+/// The transform's twiddle tables, charged once beside a product's multiple
+/// where its shorter operand can reach the transform (#514, the design's
+/// section 2.2: the tables outlive the step, bounded by their own figure
+/// whatever the operands: `NTT_TABLE_BYTES`, the target's). Under the
+/// unstable `a8-numbers` alone, the engine that builds them; the step's
+/// charge (`arithmetic_room.rs`) adds it to its multiple. The cap is charged
+/// whatever the transform's length, so under a caller's `memory_limit` an
+/// `OP_MUL` whose shorter operand reaches the threshold is declined under the
+/// flag where the default engine's step fits: a decline, never a verdict.
+pub(super) fn transform_tables(opcode: u8, lens: &[usize]) -> u64 {
+    use crate::primitives::number::{MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES};
+    // a magnitude of `len` bytes holds at most `len` over a limb's bytes
+    // rounded up limbs, a limb a pointer's width: a product whose shorter
+    // operand is at most the threshold's bytes less a limb's never reaches
+    // the transform
+    let limb = std::mem::size_of::<usize>();
+    let shorter = lens.iter().copied().min().unwrap_or(0);
+    if opcode == OP_MUL && lens.len() == 2 && shorter.saturating_add(limb) > MUL_NTT_THRESHOLD_BYTES
+    {
+        NTT_TABLE_BYTES as u64
+    } else {
+        0
+    }
+}
+
 /// The differential door of the interpreter's two number engines (#514), built
 /// only with the UNSTABLE `a8-numbers` feature beside `internal-test-doors`:
 /// one operation on two script numbers through today's path (`ScriptNum`'s

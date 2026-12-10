@@ -7,9 +7,10 @@
 //! `-(2^127 - 1) ..= 2^127 - 1`, which is every script number of up to 16
 //! bytes, and none other (the canonical rule: a value in that range is always
 //! small, a value outside it always large). The large form is this crate's
-//! own engine ([`large`]: a sign and a magnitude of limbs, its multiply
-//! below the transform's threshold its own, a product at or past it and
-//! every divide through `num-bigint` until the design's later steps), so nothing
+//! own engine ([`large`]: a sign and a magnitude of limbs, its multiply its
+//! own at every length, the rungs below the transform's threshold and the
+//! transform above it, and every divide through `num-bigint` until the
+//! design's later steps), so nothing
 //! outside this module names its implementation. The node's own `CScriptNum` has the same
 //! two-form shape (a machine integer and a big integer).
 //!
@@ -49,6 +50,12 @@ thread_local! {
 
 #[cfg(test)]
 pub(crate) use large::{with_engine_ceiling, with_engine_grants};
+// The engine's differential door (#514): NO PART OF THE API, built only with
+// `internal-test-doors` beside the unstable flag.
+#[cfg(feature = "internal-test-doors")]
+#[doc(hidden)]
+pub use large::number_engine_mul_agree_for_test;
+pub(crate) use large::{MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES};
 
 /// An engine refusal reaching an operation that cannot return one (the
 /// infallible forms `BigNumber` and the interpreter's `Number` trait keep):
@@ -307,7 +314,8 @@ impl Int {
     }
 
     /// `self * other`: the engine's multiply below the transform's
-    /// threshold (step L2), the bridge to `num-bigint` at and above it.
+    /// threshold (step L2), and at and above it the engine's transform (step
+    /// L3 on 64-bit pointers, step L4 on 32-bit ones).
     pub(crate) fn try_mul(self, other: Self) -> Result<Self, TryReserveError> {
         self.try_bridged(other, i128::checked_mul, large::mul)
     }

@@ -1023,6 +1023,7 @@ jobs:
           - fuzz_messages_sign_with_wallet
           - fuzz_messages_signed
           - fuzz_multipart_payment
+          - fuzz_number_engine
           - fuzz_overlay_admin_token
           - fuzz_p256_public_key
           - fuzz_pushdrop_lock_with_wallet
@@ -1084,6 +1085,9 @@ jobs:
             features: numbers
           # `BigNumber`'s readers on the same engine (#514), the same feature.
           - target: fuzz_bignumber_readers
+            features: numbers
+          # The engine's multiply against `num-bigint` (#514), the same feature.
+          - target: fuzz_number_engine
             features: numbers
     env:
       FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}

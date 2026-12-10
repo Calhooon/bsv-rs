@@ -73,4 +73,10 @@ pub use hash::{
 pub use hash_state::SeededIndexMap;
 pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState};
 pub(crate) use narrow::saturating_usize;
+// The number engine's differential door (#514, `fuzz_number_engine`): NO
+// PART OF THE API, built only with `internal-test-doors` beside the unstable
+// `a8-numbers`, for this repository's tests and fuzz crate alone.
+#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use number::number_engine_mul_agree_for_test;
 pub use symmetric::SymmetricKey;

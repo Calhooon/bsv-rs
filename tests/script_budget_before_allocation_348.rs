@@ -413,8 +413,17 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize) {
 }
 
 /// The largest site but a reservation's is below `bound`, where a witness
-/// told them apart.
+/// told them apart. Under the unstable `a8-numbers` the transform's twiddle
+/// tables are a site beside the step's (#514, the design's steps L3 and L4,
+/// section 2.2): a cache of the thread, built once and kept, bounded by their
+/// own cap ([`TABLES`]) and charged beside the step's multiple, so the bound
+/// admits that cap.
 fn assert_largest_site_below(measured: &Measured, bound: usize, what: &str) {
+    let bound = if cfg!(feature = "a8-numbers") {
+        bound.max(TABLES as usize + 1)
+    } else {
+        bound
+    };
     if let Some(split) = &measured.split {
         assert!(
             split.largest_site < bound,
@@ -427,6 +436,7 @@ fn assert_largest_site_below(measured: &Measured, bound: usize, what: &str) {
 /// bsv-rs#348's reservation sites, recorded from a build that names the probe
 /// (each step's request is a multiple of its operands' bytes, which only the
 /// run knows): a site of one block, one of 66 and one of 50.
+#[cfg(not(feature = "a8-numbers"))]
 const ISSUE_348_RESERVATIONS: &[Site] = &[
     Site {
         bytes: 112_594,
@@ -445,7 +455,41 @@ const ISSUE_348_RESERVATIONS: &[Site] = &[
     },
 ];
 
+/// bsv-rs#348's reservation sites under the unstable `a8-numbers` (#514, the
+/// design's steps L3 and L4), recorded the same way: an `OP_MUL` step is
+/// charged seven times its operands' bytes and, where its shorter operand can
+/// reach the transform (fifteen steps here; twenty-three on 32-bit pointers,
+/// whose threshold is half as many bytes), the twiddle tables' bytes beside
+/// them, so three more steps (four on 32-bit pointers) pass the reservation
+/// floor.
+#[cfg(feature = "a8-numbers")]
+const ISSUE_348_RESERVATIONS: &[Site] = &[
+    Site {
+        bytes: 112_594,
+        blocks: 1,
+        largest: 112_594,
+    },
+    #[cfg(target_pointer_width = "64")]
+    Site {
+        bytes: 116_367_774 + 15 * TABLES,
+        blocks: 69,
+        largest: 4_773_524 + TABLES,
+    },
+    #[cfg(target_pointer_width = "32")]
+    Site {
+        bytes: 116_412_588 + 23 * TABLES,
+        blocks: 70,
+        largest: 4_798_395 + TABLES,
+    },
+    Site {
+        bytes: 24_073_146,
+        blocks: 50,
+        largest: 1_028_234,
+    },
+];
+
 /// bsv-rs#349's reservation sites, recorded as #348's are.
+#[cfg(not(feature = "a8-numbers"))]
 const ISSUE_349_RESERVATIONS: &[Site] = &[
     Site {
         bytes: 37_155_504,
@@ -458,6 +502,45 @@ const ISSUE_349_RESERVATIONS: &[Site] = &[
         largest: 1_238_865,
     },
 ];
+
+/// bsv-rs#349's reservation sites under the unstable `a8-numbers`, recorded
+/// as #348's are there: fourteen steps can reach the transform on each width.
+#[cfg(feature = "a8-numbers")]
+const ISSUE_349_RESERVATIONS: &[Site] = &[
+    Site {
+        bytes: 43_348_088 + 14 * TABLES,
+        blocks: 42,
+        largest: 5_781_342 + TABLES,
+    },
+    Site {
+        bytes: 9_315_467,
+        blocks: 24,
+        largest: 1_238_865,
+    },
+];
+
+/// The transform's twiddle tables under the unstable `a8-numbers`, the cap of
+/// each pointer width (`NTT_TABLE_BYTES`).
+const TABLES: u64 = if cfg!(target_pointer_width = "64") {
+    1_572_864
+} else {
+    786_432
+};
+
+/// The charge of an `OP_MUL` step on operands of `n` bytes each: six times
+/// their bytes, and under the unstable `a8-numbers` seven times them and the
+/// twiddle tables' bytes where the transform can be reached (#514, the
+/// design's steps L3 and L4).
+fn mul_charge(n: u64) -> u64 {
+    if cfg!(feature = "a8-numbers") {
+        // `MUL_NTT_THRESHOLD`, 512 limbs of the target's
+        let limb = std::mem::size_of::<usize>() as u64;
+        let tables = if n + limb > 512 * limb { TABLES } else { 0 };
+        7 * (n + n) + tables
+    } else {
+        6 * (n + n)
+    }
+}
 
 #[test]
 fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
@@ -513,9 +596,9 @@ fn a_pushed_product_holds_the_bytes_it_is_charged() {
     let locking = [0x76, 0x95, 0x75, 0x51];
     // The reservations, from the operands' bytes: each operand's read under
     // the word asks its length and half again and 8 (two blocks from one
-    // site), and the product's step asks six times the two operands' bytes.
+    // site), and the product's step asks its charge of the two operands' bytes.
     let n = operand.len() as u64;
-    let reservations = [Site::of(1, 6 * (n + n)), Site::of(2, n + n / 2 + 8)];
+    let reservations = [Site::of(1, mul_charge(n)), Site::of(2, n + n / 2 + 8)];
     let measured = measure(
         &serial,
         ScriptFlags::block(ProtocolEra::PostChronicle),
@@ -526,7 +609,7 @@ fn a_pushed_product_holds_the_bytes_it_is_charged() {
     );
     assert!(measured.verdict.as_ref().unwrap());
     if let Some(split) = &measured.split {
-        assert_eq!(split.largest_reservation as u64, 6 * (n + n));
+        assert_eq!(split.largest_reservation as u64, mul_charge(n));
     }
     // The product's own digits (num-bigint's 100,000 bytes and its word's
     // rounding) are the largest; the encoder's buffer is 100,001 bytes.

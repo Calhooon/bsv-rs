@@ -1130,10 +1130,45 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
     peak.saturating_sub(lens.iter().sum::<usize>() as u64)
 }
 
+/// The room an arithmetic step's guard asks of the allocator, in the build's
+/// figures written here by hand (`src/script/spend/arithmetic_room.rs`,
+/// `STEP_PEAK_*`, and `src/script/spend/num_int.rs`, `transform_tables`):
+/// the operands' bytes times 6 for `OP_MUL` (7 under the unstable
+/// `a8-numbers`, and beside it the transform's twiddle tables, 1,572,864
+/// bytes on 64-bit pointers and 786,432 on 32-bit ones, where the shorter
+/// operand can reach the transform's threshold of 512 limbs), 12 for
+/// `OP_DIV` and `OP_MOD`, 2 for the rest.
+fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
+    use bsv_rs::script::op::{OP_DIV, OP_MOD, OP_MUL};
+    let operands = lens.iter().sum::<usize>() as u64;
+    let flag = cfg!(feature = "a8-numbers");
+    match opcode {
+        OP_MUL if flag => {
+            let limb = std::mem::size_of::<usize>();
+            let shorter = lens.iter().copied().min().unwrap_or(0);
+            let tables = if shorter + limb > 512 * limb {
+                if limb == 8 {
+                    1_572_864
+                } else {
+                    786_432
+                }
+            } else {
+                0
+            };
+            7 * operands + tables
+        }
+        OP_MUL => 6 * operands,
+        OP_DIV | OP_MOD => 12 * operands,
+        _ => 2 * operands,
+    }
+}
+
 /// An arithmetic step's peak of the heap against the room its guard asks of
 /// the allocator first (bsv-rs#374, the review of PR #370's fold 2): the
 /// operands' bytes times 6 for `OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for
-/// the rest (`src/script/spend/arithmetic_room.rs`, `STEP_PEAK_*`). Each case
+/// the rest (`src/script/spend/arithmetic_room.rs`, `STEP_PEAK_*`; under the
+/// unstable `a8-numbers` 7 for `OP_MUL` and the transform's tables beside
+/// it, `guard_room`). Each case
 /// is the worst shape found for its opcode: `OP_MUL` where the shorter operand
 /// is just over half the longer (5.1 times the operands), `OP_DIV` a dividend
 /// just past a power of two of digits over a divisor just past
@@ -1148,26 +1183,80 @@ fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
     use bsv_rs::script::op::{OP_1ADD, OP_ADD, OP_DIV, OP_MOD, OP_MUL};
 
     let _serial = serial();
-    let cases: [(u8, &str, &[usize], u64); 5] = [
-        (OP_MUL, "OP_MUL", &[262_144, 131_098], 6),
-        (OP_DIV, "OP_DIV", &[2_098_000, 513], 12),
-        (OP_MOD, "OP_MOD", &[2_098_000, 513], 12),
-        (OP_ADD, "OP_ADD", &[1 << 20, 1 << 20], 2),
-        (OP_1ADD, "OP_1ADD", &[1 << 20], 2),
+    let cases: [(u8, &str, &[usize]); 5] = [
+        (OP_MUL, "OP_MUL", &[262_144, 131_098]),
+        (OP_DIV, "OP_DIV", &[2_098_000, 513]),
+        (OP_MOD, "OP_MOD", &[2_098_000, 513]),
+        (OP_ADD, "OP_ADD", &[1 << 20, 1 << 20]),
+        (OP_1ADD, "OP_1ADD", &[1 << 20]),
     ];
-    for (opcode, name, lens, multiple) in cases {
+    for (opcode, name, lens) in cases {
         let operands = lens.iter().sum::<usize>() as u64;
+        let room = guard_room(opcode, lens);
         let peak = step_peak(opcode, lens);
         println!(
-            "{name} of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {multiple} times",
+            "{name} of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {room} bytes",
             peak as f64 / operands as f64
         );
         assert!(
-            peak <= multiple * operands + STEP_SLACK,
-            "{name}: a peak of {peak} bytes past the {} its guard asks",
-            multiple * operands
+            peak <= room + STEP_SLACK,
+            "{name}: a peak of {peak} bytes past the {room} its guard asks"
         );
     }
+}
+
+/// `OP_MUL`'s step at each shape that reaches the transform under the
+/// unstable `a8-numbers` (and the same shapes on `num-bigint` without it),
+/// its peak against the room its guard asks (`guard_room`): at the
+/// threshold (512 limbs each), balanced where the tables reach their cap
+/// (8,192 limbs each), the multiply's worst shape (the longer operand one
+/// limb under twice the shorter), a square (two equal operands), 1.3 times a
+/// transform length, and a product of 2 MiB by 4 MiB. Each step runs on a
+/// thread that holds no tables, so each grows them from none; then the same
+/// steps on one thread in turn, each growing the tables the one before it
+/// left. A step whose arithmetic held more than its guard asks would read
+/// past it.
+#[test]
+fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
+    use bsv_rs::script::op::OP_MUL;
+
+    let _serial = serial();
+    let limb = std::mem::size_of::<usize>();
+    let at = 512 * limb;
+    let cap = 8_192 * limb;
+    let shapes: Vec<Vec<usize>> = vec![
+        vec![at, at],
+        vec![cap, cap],
+        vec![2 * cap - limb, cap],
+        vec![cap + 1, cap + 1],
+        vec![cap * 13 / 10, cap * 13 / 10],
+        vec![4 << 20, 2 << 20],
+    ];
+    let read = |lens: &[usize]| {
+        let operands = lens.iter().sum::<usize>() as u64;
+        let room = guard_room(OP_MUL, lens);
+        let peak = step_peak(OP_MUL, lens);
+        println!(
+            "OP_MUL of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {room} bytes",
+            peak as f64 / operands as f64
+        );
+        assert!(
+            peak <= room + STEP_SLACK,
+            "OP_MUL of {lens:?}: a peak of {peak} bytes past the {room} its guard asks"
+        );
+    };
+    for lens in &shapes {
+        let lens = lens.clone();
+        std::thread::spawn(move || read(&lens)).join().unwrap();
+    }
+    let in_turn = shapes.clone();
+    std::thread::spawn(move || {
+        for lens in &in_turn {
+            read(lens);
+        }
+    })
+    .join()
+    .unwrap();
 }
 
 /// A minimal splice operand past 8 bytes is not decoded (bsv-rs#382, the cold review's

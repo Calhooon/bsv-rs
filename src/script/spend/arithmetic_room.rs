@@ -60,10 +60,21 @@ const STEP_PEAK_LINEAR: u64 = 2;
 /// twice the shorter) by `tests/number_mul_peak_514.rs` run on a copy whose
 /// step reservation was lowered under the arithmetic (the test as it stands
 /// reads the reservation, this constant, past the floor): `num-bigint`, the
-/// default build's engine, at most 5.15 times the operands' bytes; this
-/// crate's engine under the unstable `a8-numbers`, 2.92 below the transform's
-/// threshold and 5.15 past it, where it multiplies through `num-bigint`.
+/// default build's engine, at most 5.15 times the operands' bytes. Under the
+/// unstable `a8-numbers` the figure below is the step's.
+#[cfg(not(feature = "a8-numbers"))]
 const STEP_PEAK_MUL: u64 = 6;
+/// `OP_MUL` under the unstable `a8-numbers`, where a product past
+/// `MUL_NTT_THRESHOLD` takes this crate's transform (#514, the design's
+/// steps L3 and L4): its buffers at most five times the operands' limbs
+/// (`NTT_BUFFER_CEILING`, past which the rungs below the transform compute
+/// it on 64-bit pointers and the split on 32-bit ones), beside the operands'
+/// copies and the product; on 64-bit pointers measured at most 6.62
+/// times the operands' bytes over the transform's length classes
+/// (`tests/number_mul_peak_ntt_514.rs`), 7 by construction. The twiddle
+/// tables are charged beside it (`num_int::transform_tables`).
+#[cfg(feature = "a8-numbers")]
+const STEP_PEAK_MUL: u64 = 7;
 /// `OP_DIV`, `OP_MOD`: num-bigint 0.4.8's Burnikel-Ziegler division, which
 /// pads the dividend to a power of two of digits (doubled once when its top
 /// block is not below the divisor) and recurses on copies of those blocks;
@@ -95,6 +106,8 @@ impl Spend {
             }
         }
         let peak = step_peak(opcode, &lens);
+        #[cfg(feature = "a8-numbers")]
+        let peak = peak.saturating_add(super::num_int::transform_tables(opcode, &lens));
         if peak >= RESERVATION_FLOOR {
             // The step's working memory is charged against the step memory
             // budget before the allocator is asked (bsv-rs#1244). The budget

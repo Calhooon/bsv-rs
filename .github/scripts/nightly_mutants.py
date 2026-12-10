@@ -60,9 +60,10 @@ SURFACES = {
     # leaves `num_int.rs` to this one (`SURFACE_EXCLUDES`): under one word, the other arm's
     # mutants would rewrite unbuilt text and read missed (the probe of #514's pull request).
     # `BigNumber`'s engine on the number type is built with the feature alone too.
-    # The engine's parts under `number/large/` (the design's steps L1 and L2) are the number
-    # surface's too.
+    # The large form's engine (the design's steps L1 to L4) sits under `number/large/`, each
+    # transform's field in a folder of its own; the unit tests build both transforms.
     "numbers": ["src/primitives/number/*.rs", "src/primitives/number/large/*.rs",
+                "src/primitives/number/large/*/*.rs",
                 "src/primitives/bignum_engine_int.rs", "src/script/spend/num_int.rs"],
 }
 # #514: a file a surface's globs name that another surface measures, by the surface.
@@ -2932,9 +2933,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # listed under its word, the one that builds `a8-numbers`; listed again when
 # `BigNumber`'s engine on the number type joined it, and again when the engine's own
 # representation (`number/large.rs` and its three parts under `number/large/`) joined it,
-# and again when its multiply below the transform (`number/large/mul.rs`) joined it.
+# and again when its multiply below the transform (`number/large/mul.rs`) joined it,
+# and again when its two transforms (the design's steps L3 and L4) joined it.
 SET_MUTANTS = {"script": 2560, "beef": 1511, "merkle": 222, "wire": 746,
-               "substrates": 1153, "identity": 995, "numbers": 705}
+               "substrates": 1153, "identity": 995, "numbers": 1693}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the

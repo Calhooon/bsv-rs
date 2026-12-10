@@ -1,0 +1,464 @@
+//! The transform's field (#514, the design's step L3, section 3.3): the
+//! three primes and their constants, the bound every product is held to and
+//! the `const` assertions that hold the compiler to it, the modular
+//! arithmetic of a butterfly (Shoup's quotients, Montgomery's reduction) and
+//! Garner's recombination of a coefficient's three residues.
+
+// ----------------------------------------------------------------------------
+// The primes and their constants
+// ----------------------------------------------------------------------------
+
+/// The three primes, each `c * 2^k + 1` below 2^62 (the design, section 3.3).
+pub(super) const PRIMES: [u64; 3] = [
+    29 * (1 << 57) + 1, // 4,179,340,454,199,820,289
+    69 * (1 << 55) + 1, // 2,485,986,994,308,513,793
+    57 * (1 << 55) + 1, // 2,053,641,430,080,946,177
+];
+
+/// A generator of each prime's multiplicative group.
+pub(super) const GENERATORS: [u64; 3] = [3, 5, 7];
+
+/// The power of two in each `p - 1`.
+pub(super) const TWO_ADICITY: [u32; 3] = [57, 55, 55];
+
+/// The longest transform the form admits, as a power of two: the least
+/// two-adicity of the three primes (the root bound of section 3.3).
+pub(in crate::primitives::number::large) const NTT_MAX_LOG: u32 = 55;
+
+/// The shortest transform the planner chooses.
+pub(super) const NTT_MIN_LOG: u32 = 4;
+
+/// The most coefficients a product may pass its transform length by, their
+/// low coefficients computed by a short product (section 1.1, item 2).
+pub(super) const NTT_PEEL_LIMIT: usize = 64;
+
+/// The widest coefficient the packing chooses, in bits.
+pub(super) const MAX_BITS: u32 = 90;
+
+/// The narrowest: one limb.
+pub(super) const MIN_BITS: u32 = 64;
+
+/// The most terms a coefficient of the product may sum at each width from
+/// [`MIN_BITS`] to [`MAX_BITS`]: `terms * (2^bits - 1)^2` below the three
+/// primes' product, held by the `const` assertions below at each width, and
+/// each the largest so (its successor breaks the bound).
+pub(super) const MAX_TERMS: [u64; (MAX_BITS - MIN_BITS + 1) as usize] = [
+    62_703_498_864_623_616, // 64 bits
+    15_675_874_716_155_904,
+    3_918_968_679_038_976,
+    979_742_169_759_744,
+    244_935_542_439_936,
+    61_233_885_609_984,
+    15_308_471_402_496, // 70
+    3_827_117_850_624,
+    956_779_462_656,
+    239_194_865_664,
+    59_798_716_416,
+    14_949_679_104,
+    3_737_419_776,
+    934_354_944,
+    233_588_736,
+    58_397_184,
+    14_599_296, // 80
+    3_649_824,
+    912_456,
+    228_114,
+    57_028,
+    14_257,
+    3_564,
+    891,
+    222,
+    55,
+    13, // 90
+];
+
+/// The twiddle tables' cap: a level of the transform whose butterflies span
+/// more than this many entries computes its twiddles as it goes.
+pub(super) const NTT_TABLE_HALF_CAP: usize = 1 << 13;
+
+/// The most bytes the twiddle tables of a thread hold, whatever the
+/// operands: three primes, two directions, a table of `2 * cap` entries of
+/// two words (the twiddle and its quotient).
+pub(crate) const NTT_TABLE_BYTES: usize = 3 * 2 * (2 * NTT_TABLE_HALF_CAP) * 16;
+
+/// The low 64 bits of `x`, by its bytes (no cast).
+pub(super) const fn lo(x: u128) -> u64 {
+    let b = x.to_le_bytes();
+    u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+}
+
+/// The high 64 bits of `x`.
+pub(super) const fn hi(x: u128) -> u64 {
+    lo(x >> 64)
+}
+
+/// A 64-bit value widened (`From` is not `const`).
+pub(super) const fn wide(x: u64) -> u128 {
+    x as u128
+}
+
+/// `a * b mod p`, by division (for the constants and the tables).
+pub(super) const fn mulmod(a: u64, b: u64, p: u64) -> u64 {
+    lo((wide(a) * wide(b)) % wide(p))
+}
+
+/// `base^exp mod p`.
+pub(super) const fn powmod(base: u64, mut exp: u64, p: u64) -> u64 {
+    let mut acc = 1 % p;
+    let mut b = base % p;
+    while exp > 0 {
+        if exp & 1 == 1 {
+            acc = mulmod(acc, b, p);
+        }
+        b = mulmod(b, b, p);
+        exp >>= 1;
+    }
+    acc
+}
+
+/// `a^-1 mod p` (`p` prime, `a` not a multiple of it).
+pub(super) const fn invmod(a: u64, p: u64) -> u64 {
+    powmod(a, p - 2, p)
+}
+
+/// Shoup's quotient of `w`: `floor(w * 2^64 / p)`.
+pub(super) const fn shoup(w: u64, p: u64) -> u64 {
+    lo((wide(w) << 64) / wide(p))
+}
+
+/// `-p^-1 mod 2^64`, by Newton's iteration on the 2-adic inverse.
+pub(super) const fn neg_inv(p: u64) -> u64 {
+    let mut inv = p; // right to three bits for odd p
+    let mut i = 0;
+    while i < 6 {
+        inv = inv.wrapping_mul(2u64.wrapping_sub(p.wrapping_mul(inv)));
+        i += 1;
+    }
+    inv.wrapping_neg()
+}
+
+/// One prime's constants.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Prime {
+    /// The prime.
+    pub(super) p: u64,
+    /// `-p^-1 mod 2^64`, Montgomery's constant.
+    pub(super) neg_inv: u64,
+    /// `2^64 mod p`.
+    pub(super) r: u64,
+    /// `2^64 mod p`'s Shoup quotient.
+    pub(super) r_q: u64,
+    /// `floor(2^64 / p)`: the Shoup quotient of 1.
+    pub(super) one_q: u64,
+    /// A generator of the multiplicative group.
+    pub(super) g: u64,
+}
+
+/// One prime's constants from the prime and its generator.
+pub(super) const fn prime(p: u64, g: u64) -> Prime {
+    let r = lo((1u128 << 64) % wide(p));
+    Prime {
+        p,
+        neg_inv: neg_inv(p),
+        r,
+        r_q: shoup(r, p),
+        one_q: shoup(1, p),
+        g,
+    }
+}
+
+/// The three primes' constants.
+pub(super) const P: [Prime; 3] = [
+    prime(PRIMES[0], GENERATORS[0]),
+    prime(PRIMES[1], GENERATORS[1]),
+    prime(PRIMES[2], GENERATORS[2]),
+];
+
+/// One in Montgomery's form, `2^64 mod p`, is below each prime: the
+/// transform's running powers start from it unreduced.
+const _: () = assert!(P[0].r < P[0].p && P[1].r < P[1].p && P[2].r < P[2].p);
+
+/// Garner's constants: `p0^-1 mod p1`, `p0 mod p2`, `(p0 p1)^-1 mod p2`, each
+/// with its Shoup quotient, and `p0 p1`.
+pub(super) struct Garner {
+    pub(super) inv01: u64,
+    inv01_q: u64,
+    pub(super) p0_mod_p2: u64,
+    p0_mod_p2_q: u64,
+    pub(super) inv012: u64,
+    inv012_q: u64,
+    p0p1: u128,
+}
+
+/// Garner's constants from the three primes.
+pub(super) const fn garner(p: [u64; 3]) -> Garner {
+    let inv01 = invmod(p[0] % p[1], p[1]);
+    let p0_mod_p2 = p[0] % p[2];
+    let inv012 = invmod(mulmod(p0_mod_p2, p[1] % p[2], p[2]), p[2]);
+    Garner {
+        inv01,
+        inv01_q: shoup(inv01, p[1]),
+        p0_mod_p2,
+        p0_mod_p2_q: shoup(p0_mod_p2, p[2]),
+        inv012,
+        inv012_q: shoup(inv012, p[2]),
+        p0p1: wide(p[0]) * wide(p[1]),
+    }
+}
+
+/// The recombination's constants.
+pub(super) const GARNER: Garner = garner(PRIMES);
+
+// ----------------------------------------------------------------------------
+// The bound, held by the compiler (section 3.3)
+// ----------------------------------------------------------------------------
+
+/// A number of up to five limbs, least significant first.
+pub(super) type Wide5 = [u64; 5];
+
+/// `a * m`, `a` of five limbs (the top limb's carry dropped: the callers
+/// keep the product inside four).
+pub(super) const fn mul5(a: Wide5, m: u64) -> Wide5 {
+    let mut out = [0u64; 5];
+    let mut carry = 0u128;
+    let mut i = 0;
+    while i < 5 {
+        let t = wide(a[i]) * wide(m) + carry;
+        out[i] = lo(t);
+        carry = t >> 64;
+        i += 1;
+    }
+    out
+}
+
+/// `a < b`.
+pub(super) const fn less5(a: Wide5, b: Wide5) -> bool {
+    let mut i = 5;
+    while i > 0 {
+        i -= 1;
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+    }
+    false
+}
+
+/// `2^bits - 1`, `bits` at most 128.
+pub(super) const fn all_ones(bits: u32) -> Wide5 {
+    let mut out = [0u64; 5];
+    let mut i = 0;
+    let mut from = 0u32;
+    while i < 5 {
+        if bits >= from + 64 {
+            out[i] = u64::MAX;
+        } else if bits > from {
+            out[i] = (1u64 << (bits - from)) - 1;
+        }
+        i += 1;
+        from += 64;
+    }
+    out
+}
+
+/// `a * b` for `a`, `b` below 2^128, in five limbs.
+pub(super) const fn square_ones(bits: u32) -> Wide5 {
+    let a = all_ones(bits);
+    // (2^b - 1)^2 = 2^2b - 2^(b+1) + 1, computed limb by limb: a * a[0] + a * a[1] << 64
+    let low = mul5(a, a[0]);
+    let high = mul5(a, a[1]);
+    let mut out = [0u64; 5];
+    let mut carry = 0u128;
+    let mut i = 0;
+    while i < 5 {
+        let shifted = if i == 0 { 0 } else { high[i - 1] };
+        let t = wide(low[i]) + wide(shifted) + carry;
+        out[i] = lo(t);
+        carry = t >> 64;
+        i += 1;
+    }
+    out
+}
+
+/// The three primes' product, `M`.
+pub(super) const fn modulus() -> Wide5 {
+    mul5(mul5([PRIMES[0], 0, 0, 0, 0], PRIMES[1]), PRIMES[2])
+}
+
+/// Whether `terms` coefficients of `bits` bits each, every one `2^bits - 1`
+/// in both operands, sum below `M`: the transform's answer is right.
+pub(super) const fn bound_holds(terms: u64, bits: u32) -> bool {
+    less5(mul5(square_ones(bits), terms), modulus())
+}
+
+/// Each width's admitted terms, and its successor's refusal (the table is
+/// the bound's own, not a smaller figure).
+pub(super) const fn table_is_the_bound() -> bool {
+    let mut i = 0;
+    let mut bits = MIN_BITS;
+    while i < MAX_TERMS.len() {
+        if !bound_holds(MAX_TERMS[i], bits) || bound_holds(MAX_TERMS[i] + 1, bits) {
+            return false;
+        }
+        i += 1;
+        bits += 1;
+    }
+    bits == MAX_BITS + 1
+}
+
+/// Each prime's form: below 2^62, `c * 2^k + 1` with `k` its two-adicity,
+/// `4p` below the word (the lazy butterflies' values), its generator of order
+/// `p - 1` (no `(p - 1) / q` power is 1 for the primes `q` of `p - 1`: 2 and
+/// the odd cofactor's, which are 29, 3 and 23, 3 and 19).
+pub(super) const fn primes_hold() -> bool {
+    let odd_factors: [&[u64]; 3] = [&[29], &[3, 23], &[3, 19]];
+    let mut i = 0;
+    while i < 3 {
+        let p = PRIMES[i];
+        if p >= 1 << 62 || p.checked_mul(4).is_none() {
+            return false;
+        }
+        if (p - 1).trailing_zeros() != TWO_ADICITY[i] || TWO_ADICITY[i] < NTT_MAX_LOG {
+            return false;
+        }
+        // the odd cofactor is the product of the factors listed
+        let mut odd = (p - 1) >> TWO_ADICITY[i];
+        let fs = odd_factors[i];
+        let mut j = 0;
+        while j < fs.len() {
+            while odd.is_multiple_of(fs[j]) {
+                odd /= fs[j];
+            }
+            if powmod(GENERATORS[i], (p - 1) / fs[j], p) == 1 {
+                return false;
+            }
+            j += 1;
+        }
+        if odd != 1 || powmod(GENERATORS[i], (p - 1) / 2, p) == 1 {
+            return false;
+        }
+        // Fermat's test to several bases: each is prime (a composite of this
+        // form passes none of them in practice; the property tests check the
+        // products)
+        let bases = [2u64, 3, 5, 7, 11, 13];
+        let mut k = 0;
+        while k < bases.len() {
+            if powmod(bases[k], p - 1, p) != 1 {
+                return false;
+            }
+            k += 1;
+        }
+        // Montgomery's constant and Garner's
+        if p.wrapping_mul(P[i].neg_inv) != u64::MAX {
+            return false;
+        }
+        i += 1;
+    }
+    mulmod(GARNER.inv01, PRIMES[0] % PRIMES[1], PRIMES[1]) == 1
+        && mulmod(
+            GARNER.inv012,
+            mulmod(GARNER.p0_mod_p2, PRIMES[1] % PRIMES[2], PRIMES[2]),
+            PRIMES[2],
+        ) == 1
+}
+
+const _: () = assert!(
+    primes_hold(),
+    "a transform prime, root or constant is wrong"
+);
+const _: () = assert!(
+    table_is_the_bound(),
+    "a width's admitted terms break the bound"
+);
+// at the longest length, one-limb coefficients: the shorter operand holds at
+// most half the length's coefficients, the bound admits that many terms
+const _: () = assert!(bound_holds(1 << (NTT_MAX_LOG - 1), MIN_BITS));
+// the peel never passes the shortest transform's length twice over (the
+// planner holds it to the length itself)
+const _: () = assert!(NTT_PEEL_LIMIT <= 1 << (NTT_MIN_LOG + 2));
+const _: () = assert!(NTT_TABLE_HALF_CAP.is_power_of_two());
+const _: () = assert!(
+    NTT_TABLE_BYTES == 1_572_864,
+    "the tables' cap, a fixed figure"
+);
+
+// ----------------------------------------------------------------------------
+// The modular arithmetic of a butterfly
+// ----------------------------------------------------------------------------
+
+/// `x * w mod p` by Shoup's quotient `w_q`, in `[0, 2p)`, for any `x` below
+/// 2^64 and `w` below `p`.
+#[inline]
+pub(super) fn shoup_mul(x: u64, w: u64, w_q: u64, p: u64) -> u64 {
+    let q = hi(wide(x) * wide(w_q));
+    x.wrapping_mul(w).wrapping_sub(q.wrapping_mul(p))
+}
+
+/// Montgomery's reduction of `a * b`: `a b 2^-64 mod p` in `[0, 2p)`, for
+/// `a b` below `p 2^64` (`a` below `4p` and `b` below `p`, or both below
+/// `2p`).
+#[inline]
+pub(super) fn redc(a: u64, b: u64, pr: &Prime) -> u64 {
+    let t = wide(a) * wide(b);
+    let m = lo(t).wrapping_mul(pr.neg_inv);
+    hi(t + wide(m) * wide(pr.p))
+}
+
+/// `x` less `m` where it is not below it.
+#[inline]
+pub(super) fn sub_if(x: u64, m: u64) -> u64 {
+    if x >= m {
+        x - m
+    } else {
+        x
+    }
+}
+
+/// A coefficient below 2^128 modulo `p`: `hi 2^64 + lo`.
+#[inline]
+pub(super) fn reduce_wide(x: u128, pr: &Prime) -> u64 {
+    let h = shoup_mul(hi(x), pr.r, pr.r_q, pr.p); // [0, 2p)
+    let l = shoup_mul(lo(x), 1, pr.one_q, pr.p); // [0, 2p)
+    sub_if(sub_if(h + l, 2 * pr.p), pr.p)
+}
+
+/// A twiddle and its Shoup quotient.
+pub(super) type Twiddle = [u64; 2];
+
+/// The scale that undoes a transform of length `n` and Montgomery's
+/// `2^-64`.
+pub(super) fn scale_for(n: usize, pr: &Prime) -> Twiddle {
+    let n_mod = (n as u64) % pr.p;
+    let s = mulmod(invmod(n_mod, pr.p), pr.r, pr.p);
+    [s, shoup(s, pr.p)]
+}
+
+/// One coefficient's value from its three residues (Garner's step): below
+/// `p0 p1 p2`, in three limbs.
+pub(super) fn recombine(r: [u64; 3]) -> [u64; 3] {
+    let [p0, p1, p2] = PRIMES;
+    let g = &GARNER;
+    // y1 = (r1 - r0) p0^-1 mod p1
+    let r0_1 = sub_if(r[0], p1);
+    let d1 = if r[1] >= r0_1 {
+        r[1] - r0_1
+    } else {
+        r[1] + p1 - r0_1
+    };
+    let y1 = sub_if(shoup_mul(d1, g.inv01, g.inv01_q, p1), p1);
+    // y2 = (r2 - (r0 + p0 y1)) (p0 p1)^-1 mod p2
+    let r0_2 = sub_if(sub_if(r[0], p2), p2);
+    let v = sub_if(
+        r0_2 + sub_if(shoup_mul(y1, g.p0_mod_p2, g.p0_mod_p2_q, p2), p2),
+        p2,
+    );
+    let d2 = if r[2] >= v { r[2] - v } else { r[2] + p2 - v };
+    let y2 = sub_if(shoup_mul(d2, g.inv012, g.inv012_q, p2), p2);
+    // x = r0 + p0 y1 + p0 p1 y2
+    let a = wide(r[0]) + wide(p0) * wide(y1);
+    let b_lo = wide(lo(g.p0p1)) * wide(y2);
+    let b_hi = wide(hi(g.p0p1)) * wide(y2);
+    let s0 = wide(lo(a)) + wide(lo(b_lo));
+    let s1 = wide(hi(a)) + wide(hi(b_lo)) + wide(lo(b_hi)) + (s0 >> 64);
+    let s2 = wide(hi(b_hi)) + (s1 >> 64);
+    [lo(s0), lo(s1), lo(s2)]
+}

@@ -467,6 +467,31 @@ squares; no Toom-3 rung, the sweep keeping none; the thresholds and their run in
 [`sweep-514-l2.md`](sweep-514-l2.md)), proven by `src/primitives/number/large/mul_tests.rs` and
 the peak of an `OP_MUL` step at each length class of its rungs, `tests/number_mul_peak_514.rs`
 (`STEP_PEAK_MUL` unchanged at 6).
+L3: `src/primitives/number/large/ntt.rs` and its field, `large/ntt/field.rs` (the three primes, the
+bound's `const` assertions, Shoup's and Montgomery's reductions, Garner's step), on 64-bit pointers:
+the whole product and the square, the packing by width, the peel, the unbalanced blocks, the
+split above the longest length, the twiddle tables capped per thread at `NTT_TABLE_BYTES` and
+charged beside the step's multiple, every buffer and table reserved fallibly, and a plan whose
+buffers pass five times the operands' limbs computed by the rungs below; wired at
+`MUL_NTT_THRESHOLD` and `SQR_NTT_THRESHOLD`, set by the sweep recorded in
+[`sweep-514-l3.md`](sweep-514-l3.md). Proven by `src/primitives/number/large/ntt_tests.rs` (the
+residue checks at every transform length and one limb either side, the all-ones cases among them,
+and each form against `num-bigint` and the rungs), the engine's own fuzz target
+`fuzz_number_engine` (its door `large/door.rs`), and the memory at each length class of the
+transform, `tests/number_mul_peak_ntt_514.rs`: at most 6.62 times the operands' bytes, so the
+flag's `STEP_PEAK_MUL` is 7 on 64-bit pointers, its bound by construction.
+L4: `src/primitives/number/large/ntt32.rs` and its field, `large/ntt32/field.rs` (the three primes
+below 2^30, the bound's `const` assertions, Shoup's and Montgomery's reductions in 64-bit products,
+Garner's step), on 32-bit pointers: the whole product and the square, the packing by width, the
+peel, the unbalanced blocks, the split above 2^23 coefficients, the twiddle tables capped at half
+the 64-bit form's bytes, every buffer and table reserved fallibly, and no plan whose buffers pass
+five times the operands' limbs (a product no transform holds within that is split, its pieces
+computed one after another). Wired at thresholds set by the sweep recorded in
+[`sweep-514-l4.md`](sweep-514-l4.md), so no multiply crosses the bridge. Proven on wasm32 under
+Node by `src/primitives/number/large/ntt32_tests.rs` (the residue checks at every transform length
+to 2^23 and one limb either side, the all-ones cases among them, and the split above 2^23), which
+run on every width, and by the same memory test, whose worst reading there is 6.62 too, so the
+flag's `STEP_PEAK_MUL` is 7 on 32-bit pointers as well. The hosted 32-bit job runs the same tests.
 
 **The scope.** The steps build the engine the prototypes measured, made whole: the three-prime
 transform in its two forms, the square and the unbalanced path, the lengths that are not a power
@@ -483,8 +508,8 @@ is marked `after the issue's exit` and is not a step of this plan.
 |---|---|---|---|---|
 | L1 (built). The representation, the linear operations, bytes in and out, the decimal basecase; the seam's `Large` becomes the engine's type; every engine function returns `Result` and its `Err` is mapped to the decline (section 2.2); multiply and divide through the bridge | architecture: every answer `num-bigint`'s | the property tests of section 3.2 on the linear operations; `fuzz_script_numbers` green; the size pins of `Int` per target (`const` assertions; the hosted 32-bit job runs them); the `Err` mapping pinned under an allocator ceiling | nothing beyond the line | the engine's linear operations and conversions; multiply and divide on `num-bigint`, as today |
 | L2 (built). The multiply below the transform: basecase, Karatsuba, the unbalanced form, the squares; Toom-3 only if the sweep keeps it; their thresholds set by the sweep | architecture | section 3.2 at every threshold, one limb either side; the sweep's record (section 3.5); the peak past the operands measured at each length class of its rungs, the flag's `STEP_PEAK_MUL` raised in this step if any reads above 6 | L1 | the multiply's rungs below `MUL_NTT_THRESHOLD`; above it the bridge |
-| L3. The 64-bit transform: balanced, square, unbalanced blocks, the non-power-of-two form of section 1.1 (packing, the peel), the split above its longest length, every buffer and table fallible, `NTT_TABLE_BYTES` bounded and charged; wired above `MUL_NTT_THRESHOLD` on 64-bit pointers | architecture | the bound's `const` assertions and the residue checks of section 3.3 at every transform length and one limb either side, the all-ones cases among them; `fuzz_number_engine` with its all-ones seeds; the memory measured at each length class (section 2.3), the flag's `STEP_PEAK_MUL` set in this step if any length reads above 6; the three mutants of section 3.3 planted by hand and watched fail | L2 | on 64-bit pointers, the whole multiply ladder; on 32-bit pointers the multiply below the transform, the bridge above |
-| L4. The 32-bit transform for 32-bit pointers, its block path and the split above its longest length (2^23) | architecture | section 3.3 on wasm32 under Node and on the hosted 32-bit job, the all-ones cases at 2^23 and one limb either side among them; the split above 2^23 pinned, no `assert` on the path; the peak measured on those targets (ntt32's 9.32 on `unbal` is what the block path must bring under the constant), the flag's `STEP_PEAK_MUL` raised in this step if any reads above it | L3 | on 32-bit pointers too, the whole multiply ladder |
+| L3 (built). The 64-bit transform: balanced, square, unbalanced blocks, the non-power-of-two form of section 1.1 (packing, the peel), the split above its longest length, every buffer and table fallible, `NTT_TABLE_BYTES` bounded and charged; wired above `MUL_NTT_THRESHOLD` on 64-bit pointers | architecture | the bound's `const` assertions and the residue checks of section 3.3 at every transform length and one limb either side, the all-ones cases among them; `fuzz_number_engine` with its all-ones seeds; the memory measured at each length class (section 2.3), the flag's `STEP_PEAK_MUL` set in this step if any length reads above 6; the three mutants of section 3.3 planted by hand and watched fail | L2 | on 64-bit pointers, the whole multiply ladder; on 32-bit pointers the multiply below the transform, the bridge above |
+| L4 (built). The 32-bit transform for 32-bit pointers, its block path and the split above its longest length (2^23) | architecture | section 3.3 on wasm32 under Node and on the hosted 32-bit job, the all-ones cases at 2^23 and one limb either side among them; the split above 2^23 pinned, no `assert` on the path; the peak measured on those targets (ntt32's 9.32 on `unbal` is what the block path must bring under the constant), the flag's `STEP_PEAK_MUL` raised in this step if any reads above it | L3 | on 32-bit pointers too, the whole multiply ladder |
 | L5. The divide: basecase, Burnikel-Ziegler, Newton and Barrett with the peel | architecture | section 3.3's division checks at every length class; the correction loop's count bounded and pinned; the peak measured at each length class, the flag's `STEP_PEAK_DIV` raised in this step if any reads above 12 | L2 (L3 for its top rung) | the divide and the remainder on the engine; nothing on the bridge but what L7 removes |
 | L6. The budget's figures confirmed under the flag: every multiple of section 2.3 measured again over the whole ladder and written in `cfg` arms, the allocator-ceiling tests | architecture: no step allocates past what is charged | the counting allocator and `dhat` pins under the flag; each `Err` path killed by a test (section 3.7) | L3, L4, L5 | nothing new: the same rungs, their constants confirmed |
 | L7. The bridge removed: no operation of the engine reaches `num-bigint` outside the tests; the quiet host's confirmation of the rows against the prototypes' figures above (an `OPEN` entry of `docs/SPEED-LOOP.md`, no claim) | the engine complete behind the flag | the whole suite with the flag on (`tests-a8-numbers`), the wasm32 slices with the flag, the mutation pass on the hosted runners (section 3.7), the residue checks for hours on the quiet host | L1 to L6 | the whole engine; `num-bigint` reached by the tests alone |

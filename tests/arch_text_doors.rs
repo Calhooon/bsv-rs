@@ -186,6 +186,9 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("kvstore/token_validation.rs", 1),
     // at a `find`: an edge
     ("overlay/admin_token_validation.rs", 1),
+    // a split of a slice of limbs (the transform's split above its longest
+    // length), no text
+    ("primitives/number/large/ntt.rs", 1),
     // a ciphertext's bytes
     ("primitives/symmetric.rs", 1),
     // a `Vec` of fields

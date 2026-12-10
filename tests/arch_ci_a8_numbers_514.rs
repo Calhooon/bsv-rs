@@ -3,7 +3,8 @@
 //! on `full,a8-numbers`, the combined wasm32 slice with the feature, the
 //! engines' differential under `--all-features`), `features.yml`'s whole suite
 //! and two wasm32 slices with it (the corpus and the node's fixtures at ci.yml's
-//! commits), its 32-bit job the number type's unit tests with it, and the
+//! commits), its 32-bit job the number type's unit tests with it, the 32-bit
+//! transform's long rows and the multiply's memory, and the
 //! nightly's differential fuzz target under the fuzz crate's `numbers` feature
 //! alone.
 
@@ -48,6 +49,43 @@ fn the_32_bit_job_runs_the_number_type_s_unit_tests_with_the_flag_514() {
         job.find("pointers are 32 bits wide") < job.find(line),
         "the width is asserted before the number type's tests run"
     );
+}
+
+/// The 32-bit transform's long rows are ignored in a plain run, so the hosted
+/// 32-bit job names them, with the memory of the multiply there; each name is
+/// a test of the tree.
+#[test]
+fn the_32_bit_job_runs_the_transform_s_long_rows_and_its_memory_514() {
+    let features = read(".github/workflows/features.yml");
+    let job = features
+        .split("\n  tests-32-bit:\n")
+        .nth(1)
+        .expect("features.yml has the `tests-32-bit` job");
+    let job = job.split("\n  tests-").next().unwrap_or(job);
+    let build = "cargo test --release --target \"$TARGET_32\" --no-default-features --features \"transaction,a8-numbers,internal-test-doors\"";
+    let rows = [
+        "the_32_bit_residue_rows_from_2_17_to_2_23_agree_514",
+        "the_products_at_the_split_above_2_23_agree_514",
+    ];
+    let binaries = [
+        "number_mul_peak_514",
+        "number_mul_peak_ntt_514",
+        "script_budget_before_allocation_348",
+    ];
+    let long = format!(
+        "{build} --lib --no-fail-fast -- --ignored {}\n",
+        rows.join(" ")
+    );
+    let memory = format!(
+        "{build} --test {} --no-fail-fast\n",
+        binaries.join(" --test ")
+    );
+    assert!(job.contains(&long), "the 32-bit job lacks `{long}`");
+    assert!(job.contains(&memory), "the 32-bit job lacks `{memory}`");
+    let tests = read("src/primitives/number/large/ntt32_tests.rs");
+    for name in rows {
+        assert!(tests.contains(&format!("fn {name}()")), "no test `{name}`");
+    }
 }
 
 #[test]
@@ -131,4 +169,11 @@ fn the_nightly_fuzzes_the_engines_under_the_numbers_feature_alone_514() {
     assert!(nightly.contains("          - fuzz_bignumber_readers\n"));
     assert!(nightly
         .contains("          - target: fuzz_bignumber_readers\n            features: numbers\n"));
+    assert!(fuzz.contains(
+        "name = \"fuzz_number_engine\"\npath = \"fuzz_targets/fuzz_number_engine.rs\"\nrequired-features = [\"numbers\"]\n"
+    ));
+    assert!(nightly.contains("          - fuzz_number_engine\n"));
+    assert!(
+        nightly.contains("          - target: fuzz_number_engine\n            features: numbers\n")
+    );
 }
