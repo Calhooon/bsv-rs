@@ -20,7 +20,8 @@
 //! The tool's verdicts (median, threshold, two attempts, both sides slowed alike) are pinned by
 //! `tools/bench-compare`'s own tests (`src/tests.rs`, `src/memory_tests.rs`, `src/only_tests.rs`,
 //! `src/layouts_tests.rs`, `tests/ab.rs`, `tests/from_run.rs`, `tests/layouts.rs`,
-//! `tests/measure_cargo_args.rs`, `tests/memory_line.rs`, `tests/only.rs`, `tests/path_to_write.rs`, `tests/summary.rs`),
+//! `tests/builds.rs`, `tests/measure_cargo_args.rs`, `tests/memory_line.rs`, `tests/only.rs`,
+//! `tests/path_to_write.rs`, `tests/summary.rs`),
 //! which `bench.yml` runs
 //! and, since #1247, the `lint` job of `ci.yml` on every pull request;
 //! this file holds the workflow's shape on every pull request. Read at the string level; no
@@ -529,8 +530,8 @@ fn a_planted_return_to_the_old_check_is_refused_1107() {
         ),
         (
             planted(
-                "          fi\n          if [ \"$status\" -eq 0 ]; then\n            echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n          fi\n          exit \"$status\"\n\n      - name: Retain",
-                "          fi\n          exit \"$status\"\n\n      - name: Retain",
+                "          fi\n          if [ \"$status\" -eq 0 ]; then\n            echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n          fi\n          exit \"$status\"\n\n      - name: Say whether the two trees",
+                "          fi\n          exit \"$status\"\n\n      - name: Say whether the two trees",
             ),
             "attempt 2 must write unresolved=0",
         ),
@@ -1300,6 +1301,157 @@ fn both_trees_of_the_ab_are_built_by_one_recipe_1346() {
     ];
     for (copy, needle) in cases {
         let errors = symmetry_refusals(&copy);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
+}
+
+/// The step that says whether the A/B's two trees built the same bench code (#1346).
+const BUILDS_STEP: &str = "Say whether the two trees built the same bench code";
+const RETAIN_STEP: &str = "Retain measurements and any proposed baseline";
+
+/// What the step must hold, each with what it guards: both sides, each asked in its own tree,
+/// target dir and flags by the arguments its attempt 1 gave cargo, by a query that builds
+/// nothing; the `.text` section digested, not the file; the record and the line written.
+const BUILDS_PARTS: [(&str, &str); 11] = [
+    ("for side in (\"base\", \"head\"):", "read both sides"),
+    (
+        "results / f\"{side}1\" / \"cargo.json\"",
+        "ask cargo by the arguments the side's attempt 1 gave it",
+    ),
+    (
+        "CARGO_TARGET_DIR=str(temp / f\"bsv-rs-bench-target-{side}\")",
+        "ask in the side's target dir",
+    ),
+    (
+        "RUSTFLAGS=os.environ[\"AB_RUSTFLAGS\"]",
+        "ask under the recipe's flags",
+    ),
+    ("cwd=temp / f\"bench-{side}\"", "ask in the side's tree"),
+    (
+        "\"--no-run\", \"--message-format=json\"",
+        "ask by a query that runs nothing",
+    ),
+    (
+        "if not message.get(\"fresh\"):",
+        "refuse a query that built again",
+    ),
+    ("\"--only-section=.text\"", "digest the .text section alone"),
+    (
+        "(results / \"builds.json\")",
+        "write builds.json beside the runs",
+    ),
+    (
+        "os.environ[\"GITHUB_STEP_SUMMARY\"]",
+        "write its line to the summary",
+    ),
+    (
+        "line = f\"builds: NOT READ ({error})\"",
+        "say a digest it cannot read as not read",
+    ),
+];
+
+/// Every way the workflow's text can stop saying whether the A/B's two trees built the same
+/// bench code (#1346), by name.
+fn builds_refusals(text: &str) -> Vec<String> {
+    let Some(gate) = job(text, "benchmarks") else {
+        return vec!["bench.yml has no job `benchmarks`".into()];
+    };
+    let names: Vec<&str> = steps(gate)
+        .into_iter()
+        .filter_map(|s| s.lines().next())
+        .collect();
+    let at = |name: &str| {
+        names
+            .iter()
+            .position(|l| *l == format!("      - name: {name}"))
+    };
+    let Some(own) = at(BUILDS_STEP) else {
+        return vec![format!("no step `{BUILDS_STEP}`")];
+    };
+    let mut errors = Vec::new();
+    if !at(ATTEMPT_2).is_some_and(|a| a < own) || !at(RETAIN_STEP).is_some_and(|r| own < r) {
+        errors.push(format!(
+            "`{BUILDS_STEP}` must stand after `{ATTEMPT_2}`, so it cannot hold attempt 2 back, and before `{RETAIN_STEP}`, so its record is kept"
+        ));
+    }
+    let s = step(gate, BUILDS_STEP).unwrap_or_default();
+    if !s.contains("\n        if: always() && steps.ab1.outcome != 'skipped'\n") {
+        errors.push(format!(
+            "`{BUILDS_STEP}` must run whenever attempt 1 ran: `always() && steps.ab1.outcome != 'skipped'`"
+        ));
+    }
+    for (needle, what) in BUILDS_PARTS {
+        if !s.contains(needle) {
+            errors.push(format!("`{BUILDS_STEP}` must {what} (`{needle}`)"));
+        }
+    }
+    for line in s.lines() {
+        let code = line.trim_start();
+        if code.starts_with('#') {
+            continue;
+        }
+        if ["SystemExit", "sys.exit", "exit 1", "continue-on-error"]
+            .iter()
+            .any(|n| code.contains(n))
+        {
+            errors.push(format!(
+                "`{BUILDS_STEP}` judges nothing: no exit of its own (`{code}`)"
+            ));
+        }
+    }
+    errors
+}
+
+/// The A/B's two trees are built by one recipe; whether that gives one code is read on the
+/// runner (#1346): each side's bench executables, as cargo names them for the measured build,
+/// digested by their `.text` section, one `builds:` line in the summary. What the step says on
+/// each answer is `tools/bench-compare/tests/builds.rs`, which runs the step itself.
+#[test]
+fn the_ab_names_whether_its_two_trees_built_the_same_bench_code_1346() {
+    let text = read(".github/workflows/bench.yml");
+    let errors = builds_refusals(&text);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let gate = job(&text, "benchmarks").expect("the gate");
+    let own = step(gate, BUILDS_STEP).expect("the step");
+    let planted = |from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    // The step moved after the artifact's upload.
+    let moved = {
+        let without = text.replacen(own, "", 1);
+        let retain =
+            step(job(&without, "benchmarks").expect("the gate"), RETAIN_STEP).expect("the upload");
+        without.replacen(retain, &format!("{retain}{own}"), 1)
+    };
+    let cases = [
+        (
+            planted(&format!("name: {BUILDS_STEP}\n"), "name: Say something else\n"),
+            "no step",
+        ),
+        (moved, "before `Retain"),
+        (
+            planted(
+                "        if: always() && steps.ab1.outcome != 'skipped'\n        run: |\n          python3 - <<'PY'\n          import hashlib\n",
+                "        if: steps.ab1.outcome != 'skipped'\n        run: |\n          python3 - <<'PY'\n          import hashlib\n",
+            ),
+            "whenever attempt 1 ran",
+        ),
+        (planted("for side in (\"base\", \"head\"):", "for side in (\"head\",):"), "both sides"),
+        (planted("results / f\"{side}1\" / \"cargo.json\"", "results / \"head1\" / \"cargo.json\""), "attempt 1 gave"),
+        (planted("CARGO_TARGET_DIR=str(temp / f\"bsv-rs-bench-target-{side}\")", "CARGO_TARGET_DIR=str(temp / \"bsv-rs-bench-target-head\")"), "target dir"),
+        (planted("                  RUSTFLAGS=os.environ[\"AB_RUSTFLAGS\"],\n", ""), "recipe's flags"),
+        (planted("cwd=temp / f\"bench-{side}\"", "cwd=temp / \"bench-head\""), "side's tree"),
+        (planted("\"--only-section=.text\", ", ""), ".text section alone"),
+        (planted("if not message.get(\"fresh\"):", "if False:"), "built again"),
+        (planted("          print(line)\n          PY\n", "          print(line)\n          raise SystemExit(line.startswith(\"builds: NOT READ\"))\n          PY\n"), "judges nothing"),
+        (planted("line = f\"builds: NOT READ ({error})\"", "line = \"builds: same code\""), "not read"),
+    ];
+    for (copy, needle) in cases {
+        let errors = builds_refusals(&copy);
         assert!(
             errors.iter().any(|e| e.contains(needle)),
             "a plant refused for `{needle}`: {errors:?}"
