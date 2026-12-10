@@ -491,7 +491,7 @@ throws `Signature is not valid` for a non-verifying signature in both pinned
 TypeScript references, and neither the Peer's wallet call nor its dispatcher
 catches it. Only a returned `valid: false` produces `Invalid signature in
 generalMessage from <identityKey>`, with the session identity's compressed
-hex (no `0x`). Rust's existing behavior is the same. Unparseable bytes throw
+hex (no `0x`). Rust's existing behavior is the same. Unparsable bytes throw
 before that branch: since #415 Rust propagates the wallet's canonical-DER
 parameter error (code 6), matching `ts-stack@edf6e03`; `ts-sdk@9e3ede6b` still
 has the DER parser's words. #415 removes the old #407 parser-word divergence

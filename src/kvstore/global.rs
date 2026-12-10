@@ -591,7 +591,7 @@ mod tests {
     /// (`kvStoreInterpreter.ts:39-46`): an ancestor's token of the same key
     /// and protocol under another controller is no part of the history.
     #[test]
-    fn the_history_walk_keeps_to_the_entrys_controller_843() {
+    fn the_history_walk_keeps_to_the_entry_controller_843() {
         use crate::kvstore::interpreter::tests::create_test_token;
         use crate::primitives::PrivateKey;
         use crate::transaction::{TransactionInput, TransactionOutput};

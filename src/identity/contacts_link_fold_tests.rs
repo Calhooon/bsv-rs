@@ -100,7 +100,7 @@ fn listed_with_big_output() -> (Vec<u8>, Txid) {
 /// `self.config.beef_parse_budget` at the `listed_source` call, so a budget
 /// below a disproportionate output's per-element overhead declines the subject
 /// read where an unbounded budget reads past it (the spend then failing, not
-/// the budget). A mis-wire (passing the wrong budget) would read the output
+/// the budget). Wrong wiring (passing the wrong budget) would read the output
 /// under the low budget too.
 #[tokio::test]
 async fn the_contacts_spend_door_reads_under_its_configured_budget_1390() {

@@ -102,7 +102,7 @@ fn paused_in_the_child() -> (Cursor, Transaction, Vec<u8>, SeededHashMap<u64, Ha
 /// Kills: `held_bytes` 129:28, 129:42 (both), 129:9, 131:19 (both), 132:19,
 /// 133:19 (both), 136:29.
 #[test]
-fn the_bytes_held_are_the_entrys_fields_counted_817() {
+fn the_bytes_held_are_the_entry_fields_counted_817() {
     let (parent, child) = family(2);
     for (spends, bytes) in [(false, 56 + 2 * 48), (true, 56 + 2 * 48 + 8 + 2 + 17 + 18)] {
         let cursor = holding(&parent, &child, spends);
@@ -201,7 +201,7 @@ fn a_held_count_past_the_bytes_left_is_refused_at_the_count_817() {
 ///
 /// Kills: `read_held` 584:33 (both), 584:45, 584:57 (both), 584:69, 587:27.
 #[test]
-fn a_held_entrys_output_values_hold_under_money_range_817() {
+fn a_held_entry_output_values_hold_under_money_range_817() {
     let (parent, child) = family(2);
     let cursor = holding(&parent, &child, true);
     let with_values = |values: &[u64]| {

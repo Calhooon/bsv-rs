@@ -882,7 +882,7 @@ A `None` context still reads any key, where the reference answers nothing:
 this crate's own door, the one residue of the #544 row. Pinned by
 `tests/kvstore_context_controller_843.rs` (the recorded `kvstore` group of
 `vectors/token_envelope_544.json`, whose context names the controller) and
-the unit tests `the_history_walk_keeps_to_the_entrys_controller_843` and
+the unit tests `the_history_walk_keeps_to_the_entry_controller_843` and
 `the_history_walk_keeps_to_the_key_of_the_entry`. The store's query reads its
 subject unlinked (`from_beef_subject`, #749's fold2), so at that door the walk
 reaches the subject alone today (run by

@@ -55,7 +55,7 @@ fn an_entry_holding_no_txid_is_merged_under_its_bytes_hash_in_wire_order_843b() 
 /// hash. On the base, `merge_beef` re-hashed the bytes and filed the entry
 /// under the hash, so the sentinel was not found.
 #[test]
-fn merge_beef_keeps_the_source_entrys_txid_621() {
+fn merge_beef_keeps_the_source_entry_txid_621() {
     let bytes = raw();
     let hash = hash_of(&bytes);
     let sentinel = "ab".repeat(32);
