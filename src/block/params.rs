@@ -148,6 +148,7 @@ impl ChainParams {
     /// ```
     /// assert_eq!(bsv_rs::block::ChainParams::main().daa_height, 504_031);
     /// ```
+    #[must_use]
     pub fn main() -> Self {
         Self {
             pow_limit: POW_LIMIT_MAIN,
@@ -166,6 +167,7 @@ impl ChainParams {
     /// ```
     /// assert!(bsv_rs::block::ChainParams::test().allow_min_difficulty_blocks);
     /// ```
+    #[must_use]
     pub fn test() -> Self {
         Self {
             pow_limit: POW_LIMIT_TEST,
@@ -190,6 +192,7 @@ impl ChainParams {
     /// assert!(regtest.no_retargeting);
     /// assert_eq!(regtest.pow_limit_bits(), 0x207fffff);
     /// ```
+    #[must_use]
     pub fn regtest() -> Self {
         Self {
             pow_limit: POW_LIMIT_REGTEST,
@@ -208,6 +211,7 @@ impl ChainParams {
     /// ```
     /// assert_eq!(bsv_rs::block::ChainParams::test().difficulty_adjustment_interval(), 2016);
     /// ```
+    #[must_use]
     pub fn difficulty_adjustment_interval(&self) -> i64 {
         self.pow_target_timespan
             .checked_div(self.pow_target_spacing)
@@ -219,6 +223,7 @@ impl ChainParams {
     /// ```
     /// assert_eq!(bsv_rs::block::ChainParams::main().pow_limit_bits(), 0x1d00ffff);
     /// ```
+    #[must_use]
     pub fn pow_limit_bits(&self) -> u32 {
         self.pow_limit.to_compact()
     }
@@ -235,6 +240,7 @@ impl ChainParams {
     /// assert_eq!(ChainParams::main().window_depth(886_000), 147);
     /// assert_eq!(ChainParams::regtest().window_depth(886_000), 1);
     /// ```
+    #[must_use]
     pub fn window_depth(&self, prev_height: u32) -> u32 {
         let depth = if self.no_retargeting {
             1

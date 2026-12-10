@@ -176,6 +176,7 @@ impl Address {
     ///
     /// This is the `RIPEMD160(SHA256(compressed_pubkey))` value that is the same
     /// regardless of the network type (mainnet or testnet).
+    #[must_use]
     pub fn public_key_hash(&self) -> &[u8] {
         &self.pub_key_hash
     }
@@ -184,11 +185,13 @@ impl Address {
     ///
     /// - `0x00` for mainnet
     /// - `0x6f` for testnet
+    #[must_use]
     pub fn prefix(&self) -> u8 {
         self.prefix
     }
 
     /// Returns true if this is a mainnet address.
+    #[must_use]
     pub fn is_mainnet(&self) -> bool {
         self.prefix == MAINNET_PREFIX
     }
@@ -210,6 +213,7 @@ impl Address {
     /// assert!(Address::is_valid_address("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"));
     /// assert!(!Address::is_valid_address("invalid"));
     /// ```
+    #[must_use]
     pub fn is_valid_address(address: &str) -> bool {
         Self::new_from_string(address).is_ok()
     }

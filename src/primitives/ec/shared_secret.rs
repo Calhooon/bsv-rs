@@ -88,12 +88,14 @@ impl SharedSecret {
 
     /// The secret's 33 compressed SEC1 bytes (BRC-42's HMAC key). Reveals
     /// the secret.
+    #[must_use]
     pub fn to_compressed(&self) -> [u8; 33] {
         self.point.to_compressed()
     }
 
     /// The secret's x coordinate, 32 bytes big-endian (a symmetric key in
     /// the wallet's encryption and in ECIES). Reveals the secret.
+    #[must_use]
     pub fn x(&self) -> [u8; 32] {
         self.point.x()
     }
@@ -104,6 +106,7 @@ impl SharedSecret {
     /// the `SharedSecret`s; `PublicKey`'s `==` reads the same compressed
     /// bytes without an early exit since #912, and its `Hash` feeds them to
     /// the caller's hasher.
+    #[must_use]
     pub fn to_point(&self) -> PublicKey {
         self.point.clone()
     }

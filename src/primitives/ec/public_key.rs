@@ -102,6 +102,7 @@ impl PublicKey {
     /// Creates a public key from a private key.
     ///
     /// This performs scalar multiplication: `G * private_key`
+    #[must_use]
     pub fn from_private_key(private_key: &super::PrivateKey) -> Self {
         private_key.public_key()
     }
@@ -116,6 +117,7 @@ impl PublicKey {
     /// # Returns
     ///
     /// `true` if the signature is valid, `false` otherwise
+    #[must_use]
     pub fn verify(&self, msg_hash: &[u8; 32], signature: &Signature) -> bool {
         super::verify(msg_hash, signature, self)
     }
@@ -123,6 +125,7 @@ impl PublicKey {
     /// Exports the public key in compressed format (33 bytes).
     ///
     /// Format: `02/03 || X` where the prefix indicates Y coordinate parity.
+    #[must_use]
     pub fn to_compressed(&self) -> [u8; 33] {
         let encoded = self.inner.to_sec1_point(true);
         let bytes = encoded.as_bytes();
@@ -134,6 +137,7 @@ impl PublicKey {
     /// Exports the public key in uncompressed format (65 bytes).
     ///
     /// Format: `04 || X || Y`
+    #[must_use]
     pub fn to_uncompressed(&self) -> [u8; 65] {
         let encoded = self.inner.to_sec1_point(false);
         let bytes = encoded.as_bytes();
@@ -143,16 +147,19 @@ impl PublicKey {
     }
 
     /// Exports the public key as a compressed hex string.
+    #[must_use]
     pub fn to_hex(&self) -> String {
         to_hex(&self.to_compressed())
     }
 
     /// Exports the public key as an uncompressed hex string.
+    #[must_use]
     pub fn to_hex_uncompressed(&self) -> String {
         to_hex(&self.to_uncompressed())
     }
 
     /// Returns the X coordinate as bytes (32 bytes, big-endian).
+    #[must_use]
     pub fn x(&self) -> [u8; 32] {
         let encoded = self.inner.to_sec1_point(false);
         let mut result = [0u8; 32];
@@ -164,6 +171,7 @@ impl PublicKey {
     }
 
     /// Returns the Y coordinate as bytes (32 bytes, big-endian).
+    #[must_use]
     pub fn y(&self) -> [u8; 32] {
         let encoded = self.inner.to_sec1_point(false);
         let mut result = [0u8; 32];
@@ -177,6 +185,7 @@ impl PublicKey {
     /// Checks if the Y coordinate is even.
     ///
     /// This determines the compression prefix: `02` for even Y, `03` for odd Y.
+    #[must_use]
     pub fn y_is_even(&self) -> bool {
         let y = self.y();
         // Check the least significant bit
@@ -186,6 +195,7 @@ impl PublicKey {
     /// Computes the hash160 of the compressed public key.
     ///
     /// This is `RIPEMD160(SHA256(compressed_pubkey))`, used for Bitcoin addresses.
+    #[must_use]
     pub fn hash160(&self) -> [u8; 20] {
         hash160(&self.to_compressed())
     }
@@ -193,6 +203,7 @@ impl PublicKey {
     /// Converts to a Bitcoin address (P2PKH, mainnet).
     ///
     /// This uses version byte `0x00` for mainnet P2PKH addresses.
+    #[must_use]
     pub fn to_address(&self) -> String {
         self.to_address_with_prefix(0x00)
     }
@@ -206,6 +217,7 @@ impl PublicKey {
     /// # Arguments
     ///
     /// * `version` - The version byte to use
+    #[must_use]
     pub fn to_address_with_prefix(&self, version: u8) -> String {
         let hash = self.hash160();
         to_base58_check(&hash, &[version])
@@ -400,6 +412,7 @@ impl PublicKey {
     /// this method always returns `true` for any successfully constructed `PublicKey`.
     /// It is provided for API compatibility with the Go SDK's `Validate()` and
     /// TS SDK's `Point.validate()`.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         let point = AffinePoint::from(self.inner);
         !bool::from(point.is_identity())

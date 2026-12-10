@@ -96,12 +96,14 @@ impl IdentityClientConfig {
     }
 
     /// Set the network preset.
+    #[must_use]
     pub fn with_network(mut self, network: NetworkPreset) -> Self {
         self.network_preset = network;
         self
     }
 
     /// Set the token amount for revelations.
+    #[must_use]
     pub fn with_token_amount(mut self, amount: u64) -> Self {
         self.token_amount = amount;
         self

@@ -61,7 +61,10 @@
 // with a reason listed in the test), no redundant `continue`, a `for` loop for `for_each`,
 // `clone_from`, `write!` into one `String`, a slice pattern for a fixed index, no `Err(_)` arm that
 // panics, a single variant named where a wildcard stood, binding names that read apart and
-// backticks for a quoted doc text. The unit tests' own code (`cfg(test)`) is outside the denial.
+// backticks for a quoted doc text. And `must_use_candidate` and `return_self_not_must_use`
+// (#1361): each public function and builder setter that those two lints name carries
+// `#[must_use]`, so a caller that drops the result is warned (the accessors of a type that holds
+// a cache, which the lint reads as mutable, stay unmarked). The unit tests' own code (`cfg(test)`) is outside the denial.
 // The denial and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also
 // refuses an allowance of any of them, or of `clippy::pedantic`, under `src/`, but the sites its
 // list names with their reasons.
@@ -96,7 +99,9 @@
         clippy::match_wild_err_arm,
         clippy::match_wildcard_for_single_variants,
         clippy::similar_names,
-        clippy::doc_link_with_quotes
+        clippy::doc_link_with_quotes,
+        clippy::must_use_candidate,
+        clippy::return_self_not_must_use
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:

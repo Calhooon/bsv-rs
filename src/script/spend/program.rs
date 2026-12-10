@@ -365,6 +365,7 @@ pub fn read_in_place_agree_for_test(
 /// the `Bytes` program holds the script's bytes once and no chunk list.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
 #[doc(hidden)]
+#[must_use]
 pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool {
     super::differential::run_once(unlocking, locking, force_bytes)
 }

@@ -194,6 +194,7 @@ impl CachedKeyDeriver {
     /// let config = CacheConfig::default().with_max_size(2000);
     /// let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
     /// ```
+    #[must_use]
     pub fn new(root_key: Option<PrivateKey>, config: Option<CacheConfig>) -> Self {
         let config = config.unwrap_or_default();
         let max_size = if config.max_size == 0 {

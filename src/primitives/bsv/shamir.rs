@@ -173,6 +173,7 @@ impl KeyShares {
     /// * `points` - The share points
     /// * `threshold` - The minimum number of shares needed for recovery
     /// * `integrity` - The integrity tag (8 lowercase hex digits)
+    #[must_use]
     pub fn new(points: Vec<PointInFiniteField>, threshold: usize, integrity: String) -> Self {
         Self {
             points,

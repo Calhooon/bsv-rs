@@ -16,11 +16,13 @@ pub struct UnlockingScript(Script);
 
 impl UnlockingScript {
     /// Creates a new empty unlocking script.
+    #[must_use]
     pub fn new() -> Self {
         Self(Script::new())
     }
 
     /// Creates an unlocking script from a vector of chunks.
+    #[must_use]
     pub fn from_chunks(chunks: Vec<ScriptChunk>) -> Self {
         Self(Script::from_chunks(chunks))
     }

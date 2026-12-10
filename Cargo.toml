@@ -33,6 +33,17 @@ rustdoc-args = ["--cfg", "docsrs"]
 [package.metadata.cargo-machete]
 ignored = ["primeorder", "crypto-bigint"]
 
+# The `semver` check's tool rates an added `#[must_use]` as a minor change; these two of its
+# lints are allowed in a patch (#1361). An added `#[must_use]` changes no byte, answer or
+# signature: a build that drops such a result is told so by the `unused_must_use` warning.
+# `allow` is the tool's form for a change a patch may carry. No other lint is configured here:
+# `tests/arch_semver_lint_allowance_1361.rs` holds this table to these two entries.
+[package.metadata.cargo-semver-checks.lints]
+# `#[must_use]` added to a public function
+function_must_use_added = "allow"
+# `#[must_use]` added to a public inherent method, a builder setter among them
+inherent_method_must_use_added = "allow"
+
 [dependencies]
 # Hashing
 sha2 = "0.11"

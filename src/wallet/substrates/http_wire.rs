@@ -110,11 +110,13 @@ impl HttpWalletWire {
     }
 
     /// Returns the base URL, the origin the constructor normalized.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
     /// Returns the originator, as `validate_originator` normalized it.
+    #[must_use]
     pub fn originator(&self) -> Option<&str> {
         self.originator.as_deref()
     }

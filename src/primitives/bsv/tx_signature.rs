@@ -54,6 +54,7 @@ impl TransactionSignature {
     ///
     /// * `signature` - The ECDSA signature
     /// * `scope` - The sighash type/scope
+    #[must_use]
     pub fn new(signature: Signature, scope: u32) -> Self {
         Self { signature, scope }
     }
@@ -65,6 +66,7 @@ impl TransactionSignature {
     /// * `r` - The R component (32 bytes, big-endian)
     /// * `s` - The S component (32 bytes, big-endian)
     /// * `scope` - The sighash type/scope
+    #[must_use]
     pub fn from_components(r: [u8; 32], s: [u8; 32], scope: u32) -> Self {
         Self {
             signature: Signature::new(r, s),
@@ -120,21 +122,25 @@ impl TransactionSignature {
     }
 
     /// Returns the underlying ECDSA signature.
+    #[must_use]
     pub fn signature(&self) -> &Signature {
         &self.signature
     }
 
     /// Returns the sighash type/scope.
+    #[must_use]
     pub fn scope(&self) -> u32 {
         self.scope
     }
 
     /// Returns the R component of the signature.
+    #[must_use]
     pub fn r(&self) -> &[u8; 32] {
         self.signature.r()
     }
 
     /// Returns the S component of the signature.
+    #[must_use]
     pub fn s(&self) -> &[u8; 32] {
         self.signature.s()
     }
@@ -142,6 +148,7 @@ impl TransactionSignature {
     /// Checks if S is in low form (S <= n/2).
     ///
     /// BIP 62 requires low-S signatures to prevent transaction malleability.
+    #[must_use]
     pub fn has_low_s(&self) -> bool {
         self.signature.is_low_s()
     }
@@ -149,6 +156,7 @@ impl TransactionSignature {
     /// Converts to low-S form if needed.
     ///
     /// If S > n/2, returns a new signature with S' = n - S.
+    #[must_use]
     pub fn to_low_s(&self) -> Self {
         Self {
             signature: self.signature.to_low_s(),
@@ -165,6 +173,7 @@ impl TransactionSignature {
     /// # Returns
     ///
     /// The checksig-formatted bytes
+    #[must_use]
     pub fn to_checksig_format(&self) -> Vec<u8> {
         let mut result = self.signature.to_der();
         result.push((self.scope & 0xff) as u8);
@@ -172,11 +181,13 @@ impl TransactionSignature {
     }
 
     /// Encodes the signature in DER format (without the sighash byte).
+    #[must_use]
     pub fn to_der(&self) -> Vec<u8> {
         self.signature.to_der()
     }
 
     /// Encodes the signature in compact format (64 bytes: R || S).
+    #[must_use]
     pub fn to_compact(&self) -> [u8; 64] {
         self.signature.to_compact()
     }

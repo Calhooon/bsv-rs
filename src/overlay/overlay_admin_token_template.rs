@@ -44,6 +44,7 @@ pub struct OverlayAdminTokenData {
 
 impl OverlayAdminTokenData {
     /// Get the identity key as a hex string.
+    #[must_use]
     pub fn identity_key_hex(&self) -> String {
         crate::primitives::to_hex(&self.identity_key.to_compressed())
     }
@@ -184,6 +185,7 @@ pub fn decode_and_verify_overlay_admin_token(
 /// );
 /// ```
 #[allow(clippy::expect_used)] // #134: an infallible public signature; a Result here is a breaking change
+#[must_use]
 pub fn create_signed_overlay_admin_token(
     root_key: &PrivateKey,
     protocol: Protocol,

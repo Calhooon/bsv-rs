@@ -68,41 +68,48 @@ impl Default for KVStoreConfig {
 
 impl KVStoreConfig {
     /// Creates a new configuration with defaults.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the protocol ID.
+    #[must_use]
     pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self {
         self.protocol_id = protocol_id.into();
         self
     }
 
     /// Sets the service name.
+    #[must_use]
     pub fn with_service_name(mut self, service_name: impl Into<String>) -> Self {
         self.service_name = service_name.into();
         self
     }
 
     /// Sets the token amount.
+    #[must_use]
     pub fn with_token_amount(mut self, amount: u64) -> Self {
         self.token_amount = amount;
         self
     }
 
     /// Sets the topics.
+    #[must_use]
     pub fn with_topics(mut self, topics: Vec<String>) -> Self {
         self.topics = topics;
         self
     }
 
     /// Sets the originator.
+    #[must_use]
     pub fn with_originator(mut self, originator: impl Into<String>) -> Self {
         self.originator = Some(originator.into());
         self
     }
 
     /// Sets whether to encrypt values.
+    #[must_use]
     pub fn with_encrypt(mut self, encrypt: bool) -> Self {
         self.encrypt = encrypt;
         self
@@ -142,6 +149,7 @@ pub struct KVStoreToken {
 
 impl KVStoreToken {
     /// Creates a new token.
+    #[must_use]
     pub fn new(txid: Txid, output_index: u32, satoshis: u64) -> Self {
         Self {
             txid,
@@ -152,12 +160,14 @@ impl KVStoreToken {
     }
 
     /// Creates a token with BEEF data.
+    #[must_use]
     pub fn with_beef(mut self, beef: Vec<u8>) -> Self {
         self.beef = Some(beef);
         self
     }
 
     /// Returns the outpoint string in "txid.outputIndex" format.
+    #[must_use]
     pub fn outpoint_string(&self) -> String {
         format!("{}.{}", self.txid, self.output_index)
     }
@@ -218,18 +228,21 @@ impl KVStoreEntry {
     }
 
     /// Sets tags.
+    #[must_use]
     pub fn with_tags(mut self, tags: Vec<String>) -> Self {
         self.tags = tags;
         self
     }
 
     /// Sets the token.
+    #[must_use]
     pub fn with_token(mut self, token: KVStoreToken) -> Self {
         self.token = Some(token);
         self
     }
 
     /// Sets the history.
+    #[must_use]
     pub fn with_history(mut self, history: Vec<String>) -> Self {
         self.history = Some(history);
         self
@@ -275,6 +288,7 @@ impl KVStoreLookupResult {
     }
 
     /// Sets the BEEF data.
+    #[must_use]
     pub fn with_beef(mut self, beef: Vec<u8>) -> Self {
         self.beef = Some(beef);
         self
@@ -332,53 +346,62 @@ pub struct KVStoreQuery {
 
 impl KVStoreQuery {
     /// Creates a new empty query.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Filter by key.
+    #[must_use]
     pub fn with_key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Filter by controller.
+    #[must_use]
     pub fn with_controller(mut self, controller: impl Into<String>) -> Self {
         self.controller = Some(controller.into());
         self
     }
 
     /// Filter by protocol ID.
+    #[must_use]
     pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self {
         self.protocol_id = Some(protocol_id.into());
         self
     }
 
     /// Filter by tags.
+    #[must_use]
     pub fn with_tags(mut self, tags: Vec<String>) -> Self {
         self.tags = Some(tags);
         self
     }
 
     /// Set tag query mode ("all" or "any").
+    #[must_use]
     pub fn with_tag_query_mode(mut self, mode: impl Into<String>) -> Self {
         self.tag_query_mode = Some(mode.into());
         self
     }
 
     /// Set result limit.
+    #[must_use]
     pub fn with_limit(mut self, limit: u32) -> Self {
         self.limit = Some(limit);
         self
     }
 
     /// Set pagination offset.
+    #[must_use]
     pub fn with_skip(mut self, skip: u32) -> Self {
         self.skip = Some(skip);
         self
     }
 
     /// Set sort order ("asc" or "desc").
+    #[must_use]
     pub fn with_sort_order(mut self, order: impl Into<String>) -> Self {
         self.sort_order = Some(order.into());
         self

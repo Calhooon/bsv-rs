@@ -68,6 +68,7 @@ pub const NETWORK_TESTNET: u8 = 2;
 /// let encoded = encode_bip276(NETWORK_MAINNET, 1, b"fake script");
 /// assert_eq!(encoded, "bitcoin-script:010166616b65207363726970746f0cd86a");
 /// ```
+#[must_use]
 pub fn encode_bip276(network: u8, script_type: u8, script: &[u8]) -> String {
     let payload = format!(
         "{}:{:02x}{:02x}{}",

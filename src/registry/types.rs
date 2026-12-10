@@ -51,6 +51,7 @@ pub enum DefinitionType {
 
 impl DefinitionType {
     /// Returns the definition type as a string.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Basket => "basket",
@@ -68,6 +69,7 @@ impl DefinitionType {
     ///
     /// Note: Prefer using `str::parse()` via the `FromStr` trait for a more
     /// idiomatic interface.
+    #[must_use]
     pub fn try_from_str(s: &str) -> Option<Self> {
         match s {
             "basket" => Some(Self::Basket),
@@ -78,6 +80,7 @@ impl DefinitionType {
     }
 
     /// Returns the lookup service name for this definition type.
+    #[must_use]
     pub fn lookup_service(&self) -> &'static str {
         match self {
             Self::Basket => super::LS_BASKETMAP,
@@ -87,6 +90,7 @@ impl DefinitionType {
     }
 
     /// Returns the broadcast topic for this definition type.
+    #[must_use]
     pub fn broadcast_topic(&self) -> &'static str {
         match self {
             Self::Basket => super::TM_BASKETMAP,
@@ -96,6 +100,7 @@ impl DefinitionType {
     }
 
     /// Returns the wallet basket name for this definition type.
+    #[must_use]
     pub fn wallet_basket(&self) -> &'static str {
         match self {
             Self::Basket => "basketmap",
@@ -105,6 +110,7 @@ impl DefinitionType {
     }
 
     /// Returns the wallet protocol tuple for this definition type.
+    #[must_use]
     pub fn wallet_protocol(&self) -> (u8, &'static str) {
         match self {
             Self::Basket => super::BASKETMAP_PROTOCOL,
@@ -115,6 +121,7 @@ impl DefinitionType {
 
     /// The PushDrop script's field count, the operator's signature last
     /// (`registryTokenValidation.ts:13-17,29`; 6/6/7 before #543).
+    #[must_use]
     pub fn expected_field_count(&self) -> usize {
         match self {
             Self::Basket => 7, // basketID, name, iconURL, description, documentationURL, registryOperator, signature
@@ -170,6 +177,7 @@ pub struct TokenData {
 
 impl TokenData {
     /// Creates a new `TokenData` instance.
+    #[must_use]
     pub fn new(txid: Txid, output_index: u32, satoshis: u64, locking_script: String) -> Self {
         Self {
             txid,
@@ -181,6 +189,7 @@ impl TokenData {
     }
 
     /// Creates a new `TokenData` instance with BEEF data (a caller with an owned `Vec<u8>` passes `bytes.into()`).
+    #[must_use]
     pub fn with_beef(
         txid: Txid,
         output_index: u32,
@@ -198,6 +207,7 @@ impl TokenData {
     }
 
     /// Returns the outpoint string (txid.outputIndex format).
+    #[must_use]
     pub fn outpoint(&self) -> String {
         format!("{}.{}", self.txid, self.output_index)
     }
@@ -348,6 +358,7 @@ impl RegistryRecord {
     }
 
     /// Creates a basket registry record.
+    #[must_use]
     pub fn basket(definition: BasketDefinitionData, token: TokenData) -> Self {
         Self {
             definition: DefinitionData::Basket(definition),
@@ -356,6 +367,7 @@ impl RegistryRecord {
     }
 
     /// Creates a protocol registry record.
+    #[must_use]
     pub fn protocol(definition: ProtocolDefinitionData, token: TokenData) -> Self {
         Self {
             definition: DefinitionData::Protocol(definition),

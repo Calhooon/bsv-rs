@@ -124,6 +124,7 @@ impl Default for HostReputationTracker {
 
 impl HostReputationTracker {
     /// Create a new tracker with default config and no persistence.
+    #[must_use]
     pub fn new() -> Self {
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
         Self {
@@ -135,6 +136,7 @@ impl HostReputationTracker {
     }
 
     /// Create with custom config and no persistence.
+    #[must_use]
     pub fn with_config(config: ReputationConfig) -> Self {
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
         Self {
@@ -148,6 +150,7 @@ impl HostReputationTracker {
     /// Create with storage backend for persistence.
     ///
     /// On creation, loads existing reputation data from storage if available.
+    #[must_use]
     pub fn with_storage(storage: Box<dyn ReputationStorage>) -> Self {
         let entries = Self::load_from_storage(&*storage);
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
@@ -162,6 +165,7 @@ impl HostReputationTracker {
     /// Create with custom config and storage backend.
     ///
     /// On creation, loads existing reputation data from storage if available.
+    #[must_use]
     pub fn with_config_and_storage(
         config: ReputationConfig,
         storage: Box<dyn ReputationStorage>,

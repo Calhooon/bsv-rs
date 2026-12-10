@@ -258,6 +258,7 @@ fn next_eda_work_required<C: HeaderAncestry + ?Sized>(
 /// assert_eq!(calculate_next_work_required(&ChainParams::main(), prev, 1261130161), 0x1d00d86a);
 /// ```
 #[allow(clippy::cast_possible_truncation, reason = "clamped timespan fits u32")]
+#[must_use]
 pub fn calculate_next_work_required(
     params: &ChainParams,
     prev: HeaderLink,

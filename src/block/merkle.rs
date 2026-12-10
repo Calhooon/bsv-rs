@@ -22,6 +22,7 @@ pub struct MerkleRoot {
 /// use bsv_rs::{block::merkle_parent, primitives::sha256d};
 /// assert_eq!(merkle_parent(&[0; 32], &[0; 32]), sha256d(&[0; 64]));
 /// ```
+#[must_use]
 pub fn merkle_parent(left: &Hash32, right: &Hash32) -> Hash32 {
     let mut bytes = [0; 64];
     bytes[..32].copy_from_slice(left);
@@ -38,6 +39,7 @@ pub fn merkle_parent(left: &Hash32, right: &Hash32) -> Hash32 {
 /// assert_eq!(merkle_root(&[[1; 32]]).root, [1; 32]);
 /// assert!(merkle_root(&[[1; 32], [1; 32]]).mutated);
 /// ```
+#[must_use]
 pub fn merkle_root(leaves: &[Hash32]) -> MerkleRoot {
     reduce(leaves.to_vec())
 }

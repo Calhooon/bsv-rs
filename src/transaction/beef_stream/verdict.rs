@@ -260,6 +260,7 @@ pub enum Verdict {
 
 impl Verdict {
     /// The reading ended without a refusal.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         matches!(self, Verdict::Valid { .. })
     }

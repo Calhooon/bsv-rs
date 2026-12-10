@@ -55,6 +55,7 @@ pub struct P2PK;
 
 impl P2PK {
     /// Creates a new P2PK template instance.
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -63,6 +64,7 @@ impl P2PK {
     ///
     /// Unlike P2PKH, only a signature is needed (the public key is already
     /// in the locking script).
+    #[must_use]
     pub fn unlock(
         private_key: &PrivateKey,
         sign_outputs: SignOutputs,

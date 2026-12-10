@@ -392,6 +392,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     }
 
     /// Enable debug logging.
+    #[must_use]
     pub fn with_debug(mut self, debug: bool) -> Self {
         self.debug = debug;
         self
@@ -424,6 +425,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     }
 
     /// Set interpreter version for cache invalidation.
+    #[must_use]
     pub fn with_version(mut self, version: impl Into<String>) -> Self {
         self.interpreter_version = version.into();
         self

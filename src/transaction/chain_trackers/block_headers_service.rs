@@ -138,6 +138,7 @@ pub struct BlockHeadersServiceTracker {
 
 impl BlockHeadersServiceTracker {
     /// Create a tracker with the default URL (<https://headers.spv.money>).
+    #[must_use]
     pub fn new() -> Self {
         Self::holding(BlockHeadersServiceConfig::default())
     }
@@ -213,11 +214,13 @@ impl BlockHeadersServiceTracker {
     }
 
     /// Get the configured base URL.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.config.base_url
     }
 
     /// Get the configured auth token.
+    #[must_use]
     pub fn auth_token(&self) -> Option<&str> {
         self.config.auth_token.as_deref()
     }

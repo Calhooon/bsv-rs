@@ -18,6 +18,7 @@ fn reference_error(error: Error) -> Error {
 
 impl<'a> WireReader<'a> {
     /// Creates a new wire reader over the given bytes.
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         Self {
             inner: Reader::new(data),
@@ -25,16 +26,19 @@ impl<'a> WireReader<'a> {
     }
 
     /// Returns the number of bytes remaining.
+    #[must_use]
     pub fn remaining(&self) -> usize {
         self.inner.remaining()
     }
 
     /// Returns true if no bytes remain.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
 
     /// Returns the current position.
+    #[must_use]
     pub fn position(&self) -> usize {
         self.inner.position()
     }

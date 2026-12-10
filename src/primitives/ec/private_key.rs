@@ -46,6 +46,7 @@ impl PrivateKey {
     /// Where the platform's random source refuses the draw, with the message
     /// `Error: <reason>`: the signature cannot fail, and the key is never drawn
     /// from another source.
+    #[must_use]
     pub fn random() -> Self {
         // Rejection sampling over the OS CSPRNG, as k256 0.13's `SecretKey::random`
         // sampled: 32 uniform bytes are a key unless they are zero or at least n.
@@ -155,6 +156,7 @@ impl PrivateKey {
     /// Returns the corresponding public key.
     ///
     /// This performs scalar multiplication: `G * private_key`
+    #[must_use]
     pub fn public_key(&self) -> PublicKey {
         let verifying_key = self.inner.public_key();
         PublicKey::from_k256(verifying_key)
@@ -223,6 +225,7 @@ impl PrivateKey {
     ///
     /// Reveals the secret scalar: `Debug` prints only the public key, and this
     /// is the explicit conversion to the secret.
+    #[must_use]
     pub fn to_bytes(&self) -> [u8; 32] {
         let bytes = self.inner.to_bytes();
         let mut result = [0u8; 32];
@@ -233,6 +236,7 @@ impl PrivateKey {
     /// Exports the private key as a hex string.
     ///
     /// Reveals the secret scalar, as [`to_bytes`](Self::to_bytes) does.
+    #[must_use]
     pub fn to_hex(&self) -> String {
         to_hex(&self.to_bytes())
     }
@@ -241,6 +245,7 @@ impl PrivateKey {
     ///
     /// Uses version byte 0x80 and includes the compression flag 0x01.
     /// Reveals the secret scalar, as [`to_bytes`](Self::to_bytes) does.
+    #[must_use]
     pub fn to_wif(&self) -> String {
         self.to_wif_with_prefix(0x80)
     }
@@ -255,6 +260,7 @@ impl PrivateKey {
     /// # Arguments
     ///
     /// * `prefix` - The version byte to use
+    #[must_use]
     pub fn to_wif_with_prefix(&self, prefix: u8) -> String {
         let mut payload = Vec::with_capacity(33);
         payload.extend_from_slice(&self.to_bytes());

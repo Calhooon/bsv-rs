@@ -107,6 +107,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// place of the HTTP one: the [`TopicBroadcasterConfig::facilitator`] of
     /// the revocation's broadcaster (#327) and, since #843, of the
     /// revelation's.
+    #[must_use]
     pub fn with_broadcast_facilitator(
         mut self,
         facilitator: Arc<dyn OverlayBroadcastFacilitator>,

@@ -23,29 +23,34 @@ pub struct BasketQuery {
 
 impl BasketQuery {
     /// Creates an empty query.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Adds a basket ID filter.
+    #[must_use]
     pub fn with_basket_id(mut self, id: impl Into<String>) -> Self {
         self.basket_id = Some(id.into());
         self
     }
 
     /// Adds a registry operator filter.
+    #[must_use]
     pub fn with_registry_operator(mut self, operator: impl Into<String>) -> Self {
         self.registry_operators = Some(vec![operator.into()]);
         self
     }
 
     /// Adds multiple registry operator filters.
+    #[must_use]
     pub fn with_registry_operators(mut self, operators: Vec<String>) -> Self {
         self.registry_operators = Some(operators);
         self
     }
 
     /// Adds a name filter.
+    #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
@@ -68,29 +73,34 @@ pub struct ProtocolQuery {
 
 impl ProtocolQuery {
     /// Creates an empty query.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Adds a name filter.
+    #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Adds a registry operator filter.
+    #[must_use]
     pub fn with_registry_operator(mut self, operator: impl Into<String>) -> Self {
         self.registry_operators = Some(vec![operator.into()]);
         self
     }
 
     /// Adds multiple registry operator filters.
+    #[must_use]
     pub fn with_registry_operators(mut self, operators: Vec<String>) -> Self {
         self.registry_operators = Some(operators);
         self
     }
 
     /// Adds a protocol ID filter.
+    #[must_use]
     pub fn with_protocol_id(mut self, protocol_id: WalletProtocol) -> Self {
         self.protocol_id = Some(protocol_id);
         self
@@ -113,29 +123,34 @@ pub struct CertificateQuery {
 
 impl CertificateQuery {
     /// Creates an empty query.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Adds a certificate type filter.
+    #[must_use]
     pub fn with_cert_type(mut self, cert_type: impl Into<String>) -> Self {
         self.cert_type = Some(cert_type.into());
         self
     }
 
     /// Adds a name filter.
+    #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Adds a registry operator filter.
+    #[must_use]
     pub fn with_registry_operator(mut self, operator: impl Into<String>) -> Self {
         self.registry_operators = Some(vec![operator.into()]);
         self
     }
 
     /// Adds multiple registry operator filters.
+    #[must_use]
     pub fn with_registry_operators(mut self, operators: Vec<String>) -> Self {
         self.registry_operators = Some(operators);
         self

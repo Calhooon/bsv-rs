@@ -42,6 +42,7 @@ pub struct HttpRequest {
 
 impl HttpRequest {
     /// Returns the combined URL postfix (path + search).
+    #[must_use]
     pub fn url_postfix(&self) -> String {
         format!("{}{}", self.path, self.search)
     }
@@ -111,6 +112,7 @@ impl HttpRequest {
     ///
     /// Format: `[request_id: 32][method: varint+str][path: varint+str][search: varint+str][headers: varint+pairs][body: varint+bytes]`
     /// Empty strings use varint(-1) convention to match TypeScript SDK format.
+    #[must_use]
     pub fn to_payload(&self) -> Vec<u8> {
         let mut payload = Vec::new();
 
@@ -180,6 +182,7 @@ impl HttpResponse {
     /// Serializes this HTTP response into payload bytes.
     ///
     /// Format: `[request_id: 32][status: varint][headers: varint+pairs][body: varint+bytes]`
+    #[must_use]
     pub fn to_payload(&self) -> Vec<u8> {
         let mut payload = Vec::new();
 

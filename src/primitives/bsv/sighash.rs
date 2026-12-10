@@ -389,6 +389,7 @@ fn compute_hash_outputs(outputs: &[TxOutput], input_index: usize, scope: u32) ->
 /// Panics if `params.input_index` is out of range (the historical contract of
 /// this function; [`SighashCache::preimage`] returns an error instead).
 #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+#[must_use]
 pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8> {
     let mut cache = SighashCache::from_parts(
         params.version,
@@ -440,6 +441,7 @@ pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8> {
 ///     scope: SIGHASH_ALL | SIGHASH_FORKID,
 /// });
 /// ```
+#[must_use]
 pub fn compute_sighash(params: &SighashParams) -> [u8; 32] {
     let preimage = build_sighash_preimage(params);
     let mut hash = sha256d(&preimage);
@@ -460,6 +462,7 @@ pub fn compute_sighash(params: &SighashParams) -> [u8; 32] {
 /// # Returns
 ///
 /// The 32-byte sighash digest in internal order (for ECDSA signing)
+#[must_use]
 pub fn compute_sighash_for_signing(params: &SighashParams) -> [u8; 32] {
     let preimage = build_sighash_preimage(params);
     sha256d(&preimage)

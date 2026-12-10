@@ -381,6 +381,7 @@ impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
     /// push opcode, a DER signature of at most 71 bytes and the scope byte.
     /// No script [`sign`](Self::sign) writes is longer: a wallet's high-S
     /// answer is written in its low-S form (the residue stated on `sign`).
+    #[must_use]
     pub fn estimate_length(&self) -> usize {
         ESTIMATED_LENGTH
     }

@@ -67,6 +67,7 @@ const MIN_HASH_LENGTH: usize = 32;
 /// assert_eq!(normalize_url("//abc"), "abc");
 /// assert_eq!(normalize_url("web+uhrp:abc"), "abc");
 /// ```
+#[must_use]
 pub fn normalize_url(url: &str) -> String {
     let rest = strip_scheme(url, WEB_UHRP_SCHEME)
         .or_else(|| strip_scheme(url, UHRP_SCHEME))
@@ -247,6 +248,7 @@ pub fn get_hash_from_url(url: &str) -> Result<[u8; 32]> {
 /// assert!(is_valid_url(&url));
 /// assert!(!is_valid_url("https://example.com"));
 /// ```
+#[must_use]
 pub fn is_valid_url(url: &str) -> bool {
     get_hash_from_url(url).is_ok()
 }

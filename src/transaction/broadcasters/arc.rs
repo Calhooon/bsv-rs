@@ -506,11 +506,13 @@ impl ArcBroadcaster {
     }
 
     /// Get the configured URL.
+    #[must_use]
     pub fn url(&self) -> &str {
         &self.config.url
     }
 
     /// Get the configured API key.
+    #[must_use]
     pub fn api_key(&self) -> Option<&str> {
         self.config.api_key.as_deref()
     }

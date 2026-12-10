@@ -230,6 +230,7 @@ impl WebSocketTransport {
     /// is on wherever `tokio-tungstenite` is.
     #[cfg(any(test, feature = "internal-test-doors"))]
     #[doc(hidden)]
+    #[must_use]
     pub fn upgrade_answer_for_test(&self, answer: &[u8]) -> Option<Result<()>> {
         use futures_util::FutureExt;
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;

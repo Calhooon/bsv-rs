@@ -55,6 +55,7 @@ pub enum TxDataFormat {
 
 impl TxDataFormat {
     /// Converts a u8 to `TxDataFormat`.
+    #[must_use]
     pub fn from_u8(value: u8) -> Option<Self> {
         match value {
             0 => Some(Self::RawTx),
@@ -182,6 +183,7 @@ impl BeefTx {
     /// Creates a `BeefTx` from just a transaction ID: a [`Txid`] since #843b
     /// (`BeefTx::from_txid(text.parse()?)`), where a text nothing checked was
     /// held until then and the writers refused it late.
+    #[must_use]
     pub fn from_txid(txid: Txid) -> Self {
         Self {
             bump_index: None,

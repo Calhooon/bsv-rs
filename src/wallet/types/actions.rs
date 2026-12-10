@@ -42,6 +42,7 @@ pub enum ActionStatus {
 
 impl ActionStatus {
     /// Returns the status as a string.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             ActionStatus::Completed => "completed",

@@ -103,6 +103,7 @@ impl ProtocolEra {
     /// heights (`GetProtocolEra`, `src/protocol_era.cpp:21-39`), or `None`
     /// below the Genesis height (a pre-Genesis block, which this interpreter
     /// does not model).
+    #[must_use]
     pub fn at_height(height: u32, genesis_height: u32, chronicle_height: u32) -> Option<Self> {
         if height < genesis_height {
             None
@@ -114,6 +115,7 @@ impl ProtocolEra {
     }
 
     /// The era of a mainnet block at `height` (`src/chainparams.cpp:18,23`).
+    #[must_use]
     pub fn mainnet(height: u32) -> Option<Self> {
         Self::at_height(
             height,
@@ -124,6 +126,7 @@ impl ProtocolEra {
 
     /// `IsProtocolActive(era, ProtocolName::Chronicle)`
     /// (`src/protocol_era.cpp:95-98`).
+    #[must_use]
     pub fn is_chronicle(self) -> bool {
         matches!(self, ProtocolEra::PostChronicle)
     }
@@ -320,6 +323,7 @@ impl ScriptFlags {
     ///
     /// This is the word a consensus oracle selects. For a post-Chronicle
     /// block the value is `0x3D462F`.
+    #[must_use]
     pub fn block(era: ProtocolEra) -> Self {
         let mut f = Self::P2SH
             | Self::DERSIG
@@ -349,6 +353,7 @@ impl ScriptFlags {
     /// the value is `0x3D47FF`. A spend that fails under this word and passes
     /// under the block word is valid but non-standard: a miner may still
     /// include it.
+    #[must_use]
     pub fn standard(era: ProtocolEra) -> Self {
         Self::mandatory(era) | Self::STANDARD_ONLY | Self::GENESIS | Self::per_input(era)
     }
@@ -368,6 +373,7 @@ impl ScriptFlags {
     /// `make_eval_script_params`, `interpreter.cpp:2283-2292`), this
     /// interpreter judges such a word on the mempool path and any other word
     /// on the block path.
+    #[must_use]
     pub const fn is_mempool_word(self) -> bool {
         self.contains(Self::MEMPOOL_ONLY)
     }
@@ -382,6 +388,7 @@ impl ScriptFlags {
     /// consensus limit. A coin created before Genesis (4 bytes,
     /// `consensus.h:62`) is outside this interpreter's words
     /// ([`check`](Self::check)).
+    #[must_use]
     pub const fn max_script_num_length(self, utxo_after_chronicle: bool, policy: usize) -> usize {
         let consensus = if utxo_after_chronicle {
             MAX_SCRIPT_NUM_LENGTH_AFTER_CHRONICLE
@@ -412,6 +419,7 @@ impl ScriptFlags {
     /// exceed it before the growth happens (`LimitedStack`,
     /// `src/script/limitedstack.cpp:194-209`), `SCRIPT_ERR_STACK_SIZE`
     /// (`interpreter.cpp:1815-1817`).
+    #[must_use]
     pub const fn max_stack_memory_usage(self, policy: usize) -> Option<usize> {
         if self.is_mempool_word() && policy != 0 {
             Some(policy)
@@ -421,6 +429,7 @@ impl ScriptFlags {
     }
 
     /// The word as the reference's `uint32_t`.
+    #[must_use]
     pub const fn bits(self) -> u32 {
         self.0
     }
@@ -461,6 +470,7 @@ impl ScriptFlags {
     }
 
     /// The reference's names of the bits set, in bit order.
+    #[must_use]
     pub fn names(self) -> Vec<&'static str> {
         Self::NAMED
             .iter()
@@ -470,16 +480,19 @@ impl ScriptFlags {
     }
 
     /// Whether every bit of `other` is set.
+    #[must_use]
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
     /// The union.
+    #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
     /// This word with every bit of `other` cleared.
+    #[must_use]
     pub const fn without(self, other: Self) -> Self {
         Self(self.0 & !other.0)
     }
@@ -540,6 +553,7 @@ impl ScriptFlags {
     /// Chronicle-era block is malleable, and every malleability restriction
     /// is switched off for it, whatever the word says. Before Chronicle the
     /// gate is always on.
+    #[must_use]
     pub const fn enforce_non_malleability(self, tx_version: i32) -> bool {
         !(self.contains(Self::CHRONICLE) && tx_version > 1)
     }
@@ -548,6 +562,7 @@ impl ScriptFlags {
     /// under `SIGPUSHONLY`, a push-only unlocking script is required when the
     /// block is post-Genesis but pre-Chronicle, or post-Chronicle and the
     /// transaction is non-malleable (version <= 1).
+    #[must_use]
     pub const fn requires_push_only(self, tx_version: i32) -> bool {
         self.contains(Self::SIGPUSHONLY)
             && ((self.contains(Self::GENESIS) && !self.contains(Self::CHRONICLE))

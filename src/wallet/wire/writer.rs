@@ -24,6 +24,7 @@ use crate::Error;
 
 impl WireWriter {
     /// Creates a new wire writer.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             inner: Writer::new(),
@@ -31,6 +32,7 @@ impl WireWriter {
     }
 
     /// Creates a new wire writer with pre-allocated capacity.
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: Writer::with_capacity(capacity),
@@ -38,21 +40,25 @@ impl WireWriter {
     }
 
     /// Returns the current length of written data.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
     /// Returns true if no data has been written.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
 
     /// Returns a reference to the written bytes.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.inner.as_bytes()
     }
 
     /// Consumes the writer and returns the written bytes.
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.inner.into_bytes()
     }

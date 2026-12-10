@@ -84,29 +84,34 @@ impl Default for RegistryClientConfig {
 
 impl RegistryClientConfig {
     /// Creates a new configuration with defaults.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the network preset.
+    #[must_use]
     pub fn with_network(mut self, preset: NetworkPreset) -> Self {
         self.network_preset = preset;
         self
     }
 
     /// Sets a custom resolver.
+    #[must_use]
     pub fn with_resolver(mut self, resolver: Arc<LookupResolver>) -> Self {
         self.resolver = Some(resolver);
         self
     }
 
     /// Sets the originator.
+    #[must_use]
     pub fn with_originator(mut self, originator: impl Into<String>) -> Self {
         self.originator = Some(originator.into());
         self
     }
 
     /// Sets whether to accept delayed broadcast.
+    #[must_use]
     pub fn with_delayed_broadcast(mut self, accept: bool) -> Self {
         self.accept_delayed_broadcast = accept;
         self

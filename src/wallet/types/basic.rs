@@ -38,6 +38,7 @@ pub enum Network {
 
 impl Network {
     /// Returns the network as a string.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             Network::Mainnet => "mainnet",
@@ -72,6 +73,7 @@ pub enum SecurityLevel {
 
 impl SecurityLevel {
     /// Creates a security level from a u8 value.
+    #[must_use]
     pub fn from_u8(value: u8) -> Option<Self> {
         match value {
             0 => Some(SecurityLevel::Silent),
@@ -82,6 +84,7 @@ impl SecurityLevel {
     }
 
     /// Returns the security level as a u8.
+    #[must_use]
     pub fn as_u8(&self) -> u8 {
         *self as u8
     }
@@ -142,6 +145,7 @@ impl Protocol {
 
     /// Creates a protocol from a tuple (`security_level`, `protocol_name`).
     /// This matches the TypeScript SDK's `WalletProtocol` type.
+    #[must_use]
     pub fn from_tuple(tuple: (u8, &str)) -> Option<Self> {
         let security_level = SecurityLevel::from_u8(tuple.0)?;
         Some(Self {
@@ -151,6 +155,7 @@ impl Protocol {
     }
 
     /// Converts the protocol to a tuple representation.
+    #[must_use]
     pub fn to_tuple(&self) -> (u8, &str) {
         (self.security_level.as_u8(), &self.protocol_name)
     }
@@ -184,16 +189,19 @@ impl Counterparty {
     }
 
     /// Checks if this is the special "self" counterparty.
+    #[must_use]
     pub fn is_self(&self) -> bool {
         matches!(self, Counterparty::Self_)
     }
 
     /// Checks if this is the special "anyone" counterparty.
+    #[must_use]
     pub fn is_anyone(&self) -> bool {
         matches!(self, Counterparty::Anyone)
     }
 
     /// Returns the public key if this is a specific counterparty.
+    #[must_use]
     pub fn public_key(&self) -> Option<&PublicKey> {
         match self {
             Counterparty::Other(pk) => Some(pk),

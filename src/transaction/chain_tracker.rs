@@ -234,6 +234,7 @@ impl MockChainTracker {
         clippy::disallowed_types,
         reason = "a public shape released on the standard hasher"
     )]
+    #[must_use]
     pub fn new(height: u32) -> Self {
         Self {
             height,
@@ -244,6 +245,7 @@ impl MockChainTracker {
 
     /// Sets the mining tip both trait methods answer: `None` declines every
     /// check that needs the tip (the streaming reader's `Unverifiable`).
+    #[must_use]
     pub fn with_mining_tip(mut self, tip: Option<ChainTip>) -> Self {
         self.tip = Some(tip);
         self
@@ -261,6 +263,7 @@ impl MockChainTracker {
     }
 
     /// Creates a mock tracker that always returns true for any root.
+    #[must_use]
     pub fn always_valid(height: u32) -> AlwaysValidChainTracker {
         AlwaysValidChainTracker { height }
     }
@@ -332,6 +335,7 @@ crate::util::non_exhaustive::assert_no_drop!(
 
 impl AlwaysValidChainTracker {
     /// Creates a new always-valid tracker with the given height.
+    #[must_use]
     pub fn new(height: u32) -> Self {
         Self { height }
     }

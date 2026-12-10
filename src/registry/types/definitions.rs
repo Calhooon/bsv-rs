@@ -64,39 +64,46 @@ impl BasketDefinitionData {
     }
 
     /// Sets the icon URL.
+    #[must_use]
     pub fn with_icon_url(mut self, url: impl Into<String>) -> Self {
         self.icon_url = url.into();
         self
     }
 
     /// Sets the description.
+    #[must_use]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = desc.into();
         self
     }
 
     /// Sets the documentation URL.
+    #[must_use]
     pub fn with_documentation_url(mut self, url: impl Into<String>) -> Self {
         self.documentation_url = url.into();
         self
     }
 
     /// Returns the identifier for this definition.
+    #[must_use]
     pub fn identifier(&self) -> &str {
         &self.basket_id
     }
 
     /// Returns the definition type.
+    #[must_use]
     pub fn get_definition_type(&self) -> DefinitionType {
         DefinitionType::Basket
     }
 
     /// Returns the registry operator.
+    #[must_use]
     pub fn get_registry_operator(&self) -> &str {
         &self.registry_operator
     }
 
     /// Builds PushDrop fields for this definition.
+    #[must_use]
     pub fn to_pushdrop_fields(&self, registry_operator: &str) -> Vec<Vec<u8>> {
         texts_as_fields(&[
             &self.basket_id,
@@ -189,18 +196,21 @@ impl ProtocolDefinitionData {
     }
 
     /// Sets the icon URL.
+    #[must_use]
     pub fn with_icon_url(mut self, url: impl Into<String>) -> Self {
         self.icon_url = url.into();
         self
     }
 
     /// Sets the description.
+    #[must_use]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = desc.into();
         self
     }
 
     /// Sets the documentation URL.
+    #[must_use]
     pub fn with_documentation_url(mut self, url: impl Into<String>) -> Self {
         self.documentation_url = url.into();
         self
@@ -208,6 +218,7 @@ impl ProtocolDefinitionData {
 
     /// Returns the identifier for this definition.
     /// Format: `[securityLevel, "protocolName"]`
+    #[must_use]
     pub fn identifier(&self) -> String {
         format!(
             "[{}, \"{}\"]",
@@ -216,11 +227,13 @@ impl ProtocolDefinitionData {
     }
 
     /// Returns the definition type.
+    #[must_use]
     pub fn get_definition_type(&self) -> DefinitionType {
         DefinitionType::Protocol
     }
 
     /// Returns the registry operator.
+    #[must_use]
     pub fn get_registry_operator(&self) -> &str {
         &self.registry_operator
     }
@@ -358,12 +371,14 @@ impl CertificateFieldDescriptor {
     }
 
     /// Sets the description.
+    #[must_use]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = desc.into();
         self
     }
 
     /// Sets the field icon.
+    #[must_use]
     pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
         self.field_icon = icon.into();
         self
@@ -433,24 +448,28 @@ impl CertificateDefinitionData {
     }
 
     /// Sets the icon URL.
+    #[must_use]
     pub fn with_icon_url(mut self, url: impl Into<String>) -> Self {
         self.icon_url = url.into();
         self
     }
 
     /// Sets the description.
+    #[must_use]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = desc.into();
         self
     }
 
     /// Sets the documentation URL.
+    #[must_use]
     pub fn with_documentation_url(mut self, url: impl Into<String>) -> Self {
         self.documentation_url = url.into();
         self
     }
 
     /// Adds a field descriptor.
+    #[must_use]
     pub fn with_field(
         mut self,
         name: impl Into<String>,
