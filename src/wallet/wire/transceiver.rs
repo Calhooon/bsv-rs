@@ -46,6 +46,24 @@ pub(super) fn frame_error(code: u8, message: String) -> Error {
 /// The transceiver serializes wallet method calls into binary messages,
 /// transmits them over the wire, and deserializes the responses.
 ///
+/// # Errors
+///
+/// Every call takes one path, whose errors each method's section names as
+/// the call path's errors: an originator the reference's validator refuses,
+/// [`Error::WalletRefusal`] of class `InvalidParameter`; for the calls that
+/// check their answer against the request, a request whose `tags`,
+/// `certifiers`, `types`, `fieldsToReveal` or options' `sendWith` or
+/// `knownTxids` hold more than 1,000,000 entries, [`Error::WalletError`]
+/// before a byte is sent; a request frame over
+/// 256 MiB or an answer over 256 MiB, [`Error::WalletError`]; the transport's
+/// own error, as [`WalletWire::transmit_to_wallet`] returns it; an answer
+/// that is empty, ends inside its error frame, carries a length above
+/// `2^53 - 1` or an error message that is not UTF-8, [`Error::WalletError`] (and
+/// [`Error::NonCanonicalVarInt`] for a length not written in its shortest
+/// form); and an error frame, [`Error::WalletRefusal`] of the class its code,
+/// 2 to 8, names, with its words, or [`Error::WalletError`] naming the code
+/// for code 1 or a code no class names.
+///
 /// # Example
 ///
 /// ```rust,ignore
@@ -142,6 +160,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     // =========================================================================
 
     /// Gets a public key from the wallet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent, and for an answer shorter than the key's 33 bytes; and
+    /// the call path's errors (the type's doc).
     pub async fn get_public_key(
         &self,
         args: GetPublicKeyArgs,
@@ -187,6 +211,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Encrypts data using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent; and the call path's errors (the type's doc).
     pub async fn encrypt(
         &self,
         args: EncryptArgs,
@@ -216,6 +245,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Decrypts data using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent; and the call path's errors (the type's doc).
     pub async fn decrypt(
         &self,
         args: DecryptArgs,
@@ -245,6 +279,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Creates an HMAC using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent, and, in the reference's words, for an answer that is not
+    /// 32 bytes; and the call path's errors (the type's doc).
     pub async fn create_hmac(
         &self,
         args: CreateHmacArgs,
@@ -276,6 +316,13 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Verifies an HMAC using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent, and, in the reference's words, for an answer that is not
+    /// empty; and the call path's errors (the type's doc). A tag the wallet
+    /// does not verify comes back as an error frame, not as `valid: false`.
     pub async fn verify_hmac(
         &self,
         args: VerifyHmacArgs,
@@ -309,6 +356,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Creates a signature using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent, and in the reference's words for `data` and
+    /// `hash_to_directly_sign` both given or both absent;
+    /// [`Error::WalletError`] for an answer the reference's result rules refuse
+    /// as a signature; and the call path's errors (the type's doc).
     pub async fn create_signature(
         &self,
         args: CreateSignatureArgs,
@@ -343,6 +398,16 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Verifies a signature using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `privileged_reason` over 127 bytes, before
+    /// a byte is sent, and in the reference's words for `data` and
+    /// `hash_to_directly_verify` both given or both absent;
+    /// [`Error::WalletError`], in the reference's words, for an answer that is
+    /// not empty; and the call path's errors (the type's doc). A signature the
+    /// wallet does not verify comes back as an error frame, not as
+    /// `valid: false`.
     pub async fn verify_signature(
         &self,
         args: VerifySignatureArgs,
@@ -384,6 +449,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Checks if the wallet is authenticated.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`], in the reference's words, for an answer that is
+    /// not exactly one byte, 0 or 1; and the call path's errors (the type's
+    /// doc).
     pub async fn is_authenticated(&self, originator: Option<&str>) -> Result<bool, Error> {
         let response = self
             .transmit(WalletCall::IsAuthenticated, originator, &[])
@@ -398,6 +469,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Gets the current block height.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`], in the reference's words, for an answer whose
+    /// varint is short, above `2^53 - 1`, followed by more bytes, or a height
+    /// outside 1 to `u32::MAX`; [`Error::NonCanonicalVarInt`] for a varint not
+    /// written in its shortest form; and the call path's errors (the type's
+    /// doc).
     pub async fn get_height(&self, originator: Option<&str>) -> Result<u64, Error> {
         let response = self
             .transmit(WalletCall::GetHeight, originator, &[])
@@ -410,6 +489,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     /// Gets the network the wallet is connected to.
     ///
     /// Go uses single byte: 0x00=mainnet, 0x01=testnet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`], in the reference's words, for an answer that is
+    /// not exactly one byte, 0 or 1; and the call path's errors (the type's
+    /// doc).
     pub async fn get_network(&self, originator: Option<&str>) -> Result<Network, Error> {
         let response = self
             .transmit(WalletCall::GetNetwork, originator, &[])
@@ -429,6 +514,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     /// Gets the wallet version.
     ///
     /// Go writes raw UTF-8 bytes with NO length prefix.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for an answer that is not UTF-8; and the call
+    /// path's errors (the type's doc).
     pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error> {
         let response = self
             .transmit(WalletCall::GetVersion, originator, &[])

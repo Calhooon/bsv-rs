@@ -101,6 +101,13 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     ///
     /// Above 256 MiB, returns `Err(Error::WalletError(..))` before decoding.
     /// The reference throws outside its catch (`WalletWireProcessor.ts:248-274`, `ts-stack@edf6e03`, #505).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`],
+    /// `Wallet Wire request exceeds the maximum permitted size`, for a message
+    /// over 256 MiB, as said above. Every other refusal, of the request or of
+    /// the wallet, is an error frame in the `Ok` answer.
     pub async fn process_message(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         wire_request_length(message.len())?;
         let result = self.process_message_inner(message).await;

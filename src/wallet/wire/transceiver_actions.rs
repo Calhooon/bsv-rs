@@ -23,6 +23,16 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     // =========================================================================
 
     /// Creates a new transaction action.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, before a byte is
+    /// sent, for an `input_beef` over 256 MiB or not one complete BEEF
+    /// envelope; [`Error::WalletError`], in the reference's words, for an
+    /// answer whose presence flags are not 0 or 1, whose txid, transaction,
+    /// `noSendChange`, `sendWithResults` or signable transaction the reader
+    /// refuses, or that the reference's result rules refuse for the request
+    /// sent; the call path's errors (the type's doc).
     pub async fn create_action(
         &self,
         args: CreateActionArgs,
@@ -65,6 +75,15 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Signs a previously created transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `reference` that is not base64, before a
+    /// byte is sent, and, in the reference's words, for an answer whose
+    /// presence flags are not 0 or 1, whose txid, transaction or
+    /// `sendWithResults` the reader refuses, or that the reference's result
+    /// rules refuse for the request sent; the call path's errors (the type's
+    /// doc).
     pub async fn sign_action(
         &self,
         args: SignActionArgs,
@@ -122,6 +141,13 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Aborts an in-progress action.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a `reference` that is not base64, before a
+    /// byte is sent, and, in the reference's words, for an answer that is not
+    /// empty; the call path's errors (the type's doc), but for an error frame
+    /// of code 8 (`abortRefused`), which is `aborted: false` and no error.
     pub async fn abort_action(
         &self,
         args: AbortActionArgs,
@@ -148,6 +174,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Lists wallet actions (transactions).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`], in the reference's words, for an answer whose
+    /// total is above `u32::MAX`, that holds more actions than `limit` (10 when
+    /// absent) or than its total, or whose action the reader refuses
+    /// ([`WireReader::read_wallet_action`]); the call path's errors (the type's
+    /// doc).
     pub async fn list_actions(
         &self,
         args: ListActionsArgs,
@@ -186,6 +220,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Internalizes an external transaction.
+    ///
+    /// # Errors
+    ///
+    /// The argument refusals of
+    /// [`validate_internalize_action_args`](crate::wallet::validation::validate_internalize_action_args),
+    /// before a byte is sent; [`Error::InvalidHex`] for a sender identity key
+    /// that is not hex and [`Error::WalletError`] for a derivation prefix or
+    /// suffix that is not base64; the call path's errors (the type's doc).
     pub async fn internalize_action(
         &self,
         args: InternalizeActionArgs,
@@ -250,6 +292,19 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     // =========================================================================
 
     /// Lists wallet outputs.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter` for a `limit` of 0
+    /// or above 10,000, and [`Error::WalletError`] naming `offset` for an
+    /// `offset` below -1, each before a byte is sent; [`Error::WalletError`], in
+    /// the reference's words, for an answer whose total the reader refuses (a count
+    /// above `u32::MAX`; a balance query's total may be any 64-bit value),
+    /// whose BEEF or output the reader refuses
+    /// ([`WireReader::read_wallet_output`]), that holds more outputs than
+    /// `limit` (10 when absent) or than its total, or that the reference's
+    /// result rules refuse for the request sent; the call path's errors (the
+    /// type's doc).
     pub async fn list_outputs(
         &self,
         args: ListOutputsArgs,
@@ -303,6 +358,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Relinquishes an output from a basket.
+    ///
+    /// # Errors
+    ///
+    /// The call path's errors (the type's doc).
     pub async fn relinquish_output(
         &self,
         args: RelinquishOutputArgs,

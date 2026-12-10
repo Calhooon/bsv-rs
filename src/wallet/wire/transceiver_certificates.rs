@@ -18,6 +18,21 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     // =========================================================================
 
     /// Acquires a certificate.
+    ///
+    /// # Errors
+    ///
+    /// Before a byte is sent: [`Error::WalletError`] for a field named
+    /// `__proto__`, `constructor` or `prototype`, a type, serial number or
+    /// keyring value that is not base64, a direct acquisition without its
+    /// serial number or signature, an issuance without its certifier URL, a
+    /// revocation outpoint that is not `<txid>.<vout>`, and a
+    /// `privileged_reason` over 127 bytes; [`Error::InvalidHex`] for a
+    /// certifier, a signature or the revocation outpoint's txid that is not
+    /// hex. Then [`Error::WalletError`] for
+    /// an answer the certificate reader refuses
+    /// ([`WireReader::read_wallet_certificate`]) or the reference's result
+    /// rules refuse for the request sent; the call path's errors (the type's
+    /// doc).
     pub async fn acquire_certificate(
         &self,
         args: AcquireCertificateArgs,
@@ -66,6 +81,19 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Lists certificates.
+    ///
+    /// # Errors
+    ///
+    /// Before a byte is sent: [`Error::WalletRefusal`] of class
+    /// `InvalidParameter` for a `limit` of 0 or above 10,000;
+    /// [`Error::InvalidHex`] for a certifier that is not hex;
+    /// [`Error::WalletError`] for a type that is not base64 and a
+    /// `privileged_reason` over 127 bytes. Then [`Error::WalletError`], in the
+    /// reference's words, for an answer whose total is above `u32::MAX`, that
+    /// holds more certificates than `limit` (10 when absent) or than its total,
+    /// whose certificate, keyring or verifier the reader refuses, or that the
+    /// reference's result rules refuse for the request sent; the call path's
+    /// errors (the type's doc).
     pub async fn list_certificates(
         &self,
         args: ListCertificatesArgs,
@@ -119,6 +147,18 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Proves a certificate.
+    ///
+    /// # Errors
+    ///
+    /// Before a byte is sent: [`Error::WalletRefusal`] of class
+    /// `InvalidParameter` for an unsafe field name; [`Error::WalletError`] for
+    /// a type or serial number that is not base64, a revocation outpoint that
+    /// is not `<txid>.<vout>` and a `privileged_reason` over 127 bytes;
+    /// [`Error::InvalidHex`] for a subject, certifier, signature, verifier or
+    /// revocation outpoint's txid that is not hex. Then [`Error::WalletError`], in the transceiver's
+    /// words, for an answer whose keyring the reader refuses or that the
+    /// reference's result rules refuse for the request sent; the call path's
+    /// errors (the type's doc).
     pub async fn prove_certificate(
         &self,
         args: ProveCertificateArgs,
@@ -145,6 +185,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Relinquishes a certificate.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`] for a type or serial number that is not base64
+    /// and [`Error::InvalidHex`] for a certifier that is not hex, before a byte
+    /// is sent; the call path's errors (the type's doc).
     pub async fn relinquish_certificate(
         &self,
         args: RelinquishCertificateArgs,
@@ -181,6 +227,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     // =========================================================================
 
     /// Gets a block header for a given height.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`], in the reference's words, for an answer that is
+    /// not 80 bytes; the call path's errors (the type's doc).
     pub async fn get_header(
         &self,
         args: GetHeaderArgs,
@@ -204,6 +255,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Waits for authentication.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`], in the reference's words, for an answer that is
+    /// not empty; the call path's errors (the type's doc).
     pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error> {
         let response = self
             .transmit(WalletCall::WaitForAuthentication, originator, &[])
