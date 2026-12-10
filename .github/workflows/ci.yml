@@ -243,8 +243,8 @@ jobs:
     # pull-requests: read for the label read below (#886); release.yml's call grants the same,
     # a nested job asking more than its caller grants never starts (RELEASING.md step 22)
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # the checkout
+      pull-requests: read # the label read below
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -473,8 +473,8 @@ jobs:
     # pull-requests: read for the label read below (cut 4, docs/lanes/ci-speed-4.md); release.yml's
     # call grants the same, a nested job asking more than its caller grants never starts
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # the checkout
+      pull-requests: read # the label read below
     # Speed round 1, cut 1 (docs/lanes/ci-speed-1.md): no debuginfo and no incremental state in
     # the job's builds (env, so a developer's `cargo test` keeps both); a panic keeps its
     # file:line (std::panic::Location is data, not debuginfo), a backtrace's frames lose theirs.
@@ -701,9 +701,11 @@ jobs:
       - name: Check the reached set within the whole
         if: github.event_name == 'pull_request' && steps.plan.outputs.build == 'true'
         shell: bash
+        env:
+          PLAN_FILE: ${{ steps.plan.outputs.file }}
         run: |
           cargo metadata --no-deps --format-version 1 > "$RUNNER_TEMP/metadata.json"
-          python3 -B .github/scripts/affected_tests.py check --plan "${{ steps.plan.outputs.file }}" --metadata "$RUNNER_TEMP/metadata.json"
+          python3 -B .github/scripts/affected_tests.py check --plan "$PLAN_FILE" --metadata "$RUNNER_TEMP/metadata.json"
 
       - name: Run unit tests
         if: steps.plan.outputs.lib == 'true'
@@ -1024,8 +1026,8 @@ jobs:
     # pull-requests: read for the landing commit's read of the queued pull request; release.yml's
     # call grants the same, a nested job asking more than its caller grants never starts
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # the checkout
+      pull-requests: read # the landing commit's read of the queued pull request
     env:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
       # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
@@ -1183,10 +1185,13 @@ jobs:
       # tracked shell file is one of the two paths it names, tests/arch_ci_lines.rs); and every
       # `uses:` of every workflow pinned by a full commit id with its version beside it; and
       # zizmor 1.33.1, the workflow security scanner, the wheel .github/zizmor-requirements.txt
-      # pins by its sha256, offline, with two of its audits adopted, the two
+      # pins by its sha256, offline, with five of its audits adopted, the five
       # ZIZMOR_AUDITS names: excessive-permissions (what a workflow grants to all its jobs,
-      # write-all and permissions left to the default) and artipacked (a checkout that persists
-      # its credentials). A finding of either fails the step; a suppression is a
+      # write-all and permissions left to the default), artipacked (a checkout that persists
+      # its credentials), template-injection (an expression expanded inside a `run:` block, read
+      # instead from the step's `env:`), concurrency-limits (a workflow with no `concurrency:`)
+      # and undocumented-permissions (a permission with no comment saying what needs it). A
+      # finding of any fails the step; a suppression is a
       # `# zizmor: ignore[<audit>]` comment on its line with its reason, and a row of the set
       # tests/arch_ci_lines.rs pins, naming its file, its audit and its reason. The node oracle
       # judge's two workflows (sibling-run.yml, sibling-judge.yml) are not read by zizmor: a
@@ -1201,7 +1206,7 @@ jobs:
           ACTIONLINT_SHA256: 454800bd4f854592bcfe79b161f71d56e35940eb7016e48a26dd356adc9d400a
           SHELLCHECK_VERSION: 0.11.0
           SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
-          ZIZMOR_AUDITS: artipacked excessive-permissions
+          ZIZMOR_AUDITS: artipacked concurrency-limits excessive-permissions template-injection undocumented-permissions
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS workflows"; else echo "FAIL workflows"; fi' EXIT
           set -euo pipefail
@@ -1527,9 +1532,11 @@ jobs:
 
       - name: sibling
         shell: bash
+        env:
+          PIN: ${{ steps.pin.outputs.sibling }}
         run: |
           set -euo pipefail
-          test "$(git -C sibling rev-parse HEAD)" = "${{ steps.pin.outputs.sibling }}"
+          test "$(git -C sibling rev-parse HEAD)" = "$PIN"
           set +e
           python3 -B .github/scripts/sibling_harness.py run --tree . --sibling sibling \
             --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \

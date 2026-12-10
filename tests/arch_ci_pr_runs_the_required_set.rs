@@ -1714,9 +1714,11 @@ const SIBLING_JOB: &str = r##"  sibling:
 
       - name: sibling
         shell: bash
+        env:
+          PIN: ${{ steps.pin.outputs.sibling }}
         run: |
           set -euo pipefail
-          test "$(git -C sibling rev-parse HEAD)" = "${{ steps.pin.outputs.sibling }}"
+          test "$(git -C sibling rev-parse HEAD)" = "$PIN"
           set +e
           python3 -B .github/scripts/sibling_harness.py run --tree . --sibling sibling \
             --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \
@@ -2526,7 +2528,7 @@ fn the_sibling_job_and_what_it_inherits_are_pinned_whole_97() {
         ("the sibling checkout's ref changed", "          ref: ${{ steps.pin.outputs.sibling }}\n", "          ref: main\n".into()),
         ("the pin back in the job's env", pin, format!("{pin}      SIBLING_PIN: 1c051eaef1077cc95e5d1618686d5efacc4aa097\n")),
         ("the pin's file check loosened", "          [[ \"$pin\" =~ ^[0-9a-f]{40}$ ]]\n", "          [[ \"$pin\" =~ ^[0-9a-fA-F]+$ ]]\n".into()),
-        ("the pin step dropped from the judging step's comparison", "          test \"$(git -C sibling rev-parse HEAD)\" = \"${{ steps.pin.outputs.sibling }}\"\n", "".into()),
+        ("the pin step dropped from the judging step's comparison", "          test \"$(git -C sibling rev-parse HEAD)\" = \"$PIN\"\n", "".into()),
         ("a step after the judging one on failure()", "          exit \"$rc\"\n", "          exit \"$rc\"\n\n      - name: rescue\n        if: failure()\n        run: exit 0\n".into()),
         ("timeout-minutes: 0", at_runs_on, job_key("    timeout-minutes: 0\n")),
         ("runs-on changed", at_runs_on, at_runs_on.replace("ubuntu-latest", "self-hosted")),

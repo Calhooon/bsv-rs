@@ -10,7 +10,7 @@ name: Release checks
 # (`attest`) and the publish stay in release.yml, which a tag alone starts. A workflow GitHub
 # dispatches must be on the default branch, so this file's own dispatch serves once it is
 # there; until then docs.yml's dispatch is the door.
-on:
+on: # zizmor: ignore[concurrency-limits] a called run holds its caller's group, and a group here could cancel a queued call and fail the caller
   workflow_call:
     inputs:
       tag:

@@ -112,7 +112,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: write # the dispatch of ci.yml on main
     steps:
       - name: Dispatch ci.yml on main
         env:
@@ -139,7 +139,7 @@ jobs:
     # four when attempt 1 flags a row, #1107)
     timeout-minutes: 120
     permissions:
-      actions: write
+      actions: write # the dispatch of bench.yml and the watch of its run
     steps:
       - name: Dispatch bench.yml on the line, wait for that run and read its conclusion
         env:
@@ -222,9 +222,8 @@ jobs:
     # 20 since #663: the entries' check builds cargo-mutants from its source
     timeout-minutes: 20
     permissions:
-      contents: read
-      # The record the night carries from is a run artifact, read through the API.
-      actions: read
+      contents: read # the checkout
+      actions: read # the record the night carries from, a run artifact read through the API
     outputs:
       commit: ${{ steps.source.outputs.commit }}
       mode: ${{ steps.plan.outputs.mode }}
@@ -990,8 +989,8 @@ jobs:
     if: ${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
     timeout-minutes: 45
     permissions:
-      contents: read
-      issues: write
+      contents: read # the checkout
+      issues: write # the last step opens or comments on the night's fuzz issue
     strategy:
       fail-fast: false
       # The plan's figure for the stage after the last shard (#791: 40 inside the
@@ -1104,9 +1103,11 @@ jobs:
         run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked --root "$RUNNER_TEMP/tools"
 
       - name: Build the target
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           export PATH="$RUNNER_TEMP/tools/bin:$PATH"
-          cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "${{ matrix.target }}"
+          cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET"
 
       # FUZZ_MINUTES from the checked-in corpus (cut 7). New entries are
       # written to $RUNNER_TEMP/new (the leading corpus directory); a failure's
@@ -1117,11 +1118,13 @@ jobs:
       # its bytes in hex or base64 among it).
       - name: Fuzz for the night's budget
         id: fuzz
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           export PATH="$RUNNER_TEMP/tools/bin:$PATH"
-          mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/artifacts" "fuzz/corpus/${{ matrix.target }}"
+          mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/artifacts" "fuzz/corpus/$TARGET"
           status=0
-          cargo fuzz run -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "${{ matrix.target }}" "$RUNNER_TEMP/new" "fuzz/corpus/${{ matrix.target }}" -- \
+          cargo fuzz run -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET" "$RUNNER_TEMP/new" "fuzz/corpus/$TARGET" -- \
             -fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60)) \
             -artifact_prefix="$RUNNER_TEMP/artifacts/" > "$RUNNER_TEMP/fuzz.log" 2>&1 || status=$?
           if [ -z "$(find "$RUNNER_TEMP/artifacts" -type f -print -quit)" ]; then clean=true; else clean=false; fi

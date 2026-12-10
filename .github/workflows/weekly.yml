@@ -45,7 +45,7 @@ jobs:
     # the wait gives up at 25 minutes, inside the job's 30, and the next job follows anyway
     timeout-minutes: 30
     permissions:
-      actions: write
+      actions: write # the dispatch of docs.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -118,7 +118,7 @@ jobs:
     # the wait gives up at 25 minutes, inside the job's 30, and the next job follows anyway
     timeout-minutes: 30
     permissions:
-      actions: write
+      actions: write # the dispatch of machete.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -191,7 +191,7 @@ jobs:
     # the wait gives up at 40 minutes, inside the job's 45, and the next job follows anyway
     timeout-minutes: 45
     permissions:
-      actions: write
+      actions: write # the dispatch of msrv.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -264,7 +264,7 @@ jobs:
     # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
     timeout-minutes: 60
     permissions:
-      actions: write
+      actions: write # the dispatch of features.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -337,7 +337,7 @@ jobs:
     # the wait gives up at 85 minutes, inside the job's 90, and the next job follows anyway
     timeout-minutes: 90
     permissions:
-      actions: write
+      actions: write # the dispatch of ci.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -410,7 +410,7 @@ jobs:
     # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
     timeout-minutes: 60
     permissions:
-      actions: write
+      actions: write # the dispatch of bench.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -487,7 +487,7 @@ jobs:
     # runner that never arrives ends here as `in progress`, never as a longer wait
     timeout-minutes: 80
     permissions:
-      actions: write
+      actions: write # the dispatch of macos-arm64.yml and the watch of its run
     outputs:
       run: ${{ steps.watch.outputs.run }}
       conclusion: ${{ steps.watch.outputs.conclusion }}
@@ -563,7 +563,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      issues: write
+      issues: write # the step opens, rewrites or closes the weekly issue
     steps:
       - name: Open, rewrite or close the issue of the line
         env:

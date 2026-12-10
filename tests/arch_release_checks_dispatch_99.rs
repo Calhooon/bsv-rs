@@ -31,10 +31,11 @@ fn workflow(name: &str) -> String {
     fs::read_to_string(path).expect(name)
 }
 
-/// The lines of a top-level block (`on:`, `jobs:`) up to the next top-level key.
+/// The lines of a top-level block (`on:`, `jobs:`) up to the next top-level key, the key's line
+/// read with its comment (a zizmor suppression, #1340) set aside, as YAML does.
 fn block<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
     text.lines()
-        .skip_while(|l| *l != format!("{key}:"))
+        .skip_while(|l| l.split_once(" #").map_or(*l, |(v, _)| v) != format!("{key}:"))
         .skip(1)
         .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('#'))
         .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))

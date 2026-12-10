@@ -513,7 +513,8 @@ fn attest_errors(text: &str) -> Vec<String> {
         .skip_while(|l| *l != "    permissions:")
         .skip(1)
         .take_while(|l| l.starts_with("      "))
-        .map(str::trim)
+        // a permission's comment (what needs it, #1340) set aside
+        .map(|l| l.split_once(" #").map_or(l, |(v, _)| v).trim())
         .collect();
     if permissions != ["contents: read", "id-token: write", "attestations: write"] {
         errors.push(format!(
@@ -786,10 +787,10 @@ fn the_package_and_its_sbom_are_signed_before_the_publish_99() {
     let text = release();
     assert_eq!(attest_errors(&text), Vec::<String>::new());
     for (from, to, needle) in [
-        ("      attestations: write\n", "", "its permissions are"),
+        ("      attestations: write # the two attestations, of the package and of its SBOM\n", "", "its permissions are"),
         (
-            "      attestations: write\n",
-            "      attestations: write\n      contents: write\n",
+            "      attestations: write # the two attestations, of the package and of its SBOM\n",
+            "      attestations: write # the two attestations, of the package and of its SBOM\n      contents: write\n",
             "its permissions are",
         ),
         // signed before ci and the other gates are green

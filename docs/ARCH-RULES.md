@@ -309,9 +309,12 @@ front-pages (`.github/scripts/test_front_pages.py` and `test_changelog_breaks.py
 its harness, `.github/scripts/test_sibling_*.py`), workflows (#1340: actionlint with
 shellcheck reading every `run:` block, the same shellcheck over the repository's own
 shell scripts, every tracked shell file one of the paths it names, every action
-pinned by a full commit id, and zizmor with two audits adopted, a checkout that persists
-its credentials and what a workflow grants to all its jobs, `write-all` and permissions left to the default,
-both held for every workflow, the judge's two among them, by
+pinned by a full commit id, and zizmor with the five audits of `ZIZMOR_AUDITS` adopted (a
+checkout that persists its credentials, a workflow with no `concurrency:`, what a workflow
+grants to all its jobs, `write-all` and permissions left to the default, an expression
+expanded inside a `run:` block, and a permission but `contents: read` with no comment saying
+what needs it); the first and the third are also held for every workflow, the judge's two
+among them, by
 `no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340`), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, landing commit (a group of `main`'s merge
 queue held to one commit, `.github/scripts/landing_commit.py`), Documentation,

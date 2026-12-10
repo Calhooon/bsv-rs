@@ -521,8 +521,11 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
             if text.contains(&format!("\n{key}")) {
                 continue;
             }
+            // after the `on:` line, a comment on it (a suppression, #1340) or none
             let copy = planted(&files, name, |t| {
-                t.replacen("\non:\n", &format!("\non:\n{event}\n"), 1)
+                let at = t.find("\non:").expect("on") + 1;
+                let end = at + t[at..].find('\n').expect("a line") + 1;
+                format!("{}{event}\n{}", &t[..end], &t[end..])
             });
             refused_by(&set_errors(&copy), "TRIGGERS");
             planted_triggers += 1;
@@ -544,7 +547,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 34] = [
+const GROUPS: [(&str, &str, &str); 36] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -557,6 +560,8 @@ const GROUPS: [(&str, &str, &str); 34] = [
     ("docs.yml", "concurrency/group", "docs-${{ github.event_name }}-${{ github.ref }}"),
     ("features.yml", "concurrency/cancel-in-progress", "false"),
     ("features.yml", "concurrency/group", "features-${{ github.event_name }}-${{ github.ref }}"),
+    ("front-pages.yml", "concurrency/cancel-in-progress", "false"),
+    ("front-pages.yml", "concurrency/group", "front-pages-${{ github.ref }}"),
     ("machete.yml", "concurrency/cancel-in-progress", "false"),
     ("machete.yml", "concurrency/group", "machete-${{ github.event_name }}-${{ github.ref }}"),
     ("macos-arm64.yml", "concurrency/cancel-in-progress", "false"),
@@ -1195,7 +1200,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 639] = [
+static EXPRESSIONS: [(&str, &str, &str); 638] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1384,7 +1389,7 @@ static EXPRESSIONS: [(&str, &str, &str); 639] = [
     ("ci.yml", "jobs/sibling/steps/[3]/with/ref", "${{ steps.pin.outputs.sibling }}"),
     ("ci.yml", "jobs/sibling/steps/[3]/with/repository", "${{ env.SIBLING_REPOSITORY }}"),
     ("ci.yml", "jobs/sibling/steps/[5]/with/save-if", "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}"),
-    ("ci.yml", "jobs/sibling/steps/[6]/run", "${{ steps.pin.outputs.sibling }}"),
+    ("ci.yml", "jobs/sibling/steps/[6]/env/PIN", "${{ steps.pin.outputs.sibling }}"),
     ("ci.yml", "jobs/test/runs-on", "${{ matrix.os }}"),
     ("ci.yml", "jobs/test/steps/[10]/if", "steps.plan.outputs.lib == 'true'"),
     ("ci.yml", "jobs/test/steps/[11]/if", "steps.plan.outputs.whole == 'true'"),
@@ -1408,8 +1413,8 @@ static EXPRESSIONS: [(&str, &str, &str); 639] = [
     ("ci.yml", "jobs/test/steps/[6]/if", "steps.plan.outputs.build == 'true'"),
     ("ci.yml", "jobs/test/steps/[6]/with/save-if", "${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') }}"),
     ("ci.yml", "jobs/test/steps/[7]/if", "steps.plan.outputs.build == 'true'"),
+    ("ci.yml", "jobs/test/steps/[8]/env/PLAN_FILE", "${{ steps.plan.outputs.file }}"),
     ("ci.yml", "jobs/test/steps/[8]/if", "github.event_name == 'pull_request' && steps.plan.outputs.build == 'true'"),
-    ("ci.yml", "jobs/test/steps/[8]/run", "${{ steps.plan.outputs.file }}"),
     ("ci.yml", "jobs/test/steps/[9]/if", "steps.plan.outputs.lib == 'true'"),
     ("ci.yml", "jobs/test/strategy/matrix/os", "${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"ubuntu-latest\", \"macos-15-intel\", \"windows-latest\"]' || '[\"ubuntu-latest\"]') }}"),
     ("ci.yml", "jobs/test/strategy/matrix/rust", "${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"stable\", \"beta\"]' || '[\"stable\"]') }}"),
@@ -1429,6 +1434,7 @@ static EXPRESSIONS: [(&str, &str, &str); 639] = [
     ("features.yml", "jobs/wasm32-slices/env/SLICE_NAME", "${{ matrix.consumer }}"),
     ("features.yml", "jobs/wasm32-slices/name", "${{ matrix.consumer }}"),
     ("features.yml", "jobs/wasm32-slices/steps/[7]/with/name", "${{ matrix.consumer }}"),
+    ("front-pages.yml", "concurrency/group", "${{ github.ref }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/WAIT", "${{ inputs.wait }}"),
     ("machete.yml", "concurrency/group", "${{ github.event_name }}"),
@@ -1452,10 +1458,8 @@ static EXPRESSIONS: [(&str, &str, &str); 639] = [
     ("nightly.yml", "jobs/fuzz/name", "${{ matrix.target }}"),
     ("nightly.yml", "jobs/fuzz/steps/[0]/with/ref", "${{ needs.source.outputs.commit }}"),
     ("nightly.yml", "jobs/fuzz/steps/[1]/with/toolchain", "${{ env.FUZZ_TOOLCHAIN }}"),
-    ("nightly.yml", "jobs/fuzz/steps/[3]/run", "${{ matrix.target }}"),
-    ("nightly.yml", "jobs/fuzz/steps/[4]/run", "${{ matrix.target }}"),
-    ("nightly.yml", "jobs/fuzz/steps/[4]/run", "${{ matrix.target }}"),
-    ("nightly.yml", "jobs/fuzz/steps/[4]/run", "${{ matrix.target }}"),
+    ("nightly.yml", "jobs/fuzz/steps/[3]/env/TARGET", "${{ matrix.target }}"),
+    ("nightly.yml", "jobs/fuzz/steps/[4]/env/TARGET", "${{ matrix.target }}"),
     ("nightly.yml", "jobs/fuzz/steps/[5]/if", "always() && steps.fuzz.outputs.clean == 'true'"),
     ("nightly.yml", "jobs/fuzz/steps/[5]/with/name", "${{ matrix.target }}"),
     ("nightly.yml", "jobs/fuzz/steps/[5]/with/path", "${{ runner.temp }}"),
@@ -1891,7 +1895,7 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("ci.yml", "jobs/dependents-plan", "71ecfabb7a290f99"),
     ("nightly.yml", "jobs/bench", "631262bcd6997126"),
     ("nightly.yml", "jobs/ci-full-main", "28646584ec217c4f"),
-    ("nightly.yml", "jobs/fuzz", "31875c387f423092"),
+    ("nightly.yml", "jobs/fuzz", "46c6c451db71a9b7"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "2e50ff7811371de6"),

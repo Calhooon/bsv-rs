@@ -84,7 +84,8 @@ const TAG_BASELINE: &str = r#"baseline="$(stable_baseline "$(git rev-parse HEAD^
 const PATCH_ASKED: &str = r#"if [ "$(stable_release_type "$version" "$baseline")" = patch ]; then"#;
 const PATCH_HOLD: &str = "release_type=(--release-type patch)";
 const TAG_CHECK: &str = r#""$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}"#;
-const PERMISSIONS: &str = "    permissions:\n      contents: read\n      pull-requests: read\n";
+const PERMISSIONS: &str =
+    "    permissions:\n      contents: read # the checkout\n      pull-requests: read # the label read below\n";
 /// The step that runs the tool, whole: from its `name:` to the last line of its `run:` block,
 /// as it stands in `ci.yml` after the step's `      - `. A change to the step is a change here,
 /// read by whoever reviews it.
@@ -178,8 +179,8 @@ const JOB_HEAD: &str = "  semver:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # the checkout
+      pull-requests: read # the label read below
     steps:";
 /// The opening line of each of the job's steps, in order.
 const STEP_HEADS: &[&str] = &[
@@ -914,7 +915,7 @@ fn the_checkout_the_steps_and_the_job_keys_are_pinned_whole_886() {
     let fetch = "          fetch-depth: 0\n";
     let check = "      - name: Check the public API against the base line's baseline\n";
     let first = "      - uses: actions/checkout@PINNED_COMMIT\n";
-    let permissions = "      pull-requests: read\n    steps:\n";
+    let permissions = "      pull-requests: read # the label read below\n    steps:\n";
     let last = "        run: |\n          echo \"docs-only: no API to check\"\n";
     let plants: Vec<(&str, &str, String, &str, &str)> = vec![
         (
@@ -976,7 +977,7 @@ fn the_checkout_the_steps_and_the_job_keys_are_pinned_whole_886() {
         (
             "a job-level `defaults:`",
             permissions,
-            "      pull-requests: read\n    defaults:\n      run:\n        shell: 'true {0}'\n    steps:\n".to_owned(),
+            "      pull-requests: read # the label read below\n    defaults:\n      run:\n        shell: 'true {0}'\n    steps:\n".to_owned(),
             HEAD_PINNED,
             "found `    defaults:`, pinned `    steps:`",
         ),
@@ -997,7 +998,7 @@ fn the_checkout_the_steps_and_the_job_keys_are_pinned_whole_886() {
         (
             "a permission added under the two",
             permissions,
-            "      pull-requests: read\n      actions: write\n    steps:\n".to_owned(),
+            "      pull-requests: read # the label read below\n      actions: write\n    steps:\n".to_owned(),
             HEAD_PINNED,
             "found `      actions: write`, pinned `    steps:`",
         ),

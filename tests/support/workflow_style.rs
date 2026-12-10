@@ -17,7 +17,8 @@
 //!   scalar closed on its line with no escape (`\` in double quotes, `''` in single quotes),
 //!   the empty mapping `{}`, a flow sequence closed on its line of plain words or quoted
 //!   scalars, or, for a key of [`PROSE_KEYS`] alone, a block scalar header `|` or `>` with an
-//!   optional chomping indicator and no indentation indicator; a trailing ` #` comment allowed;
+//!   optional chomping indicator and no indentation indicator; a trailing ` #` comment allowed,
+//!   and a key whose text after `: ` is a comment alone has no value on its line;
 //! - the lines of a block scalar's body are its own (blank, or indented past the key), and the
 //!   body ends at the first line that is not;
 //! - after a line whose value is on it, the next line is indented no deeper than that line's
@@ -91,8 +92,13 @@ pub(crate) fn value_form(value: &str) -> Result<bool, &'static str> {
     }
 }
 
-/// The value with a trailing ` #` comment removed, a quoted scalar read to its close first.
+/// The value with a trailing ` #` comment removed, a quoted scalar read to its close first. A
+/// value that opens with `#` is a comment whole (the space before it is the one after the key's
+/// colon, as in `on: # ...`), so the key has no value on its line and opens its block (#1340).
 pub(crate) fn strip_comment(value: &str) -> Result<&str, &'static str> {
+    if value.starts_with('#') {
+        return Ok("");
+    }
     if value.starts_with('"') || value.starts_with('\'') {
         let Some(end) = quoted_end(value) else {
             return Err(
