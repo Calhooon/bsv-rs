@@ -101,6 +101,64 @@ rule of `docs/SPEED-LOOP.md`, and names each slower row; a run that counted no
 target adds the line `NO TARGET COUNTED: ...`, so its `rows 0` is never read as
 a clean pass.
 
+A row whose callgrind count is zero is refused with a diagnostic: the
+binary's symbols of Criterion's `Bencher::iter*` frame (with any other name at
+each one's address), and the row run once more collecting everything, how many
+functions the tool named and could not name, the functions the toggle matches,
+the costliest functions and the tool's last words; then the binary's ELF
+header, program headers and sections with their addresses and sizes
+(`readelf -hlSW`), the linker and compilers its `.comment` names, its defined
+functions by symbol table against the functions the tool named and named by an
+address alone under each object, the tool's own trace of reading the binary's
+symbols (`valgrind -v --trace-symtab=yes`, its symbol records counted and its
+other lines printed), and for the costliest functions of the binary the tool
+could not name, the section and the symbol the file's own table gives at that
+address. The input `diagnose` (`-f diagnose=true`, off by default) prints the
+same diagnostic once, for each counted bench's opening row, on a row that
+counts, and moves no count.
+
+Every side's counted bench build is linked by one link layout, the input
+`link_layout` (the script's `--link-layout`), the same on every side:
+`system-linker`, the default, links with the system's linker in place of the
+toolchain's bundled one (`-C linker-features=-lld`); `unchanged` passes
+nothing, the build's own layout. The flags are added to `RUSTFLAGS` for that
+one build. Under one codegen unit, the build's own layout lost every row of
+`memory_bench` and `beef_payment` on hosted runners: the tool named none of
+the bench binary's functions (`???: named 0`), its trace of reading symbols
+held no line for the binary (`symbol records (rec() 0`), and each row was
+refused. The runs of 2026-12-10, each dispatched with `diagnose=true` on those
+two targets and on the bases `661a0003`, `28486fa9`, `9505b1e4`, `f8dc5860`
+and `2af307fd`, show this:
+
+- with each loadable segment on pages of its own (runs 48492793493,
+  48492818346, 48492831816, 48492844729, 48492857710), every side of every
+  run refused as above;
+- with the build's own layout (run 48492920464, base `661a0003`), the base and
+  its second count refused as above, while the head was read
+  (`(the binary): named 411`, two `rw_map` lines in the trace); a second run
+  of that layout on the same base (48501553692, the head at `aadf6c44`)
+  refused every side, the head's binary now laid out as the base's
+  (`RW 0x3a4d10 ...`, then `RW 0x3d5000`), so under the build's own layout a
+  side is read or not by how its own build happens to be laid out;
+- with the system linker (runs 48494067851, 48494085025, 48494101957,
+  48494119222, 48494135905), every side of every run counted, in Criterion's
+  own frame (`Memory/Encryption/aes_gcm_encrypt/64 bytes` at `661a0003`:
+  `instructions [3519, 3519]`, `(the binary): named 409`).
+
+In every build the tool left unread, the binary had two writable load
+segments and the first ended where the second began, in address and, to its
+page, in file offset (the build's own layout at `661a0003`:
+`RW 0x3a4d10 0x3a6d10 ... 0x0302f0`, then `RW 0x3d5000 0x3d7000`; with each
+segment on pages of its own, `RW 0x3a6000 0x3a6000 ... memsz 0x031000`, then
+`RW 0x3d7000 0x3d7000`); in every build it read, the second began inside a
+page (`0x3d8638`) or the binary had one writable segment (every build of the
+system linker, whose `.comment` names no LLD). Why the tool leaves such a
+binary unread is not shown here. The setting acts on the link alone: the link takes the same object files and
+places them, and a row's count moves only by what the link moves. The cell
+records the setting (`link_layout`; a cell that names none was linked
+unchanged), cells of two settings are refused in words that name both, and the
+comparison prints the layout it read under its heading.
+
 | bench | one timed operation |
 |---|---|
 | `beef_stream` | Read an entire 1,000,000-byte or 10,000,000-byte BEEF from a file, with script checks or with `verify_stream_structure` |

@@ -51,7 +51,20 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # and the counts hand the script's `measure` an empty setting for the word. The comparison's
 # heading says which build it read, and cells of two settings are refused.
 #
-#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>'] [-f narrow=true] [-f codegen_units=<n>|manifest]
+# A row whose count is zero is refused with the script's diagnostic of it: the binary's
+# layout, the linker that made it, its function symbols against the functions the tool named,
+# and the tool's own trace of reading them. The input `diagnose` (off by default) prints that
+# diagnostic once, for each counted bench's opening row, on a row that counts; it changes no
+# count.
+#
+# The input `link_layout` sets how every side's counted bench build is linked, the same on every
+# side, by the script's `measure`: `system-linker` (the default) links with the system's linker,
+# `unchanged` keeps the build's own layout, under which a side is read or not by how its own
+# build happens to be laid out: in two hosted runs of 2026-12-10 under one unit, one read the head
+# alone and the other no side (`benches/README.md`). Each acts on the link alone, never on an object file of the measured code; the comparison names the layout it
+# read, and cells of two layouts are refused.
+#
+#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>'] [-f narrow=true] [-f codegen_units=<n>|manifest] [-f diagnose=true] [-f link_layout=system-linker|unchanged]
 on:
   workflow_dispatch:
     inputs:
@@ -78,6 +91,19 @@ on:
         description: The codegen units of the bench profile both sides are built with, a whole number from 1 to 256, 1 by default and when sent empty; the word manifest builds as each commit's manifest sets it
         required: false
         default: '1'
+      diagnose:
+        description: Print the diagnostic of each counted bench's opening row once (the binary's layout, its linker and the tool's reading of its symbols), on a row that counts; it changes no count
+        required: false
+        type: boolean
+        default: false
+      link_layout:
+        description: How every side's counted bench build is linked, the same on every side - system-linker (the system's linker) or unchanged (the build's own layout, under which a side is read or not by how its build is laid out); it changes no object file of the measured code
+        required: false
+        type: choice
+        options:
+          - system-linker
+          - unchanged
+        default: system-linker
 
 # Every job names its own permissions, each `contents: read` alone.
 permissions: {}
@@ -190,6 +216,8 @@ jobs:
       BENCH: ${{ matrix.bench }}
       SIDE: ${{ matrix.side }}
       CODEGEN_UNITS: ${{ inputs.codegen_units }}
+      DIAGNOSE: ${{ inputs.diagnose && 'true' || 'false' }}
+      LINK_LAYOUT: ${{ inputs.link_layout }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       BSV_BENCH_ARTIFACT_DIR: ${{ github.workspace }}/bench-artifacts
       BSV_SCRIPT_CORPUS: ${{ github.workspace }}/corpus/corpus/seed
@@ -248,7 +276,7 @@ jobs:
           units="$CODEGEN_UNITS"
           if [[ "$units" == manifest ]]; then units=""; fi
           python3 -I -B ../guards/.github/scripts/speed_stage1.py measure --tree . --bench "$BENCH" \
-            --side "$SIDE" --sha "$SHA" --codegen-units "$units" --scratch "$RUNNER_TEMP/scratch" \
+            --side "$SIDE" --sha "$SHA" --codegen-units "$units" --diagnose "$DIAGNOSE" --link-layout "$LINK_LAYOUT" --scratch "$RUNNER_TEMP/scratch" \
             --output "$RUNNER_TEMP/cell/$BENCH-$SIDE.json"
 
       - name: Upload the cell

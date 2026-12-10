@@ -9,7 +9,10 @@
 //!   reach (`speed_stage1.py affected`), and the input `codegen_units`, one unit by default,
 //!   reaches the build of every side through the one `measure` line: the plan takes a whole
 //!   number or the word `manifest` (the build as each commit's manifest sets it) and nothing
-//!   else, and the counts hand `measure` an empty setting for the word;
+//!   else, and the counts hand `measure` an empty setting for the word; the input `diagnose`,
+//!   off by default, reaches `measure` through the same line, and so does the input
+//!   `link_layout`, a choice of the script's two link layouts whose default links by the system's
+//!   linker;
 //! - its permissions: none at the workflow's level, and in each job `contents: read` alone; no
 //!   line reads a secret and no job dispatches a workflow;
 //! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure` on three
@@ -74,6 +77,8 @@ const DECIDING: &[(&str, &str)] = &[
         "if [[ \"$units\" == manifest ]]; then units=\"\"; fi",
     ),
     ("counts", "--codegen-units \"$units\""),
+    ("counts", "--diagnose \"$DIAGNOSE\""),
+    ("counts", "--link-layout \"$LINK_LAYOUT\""),
     ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
     ("stage1", "--not-run \"$NOT_RUN\""),
@@ -128,7 +133,14 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
             ));
         }
     }
-    for input in ["rows", "benches", "narrow", "codegen_units"] {
+    for input in [
+        "rows",
+        "benches",
+        "narrow",
+        "codegen_units",
+        "diagnose",
+        "link_layout",
+    ] {
         if !text.contains(&format!("      {input}:\n")) {
             errors.push(format!("{FILE}: no input `{input}`"));
         }
@@ -141,6 +153,36 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
     if units_default != Some(true) {
         errors.push(format!(
             "{FILE}: the input `codegen_units` does not default to one unit"
+        ));
+    }
+    // the diagnostic of a row that counts is asked for, never run by default
+    let diagnose_default = text
+        .split_once("      diagnose:\n")
+        .map(|(_, rest)| rest.lines().take(5).any(|l| l == "        default: false"));
+    if diagnose_default != Some(true) {
+        errors.push(format!(
+            "{FILE}: the input `diagnose` is not off by default"
+        ));
+    }
+    // every side's bench build is linked by the system's linker unless a dispatch asks for the
+    // build's own layout, and nothing else
+    let layout = text
+        .split_once("      link_layout:\n")
+        .map(|(_, rest)| rest.split("\n\n").next().unwrap_or("").to_owned());
+    let layout_options: Option<Vec<&str>> = layout.as_deref().map(|block| {
+        block
+            .lines()
+            .filter_map(|l| l.strip_prefix("          - "))
+            .collect()
+    });
+    let layout_default = layout
+        .as_deref()
+        .map(|block| block.lines().any(|l| l == "        default: system-linker"));
+    if layout_default != Some(true)
+        || layout_options.as_deref() != Some(&["system-linker", "unchanged"][..])
+    {
+        errors.push(format!(
+            "{FILE}: the input `link_layout` is not a choice of the script's two layouts with the system's linker by default"
         ));
     }
 
@@ -295,6 +337,56 @@ fn a_trigger_or_an_input_changed_is_refused_1345() {
     refused(
         &planted(|t| t.replacen("      codegen_units:\n", "      units:\n", 1)),
         "no input `codegen_units`",
+    );
+    refused(
+        &planted(|t| t.replacen("      diagnose:\n", "      probe:\n", 1)),
+        "no input `diagnose`",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "it changes no count\n        required: false\n        type: boolean\n        default: false\n",
+                "it changes no count\n        required: false\n        type: boolean\n        default: true\n",
+                1,
+            )
+        }),
+        "the input `diagnose` is not off by default",
+    );
+    refused(
+        &planted(|t| t.replacen(" --diagnose \"$DIAGNOSE\"", "", 1)),
+        "counts: no longer runs `--diagnose",
+    );
+    refused(
+        &planted(|t| t.replacen("      link_layout:\n", "      layout:\n", 1)),
+        "no input `link_layout`",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "        default: system-linker\n",
+                "        default: unchanged\n",
+                1,
+            )
+        }),
+        "the input `link_layout` is not a choice",
+    );
+    refused(
+        &planted(|t| t.replacen("          - unchanged\n", "", 1)),
+        "the input `link_layout` is not a choice",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "          - unchanged\n",
+                "          - unchanged\n          - separate-segments\n",
+                1,
+            )
+        }),
+        "the input `link_layout` is not a choice",
+    );
+    refused(
+        &planted(|t| t.replacen(" --link-layout \"$LINK_LAYOUT\"", "", 1)),
+        "counts: no longer runs `--link-layout",
     );
     refused(
         &planted(|t| {
