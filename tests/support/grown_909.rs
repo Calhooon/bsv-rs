@@ -22,7 +22,7 @@ thread_local! {
 
 /// `text`, the tree's reading of the file `path` names, or the text `growing` put in its
 /// place on this thread. A file is known by its name alone (`ci.yml`).
-pub fn or_grown(path: &str, text: String) -> String {
+pub(crate) fn or_grown(path: &str, text: String) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     GROWN
         .with(|grown| {
@@ -47,7 +47,7 @@ impl Drop for Regrown {
 
 /// Runs `body` with each `(file name, text)` read in the file's place on this thread, then
 /// puts the tree's files back, whether `body` returns or panics.
-pub fn growing(files: Vec<(&str, String)>, body: impl FnOnce()) {
+pub(crate) fn growing(files: Vec<(&str, String)>, body: impl FnOnce()) {
     GROWN.with(|grown| {
         let mut grown = grown.borrow_mut();
         assert!(grown.is_empty(), "`growing` inside `growing`");
@@ -60,7 +60,7 @@ pub fn growing(files: Vec<(&str, String)>, body: impl FnOnce()) {
 /// Runs every test of `tests` (each a guard's own `#[test]`, by its name) and fails naming
 /// each one that failed, so one run shows every test the grown tree breaks; a failed test's
 /// own message is printed above by the panic hook.
-pub fn holding(tests: &[(&str, fn())]) {
+pub(crate) fn holding(tests: &[(&str, fn())]) {
     let failed: Vec<&str> = tests
         .iter()
         .filter(|(_, test)| std::panic::catch_unwind(test).is_err())
@@ -76,7 +76,7 @@ pub fn holding(tests: &[(&str, fn())]) {
 
 /// Where the job `job` stands in `text`: from its key at two spaces to the next key at two
 /// spaces or at none (the comment lines above the next job are the next job's).
-pub fn job_span(text: &str, job: &str) -> (usize, usize) {
+pub(crate) fn job_span(text: &str, job: &str) -> (usize, usize) {
     let at = text
         .find(&format!("\n  {job}:\n"))
         .unwrap_or_else(|| panic!("no job `{job}`"))
@@ -105,20 +105,20 @@ pub fn job_span(text: &str, job: &str) -> (usize, usize) {
 }
 
 /// The job's own text, from its key's line.
-pub fn job_text<'a>(text: &'a str, job: &str) -> &'a str {
+pub(crate) fn job_text<'a>(text: &'a str, job: &str) -> &'a str {
     let (at, end) = job_span(text, job);
     &text[at..end]
 }
 
 /// `text` with `edit` applied to the job `job` alone.
-pub fn in_job_by(text: &str, job: &str, edit: impl FnOnce(&str) -> String) -> String {
+pub(crate) fn in_job_by(text: &str, job: &str, edit: impl FnOnce(&str) -> String) -> String {
     let (at, end) = job_span(text, job);
     format!("{}{}{}", &text[..at], edit(&text[at..end]), &text[end..])
 }
 
 /// The names of the job's `needs:` (a name or a flow list at four spaces); none when the job
 /// has no such line.
-pub fn needs_in(text: &str, job: &str) -> Vec<String> {
+pub(crate) fn needs_in(text: &str, job: &str) -> Vec<String> {
     job_text(text, job)
         .lines()
         .find_map(|line| line.strip_prefix("    needs:"))
@@ -135,7 +135,7 @@ pub fn needs_in(text: &str, job: &str) -> Vec<String> {
 
 /// `text` with the job's `needs:` line written as the flow list `needs` (the line removed
 /// when the list is empty). The job must carry a `needs:` line.
-pub fn with_needs(text: &str, job: &str, needs: &[String]) -> String {
+pub(crate) fn with_needs(text: &str, job: &str, needs: &[String]) -> String {
     in_job_by(text, job, |body| {
         let line = body
             .lines()
@@ -151,7 +151,7 @@ pub fn with_needs(text: &str, job: &str, needs: &[String]) -> String {
 }
 
 /// `text` with `need` taken out of the job's `needs:`, whatever else the list holds.
-pub fn without_need(text: &str, job: &str, need: &str) -> String {
+pub(crate) fn without_need(text: &str, job: &str, need: &str) -> String {
     let had = needs_in(text, job);
     assert!(
         had.iter().any(|n| n == need),
@@ -162,7 +162,7 @@ pub fn without_need(text: &str, job: &str, need: &str) -> String {
 }
 
 /// `text` with `need` added to the job's `needs:`.
-pub fn with_need(text: &str, job: &str, need: &str) -> String {
+pub(crate) fn with_need(text: &str, job: &str, need: &str) -> String {
     let mut needs = needs_in(text, job);
     needs.push(need.to_owned());
     with_needs(text, job, &needs)
@@ -170,14 +170,14 @@ pub fn with_need(text: &str, job: &str, need: &str) -> String {
 
 /// `text` with the job text `job` (from its key's line to a closing blank line) put ahead of
 /// every job under `jobs:`.
-pub fn with_job_ahead(text: &str, job: &str) -> String {
+pub(crate) fn with_job_ahead(text: &str, job: &str) -> String {
     let at = text.find("\njobs:\n").expect("`jobs:`") + "\njobs:\n".len();
     format!("{}{job}{}", &text[..at], &text[at..])
 }
 
 /// `text` with a copy of the job `job` under the key `copy` put after it, `edit` applied to
 /// the copy.
-pub fn with_copy_after(
+pub(crate) fn with_copy_after(
     text: &str,
     job: &str,
     copy: &str,
@@ -199,7 +199,7 @@ pub fn with_copy_after(
 
 /// A light job of two cells that reads the plan's window figure and repeats, ahead of every
 /// other job, lines the heavy jobs carry: no mutants, no fuzzing, no dispatch, no wait.
-pub const LIGHT_JOB: &str = "  note-909:
+pub(crate) const LIGHT_JOB: &str = "  note-909:
     name: A light job the rules allow (#909)
     needs: source
     runs-on: ubuntu-latest
@@ -221,7 +221,7 @@ pub const LIGHT_JOB: &str = "  note-909:
 /// The nightly grown by what its rules allow: [`LIGHT_JOB`] ahead of every job, and a second
 /// weekly dispatch `bench-909`, a copy of `bench` (its wait, its figures, its `if:`) that
 /// runs after `bench` and ahead of `ci-full-main`.
-pub fn nightly_grown(nightly: &str) -> String {
+pub(crate) fn nightly_grown(nightly: &str) -> String {
     let mut needs = needs_in(nightly, "bench");
     needs.push("bench".to_owned());
     let grown = with_copy_after(nightly, "bench", "bench-909", |copy| {
@@ -232,7 +232,7 @@ pub fn nightly_grown(nightly: &str) -> String {
 }
 
 /// `text` with `from` replaced by `to` once inside the job `job` alone; the job must hold it.
-pub fn in_job(text: &str, job: &str, from: &str, to: &str) -> String {
+pub(crate) fn in_job(text: &str, job: &str, from: &str, to: &str) -> String {
     in_job_by(text, job, |body| {
         assert!(body.contains(from), "`{from}` is not in the job `{job}`");
         body.replacen(from, to, 1)

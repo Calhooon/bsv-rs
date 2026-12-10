@@ -37,7 +37,7 @@ use std::collections::BTreeSet;
 /// The keys whose value may be a block scalar: a step's script (`run`) and `actions/github-script`'s
 /// script (`script`). A block scalar's body is text to the parser, so no key hides in it, and a
 /// reader of keys does not read it.
-pub const PROSE_KEYS: [&str; 7] = [
+pub(crate) const PROSE_KEYS: [&str; 7] = [
     "run",
     "script",
     "if",
@@ -47,17 +47,17 @@ pub const PROSE_KEYS: [&str; 7] = [
     "VERDICTS",
 ];
 
-pub const BREAK: &str = "holds a character that is a line break or a byte-order mark to some YAML reader, or a control character";
+pub(crate) const BREAK: &str = "holds a character that is a line break or a byte-order mark to some YAML reader, or a control character";
 
 /// A refusal: `file line N: what`.
-pub fn at(file: &str, line: usize, what: &str) -> String {
+pub(crate) fn at(file: &str, line: usize, what: &str) -> String {
     format!("{file} line {line}: {what} (the plain style, #1034)")
 }
 
 /// The value of a key or an item, as the style reads it: `Ok(None)` for a plain or quoted
 /// scalar, `{}` or a flow sequence; `Ok(Some(()))` for a block scalar header; `Err` for a form
 /// the style refuses.
-pub fn value_form(value: &str) -> Result<bool, &'static str> {
+pub(crate) fn value_form(value: &str) -> Result<bool, &'static str> {
     let value = strip_comment(value)?;
     let value = value.trim_end_matches(' ');
     if value.is_empty() {
@@ -92,7 +92,7 @@ pub fn value_form(value: &str) -> Result<bool, &'static str> {
 }
 
 /// The value with a trailing ` #` comment removed, a quoted scalar read to its close first.
-pub fn strip_comment(value: &str) -> Result<&str, &'static str> {
+pub(crate) fn strip_comment(value: &str) -> Result<&str, &'static str> {
     if value.starts_with('"') || value.starts_with('\'') {
         let Some(end) = quoted_end(value) else {
             return Err(
@@ -122,7 +122,7 @@ pub fn strip_comment(value: &str) -> Result<&str, &'static str> {
 
 /// The byte just past a quoted scalar's closing quote, when it closes on the text and holds no
 /// escape.
-pub fn quoted_end(value: &str) -> Option<usize> {
+pub(crate) fn quoted_end(value: &str) -> Option<usize> {
     let quote = value.chars().next()?;
     let body = &value[1..];
     let close = body.find(quote)?;
@@ -139,7 +139,7 @@ pub fn quoted_end(value: &str) -> Option<usize> {
 
 /// A plain scalar on one line: no `: ` inside and no `:` at its end (either would open a
 /// mapping, or be no YAML), no tab.
-pub fn plain(value: &str) -> Result<(), &'static str> {
+pub(crate) fn plain(value: &str) -> Result<(), &'static str> {
     if value.contains(": ") || value.ends_with(':') {
         return Err("a plain scalar holding `: ` or ending in `:`");
     }
@@ -148,7 +148,7 @@ pub fn plain(value: &str) -> Result<(), &'static str> {
 
 /// A flow sequence of words or quoted scalars, closed on its line: in a flow, a `{`, a `[`, a
 /// `?` or a `: ` would open a mapping, so an item holds none of them.
-pub fn flow_sequence(value: &str) -> Result<(), &'static str> {
+pub(crate) fn flow_sequence(value: &str) -> Result<(), &'static str> {
     const WRONG: &str = "a flow sequence with an item other than a plain word or a quoted scalar (a flow item can be a mapping)";
     let inner = value
         .strip_prefix('[')
@@ -177,7 +177,7 @@ pub fn flow_sequence(value: &str) -> Result<(), &'static str> {
 
 /// A key's name at the start of `rest`, and the text after its `: ` (or `None` at the line's
 /// end), when `rest` opens with a key in the plain style.
-pub fn plain_key(rest: &str) -> Option<(&str, Option<&str>)> {
+pub(crate) fn plain_key(rest: &str) -> Option<(&str, Option<&str>)> {
     let colon = rest.find(':')?;
     let name = &rest[..colon];
     let mut bytes = name.bytes();
@@ -198,10 +198,10 @@ pub fn plain_key(rest: &str) -> Option<(&str, Option<&str>)> {
 /// The indentation of a nested block: two spaces past its key, or past its sequence item's
 /// dash (#1034's fifth fold; every block of the thirteen workflows on 2026-11-17, 331 mappings
 /// and 42 sequences, measured by a real parser).
-pub const INDENT: usize = 2;
+pub(crate) const INDENT: usize = 2;
 
 /// Every breach of the plain style in one workflow's text.
-pub fn style_errors(file: &str, text: &str) -> Vec<String> {
+pub(crate) fn style_errors(file: &str, text: &str) -> Vec<String> {
     let mut errors = Vec::new();
     // the indentation of each open mapping and the keys it holds
     let mut frames: Vec<(usize, BTreeSet<String>)> = Vec::new();
@@ -320,7 +320,7 @@ pub fn style_errors(file: &str, text: &str) -> Vec<String> {
 /// The refusal of an entry of `.github/workflows/` that is not a `.yml` or `.yaml` file (a
 /// folder, a file under another extension, in any case): the style reads those two alone, so a
 /// file the runner might read under another name is refused rather than left unread.
-pub fn entry_error(name: &str, is_file: bool) -> Option<String> {
+pub(crate) fn entry_error(name: &str, is_file: bool) -> Option<String> {
     (!is_file || !(name.ends_with(".yml") || name.ends_with(".yaml"))).then(|| {
         format!(".github/workflows/{name}: an entry of the workflows folder that is not a `.yml` or `.yaml` file (the plain style reads those alone, #1034)")
     })
@@ -328,7 +328,7 @@ pub fn entry_error(name: &str, is_file: bool) -> Option<String> {
 
 /// Every entry of `.github/workflows/`, by name, with its text; an entry that is not a `.yml` or
 /// `.yaml` file is refused by name.
-pub fn workflow_folder() -> (Vec<(String, String)>, Vec<String>) {
+pub(crate) fn workflow_folder() -> (Vec<(String, String)>, Vec<String>) {
     let dir = format!("{}/.github/workflows", env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     let mut errors = Vec::new();
@@ -354,7 +354,7 @@ pub fn workflow_folder() -> (Vec<(String, String)>, Vec<String>) {
 }
 
 /// A key path and its scalar value, as the reader of [`key_paths`] gives them.
-pub type Pair = (String, String);
+pub(crate) type Pair = (String, String);
 
 /// A block the reader holds open: its column, its path, and for a sequence its next index.
 struct Frame {
@@ -472,7 +472,7 @@ fn block_value(header: &str, body: &[&str]) -> String {
 /// text at all, and the differential of `docs/lanes/fix-1034-deny-shape.md` shows these pairs
 /// equal a real parser's on every workflow and every respelled copy the style lets through
 /// (#1034's fifth fold). Meaningful on a text [`style_errors`] passes.
-pub fn key_paths(text: &str) -> Vec<Pair> {
+pub(crate) fn key_paths(text: &str) -> Vec<Pair> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     let mut frames: Vec<Frame> = Vec::new();

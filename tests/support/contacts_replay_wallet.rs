@@ -30,12 +30,12 @@ use std::sync::{Arc, Mutex};
 
 /// The reference text createAction answers with: the recorder's, the base64
 /// of eight bytes of 0x52.
-pub const REFERENCE: &str = "UlJSUlJSUlI=";
+pub(crate) const REFERENCE: &str = "UlJSUlJSUlI=";
 
 /// One fault of a step: the call it names, its turn within the step (from
 /// 1) and its mode.
 #[derive(Clone, Debug)]
-pub struct Fault {
+pub(crate) struct Fault {
     pub call: String,
     pub turn: u32,
     pub mode: String,
@@ -80,7 +80,7 @@ struct World {
 
 /// The wallet; clones share the basket.
 #[derive(Clone)]
-pub struct Basket {
+pub(crate) struct Basket {
     inner: Arc<ProtoWallet>,
     world: Arc<Mutex<World>>,
 }
@@ -92,7 +92,7 @@ impl Default for Basket {
 }
 
 impl Basket {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut scalar = [0u8; 32];
         scalar[31] = 9;
         Self {
@@ -104,7 +104,7 @@ impl Basket {
     }
 
     /// A step begins: its faults armed, its calls and arguments emptied.
-    pub fn begin(&self, faults: Vec<Fault>) {
+    pub(crate) fn begin(&self, faults: Vec<Fault>) {
         self.world.lock().unwrap().step = Step {
             faults,
             ..Step::default()
@@ -112,7 +112,7 @@ impl Basket {
     }
 
     /// The step's calls in order and the arguments recorded.
-    pub fn end(&self) -> (Vec<&'static str>, Vec<Value>) {
+    pub(crate) fn end(&self) -> (Vec<&'static str>, Vec<Value>) {
         let step = std::mem::take(&mut self.world.lock().unwrap().step);
         (step.calls, step.args)
     }
@@ -140,7 +140,7 @@ impl Basket {
 
     /// The wallet's own step (`pad`): the basket filled with outputs that are
     /// no contact's (no custom instructions, `OP_1`) to `total` entries.
-    pub fn pad(&self, total: usize) {
+    pub(crate) fn pad(&self, total: usize) {
         let mut world = self.world.lock().unwrap();
         let missing = total.saturating_sub(world.basket.len());
         if missing == 0 {
@@ -169,7 +169,7 @@ impl Basket {
     }
 
     /// #705: the derivations getPublicKey and decrypt were asked, in order.
-    pub fn key_calls(&self) -> Vec<Value> {
+    pub(crate) fn key_calls(&self) -> Vec<Value> {
         self.world.lock().unwrap().key_calls.clone()
     }
 

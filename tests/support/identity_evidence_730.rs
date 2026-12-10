@@ -13,12 +13,12 @@ use super::sdk::transaction::{
 use serde_json::Value;
 
 /// The vector.
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../vectors/identity_evidence_730.json")).unwrap()
 }
 
 /// The reference's own revelation token (#553's vector).
-pub fn token() -> LockingScript {
+pub(crate) fn token() -> LockingScript {
     let v: Value = serde_json::from_str(include_str!(
         "../vectors/identity_certificate_record_553.json"
     ))
@@ -85,12 +85,12 @@ fn atomic(txid: &str, beef: &mut Beef) -> Vec<u8> {
 }
 
 /// The recorder's grandparent, `22..22:0` spent with `OP_TRUE`.
-pub fn grandparent() -> Transaction {
+pub(crate) fn grandparent() -> Transaction {
     spending("22".repeat(32), "51", op_true())
 }
 
 /// A shape's BEEF and subject.
-pub struct Built {
+pub(crate) struct Built {
     /// The bytes.
     pub beef: Vec<u8>,
     /// The subject's txid.
@@ -98,7 +98,7 @@ pub struct Built {
 }
 
 /// `name`'s BEEF at the vector's `size`.
-pub fn build(name: &str, size: Option<usize>) -> Built {
+pub(crate) fn build(name: &str, size: Option<usize>) -> Built {
     let size = || size.unwrap();
     let (beef, subject) = match name {
         "second_spend_in_graph" => second_spend(),

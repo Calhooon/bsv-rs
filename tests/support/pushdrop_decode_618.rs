@@ -11,7 +11,7 @@ use bsv_rs::script::{op, LockingScript, ScriptChunk};
 use serde_json::Value;
 
 /// The site's cases, each #537 not-a-point case's two shapes in turn.
-pub fn cases(site: &str) -> Vec<Value> {
+pub(crate) fn cases(site: &str) -> Vec<Value> {
     let recorded: Value =
         serde_json::from_str(include_str!("../vectors/pushdrop_decode_618.json")).unwrap();
     let site = recorded["sites"]
@@ -27,7 +27,7 @@ pub fn cases(site: &str) -> Vec<Value> {
 /// fields locked before, then the first chunk alone or the second replaced
 /// by `OP_1`), asserted to be the script the reference was given; and the
 /// public door's reading of it asserted to be the reference's.
-pub fn script(case: &Value, from_537: &Value) -> LockingScript {
+pub(crate) fn script(case: &Value, from_537: &Value) -> LockingScript {
     assert_eq!(case["from_537"], from_537["name"]);
     let locked =
         PushDrop::decode(&LockingScript::from_hex(from_537["script"].as_str().unwrap()).unwrap())

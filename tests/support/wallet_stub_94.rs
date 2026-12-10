@@ -19,37 +19,37 @@ use std::sync::Arc;
 
 /// `getHeight`'s recorded answer (`tests/fixtures/http_json/getHeight.json`,
 /// the case `full`).
-pub const HEIGHT_BODY: &str = r#"{"height":800000}"#;
+pub(crate) const HEIGHT_BODY: &str = r#"{"height":800000}"#;
 
 /// The height [`HEIGHT_BODY`] carries.
-pub const HEIGHT: u64 = 800_000;
+pub(crate) const HEIGHT: u64 = 800_000;
 
 /// The stub's origin and its count of accepted connections.
-pub struct WalletStub {
+pub(crate) struct WalletStub {
     pub url: String,
     connections: Arc<AtomicUsize>,
 }
 
 impl WalletStub {
     /// Answers every request `200` with [`HEIGHT_BODY`], the connection kept.
-    pub fn height() -> Self {
+    pub(crate) fn height() -> Self {
         Self::start(ok_json(HEIGHT_BODY, false), false)
     }
 
     /// Answers every request `200` with [`HEIGHT_BODY`] and `Connection:
     /// close`, then closes: no connection serves a second request.
-    pub fn height_closing() -> Self {
+    pub(crate) fn height_closing() -> Self {
         Self::start(ok_json(HEIGHT_BODY, true), true)
     }
 
     /// Answers every request with `answer`, a whole response as written, the
     /// connection kept.
-    pub fn answering(answer: Vec<u8>) -> Self {
+    pub(crate) fn answering(answer: Vec<u8>) -> Self {
         Self::start(answer, false)
     }
 
     /// The connections accepted so far.
-    pub fn connections(&self) -> usize {
+    pub(crate) fn connections(&self) -> usize {
         self.connections.load(Ordering::SeqCst)
     }
 

@@ -7,7 +7,7 @@ use bsv_rs::wallet::*;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-pub trait FixtureJson: Sized {
+pub(crate) trait FixtureJson: Sized {
     fn from_fixture(value: Value) -> Self;
     fn fixture(&self) -> Value;
 }

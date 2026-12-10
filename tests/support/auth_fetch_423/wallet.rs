@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-pub struct TestWallet {
+pub(crate) struct TestWallet {
     inner: ProtoWallet,
     row: Value,
     pub actions: Arc<Mutex<Vec<Value>>>,
@@ -36,7 +36,7 @@ pub struct TestWallet {
 /// How the wallet answers the prepared payment's calls, where a test asks
 /// for other than the default (#1488).
 #[derive(Default)]
-pub struct Answers {
+pub(crate) struct Answers {
     /// The identity-key requests seen so far.
     pub identity_calls: usize,
     /// Refuse the identity-key request of this index (counted from 0).
@@ -53,7 +53,7 @@ pub struct Answers {
 
 /// A submission's answer other than the default.
 #[derive(Clone, Copy)]
-pub enum Submit {
+pub(crate) enum Submit {
     /// One result naming the payment, of this status.
     Status(SendWithResultStatus),
     /// One `unproven` result naming another txid.
@@ -68,7 +68,7 @@ pub enum Submit {
 
 /// An abort's answer other than `aborted: true`.
 #[derive(Clone, Copy)]
-pub enum Abort {
+pub(crate) enum Abort {
     /// `aborted: false`.
     NotAborted,
     /// The call fails.
@@ -77,11 +77,11 @@ pub enum Abort {
 
 /// The txid the opt-in transport's tests have the wallet report for its
 /// prepared payment, unless a test sets another (#1488).
-pub fn default_txid() -> Txid {
+pub(crate) fn default_txid() -> Txid {
     Txid::from_hex(&"ab".repeat(32)).unwrap()
 }
 impl TestWallet {
-    pub fn new(row: Value) -> Self {
+    pub(crate) fn new(row: Value) -> Self {
         Self {
             inner: ProtoWallet::new(Some(super::key(41))),
             row,

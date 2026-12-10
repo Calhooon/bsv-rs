@@ -14,16 +14,16 @@ use std::sync::{
     Arc, Mutex,
 };
 #[allow(unused_imports)] // Read by some of the binaries that include this file.
-pub use wallet::default_txid;
-pub use wallet::TestWallet;
+pub(crate) use wallet::default_txid;
+pub(crate) use wallet::TestWallet;
 #[allow(unused_imports)] // Read by some of the binaries that include this file.
-pub use wallet::{Abort, Answers, Submit};
+pub(crate) use wallet::{Abort, Answers, Submit};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../../vectors/auth_fetch_423.json")).unwrap()
 }
-pub fn row(name: &str) -> Value {
+pub(crate) fn row(name: &str) -> Value {
     vector()["cases"]
         .as_array()
         .unwrap()
@@ -32,7 +32,7 @@ pub fn row(name: &str) -> Value {
         .unwrap()
         .clone()
 }
-pub fn key(number: u8) -> PrivateKey {
+pub(crate) fn key(number: u8) -> PrivateKey {
     PrivateKey::from_hex(&format!("{number:064x}")).unwrap()
 }
 fn sign(data: Vec<u8>, key_id: String) -> Vec<u8> {
@@ -47,7 +47,7 @@ fn sign(data: Vec<u8>, key_id: String) -> Vec<u8> {
         .unwrap()
         .signature
 }
-pub fn words<T>(result: Result<T>) -> String {
+pub(crate) fn words<T>(result: Result<T>) -> String {
     match result.err().expect("refusal") {
         Error::AuthError(text) | Error::WalletError(text) => text,
         // #98: a fault of the way keeps the reference's words in its detail
@@ -57,7 +57,7 @@ pub fn words<T>(result: Result<T>) -> String {
         e => e.to_string(),
     }
 }
-pub fn options(row: &Value) -> AuthFetchOptions {
+pub(crate) fn options(row: &Value) -> AuthFetchOptions {
     let value = &row["options"];
     AuthFetchOptions::default()
         .with_method(value["method"].as_str().map(str::to_owned))
@@ -85,7 +85,7 @@ pub fn options(row: &Value) -> AuthFetchOptions {
         )
 }
 
-pub struct RecordingTransport {
+pub(crate) struct RecordingTransport {
     inner: SimplifiedFetchTransport,
     sent: Arc<Mutex<Vec<AuthMessage>>>,
     handler: bool,
@@ -117,7 +117,7 @@ impl Transport for RecordingTransport {
 /// 402 takes the script's opening step, the next the one after; past the script,
 /// and at `Row`, the row's own frame answers.
 #[derive(Clone)]
-pub enum Reply {
+pub(crate) enum Reply {
     Row,
     /// The row's frame with this status and body, signed.
     Signed {
@@ -135,7 +135,7 @@ pub enum Reply {
     },
 }
 
-pub struct Environment {
+pub(crate) struct Environment {
     pub mock: MockServer,
     pub client: AuthFetch<TestWallet, RecordingTransport>,
     pub row: Value,
@@ -161,20 +161,20 @@ pub struct Environment {
 
 impl Environment {
     /// The row's server, its answers to the paid presentations scripted (#1060).
-    pub async fn scripted(name: &str, script: Vec<Reply>) -> Self {
+    pub(crate) async fn scripted(name: &str, script: Vec<Reply>) -> Self {
         Self::build(name, None, None, None, None, script, Vec::new()).await
     }
-    pub async fn new(name: &str) -> Self {
+    pub(crate) async fn new(name: &str) -> Self {
         Self::with_response_body(name, None).await
     }
-    pub async fn with_response_body(name: &str, body: Option<Vec<u8>>) -> Self {
+    pub(crate) async fn with_response_body(name: &str, body: Option<Vec<u8>>) -> Self {
         Self::with_response(name, body, None).await
     }
-    pub async fn with_response_status(name: &str, status: u16) -> Self {
+    pub(crate) async fn with_response_status(name: &str, status: u16) -> Self {
         Self::with_response(name, None, Some(status)).await
     }
     /// The row's server, its 402 answers carrying one more signed header (#1084).
-    pub async fn with_payment_header(name: &str, header: (&str, &str)) -> Self {
+    pub(crate) async fn with_payment_header(name: &str, header: (&str, &str)) -> Self {
         Self::with_options(
             name,
             None,
@@ -188,7 +188,7 @@ impl Environment {
     /// (the named header set to `value` on the retried answer). Used to show
     /// that a request authorizes one payment and stops when a later answer's
     /// requirements no longer match the prepared payment.
-    pub async fn with_requirement_flip(name: &str, header: &str, value: &str) -> Self {
+    pub(crate) async fn with_requirement_flip(name: &str, header: &str, value: &str) -> Self {
         Self::with_options(name, None, None, None, Some((header.into(), value.into()))).await
     }
     async fn with_response(name: &str, body: Option<Vec<u8>>, status: Option<u16>) -> Self {
@@ -215,7 +215,7 @@ impl Environment {
     /// The row's server, its general request at each index answered by the
     /// row's 402 frame offering that index's transports, then the row's
     /// frames (#1488).
-    pub async fn with_offers(name: &str, offers: &[&str]) -> Self {
+    pub(crate) async fn with_offers(name: &str, offers: &[&str]) -> Self {
         let offers = offers.iter().map(|s| (*s).to_owned()).collect();
         Self::build(name, None, None, None, None, Vec::new(), offers).await
     }
@@ -300,13 +300,13 @@ impl Environment {
             answers,
         }
     }
-    pub fn url(&self) -> String {
+    pub(crate) fn url(&self) -> String {
         format!("{}/resource?q=1", self.mock.uri())
     }
-    pub async fn fetch(&self) -> Result<Response> {
+    pub(crate) async fn fetch(&self) -> Result<Response> {
         self.client.fetch(&self.url(), options(&self.row)).await
     }
-    pub fn assert_response(&self, response: &Response) {
+    pub(crate) fn assert_response(&self, response: &Response) {
         let expected = &self.row["result"];
         assert_eq!(response.status, expected["status"].as_u64().unwrap() as u16);
         assert_eq!(
@@ -315,7 +315,7 @@ impl Environment {
         );
         assert_eq!(hex::encode(&response.body), expected["body_hex"]);
     }
-    pub fn assert_frames(&self) {
+    pub(crate) fn assert_frames(&self) {
         let sent = self.sent.lock().unwrap();
         let expected: Vec<_> = self.row["messages"]
             .as_array()

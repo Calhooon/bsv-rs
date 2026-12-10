@@ -14,15 +14,15 @@ use bsv_rs::transaction::{
 };
 use serde_json::Value;
 
-pub const VECTOR: &str = include_str!("../vectors/beef_v1_txid_only_writer_817.json");
-pub const FRESH: &str = "8170000000000000000000000000000000000000000000000000000000000817";
-pub const BAD_WORD: u32 = 0xEFBE_0003;
+pub(crate) const VECTOR: &str = include_str!("../vectors/beef_v1_txid_only_writer_817.json");
+pub(crate) const FRESH: &str = "8170000000000000000000000000000000000000000000000000000000000817";
+pub(crate) const BAD_WORD: u32 = 0xEFBE_0003;
 
 /// The recorded states this crate can no longer build (#843b): each holds a
 /// txid-only entry whose txid is a text that is not 64 hex digits, which
 /// `merge_txid_only` held as given until the txid became a `Txid`. Their
 /// cells stay in the vector, unread; every includer counts them by name.
-pub const UNBUILDABLE_843B: &[&str] = &[
+pub(crate) const UNBUILDABLE_843B: &[&str] = &[
     "txid_only_non_hex",
     "txid_only_62_digits",
     "txid_only_66_digits",
@@ -40,18 +40,18 @@ pub const UNBUILDABLE_843B: &[&str] = &[
 /// hex digits, or a duplicate that carries a hash, which a `MerklePathLeaf`
 /// held as written until its node became a `MerkleNode`. Their cells stay in
 /// the vector, unread; every includer counts them by name.
-pub const UNBUILDABLE_843M: &[&str] = &[
+pub(crate) const UNBUILDABLE_843M: &[&str] = &[
     "version_word_with_non_hex_bump_hash",
     "v1_txid_only_with_non_hex_bump_hash",
     "source_bump_non_hex_hash",
     "source_bump_duplicate_with_hash",
 ];
 
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(VECTOR).unwrap()
 }
 
-pub fn spend(source: &str, vout: u32, sats: u64) -> Transaction {
+pub(crate) fn spend(source: &str, vout: u32, sats: u64) -> Transaction {
     let mut tx = Transaction::new();
     let mut input = TransactionInput::new(source.parse().unwrap(), vout);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
@@ -65,13 +65,13 @@ pub fn spend(source: &str, vout: u32, sats: u64) -> Transaction {
 
 /// The recording's fixture: a proven parent and its child, the child's V1
 /// BEEF, and both raw transactions, each checked against the recording.
-pub struct Fixture {
+pub(crate) struct Fixture {
     pub v1: Vec<u8>,
     pub parent_raw: Vec<u8>,
     pub child_raw: Vec<u8>,
 }
 
-pub fn fixture(v: &Value) -> Fixture {
+pub(crate) fn fixture(v: &Value) -> Fixture {
     let mut parent = spend(&"81".repeat(32), 0, 2_000);
     parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 817_000));
     let mut child = spend(&parent.id(), 0, 1_000);
@@ -96,7 +96,7 @@ pub fn fixture(v: &Value) -> Fixture {
 /// The states of the `writers` group, each built here as the recorder built
 /// it. A state this crate's doors refuse (a raw entry that is not one
 /// transaction) has no builder: its cell is pinned at the door.
-pub fn writer_state(name: &str, f: &Fixture) -> Option<Beef> {
+pub(crate) fn writer_state(name: &str, f: &Fixture) -> Option<Beef> {
     let v1 = || Beef::from_binary(&f.v1).unwrap();
     // A txid-only entry holds a `Txid` since #843b: a recorded state whose
     // txid is no txid has no builder (`UNBUILDABLE_843B`).
@@ -148,7 +148,7 @@ pub fn writer_state(name: &str, f: &Fixture) -> Option<Beef> {
     })
 }
 
-pub fn merge_source(name: &str, f: &Fixture) -> Option<Beef> {
+pub(crate) fn merge_source(name: &str, f: &Fixture) -> Option<Beef> {
     let v1 = || Beef::from_binary(&f.v1).unwrap();
     Some(match name {
         "v1_source_with_txid_only" => {

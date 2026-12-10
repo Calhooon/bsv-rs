@@ -19,12 +19,12 @@ use super::sdk::transaction::{
 use serde_json::Value;
 
 /// The vector.
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../vectors/identity_evidence_818.json")).unwrap()
 }
 
 /// The vector's shape `name`.
-pub fn case(name: &str) -> Value {
+pub(crate) fn case(name: &str) -> Value {
     vector()["shapes"]
         .as_array()
         .unwrap()
@@ -36,7 +36,7 @@ pub fn case(name: &str) -> Value {
 
 /// #730's subject: `11..11:0` spent with an empty script, one 1-satoshi
 /// output locked by the reference's own revelation token (#553's vector).
-pub fn subject() -> Transaction {
+pub(crate) fn subject() -> Transaction {
     let v: Value = serde_json::from_str(include_str!(
         "../vectors/identity_certificate_record_553.json"
     ))
@@ -52,7 +52,7 @@ pub fn subject() -> Transaction {
 
 /// The BEEF of `n` txid-only entries, the entry `00..01` again and the
 /// proven subject, under an Atomic prefix naming the subject.
-pub fn build(n: usize) -> Vec<u8> {
+pub(crate) fn build(n: usize) -> Vec<u8> {
     build_repeating(n, false)
 }
 
@@ -78,7 +78,7 @@ fn frame(writer: &mut Writer, bumps: &[MerklePath], entries: &[BeefTx]) {
 
 /// As [`build`], the entry written twice the proven subject, raw, when `raw`
 /// (#907's two shapes), else the txid-only `00..01`.
-pub fn build_repeating(n: usize, raw: bool) -> Vec<u8> {
+pub(crate) fn build_repeating(n: usize, raw: bool) -> Vec<u8> {
     let subject = subject();
     let bump =
         MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, subject.txid())]]).unwrap();

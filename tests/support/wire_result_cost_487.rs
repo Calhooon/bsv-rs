@@ -8,7 +8,7 @@ use bsv_rs::wallet::wire::{WalletWire, WireWriter};
 use bsv_rs::wallet::CreateActionArgs;
 use bsv_rs::Error;
 
-pub struct Fixed(pub Vec<u8>);
+pub(crate) struct Fixed(pub Vec<u8>);
 
 #[async_trait]
 impl WalletWire for Fixed {
@@ -17,7 +17,7 @@ impl WalletWire for Fixed {
     }
 }
 
-pub fn fixture(mib: usize, bind_output: bool) -> (CreateActionArgs, Vec<u8>) {
+pub(crate) fn fixture(mib: usize, bind_output: bool) -> (CreateActionArgs, Vec<u8>) {
     let mut parent = Transaction::new();
     let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     input.unlocking_script = Some(UnlockingScript::new());

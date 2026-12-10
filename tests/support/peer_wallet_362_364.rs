@@ -11,7 +11,7 @@ use std::sync::{
 };
 use tokio::sync::Semaphore;
 
-pub struct Gate {
+pub(crate) struct Gate {
     pub enabled: AtomicBool,
     pub entered: Semaphore,
     pub release: Semaphore,
@@ -27,7 +27,7 @@ impl Default for Gate {
     }
 }
 
-pub struct TestWallet {
+pub(crate) struct TestWallet {
     pub inner: ProtoWallet,
     pub answering: bool,
     pub failure: Option<Error>,
@@ -36,7 +36,7 @@ pub struct TestWallet {
 }
 
 impl TestWallet {
-    pub fn new(key: PrivateKey, answering: bool) -> Self {
+    pub(crate) fn new(key: PrivateKey, answering: bool) -> Self {
         Self {
             inner: ProtoWallet::new(Some(key)),
             answering,

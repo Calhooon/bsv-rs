@@ -15,18 +15,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The URLs asked, in order.
-pub type Asked = Arc<Mutex<Vec<String>>>;
+pub(crate) type Asked = Arc<Mutex<Vec<String>>>;
 
 /// A facilitator answering by URL from its script and recording each URL; a
 /// URL outside the script is refused in words of its own. It overrides
 /// `lookup` alone, so the resolver's own check is what bounds its answers.
-pub struct Scripted {
+pub(crate) struct Scripted {
     pub asked: Asked,
     pub script: HashMap<String, bsv_rs::Result<LookupAnswer>>,
 }
 
 impl Scripted {
-    pub fn new(script: Vec<(&str, bsv_rs::Result<LookupAnswer>)>) -> (Arc<Self>, Asked) {
+    pub(crate) fn new(script: Vec<(&str, bsv_rs::Result<LookupAnswer>)>) -> (Arc<Self>, Asked) {
         let asked = Asked::default();
         let scripted = Arc::new(Self {
             asked: asked.clone(),
@@ -57,7 +57,7 @@ impl OverlayLookupFacilitator for Scripted {
 
 /// An output list of `count` outputs, each a BEEF of `beef_bytes` bytes (no
 /// BEEF: the bounds are judged before any is parsed).
-pub fn output_list(count: usize, beef_bytes: usize) -> LookupAnswer {
+pub(crate) fn output_list(count: usize, beef_bytes: usize) -> LookupAnswer {
     LookupAnswer::OutputList {
         outputs: (0..count)
             .map(|index| OutputListItem::new(vec![7; beef_bytes], index as u32))
@@ -67,7 +67,7 @@ pub fn output_list(count: usize, beef_bytes: usize) -> LookupAnswer {
 
 /// The host's recorded `(failures, successes)`, `None` when the tracker has
 /// never recorded anything for it.
-pub fn record(host: &str) -> Option<(u64, u64)> {
+pub(crate) fn record(host: &str) -> Option<(u64, u64)> {
     get_overlay_host_reputation_tracker()
         .snapshot(host)
         .map(|entry| (entry.total_failures, entry.total_successes))
@@ -77,21 +77,21 @@ pub fn record(host: &str) -> Option<(u64, u64)> {
 /// transaction (an `OP_TRUE` output) proven by a block of its own, its txid
 /// and the length of its Atomic BEEF, the bytes `atomic_outputs` hands each
 /// outpoint naming it (`LookupResolver.ts:905-936`, #735's fold).
-pub struct BinaryBeef {
+pub(crate) struct BinaryBeef {
     pub bytes: Vec<u8>,
     pub txid: String,
     pub atomic_len: usize,
 }
 
 /// [`BinaryBeef`], built once per call.
-pub fn binary_beef() -> BinaryBeef {
+pub(crate) fn binary_beef() -> BinaryBeef {
     binary_beef_spending(&"11".repeat(32))
 }
 
 /// [`BinaryBeef`] of a transaction spending `source:0`: another source,
 /// another transaction, so two hosts' answers are not one output to the
 /// resolver's dedup.
-pub fn binary_beef_spending(source: &str) -> BinaryBeef {
+pub(crate) fn binary_beef_spending(source: &str) -> BinaryBeef {
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
@@ -129,7 +129,7 @@ pub fn binary_beef_spending(source: &str) -> BinaryBeef {
 /// One outpoint of a binary lookup body (`LookupResolver.ts:885-893`): the
 /// 32 bytes whose hex is `txid`, the index and the context length as
 /// varints, then the context.
-pub fn binary_outpoint(
+pub(crate) fn binary_outpoint(
     body: &mut bsv_rs::primitives::Writer,
     txid: &str,
     index: u64,
@@ -144,7 +144,7 @@ pub fn binary_outpoint(
 /// The binary lookup body: a varint count, `count` outpoints of `beef`'s
 /// transaction (the index the outpoint's position, no context), then the
 /// BEEF.
-pub fn binary_body(count: usize, beef: &BinaryBeef) -> Vec<u8> {
+pub(crate) fn binary_body(count: usize, beef: &BinaryBeef) -> Vec<u8> {
     let mut body = bsv_rs::primitives::Writer::new();
     body.write_var_int(count as u64);
     for index in 0..count {
@@ -162,7 +162,7 @@ pub fn binary_body(count: usize, beef: &BinaryBeef) -> Vec<u8> {
 /// `wiremock`: its server's drop waits on the test's own current-thread
 /// runtime after a large answer.) Returns the host's base URL and the count
 /// of pieces the clients let it write.
-pub fn raw_host(head: String, pieces: Vec<Vec<u8>>) -> (String, Arc<Mutex<usize>>) {
+pub(crate) fn raw_host(head: String, pieces: Vec<Vec<u8>>) -> (String, Arc<Mutex<usize>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let written = Arc::new(Mutex::new(0usize));
@@ -180,7 +180,7 @@ pub fn raw_host(head: String, pieces: Vec<Vec<u8>>) -> (String, Arc<Mutex<usize>
 }
 
 /// A host answering every request with `body` whole, its length declared.
-pub fn host_answering(content_type: &str, body: Vec<u8>) -> String {
+pub(crate) fn host_answering(content_type: &str, body: Vec<u8>) -> String {
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
         body.len()

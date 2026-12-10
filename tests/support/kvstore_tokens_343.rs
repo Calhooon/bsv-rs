@@ -39,12 +39,12 @@ impl OverlayLookupFacilitator for Lookup {
     }
 }
 
-pub enum Store {
+pub(crate) enum Store {
     Global(GlobalKVStore<Counting>),
     Local(LocalKVStore<Counting>),
 }
 impl Store {
-    pub async fn set(&self, value: &str) {
+    pub(crate) async fn set(&self, value: &str) {
         let result = match self {
             Self::Global(store) => store.set("alpha", value, None).await,
             Self::Local(store) => store.set("alpha", value, None).await,
@@ -52,7 +52,7 @@ impl Store {
         // The wallet deliberately omits the signed result, so no broadcast is possible.
         assert!(result.is_err());
     }
-    pub async fn remove(&self) {
+    pub(crate) async fn remove(&self) {
         let result = match self {
             Self::Global(store) => store.remove("alpha", None).await.map(|_| ()),
             Self::Local(store) => store.remove("alpha", None).await.map(|_| ()),
@@ -80,7 +80,7 @@ fn source(lock: &LockingScript, index: u32, value: u64) -> Transaction {
     tx
 }
 
-pub struct Harness {
+pub(crate) struct Harness {
     pub store: Store,
     pub wallet: Counting,
     pub sources: Vec<(Transaction, u32)>,
@@ -88,7 +88,7 @@ pub struct Harness {
     pub questions: Arc<Mutex<Vec<LookupQuestion>>>,
 }
 
-pub async fn setup(global: bool, count: usize) -> Harness {
+pub(crate) async fn setup(global: bool, count: usize) -> Harness {
     let wallet = Counting::of_scalar(9);
     *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
         outputs: vec![],
@@ -199,7 +199,7 @@ fn make_store(
     ))
 }
 
-pub fn assert_spends(h: &Harness) {
+pub(crate) fn assert_spends(h: &Harness) {
     let args = h.wallet.created.lock().unwrap().clone().unwrap();
     let expected: HashSet<_> = h
         .sources
@@ -304,7 +304,7 @@ fn verify_inputs(tx: &Transaction) {
     }
 }
 
-pub async fn unrelated_tokens() -> Vec<OutputListItem> {
+pub(crate) async fn unrelated_tokens() -> Vec<OutputListItem> {
     let mut tokens = Vec::new();
     for (scalar, namespace, key) in [
         (9, "kvstore", "other"),

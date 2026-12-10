@@ -171,7 +171,7 @@ fn wallet_reads(frame: &[u8]) -> bool {
         .is_ok_and(|answer| answer.first() == Some(&0))
 }
 
-pub fn run() -> Vec<Outcome> {
+pub(crate) fn run() -> Vec<Outcome> {
     let key = key();
     let public = key.public_key();
     let digest = [7u8; 32];

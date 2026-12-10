@@ -8,7 +8,7 @@
 
 /// Invalid transaction vectors - these can be parsed but would fail verification
 /// Format: (hex, description)
-pub const TX_INVALID_VECTORS: &[(&str, &str)] = &[
+pub(crate) const TX_INVALID_VECTORS: &[(&str, &str)] = &[
     // Extra junk in scriptPubKey
     (
         "010000000127587a10248001f424ad94bb55cd6cd6086a0e05767173bdbdf647187beca76c000000004948304502201b822ad10d6adc1a341ae8835be3f70a25201bbff31f59cbb9c5353a5f0eca18022100ea7b2f7074e9aa9cf70aa8d0ffee13e6b45dddabf1ab961bda378bcdb778fa4701ffffffff0100f2052a010000001976a914fc50c5907d86fed474ba5ce8b12a66e0a4c139d888ac00000000",

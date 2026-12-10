@@ -16,7 +16,7 @@ use bsv_rs::wallet::*;
 /// The 0.8 `Contact` as its serde derive wrote it.
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct OldContact {
+pub(crate) struct OldContact {
     pub identity_key: String,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,12 +30,12 @@ pub struct OldContact {
 }
 
 /// The 0.8 derivation: security level 1 and the configured name.
-pub fn old_protocol() -> Protocol {
+pub(crate) fn old_protocol() -> Protocol {
     Protocol::new(SecurityLevel::App, "contact")
 }
 
 /// The 0.8 tag: the wallet's HMAC of the identity key under `[1, 'contact']`.
-pub async fn old_tag<W: WalletInterface>(wallet: &W, identity_key: &str) -> String {
+pub(crate) async fn old_tag<W: WalletInterface>(wallet: &W, identity_key: &str) -> String {
     let hmac = wallet
         .create_hmac(
             CreateHmacArgs {
@@ -54,7 +54,7 @@ pub async fn old_tag<W: WalletInterface>(wallet: &W, identity_key: &str) -> Stri
 }
 
 /// The 0.8 token's locking script for `contact` under `key_id`.
-pub async fn old_lock<W: WalletInterface>(
+pub(crate) async fn old_lock<W: WalletInterface>(
     wallet: &W,
     contact: &OldContact,
     key_id: &str,
@@ -94,13 +94,13 @@ pub async fn old_lock<W: WalletInterface>(
 }
 
 /// A fresh key ID as the 0.8 writer drew one: base64 of 32 random bytes.
-pub fn old_key_id() -> String {
+pub(crate) fn old_key_id() -> String {
     to_base64(&rand::random::<[u8; 32]>())
 }
 
 /// The 0.8 `add_contact`'s createAction for a new contact, `tag` its tag
 /// (the 0.8 tag unless a test names another).
-pub async fn write_old_contact_with_tag<W: WalletInterface>(
+pub(crate) async fn write_old_contact_with_tag<W: WalletInterface>(
     wallet: &W,
     contact: &OldContact,
     tag: String,
@@ -145,7 +145,7 @@ pub async fn write_old_contact_with_tag<W: WalletInterface>(
 }
 
 /// The 0.8 `add_contact` for a new contact, under the 0.8 tag.
-pub async fn write_old_contact<W: WalletInterface>(wallet: &W, contact: &OldContact) {
+pub(crate) async fn write_old_contact<W: WalletInterface>(wallet: &W, contact: &OldContact) {
     let tag = old_tag(wallet, &contact.identity_key).await;
     write_old_contact_with_tag(wallet, contact, tag).await;
 }

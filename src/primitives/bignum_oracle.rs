@@ -7,7 +7,9 @@
 use super::bignum_engine_big as bignum_engine;
 
 // The same files as `bignum`, on purpose: the oracle is their second build.
-#[allow(dead_code, unused_imports, clippy::duplicate_mod)]
+// Their items are the public `BigNumber`'s and stay `pub`; in this private
+// second build no caller reaches them, so `unreachable_pub` is allowed here.
+#[allow(dead_code, unused_imports, unreachable_pub, clippy::duplicate_mod)]
 #[path = "bignum.rs"]
 mod bignum;
 

@@ -1,6 +1,6 @@
 // Rust transcriptions, not bundled JSON. Node pin from sibling@50d437b PROVENANCE.md.
 // bitcoin-sv@6504a3af src/test/data/base58_encode_decode.json:1-14.
-pub const BASE58_ROWS: &[(&str, &str)] = &[
+pub(crate) const BASE58_ROWS: &[(&str, &str)] = &[
     ("", ""),
     ("61", "2g"),
     ("626262", "a3gV"),
@@ -22,7 +22,7 @@ pub const BASE58_ROWS: &[(&str, &str)] = &[
 ];
 
 // bitcoin-sv@6504a3af src/test/data/base58_keys_valid.json:1-452.
-pub const BASE58_KEYS: &[(&str, &str, u8)] = &[
+pub(crate) const BASE58_KEYS: &[(&str, &str, u8)] = &[
     // base58_keys_valid.json:3.
     (
         "1AGNa15ZQXAZUgFiqJ2i7Z2DPU2J6hW62i",

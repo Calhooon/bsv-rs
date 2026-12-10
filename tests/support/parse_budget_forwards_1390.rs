@@ -22,18 +22,18 @@ use bsv_rs::Error;
 
 /// The further empty outputs that make a bundle's per-element struct
 /// overhead disproportionate to its wire.
-pub const EXTRA: u32 = 4000;
+pub(crate) const EXTRA: u32 = 4000;
 
 /// A budget above an honest bundle's per-element overhead (a token, a
 /// listing's transaction, a wallet's own small transaction) and below the
 /// overhead of [`EXTRA`] empty outputs.
-pub fn low() -> BeefParseBudget {
+pub(crate) fn low() -> BeefParseBudget {
     BeefParseBudget::per_parse_bytes(Some(64 * 1024))
 }
 
 /// A transaction spending a made-up outpoint whose output 0 is `first` of
 /// `satoshis`, followed by `extra` empty outputs of one satoshi.
-pub fn transaction(first: LockingScript, satoshis: u64, extra: u32) -> Transaction {
+pub(crate) fn transaction(first: LockingScript, satoshis: u64, extra: u32) -> Transaction {
     let mut tx = Transaction::new();
     tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
@@ -47,7 +47,7 @@ pub fn transaction(first: LockingScript, satoshis: u64, extra: u32) -> Transacti
 }
 
 /// The BEEF holding `txs` as raw entries, in order.
-pub fn beef_of(txs: &[&Transaction]) -> Vec<u8> {
+pub(crate) fn beef_of(txs: &[&Transaction]) -> Vec<u8> {
     let mut beef = Beef::new();
     for tx in txs {
         beef.merge_raw_tx(tx.to_binary(), None).unwrap();
@@ -57,26 +57,26 @@ pub fn beef_of(txs: &[&Transaction]) -> Vec<u8> {
 
 /// A disproportionate transaction (`first` of one satoshi at output 0,
 /// [`EXTRA`] empty outputs after it) and the BEEF holding it alone.
-pub fn disproportionate(first: LockingScript) -> (Transaction, Vec<u8>) {
+pub(crate) fn disproportionate(first: LockingScript) -> (Transaction, Vec<u8>) {
     let tx = transaction(first, 1, EXTRA);
     let beef = beef_of(&[&tx]);
     (tx, beef)
 }
 
 /// `OP_1`.
-pub fn op_true() -> LockingScript {
+pub(crate) fn op_true() -> LockingScript {
     LockingScript::from_binary(&[0x51]).unwrap()
 }
 
 /// One output of `beef` at `index`, as a lookup answer.
-pub fn one_output(beef: Vec<u8>, index: u32) -> LookupAnswer {
+pub(crate) fn one_output(beef: Vec<u8>, index: u32) -> LookupAnswer {
     LookupAnswer::OutputList {
         outputs: vec![OutputListItem::new(beef, index)],
     }
 }
 
 /// Answers every host with one fixed answer: no request leaves the process.
-pub struct OneAnswer(pub LookupAnswer);
+pub(crate) struct OneAnswer(pub LookupAnswer);
 
 #[async_trait]
 impl OverlayLookupFacilitator for OneAnswer {
@@ -93,7 +93,7 @@ impl OverlayLookupFacilitator for OneAnswer {
 /// A resolver whose `service` resolves to one host answered by [`OneAnswer`].
 /// Its own budget stays the default (unbounded), so the output reaches the
 /// door under test and the door's configured budget decides.
-pub fn resolver_answering(service: &str, answer: LookupAnswer) -> LookupResolver {
+pub(crate) fn resolver_answering(service: &str, answer: LookupAnswer) -> LookupResolver {
     let mut overrides = HashMap::new();
     overrides.insert(
         service.to_string(),
@@ -113,13 +113,13 @@ pub fn resolver_answering(service: &str, answer: LookupAnswer) -> LookupResolver
 
 /// A parse-budget decline, as each door answers it: the decline class, or
 /// the default facilitator's reputation-neutral `beefParseBudget` limit.
-pub fn is_decline(error: &Error) -> bool {
+pub(crate) fn is_decline(error: &Error) -> bool {
     error.is_decline()
 }
 
 /// A binary aggregated lookup answer: the outpoints (display-order txid hex,
 /// index, no context), then the BEEF.
-pub fn binary_answer(outpoints: &[(&str, u8)], beef: &[u8]) -> Vec<u8> {
+pub(crate) fn binary_answer(outpoints: &[(&str, u8)], beef: &[u8]) -> Vec<u8> {
     let mut body = vec![u8::try_from(outpoints.len()).unwrap()];
     for (txid, index) in outpoints {
         body.extend(bsv_rs::primitives::from_hex(txid).unwrap());
@@ -132,7 +132,7 @@ pub fn binary_answer(outpoints: &[(&str, u8)], beef: &[u8]) -> Vec<u8> {
 
 /// A loopback host on a port the kernel picks, answering `POST /<route>`
 /// with `body` of `content_type` at `status`.
-pub async fn host(
+pub(crate) async fn host(
     route: &str,
     status: u16,
     content_type: &str,

@@ -9,7 +9,7 @@ use bsv_rs::transaction::MerklePathLeaf;
 /// The recorded leaf, or `None` for a state a `MerklePathLeaf` cannot hold
 /// (#843): no hash and no duplicate flag, a hash that is not 64 hex digits,
 /// a duplicate that carries a hash, a duplicate flagged as a txid.
-pub fn typed_leaf(
+pub(crate) fn typed_leaf(
     offset: u64,
     hash: Option<&str>,
     txid: bool,
@@ -25,7 +25,7 @@ pub fn typed_leaf(
 
 /// [`typed_leaf`] for a recording every leaf of which is one of the three
 /// forms a flag byte writes.
-pub fn leaf(offset: u64, hash: Option<&str>, txid: bool, duplicate: bool) -> MerklePathLeaf {
+pub(crate) fn leaf(offset: u64, hash: Option<&str>, txid: bool, duplicate: bool) -> MerklePathLeaf {
     typed_leaf(offset, hash, txid, duplicate).unwrap_or_else(|| {
         panic!("a leaf no flag byte writes: offset {offset}, hash {hash:?}, txid {txid}, duplicate {duplicate}")
     })

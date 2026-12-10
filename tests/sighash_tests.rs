@@ -328,7 +328,7 @@ mod the_default_signing_digest {
 
     /// `uint256S("0…01")` in the internal order a verifier consumes
     /// (`interpreter.cpp:2089`).
-    pub const ONE: [u8; 32] = {
+    pub(crate) const ONE: [u8; 32] = {
         let mut one = [0u8; 32];
         one[0] = 1;
         one
@@ -337,7 +337,7 @@ mod the_default_signing_digest {
     /// A transaction of `n_in` inputs and `n_out` outputs, every field
     /// distinct, every input carrying a script (the original digest empties
     /// the unsigned ones, `interpreter.cpp:1905-1915`, BIP143 never reads them).
-    pub fn raw_tx(version: i32, n_in: usize, n_out: usize, seed: u8) -> Vec<u8> {
+    pub(crate) fn raw_tx(version: i32, n_in: usize, n_out: usize, seed: u8) -> Vec<u8> {
         let mut t = version.to_le_bytes().to_vec();
         t.push(n_in as u8);
         for i in 0..n_in {
@@ -355,7 +355,7 @@ mod the_default_signing_digest {
         t
     }
 
-    pub fn params<'a>(
+    pub(crate) fn params<'a>(
         tx: &'a bsv_rs::primitives::bsv::sighash::RawTransaction,
         input_index: usize,
         subscript: &'a [u8],
@@ -566,20 +566,20 @@ mod the_default_signing_digest {
         }
     }
 
-    pub fn key(byte: u8) -> PrivateKey {
+    pub(crate) fn key(byte: u8) -> PrivateKey {
         let mut scalar = [0u8; 32];
         scalar[31] = byte;
         scalar[0] = 0x2b;
         PrivateKey::from_bytes(&scalar).unwrap()
     }
 
-    pub fn checksig_push(key: &PrivateKey, digest: &[u8; 32], scope: u32) -> Vec<u8> {
+    pub(crate) fn checksig_push(key: &PrivateKey, digest: &[u8; 32], scope: u32) -> Vec<u8> {
         TransactionSignature::new(key.sign(digest).unwrap(), scope).to_checksig_format()
     }
 
     /// Input 0 of `raw` spending `lock` with `unlock`, run as a node of the
     /// Chronicle era runs it on a block, the coin created after Chronicle.
-    pub fn node_verdict(
+    pub(crate) fn node_verdict(
         raw: &[u8],
         satoshis: u64,
         lock: &Script,

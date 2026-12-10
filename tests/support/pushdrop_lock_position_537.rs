@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The site's two cases, the not-a-point kind first, then the corner.
-pub fn cases(site: &str) -> Vec<Value> {
+pub(crate) fn cases(site: &str) -> Vec<Value> {
     let recorded: Value =
         serde_json::from_str(include_str!("../vectors/pushdrop_lock_position_537.json")).unwrap();
     let site = recorded["sites"]
@@ -29,19 +29,19 @@ pub fn cases(site: &str) -> Vec<Value> {
     site["cases"].as_array().unwrap().clone()
 }
 
-pub fn script(case: &Value) -> LockingScript {
+pub(crate) fn script(case: &Value) -> LockingScript {
     LockingScript::from_hex(case["script"].as_str().unwrap()).unwrap()
 }
 
 /// The same fields locked before, by this crate's writer: the control a site
 /// accepts on base and tip.
-pub fn relocked_before(case: &Value) -> LockingScript {
+pub(crate) fn relocked_before(case: &Value) -> LockingScript {
     let token = PushDrop::decode(&script(case)).unwrap();
     PushDrop::new(token.locking_public_key, token.fields).lock()
 }
 
 /// A transaction of one made-up input whose output 0 is `script`.
-pub fn source_of(script: LockingScript) -> Transaction {
+pub(crate) fn source_of(script: LockingScript) -> Transaction {
     let mut tx = Transaction::new();
     tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
@@ -53,7 +53,7 @@ pub fn source_of(script: LockingScript) -> Transaction {
 /// a block of its own (a lone leaf at offset 0), so the identity parsers'
 /// evidence check, the reference's, admits it without the made-up parent
 /// (#730, `TransactionEvidence.ts:173`).
-pub fn output_of(script: LockingScript) -> OutputListItem {
+pub(crate) fn output_of(script: LockingScript) -> OutputListItem {
     let tx = source_of(script);
     let leaf = MerklePathLeaf::new_txid(0, tx.txid());
     let mut beef = Beef::new();
@@ -82,7 +82,7 @@ impl OverlayLookupFacilitator for Answering {
 
 /// A resolver whose one host for `service` (an `.invalid` name, never
 /// dialled) answers `script`'s output.
-pub fn answering(service: &str, script: LockingScript) -> Arc<LookupResolver> {
+pub(crate) fn answering(service: &str, script: LockingScript) -> Arc<LookupResolver> {
     Arc::new(
         LookupResolver::new(
             LookupResolverConfig::default()
@@ -127,7 +127,7 @@ impl OverlayLookupFacilitator for BesideFreeform {
 /// never dialled, a test's own so the process-wide host reputation is not
 /// shared): the one ranked ahead answers freeform, the other `script`'s
 /// output (#815: the consumer doors beside a freeform host).
-pub fn answering_beside_freeform(
+pub(crate) fn answering_beside_freeform(
     service: &str,
     script: LockingScript,
     door: &str,

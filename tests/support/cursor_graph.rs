@@ -19,10 +19,10 @@ use bsv_rs::transaction::{
     MerklePath, Transaction, TransactionInput, TransactionOutput, ATOMIC_BEEF, BEEF_V1,
 };
 
-pub type Hash32 = [u8; 32];
+pub(crate) type Hash32 = [u8; 32];
 
 #[derive(Clone)]
-pub struct Node {
+pub(crate) struct Node {
     pub name: &'static str,
     pub raw: Vec<u8>,
     pub txid: String,
@@ -31,7 +31,7 @@ pub struct Node {
 
 /// A transaction with an `OP_TRUE` output per amount, spending each `(txid,
 /// vout)` with an empty unlocking script.
-pub fn tx(inputs: &[(&str, u32)], amounts: &[u64]) -> Transaction {
+pub(crate) fn tx(inputs: &[(&str, u32)], amounts: &[u64]) -> Transaction {
     let mut t = Transaction::new();
     for (txid, vout) in inputs {
         let mut input = TransactionInput::new(txid.parse().unwrap(), *vout);
@@ -48,14 +48,14 @@ pub fn tx(inputs: &[(&str, u32)], amounts: &[u64]) -> Transaction {
 }
 
 /// The wire (internal, little-endian) form of a display-hex txid.
-pub fn internal(txid: &str) -> Hash32 {
+pub(crate) fn internal(txid: &str) -> Hash32 {
     let mut h: Hash32 = from_hex(txid).unwrap().try_into().unwrap();
     h.reverse();
     h
 }
 
 /// The headers each BUMP's root at its height, for an arbitrary bump slice.
-pub fn roots_of(bumps: &[MerklePath]) -> HashMap<u64, Hash32> {
+pub(crate) fn roots_of(bumps: &[MerklePath]) -> HashMap<u64, Hash32> {
     bumps
         .iter()
         .map(|b| {
@@ -78,13 +78,13 @@ pub fn roots_of(bumps: &[MerklePath]) -> HashMap<u64, Hash32> {
 /// `Z`, `V` and `A` are spent by no input of `S`, so they may sit after it in
 /// wire order; then the tip (the largest-offset raw transaction) is one of them
 /// and the subject `S` is not the tip.
-pub struct Graph {
+pub(crate) struct Graph {
     pub nodes: Vec<Node>,
     pub bumps: Vec<MerklePath>,
 }
 
 impl Graph {
-    pub fn build() -> Self {
+    pub(crate) fn build() -> Self {
         let mut nodes = Vec::new();
         let mut bumps = Vec::new();
         let mut add = |name, t: Transaction, proven: bool| {
@@ -114,15 +114,15 @@ impl Graph {
         Self { nodes, bumps }
     }
 
-    pub fn node(&self, name: &str) -> &Node {
+    pub(crate) fn node(&self, name: &str) -> &Node {
         self.nodes.iter().find(|n| n.name == name).unwrap()
     }
 
-    pub fn subject(&self) -> Hash32 {
+    pub(crate) fn subject(&self) -> Hash32 {
         internal(&self.node("S").txid)
     }
 
-    pub fn roots(&self) -> HashMap<u64, Hash32> {
+    pub(crate) fn roots(&self) -> HashMap<u64, Hash32> {
         self.bumps
             .iter()
             .map(|b| {
@@ -135,7 +135,7 @@ impl Graph {
     }
 
     /// The raw bytes of the named nodes, in order.
-    pub fn raws(&self, names: &[&str]) -> Vec<Node> {
+    pub(crate) fn raws(&self, names: &[&str]) -> Vec<Node> {
         names.iter().map(|n| self.node(n).clone()).collect()
     }
 }
@@ -144,7 +144,7 @@ impl Graph {
 /// output 0 with an empty unlocking script and one zero-value 4-byte output:
 /// 4 + 1 + (32+4+1+4) + 1 + (8+1+4) + 4 = 64. Its txid collides with a merkle
 /// inner node, so a BUMP that carries it is set aside (CVE-2017-12842).
-pub fn child_64(parent_txid: &str) -> Transaction {
+pub(crate) fn child_64(parent_txid: &str) -> Transaction {
     let mut t = Transaction::new();
     let mut input = TransactionInput::new(parent_txid.parse().unwrap(), 0);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
@@ -160,7 +160,7 @@ pub fn child_64(parent_txid: &str) -> Transaction {
 /// An atomic BEEF V1 naming `subject` (the wire-order 32 bytes), with `bumps`
 /// and `nodes` in the order given, no sort. Each node carries its own claimed
 /// bump index.
-pub fn write_atomic(subject: &Hash32, bumps: &[MerklePath], nodes: &[Node]) -> Vec<u8> {
+pub(crate) fn write_atomic(subject: &Hash32, bumps: &[MerklePath], nodes: &[Node]) -> Vec<u8> {
     let mut w = Writer::new();
     w.write_u32_le(ATOMIC_BEEF);
     w.write_bytes(subject);

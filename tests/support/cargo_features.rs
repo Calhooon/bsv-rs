@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// This crate's own features and the own features each enables (no `dep:` and no `a/b`).
-pub fn features(manifest: &str) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn features(manifest: &str) -> BTreeMap<String, Vec<String>> {
     let mut table = BTreeMap::new();
     let mut inside = false;
     for line in manifest.lines() {
@@ -43,7 +43,7 @@ pub fn features(manifest: &str) -> BTreeMap<String, Vec<String>> {
 
 /// The own features a comma-separated list enables, the list included, as cargo resolves them;
 /// `default` adds the default features.
-pub fn closure(
+pub(crate) fn closure(
     table: &BTreeMap<String, Vec<String>>,
     list: &str,
     default: bool,

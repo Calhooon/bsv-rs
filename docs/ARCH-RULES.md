@@ -539,17 +539,28 @@ helpers kept so no caller breaks. A row that matches no such function fails.
 
 ## 12. A public item is a reviewed line within a budget
 
-The library denies `unreachable_pub` (`src/lib.rs`, outside `cfg(test)`), so
-an item written `pub` is one a caller outside the crate can reach and an item
-only the crate uses is written `pub(super)` or `pub(crate)`; the compiler
-holds it in every build of the library, each Clippy slice and wasm32 slice
-among them.
-`tests/arch_public_surface_budget_1331.rs` holds the attribute (once, in
-`lib.rs`, not in a comment), refuses the lint's name anywhere else under
-`src/` (an `allow` or an `expect` of it), and holds the count of item lines
-of `docs/public-surface.txt` to `PUBLIC_ITEMS`: a public item added raises the
+`unreachable_pub` is denied in every target of the package by `Cargo.toml`'s
+`[lints.rust]` (#1336): the library, its unit tests, the tests, the benches
+and the examples, in every Clippy slice and wasm32 slice. An item written
+`pub` is one a caller outside its crate can reach, and an item only its crate
+uses is written `pub(super)` or `pub(crate)`. The library keeps its own deny
+too (`src/lib.rs`, outside `cfg(test)`, #1331), as the crate root's
+attributes are a line of the text of `docs/public-surface.txt`.
+`tests/arch_public_surface_budget_1331.rs` holds the table's line (once, in
+`[lints.rust]`, at `deny`) and the attribute (once, in `lib.rs`, not in a
+comment), refuses the lint's name in any other source under `src/`, `tests/`,
+`benches/`, `examples/` or `fuzz/` (an `allow` or an `expect` of it) but the
+listed allowances, and holds the count of item lines of
+`docs/public-surface.txt` to `PUBLIC_ITEMS`: a public item added raises the
 budget in the commit that adds its line, one removed lowers it in the commit
-that removes its line. **Allowlist:** none; the budget is the one figure.
+that removes its line. **Allowlist:** `ALLOWED`, each `(file, code, times,
+reason)`: the unit tests' oracle of `BigNumber`, which builds `bignum.rs` a
+second time in a private module whose items are the public type's and stay
+`pub`, and the cursor's three fuzz doors, `pub` for the re-export beside
+`a8-read-in-place` and `internal-test-doors` and built by the unit tests
+without those features too, each door allowed in the unit-test build alone.
+A listed allowance gone from its file, or written there another number of
+times than its row says, fails.
 
 ## 13. The `Error` enum grows by typed payloads
 

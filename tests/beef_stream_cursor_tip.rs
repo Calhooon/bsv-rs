@@ -464,7 +464,7 @@ mod cursor_tip_fixtures {
     };
     use std::collections::HashMap;
 
-    pub fn proven_parent() -> Transaction {
+    pub(crate) fn proven_parent() -> Transaction {
         let mut t = Transaction::new();
         let mut input = TransactionInput::new("22".repeat(32).parse().unwrap(), 0);
         input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
@@ -476,7 +476,7 @@ mod cursor_tip_fixtures {
         t
     }
 
-    pub fn child_64(parent: &Transaction) -> Transaction {
+    pub(crate) fn child_64(parent: &Transaction) -> Transaction {
         let mut t = Transaction::new();
         let mut input = TransactionInput::new(parent.txid(), 0);
         input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
@@ -489,7 +489,7 @@ mod cursor_tip_fixtures {
         t
     }
 
-    pub fn roots(bumps: &[MerklePath]) -> HashMap<u64, Hash32> {
+    pub(crate) fn roots(bumps: &[MerklePath]) -> HashMap<u64, Hash32> {
         bumps
             .iter()
             .map(|b| {
@@ -503,7 +503,7 @@ mod cursor_tip_fixtures {
             .collect()
     }
 
-    pub fn beef(bumps: &[MerklePath], entries: &[(&Transaction, Option<usize>)]) -> Vec<u8> {
+    pub(crate) fn beef(bumps: &[MerklePath], entries: &[(&Transaction, Option<usize>)]) -> Vec<u8> {
         let entries: Vec<BeefTx> = entries
             .iter()
             .map(|(t, claim)| BeefTx::from_raw_tx(t.to_binary(), *claim).expect("one transaction"))

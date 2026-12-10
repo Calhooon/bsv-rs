@@ -36,12 +36,12 @@
 /// How many times the closure is counted; more than the harness's one-time
 /// blocks of a process that runs one test, so one count at least is free of
 /// them.
-pub const REPEATS: usize = 8;
+pub(crate) const REPEATS: usize = 8;
 
 /// One count: the blocks and bytes allocated while the profiler ran, and the
 /// bytes of those blocks still live when it was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Counted {
+pub(crate) struct Counted {
     pub blocks: u64,
     pub bytes: u64,
     pub live: usize,
@@ -54,7 +54,7 @@ pub struct Counted {
 /// value returned is dropped after it stops, so neither is counted, and a
 /// block allocated before the count and freed inside it moves no figure. No
 /// other profiler may be running.
-pub fn least_heap<P, T>(
+pub(crate) fn least_heap<P, T>(
     mut prepare: impl FnMut() -> P,
     mut measured: impl FnMut(P) -> T,
 ) -> (Counted, T) {

@@ -1,18 +1,18 @@
 mod binary;
 mod cases;
 mod http;
-pub mod wallet;
-pub mod wallet_json;
+pub(crate) mod wallet;
+pub(crate) mod wallet_json;
 mod wire;
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-pub const BRC_PIN: &str = "5119a9b5148e9ec90eb4865b16f9f732a29703df";
+pub(crate) const BRC_PIN: &str = "5119a9b5148e9ec90eb4865b16f9f732a29703df";
 
 // Count entries, not bytes or assertions. A new/dropped case changes this census.
-pub const COUNTS: [(&str, usize, usize); 5] = [
+pub(crate) const COUNTS: [(&str, usize, usize); 5] = [
     ("wire", 29, 323),
     ("http_json", 29, 72),
     ("beef", 4, 8),
@@ -21,10 +21,10 @@ pub const COUNTS: [(&str, usize, usize); 5] = [
 ];
 
 #[derive(Default)]
-pub struct Suite(BTreeMap<String, Value>);
+pub(crate) struct Suite(BTreeMap<String, Value>);
 
 impl Suite {
-    pub fn add(&mut self, path: &str, references: &[(&str, &str)], cases: Vec<Value>) {
+    pub(crate) fn add(&mut self, path: &str, references: &[(&str, &str)], cases: Vec<Value>) {
         let citations: Vec<_> = references
             .iter()
             .map(|(document, section)| {
@@ -160,7 +160,7 @@ fn difference(field: &str, expected: &Value, actual: &Value) -> Option<String> {
     Some(format!("{field}: expected {expected}, actual {actual}"))
 }
 
-pub async fn run() {
+pub(crate) async fn run() {
     let mut suite = Suite::default();
     wire::record(&mut suite).await;
     http::record(&mut suite).await;

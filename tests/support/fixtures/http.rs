@@ -33,7 +33,7 @@ fn client(server: &MockServer, timeout: Duration) -> HttpWalletJson {
         .expect("the substrate is configured")
 }
 
-pub async fn record(suite: &mut Suite) {
+pub(crate) async fn record(suite: &mut Suite) {
     let server = MockServer::start().await;
     for call in calls() {
         let mut entries = Vec::new();

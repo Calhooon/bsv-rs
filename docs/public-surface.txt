@@ -2222,9 +2222,9 @@ script/chunk.rs	impl ScriptChunk		pub fn new_push(data: Vec<u8>) -> Self
 script/chunk.rs	impl ScriptChunk		pub fn to_asm(&self) -> String
 script/chunk.rs	struct ScriptChunk		pub data: Option<Vec<u8>>
 script/chunk.rs	struct ScriptChunk		pub op: u8
-script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))]	pub fn push_only_for_test(bytes: &[u8]) -> bool
-script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))]	pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest>
-script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))]	pub type StepForTest = (u8, Option<Range<usize>>, bool, usize)
+script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))] #[cfg_attr(test, allow(unreachable_pub))]	pub fn push_only_for_test(bytes: &[u8]) -> bool
+script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))] #[cfg_attr(test, allow(unreachable_pub))]	pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest>
+script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))] #[cfg_attr(test, allow(unreachable_pub))]	pub type StepForTest = (u8, Option<Range<usize>>, bool, usize)
 script/evaluation_error.rs			impl fmt::Display for ExecutionContext
 script/evaluation_error.rs			impl fmt::Display for ScriptEvaluationError
 script/evaluation_error.rs			impl fmt::Display for ScriptResource

@@ -22,12 +22,12 @@ use super::sdk::transaction::{
 use serde_json::Value;
 
 /// The vector.
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../vectors/identity_evidence_731.json")).unwrap()
 }
 
 /// The vector's shape `name`.
-pub fn case(name: &str) -> Value {
+pub(crate) fn case(name: &str) -> Value {
     vector()["shapes"]
         .as_array()
         .unwrap()
@@ -38,7 +38,7 @@ pub fn case(name: &str) -> Value {
 }
 
 /// The vector's four shape names, in its order.
-pub fn names() -> Vec<String> {
+pub(crate) fn names() -> Vec<String> {
     vector()["shapes"]
         .as_array()
         .unwrap()
@@ -79,12 +79,12 @@ fn lone_leaf(txid: &str, height: u32) -> MerklePath {
 }
 
 /// #725's `alone`: `11..11:0` spent with `OP_TRUE`, locked by the token.
-pub fn alone() -> Transaction {
+pub(crate) fn alone() -> Transaction {
     spending("11".repeat(32), "51", token())
 }
 
 /// #725's `parent`: `11..11:0` spent with `OP_TRUE`, locked by `OP_TRUE`.
-pub fn parent() -> Transaction {
+pub(crate) fn parent() -> Transaction {
     spending(
         "11".repeat(32),
         "51",
@@ -94,12 +94,12 @@ pub fn parent() -> Transaction {
 
 /// #725's `subject`: `parent:0` spent with an empty script, locked by the
 /// token.
-pub fn subject() -> Transaction {
+pub(crate) fn subject() -> Transaction {
     spending(parent().id(), "", token())
 }
 
 /// A shape's BEEF and subject.
-pub struct Built {
+pub(crate) struct Built {
     /// The bytes.
     pub beef: Vec<u8>,
     /// X's txid.
@@ -127,7 +127,7 @@ fn frame(writer: &mut Writer, bumps: &[MerklePath], entries: &[BeefTx]) {
 }
 
 /// The shape `name` built.
-pub fn build(name: &str) -> Built {
+pub(crate) fn build(name: &str) -> Built {
     let (proven_subject, raw_first) = match name {
         "proven_subject_raw_then_txid_only" => (true, true),
         "proven_subject_txid_only_then_raw" => (true, false),

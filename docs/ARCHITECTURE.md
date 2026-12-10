@@ -298,8 +298,9 @@ slice a Worker builds. What it has no lint for (a retyped parameter, field
 or return) moves a line of `docs/public-surface.txt`, every item the sources
 declare `pub` with its whole signature, written by
 `.github/scripts/public_surface.py` and held to the sources by the Test
-Suite's plan step and `tests/arch_public_surface_843.rs` (#843). The library
-denies `unreachable_pub`, so a `pub` item is one a caller reaches, and the
+Suite's plan step and `tests/arch_public_surface_843.rs` (#843). Every target
+of the package denies `unreachable_pub` (`Cargo.toml`'s `[lints.rust]`, #1336),
+so a `pub` item is one a caller reaches, and the
 count of the text's item lines is held to a budget that moves only in the
 commit adding or removing an item (`tests/arch_public_surface_budget_1331.rs`,
 [ARCH-RULES.md](ARCH-RULES.md) rule 12).

@@ -11,16 +11,16 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 #[derive(Default, Debug)]
-pub struct Actions(Mutex<(HashMap<String, Transaction>, Option<Transaction>)>);
+pub(crate) struct Actions(Mutex<(HashMap<String, Transaction>, Option<Transaction>)>);
 
 impl Actions {
     #[allow(dead_code)] // Used by the integration wallet, not the unit wallet.
-    pub fn pending_id(&self) -> sdk::transaction::Txid {
+    pub(crate) fn pending_id(&self) -> sdk::transaction::Txid {
         self.0.lock().unwrap().1.as_ref().unwrap().txid()
     }
 
     #[allow(dead_code)] // Used by the integration wallet, not the unit wallet.
-    pub fn beef(&self, txids: impl Iterator<Item = String>) -> Vec<u8> {
+    pub(crate) fn beef(&self, txids: impl Iterator<Item = String>) -> Vec<u8> {
         let state = self.0.lock().unwrap();
         let mut beef = Beef::new();
         for id in txids {
@@ -29,7 +29,7 @@ impl Actions {
         beef.to_binary().expect("the BEEF is writable")
     }
 
-    pub fn create(&self, args: &CreateActionArgs) -> CreateActionResult {
+    pub(crate) fn create(&self, args: &CreateActionArgs) -> CreateActionResult {
         let mut state = self.0.lock().unwrap();
         let mut tx = Transaction::new();
         for input in args.inputs.iter().flatten() {
@@ -84,7 +84,7 @@ impl Actions {
         }
     }
 
-    pub fn sign(&self, args: SignActionArgs) -> SignActionResult {
+    pub(crate) fn sign(&self, args: SignActionArgs) -> SignActionResult {
         let mut state = self.0.lock().unwrap();
         let mut tx = state.1.take().unwrap();
         for (index, spend) in args.spends {
