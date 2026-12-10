@@ -259,16 +259,15 @@ async fn a_503_with_retry_after_is_rate_limited() {
     }
 }
 
-/// #65's S2 half holds: an answered 500 is the service's word, not a fault.
+/// #65's S2 half holds: an answered 500 is the service's word, not a fault,
+/// for every broadcaster. ARC reads the HTTP status whatever the body holds (a
+/// bare 500 carries no ARC envelope), as WhatsOnChain and Teranode do.
 #[tokio::test]
 async fn a_500_is_the_services_answer_not_a_fault() {
-    let failure = answered(Service::Arc, ResponseTemplate::new(500)).await;
-    assert_eq!(failure.code, "PARSE_ERROR");
-    assert_eq!(failure.transport_fault(), None);
-    for service in [Service::Teranode, Service::WhatsOnChain] {
+    for service in SERVICES {
         let failure = answered(service, ResponseTemplate::new(500)).await;
         assert_eq!(failure.code, "500", "{service:?}");
-        assert_eq!(failure.transport_fault(), None);
+        assert_eq!(failure.transport_fault(), None, "{service:?}");
     }
 }
 
