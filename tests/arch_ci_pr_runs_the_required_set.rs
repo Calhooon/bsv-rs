@@ -38,6 +38,11 @@
 //! required job is a refusal (it is not proven to run) and an unknown job
 //! outside the set is one too (it is not proven to stay off).
 //!
+//! The combined wasm32 slice's probe in `checks`, a job of every pull request (#1354): the job
+//! names its compiler by number in `PROBE_TOOLCHAIN`, the number the combined ceiling's record in
+//! `docs/wasm-budgets.json` was taken under, and installs it before `stable`, which stays the
+//! default of every other gate (`probe_pin_refusals`).
+//!
 //! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -1291,6 +1296,251 @@ fn the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push() {
             "release.yml does not call {file}.yml"
         );
     }
+}
+
+/// The lines of the job `id` of a workflow: from its key at two spaces to the next key there.
+fn job_text<'a>(workflow: &'a str, id: &str) -> Option<&'a str> {
+    let open = workflow.find(&format!("\n  {id}:\n"))? + 1;
+    let body = &workflow[open..];
+    let end = body
+        .match_indices("\n  ")
+        .map(|(at, _)| at)
+        .find(|&at| {
+            body[at + 3..]
+                .chars()
+                .next()
+                .is_some_and(|c| c != ' ' && c != '#' && c != '\n')
+        })
+        .unwrap_or(body.len());
+    Some(&body[..end])
+}
+
+/// The number of the compiler the combined slice's ceiling was recorded under: the word after
+/// `rustc ` in the `rustc` of its record in `docs/wasm-budgets.json` (#1353).
+fn recorded_probe_compiler(budgets: &str) -> Result<String, String> {
+    let json: serde_json::Value =
+        serde_json::from_str(budgets).map_err(|e| format!("docs/wasm-budgets.json: {e}"))?;
+    let rustc = json["ceilings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["name"] == "combined")
+        .and_then(|c| c["record"]["rustc"].as_str())
+        .ok_or("docs/wasm-budgets.json: the combined slice's ceiling records no `rustc`")?;
+    rustc
+        .strip_prefix("rustc ")
+        .and_then(|rest| rest.split(' ').next())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("docs/wasm-budgets.json: `{rustc}` is no `rustc -V`"))
+}
+
+/// What holds the combined slice's probe to one compiler in `checks` (#1354): the job names
+/// it by number in `PROBE_TOOLCHAIN`, that number is the compiler the combined ceiling's record
+/// names, and the job installs it before the toolchain `stable`, which is installed last and so
+/// stays the default of every other gate. `checks` is a context of every pull request
+/// ([`REQUIRED_ON_MAIN`]), so a new stable compiler leaves an unchanged tree green, and a record
+/// of the ceilings under a new compiler is red until the pin moves with it, as is a pin moved
+/// alone.
+fn probe_pin_refusals(ci: &str, budgets: &str) -> Vec<String> {
+    let Some(job) = job_text(ci, "checks") else {
+        return vec!["ci.yml: no `checks` job".to_owned()];
+    };
+    let mut errors = Vec::new();
+    let pins: Vec<&str> = job
+        .lines()
+        .filter_map(|l| l.strip_prefix("      PROBE_TOOLCHAIN: "))
+        .collect();
+    // a step's own `env:` entry, or an assignment in a run line, sets the name again and wins
+    // over the job's value, so every definition of the name in the job but the job's own is
+    // refused
+    let defined = job
+        .lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            !t.starts_with('#')
+                && (t.starts_with("PROBE_TOOLCHAIN:")
+                    || t.match_indices("PROBE_TOOLCHAIN=").any(|(at, _)| {
+                        !t[..at]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+                    }))
+        })
+        .count();
+    if defined != pins.len() {
+        errors
+            .push("checks: `PROBE_TOOLCHAIN` is set somewhere other than the job's env".to_owned());
+    }
+    let pin = match pins.as_slice() {
+        [one] => one.trim_matches('\''),
+        _ => {
+            errors.push(format!(
+                "checks: {} `PROBE_TOOLCHAIN` entries in the job's env, not one",
+                pins.len()
+            ));
+            ""
+        }
+    };
+    if !pin.is_empty()
+        && !pin
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        errors.push(format!(
+            "checks: `PROBE_TOOLCHAIN` is `{pin}`, no compiler's number"
+        ));
+    }
+    match recorded_probe_compiler(budgets) {
+        Ok(recorded) if !pin.is_empty() && recorded != pin => errors.push(format!(
+            "checks: the probe's compiler is {pin}, the combined ceiling was recorded under {recorded}"
+        )),
+        Ok(_) => {}
+        Err(e) => errors.push(e),
+    }
+    let installs: Vec<&str> = job
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("toolchain: "))
+        .collect();
+    let probe = installs
+        .iter()
+        .position(|t| *t == "${{ env.PROBE_TOOLCHAIN }}");
+    if probe.is_none() {
+        errors.push("checks: no step installs `${{ env.PROBE_TOOLCHAIN }}`".to_owned());
+    }
+    if installs.last() != Some(&"stable") || probe.is_some_and(|p| p + 1 == installs.len()) {
+        errors.push("checks: `stable` is not the toolchain installed last".to_owned());
+    }
+    if !job.contains(
+        "          toolchain: ${{ env.PROBE_TOOLCHAIN }}\n          targets: wasm32-unknown-unknown\n",
+    ) {
+        errors.push("checks: the probe's toolchain is installed without the wasm32 target".to_owned());
+    }
+    errors
+}
+
+#[test]
+fn every_pull_request_builds_the_combined_probe_under_the_compiler_of_its_ceiling_1354() {
+    assert!(REQUIRED_ON_MAIN.contains(&"checks"));
+    let ci = read(".github/workflows/ci.yml");
+    let budgets = read("docs/wasm-budgets.json");
+    let errors = probe_pin_refusals(&ci, &budgets);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn a_probe_pin_apart_from_its_record_unnamed_or_not_the_default_is_refused_1354() {
+    let ci = read(".github/workflows/ci.yml");
+    let budgets = read("docs/wasm-budgets.json");
+    let recorded = recorded_probe_compiler(&budgets).expect("the record's compiler");
+    let pin = format!("      PROBE_TOOLCHAIN: '{recorded}'\n");
+    // a record of the ceilings under a new compiler, the pin left
+    // (the combined slice's ceiling is the record's first, so a first replacement reaches it)
+    let first = |to: &str| {
+        let out = budgets.replacen(&format!("\"rustc\": \"rustc {recorded} "), to, 1);
+        assert_ne!(out, budgets);
+        out
+    };
+    let raised = first("\"rustc\": \"rustc 1.101.0 ");
+    assert_eq!(
+        probe_pin_refusals(&ci, &raised),
+        [format!(
+            "checks: the probe's compiler is {recorded}, the combined ceiling was recorded under 1.101.0"
+        )]
+    );
+    // the pin moved alone
+    assert_eq!(
+        probe_pin_refusals(&edited(&ci, &pin, "      PROBE_TOOLCHAIN: '1.101.0'\n"), &budgets),
+        [format!(
+            "checks: the probe's compiler is 1.101.0, the combined ceiling was recorded under {recorded}"
+        )]
+    );
+    // a pin by channel, which a new stable moves
+    assert_eq!(
+        probe_pin_refusals(&edited(&ci, &pin, "      PROBE_TOOLCHAIN: stable\n"), &budgets),
+        [
+            "checks: `PROBE_TOOLCHAIN` is `stable`, no compiler's number".to_owned(),
+            format!("checks: the probe's compiler is stable, the combined ceiling was recorded under {recorded}"),
+        ]
+    );
+    // no pin
+    assert_eq!(
+        probe_pin_refusals(&edited(&ci, &pin, ""), &budgets),
+        ["checks: 0 `PROBE_TOOLCHAIN` entries in the job's env, not one"]
+    );
+    // the pin installed after `stable`, so it becomes every gate's default
+    let stable = "          toolchain: stable\n          targets: wasm32-unknown-unknown\n\n      - name: Cache the checks' builds\n";
+    let probe = "          toolchain: ${{ env.PROBE_TOOLCHAIN }}\n          targets: wasm32-unknown-unknown\n";
+    let swapped = edited(
+        &edited(
+            &ci,
+            probe,
+            "          toolchain: PLACEHOLDER\n          targets: wasm32-unknown-unknown\n",
+        ),
+        stable,
+        &stable.replace("toolchain: stable", "toolchain: ${{ env.PROBE_TOOLCHAIN }}"),
+    )
+    .replacen("toolchain: PLACEHOLDER", "toolchain: stable", 1);
+    assert_eq!(
+        probe_pin_refusals(&swapped, &budgets),
+        ["checks: `stable` is not the toolchain installed last"]
+    );
+    // the install step gone
+    assert_eq!(
+        probe_pin_refusals(
+            &edited(
+                &ci,
+                probe,
+                "          toolchain: stable\n          targets: wasm32-unknown-unknown\n"
+            ),
+            &budgets
+        ),
+        [
+            "checks: no step installs `${{ env.PROBE_TOOLCHAIN }}`",
+            "checks: the probe's toolchain is installed without the wasm32 target",
+        ]
+    );
+    // the pin set again on the probe's step, by its own `env:` and on a run line: either wins
+    // over the job's value, so the probe would build under another compiler
+    let slice = "          SLICE_FEATURES: auth,wallet,transaction,overlay,socketio,wasm\n";
+    assert_eq!(
+        probe_pin_refusals(
+            &edited(
+                &ci,
+                slice,
+                &format!("{slice}          PROBE_TOOLCHAIN: stable\n")
+            ),
+            &budgets
+        ),
+        ["checks: `PROBE_TOOLCHAIN` is set somewhere other than the job's env"]
+    );
+    let run = "          RUSTUP_TOOLCHAIN=\"$PROBE_TOOLCHAIN\" python3";
+    assert_eq!(
+        probe_pin_refusals(
+            &edited(
+                &ci,
+                run,
+                &format!("          PROBE_TOOLCHAIN=stable\n{run}")
+            ),
+            &budgets
+        ),
+        ["checks: `PROBE_TOOLCHAIN` is set somewhere other than the job's env"]
+    );
+    assert_eq!(
+        probe_pin_refusals(
+            &edited(
+                &ci,
+                run,
+                &format!("          export PROBE_TOOLCHAIN=stable\n{run}")
+            ),
+            &budgets
+        ),
+        ["checks: `PROBE_TOOLCHAIN` is set somewhere other than the job's env"]
+    );
+    // a ceiling with no record of its compiler
+    assert_eq!(
+        probe_pin_refusals(&ci, &first("\"compiler\": \"rustc 1.100.1 ")),
+        ["docs/wasm-budgets.json: the combined slice's ceiling records no `rustc`"]
+    );
 }
 
 /// A measurement workflow that gains a trigger other than a schedule is refused (#909):

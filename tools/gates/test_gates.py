@@ -282,6 +282,19 @@ class TheWorkflow(unittest.TestCase):
         self.assertEqual(gates.job_toolchain(workflow, "lint", "Second", "9.9.9"), "9.9.9")
 
 
+    def test_a_toolchain_a_line_selects_is_named_beside_the_jobs(self):
+        env = {"PROBE_TOOLCHAIN": "1.100.1"}
+        self.assertEqual(gates.named_toolchains(["cargo build", "echo"], env), set())
+        self.assertEqual(gates.named_toolchains(["cargo +1.95.0 run"], env), {"1.95.0"})
+        line = 'RUSTUP_TOOLCHAIN="$PROBE_TOOLCHAIN" python3 -B probe.py combined'
+        self.assertEqual(gates.named_toolchains([line], env), {"1.100.1"})
+        self.assertEqual(gates.named_toolchains(["RUSTUP_TOOLCHAIN=${PROBE_TOOLCHAIN} cargo b"],
+                                                env), {"1.100.1"})
+        self.assertEqual(gates.named_toolchains(["RUSTUP_TOOLCHAIN=1.99.0 cargo build"], env),
+                         {"1.99.0"})
+        with self.assertRaises(gates.Refusal):
+            gates.named_toolchains([line], {})
+
 class Conditions(unittest.TestCase):
     def test_the_forms_ci_writes(self):
         out = {"lib": "true", "whole": "false", "reached": "3", "docs_only": "false"}

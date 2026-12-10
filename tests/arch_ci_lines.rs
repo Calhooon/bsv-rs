@@ -54,6 +54,12 @@
 //! that a sitting owes `SECURITY.md` no edit for its advisory among them. Such a change is
 //! visible in its diff and is a reviewer's matter.
 //!
+//! The combined wasm32 slice's size on every pull request (#1354): the step `wasm32 (combined)`
+//! of `checks` ends with the probe built under the compiler the job pins (`PROBE_TOOLCHAIN`)
+//! after every build of the step and the `http` refusal, then `wasm_sizes.py check combined` on
+//! the probe's own two records, in the same step and last, with no failure absorbed
+//! (`combined_size_refusals`; the pin itself is `arch_ci_pr_runs_the_required_set.rs`').
+//!
 //! Line endings (lane after-tag-hygiene, rows (a) and (b) of the strength read of pull request
 //! #1021): `.gitattributes` holds `* text=auto eol=lf` above every `-text` line and a `-text`
 //! line for each path of pinned bytes (`gitattributes_holds_the_lf_rule_above_every_byte_path_it_names`).
@@ -1211,6 +1217,185 @@ fn a_bundle_with_a_gate_stopped_unreported_or_unjudged_is_refused() {
     assert_eq!(
         bundle(&lenient, "lint", lint),
         ["lint: the last step is not `Every gate passed` on `!cancelled()`"]
+    );
+}
+
+/// The line of `checks`' `wasm32 (combined)` step that builds the combined slice's probe under
+/// the compiler the job pins by number (#1354), writing its two records to the runner's scratch.
+const PROBE_COMBINED_LINE: &str = "RUSTUP_TOOLCHAIN=\"$PROBE_TOOLCHAIN\" python3 -B .github/scripts/wasm_sizes.py probe combined --out \"$RUNNER_TEMP/wasm-sizes/wasm-sizes.json\" --attribution \"$RUNNER_TEMP/wasm-sizes/wasm-attribution.json\"";
+
+/// The line after it: the probe's own two records held to the combined slice's ceiling in
+/// `docs/wasm-budgets.json` (#1353, #1354).
+const CHECK_COMBINED_LINE: &str = "python3 -B .github/scripts/wasm_sizes.py check combined --sizes \"$RUNNER_TEMP/wasm-sizes/wasm-sizes.json\" --attribution \"$RUNNER_TEMP/wasm-sizes/wasm-attribution.json\"";
+
+/// What the combined slice's step of `checks` must hold so that every pull request holds the
+/// slice's probe to its ceiling (#1354): the probe line under the pinned compiler after every
+/// build and the `http` refusal of the step, the check of the probe's own records on the line
+/// after it and last, in the same step (a second step could be skipped by an earlier failure,
+/// or judged apart), and nothing that lets a failure of either pass (`continue-on-error`,
+/// `set +e`, `|| true`).
+fn combined_size_refusals(ci: &str) -> Vec<String> {
+    let Some(job) = block(ci, 2, "checks:") else {
+        return vec!["ci.yml: no `checks` job".to_owned()];
+    };
+    let Some(step) = steps(&job)
+        .into_iter()
+        .find(|s| s.lines().any(|l| l.trim() == "id: wasm32"))
+    else {
+        return vec!["checks: no step `wasm32`".to_owned()];
+    };
+    let mut errors = Vec::new();
+    let lines: Vec<&str> = step
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let at = |line: &str| lines.iter().position(|l| *l == line);
+    let probe = at(PROBE_COMBINED_LINE);
+    let check = at(CHECK_COMBINED_LINE);
+    if probe.is_none() {
+        errors.push(
+            "checks: `wasm32 (combined)` builds no probe of the combined slice under the pinned compiler"
+                .to_owned(),
+        );
+    }
+    if check.is_none() {
+        errors.push(
+            "checks: `wasm32 (combined)` holds no probe record of the combined slice to its ceiling"
+                .to_owned(),
+        );
+    }
+    if let (Some(probe), Some(check)) = (probe, check) {
+        if check != probe + 1 {
+            errors.push(
+                "checks: `wasm32 (combined)` does not check the ceiling on the line after the probe"
+                    .to_owned(),
+            );
+        }
+        if check + 1 != lines.len() {
+            errors.push(
+                "checks: `wasm32 (combined)` runs a line after the ceiling's check".to_owned(),
+            );
+        }
+        let last_build = lines.iter().rposition(|l| {
+            l.contains("cargo build") || l.contains("native-only and does not build")
+        });
+        if last_build.is_some_and(|b| b > probe) {
+            errors.push(
+                "checks: `wasm32 (combined)` builds the probe before the slice's builds and the `http` refusal"
+                    .to_owned(),
+            );
+        }
+    }
+    for (needle, what) in [
+        ("continue-on-error", "`continue-on-error`"),
+        ("set +e", "`set +e`"),
+        ("|| true", "`|| true`"),
+        (
+            "\n        shell:",
+            "a `shell:` of its own (the default `bash -e` is what stops the step at a failed build)",
+        ),
+    ] {
+        if step.contains(needle) {
+            errors.push(format!(
+                "checks: `wasm32 (combined)` absorbs a failure by {what}"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn every_pull_request_holds_the_combined_slices_probe_to_its_ceiling_1354() {
+    let ci = read(".github/workflows/ci.yml");
+    let errors = combined_size_refusals(&ci);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn a_combined_step_without_its_ceilings_check_or_its_pinned_probe_is_refused_1354() {
+    let ci = read(".github/workflows/ci.yml");
+    let probe = format!("          {PROBE_COMBINED_LINE}\n");
+    let check = format!("          {CHECK_COMBINED_LINE}\n");
+    assert!(ci.contains(&probe) && ci.contains(&check));
+    let refused = |text: &str, want: &[&str]| {
+        assert_ne!(text, ci, "the plant changed nothing");
+        assert_eq!(combined_size_refusals(text), want);
+    };
+    // the check dropped
+    refused(
+        &ci.replacen(&check, "", 1),
+        &["checks: `wasm32 (combined)` holds no probe record of the combined slice to its ceiling"],
+    );
+    // the probe under the runner's stable, the pin not named
+    refused(
+        &ci.replacen("RUSTUP_TOOLCHAIN=\"$PROBE_TOOLCHAIN\" python3", "python3", 1),
+        &["checks: `wasm32 (combined)` builds no probe of the combined slice under the pinned compiler"],
+    );
+    // the check before the probe
+    refused(
+        &ci.replacen(&format!("{probe}{check}"), &format!("{check}{probe}"), 1),
+        &[
+            "checks: `wasm32 (combined)` does not check the ceiling on the line after the probe",
+            "checks: `wasm32 (combined)` runs a line after the ceiling's check",
+        ],
+    );
+    // the check of another slice
+    refused(
+        &ci.replacen("check combined --sizes", "check monitor --sizes", 1),
+        &["checks: `wasm32 (combined)` holds no probe record of the combined slice to its ceiling"],
+    );
+    // the check of another record than the probe's
+    refused(
+        &ci.replacen(
+            "check combined --sizes \"$RUNNER_TEMP/wasm-sizes/wasm-sizes.json\"",
+            "check combined --sizes \"$RUNNER_TEMP/old/wasm-sizes.json\"",
+            1,
+        ),
+        &["checks: `wasm32 (combined)` holds no probe record of the combined slice to its ceiling"],
+    );
+    // the probe moved above the slice's builds
+    let http_refusal = "          if cargo build --lib --target wasm32-unknown-unknown --no-default-features --features \"$SLICE_FEATURES,http\"";
+    assert!(ci.contains(http_refusal));
+    refused(
+        &ci.replacen(&probe, "", 1)
+            .replacen(http_refusal, &format!("{probe}{http_refusal}"), 1),
+        &[
+            "checks: `wasm32 (combined)` does not check the ceiling on the line after the probe",
+            "checks: `wasm32 (combined)` builds the probe before the slice's builds and the `http` refusal",
+        ],
+    );
+    // a failure absorbed
+    refused(
+        &ci.replacen(&check, &format!("          {CHECK_COMBINED_LINE} || true\n"), 1),
+        &[
+            "checks: `wasm32 (combined)` holds no probe record of the combined slice to its ceiling",
+            "checks: `wasm32 (combined)` absorbs a failure by `|| true`",
+        ],
+    );
+    refused(
+        &ci.replacen(
+            "        id: wasm32\n",
+            "        id: wasm32\n        continue-on-error: true\n",
+            1,
+        ),
+        &["checks: `wasm32 (combined)` absorbs a failure by `continue-on-error`"],
+    );
+    refused(
+        &ci.replacen("        id: wasm32\n", "        id: wasm32\n        shell: bash {0}\n", 1),
+        &["checks: `wasm32 (combined)` absorbs a failure by a `shell:` of its own (the default `bash -e` is what stops the step at a failed build)"],
+    );
+    // the old form: the dead-code size printed, nothing checked
+    refused(
+        &ci.replacen(
+            &format!("{probe}{check}"),
+            "          python3 -B .github/scripts/wasm_sizes.py measure combined\n",
+            1,
+        ),
+        &[
+            "checks: `wasm32 (combined)` builds no probe of the combined slice under the pinned compiler",
+            "checks: `wasm32 (combined)` holds no probe record of the combined slice to its ceiling",
+        ],
     );
 }
 

@@ -1032,6 +1032,11 @@ jobs:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
       # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
       BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
+      # the compiler the combined wasm32 slice's probe is built with, by number (#1354): the
+      # number of `rustc -V` in the record of its ceiling in docs/wasm-budgets.json, held equal
+      # to it by tests/arch_ci_pr_runs_the_required_set.rs, so a new stable compiler leaves an
+      # unchanged tree green and the pin moves in the pull request that records the ceilings again
+      PROBE_TOOLCHAIN: '1.100.1'
       # the mutants-entries gate's tool, at the job level so the cache step's key carries it
       # (rust-cache hashes the job's CARGO* variables into its key and ignores a `key:` input
       # beside `shared-key:`): a version bump misses once, builds the tool and saves it under
@@ -1105,6 +1110,15 @@ jobs:
             /src/script/standard.h
             /src/policy/policy.h
             /src/verify_script_flags.cpp
+
+      # the probe's compiler for the wasm32 (combined) step; the stable toolchain is installed
+      # after it, so it is the default every other gate runs
+      - name: Install the probe's toolchain
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.PROBE_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
 
       - name: Install Rust
         if: steps.plan.outputs.docs_only != 'true'
@@ -1356,10 +1370,11 @@ jobs:
       # here. `http` is native-only (#152): the slice with it stops at build.rs, one message.
       # Then every module `full` names on the same target (#96): storage, registry, kvstore and
       # identity, with compat and totp, are in no consumer slice, so no other step of a pull
-      # request builds them for wasm32. Last, the slice's size, printed by
-      # .github/scripts/wasm_sizes.py: the release cdylib with dead code kept, measured on the set
-      # docs/wasm-budgets.json gives `combined` (held to SLICE_FEATURES by
-      # tests/arch_wasm32_consumer_cells.rs, #96); a release build, so its dependencies are built once more
+      # request builds them for wasm32. Last, what a Worker reaches of the slice: the probe of
+      # tools/wasm-probe/ built by .github/scripts/wasm_sizes.py on the set docs/wasm-budgets.json
+      # gives `combined` (held to SLICE_FEATURES by tests/arch_wasm32_consumer_cells.rs, #96),
+      # under the compiler PROBE_TOOLCHAIN names, then its size, raw and gzip, held to the
+      # slice's ceiling there (#1353, #1354): over it the step is red, naming the crates that grew
       - name: wasm32 (combined)
         id: wasm32
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1384,7 +1399,10 @@ jobs:
             echo '::error::the wasm32 build with http failed past the build script (#152)'
             exit 1
           fi
-          python3 -B .github/scripts/wasm_sizes.py measure combined
+          # the probe adds to a record it finds, so an earlier run's (a local gate's) is removed
+          rm -f "$RUNNER_TEMP/wasm-sizes/wasm-sizes.json" "$RUNNER_TEMP/wasm-sizes/wasm-attribution.json"
+          RUSTUP_TOOLCHAIN="$PROBE_TOOLCHAIN" python3 -B .github/scripts/wasm_sizes.py probe combined --out "$RUNNER_TEMP/wasm-sizes/wasm-sizes.json" --attribution "$RUNNER_TEMP/wasm-sizes/wasm-attribution.json"
+          python3 -B .github/scripts/wasm_sizes.py check combined --sizes "$RUNNER_TEMP/wasm-sizes/wasm-sizes.json" --attribution "$RUNNER_TEMP/wasm-sizes/wasm-attribution.json"
 
       # the package's size (#1458): the `.crate` file `cargo package` writes from a clean copy
       # of the commit (never the workspace, which holds checkouts of other repositories) is at

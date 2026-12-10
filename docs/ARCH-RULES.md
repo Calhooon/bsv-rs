@@ -636,7 +636,7 @@ holds the two lists named here equal to `LARGER` and `NO_GUIDE`, in order.
 
 ## Feature and wasm builds
 
-The `features` job (`features.yml`, on dispatch and before every tag) builds cargo-hack **0.6.45** from source using its release
+The `features` job (`features.yml`, on dispatch, before every tag and on the weekly run) builds cargo-hack **0.6.45** from source using its release
 lockfile into `$RUNNER_TEMP/tools`, then runs:
 
 ```sh
@@ -648,7 +648,8 @@ table but `default`), plus cargo-hack's empty and all-feature cases, without
 dev-dependency feature unification. The eight `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
 `full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
-build step 5; the other seven in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
+build step 5, and since #1354 holds the combined slice's probe to its ceiling; the other seven
+in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 
 | Consumer | Features |
 | --- | --- |
@@ -738,8 +739,15 @@ record, and the command that records every slice again; a slice with no
 ceiling, or a record that does not name its compiler, is refused. A raise is
 its own pull request: every slice recorded again, each crate that grew or
 entered named. The check runs where the size jobs run, before a tag, on the
-weekly run and on a dispatch of `features.yml`, and on no pull request yet
-(#1354). The script's own tests (`test_wasm_sizes.py`, on planted modules and
+weekly run and on a dispatch of `features.yml`, every slice there; and the
+combined slice's on every event of `ci.yml`, a pull request among them, in the
+last lines of `checks`' step `wasm32 (combined)` (#1354): the probe built under
+the compiler the job names by number in `PROBE_TOOLCHAIN`, installed before
+`stable` so every other gate keeps `stable`, then `check combined` on the
+probe's own two records. The pin is the number of `rustc -V` in the combined
+ceiling's record, so a new stable compiler leaves an unchanged tree green, and
+a pull request that records the ceilings again under a new compiler moves the
+pin with them. The script's own tests (`test_wasm_sizes.py`, on planted modules and
 planted runs, and the repository's ceilings held equal to the script's own
 from their records) run on every pull request, in the plan step of `ci.yml`'s
 `test` job.
@@ -756,8 +764,14 @@ next dispatch, weekly or tag run of `features.yml`). `tests/arch_wasm32_size_ste
 holds the workflow: every cell of `wasm32-slices` and the combined job measure,
 probe, upload both files and check the slice's ceiling, in that order, with no
 condition, and the matrix does not fail fast: a raise takes every slice's
-figure from one run, so a red cell cancels no other. A pull request's required job runs no check of a ceiling yet
-([#1354](https://github.com/Calhooon/bsv-rs/issues/1354)).
+figure from one run, so a red cell cancels no other. On a pull request the
+combined slice's probe is built and checked in `checks` (#1354), held by two
+tests: `tests/arch_ci_lines.rs` (the probe line under `PROBE_TOOLCHAIN` after
+every build of the step and the `http` refusal, then the check of its own two
+records, last, with no failure absorbed) and
+`tests/arch_ci_pr_runs_the_required_set.rs` (the pin one compiler's number,
+equal to the one the combined ceiling's record names, installed before
+`stable`, in a job every pull request runs).
 
 Baseline finding at `efe12e6`, fixed before this landed: with the workflow's
 `RUSTFLAGS=-Dwarnings`, the native `block`, `compat`, `primitives` and `totp`
