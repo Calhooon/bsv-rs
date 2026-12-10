@@ -211,12 +211,83 @@ fn a_product_whose_step_passes_the_allocators_ceiling_is_declined() {
             &then_true(OP_MUL),
         ),
         80_000,
-        480_000,
+        mul_charge(40_000, 40_000),
     );
     assert_eq!(
         message,
-        "Stack memory usage has exceeded 80000 bytes: the allocator refused the 480000 bytes OP_MUL's step may need, from operands of 40000 and 40000 bytes."
+        format!("Stack memory usage has exceeded 80000 bytes: the allocator refused the {} bytes OP_MUL's step may need, from operands of 40000 and 40000 bytes.", mul_charge(40_000, 40_000))
     );
+}
+
+/// The charge of an `OP_MUL` step on operands of `a` and `b` bytes, in
+/// figures written here by hand: 6 times their bytes, and under the unstable
+/// `a8-numbers` 7 times them and the transform's tables (1,572,864 bytes on
+/// 64-bit pointers, 786,432 on 32-bit ones) where the shorter operand can
+/// hold the transform's threshold of 512 limbs (#514, the design's steps L3
+/// and L4).
+fn mul_charge(a: usize, b: usize) -> u64 {
+    let operands = (a + b) as u64;
+    if cfg!(feature = "a8-numbers") {
+        let limb = std::mem::size_of::<usize>();
+        let tables = if a.min(b) + limb > 512 * limb {
+            if limb == 8 {
+                1_572_864
+            } else {
+                786_432
+            }
+        } else {
+            0
+        };
+        7 * operands + tables
+    } else {
+        6 * operands
+    }
+}
+
+/// The charge's boundary at the transform's threshold, run through the
+/// interpreter: a shorter operand one byte under what can hold 512 limbs is
+/// charged its multiple alone (at its charge it runs, one byte under it
+/// declines), and one byte more is charged the tables beside it under the
+/// unstable `a8-numbers` (one byte under that charge declines). The longer
+/// operand holds each step past the reservation floor.
+#[test]
+fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514() {
+    let limb = std::mem::size_of::<usize>();
+    let last_rung = 511 * limb;
+    for shorter in [last_rung, last_rung + 1] {
+        let operands = [widest(shorter), widest(9_000)];
+        let charge = mul_charge(shorter, 9_000);
+        let at = run_mem(
+            &operands,
+            &then_true(OP_MUL),
+            Some(usize::try_from(charge).unwrap()),
+        );
+        assert_eq!(at.map_err(|e| e.message), Ok(true), "{shorter} bytes");
+        let over = declined(run_mem(
+            &operands,
+            &then_true(OP_MUL),
+            Some(usize::try_from(charge - 1).unwrap()),
+        ))
+        .1;
+        let in_hand = (shorter + 9_000) as u64;
+        assert_eq!(
+            (over.limit, over.attempted),
+            (charge - 1, charge + in_hand),
+            "{shorter} bytes"
+        );
+    }
+    // the tables' own figure at the boundary, read from the function that
+    // charges them
+    #[cfg(feature = "a8-numbers")]
+    {
+        let cap: u64 = if limb == 8 { 1_572_864 } else { 786_432 };
+        let charge = super::super::num_int::transform_tables;
+        assert_eq!(charge(OP_MUL, &[last_rung, 9_000]), 0);
+        assert_eq!(charge(OP_MUL, &[9_000, last_rung]), 0);
+        assert_eq!(charge(OP_MUL, &[last_rung + 1, last_rung + 1]), cap);
+        assert_eq!(charge(OP_ADD, &[last_rung + 1, last_rung + 1]), 0);
+        assert_eq!(charge(OP_MUL, &[last_rung + 1]), 0);
+    }
 }
 
 /// `OP_DIV` and `OP_MOD` of a 40,000-byte dividend by a 600-byte divisor: a
@@ -266,7 +337,10 @@ fn a_sum_whose_step_passes_the_allocators_ceiling_is_declined() {
 fn a_step_the_allocator_grants_is_computed() {
     let operands = [widest(40_000), widest(40_000)];
     for opcode in [OP_MUL, OP_DIV, OP_MOD, OP_ADD] {
-        let verdict = under_ceiling(1_000_000, &operands, &then_true(opcode));
+        let ceiling = usize::try_from(mul_charge(40_000, 40_000))
+            .unwrap()
+            .max(1_000_000);
+        let verdict = under_ceiling(ceiling, &operands, &then_true(opcode));
         assert_eq!(verdict.map_err(|e| e.message), Ok(true));
     }
 }
@@ -500,20 +574,23 @@ fn a_callers_budget_caps_a_number_read_1244() {
 /// comparison so a loosening (`>=`, or a wider multiple) turns one case RED.
 #[test]
 fn a_step_at_the_budget_passes_and_one_byte_over_declines_1244() {
-    // OP_MUL of 20,000 + 20,000 holds 6 * 40,000 = 240,000 past its operands.
+    // OP_MUL of 20,000 + 20,000 holds its multiple of 40,000 past its
+    // operands (6 * 40,000 = 240,000 on the default engine), and under the
+    // flag the transform's tables beside it
+    let charge = mul_charge(20_000, 20_000);
     let at = run_mem(
         &[widest(20_000), widest(20_000)],
         &then_true(OP_MUL),
-        Some(240_000),
+        Some(usize::try_from(charge).unwrap()),
     );
     assert_eq!(at.map_err(|e| e.message), Ok(true));
     let over = declined(run_mem(
         &[widest(20_000), widest(20_000)],
         &then_true(OP_MUL),
-        Some(239_999),
+        Some(usize::try_from(charge - 1).unwrap()),
     ))
     .1;
-    assert_eq!((over.limit, over.attempted), (239_999, 280_000));
+    assert_eq!((over.limit, over.attempted), (charge - 1, charge + 40_000));
 }
 
 /// A do-nothing caller is never moved: `OP_MUL` of two 20,000-byte operands

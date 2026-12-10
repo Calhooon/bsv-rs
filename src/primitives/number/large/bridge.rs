@@ -2,8 +2,8 @@
 //! value converted to `BigInt` and back, the engine's side of each
 //! conversion reserved first (`num-bigint`'s own buffers, here and in the
 //! operation, are allocated as it allocates them), so an operation whose
-//! rung is not yet built here (a multiply at and past the transform's
-//! threshold, and divide, until the design's later steps) is today's
+//! rung is not yet built here (divide, until the design's
+//! later steps) is today's
 //! engine's answer and holds what today's engine holds.
 //! Each operand is converted and dropped before the next, so a bridged step
 //! holds no more than one operand twice beside today's peak. `BigNumber`'s
@@ -46,12 +46,6 @@ pub(in crate::primitives::number) fn from_bigint(value: &BigInt) -> Result<Large
     let mut mag = with_room(digits.len())?;
     mag.extend(digits);
     Ok(Large::from_parts(value.sign() == Sign::Minus, mag))
-}
-
-/// `a * b`, through `num-bigint`.
-pub(in crate::primitives::number) fn mul(a: Large, b: Large) -> Result<Large, TryReserveError> {
-    let (x, y) = into_pair(a, b)?;
-    from_bigint(&(x * y))
 }
 
 /// `a / b` truncated toward zero, through `num-bigint` (`b` not zero: the

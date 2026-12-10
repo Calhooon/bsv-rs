@@ -198,6 +198,7 @@ fn thresholds() -> Vec<(&'static str, usize)> {
         ("MUL_KARATSUBA_THRESHOLD", MUL_KARATSUBA_THRESHOLD),
         ("SQR_KARATSUBA_THRESHOLD", SQR_KARATSUBA_THRESHOLD),
         ("MUL_NTT_THRESHOLD", MUL_NTT_THRESHOLD),
+        ("SQR_NTT_THRESHOLD", SQR_NTT_THRESHOLD),
     ]
 }
 
@@ -577,28 +578,6 @@ fn every_multiply_reservation_refused_is_an_err_514() {
     });
 }
 
-/// A product at or past the transform's threshold leaves this file's
-/// rungs for the bridge: its answer is `num-bigint`'s either way, and a
-/// refusal there is an `Err` too.
-#[test]
-fn a_product_at_the_transform_threshold_crosses_the_bridge_514() {
-    let mut rng = Rng(13);
-    let a = value(false, &limbs(&mut rng, MUL_NTT_THRESHOLD, Kind::AllOnes));
-    let b = value(true, &limbs(&mut rng, MUL_NTT_THRESHOLD + 3, Kind::Random));
-    case(&a, &b);
-    with_engine_ceiling(0, || assert!(mul(a.clone(), b.clone()).is_err()));
-    // the bridge asks three times (each operand converted, the product read
-    // back), the rungs twice (the product and the scratch): the count says
-    // which path a product took
-    assert!(with_engine_grants(2, || mul(a.clone(), b.clone())).is_err());
-    assert!(with_engine_grants(3, || mul(a.clone(), b.clone())).is_ok());
-    let under = value(
-        false,
-        &limbs(&mut rng, MUL_NTT_THRESHOLD - 1, Kind::AllOnes),
-    );
-    assert!(with_engine_grants(2, || mul(under.clone(), b.clone())).is_ok());
-}
-
 // ---------------------------------------------------------------------------
 // The sweep of section 3.5 (run by hand in a release build)
 // ---------------------------------------------------------------------------
@@ -747,8 +726,9 @@ fn reservations(body: impl FnOnce()) -> usize {
 
 /// `Int`'s multiply and `BigNumber`'s take this file's rungs below the
 /// transform's threshold: a Karatsuba product asks the engine for its
-/// product and its scratch and nothing else, where the bridge asks for
-/// three conversions, and `BigNumber`'s asks for its two copies beside them.
+/// product and its scratch and nothing else (the bridge, which multiplies
+/// nothing now, asked for three conversions), and `BigNumber`'s asks for its
+/// two copies beside them.
 #[test]
 fn the_number_types_multiply_below_the_transform_is_this_files_514() {
     let mut rng = Rng(19);
@@ -766,3 +746,38 @@ fn the_number_types_multiply_below_the_transform_is_this_files_514() {
     let (x, y) = (bn(&a), bn(&b));
     assert_eq!(reservations(|| drop(x.mul(&y))), 4);
 }
+
+/// The engine's differential door on its seeds' shapes and a planted short
+/// input: every operation agrees with `num-bigint`.
+#[cfg(feature = "internal-test-doors")]
+#[test]
+fn the_engine_door_agrees_on_its_seed_shapes_514() {
+    use super::super::number_engine_mul_agree_for_test as door;
+    let input = |op: u8, la: u16, lb: u16, kinds: u8| {
+        let mut v = vec![op];
+        v.extend_from_slice(&la.to_le_bytes());
+        v.extend_from_slice(&lb.to_le_bytes());
+        v.extend_from_slice(&[kinds, 9, 0xde, 0xad]);
+        v
+    };
+    for (op, la, lb, kinds) in [
+        (0, 512, 512, 0x11),
+        (1, 513, 513, 0x11),
+        (2, 1024, 1023, 0x11),
+        (3 | (2 << 4), 300, 200, 0x11),
+        (4 | 8, 700, 512, 0x22),
+        (2, 4000, 520, 0x31),
+        (0x82, 256, 256, 0x10),
+        (0x82, 256, 256, 0x11),
+        (0x82, 333, 256, 0x10),
+        (0x82, 4000, 260, 0x31),
+        (0x83 | (2 << 4), 300, 200, 0x11),
+        (0, 0, 5, 0x00),
+    ] {
+        assert_eq!(door(&input(op, la, lb, kinds)), Ok(()), "{op} {la}x{lb}");
+    }
+    assert_eq!(door(&[1, 2, 3]), Ok(()));
+}
+
+#[path = "mul_threshold_tests.rs"]
+mod threshold;

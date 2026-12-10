@@ -2,28 +2,28 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/primitives/number/large/mul.rs:178:65 and 178:72, `-` to `/` in `mul_scratch` (#514,
+  # src/primitives/number/large/mul.rs:224:65 and 224:72, `-` to `/` in `mul_scratch` (#514,
   # step L2). The rule: with m = ceil(n / 2) and m < k <= n, `n / m` is 1 or 2 and `k / m` is 1,
   # so the mutant's third product is the basecase's (no scratch) and `below` is
   # `mul_scratch(m, m, ..)`; the third product's own operands, n - m and k - m, are each at most
   # m, and its figure never passes the balanced one's (by exhaustion at both limb widths, every
   # k from the threshold to the transform's and every n from k to 2k - 1), so `below` is the
   # same either way.
-  '^src/primitives/number/large/mul\.rs:178:65: replace - with / in mul_scratch$',
-  '^src/primitives/number/large/mul\.rs:178:72: replace - with / in mul_scratch$',
-  # src/primitives/number/large/mul.rs:190:62, `-` to `/` in `sqr_scratch` (#514, step L2). The
+  '^src/primitives/number/large/mul\.rs:224:65: replace - with / in mul_scratch$',
+  '^src/primitives/number/large/mul\.rs:224:72: replace - with / in mul_scratch$',
+  # src/primitives/number/large/mul.rs:236:62, `-` to `/` in `sqr_scratch` (#514, step L2). The
   # rule: `n / m` is 1 or 2, below the square's threshold, so the mutant's second figure is 0,
   # and the second half, n - m <= m limbs, never asks more than the first, so the larger is the
   # same.
-  '^src/primitives/number/large/mul\.rs:190:62: replace - with / in sqr_scratch$',
-  # src/primitives/number/large/mul.rs:424:20, `||` to `&&` in `sqr_basecase` (#514, step L2).
+  '^src/primitives/number/large/mul\.rs:236:62: replace - with / in sqr_scratch$',
+  # src/primitives/number/large/mul.rs:470:20, `||` to `&&` in `sqr_basecase` (#514, step L2).
   # The rule: the skipped row adds nothing either way: a zero limb's row adds zero and writes a
   # zero carry on a top limb no earlier row reached, and the last limb's row has no limb above
   # it and writes a zero carry on the top limb of `out`, which no row reached. Only the cost
   # moves (a row of zero products), which no count a test reads reaches.
-  '^src/primitives/number/large/mul\.rs:424:20: replace \|\| with && in sqr_basecase$',
-  # src/primitives/number/large/mul.rs:437:30, `|` to `^` in `sqr_basecase` (#514, step L2). The
+  '^src/primitives/number/large/mul\.rs:470:20: replace \|\| with && in sqr_basecase$',
+  # src/primitives/number/large/mul.rs:483:30, `|` to `^` in `sqr_basecase` (#514, step L2). The
   # rule: `*limb << 1` has its low bit zero and `high_bit` is 0 or 1: no shared set bit, the
   # same value.
-  '^src/primitives/number/large/mul\.rs:437:30: replace \| with \^ in sqr_basecase$',
+  '^src/primitives/number/large/mul\.rs:483:30: replace \| with \^ in sqr_basecase$',
 ]

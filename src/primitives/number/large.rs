@@ -3,9 +3,10 @@
 //! an integer outside [`Int`](super::Int)'s small range, its linear
 //! operations, its byte forms and its decimal text, and (step L2) the
 //! multiply below the transform ([`mod@mul`]: the basecase, Karatsuba, the
-//! unbalanced form and the squares). A product at or above the transform's
-//! threshold, and every divide, go through [`bridge`] to `num-bigint` until
-//! the design's later steps build their rungs here.
+//! unbalanced form and the squares) and the transform above it (step L3 on
+//! 64-bit pointers, `ntt`; step L4 on 32-bit ones, `ntt32`). Every divide
+//! goes through [`bridge`] to `num-bigint` until the design's later steps
+//! build its rungs here.
 //!
 //! The value is a sign and a magnitude, the magnitude a vector of limbs,
 //! least significant first, with no zero limb at the top (zero is the empty
@@ -23,7 +24,21 @@
 
 mod bridge;
 mod bytes;
+#[cfg(feature = "internal-test-doors")]
+mod door;
 mod mul;
+#[cfg(target_pointer_width = "64")]
+mod ntt;
+// the 32-bit form: a 32-bit target's, every target's unit tests, and the
+// engine's differential door, which reaches it on a 64-bit target too (where
+// the door is its one caller outside the tests)
+#[cfg(any(target_pointer_width = "32", test, feature = "internal-test-doors"))]
+#[cfg_attr(
+    all(target_pointer_width = "64", not(test)),
+    allow(dead_code, unused_imports)
+)]
+mod ntt32;
+mod plan;
 mod text;
 
 pub(super) use bridge::{div, from_bigint, rem, to_bigint};
@@ -34,7 +49,19 @@ pub(super) use bytes::{
 pub(super) use mul::mul;
 #[cfg(test)]
 use text::{dec_chunk_room, dec_chunks};
+// The engine's differential door (#514): NO PART OF THE API, built only with
+// `internal-test-doors` beside the unstable flag.
+#[cfg(feature = "internal-test-doors")]
+#[doc(hidden)]
+pub use door::number_engine_mul_agree_for_test;
+pub(crate) use mul::MUL_NTT_THRESHOLD_BYTES;
+// the target's transform, by one name
+#[cfg(target_pointer_width = "64")]
+use ntt as transform;
+#[cfg(target_pointer_width = "32")]
+use ntt32 as transform;
 pub(super) use text::{magnitude_hex, to_dec_string};
+pub(crate) use transform::NTT_TABLE_BYTES;
 
 use std::cmp::Ordering;
 use std::collections::TryReserveError;

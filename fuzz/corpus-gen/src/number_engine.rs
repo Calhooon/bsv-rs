@@ -1,0 +1,87 @@
+//! `fuzz_number_engine`'s seeds (#514, the design's section 3.3): the
+//! all-ones operands for the multiply and the square at the transform's
+//! threshold and one limb either side, at each transform length the door
+//! reaches (a product of 2^10 to 2^12 limbs, under its 4,096-limb cap) and
+//! one limb either side, the split above a short longest length, #378's
+//! witness beside them, and one all-ones operand beside a random one; and the
+//! 32-bit transform's lengths, product and square, its peel, its blocks and
+//! its split, through the door's bit for that form. Each seed is the door's
+//! input: the operation and signs, the two lengths in limbs, the two kinds,
+//! a seed.
+use super::Corpus;
+use std::path::Path;
+
+/// The transform's threshold in limbs on a 64-bit target.
+const THRESHOLD: u16 = 512;
+
+/// One input: the operation, the two lengths, the kinds (the low nibble the
+/// left operand's), the seed.
+fn input(op: u8, la: u16, lb: u16, kinds: u8, seed: u8) -> Vec<u8> {
+    let mut v = vec![op];
+    v.extend_from_slice(&la.to_le_bytes());
+    v.extend_from_slice(&lb.to_le_bytes());
+    v.extend_from_slice(&[kinds, seed]);
+    v
+}
+
+pub(crate) fn number_engine_corpus(base: &Path) {
+    let mut corpus = Corpus::new(base, "fuzz_number_engine");
+    const ALL_ONES: u8 = 0x11;
+    for d in [-1i32, 0, 1] {
+        let t = (i32::from(THRESHOLD) + d) as u16;
+        corpus.add(
+            &format!("mul-all-ones-threshold{d:+}"),
+            &input(0, t, t, ALL_ONES, 1),
+        );
+        corpus.add(
+            &format!("sqr-all-ones-threshold{d:+}"),
+            &input(1, t, t, ALL_ONES, 1),
+        );
+    }
+    for log in 10..=12u32 {
+        for d in [-1i32, 0, 1] {
+            let half = ((1i32 << (log - 1)) + d) as u16;
+            corpus.add(
+                &format!("mul-all-ones-2^{log}{d:+}"),
+                &input(2, half, half, ALL_ONES, 2),
+            );
+            corpus.add(
+                &format!("sqr-all-ones-2^{log}{d:+}"),
+                &input(1, half, half, ALL_ONES, 2),
+            );
+        }
+    }
+    // the split above a longest length of 2^6, the operands far past it
+    corpus.add(
+        "split-all-ones",
+        &input(3 | (2 << 4), 300, 200, ALL_ONES, 3),
+    );
+    corpus.add("witness-at-the-threshold", &input(0, 512, 700, 0x22, 4));
+    corpus.add("all-ones-beside-random", &input(4, 1024, 600, 0x01, 5));
+    corpus.add("unbalanced-blocks", &input(2, 4000, 520, 0x31, 6));
+    // the 32-bit transform (bit 7 of the operation), its lengths in this
+    // host's limbs: on a 64-bit host two words a limb, so an operand of
+    // 2^(log - 2) limbs makes a product of 2^log words. Each length and one
+    // limb either side, a random operand beside an all-ones one (the whole
+    // product) and two all-ones operands of one length (the square); then
+    // a product past a length by less than the peel's limit, one the block
+    // form takes, and the split above a short longest length.
+    for log in 10..=12u32 {
+        for d in [-1i32, 0, 1] {
+            let q = ((1i32 << (log - 2)) + d) as u16;
+            corpus.add(
+                &format!("t32-mul-2^{log}{d:+}"),
+                &input(0x82, q, q, 0x10, 7),
+            );
+            corpus.add(
+                &format!("t32-sqr-all-ones-2^{log}{d:+}"),
+                &input(0x82, q, q, ALL_ONES, 7),
+            );
+        }
+    }
+    corpus.add("t32-peel", &input(0x82, 333, 256, 0x10, 8));
+    corpus.add("t32-blocks-balanced", &input(0x82, 333, 333, 0x10, 8));
+    corpus.add("t32-blocks", &input(0x82, 4000, 260, 0x31, 9));
+    corpus.add("t32-split", &input(0x83 | (2 << 4), 300, 200, ALL_ONES, 10));
+    corpus.report("fuzz_number_engine");
+}

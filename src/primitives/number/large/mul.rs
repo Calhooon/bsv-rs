@@ -6,8 +6,9 @@
 //! operand cut into blocks of the shorter's length, each block a balanced
 //! product), and the squares (a basecase square that forms each cross
 //! product once, a Karatsuba square of three half squares). A product whose
-//! shorter operand reaches [`MUL_NTT_THRESHOLD`] limbs goes through the
-//! bridge to `num-bigint` until the design's step L3 builds the transform.
+//! shorter operand reaches [`MUL_NTT_THRESHOLD`] limbs takes the transform
+//! (`ntt.rs` on 64-bit pointers, the design's step L3; `ntt32.rs` on 32-bit
+//! ones, step L4).
 //! No Toom-3 rung: the sweep of section 3.5 kept none (its record,
 //! `docs/a8/sweep-514-l2.md`).
 //!
@@ -24,7 +25,7 @@
 //! it computed by the basecase (always right, only slower), and a `const`
 //! assertion holds the threshold well inside that bound.
 
-use super::{add_carry, bridge, sub_borrow, too_large, with_room, Large, Limb, LIMB_BYTES};
+use super::{add_carry, sub_borrow, too_large, with_room, Large, Limb, LIMB_BYTES};
 use std::cmp::Ordering;
 use std::collections::TryReserveError;
 
@@ -58,13 +59,26 @@ pub(in crate::primitives::number) const SQR_KARATSUBA_THRESHOLD: usize = 52;
 pub(in crate::primitives::number) const SQR_KARATSUBA_THRESHOLD: usize = 104;
 
 /// The shorter operand's limbs from which a product leaves this file's
-/// rungs: through the bridge to `num-bigint` until the design's step L3
-/// builds the transform, which sets this constant by its own sweep. 4 KiB
-/// of operand, the native length where the prototypes' transform passed 1.3
-/// times `num-bigint` (the design, section 1.1); the sweep of this step
-/// read this file's Karatsuba level with `num-bigint`'s Toom-3 below that
-/// length (`docs/a8/sweep-514-l2.md`).
-pub(in crate::primitives::number) const MUL_NTT_THRESHOLD: usize = 4096 / LIMB_BYTES;
+/// rungs for the transform (steps L3 and L4): 512 on each width, 4 KiB of
+/// operand on 64-bit pointers and 2 KiB on 32-bit ones, each set by its own
+/// sweep (`docs/a8/sweep-514-l3.md`, `docs/a8/sweep-514-l4.md`: the least
+/// length where the transform won on both attempts), provisional: the host
+/// was not quiet.
+pub(in crate::primitives::number) const MUL_NTT_THRESHOLD: usize = 512;
+
+/// The operand's limbs from which a square leaves this file's rungs, set by
+/// the sweep of step L3 (`docs/a8/sweep-514-l3.md`: the least length where
+/// the transform's square won on both attempts), provisional as above.
+#[cfg(target_pointer_width = "64")]
+pub(in crate::primitives::number) const SQR_NTT_THRESHOLD: usize = 640;
+/// The square's transform threshold on 32-bit limbs, set by the sweep of
+/// step L4 (`docs/a8/sweep-514-l4.md`), provisional as above.
+#[cfg(target_pointer_width = "32")]
+pub(in crate::primitives::number) const SQR_NTT_THRESHOLD: usize = 512;
+
+/// [`MUL_NTT_THRESHOLD`] in bytes of magnitude: the interpreter charges the
+/// transform's twiddle tables to a step whose shorter operand reaches it.
+pub(crate) const MUL_NTT_THRESHOLD_BYTES: usize = MUL_NTT_THRESHOLD * LIMB_BYTES;
 
 /// The deepest the recursion goes: past it a product is computed by the
 /// basecase. A bound the code states whatever the lengths.
@@ -79,28 +93,60 @@ const _: () = assert!(MUL_KARATSUBA_THRESHOLD >= 2);
 const _: () = assert!(SQR_KARATSUBA_THRESHOLD >= 2);
 const _: () = assert!(MUL_KARATSUBA_THRESHOLD < MUL_NTT_THRESHOLD);
 const _: () = assert!(SQR_KARATSUBA_THRESHOLD < MUL_NTT_THRESHOLD);
+// The interpreter's differential tests write their lengths for these
+// thresholds' bytes (`differential_tests.rs`: the rungs at 287 to 289, 415 to
+// 417, 576, 580 and 1000 bytes, one byte either side of each Karatsuba
+// threshold and two, three and four blocks of it; the transform at one limb
+// either side of its thresholds, 1.3 times a length and six blocks): a sweep
+// that moves a threshold turns the build red here, and those lengths move
+// with it.
+const _: () = assert!(MUL_KARATSUBA_THRESHOLD * LIMB_BYTES == 36 * 8);
+const _: () = assert!(SQR_KARATSUBA_THRESHOLD * LIMB_BYTES == 52 * 8);
+#[cfg(target_pointer_width = "64")]
+const _: () =
+    assert!(MUL_NTT_THRESHOLD * LIMB_BYTES == 4096 && SQR_NTT_THRESHOLD * LIMB_BYTES == 5120);
+#[cfg(target_pointer_width = "32")]
+const _: () =
+    assert!(MUL_NTT_THRESHOLD * LIMB_BYTES == 2048 && SQR_NTT_THRESHOLD * LIMB_BYTES == 2048);
+// the tables' charge (`MUL_NTT_THRESHOLD_BYTES`) reads the lower threshold
+const _: () = assert!(MUL_NTT_THRESHOLD <= SQR_NTT_THRESHOLD);
 const _: () = assert!(
-    (2 * MUL_NTT_THRESHOLD).ilog2() + 4 < MUL_DEPTH_LIMIT,
+    (2 * SQR_NTT_THRESHOLD).ilog2() + 4 < MUL_DEPTH_LIMIT,
     "the threshold's depth must sit inside the depth bound"
 );
 
 /// `a * b`, the sign the product of the signs: this file's rungs below
-/// [`MUL_NTT_THRESHOLD`], the bridge at and above it. Two equal magnitudes
-/// take the square (a comparison of the limbs, stopping at a limb that
-/// differs).
+/// [`MUL_NTT_THRESHOLD`] ([`SQR_NTT_THRESHOLD`] for a square), the transform
+/// at and above it. Two equal magnitudes take the square (a comparison of the
+/// limbs, stopping at a limb that differs).
 pub(in crate::primitives::number) fn mul(a: Large, b: Large) -> Result<Large, TryReserveError> {
     if a.mag.is_empty() || b.mag.is_empty() {
         return Ok(Large::default());
     }
-    if a.mag.len().min(b.mag.len()) >= MUL_NTT_THRESHOLD {
-        return bridge::mul(a, b);
+    let square = a.mag == b.mag;
+    let threshold = if square {
+        SQR_NTT_THRESHOLD
+    } else {
+        MUL_NTT_THRESHOLD
+    };
+    if a.mag.len().min(b.mag.len()) >= threshold {
+        return above_threshold(a, b);
     }
     let negative = a.negative != b.negative;
-    let product = if a.mag == b.mag {
+    let product = if square {
         mag_sqr(&a.mag)?
     } else {
         mag_mul(&a.mag, &b.mag)?
     };
+    drop((a, b));
+    Ok(Large::from_parts(negative, product))
+}
+
+/// A product whose shorter operand reaches [`MUL_NTT_THRESHOLD`]: the
+/// target's transform, its longest length the form's.
+fn above_threshold(a: Large, b: Large) -> Result<Large, TryReserveError> {
+    let negative = a.negative != b.negative;
+    let product = super::transform::mag_mul_ntt(&a.mag, &b.mag, super::transform::NTT_MAX_LOG)?;
     drop((a, b));
     Ok(Large::from_parts(negative, product))
 }
@@ -271,7 +317,7 @@ fn run_at(dst: &mut [Limb], src: &[Limb], op: fn(Limb, Limb, &mut bool) -> Limb)
 }
 
 /// `dst += src`, the carry run up `dst`.
-fn add_at(dst: &mut [Limb], src: &[Limb]) -> bool {
+pub(super) fn add_at(dst: &mut [Limb], src: &[Limb]) -> bool {
     run_at(dst, src, add_carry)
 }
 

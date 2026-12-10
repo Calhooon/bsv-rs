@@ -245,6 +245,16 @@ jobs:
         run: |
           cargo test --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::
 
+      # The 32-bit transform's long rows (the design's step L4), which the unit tests above
+      # leave ignored: the residue checks at every transform length from 2^17 to the longest,
+      # 2^23, one limb either side, and the products at the split above it, in a release
+      # build. Then, with the feature, what a multiply holds past its operands on this
+      # target, and the interpreter's budget on the two recorded fuzz inputs
+      - name: Run the 32-bit transform's long rows and the multiply's memory with a8-numbers
+        run: |
+          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- --ignored the_32_bit_residue_rows_from_2_17_to_2_23_agree_514 the_products_at_the_split_above_2_23_agree_514
+          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --test number_mul_peak_514 --test number_mul_peak_ntt_514 --test script_budget_before_allocation_348 --no-fail-fast
+
       - name: Run the unit and integration tests on 32 bits
         run: |
           excluded=$(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' <<'TABLE'

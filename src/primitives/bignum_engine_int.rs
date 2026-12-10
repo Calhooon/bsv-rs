@@ -6,10 +6,11 @@
 //! inline, every value of `-(2^127 - 1) ..= 2^127 - 1`) is computed there
 //! where its result stays in that range; add, subtract, negate, the absolute
 //! value, the shifts, the parity, the byte forms, the decimal and
-//! hexadecimal texts and a multiply whose shorter operand is under the
-//! transform's threshold are `Int`'s own engine's (`number/large.rs`,
-//! `number/large/mul.rs`); every other operation (a multiply at or past
-//! that threshold, divide, `pow`, `modpow`, `gcd`, the text readers) is the
+//! hexadecimal texts and the multiply (the rungs below the transform's
+//! threshold and the transform above it) are `Int`'s own engine's
+//! (`number/large.rs`, `number/large/mul.rs`, `number/large/ntt.rs` and
+//! `number/large/ntt32.rs`); every other operation (divide, `pow`,
+//! `modpow`, `gcd`, the text readers) is the
 //! first engine's function on the values as `BigInt`, its result put back
 //! in `Int`'s canonical form. The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`

@@ -103,6 +103,18 @@ const DOORS: &[(&str, &str)] = &[
     ("src/identity/mod.rs", "lookup_output_parsers_for_test"),
     ("src/overlay/mod.rs", "steak_answer_for_test"),
     (
+        "src/primitives/mod.rs",
+        "pub use number::number_engine_mul_agree_for_test;",
+    ),
+    (
+        "src/primitives/number/large.rs",
+        "pub use door::number_engine_mul_agree_for_test;",
+    ),
+    (
+        "src/primitives/number/mod.rs",
+        "pub use large::number_engine_mul_agree_for_test;",
+    ),
+    (
         "src/script/cursor.rs",
         "pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);",
     ),

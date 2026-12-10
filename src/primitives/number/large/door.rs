@@ -1,0 +1,211 @@
+//! The engine's own differential door (#514, the design's section 3.1, the
+//! second fuzz target `fuzz_number_engine`): one input names an operation
+//! and two magnitudes, the engine and `num-bigint` answer, any difference in a
+//! limb or an `Err` is reported. It reaches the multiply's thresholds
+//! directly, without the interpreter's opcode costs. NO PART OF THE API:
+//! built only with `internal-test-doors` beside the unstable `a8-numbers`,
+//! for this repository's tests and fuzz crate alone.
+
+use super::{mul, to_bigint, Large, Limb};
+
+/// The longest operand the door builds, in limbs: past the transform's
+/// threshold and several of its lengths, short enough for `num-bigint`'s
+/// answer to be quick.
+const DOOR_MAX_LIMBS: usize = 4096;
+
+/// A small deterministic generator (xorshift), seeded by the input.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+}
+
+/// An operand of `len` limbs of `kind` (taken modulo 4): random limbs from
+/// `seed`, every limb all ones, #378's witness (every bit but the lowest), or
+/// `pattern` repeated.
+fn operand(len: usize, kind: u8, seed: u64, pattern: &[u8]) -> Vec<Limb> {
+    let mut rng = Rng(seed | 1);
+    let bytes = std::mem::size_of::<Limb>();
+    let mut out = Vec::new();
+    for i in 0..len {
+        let limb = match kind % 4 {
+            0 => {
+                let drawn = rng.next().to_le_bytes();
+                (0..bytes).fold(0, |acc: Limb, k| {
+                    acc | (Limb::from(drawn.get(k).copied().unwrap_or(0)) << (8 * k))
+                })
+            }
+            1 => Limb::MAX,
+            2 => {
+                if i == 0 {
+                    Limb::MAX - 1
+                } else {
+                    Limb::MAX
+                }
+            }
+            _ => (0..bytes).fold(0, |acc: Limb, k| {
+                let at = (i * bytes + k) % pattern.len().max(1);
+                acc | (Limb::from(pattern.get(at).copied().unwrap_or(0xa5)) << (8 * k))
+            }),
+        };
+        out.push(limb);
+    }
+    out
+}
+
+/// The form a door input runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Form {
+    /// The engine's multiply, its whole ladder.
+    Ladder,
+    /// The target's transform alone, its longest length the given log.
+    Transform(u32),
+    /// The 32-bit transform alone, its longest length the given log.
+    Transform32(u32),
+}
+
+/// What a door input names: its operation byte, the operands' lengths in
+/// limbs, the two operands and the form.
+struct Case {
+    op: u8,
+    la: usize,
+    lb: usize,
+    x: Large,
+    y: Large,
+    form: Form,
+}
+
+/// The case `input` names, `None` for a short input.
+///
+/// The input: byte 0 the operation (its low two bits: 0 the engine's multiply
+/// `mul`, its whole ladder; 1 a square through `mul` of a value and its copy;
+/// 2 the transform alone at its longest length; 3 the transform with its
+/// longest length held at `2^(4 + (byte 0 >> 4) % 8)`, so the split above it
+/// is reached; bits 2 and 3 the operands' signs; bit 7, for 2 and 3, the
+/// 32-bit transform in place of the target's, its operands the same
+/// magnitudes in 32-bit words, so a 64-bit host reaches both forms), bytes 1
+/// and 2 the left operand's limbs and bytes 3 and 4 the right one's
+/// (little-endian, taken modulo `DOOR_MAX_LIMBS + 1`), byte 5 the two
+/// operands' kinds (low and high nibble: random, all ones, #378's witness,
+/// the pattern), byte 6 the seed, the rest the pattern.
+fn decode(input: &[u8]) -> Option<Case> {
+    let [op, a0, a1, b0, b1, kinds, seed, pattern @ ..] = input else {
+        return None;
+    };
+    let op = *op;
+    let la = usize::from(u16::from_le_bytes([*a0, *a1])) % (DOOR_MAX_LIMBS + 1);
+    let lb = usize::from(u16::from_le_bytes([*b0, *b1])) % (DOOR_MAX_LIMBS + 1);
+    let a = operand(la, kinds & 0x0f, u64::from(*seed), pattern);
+    let b = operand(lb, kinds >> 4, (u64::from(*seed) << 8) + 0x77, pattern);
+    let (na, nb) = (op & 4 != 0, op & 8 != 0);
+    let x = Large::from_parts(na, a);
+    let y = if op & 3 == 1 {
+        Large::from_parts(nb, x.mag.clone())
+    } else {
+        Large::from_parts(nb, b)
+    };
+    let short_log = 4 + u32::from(op >> 4) % 8;
+    let form = match (op & 3, op & 0x80 != 0) {
+        (0 | 1, _) => Form::Ladder,
+        (2, false) => Form::Transform(super::transform::NTT_MAX_LOG),
+        (_, false) => Form::Transform(short_log),
+        (2, true) => Form::Transform32(super::ntt32::NTT_MAX_LOG),
+        (_, true) => Form::Transform32(short_log),
+    };
+    Some(Case {
+        op,
+        la,
+        lb,
+        x,
+        y,
+        form,
+    })
+}
+
+/// Runs the operation `input` names ([`decode`]) through the engine and
+/// `num-bigint` and answers `Ok(())` where they agree, `Err` naming the
+/// difference. A short input is no case.
+#[doc(hidden)]
+pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String> {
+    let Some(Case {
+        op,
+        la,
+        lb,
+        x,
+        y,
+        form,
+    }) = decode(input)
+    else {
+        return Ok(());
+    };
+    let want =
+        to_bigint(&x).map_err(|e| format!("{e}"))? * to_bigint(&y).map_err(|e| format!("{e}"))?;
+    let got = match form {
+        Form::Ladder => mul(x.clone(), y.clone()),
+        Form::Transform(max_log) => transform(&x, &y, max_log),
+        Form::Transform32(max_log) => transform_32(&x, &y, max_log),
+    }
+    .map_err(|e| format!("op {op}: {la} x {lb} limbs refused: {e}"))?;
+    let got = to_bigint(&got).map_err(|e| format!("{e}"))?;
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "op {op}: {la} x {lb} limbs: the engine's product differs from num-bigint's"
+        ))
+    }
+}
+
+/// The product by the transform alone, its longest length `max_log`.
+fn transform(
+    x: &Large,
+    y: &Large,
+    max_log: u32,
+) -> Result<Large, std::collections::TryReserveError> {
+    let mag = super::transform::mag_mul_ntt(&x.mag, &y.mag, max_log)?;
+    Ok(Large::from_parts(x.negative != y.negative, mag))
+}
+
+/// The product by the 32-bit transform, its longest length `max_log`: the
+/// operands' magnitudes read as 32-bit words and the product read back as
+/// limbs, so the form is reached whatever the target's limb.
+fn transform_32(
+    x: &Large,
+    y: &Large,
+    max_log: u32,
+) -> Result<Large, std::collections::TryReserveError> {
+    // a limb's bytes, four to a word, the lowest first
+    let words = |mag: &[Limb]| -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut word = 0u32;
+        for (i, byte) in mag.iter().flat_map(|l| l.to_le_bytes()).enumerate() {
+            word |= u32::from(byte) << (8 * (i % 4));
+            if i % 4 == 3 {
+                out.push(word);
+                word = 0;
+            }
+        }
+        out
+    };
+    let product = super::ntt32::mag_mul_ntt(&words(&x.mag), &words(&y.mag), max_log)?;
+    let bytes: Vec<u8> = product.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let width = std::mem::size_of::<Limb>();
+    let mag = bytes
+        .chunks(width)
+        .map(|c| {
+            c.iter()
+                .rev()
+                .fold(0, |acc: Limb, &b| (acc << 8) | Limb::from(b))
+        })
+        .collect();
+    Ok(Large::from_parts(x.negative != y.negative, mag))
+}
+
+#[cfg(test)]
+#[path = "door_tests.rs"]
+mod tests;

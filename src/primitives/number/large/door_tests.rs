@@ -1,0 +1,174 @@
+//! `door.rs`'s unit tests: the door's decoding of an input pinned by figures
+//! written here by hand (its generator's draws, each operand kind's limbs,
+//! the lengths, signs, square and form an input names), the 32-bit
+//! transform's repacking by a product written out, and a refusal reported
+//! as an `Err`. The door compares the engine with `num-bigint` on whatever
+//! operands it builds, so a fault in its decoding moves no verdict: these
+//! figures are what hold it.
+
+#![cfg(test)]
+use super::*;
+use crate::primitives::number::large::with_engine_ceiling;
+
+/// A limb's share of a 64-bit draw: the whole draw on 64-bit pointers, its
+/// low half on 32-bit ones.
+fn limb_of(draw: u64) -> Limb {
+    draw as Limb
+}
+
+/// The first `n` limbs of `bytes` read little-endian at the build's limb
+/// width: a limb of 8 bytes on 64-bit pointers, of 4 on 32-bit ones.
+fn limbs_of_bytes(bytes: &[u8], n: usize) -> Vec<Limb> {
+    const WIDTH: usize = std::mem::size_of::<Limb>();
+    assert!(bytes.len() >= n * WIDTH, "too few bytes for {n} limbs");
+    bytes
+        .as_chunks::<WIDTH>()
+        .0
+        .iter()
+        .take(n)
+        .map(|c| Limb::from_le_bytes(*c))
+        .collect()
+}
+
+/// `input`'s bytes: the operation, the two lengths, the kinds, the seed and
+/// the pattern.
+fn input(op: u8, la: u16, lb: u16, kinds: u8, seed: u8, pattern: &[u8]) -> Vec<u8> {
+    let mut v = vec![op];
+    v.extend_from_slice(&la.to_le_bytes());
+    v.extend_from_slice(&lb.to_le_bytes());
+    v.extend_from_slice(&[kinds, seed]);
+    v.extend_from_slice(pattern);
+    v
+}
+
+#[test]
+fn the_generator_draws_xorshift_from_its_seed_514() {
+    // xorshift64 (13, 7, 17), computed apart from this crate
+    let mut rng = Rng(9);
+    assert_eq!(
+        [rng.next(), rng.next(), rng.next()],
+        [0x2_4493_2249, 0x9002_4936_6c01_b64d, 0x43e8_a144_3abf_8661]
+    );
+    let mut rng = Rng(1);
+    assert_eq!(
+        [rng.next(), rng.next()],
+        [0x4082_2041, 0x1000_4106_0c01_1441]
+    );
+}
+
+#[test]
+fn each_operand_kind_gives_its_limbs_514() {
+    // random from the seed (odd already): the generator's draws
+    let want: Vec<Limb> = [0x2_4493_2249, 0x9002_4936_6c01_b64d, 0x43e8_a144_3abf_8661]
+        .map(limb_of)
+        .to_vec();
+    assert_eq!(operand(3, 0, 9, &[]), want);
+    // an even seed is made odd: 8 draws as 9
+    assert_eq!(operand(3, 0, 8, &[]), want);
+    // all ones; #378's witness; the kind taken modulo 4 (6 is the witness)
+    assert_eq!(operand(2, 1, 0, &[]), [Limb::MAX, Limb::MAX]);
+    assert_eq!(operand(3, 2, 0, &[]), [Limb::MAX - 1, Limb::MAX, Limb::MAX]);
+    assert_eq!(operand(2, 6, 0, &[]), [Limb::MAX - 1, Limb::MAX]);
+    // the pattern repeated across the limbs' bytes, the lowest first: the
+    // limbs are the bytes 1, 2, 3, 1, 2, 3, ... cut at the build's limb width
+    assert_eq!(
+        operand(2, 3, 0, &[1, 2, 3]),
+        limbs_of_bytes(&[1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1], 2)
+    );
+    assert_eq!(
+        operand(3, 3, 0, &[7, 0, 0, 0, 0]),
+        limbs_of_bytes(
+            &[7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 7, 0, 0, 0],
+            3
+        )
+    );
+    // an empty pattern is 0xa5 throughout
+    assert_eq!(operand(2, 3, 0, &[]), [Limb::MAX / 0xff * 0xa5; 2]);
+    assert!(operand(0, 1, 0, &[]).is_empty());
+}
+
+#[test]
+fn an_input_names_its_lengths_kinds_and_signs_514() {
+    // lengths modulo 4097: 4100 is 3, 4102 is 5; kinds 0x21: the left all
+    // ones, the right #378's witness; bit 2 the left's sign
+    let case = decode(&input(0x04, 4100, 4102, 0x21, 9, &[])).unwrap();
+    assert_eq!((case.op, case.la, case.lb), (0x04, 3, 5));
+    assert_eq!(case.x.mag, [Limb::MAX; 3]);
+    assert_eq!(case.y.mag, operand(5, 2, 0, &[]));
+    assert_eq!((case.x.negative, case.y.negative), (true, false));
+    assert_eq!(case.form, Form::Ladder);
+    // bit 3 the right's sign; the right random, from the seed 9 * 256 + 0x77
+    let case = decode(&input(0x08, 1, 2, 0x01, 9, &[])).unwrap();
+    assert_eq!((case.x.negative, case.y.negative), (false, true));
+    let mut rng = Rng(0x977);
+    assert_eq!(case.y.mag, [limb_of(rng.next()), limb_of(rng.next())]);
+    // a short input is no case
+    assert!(decode(&[1, 2, 3, 4, 5, 6]).is_none());
+}
+
+#[test]
+fn an_input_names_a_square_and_its_form_514() {
+    // a square: the right operand the left's magnitude, its own sign
+    let case = decode(&input(0x01 | 0x08, 2, 7, 0x00, 9, &[])).unwrap();
+    assert_eq!(case.y.mag, case.x.mag);
+    assert_eq!(case.y.mag.len(), 2);
+    assert!(case.y.negative && !case.x.negative);
+    assert_eq!(case.form, Form::Ladder);
+    // a product is no square
+    let case = decode(&input(0x00, 2, 7, 0x00, 9, &[])).unwrap();
+    assert_eq!(case.y.mag.len(), 7);
+    // the forms: bit 7 is read for the transforms alone
+    let form = |op| decode(&input(op, 1, 1, 0, 0, &[])).unwrap().form;
+    assert_eq!(form(0x80), Form::Ladder);
+    assert_eq!(form(0x81), Form::Ladder);
+    assert_eq!(
+        form(0x02),
+        Form::Transform(super::super::transform::NTT_MAX_LOG)
+    );
+    assert_eq!(
+        form(0x82),
+        Form::Transform32(super::super::ntt32::NTT_MAX_LOG)
+    );
+    // the short longest length: 4 + (op >> 4) % 8
+    assert_eq!(form(0x03), Form::Transform(4));
+    assert_eq!(form(0x53), Form::Transform(9));
+    assert_eq!(form(0x73), Form::Transform(11));
+    assert_eq!(form(0xd3), Form::Transform32(9));
+    assert_eq!(form(0xf3), Form::Transform32(11));
+}
+
+#[test]
+fn the_transforms_give_the_written_product_and_sign_514() {
+    // (2^width - 1 + 2^width) * 2 = 2^(width+2) - 2 = 3 * 2^width + (2^width - 2):
+    // the limbs `Limb::MAX - 1` and 3, the lowest first
+    let x = Large::from_parts(true, vec![Limb::MAX, 1]);
+    let y = Large::from_parts(false, vec![2]);
+    let want = [Limb::MAX - 1, 3];
+    let got = transform_32(&x, &y, super::super::ntt32::NTT_MAX_LOG).unwrap();
+    assert_eq!((got.negative, got.mag.as_slice()), (true, &want[..]));
+    let got = transform(&x, &y, super::super::transform::NTT_MAX_LOG).unwrap();
+    assert_eq!((got.negative, got.mag.as_slice()), (true, &want[..]));
+    let both = Large::from_parts(true, vec![2]);
+    let got = transform_32(&x, &both, super::super::ntt32::NTT_MAX_LOG).unwrap();
+    assert!(!got.negative);
+    let got = transform(&x, &both, super::super::transform::NTT_MAX_LOG).unwrap();
+    assert!(!got.negative);
+    // a product of several words each way: the repacking keeps every byte
+    let x = Large::from_parts(false, vec![0x0102_0304, 0x0506_0708, 0x090a_0b0c]);
+    let y = Large::from_parts(false, vec![0x0d0e_0f10, 0x1112_1314]);
+    let want = super::super::mul(x.clone(), y.clone()).unwrap();
+    let got = transform_32(&x, &y, super::super::ntt32::NTT_MAX_LOG).unwrap();
+    assert_eq!(got.mag, want.mag);
+}
+
+#[test]
+fn a_refusal_is_reported_514() {
+    let refused = with_engine_ceiling(0, || {
+        number_engine_mul_agree_for_test(&input(0x02, 600, 600, 0x11, 9, &[]))
+    });
+    assert!(refused.is_err());
+    assert_eq!(
+        number_engine_mul_agree_for_test(&input(0x02, 600, 600, 0x11, 9, &[])),
+        Ok(())
+    );
+}

@@ -489,6 +489,67 @@ mod cases {
         assert_eq!(products, RUNGS.len() * (RUNGS.len() + 1));
     }
 
+    /// The transform's lengths through the interpreter's door (#514, the
+    /// design's steps L3 and L4): the shorter operand one limb under the
+    /// product's transform threshold (the rungs), at it and one limb past it,
+    /// 1.3 times it (a length no power of two holds, so packing or the peel
+    /// answers), the longer six times the shorter (the block form), and the
+    /// squares one limb either side of the square's threshold and at 1.3
+    /// times it, both signs, each against the oracle's schoolbook. The lengths
+    /// are the target's limb width's, chosen when the test is built; the
+    /// thresholds' bytes they are written for are held by `const` assertions
+    /// beside the thresholds in `large/mul.rs`.
+    #[test]
+    fn the_transforms_lengths_answer_as_the_plain_oracle_514() {
+        // (under the threshold, at it, past it, 1.3 times it, the square's
+        // threshold) in bytes
+        #[cfg(target_pointer_width = "64")]
+        const AT: (usize, usize, usize, usize, usize) = (4088, 4096, 4104, 5325, 5120);
+        #[cfg(target_pointer_width = "32")]
+        const AT: (usize, usize, usize, usize, usize) = (2044, 2048, 2052, 2663, 2048);
+        #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
+        compile_error!("the transform's lengths are written for 32- and 64-bit limbs alone");
+        let (under, at, past, odd, square) = AT;
+        let limb = std::mem::size_of::<usize>();
+        let products = [
+            (at, at),
+            (past, at),
+            (past, under),
+            (odd, at),
+            (odd, odd),
+            (6 * at, at),
+        ];
+        let squares = [square - limb, square, odd];
+        let mut rng = Rng(0x5eed_0514_0003_0004);
+        let long = |len: usize, rng: &mut Rng| {
+            let mut bytes: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
+            // a top byte under the sign bit and not zero: minimal at its length
+            bytes[len - 1] = (bytes[len - 1] & 0x7f) | 0x01;
+            if rng.below(2) == 0 {
+                bytes[len - 1] |= 0x80;
+            }
+            bytes
+        };
+        for (la, lb) in products {
+            let (a, b) = (long(la, &mut rng), long(lb, &mut rng));
+            let answer = agree(2, &a, &b, true)
+                .unwrap_or_else(|diff| panic!("the engines differ at {la} x {lb}: {diff}"))
+                .unwrap_or_else(|words| panic!("refused at {la} x {lb}: {words}"));
+            let want =
+                oracle(2, &Plain::read(&a), &Plain::read(&b)).map_or_else(Vec::new, |p| p.write());
+            assert_eq!(answer, want, "{la} x {lb}");
+        }
+        for la in squares {
+            let a = long(la, &mut rng);
+            let answer = agree(2, &a, &a, true)
+                .unwrap_or_else(|diff| panic!("the engines differ at the square of {la}: {diff}"))
+                .unwrap_or_else(|words| panic!("refused at the square of {la}: {words}"));
+            let want =
+                oracle(2, &Plain::read(&a), &Plain::read(&a)).map_or_else(Vec::new, |p| p.write());
+            assert_eq!(answer, want, "square of {la}");
+        }
+    }
+
     /// The edges the canonical rule and the node's rules turn on, each against
     /// the oracle: the small range's bounds and one past them, the `int64` edges
     /// and their 9-byte forms, and the products and sums that leave the small form.

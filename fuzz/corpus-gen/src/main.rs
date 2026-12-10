@@ -65,6 +65,8 @@ mod pushdrop_lock_with_wallet;
 mod pushdrop_unlock_owned_wallet;
 // `fuzz_bignumber_readers`' seeds (#514).
 mod bignumber_readers;
+// `fuzz_number_engine`'s seeds (#514, the design's step L3).
+mod number_engine;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse};
@@ -1234,6 +1236,7 @@ fn parser_corpora(base: &Path) {
     seed("sqr-karatsuba-416", &a, &a);
     long.report("fuzz_script_numbers_long");
     bignumber_readers::bignumber_readers_corpus(base);
+    number_engine::number_engine_corpus(base);
 
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");
     for (name, value) in vector_files() {

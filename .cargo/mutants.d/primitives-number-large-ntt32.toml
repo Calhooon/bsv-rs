@@ -1,0 +1,40 @@
+# The equivalence entries of src/primitives/number/large/ntt32.rs: each with its rule above it,
+# as `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/primitives/number/large/ntt32.rs:177:13, `>` to `>=` and to `==` in `ahead` (#514, step
+  # L4). The rule: a block of `LEAF` words runs the same levels on the same words either way,
+  # depth first (a level, then each half) or breadth first (each level over every block); the
+  # levels of a decimation in frequency touch disjoint pairs, so the order between halves
+  # moves no word. Only the order of the work moves, which no count a test reads reaches.
+  # Planted by hand, every test of the transforms stays green.
+  '^src/primitives/number/large/ntt32\.rs:177:13: replace > with >= in ahead$',
+  '^src/primitives/number/large/ntt32\.rs:177:13: replace > with == in ahead$',
+  # src/primitives/number/large/ntt32.rs:183:16, `>` to `>=` in `ahead` (#514, step L4). The
+  # rule: the mutant's extra level runs over blocks of one word, which hold no pair and so no
+  # butterfly; then `span` is 0 and the loop ends. Planted by hand, every test of the transforms
+  # stays green.
+  '^src/primitives/number/large/ntt32\.rs:183:16: replace > with >= in ahead$',
+  # src/primitives/number/large/ntt32.rs:94:25, `<` to `<=` in `lengthen` (#514, step L4). The
+  # rule: a table's buffer is reserved exactly for the entries it is then filled to (the fill
+  # cannot stop short, and a refused reservation leaves the table empty with no buffer), so a
+  # table shorter than `len` never has a buffer of exactly `len`; the two comparisons part only
+  # there. Planted by hand, every test of the transforms stays green.
+  '^src/primitives/number/large/ntt32\.rs:94:25: replace < with <= in lengthen$',
+  # src/primitives/number/large/ntt32.rs:363:81, `<` to `<=` in `blocks_at` (#514, step L4). The
+  # rule: a block as long as the longer operand's coefficients is one block, whose work,
+  # `(1 + 2) * log << log`, is the whole plan's at the same length, which fits there (the
+  # product's coefficients are `n` exactly); `plan` lists the whole plan first and keeps the
+  # first of equal work and buffer, and the one block's buffer is never the smaller (no plan
+  # moved over every pair of lengths to 300 limbs and each power of two and its neighbours to
+  # 2^17, at four longest lengths). Planted by hand, every test of the transforms stays green.
+  '^src/primitives/number/large/ntt32\.rs:363:81: replace < with <= in blocks_at$',
+  # src/primitives/number/large/ntt32.rs:485:25, `-` to `+` and to `/` in `add_whole` (#514,
+  # step L4). The rule: the product has `ca + cb - 1` coefficients and `convolve` leaves every
+  # residue canonical, so a slot past the product's top holds zero in each field and the
+  # mutants' one or two more slots recombine to zero, which `add_shifted` adds as nothing; past
+  # the length both read `n`. Only the cost of those slots moves, which no count a test reads
+  # reaches. Planted by hand, every test of the transforms stays green.
+  '^src/primitives/number/large/ntt32\.rs:485:25: replace - with \+ in add_whole$',
+  '^src/primitives/number/large/ntt32\.rs:485:25: replace - with / in add_whole$',
+]
