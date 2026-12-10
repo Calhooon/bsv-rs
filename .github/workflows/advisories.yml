@@ -45,11 +45,9 @@ jobs:
     name: advisories (${{ matrix.line }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # contents: read for the checkout of the line; issues: write for the last step, which opens,
-    # rewrites or closes the line's issue
     permissions:
-      contents: read
-      issues: write
+      contents: read # the checkout of the line
+      issues: write # the last step opens, rewrites or closes the line's issue
     strategy:
       fail-fast: false
       matrix:

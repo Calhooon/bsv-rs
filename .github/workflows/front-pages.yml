@@ -15,6 +15,12 @@ on:
 # With a wait of 0 (the default) a failure time may heal is red, as every other: a dispatch is
 # the later look that release.yml's warning leaves to it.
 
+# One reconciliation at a time on a ref; a second dispatch waits for the first (it writes
+# nothing, so a run is never cancelled half way).
+concurrency:
+  group: front-pages-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

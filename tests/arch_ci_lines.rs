@@ -1658,9 +1658,9 @@ fn release_once(release: &str) -> Vec<String> {
             }
         }
     }
-    if !version
-        .contains("\n    permissions:\n      contents: read\n      actions: read\n    steps:\n")
-    {
+    if !version.contains(
+        "\n    permissions:\n      contents: read # the checkout\n      actions: read # the last step's list of this workflow's runs of the tag\n    steps:\n",
+    ) {
         errors.push(
             "release.yml: the version job's permissions are not `contents: read` and `actions: read` alone (the run list needs the second, #867)".to_owned(),
         );
@@ -1829,8 +1829,8 @@ fn a_release_whose_refusal_is_weakened_absorbed_or_bypassed_is_refused_867() {
     );
     // the permission the run list needs dropped
     let unread = plant(
-        "      contents: read\n      actions: read\n    steps:\n",
-        "      contents: read\n    steps:\n",
+        "      contents: read # the checkout\n      actions: read # the last step's list of this workflow's runs of the tag\n    steps:\n",
+        "      contents: read # the checkout\n    steps:\n",
     );
     assert_eq!(
         release_once(&unread),
@@ -2048,8 +2048,8 @@ fn a_release_page_made_early_with_write_elsewhere_or_a_scheduled_reconciler_is_r
         ["release.yml: the version job does not refuse a tag without its changelog section before the publish"]
     );
     let early = release.replacen(
-        "    needs: publish\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n",
-        "    needs: ci\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n",
+        "    needs: publish\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write # the Release page made or edited, and its files uploaded\n",
+        "    needs: ci\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write # the Release page made or edited, and its files uploaded\n",
         1,
     );
     assert_eq!(
@@ -2470,10 +2470,12 @@ const WORKFLOWS_LINES_1340: &[&str] = &[
     "          if [ -s \"$RUNNER_TEMP/zizmor-adopted.txt\" ]; then\n            cat \"$RUNNER_TEMP/zizmor-adopted.txt\"\n            echo \"::error::zizmor reports the findings above under its adopted audits (${ZIZMOR_AUDITS})\"\n            exit 1\n          fi\n",
 ];
 
-/// The audits of zizmor the `workflows` step judges (#1340): what a workflow grants to all its
-/// jobs, `write-all` and permissions left to the default, and a checkout that persists its
-/// credentials.
-const ZIZMOR_AUDITS_1340: &str = "artipacked excessive-permissions";
+/// The audits of zizmor the `workflows` step judges (#1340): a checkout that persists its
+/// credentials, a workflow with no `concurrency:`, what a workflow grants to all its jobs
+/// (`write-all` and permissions left to the default), an expression expanded inside a `run:`
+/// block, and a permission with no comment saying what needs it.
+const ZIZMOR_AUDITS_1340: &str =
+    "artipacked concurrency-limits excessive-permissions template-injection undocumented-permissions";
 
 /// The value of `key: <value>` in `text`'s first such line at any indent, or `None`.
 fn env_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
@@ -2652,7 +2654,7 @@ fn zizmor_requirements_refusals_1340(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_checks_job_scans_the_workflows_with_zizmor_under_two_adopted_audits_1340() {
+fn the_checks_job_scans_the_workflows_with_zizmor_under_five_adopted_audits_1340() {
     let ci = read(".github/workflows/ci.yml");
     let docs = read(".github/workflows/docs.yml");
     let requirements = read(".github/zizmor-requirements.txt");
@@ -2660,12 +2662,19 @@ fn the_checks_job_scans_the_workflows_with_zizmor_under_two_adopted_audits_1340(
         zizmor_requirements_refusals_1340(&requirements),
         Vec::<String>::new()
     );
-    // an audit dropped, or one more adopted
-    for audits in [
-        "artipacked",
-        "excessive-permissions",
-        "artipacked excessive-permissions another-audit",
-    ] {
+    // each audit dropped in turn, the two of the step before the other three, or one more adopted
+    let adopted: Vec<&str> = ZIZMOR_AUDITS_1340.split(' ').collect();
+    assert_eq!(adopted.len(), 5);
+    let mut plants: Vec<String> = (0..adopted.len())
+        .map(|i| {
+            let mut kept = adopted.clone();
+            kept.remove(i);
+            kept.join(" ")
+        })
+        .collect();
+    plants.push("artipacked excessive-permissions".to_string());
+    plants.push(format!("{ZIZMOR_AUDITS_1340} another-audit"));
+    for audits in &plants {
         let planted = ci.replacen(
             &format!("ZIZMOR_AUDITS: {ZIZMOR_AUDITS_1340}\n"),
             &format!("ZIZMOR_AUDITS: {audits}\n"),
@@ -2721,8 +2730,14 @@ const ZIZMOR_UNREAD_1340: [&str; 2] = [
 
 /// Every `# zizmor: ignore[<audit>]` comment a workflow the step reads may carry (#1340): its
 /// file, its audit and its reason. A suppression silences an adopted audit, so one is added
-/// only with its row here, in a diff a reviewer reads. Empty: no workflow suppresses one.
-const ZIZMOR_SUPPRESSIONS_1340: &[(&str, &str, &str)] = &[];
+/// only with its row here, in a diff a reviewer reads.
+const ZIZMOR_SUPPRESSIONS_1340: &[(&str, &str, &str)] = &[(
+    ".github/workflows/release-checks.yml",
+    "concurrency-limits",
+    "a called workflow: its run holds its caller's group (release.yml's on a tag, docs.yml's on a \
+     dispatch), and a group of its own could cancel a queued call and fail the caller's job; its \
+     own dispatch writes nothing",
+)];
 
 /// The `(file, audit)` of every zizmor suppression in `workflows` (each a path and its text): a
 /// `zizmor: ignore[...]` whose brackets hold audit names (lower-case letters, digits and `-`,
@@ -2846,26 +2861,53 @@ fn no_workflow_suppresses_an_adopted_zizmor_audit_unless_pinned_1340() {
         (path.as_str(), "artipacked", "a reason"),
         (path.as_str(), "excessive-permissions", "a reason"),
     ];
-    assert_eq!(
-        zizmor_suppression_refusals_1340(&planted, &rows),
-        Vec::<String>::new()
-    );
+    // the pinned rows with the planted ones beside them
+    let pinned_and = |more: &[(&str, &str, &str)]| -> Vec<(String, String, String)> {
+        ZIZMOR_SUPPRESSIONS_1340
+            .iter()
+            .chain(more)
+            .map(|(f, a, r)| ((*f).to_string(), (*a).to_string(), (*r).to_string()))
+            .collect()
+    };
+    let refusals = |workflows: &[(String, String)], rows: &[(String, String, String)]| {
+        let rows: Vec<(&str, &str, &str)> = rows
+            .iter()
+            .map(|(f, a, r)| (f.as_str(), a.as_str(), r.as_str()))
+            .collect();
+        zizmor_suppression_refusals_1340(workflows, &rows)
+    };
+    assert_eq!(refusals(&planted, &pinned_and(&rows)), Vec::<String>::new());
     // a row without its reason, and a row with no suppression behind it
     assert_eq!(
-        zizmor_suppression_refusals_1340(
+        refusals(
             &planted,
-            &[rows[0], (path.as_str(), "excessive-permissions", " ")]
+            &pinned_and(&[rows[0], (path.as_str(), "excessive-permissions", " ")])
         ),
         [format!(
             "{path}: the pinned row for `excessive-permissions` gives no reason"
         )]
     );
     assert_eq!(
-        zizmor_suppression_refusals_1340(&workflows, &rows[..1]),
+        refusals(&workflows, &pinned_and(&rows[..1])),
         [format!(
             "{path}: a pinned row for `artipacked` with no suppression"
         )]
     );
+    // every pinned row is a suppression the workflows carry: one taken out of its workflow is
+    // refused by its row
+    for (file, audit, _) in ZIZMOR_SUPPRESSIONS_1340 {
+        let mut lifted = workflows.clone();
+        let (_, text) = lifted.iter_mut().find(|(p, _)| p == file).unwrap();
+        let marker = format!("# zizmor: ignore[{audit}]");
+        assert!(text.contains(&marker), "{file}: no `{marker}`");
+        *text = text.replacen(&marker, "# zizmor: lifted", 1);
+        assert_eq!(
+            zizmor_suppression_refusals_1340(&lifted, ZIZMOR_SUPPRESSIONS_1340),
+            [format!(
+                "{file}: a pinned row for `{audit}` with no suppression"
+            )]
+        );
+    }
 }
 
 /// The index in `WORKFLOWS_LINES_1340` of the line that runs shellcheck over the repository's

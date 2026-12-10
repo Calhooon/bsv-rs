@@ -53,14 +53,20 @@ fn guards_of(script: &str) -> Vec<String> {
         .collect()
 }
 
-/// The keys under a job's `permissions:` (at six spaces), as `name: value`.
+/// The keys under a job's `permissions:` (at six spaces), as `name: value`, each line's comment
+/// (what needs it, #1340) set aside.
 fn permissions(lines: &[&str]) -> Option<Vec<String>> {
     let at = lines.iter().position(|line| *line == "    permissions:")?;
     Some(
         lines[at + 1..]
             .iter()
             .take_while(|line| line.starts_with("      ") && !line.starts_with("       "))
-            .map(|line| line.trim().to_owned())
+            .map(|line| {
+                line.split_once(" #")
+                    .map_or(*line, |(v, _)| v)
+                    .trim()
+                    .to_owned()
+            })
             .collect(),
     )
 }
@@ -294,7 +300,14 @@ fn a_permission_widened_or_moved_is_refused_1344() {
     );
     // the probe without its write, and a write of issues beside it
     refused(
-        &planted(|t| rules::in_job(t, PROBE_JOB, "      actions: write\n", "")),
+        &planted(|t| {
+            rules::in_job(
+                t,
+                PROBE_JOB,
+                "      actions: write # the dispatch of the nightly's probe and the watch of its run\n",
+                "",
+            )
+        }),
         "mutation-probe: permissions [\"contents: read\"]",
     );
     refused(

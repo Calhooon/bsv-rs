@@ -385,7 +385,12 @@ fn weekly_errors(
     }
     let holders: Vec<&String> = jobs
         .iter()
-        .filter(|(_, lines)| lines.iter().any(|l| l.trim() == "issues: write"))
+        .filter(|(_, lines)| {
+            // a permission's comment (what needs it, #1340) set aside
+            lines
+                .iter()
+                .any(|l| l.split_once(" #").map_or(*l, |(v, _)| v).trim() == "issues: write")
+        })
         .map(|(name, _)| name)
         .collect();
     if holders != [ISSUE_JOB] {
@@ -544,8 +549,8 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
     }
     // a second job holding the issue grant
     let widened = weekly.replacen(
-        "    permissions:\n      actions: write\n",
-        "    permissions:\n      actions: write\n      issues: write\n",
+        "    permissions:\n      actions: write # the dispatch of docs.yml and the watch of its run\n",
+        "    permissions:\n      actions: write # the dispatch of docs.yml and the watch of its run\n      issues: write\n",
         1,
     );
     assert_ne!(widened, weekly);

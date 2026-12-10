@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
-      security-events: write
+      contents: read # the checkout
+      security-events: write # the CodeQL actions ask it of every workflow; the results stay the run's artifact, never uploaded
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

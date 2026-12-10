@@ -412,8 +412,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
-      actions: write
-      contents: read
+      actions: write # the dispatch of the nightly's probe and the watch of its run
+      contents: read # the checkout of the dispatched scripts
     env:
       SHA: ${{ needs.plan.outputs.head }}
     steps:

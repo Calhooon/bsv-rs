@@ -156,6 +156,8 @@ fn permissions_at(file: &str, lines: &[&str], at: usize) -> Result<Permissions, 
         let Some((scope, word)) = text.trim().split_once(": ") else {
             return refuse("an entry that is not `<scope>: <level>`");
         };
+        // a comment after the level (what needs it, #1340) is YAML's, no part of the value
+        let word = word.split_once(" #").map_or(word, |(value, _)| value);
         let Some(level) = level(word.trim()) else {
             return refuse("an entry whose level is not `read`, `write` or `none`");
         };
@@ -459,8 +461,13 @@ const CI_GRANT: &str = "    uses: ./.github/workflows/ci.yml
     # ci.yml's Test Suite asks pull-requests: read for its label read (#667); a called job asking
     # more than its caller grants never starts
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # the called jobs' checkout
+      pull-requests: read # ci.yml's Test Suite reads its label
+";
+/// The grant's block in `CI_GRANT`, each permission with its comment.
+const CI_GRANT_PERMISSIONS: &str = "    permissions:
+      contents: read # the called jobs' checkout
+      pull-requests: read # ci.yml's Test Suite reads its label
 ";
 const SEMVER_ASKS: &str = "    name: semver
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -468,8 +475,8 @@ const SEMVER_ASKS: &str = "    name: semver
     # pull-requests: read for the label read below (#886); release.yml's call grants the same,
     # a nested job asking more than its caller grants never starts (RELEASING.md step 22)
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # the checkout
+      pull-requests: read # the label read below
 ";
 
 #[test]
@@ -507,7 +514,10 @@ fn a_called_job_asking_more_than_the_grant_is_refused_909() {
         &tree,
         "release.yml",
         CI_GRANT,
-        &CI_GRANT.replace("      pull-requests: read\n", ""),
+        &CI_GRANT.replace(
+            "      pull-requests: read # ci.yml's Test Suite reads its label\n",
+            "",
+        ),
     );
     let asking = owed(&lone, "ci.yml", "pull-requests");
     assert!(
@@ -611,10 +621,7 @@ fn a_called_job_asking_more_than_the_grant_is_refused_909() {
         &tree,
         "release.yml",
         CI_GRANT,
-        &CI_GRANT.replace(
-            "    permissions:\n      contents: read\n      pull-requests: read\n",
-            "    permissions: {}\n",
-        ),
+        &CI_GRANT.replace(CI_GRANT_PERMISSIONS, "    permissions: {}\n"),
     ));
     assert!(
         refusals
@@ -857,10 +864,7 @@ fn a_caller_that_states_no_grant_and_an_unread_spelling_are_refused_909() {
         &bare_caller,
         "release.yml",
         CI_GRANT,
-        &CI_GRANT.replace(
-            "    permissions:\n      contents: read\n      pull-requests: read\n",
-            "",
-        ),
+        &CI_GRANT.replace(CI_GRANT_PERMISSIONS, ""),
     );
     // one refusal for each calling job of release.yml that then states no grant: `ci`, and any
     // other caller there that leans on the workflow's grant (none when this was written)
@@ -893,10 +897,7 @@ fn a_caller_that_states_no_grant_and_an_unread_spelling_are_refused_909() {
         &tree,
         "release.yml",
         CI_GRANT,
-        &CI_GRANT.replace(
-            "    permissions:\n      contents: read\n      pull-requests: read\n",
-            "",
-        ),
+        &CI_GRANT.replace(CI_GRANT_PERMISSIONS, ""),
     );
     let asking = owed(&inherited, "ci.yml", "pull-requests");
     assert!(
@@ -918,10 +919,7 @@ fn a_caller_that_states_no_grant_and_an_unread_spelling_are_refused_909() {
             &tree,
             "release.yml",
             CI_GRANT,
-            &CI_GRANT.replace(
-                "    permissions:\n      contents: read\n      pull-requests: read\n",
-                spelling,
-            ),
+            &CI_GRANT.replace(CI_GRANT_PERMISSIONS, spelling),
         );
         let (_, refusals) = judge(&odd);
         assert!(

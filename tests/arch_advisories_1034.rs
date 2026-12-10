@@ -62,11 +62,9 @@ jobs:
     name: advisories (${{ matrix.line }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # contents: read for the checkout of the line; issues: write for the last step, which opens,
-    # rewrites or closes the line's issue
     permissions:
-      contents: read
-      issues: write
+      contents: read # the checkout of the line
+      issues: write # the last step opens, rewrites or closes the line's issue
     strategy:
       fail-fast: false
       matrix:
@@ -510,11 +508,12 @@ fn daily_errors(daily: &str, ci: &str) -> Vec<String> {
         errors.push("advisories.yml: not one `cron` line: one run a day".to_owned());
     }
     // least permissions: none for the workflow, `contents: read` and `issues: write` for its one
-    // job, stated there once
+    // job, stated there once, each line's comment (what needs it, #1340) set aside
     let granted: Vec<&str> = block(daily, 4, "permissions:")
         .unwrap_or_default()
         .lines()
         .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .map(|line| line.split_once(" #").map_or(line, |(value, _)| value))
         .collect();
     if granted
         != [
@@ -926,13 +925,13 @@ fn a_daily_workflow_reads_advisories_for_main_and_beta_on_the_three_graphs_1034(
         "not a schedule and a dispatch alone",
     );
     one(
-        "      issues: write\n",
-        "      issues: write\n      contents: write\n",
+        "      issues: write # the last step opens, rewrites or closes the line's issue\n",
+        "      issues: write # the last step opens, rewrites or closes the line's issue\n      contents: write\n",
         "permissions are not",
     );
     one(
-        "      contents: read\n      issues: write\n",
-        "      contents: write\n      issues: write\n",
+        "      contents: read # the checkout of the line\n",
+        "      contents: write # the checkout of the line\n",
         "permissions are not",
     );
     one(

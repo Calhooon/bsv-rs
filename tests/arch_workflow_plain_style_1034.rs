@@ -49,6 +49,40 @@ fn every_workflow_is_written_in_the_plain_style_1034() {
 }
 
 #[test]
+fn a_comment_after_a_key_that_opens_a_block_is_read_as_yaml_reads_it_1340() {
+    // a suppression on `on:` (zizmor reports a workflow's `concurrency-limits` there): the key
+    // has no value on its line, and its block opens under it
+    let text = "name: x\non: # zizmor: ignore[concurrency-limits] a reason\n  workflow_call:\n    inputs:\n      tag:\n        type: string # a comment\njobs:\n  a:\n    runs-on: ubuntu-latest # a comment\n";
+    assert_eq!(style_errors("x.yml", text), Vec::<String>::new());
+    let pairs = key_paths(text);
+    let want: Vec<Pair> = [
+        ("name", "x"),
+        ("on/workflow_call/inputs/tag/type", "string"),
+        ("jobs/a/runs-on", "ubuntu-latest"),
+    ]
+    .iter()
+    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+    .collect();
+    assert_eq!(pairs, want);
+    // the same text with no comment reads the same
+    let bare = text.replace(
+        "on: # zizmor: ignore[concurrency-limits] a reason\n",
+        "on:\n",
+    );
+    assert_eq!(key_paths(&bare), want);
+    // a `#` with no space before it is still text of a plain scalar's value, and a value that
+    // opens with an indicator other than a comment's is still refused
+    refused(
+        &style_errors("x.yml", &text.replace("type: string", "type: a#b: c")),
+        "a plain scalar holding `: `",
+    );
+    refused(
+        &style_errors("x.yml", &text.replace("type: string", "type: %x")),
+        "a scalar opening with a YAML indicator",
+    );
+}
+
+#[test]
 fn each_form_that_can_hide_a_key_from_a_reader_of_lines_is_refused_1034() {
     let base = "name: x\non:\n  workflow_dispatch:\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - name: s\n        run: |\n          echo a\n          defaults: inside the script\n";
     assert_eq!(style_errors("x.yml", base), Vec::<String>::new());
