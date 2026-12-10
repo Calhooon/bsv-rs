@@ -43,6 +43,12 @@
 //! writes a line to its error output saying so, which the test harness shows
 //! on a failure or under `--nocapture` and hides on a pass, and holds the
 //! bounds that need no witness.
+//! A site is an allocation's call path as dhat records it, to
+//! `BACKTRACE_FRAMES` frames: deep enough that a buffer the number engine
+//! asks for through its one reserving helper (under `a8-numbers`) is named
+//! by the code that asked (an operand's limbs, a product, a scratch), not
+//! summed with every other buffer of the engine live at that moment; a
+//! record that ends at that helper fails the test.
 //! The #348 input is also held to one site under the budget itself, which
 //! the target's live bound no longer separates from the base: that bound
 //! carries ten budgets for an arithmetic opcode's working set since this
@@ -174,6 +180,24 @@ const RESERVATION_FRAME: &str = "arithmetic_room::reserve";
 /// frames, so the probe's absence there is a finding, not the build's.
 const INTERPRETER_FRAME: &str = "bsv_rs::script::spend::";
 
+/// The frames of the number engine's one reserving helper (`large.rs`'s
+/// `with_room` over `reserve`), which every buffer of the engine is asked
+/// through: an operand's limbs, a product, a scratch, a copy back from the
+/// bridge. A site whose record ends at one of them has not reached the code
+/// that asked, and would add every such buffer live at once into one site.
+const ENGINE_HELPER_FRAMES: &[&str] = &[
+    "primitives::number::large::with_room",
+    "primitives::number::large::reserve",
+];
+
+/// The frames dhat records for each allocation. Its default of 10 stops a
+/// buffer the number engine asks for at the engine's reserving helper (six
+/// of the ten are the allocator's and the vector's own), so under
+/// `a8-numbers` an operand's limbs, the product and the scratch of one step
+/// read as one site; 16 reaches the engine's caller with room to spare. A
+/// deeper record costs time at every allocation (32 takes minutes here).
+const BACKTRACE_FRAMES: usize = 16;
+
 /// Runs `unlocking` then `locking` as the fuzz target does, under `word`
 /// and the target's two budgets, under a dhat profiler; `reservations` are
 /// the reservation sites the run makes, by their figures.
@@ -209,7 +233,10 @@ fn measure(
         std::process::id(),
         unlocking.len() + locking.len()
     ));
-    let profiler = dhat::Profiler::builder().file_name(&file).build();
+    let profiler = dhat::Profiler::builder()
+        .file_name(&file)
+        .trim_backtraces(Some(BACKTRACE_FRAMES))
+        .build();
     let verdict = spend.validate();
     drop(spend);
     let peak = dhat::HeapStats::get().max_bytes;
@@ -225,6 +252,16 @@ fn measure(
     let mut sites = Vec::new();
     let mut named = Vec::new();
     for pp in json["pps"].as_array().unwrap() {
+        let deepest = pp["fs"]
+            .as_array()
+            .unwrap()
+            .last()
+            .map(|f| frames[f.as_u64().unwrap() as usize]);
+        assert!(
+            !deepest.is_some_and(|f| ENGINE_HELPER_FRAMES.iter().any(|h| f.contains(h))),
+            "a site's record ends at the number engine's reserving helper ({deepest:?}): \
+             its buffers are not told apart by the code that asked"
+        );
         sites.push(Site {
             bytes: pp["tb"].as_u64().unwrap(),
             blocks: pp["tbk"].as_u64().unwrap(),
