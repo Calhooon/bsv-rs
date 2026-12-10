@@ -242,6 +242,14 @@ impl ExtendedKey {
     ///
     /// The parsed extended key
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` when `s` is not Base58 text; `Error::InvalidExtendedKey`
+    /// when the decoded bytes are not 82 (78 and a 4-byte checksum), for a private
+    /// key out of the curve order's range and for a public key whose prefix is not
+    /// `02` or `03`; `Error::InvalidChecksum` when the checksum does not match;
+    /// `Error::InvalidPublicKey` for a public key that is not a point of the curve.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -479,6 +487,13 @@ impl ExtendedKey {
     /// - `N` - Normal child at index N
     /// - `N'` or `Nh` or `NH` - Hardened child at index N
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidDerivationPath` for a component that is not a `u32` index
+    /// (`Invalid index: ...`) and for a hardened index at or above 2^31 (`Index
+    /// overflow`); and each step's refusal of [`derive_child`](Self::derive_child),
+    /// `Error::HardenedFromPublic` among them for a hardened step from a public key.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -547,6 +562,13 @@ impl ExtendedKey {
     ///
     /// The private key, or an error if this is a public extended key
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidExtendedKey` for a public extended key (`Cannot extract
+    /// private key from public extended key`). The key bytes held are read again
+    /// by `PrivateKey::from_bytes`, whose refusals every constructor of this type
+    /// has already made, so a key it built is not refused there.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -570,6 +592,13 @@ impl ExtendedKey {
     ///
     /// For private extended keys, this computes the public key.
     /// For public extended keys, this returns the stored public key.
+    ///
+    /// # Errors
+    ///
+    /// None for a key this type built: the key bytes held are read again, by
+    /// `PrivateKey::from_bytes` for a private key and `PublicKey::from_bytes` for
+    /// a public one, and every constructor has already refused what they refuse
+    /// (`Error::InvalidPrivateKey`, `Error::InvalidPublicKey`).
     pub fn public_key(&self) -> Result<PublicKey> {
         if self.is_private {
             let private_key = self.private_key()?;
@@ -585,6 +614,13 @@ impl ExtendedKey {
     ///
     /// A public extended key derived from this private key.
     /// If this is already a public key, returns a clone.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidExtendedKey` (`Unknown version bytes`) for a private key
+    /// whose version is neither the mainnet nor the testnet private version, as
+    /// [`from_string`](Self::from_string) reads any version. A public key is
+    /// returned as it is.
     ///
     /// # Example
     ///
@@ -659,6 +695,11 @@ impl ExtendedKey {
     }
 
     /// Returns the fingerprint of this key (first 4 bytes of HASH160(pubkey)).
+    ///
+    /// # Errors
+    ///
+    /// None for a key this type built: the public key is computed from the key
+    /// bytes held, which every constructor has already checked.
     pub fn fingerprint(&self) -> Result<[u8; 4]> {
         let pubkey_bytes = self.public_key_bytes()?;
         let hash = hash160(&pubkey_bytes);
@@ -676,6 +717,11 @@ impl ExtendedKey {
     }
 
     /// Returns the Bitcoin address for this key.
+    ///
+    /// # Errors
+    ///
+    /// None for a key this type built: the public key is computed from the key
+    /// bytes held, which every constructor has already checked.
     pub fn address(&self, mainnet: bool) -> Result<String> {
         let pubkey_bytes = self.public_key_bytes()?;
         let hash = hash160(&pubkey_bytes);
@@ -718,6 +764,12 @@ pub use helpers::{
 /// # Returns
 ///
 /// A master extended key derived from the mnemonic's seed
+///
+/// # Errors
+///
+/// The refusals of [`ExtendedKey::new_master`] for the mnemonic's 64-byte seed:
+/// `Error::InvalidExtendedKey` when the master key derived from it is not a
+/// valid private key.
 ///
 /// # Example
 ///

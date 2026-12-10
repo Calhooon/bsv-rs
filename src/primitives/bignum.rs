@@ -107,6 +107,12 @@ impl BigNumber {
     ///
     /// Accepts optional "0x" prefix. Case-insensitive.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` (`Invalid hex string: ...`) when the text that
+    /// remains, after the trim and an optional leading `-`, cannot be read as a
+    /// number. An empty text, or one with nothing left, is zero, not an error.
+    ///
     /// # Examples
     ///
     /// ```rust
@@ -152,6 +158,11 @@ impl BigNumber {
     }
 
     /// Parses a `BigNumber` from a decimal string.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` (`Invalid decimal string: ...`) when the trimmed
+    /// text cannot be read as a decimal number. An empty text is zero, not an error.
     ///
     /// # Examples
     ///

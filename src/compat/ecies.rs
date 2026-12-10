@@ -89,6 +89,12 @@ const ELECTRUM_MAGIC: &[u8] = b"BIE1";
 /// 4. MAC: HMAC-SHA256(hmac_key, "BIE1" || \[pubkey\] || ciphertext)
 /// 5. Output: "BIE1" || \[pubkey\] || ciphertext || mac
 ///
+/// # Errors
+///
+/// `Error::EciesInvalidPlaintext` for a message over 16 MiB (`Electrum ECIES
+/// plaintext must be a bounded dense byte array`), refused before any key is
+/// used.
+///
 /// # Example
 ///
 /// ```rust
@@ -151,6 +157,18 @@ pub fn electrum_encrypt(
 /// # Returns
 ///
 /// The decrypted plaintext
+///
+/// # Errors
+///
+/// `Error::EciesDecryptionFailed` for an envelope shorter than 52 bytes or
+/// longer than 16 MiB and 160 bytes, one not starting with `BIE1`, one with no
+/// embedded key when `from` is `None` (`Sender public key is required`), an
+/// embedded key other than `from` (`Embedded sender public key does not match
+/// the expected sender`), a ciphertext that is empty or not whole AES blocks,
+/// and a padding that does not read (`AES decryption failed`);
+/// `Error::InvalidPublicKey` for an embedded key that is not a point of the
+/// curve; `Error::EciesHmacMismatch` when the MAC does not match, judged before
+/// any decryption.
 ///
 /// # Example
 ///
@@ -231,6 +249,12 @@ pub fn electrum_decrypt(data: &[u8], to: &PrivateKey, from: Option<&PublicKey>) 
 /// 4. MAC: HMAC-SHA256(key_m, iv || ciphertext)
 /// 5. Output: pubkey || iv || ciphertext || mac
 ///
+/// # Errors
+///
+/// `Error::EciesInvalidPlaintext` for a message over 16 MiB (`Bitcore ECIES
+/// plaintext must be a bounded dense byte array`), refused before any key is
+/// used.
+///
 /// # Example
 ///
 /// ```rust
@@ -300,6 +324,14 @@ pub fn bitcore_encrypt(
 ///
 /// The decrypted plaintext
 ///
+/// # Errors
+///
+/// `Error::EciesDecryptionFailed` for data shorter than 97 bytes or longer than
+/// 16 MiB and 160 bytes, and for a padding that does not read (`AES decryption
+/// failed`); `Error::InvalidPublicKey` when the leading 33 bytes are not a
+/// public key; `Error::EciesHmacMismatch` when the MAC does not match, judged
+/// before any decryption.
+///
 /// # Example
 ///
 /// ```rust
@@ -367,6 +399,10 @@ pub fn bitcore_decrypt(data: &[u8], to: &PrivateKey) -> Result<Vec<u8>> {
 /// # Returns
 ///
 /// The encrypted message (Electrum ECIES format)
+///
+/// # Errors
+///
+/// The refusals of [`electrum_encrypt`].
 pub fn encrypt_single(message: &[u8], key: &PrivateKey) -> Result<Vec<u8>> {
     electrum_encrypt(message, &key.public_key(), key, false)
 }
@@ -381,6 +417,11 @@ pub fn encrypt_single(message: &[u8], key: &PrivateKey) -> Result<Vec<u8>> {
 /// # Returns
 ///
 /// The decrypted plaintext
+///
+/// # Errors
+///
+/// The refusals of [`electrum_decrypt`] with no expected sender: an envelope
+/// must embed its sender's key.
 pub fn decrypt_single(data: &[u8], key: &PrivateKey) -> Result<Vec<u8>> {
     electrum_decrypt(data, key, None)
 }
@@ -398,6 +439,10 @@ pub fn decrypt_single(data: &[u8], key: &PrivateKey) -> Result<Vec<u8>> {
 /// # Returns
 ///
 /// Base64-encoded encrypted data (Electrum ECIES format)
+///
+/// # Errors
+///
+/// The refusals of [`electrum_encrypt`].
 ///
 /// # Example
 ///
@@ -428,6 +473,11 @@ pub fn encrypt_single_base64(message: &[u8], key: &PrivateKey) -> Result<String>
 /// # Returns
 ///
 /// The decrypted plaintext
+///
+/// # Errors
+///
+/// `Error::EciesDecryptionFailed` when `data` is not padded standard Base64
+/// (`invalid base64: ...`); then the refusals of [`decrypt_single`].
 ///
 /// # Example
 ///
@@ -461,6 +511,10 @@ pub fn decrypt_single_base64(data: &str, key: &PrivateKey) -> Result<Vec<u8>> {
 /// # Returns
 ///
 /// Base64-encoded encrypted data (Electrum ECIES format)
+///
+/// # Errors
+///
+/// The refusals of [`electrum_encrypt`].
 ///
 /// # Example
 ///
@@ -507,6 +561,12 @@ pub fn encrypt_shared_base64(
 /// # Returns
 ///
 /// The decrypted plaintext
+///
+/// # Errors
+///
+/// `Error::EciesDecryptionFailed` when `data` is not padded standard Base64
+/// (`invalid base64: ...`); then the refusals of [`electrum_decrypt`] with
+/// `from_public_key` as the expected sender.
 ///
 /// # Example
 ///

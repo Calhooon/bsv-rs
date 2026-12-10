@@ -88,6 +88,11 @@ impl P256PrivateKey {
     ///
     /// The private key, or an error if the bytes are invalid
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidKeyLength` for other than 32 bytes; `Error::InvalidPrivateKey`
+    /// for a value of zero or not below the P-256 order.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -121,6 +126,11 @@ impl P256PrivateKey {
     /// # Returns
     ///
     /// The private key, or an error if the hex is invalid
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` when `hex` is not an even number of hexadecimal digits;
+    /// then the refusals of [`from_bytes`](Self::from_bytes).
     ///
     /// # Example
     ///
@@ -261,6 +271,12 @@ impl P256PublicKey {
     ///
     /// The public key, or an error if the encoding is invalid
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidPublicKey` for a length or prefix that is not a compressed or
+    /// uncompressed key (the compact `05` included), and for a point that is not on
+    /// the curve or is the point at infinity.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -297,6 +313,11 @@ impl P256PublicKey {
     /// # Arguments
     ///
     /// * `hex` - The hex-encoded public key (compressed or uncompressed)
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` when `hex` is not an even number of hexadecimal digits;
+    /// then the refusals of [`from_bytes`](Self::from_bytes).
     pub fn from_hex(hex: &str) -> Result<Self> {
         let bytes = crate::primitives::encoding::from_hex(hex)?;
         Self::from_bytes(&bytes)
@@ -443,6 +464,10 @@ impl P256Signature {
     /// # Returns
     ///
     /// The signature, or an error if the components are invalid
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` when r or s is zero or not below the P-256 order.
     pub fn new(r: [u8; 32], s: [u8; 32]) -> Result<Self> {
         let mut bytes = [0u8; 64];
         bytes[..32].copy_from_slice(&r);
@@ -461,6 +486,11 @@ impl P256Signature {
     /// # Arguments
     ///
     /// * `der` - The DER-encoded signature bytes
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` when `der` is not a DER signature as the `p256`
+    /// crate reads it, or its r or s is zero or not below the P-256 order.
     pub fn from_der(der: &[u8]) -> Result<Self> {
         let sig = P256EcdsaSignature::from_der(der)
             .map_err(|e| Error::InvalidSignature(format!("invalid DER signature: {e}")))?;
@@ -473,6 +503,10 @@ impl P256Signature {
     /// # Arguments
     ///
     /// * `data` - The 64-byte compact signature
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` when r or s is zero or not below the P-256 order.
     pub fn from_compact(data: &[u8; 64]) -> Result<Self> {
         let sig = P256EcdsaSignature::from_slice(data)
             .map_err(|e| Error::InvalidSignature(format!("invalid compact signature: {e}")))?;
@@ -485,6 +519,11 @@ impl P256Signature {
     /// # Arguments
     ///
     /// * `data` - The compact signature bytes (must be exactly 64 bytes)
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` for other than 64 bytes; then the refusals of
+    /// [`from_compact`](Self::from_compact).
     pub fn from_compact_slice(data: &[u8]) -> Result<Self> {
         if data.len() != 64 {
             return Err(Error::InvalidSignature(format!(
@@ -608,6 +647,10 @@ pub fn generate_private_key_hex() -> String {
 /// # Returns
 ///
 /// The corresponding public key, or an error if the private key is invalid
+///
+/// # Errors
+///
+/// The refusals of `P256PrivateKey::from_hex`.
 pub fn public_key_from_private(private_key_hex: &str) -> Result<P256PublicKey> {
     let key = P256PrivateKey::from_hex(private_key_hex)?;
     Ok(key.public_key())
@@ -625,6 +668,10 @@ pub fn public_key_from_private(private_key_hex: &str) -> Result<P256PublicKey> {
 /// # Returns
 ///
 /// The signature, or an error if the private key is invalid
+///
+/// # Errors
+///
+/// The refusals of `P256PrivateKey::from_hex`.
 pub fn sign(message: &[u8], private_key_hex: &str) -> Result<P256Signature> {
     let key = P256PrivateKey::from_hex(private_key_hex)?;
     Ok(key.sign(message))

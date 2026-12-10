@@ -81,6 +81,11 @@ impl PointInFiniteField {
     /// text, which carries `y`: `Finite-field point must use a bounded
     /// canonical Base58 representation`.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` for every refusal described above, in the one
+    /// sentence given there.
+    ///
     /// # Example
     ///
     /// ```rust

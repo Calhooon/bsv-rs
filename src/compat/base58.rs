@@ -57,6 +57,11 @@ pub fn encode(data: &[u8]) -> String {
 ///
 /// The decoded bytes, or an error if the string contains invalid characters
 ///
+/// # Errors
+///
+/// `Error::InvalidBase58` for an empty string or a character outside the
+/// Bitcoin alphabet, as `from_base58` refuses them.
+///
 /// # Example
 ///
 /// ```rust

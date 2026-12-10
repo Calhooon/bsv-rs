@@ -205,6 +205,11 @@ impl Mnemonic {
     }
 
     /// Creates a mnemonic from entropy with a specific language.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidEntropyLength` when the entropy is not 128, 160, 192, 224 or
+    /// 256 bits.
     pub fn from_entropy_with_language(entropy: &[u8], language: Language) -> Result<Self> {
         // Validate entropy length
         let entropy_bits = entropy.len() * 8;
@@ -293,6 +298,13 @@ impl Mnemonic {
     /// Japanese reads with the ideographic space U+3000 or an ASCII space (NFKD
     /// maps the one to the other). The words kept, and so [`Mnemonic::phrase`],
     /// are the wordlist's own (NFC), whatever form the phrase was read in.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidMnemonic` for a word count other than 12, 15, 18, 21 or 24,
+    /// and for a checksum that does not match (`invalid checksum`);
+    /// `Error::InvalidMnemonicWord` for a word not in the language's wordlist,
+    /// named by its position, never by its text.
     pub fn from_phrase_with_language(phrase: &str, language: Language) -> Result<Self> {
         // Split into words, handling multiple spaces
         let words: Vec<String> = phrase

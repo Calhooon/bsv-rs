@@ -191,6 +191,11 @@ impl Writer {
     /// assert!(writer.write_compact_size(MAX_COMPACT_SIZE + 1).is_err());
     /// assert!(writer.is_empty());
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::CompactSizeTooLarge` for a value above `MAX_COMPACT_SIZE`, the writer
+    /// unchanged.
     pub fn write_compact_size(&mut self, value: u64) -> Result<&mut Self> {
         if value > MAX_COMPACT_SIZE {
             return Err(Error::CompactSizeTooLarge(value));
@@ -263,6 +268,11 @@ pub fn to_var_int(value: u64) -> Vec<u8> {
 /// assert_eq!(bsv_rs::primitives::from_var_int(&[0xfd, 0xfd, 0, 42])?, (253, 3));
 /// # Ok::<(), bsv_rs::Error>(())
 /// ```
+///
+/// # Errors
+///
+/// `Error::ReaderUnderflow` when the bytes end inside the varint;
+/// `Error::NonCanonicalVarInt` for a value written wider than it needs.
 pub fn from_var_int(bytes: &[u8]) -> Result<(u64, usize)> {
     let mut reader = Reader::new(bytes);
     let value = reader.read_var_int()?;

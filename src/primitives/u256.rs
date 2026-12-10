@@ -105,6 +105,11 @@ impl U256 {
     /// assert!(U256::from_hex("0x01").is_err());
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for an empty text, more than 64 characters, or a
+    /// character that is not an ASCII hexadecimal digit.
     pub fn from_hex(s: &str) -> Result<Self> {
         if s.is_empty() || s.len() > 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::InvalidHex("expected 1 to 64 hex digits".into()));

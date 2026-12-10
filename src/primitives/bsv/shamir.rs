@@ -329,6 +329,11 @@ impl KeyShares {
     /// compared (`Integrity hash mismatch`). Shares past the threshold are
     /// not interpolated, but their x values are read.
     ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` for every refusal described above, in the words given
+    /// there.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -505,6 +510,17 @@ pub fn split_private_key(key: &PrivateKey, threshold: usize, total: usize) -> Re
 /// bytes), a coefficient 0 modulo p as `CryptoError` (a zero top one lowers
 /// the degree), and `draws` running out as `CryptoError`. Production code
 /// uses [`split_private_key`]: the draws and one share give the key.
+///
+/// # Errors
+///
+/// `Error::CryptoError` for a threshold or total out of range, in the words of
+/// [`split_private_key`]'s section; for a coefficient 0 modulo p (`Shamir
+/// coefficient is zero modulo p`); when `draws` runs out (`Shamir coordinate
+/// draws exhausted`); and when a share's sixth draw is taken, the five before it
+/// having given no new non-zero x (`Failed to generate unique x coordinate after 5
+/// attempts`; with no sixth draw left it is the exhaustion above).
+/// `Error::InvalidDataLength` for a coefficient count other than
+/// `threshold - 1`.
 pub fn split_private_key_with(
     key: &PrivateKey,
     threshold: usize,

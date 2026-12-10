@@ -65,6 +65,12 @@ impl Signature {
     /// an unneeded leading zero were accepted; a long-form length was refused
     /// already, with other error texts.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` for every refusal of the table above, in its
+    /// words, and for an integer longer than 32 bytes once its sign byte is
+    /// dropped (`Integer component too large`).
+    ///
     /// # Example
     ///
     /// ```rust
@@ -98,6 +104,11 @@ impl Signature {
     /// # Returns
     ///
     /// The parsed signature, or an error if the format is invalid
+    ///
+    /// # Errors
+    ///
+    /// None: every 64 bytes are read as r and s; the `Result` is the shape of
+    /// the other readers.
     pub fn from_compact(data: &[u8; 64]) -> Result<Self> {
         let mut r = [0u8; 32];
         let mut s = [0u8; 32];
@@ -111,6 +122,10 @@ impl Signature {
     /// # Arguments
     ///
     /// * `data` - The compact signature bytes (must be exactly 64 bytes)
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` for other than 64 bytes.
     pub fn from_compact_slice(data: &[u8]) -> Result<Self> {
         if data.len() != 64 {
             return Err(Error::InvalidSignature(format!(
