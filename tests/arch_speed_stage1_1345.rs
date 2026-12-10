@@ -6,8 +6,10 @@
 //!   `rows` and `benches` beside them, so no pull request, push, tag, schedule or call starts
 //!   it; the plan hands `benches` to the script, and the comparison is told the benches the
 //!   plan left out; the input `narrow` fills an empty `benches` with the targets the change can
-//!   reach (`speed_stage1.py affected`), and the input `codegen_units` reaches the build of every
-//!   side through the one `measure` line;
+//!   reach (`speed_stage1.py affected`), and the input `codegen_units`, one unit by default,
+//!   reaches the build of every side through the one `measure` line: the plan takes a whole
+//!   number or the word `manifest` (the build as each commit's manifest sets it) and nothing
+//!   else, and the counts hand `measure` an empty setting for the word;
 //! - its permissions: none at the workflow's level, and in each job `contents: read` alone; no
 //!   line reads a secret and no job dispatches a workflow;
 //! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure` on three
@@ -43,6 +45,10 @@ const FILE: &str = "speed-stage1.yml";
 /// The jobs the workflow holds, in its order.
 const JOBS: [&str; 3] = ["plan", "counts", "stage1"];
 
+/// The plan's check of the input `codegen_units`, whole: a whole number from 1 to 256 or the
+/// word `manifest`, and the run ended on anything else, an empty value among them.
+const UNITS_CHECK: &str = "[[ \"$CODEGEN_UNITS\" == manifest || ( \"$CODEGEN_UNITS\" =~ ^[1-9][0-9]{0,2}$ && \"$CODEGEN_UNITS\" -le 256 ) ]] || { echo \"::error::codegen_units \\`$CODEGEN_UNITS\\` is neither a whole number from 1 to 256 nor the word \\`manifest\\`\" >&2; exit 1; }";
+
 /// Each job's deciding lines, held in its code.
 const DECIDING: &[(&str, &str)] = &[
     (
@@ -61,7 +67,13 @@ const DECIDING: &[(&str, &str)] = &[
         "counts",
         "../guards/.github/scripts/speed_stage1.py measure",
     ),
-    ("counts", "--codegen-units \"$CODEGEN_UNITS\""),
+    ("plan", UNITS_CHECK),
+    ("counts", "units=\"$CODEGEN_UNITS\""),
+    (
+        "counts",
+        "if [[ \"$units\" == manifest ]]; then units=\"\"; fi",
+    ),
+    ("counts", "--codegen-units \"$units\""),
     ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
     ("stage1", "--not-run \"$NOT_RUN\""),
@@ -120,6 +132,16 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
         if !text.contains(&format!("      {input}:\n")) {
             errors.push(format!("{FILE}: no input `{input}`"));
         }
+    }
+    // the counts build under one codegen unit unless a dispatch asks for another number, so a
+    // pull request's counts and a release's are read from the same build
+    let units_default = text
+        .split_once("      codegen_units:\n")
+        .map(|(_, rest)| rest.lines().take(3).any(|l| l == "        default: '1'"));
+    if units_default != Some(true) {
+        errors.push(format!(
+            "{FILE}: the input `codegen_units` does not default to one unit"
+        ));
     }
 
     // the permissions, the secrets, the dispatches and the scripts that judge
@@ -277,6 +299,16 @@ fn a_trigger_or_an_input_changed_is_refused_1345() {
     refused(
         &planted(|t| {
             t.replacen(
+                "the word manifest builds as each commit's manifest sets it\n        required: false\n        default: '1'\n",
+                "the word manifest builds as each commit's manifest sets it\n        required: false\n        default: ''\n",
+                1,
+            )
+        }),
+        "does not default to one unit",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
                 "speed_stage1.py affected --repo . \"$BASE\" \"$HEAD\"",
                 "speed_stage1.py benches",
                 1,
@@ -285,8 +317,55 @@ fn a_trigger_or_an_input_changed_is_refused_1345() {
         "plan: no longer runs `speed_stage1.py affected",
     );
     refused(
-        &planted(|t| t.replacen(" --codegen-units \"$CODEGEN_UNITS\"", "", 1)),
+        &planted(|t| t.replacen(" --codegen-units \"$units\"", "", 1)),
         "counts: no longer runs `--codegen-units",
+    );
+    // the input's check: the one of before this word (an empty value taken, the word
+    // refused), one that takes an empty value beside the word, one that takes anything and one
+    // that ends no run
+    for (from, to) in [
+        (
+            "[[ \"$CODEGEN_UNITS\" == manifest || (",
+            "[[ -z \"$CODEGEN_UNITS\" || (",
+        ),
+        (
+            "[[ \"$CODEGEN_UNITS\" == manifest || (",
+            "[[ -z \"$CODEGEN_UNITS\" || \"$CODEGEN_UNITS\" == manifest || (",
+        ),
+        (
+            "            || { echo \"::error::codegen_units",
+            "            || true || { echo \"::error::codegen_units",
+        ),
+        (
+            "nor the word \\`manifest\\`\" >&2; exit 1; }",
+            "nor the word \\`manifest\\`\" >&2; }",
+        ),
+    ] {
+        refused(
+            &planted(|t| t.replacen(from, to, 1)),
+            "plan: no longer runs `[[ \"$CODEGEN_UNITS\" == manifest",
+        );
+    }
+    // the word handed to `measure` unread, and a build that no longer follows the input
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "          if [[ \"$units\" == manifest ]]; then units=\"\"; fi\n",
+                "",
+                1,
+            )
+        }),
+        "counts: no longer runs `if [[ \"$units\" == manifest ]]",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "          units=\"$CODEGEN_UNITS\"\n",
+                "          units=1\n",
+                1,
+            )
+        }),
+        "counts: no longer runs `units=\"$CODEGEN_UNITS\"`",
     );
     refused(
         &planted(|t| t.replacen(" --only=\"$ONLY\"", "", 1)),
@@ -594,6 +673,16 @@ fn step_4_refusals(releasing: &str) -> Vec<String> {
     if step.contains("-f benches") {
         errors.push("step 4 narrows a release's run by `benches`".into());
     }
+    // one unit and nothing else: no other number, not the word for the manifest's build, and
+    // not an empty value, which a dispatch is given the default for and a reader is not
+    let given = |rest: &str| -> String { rest.chars().take_while(char::is_ascii_digit).collect() };
+    if step
+        .split("codegen_units=")
+        .skip(1)
+        .any(|rest| given(rest) != "1")
+    {
+        errors.push("step 4 builds a release's run with another codegen-unit setting".into());
+    }
     if !releasing.contains(STEP_14_COUNTS) {
         errors.push(format!(
             "step 14 does not say the counts decide a slowdown or a claim: `{STEP_14_COUNTS}`"
@@ -661,6 +750,31 @@ fn releasing_step_4_holds_a_tag_by_the_counts_against_the_last_published_release
             1,
         )),
         "narrows a release's run",
+    );
+    let with_setting = |setting: &str| {
+        let planted = releasing.replacen(
+            "-f head=<the release's commit>`",
+            &format!("-f head=<the release's commit> {setting}`"),
+            1,
+        );
+        assert!(planted.contains(setting), "the plant's anchor: {setting}");
+        planted
+    };
+    for setting in [
+        "-f codegen_units=16",
+        "-f codegen_units=",
+        "-f codegen_units=manifest",
+        "--field codegen_units=2",
+    ] {
+        refused(
+            &step_4_refusals(&with_setting(setting)),
+            "another codegen-unit setting",
+        );
+    }
+    // the default said out loud is taken: the guard refuses a setting, not the input's name
+    assert_eq!(
+        step_4_refusals(&with_setting("-f codegen_units=1")),
+        Vec::<String>::new()
     );
     refused(
         &step_4_refusals(&releasing.replacen(STEP_14_COUNTS, STEP_14_OLD, 1)),

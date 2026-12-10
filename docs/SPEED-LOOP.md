@@ -47,7 +47,20 @@ recipe: one toolchain on one runner image with one checkout path, one lockfile
 and one script corpus, and the counted process run with one environment written
 whole by the script, address-space randomization off and a preloaded library
 that answers every entropy call with one fixed stream, so a bench that draws a
-key or a hasher's seed in its process draws the same one on every side. A is
+key or a hasher's seed in its process draws the same one on every side. Every
+side is built with the bench profile's codegen units set to one, for a pull
+request's counts and a release's alike (the input `codegen_units`, which takes
+another number for both sides, or the word `manifest` for the build as each
+commit's manifest sets it; a number asked for is not that build even at the
+compiler's default of 16, since the compiler merges its small units only when
+no number is given, and an empty value is not that build either, since a
+dispatch that sends the input empty is given its default of one unit): one
+pair of commits of a refactor that changes no behaviour read
+`rows 185 moved 59 faster 0 slower 1 new 0 removed 0` built as the manifest
+leaves it (run 48353057313) and
+`rows 185 moved 8 faster 0 slower 0 new 0 removed 0` under one unit (run
+48353136983), the slower row a loop the change did not name, moved by the
+crate's split into units. A is
 counted a second time, A', on a runner of its own. The artifact `stage1`
 holds `stage1.json`: every row's counts on A, B and A', the rows whose counts
 moved and those of them the `rows` input does not claim, the rows whose counts
@@ -165,7 +178,12 @@ processor that callgrind emulates, not the time a real one takes. It does not
 see a backend the processor picks at run time that callgrind does not emulate
 (a hash or an elliptic-curve routine chosen by the processor's features), time
 spent in the kernel (a system call, a page fault, a thread's wait), or the
-effects of caches, branch prediction and link layout. A change whose claim
+effects of caches, branch prediction and link layout. Nor does it see, under
+one codegen unit, a slowdown that the default build's split of the crate into
+several units brings (a call no longer inlined across two units): the build a
+user gets, when the profile names no number, is not the build counted, so a row
+can be slower there and level here; a dispatch with `-f codegen_units=manifest`
+counts the build the manifest sets. A change whose claim
 rests on such an effect brings a timing as its evidence, taken where it can be
 taken (below); that timing is the change's statement, written in its entry's
 figures beside its counts, and never a gate.

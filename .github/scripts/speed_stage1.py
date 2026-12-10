@@ -66,6 +66,7 @@ nothing.
     python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree> [--only '<bench>; <bench>']
     python3 -B .github/scripts/speed_stage1.py measure --tree <tree> --bench <name>
         --side <base|head|again> --sha <sha> --output <cell.json> [--repeats N]
+        [--codegen-units N]
     python3 -B .github/scripts/speed_stage1.py compare --cells <dir> --base <sha> --head <sha>
         --benches <json list> --output <stage1.json> [--rows '<id>; <id>'] [--not-run <json list>]
 
@@ -146,9 +147,12 @@ It exits 1 when the comparison was refused (a refused record holds no verdict), 
 `compare` prints the same line (and the `NO TARGET COUNTED` line) after its summary.
 
 `measure --codegen-units <n>` builds the bench with the bench profile's codegen units set to `n`
-(`CARGO_PROFILE_BENCH_CODEGEN_UNITS`, which overrides the manifest's profile on both sides alike);
-empty keeps the build as each commit's manifest sets it. The cell records it, `compare` refuses
-cells built with two settings and its heading says which build was counted.
+(`CARGO_PROFILE_BENCH_CODEGEN_UNITS`, which overrides the manifest's profile on both sides alike),
+`DEFAULT_CODEGEN_UNITS` (one unit) when the option is not given; empty keeps the build as each
+commit's manifest sets it. The workflow's input names that build by the word `manifest`, since a
+dispatch that sends the input empty is given its default, and hands `measure` the empty setting
+for the word. The cell records the setting, `compare` refuses cells built with two settings,
+naming them, and its heading says which build was counted, or that no cell was read.
 """
 
 from __future__ import annotations
@@ -222,6 +226,9 @@ NO_TARGET_COUNTED = "NO TARGET COUNTED: this run counted no bench target, so it 
 
 # The environment variable that sets the bench profile's codegen units for one build.
 CODEGEN_UNITS_ENV = "CARGO_PROFILE_BENCH_CODEGEN_UNITS"
+# The codegen units a count is built with when no other number is asked for, the workflow's
+# default too: under one unit a row's count does not move with how the compiler splits the crate.
+DEFAULT_CODEGEN_UNITS = "1"
 
 # The frames of Criterion's timed routine: `Bencher::iter`, `iter_custom`, `iter_batched` and
 # `iter_batched_ref` (and their `AsyncBencher` forms), each `#[inline(never)]` in Criterion 0.5.
@@ -853,6 +860,11 @@ def codegen_units(text: str | None) -> int | None:
     return int(text)
 
 
+def units_named(settings: list[str]) -> str:
+    """The cells' codegen-unit settings in words: `None`, no number given, is the manifest's."""
+    return ", ".join("as each commit's manifest sets it" if s == "None" else s for s in settings)
+
+
 def build_env(environ: dict[str, str], units: int | None) -> dict[str, str]:
     """The build's environment: the job's, with the bench profile's codegen units set when asked
     and left to the manifest (the variable removed) when not."""
@@ -1061,7 +1073,9 @@ def compare(
                 sides[side][row] = counts
             with_setup.update(cell.get("setup_counted", []))
     for key, seen in tools.items():
-        if len(seen) > 1:
+        if len(seen) > 1 and key == "codegen_units":
+            refused.append(f"the cells were built under more than one setting of the bench profile's codegen units: {units_named(sorted(seen))}")
+        elif len(seen) > 1:
             refused.append(f"the cells were read with more than one {key}: {sorted(seen)}")
 
     read = set().union(*(set(sides[side]) for side in SIDES))
@@ -1170,10 +1184,15 @@ def cmd_verdict(args: argparse.Namespace) -> int:
 
 def build_heading(result: dict[str, Any]) -> str:
     """What build the counts were read from, as the summary's heading says it."""
-    units = [u for u in result.get("codegen_units", []) if u != "None"]
-    if len(units) == 1 and len(result.get("codegen_units", [])) == 1:
-        return f"Built with the bench profile's codegen units set to {units[0]} on every side."
-    return "Built with the bench profile as each commit's manifest sets it."
+    units = result.get("codegen_units", [])
+    if not units:
+        # no cell says nothing of a build: a count job may have built its bench and lost its cell
+        return "No cell was read: the run names no build."
+    if len(units) > 1:
+        return f"Built with more than one setting of the bench profile's codegen units: {units_named(units)}."
+    if units == ["None"]:
+        return "Built with the bench profile as each commit's manifest sets it."
+    return f"Built with the bench profile's codegen units set to {units[0]} on every side."
 
 
 def claimed_rows(text: str | None) -> list[str]:
@@ -1249,7 +1268,7 @@ def main(argv: list[str] | None = None) -> int:
     measure.add_argument("--side", required=True, choices=SIDES)
     measure.add_argument("--sha", required=True)
     measure.add_argument("--repeats", type=int, default=2)
-    measure.add_argument("--codegen-units", default="", help="the bench profile's codegen units for the build; empty, as the manifest sets them")
+    measure.add_argument("--codegen-units", default=DEFAULT_CODEGEN_UNITS, help="the bench profile's codegen units for the build, 1 by default; empty, as the manifest sets them (the workflow's `manifest`)")
     measure.add_argument("--scratch", type=cli_paths.output_text, default=os.environ.get("RUNNER_TEMP", ".") + "/stage1-scratch")
     measure.add_argument("--output", required=True, type=cli_paths.output_text)
     measure.set_defaults(func=cmd_measure)

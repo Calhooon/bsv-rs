@@ -166,7 +166,8 @@ or tag starts it and no required check is one of its jobs
 The counts of every bench row on a speed change's two commits are read by
 `speed-stage1.yml` (#1345), started by a dispatch alone: each row's routine once
 under callgrind and under valgrind's DHAT, by one recipe on every side (one
-environment, address-space randomization off, one fixed entropy stream), the
+codegen unit by default, one environment, address-space randomization off, one
+fixed entropy stream), the
 instructions, blocks and bytes on both commits compared, A counted a second time
 beside them, and the moved rows named; the input `benches` narrows the run to the
 bench targets it names, the record naming the targets it did not run and the

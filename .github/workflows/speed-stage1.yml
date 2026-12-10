@@ -32,7 +32,8 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # is information, never a failure; the run is red when the comparison is refused (a row one
 # read of a side holds and the other does not, A without A' or A' without A, a row two benches
 # of one side read, a bench's cell missing, doubled or read at another commit, the cells read
-# with more than one toolchain, valgrind or recipe), never for a new or removed row.
+# with more than one toolchain, valgrind, recipe or codegen-unit setting), never for a new or
+# removed row.
 #
 # The input `benches` narrows the run to the bench targets it names (empty, every one): the plan
 # refuses a name that is no target it reads, before any job starts, naming the targets; the
@@ -41,11 +42,16 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # targets the change from A to B can reach, by the map of benches/README.md at B
 # (`speed_stage1.py affected`): `none` counts no target, `every target` counts them all.
 #
-# The input `codegen_units` (empty by default: the build as each commit's manifest sets it) builds
-# both sides with that many codegen units for the bench profile, through
-# CARGO_PROFILE_BENCH_CODEGEN_UNITS; the comparison's heading says which build it read.
+# The input `codegen_units` (1 by default, for a pull request's counts and a release's alike)
+# builds both sides with that many codegen units for the bench profile, through
+# CARGO_PROFILE_BENCH_CODEGEN_UNITS, so a row's count does not move with how the compiler splits
+# the crate into units; the word `manifest` builds as each commit's manifest sets it, which no
+# number does, 16 among them. A dispatch that sends the input empty is given its default, one
+# unit, so the plan takes a whole number from 1 to 256 or that word and refuses anything else,
+# and the counts hand the script's `measure` an empty setting for the word. The comparison's
+# heading says which build it read, and cells of two settings are refused.
 #
-#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>'] [-f narrow=true] [-f codegen_units=1]
+#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>'] [-f narrow=true] [-f codegen_units=<n>|manifest]
 on:
   workflow_dispatch:
     inputs:
@@ -69,9 +75,9 @@ on:
         type: boolean
         default: false
       codegen_units:
-        description: The codegen units of the bench profile both sides are built with, a whole number from 1 to 256; empty builds as each commit's manifest sets it
+        description: The codegen units of the bench profile both sides are built with, a whole number from 1 to 256, 1 by default and when sent empty; the word manifest builds as each commit's manifest sets it
         required: false
-        default: ''
+        default: '1'
 
 # Every job names its own permissions, each `contents: read` alone.
 permissions: {}
@@ -141,8 +147,8 @@ jobs:
           CODEGEN_UNITS: ${{ inputs.codegen_units }}
         run: |
           set -euo pipefail
-          [[ -z "$CODEGEN_UNITS" || ( "$CODEGEN_UNITS" =~ ^[1-9][0-9]{0,2}$ && "$CODEGEN_UNITS" -le 256 ) ]] \
-            || { echo "::error::codegen_units \`$CODEGEN_UNITS\` is no whole number from 1 to 256" >&2; exit 1; }
+          [[ "$CODEGEN_UNITS" == manifest || ( "$CODEGEN_UNITS" =~ ^[1-9][0-9]{0,2}$ && "$CODEGEN_UNITS" -le 256 ) ]] \
+            || { echo "::error::codegen_units \`$CODEGEN_UNITS\` is neither a whole number from 1 to 256 nor the word \`manifest\`" >&2; exit 1; }
           git worktree add --detach "$RUNNER_TEMP/b" "$HEAD"
           if [[ -z "$ONLY" && "$NARROW" == "true" ]]; then
             ONLY="$(python3 -I -B .github/scripts/speed_stage1.py affected --repo . "$BASE" "$HEAD")"
@@ -237,8 +243,12 @@ jobs:
           set -euo pipefail
           test -f Cargo.lock || cp "$RUNNER_TEMP/lock/Cargo.lock" Cargo.lock
           mkdir -p "$BSV_BENCH_ARTIFACT_DIR"
+          # the word `manifest` is the build as each commit's manifest sets it, which `measure`
+          # takes as an empty setting
+          units="$CODEGEN_UNITS"
+          if [[ "$units" == manifest ]]; then units=""; fi
           python3 -I -B ../guards/.github/scripts/speed_stage1.py measure --tree . --bench "$BENCH" \
-            --side "$SIDE" --sha "$SHA" --codegen-units "$CODEGEN_UNITS" --scratch "$RUNNER_TEMP/scratch" \
+            --side "$SIDE" --sha "$SHA" --codegen-units "$units" --scratch "$RUNNER_TEMP/scratch" \
             --output "$RUNNER_TEMP/cell/$BENCH-$SIDE.json"
 
       - name: Upload the cell
