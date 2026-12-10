@@ -50,16 +50,15 @@ use num_traits::{One, Signed, Zero};
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-/// The blocks and bytes `f` allocates, and its answer.
-fn heap<T>(f: impl FnOnce() -> T) -> (u64, u64, T) {
-    let before = dhat::HeapStats::get();
-    let value = f();
-    let after = dhat::HeapStats::get();
-    (
-        after.total_blocks - before.total_blocks,
-        after.total_bytes - before.total_bytes,
-        value,
-    )
+#[path = "support/heap_count.rs"]
+mod heap_count;
+
+/// The blocks and bytes `f` allocates, the least of several counts (the
+/// harness's own thread can add to one; `support/heap_count.rs`), and its
+/// answer.
+fn heap<T>(mut f: impl FnMut() -> T) -> (u64, u64, T) {
+    let (counted, value) = heap_count::least_heap(|| (), |()| f());
+    (counted.blocks, counted.bytes, value)
 }
 
 /// A fixed 256-bit value, below both curve constants.
@@ -198,10 +197,10 @@ fn a_negative_hex_text_allocates_what_its_magnitudes_text_allocates() {
 }
 
 /// One test, so no neighbour allocates while it counts (the profiler counts
-/// the whole process; `tests/arch_heap_measuring_tests_take_the_guard.rs`).
+/// the whole process; `tests/arch_heap_measuring_tests_take_the_guard.rs`);
+/// the harness's own thread still can, so each count is the least of several.
 #[test]
 fn bignumber_modular_arithmetic_allocates_what_it_allocated_before_the_seam() {
-    let _profiler = dhat::Profiler::builder().testing().build();
     inverse_costs_what_it_cost_before(A_HEX, false);
     inverse_costs_what_it_cost_before(B_HEX, true);
     a_negative_dividends_positive_remainder_allocates_what_it_allocated_before();

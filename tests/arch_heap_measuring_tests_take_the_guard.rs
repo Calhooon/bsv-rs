@@ -25,9 +25,20 @@
 //! in `::test` (`#[tokio::test]`, with or without arguments), declared `fn`,
 //! `pub fn`, `async fn` or `pub async fn`.
 //!
+//! The guard keeps a binary's own tests apart; it cannot keep out the
+//! harness's own thread, which allocates the channel it waits on after it
+//! starts the test's thread, and on a loaded host inside a count (three blocks
+//! and 208 bytes; `support/heap_count.rs`). So the second rule: a test file
+//! that installs a `#[global_allocator]` reads no `total_blocks` or
+//! `total_bytes` itself but through `tests/support/heap_count.rs`, which takes
+//! the least of several counts (another thread can only add to a count), the
+//! file declaring that module; `BY_HAND` names the files that read the totals
+//! and judge none of them exactly, each with its reason.
+//!
 //! What it cannot see: a guard dropped before the body ends, a test declared
-//! by a macro, a thread the test itself starts, and the harness's own small
-//! allocations (its threads and captured output).
+//! by a macro, a thread the test itself starts, and an exact live or peak
+//! figure (`curr_bytes`, `max_bytes`) judged by hand, which the peak tests
+//! read with room of their own.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)] // Source reads are test assertions.
 
 use std::fs;
@@ -41,6 +52,47 @@ const KNOWN: &[&str] = &[
     "script_chunk_materialisation_budget.rs",
     "script_pushdrop_lock_one_allocation.rs",
 ];
+
+/// The files that read the totals by hand and judge none of them exactly,
+/// each with its reason; this list only shrinks.
+const BY_HAND: &[(&str, &str)] = &[
+    (
+        "beef_link_refuse_order.rs",
+        "judges a difference of totals against a margin of about 3 MiB, room of its own",
+    ),
+    (
+        "memory_profiling.rs",
+        "prints the totals of its allocation benchmarks; its judged figures are peaks with room",
+    ),
+];
+
+/// The module declaration through which a heap count is read.
+const HELPER: &str = "#[path = \"support/heap_count.rs\"]";
+
+/// Whether `text` reads a dhat total outside a comment.
+fn reads_a_total_by_hand(text: &str) -> bool {
+    text.lines().any(|l| {
+        let code = l.split("//").next().unwrap_or("");
+        code.contains("total_blocks") || code.contains("total_bytes")
+    })
+}
+
+/// Why `text`, a test file, breaks the count rule, if it does.
+fn count_refusal(name: &str, text: &str) -> Option<String> {
+    if !installs_an_allocator(text) || BY_HAND.iter().any(|(n, _)| *n == name) {
+        return None;
+    }
+    if reads_a_total_by_hand(text) {
+        return Some(format!(
+            "{name}: reads `total_blocks` or `total_bytes` by hand; read the count through \
+             `support/heap_count.rs` (the least of several counts)"
+        ));
+    }
+    if text.contains("heap_count::") && !text.contains(HELPER) {
+        return Some(format!("{name}: names `heap_count` without `{HELPER}`"));
+    }
+    None
+}
 
 const OPENINGS: &[&str] = &["let _serial = serial();", "let serial = serial();"];
 
@@ -203,5 +255,80 @@ fn the_scan_refuses_a_guard_taken_around_the_measured_call_alone() {
                 "public".to_string()
             ]
         )
+    );
+}
+
+/// The files that count heap blocks or bytes when the rule was written: the
+/// scan must find each reading through the helper.
+const COUNTING: &[&str] = &[
+    "bignumber_owned_arithmetic_heap.rs",
+    "script_arithmetic_allocations_378.rs",
+    "script_pushdrop_lock_one_allocation.rs",
+    "transaction_held_output_alloc_1180.rs",
+];
+
+#[test]
+fn every_heap_count_is_the_least_of_several_counts() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    rust_files(&root.join("tests"), false, &mut files);
+    files.sort();
+    let mut refusals = Vec::new();
+    let mut helped = Vec::new();
+    for path in &files {
+        let text = fs::read_to_string(path).expect("a test file");
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        refusals.extend(count_refusal(&name, &text));
+        if installs_an_allocator(&text) && text.contains(HELPER) {
+            helped.push(name);
+        }
+    }
+    for counting in COUNTING {
+        assert!(
+            helped.iter().any(|h| h == counting),
+            "the scan no longer finds {counting} reading through the helper among {helped:?}"
+        );
+    }
+    for (name, reason) in BY_HAND {
+        let text = fs::read_to_string(root.join("tests").join(name)).expect("a listed file");
+        assert!(
+            reads_a_total_by_hand(&text),
+            "{name} no longer reads a total ({reason}): take it off the list"
+        );
+    }
+    assert!(
+        refusals.is_empty(),
+        "a heap count read once can hold another thread's blocks:\n{}",
+        refusals.join("\n")
+    );
+}
+
+#[test]
+fn the_scan_refuses_a_count_read_once_by_hand() {
+    // The form that failed one run in many: a count read once around the call.
+    let old = "#[global_allocator]\nstatic A: dhat::Alloc = dhat::Alloc;\n\
+        fn heap<T>(f: impl FnOnce() -> T) -> (u64, T) {\n\
+            let before = dhat::HeapStats::get();\n    let value = f();\n\
+            let after = dhat::HeapStats::get();\n\
+            (after.total_blocks - before.total_blocks, value)\n}\n";
+    assert!(count_refusal("planted.rs", old)
+        .is_some_and(|r| r.contains("reads `total_blocks` or `total_bytes` by hand")));
+    let bytes = "#[global_allocator]\nstatic A: dhat::Alloc = dhat::Alloc;\n\
+        fn f() { assert_eq!(dhat::HeapStats::get().total_bytes, 5); }\n";
+    assert!(count_refusal("planted.rs", bytes).is_some());
+    // The helper named without its declaration.
+    let undeclared = "#[global_allocator]\nstatic A: dhat::Alloc = dhat::Alloc;\n\
+        fn f() { let (c, _) = heap_count::least_heap(|| (), |()| ()); }\n";
+    assert!(count_refusal("planted.rs", undeclared).is_some());
+    // The form the rule asks for, and a total named in a comment alone.
+    let new = "#[global_allocator]\nstatic A: dhat::Alloc = dhat::Alloc;\n\
+        #[path = \"support/heap_count.rs\"]\nmod heap_count;\n\
+        // the old form read total_blocks once\n\
+        fn f() { let (c, _) = heap_count::least_heap(|| (), |()| ()); assert_eq!(c.blocks, 0); }\n";
+    assert_eq!(count_refusal("planted.rs", new), None);
+    // A file with no counting allocator is not bound.
+    assert_eq!(
+        count_refusal("planted.rs", "fn f() { x.total_blocks; }\n"),
+        None
     );
 }
