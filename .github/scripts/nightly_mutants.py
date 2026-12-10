@@ -8,6 +8,7 @@ complete run and carries every other figure with its run (docs/NIGHTLY.md).
 import argparse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 import hashlib
 import io
 import json
@@ -676,7 +677,7 @@ PROBE_TIMEOUT_SHARE = (2, 18)
 # The shard's own listings and plan read before any pass.
 PROBE_LISTING_SECONDS = 60
 # A probe's whole cost said by its plan and bounded: by default at most PROBE_RUNNER_MINUTES
-# of its shards' job limits, twelve shards of an hour. A probe past it is cut: it keeps a
+# of its shards' budgeted minutes (`probe_budget_minutes`). A probe past it is cut: it keeps a
 # share of each surface's round-robin shards (each a uniform sample of the surface's mutants)
 # and names every mutant it left out, in its plan and its score. The dispatch's
 # `probe_runner_hours` raises the bound for one run, to at most PROBE_RUNNER_HOURS_MOST
@@ -684,6 +685,33 @@ PROBE_LISTING_SECONDS = 60
 # the default cuts the second and the third.
 PROBE_RUNNER_MINUTES = 12 * 60
 PROBE_RUNNER_HOURS_MOST = 96
+# What the bound charges a shard: the minutes shards of its surface measured, not its job's
+# limit. Until this the bound charged every shard its job's 60 minutes, so twelve shards were
+# the most a probe ran by default. Run 48392796420 (2026-12-09, a diff of 265 mutants on the
+# number and script surfaces, 17 shards planned) kept 12 and left 73 mutants out; its twelve
+# jobs then took 5 to 26 minutes, 190 in all against the 720 charged, and the probe was red
+# on the mutants it never ran.
+#
+# A measure is a probe run's shard minutes as `timing` reads them from its artifacts and its
+# jobs, one file a run under PROBE_MEASURES_DIR. It is kept beside this script, not under
+# `docs/`: a probed head runs the dispatched commit's `.github/scripts` (the workflow puts
+# them in the head's place), so a probe of any head reads the dispatched commit's measures,
+# never the head's own. A surface's measure (`probe_measures`) is the mean over its measured
+# shards: the fixed minutes a shard (its job less its mutants' stage one and stage two: the
+# setup, the baselines, the lone re-runs, the upload) and the minutes a mutant. The bound is
+# on a sum of shards, so the sum is estimated by the measured means and not by the dearest
+# shard; PROBE_BUDGET_MARGIN, half again, is what a slower runner and a diff with more to
+# confirm take, the share a complete run's shard is planned under too (SHARD_BOUND_MINUTES,
+# two thirds of its limit). No shard is charged more than its job's limit, which is the
+# most it can cost, and a surface with no measure is charged that limit, as every surface
+# was: the plan promises nothing no run measured. The budget decides only which shards a
+# probe runs. How many mutants a shard holds is unchanged (`probe_count`, the worst recorded
+# stage-one costs inside half the job), and so are the job's limit and the shard's own stop:
+# a budget that proves too low costs runner minutes, never a verdict.
+PROBE_MEASURES_DIR = Path(__file__).resolve().parent / "probe_minutes"
+# The schema `timing` writes and `probe_measures` reads; a file of any other is no measure.
+PROBE_MEASURE_SCHEMA = "shard-minutes/1"
+PROBE_BUDGET_MARGIN = (3, 2)
 # A probe's shard jobs run at most this many at once, whatever the window or the dispatch's
 # `heavy_max_parallel` gives (#1183).
 PROBE_MAX_PARALLEL = 12
@@ -1117,6 +1145,9 @@ def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_
                 if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] == mutant["name"]]
         second = again[0] if again and len(again) == 1 else None
         kind = OUTCOMES.get(second["summary"]) if second else None
+        # A probe's re-run that caught its mutant names the tests that did (`caught_by`).
+        catcher = (caught_by(where / "mutants.out", second)
+                   if PROBE_SURFACE is not None and kind == "caught" else None)
         reruns.append({
             "index": index, "file": mutant["file"], "mutant": mutant["name"],
             "method": TIMEOUT_METHOD if own is None else STAGE_ONE_RERUN_METHOD,
@@ -1131,7 +1162,8 @@ def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_
                       "test_timeout": test_timeout(where / "mutants.out"),
                       "log": second.get("log_path") if second else None,
                       "named": (log_names(where / "mutants.out" / second["log_path"])
-                                if second and second.get("log_path") else None)},
+                                if second and second.get("log_path") else None),
+                      **({"caught_by": catcher} if catcher is not None else {})},
         })
     return reruns, status
 
@@ -1204,7 +1236,10 @@ def stage_entries(out, names):
             if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] in names}
 
 
-def run_stage(where, surface, mutants, tests, environment, name="a stage pass", halves=False):
+def run_stage(where, surface, mutants, tests, environment, name="a stage pass", halves=False,
+              catchers=False):
+    """One stage pass run and its record; with `catchers` (a probe's shard) the record names
+    the tests that caught each mutant the pass caught (`caught_by`)."""
     where.mkdir(parents=True)
     (where / "lines.diff").write_text(lines_diff(mutants))
     command = stage_command(surface, mutants, tests, where / "lines.diff", halves=halves) + [
@@ -1214,11 +1249,77 @@ def run_stage(where, surface, mutants, tests, environment, name="a stage pass", 
     entries = stage_entries(where / "mutants.out", {m["name"] for m in mutants})
     return {"files": sorted({m["file"] for m in mutants}), "tests": list(tests),
             "mutants": sorted(m["name"] for m in mutants), "command": command,
-            "exit_code": result.returncode, **({"halves": True} if halves else {})}, entries
+            "exit_code": result.returncode, **({"halves": True} if halves else {}),
+            **({"caught_by": catchers_of(where / "mutants.out", entries)} if catchers
+               else {})}, entries
 
 
-# libtest's line for a test that failed.
-FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED", re.MULTILINE)
+# libtest's line for a test that failed. It writes a `#[should_panic]` test's line with
+# ` - should panic` after its name (`test m::t - should panic ... FAILED`); the name alone
+# is the test's.
+SHOULD_PANIC = r"(?: - should panic)?"
+FAILED_TEST = re.compile(r"^test (\S+)" + SHOULD_PANIC + r" \.\.\. FAILED", re.MULTILINE)
+
+
+# What a probe's record keeps of the tests that caught a mutant (`caught_by`). The tool's
+# `outcomes.json` names no test; its log of the mutant, which is not kept (#781: host paths,
+# the whole libtest output), holds libtest's line for each test that failed. cargo stops at
+# the binary whose tests failed, so the binary the log ran last is the one that caught the
+# mutant. A name is kept only in the form of a unit or an integration test's path, since a
+# test's own output can print a line of that shape; CAUGHT_BY_NAMES of them at most are kept,
+# sorted by name, with the count of all, so a mutant every test of a module catches stays a
+# few names. libtest writes a `#[should_panic]` test's line with ` - should panic` after its
+# name; the name alone is kept. The count of all is the failed tests of one binary: the score
+# reads a record whose count is past CAUGHT_FAILED_MOST as it reads any other form, as none.
+CAUGHT_BY_NAMES = 5
+CAUGHT_FAILED_MOST = 1_000_000
+CAUGHT_TEST_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_:]{0,255}")
+CAUGHT_TEST = re.compile(r"^test (" + CAUGHT_TEST_NAME.pattern + r")" + SHOULD_PANIC
+                         + r" \.\.\. FAILED$", re.MULTILINE)
+CAUGHT_BINARY = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+# The hash cargo appends to a test binary's file name.
+BINARY_HASH = re.compile(r"-[0-9a-f]{16}$")
+
+
+def caught_by(out, entry):
+    """The tests that caught a mutant, read from the tool's log of it in the pass whose output
+    is `out`: the names of the tests libtest reports failed, sorted, CAUGHT_BY_NAMES of them at
+    most, how many failed in all, and the test binary the log ran last, its hash dropped. None
+    where the log cannot be read."""
+    log = Path(out) / entry["log_path"] if entry.get("log_path") else None
+    if log is None or not log.is_file():
+        return None
+    text = log.read_text(errors="replace")
+    failed = sorted(set(CAUGHT_TEST.findall(text)))
+    binaries = RUNNING_BINARY.findall(text)
+    binary = BINARY_HASH.sub("", binaries[-1]) if binaries else None
+    return {"tests": failed[:CAUGHT_BY_NAMES], "failed": len(failed),
+            "binary": binary if binary and CAUGHT_BINARY.fullmatch(binary) else None}
+
+
+def catchers_of(out, entries):
+    """`caught_by` for each mutant a pass caught, by name; one whose log cannot be read has
+    no entry."""
+    found = {name: caught_by(out, entry) for name, entry in sorted(entries.items())
+             if entry["summary"] == "CaughtMutant"}
+    return {name: tests for name, tests in found.items() if tests is not None}
+
+
+def read_catcher(value):
+    """A record's `caught_by` entry as the score reads it: the same three members in the
+    same forms (`caught_by`), the count of all no fewer than its names and no more than
+    CAUGHT_FAILED_MOST, or None for anything else, so a record written by a head's own code
+    puts no other text on the scoreboard."""
+    if not isinstance(value, dict):
+        return None
+    tests, failed, binary = value.get("tests"), value.get("failed"), value.get("binary")
+    if (not isinstance(tests, list) or len(tests) > CAUGHT_BY_NAMES
+            or not all(isinstance(t, str) and CAUGHT_TEST_NAME.fullmatch(t) for t in tests)
+            or type(failed) is not int or not len(tests) <= failed <= CAUGHT_FAILED_MOST
+            or not (binary is None or (isinstance(binary, str)
+                                       and CAUGHT_BINARY.fullmatch(binary)))):
+        return None
+    return {"tests": list(tests), "failed": failed, "binary": binary}
 
 
 def baseline_failures(out):
@@ -1258,7 +1359,7 @@ def staged_run(root, surface, metadata, candidates, environment):
         tests, halves = key[0], len(key) > 1
         where = root / "stage" / "1" / str(index)
         record, entries = run_stage(where, surface, mutants, tests, environment,
-                                    f"stage 1 pass {index}", halves)
+                                    f"stage 1 pass {index}", halves, catchers=probe)
         stages.append({"stage": 1, "index": index, **record})
         if record["exit_code"] not in (0, 2, 3):
             status = status or record["exit_code"]
@@ -1374,7 +1475,7 @@ def probe_confirmations(root, surface, metadata, survivors, timed_out, environme
         where = root / "stage" / "2" / str(index)
         try:
             record, entries = run_stage(where, surface, part, whole, environment,
-                                        f"stage 2 pass {index}", halves)
+                                        f"stage 2 pass {index}", halves, catchers=True)
         except TimeBound:
             not_confirmed += [m for later in parts[index:] for m in later]
             break
@@ -1546,6 +1647,13 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                                      own_missed)
             if probe_record:
                 stage_one_by_shard[f"{label[0]} {label[1]}"] = len(results)
+            # A probe's record names the tests that caught each mutant, by the stage that
+            # caught it (`caught_by`); a kill no record names tests for has none here.
+            catchers = {"one": {}, "two": {}}
+            for stage in metadata.get("stages", []) if probe_record else ():
+                held = stage.get("caught_by")
+                catchers[{1: "one", 2: "two"}.get(stage.get("stage"), "one")].update(
+                    held if isinstance(held, dict) else {})
             for key in sorted(identity(m) for m, _, _ in results.values()):
                 if key in seen_mutants:
                     errors.append(f"duplicate mutant: {key}")
@@ -1557,6 +1665,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                     continue
                 final = kind
                 timed_out_in = None
+                catcher = read_catcher(catchers.get(stage, {}).get(name))
                 if probe_record and name in own_missed:
                     # Its re-run in its own set missed it: its verdict is stage two's. A miss
                     # recorded for a mutant stage one did not time out is not in
@@ -1595,6 +1704,8 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                                           f"shard's whole set (#705)")
                             continue
                         final, timed_out_in, stage = rerun["outcome"], stage, "rerun"
+                        catcher = (read_catcher((rerun.get("rerun") or {}).get("caught_by"))
+                                   if probe_record else None)
                         if final == "timeout":
                             timeouts.append(timeout_row(label, rerun))
                 rows.setdefault(mutant["file"], Counter())[final] += 1
@@ -1606,7 +1717,8 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                 if final == "caught":
                     rows[mutant["file"]][f"caught_stage_{stage}"] += 1
                     kills.append({"file": mutant["file"], "mutant": name, "stage": stage,
-                                  **({"timed_out_in": timed_out_in} if timed_out_in else {})})
+                                  **({"timed_out_in": timed_out_in} if timed_out_in else {}),
+                                  **({"caught_by": catcher} if catcher is not None else {})})
             for _, name in sorted(reruns):
                 errors.append(f"{label}: a lone re-run of a mutant its pass did not time out: {name}")
             if {identity(m) for m, _, _ in results.values()} != expected and not partial:
@@ -3075,7 +3187,7 @@ def timing(args):
                                 if row["ended"] == "complete" else None)
     shards.sort(key=lambda r: ([*SURFACES, PROBE_REST].index(r["surface"]),
                                int(r["shard"].split("/")[0])))
-    write_json(args.output, {"schema": "shard-minutes/1", "run_id": args.run_id,
+    write_json(args.output, {"schema": PROBE_MEASURE_SCHEMA, "run_id": args.run_id,
                              "commit": args.commit, "shards": shards})
     return 0
 
@@ -3096,7 +3208,7 @@ def surface_minutes(surface, files, mode, base_files=None, targets=None):
 
 
 def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, derived=None,
-                 probe_mutants=None, probe_passes=None, probe_listing=None):
+                 probe_mutants=None, probe_passes=None, probe_listing=None, probe_measured=None):
     """The matrix: a complete run's counts `derived` from the measured minutes in the tree
     (`derived_shards`, each row's estimate its surface's expected longest shard), else
     `complete_shards` over the sets as they stand; the night's by its estimated minutes,
@@ -3105,7 +3217,9 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
     within PROBE_STAGE_ONE_SHARE of its job by the worst recorded stage-one costs
     (`probe_count`): by each surface's listing (`probe_listing`, `probe_slots`) where given,
     else by its count and its distinct stage-one sets (`probe_passes`). A surface with none
-    is given no shard; each row's estimate is its shard's stage one in minutes."""
+    is given no shard; each row's estimate is its shard's stage one in minutes, and its
+    budget what the runner bound charges it (`probe_budget_minutes`, by `probe_measured`,
+    each surface's measured minutes; its job's limit for a surface with none)."""
     matrix = []
     if probe_mutants is not None:
         for surface in [*SURFACES, PROBE_REST]:
@@ -3121,7 +3235,9 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
                 matrix.append({"surface": surface, "shard": f"{i}/{count}",
                                "label": f"{surface}-{i}-{count}", "mutants": mutants,
                                "estimated_minutes": math.ceil(
-                                   probe_stage_one_seconds(surface, mutants, passes) / 60)})
+                                   probe_stage_one_seconds(surface, mutants, passes) / 60),
+                               "budget_minutes": probe_budget_minutes(surface, mutants,
+                                                                      probe_measured)})
         return matrix
     counted = {s: (surface_targets or {}).get(s, SELECTION_AT_RATES[s])
                for s in SURFACES if files_by_surface.get(s)}
@@ -3400,32 +3516,95 @@ def probe_runner_bound(text=None):
     return int(text) * 60, f"the dispatch input probe_runner_hours={int(text)}"
 
 
+def probe_measures(directory=None):
+    """Each surface's measured minutes of a probe's shard, from every measure kept beside
+    this script (PROBE_MEASURES_DIR, one `timing` file a run): the mean fixed minutes a shard
+    and the mean minutes a mutant over its measured shards, with their count, their mutants
+    and the runs they came from. A run's rows of a surface are read only where every shard
+    of that surface in it ended (a shard its stop or a cancel reached is the dearest one, and
+    a mean without it reads low). A surface no file measures has no entry. A file that is
+    no `timing` output of the schema read here (PROBE_MEASURE_SCHEMA) stops the plan, never
+    a measure read in another form's fields."""
+    directory = PROBE_MEASURES_DIR if directory is None else Path(directory)
+    rows, runs = {}, {}
+    for path in sorted(directory.glob("*.json")):
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict) or data.get("schema") != PROBE_MEASURE_SCHEMA:
+            raise SystemExit(f"{path.name}: not a {PROBE_MEASURE_SCHEMA} measure")
+        by_surface = {}
+        for row in data["shards"]:
+            by_surface.setdefault(row["surface"], []).append(row)
+        for surface, mine in by_surface.items():
+            if any(row.get("ended") != "complete" or row.get("fixed_minutes") is None
+                   or not row.get("mutants") for row in mine):
+                continue
+            rows.setdefault(surface, []).extend(mine)
+            runs.setdefault(surface, []).append(str(data["run_id"]))
+    return {surface: {"fixed": round(sum(r["fixed_minutes"] for r in mine) / len(mine), 2),
+                      "per_mutant": round(sum(r["mutant_minutes"] for r in mine)
+                                          / sum(r["mutants"] for r in mine), 3),
+                      "shards": len(mine), "mutants": sum(r["mutants"] for r in mine),
+                      "runs": runs[surface]}
+            for surface, mine in sorted(rows.items())}
+
+
+def probe_budget_minutes(surface, mutants, measured=None):
+    """What the runner bound charges a probe's shard of `mutants` of the surface's: its
+    surface's measured minutes (`probe_measures`: the fixed minutes a shard and the minutes a
+    mutant) and PROBE_BUDGET_MARGIN over them, rounded up, never more than its job's limit;
+    the job's limit for a surface with no measure."""
+    measure = (measured or {}).get(surface)
+    if measure is None:
+        return PROBE_JOB_TIMEOUT_MINUTES
+    expected = measure["fixed"] + measure["per_mutant"] * mutants
+    over, under = PROBE_BUDGET_MARGIN
+    return min(PROBE_JOB_TIMEOUT_MINUTES, math.ceil(round(expected * over / under, 6)))
+
+
+def shard_budget(row):
+    """A probe's matrix row's charge against the runner bound: its `budget_minutes`, its
+    job's limit for a row planned without one."""
+    return row.get("budget_minutes", PROBE_JOB_TIMEOUT_MINUTES)
+
+
 def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES):
-    """A probe's matrix within its runner bound, and what it leaves out: at most
-    `bound // PROBE_JOB_TIMEOUT_MINUTES` shards, shared among the surfaces by their shards
-    (one each to begin with, then the largest remainders), each surface keeping its round-robin shards
-    from 0 so what it keeps is a uniform sample of its mutants. `names` each surface's
-    listing in the tool's order, None at a dropped duplicate; a left-out mutant is named by it
-    (round-robin: the i-th listed is shard i mod n's)."""
-    most = bound // PROBE_JOB_TIMEOUT_MINUTES
-    if len(matrix) <= most:
+    """A probe's matrix within its runner bound, and what it leaves out: the shards whose
+    budgeted minutes (`shard_budget`) fit inside `bound`, shared among the surfaces by their
+    budgeted minutes (one shard each to begin with, then each surface's share of the minutes
+    left, then the largest remainders, a shard more wherever one still fits), each surface
+    keeping its round-robin shards from 0 so what it keeps is a uniform sample of its
+    mutants. A matrix whose every shard fits is kept whole. The shares are exact fractions,
+    so two surfaces with equal remainders are taken in the matrix's order; the cut before
+    the budget compared floats, and such a tie could fall to either. `names` each surface's
+    listing in the tool's order, None at a dropped duplicate; a left-out mutant is named by
+    it (round-robin: the i-th listed is shard i mod n's)."""
+    if sum(shard_budget(row) for row in matrix) <= bound:
         return matrix, {}
-    counts = Counter(row["surface"] for row in matrix)
     order = list(dict.fromkeys(row["surface"] for row in matrix))
-    kept = {s: 0 for s in order}
-    for surface in order[:most]:
-        kept[surface] = 1
-    spare = most - sum(kept.values())
-    if spare > 0:
-        rest = {s: counts[s] - kept[s] for s in order}
-        total = sum(rest.values())
-        shares = {s: spare * rest[s] / total for s in order}
-        for s in order:
-            kept[s] += math.floor(shares[s])
-        left = most - sum(kept.values())
-        for s in sorted(order, key=lambda s: (-(shares[s] - math.floor(shares[s])),
-                                              order.index(s)))[:left]:
+    costs = {s: [shard_budget(row) for row in matrix if row["surface"] == s] for s in order}
+    kept, left = {s: 0 for s in order}, bound
+    for s in order:
+        if costs[s][0] <= left:
+            kept[s], left = 1, left - costs[s][0]
+    rest = {s: sum(costs[s][kept[s]:]) for s in order}
+    total = sum(rest.values())
+    # Exact shares: a surface's whole shards inside its share of the minutes left.
+    shares = {s: Fraction(left * rest[s], total) if total else Fraction(0) for s in order}
+    spare = {}
+    for s in order:
+        taken = 0
+        while kept[s] < len(costs[s]) and taken + costs[s][kept[s]] <= shares[s]:
+            taken += costs[s][kept[s]]
             kept[s] += 1
+        spare[s] = shares[s] - taken
+        left -= taken
+    by_remainder = sorted(order, key=lambda s: (-spare[s], order.index(s)))
+    added = True
+    while added:
+        added = False
+        for s in by_remainder:
+            if kept[s] < len(costs[s]) and costs[s][kept[s]] <= left:
+                kept[s], left, added = kept[s] + 1, left - costs[s][kept[s]], True
     within, left_out = [], {}
     for row in matrix:
         index, count = (int(x) for x in row["shard"].split("/"))
@@ -3556,6 +3735,36 @@ def planned_mutants(the_plan):
     return listed
 
 
+def runner_minutes_text(cost, tick="", stop=True):
+    """A probe's runner minutes in words, for its plan and its score: what the bound charges
+    the shards kept (each surface's measured minutes a shard and a mutant with the margin
+    over them and the runs they were measured in, or its job's limit where no shard of it
+    was measured), the bound and why, the shards planned when the bound cut them, and the
+    most the shards kept can cost by their job limits. A plan written before the budget
+    (no `budgeted`) keeps its words: its shards at their job limits."""
+    reason = f" ({cost['bound_reason']})" if cost.get("bound_reason") else ""
+    stops = f", each stopping itself at {cost['deadline_minutes']}" if stop else ""
+    if "budgeted" not in cost:
+        return (f"Runner minutes: at most {cost['at_most']} ({cost['shards']} shards of a "
+                f"{cost['job_minutes']}-minute job{stops}), the bound {cost['bound']}{reason}.")
+    over, under = cost["margin"]
+    parts = [f"{tick}{surface}{tick} {measure['fixed']:g} minutes a shard and "
+             f"{measure['per_mutant']:g} a mutant, times {over}/{under} (the mean of "
+             f"{plural(measure['shards'], 'shard')} measured, "
+             f"{plural(len(measure['runs']), 'run')} {', '.join(measure['runs'])})"
+             for surface, measure in cost["measured"].items()]
+    parts += [f"{tick}{surface}{tick} its job's {cost['job_minutes']} minutes a shard (no "
+              f"shard of it measured)" for surface in cost["unmeasured"]]
+    shards = plural(cost["shards"], "shard")
+    if cost["shards"] != cost["planned_shards"]:
+        shards = (f"{cost['shards']} of the {cost['planned_shards']} shards planned, which "
+                  f"are budgeted {cost['planned_budget']}")
+    return (f"Runner minutes: budgeted {cost['budgeted']} of the bound {cost['bound']}{reason} "
+            f"for {shards}" + (f": {'; '.join(parts)}" if parts else "")
+            + f"; at most {cost['at_most']} by the {cost['job_minutes']}-minute job "
+            f"limits{stops}.")
+
+
 def probe_shard_line(the_plan):
     """The plan's line on a probe's shards: each surface's mutants (the diff's or the
     file's) and its shards, the most a shard holds, the probe's runner minutes against its
@@ -3578,9 +3787,7 @@ def probe_shard_line(the_plan):
                  f"source under two module paths), each judged once.")
     cost = the_plan.get("probe_runner_minutes")
     if cost:
-        line += (f" Runner minutes: at most {cost['at_most']} ({cost['shards']} shards of a "
-                 f"{cost['job_minutes']}-minute job), the bound {cost['bound']}"
-                 + (f" ({cost['bound_reason']})." if cost.get("bound_reason") else "."))
+        line += " " + runner_minutes_text(cost, stop=False)
     for surface, out in (the_plan.get("probe_left_out") or {}).items():
         line += (f" Left out by the bound: {plural(out['mutants'], 'mutant')} of {surface} "
                  f"(shards {', '.join(out['shards'])}).")
@@ -3740,7 +3947,7 @@ def plan(args):
     # #705's six-hour finding: a complete run's counts from the measured minutes in the tree.
     derived = derived_shards(repo) if result["mode"] == "complete" else None
     result["derived_shards"] = derived
-    probe_mutants = probe_slots_by = None
+    probe_mutants = probe_slots_by = probe_measured = None
     if probe is not None or probe_base is not None:
         # Each surface's mutants (on the diff, or the file's), listed as its shards list
         # them, a mutant the tool lists twice counted once (`kept_entries`); each surface takes
@@ -3753,6 +3960,9 @@ def plan(args):
         dropped = {s: len(kept_entries(e)[1]) for s, e in entries.items()
                    if kept_entries(e)[1]}
         probe_slots_by = {s: probe_slots(e, result["stage_one"]) for s, e in entries.items()}
+        # What the runner bound charges each surface's shards: the measures kept beside this
+        # script, the dispatched commit's whatever head is probed.
+        probe_measured = probe_measures()
         result["probe_mutants"] = probe_mutants
         if dropped:
             result["probe_duplicates_dropped"] = dropped
@@ -3761,12 +3971,16 @@ def plan(args):
     result["matrix"] = shard_matrix(by_surface, result["mode"],
                                     base_record["files"] if base_record else None,
                                     {s: len(t) for s, t in result["surface_tests"].items()},
-                                    derived, probe_mutants, None, probe_slots_by)
+                                    derived, probe_mutants, None, probe_slots_by,
+                                    probe_measured)
     if probe_mutants is not None:
         # #1183: the probe's cost said before any shard starts, and bounded: past
-        # PROBE_RUNNER_MINUTES its matrix keeps a share of each surface's shards and names
-        # every mutant it leaves out, by the tool's own listing (a dropped duplicate none).
+        # PROBE_RUNNER_MINUTES of budgeted minutes its matrix keeps a share of each surface's
+        # shards and names every mutant it leaves out, by the tool's own listing (a dropped
+        # duplicate none).
         planned = len(result["matrix"])
+        planned_budget = sum(shard_budget(row) for row in result["matrix"])
+        surfaces = list(dict.fromkeys(row["surface"] for row in result["matrix"]))
         names = {s: [None if probe_slots_by[s][i] is None else m["name"]
                      for i, m in enumerate(e)] for s, e in entries.items()}
         bound, bound_reason = probe_runner_bound(hours)
@@ -3775,10 +3989,17 @@ def plan(args):
             "job_minutes": PROBE_JOB_TIMEOUT_MINUTES,
             "deadline_minutes": PROBE_SHARD_DEADLINE_MINUTES,
             "planned_shards": planned, "shards": len(result["matrix"]),
+            # What the bound charges the shards kept and the shards planned, and the most
+            # the shards kept can cost, each at its job's limit.
+            "budgeted": sum(shard_budget(row) for row in result["matrix"]),
+            "planned_budget": planned_budget,
             "at_most": len(result["matrix"]) * PROBE_JOB_TIMEOUT_MINUTES,
             "stage_one_minutes": PROBE_JOB_TIMEOUT_MINUTES * PROBE_STAGE_ONE_SHARE[0]
             // PROBE_STAGE_ONE_SHARE[1],
-            "bound": bound, "bound_reason": bound_reason}
+            "bound": bound, "bound_reason": bound_reason,
+            "margin": list(PROBE_BUDGET_MARGIN),
+            "measured": {s: probe_measured[s] for s in surfaces if s in probe_measured},
+            "unmeasured": [s for s in surfaces if s not in probe_measured]}
     result["shards"] = len(result["matrix"])
     at = getattr(args, "at", None) or datetime.now(timezone.utc)
     result["max_parallel"], result["max_parallel_reason"] = heavy_max_parallel(
@@ -4072,6 +4293,13 @@ def report(args):
                                       "TIMEOUT, NOT RE-RUN")):
                     if count:
                         result["errors"].append(f"{plural(count, 'mutant')} {words}")
+                # A mutant the bound left out was never run: the probe is red by that
+                # alone, whatever its shards' numbering reads.
+                left_out = sum(out["mutants"]
+                               for out in (the_plan.get("probe_left_out") or {}).values())
+                if left_out:
+                    result["errors"].append(
+                        f"{plural(left_out, 'mutant')} LEFT OUT by the bound")
                 result["probe_totals"] = probe_totals(result, the_plan)
                 if result["errors"]:
                     result["complete"] = result["passed"] = False
@@ -4222,6 +4450,8 @@ def report(args):
     if findings:
         lines += ["", "Carried below their floors (findings with their runs, not failures "
                   "of the night):", "", *(f"- {finding}" for finding in findings)]
+    if result.get("mode") == PROBE_MODE:
+        lines += caught_lines(result)
     markdown = "\n".join(lines) + "\n"
     args.output.with_suffix(".md").write_text(markdown)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -4376,10 +4606,7 @@ def not_judged_lines(result):
                      f"before the shard's stop; the probe is red.")
     cost = result.get("probe_runner_minutes")
     if cost:
-        lines.append(f"- Runner minutes: at most {cost['at_most']} ({cost['shards']} shards of "
-                     f"a {cost['job_minutes']}-minute job, each stopping itself at "
-                     f"{cost['deadline_minutes']}), the bound {cost['bound']}"
-                     + (f" ({cost['bound_reason']})." if cost.get("bound_reason") else "."))
+        lines.append(f"- {runner_minutes_text(cost, tick='`')}")
     for surface, out in (result.get("probe_left_out") or {}).items():
         lines.append(f"- LEFT OUT by the bound: {plural(out['mutants'], 'mutant')} of `{surface}` "
                      f"(round-robin shards {', '.join(out['shards'])}), not run:"
@@ -4422,6 +4649,48 @@ def missed_lines(result):
             for row in result.get("survivors", [])]
 
 
+# The scoreboard's rows of caught mutants at most: a step's summary holds one mebibyte, and
+# a probe under a raised bound can catch thousands; every row is in `mutation-summary.json`.
+CAUGHT_LINES = 500
+
+
+def caught_lines(result):
+    """A probe's caught mutants on the scoreboard, each with the stage that caught it and the
+    tests its shard's record names (`caught_by`): a few names, sorted, how many failed
+    in all, and the test binary. The tool's `outcomes.json` names no test, so a kill whose
+    record names none (a log the shard could not read) says so. CAUGHT_LINES rows at most,
+    then one line that counts the rest and says where every row is."""
+    kills = result.get("stage_kills") or []
+    if not kills:
+        return []
+    stages = {"one": "stage one", "two": "stage two", "rerun": "its lone re-run"}
+    lines = ["", "### Caught mutants and the tests that failed", "",
+             f"Each mutant a probe caught, the stage that caught it and the tests libtest "
+             f"reported failed in the tool's log of it (at most {CAUGHT_BY_NAMES} names, sorted, "
+             f"and the count of all; cargo stops at the test binary that failed, so "
+             f"binaries after it did not run). The same rows are `stage_kills` in "
+             f"`mutation-summary.json`.", ""]
+    for row in kills[:CAUGHT_LINES]:
+        line = f"- `{row['mutant']}`: {stages.get(row['stage'], row['stage'])}, "
+        found = row.get("caught_by")
+        if found is None:
+            line += "its record names no test."
+        elif not found["tests"]:
+            line += ("no test named as failed in its log"
+                     + (f" (the binary `{found['binary']}` ended without one)."
+                        if found["binary"] else "."))
+        else:
+            more = found["failed"] - len(found["tests"])
+            line += (", ".join(f"`{test}`" for test in found["tests"])
+                     + (f" and {more} more" if more else "")
+                     + (f" (`{found['binary']}`)." if found["binary"] else "."))
+        lines.append(line)
+    if len(kills) > CAUGHT_LINES:
+        lines.append(f"- and {len(kills) - CAUGHT_LINES} more caught mutants, each in "
+                     f"`stage_kills` of `mutation-summary.json`.")
+    return lines
+
+
 def probe_lines(result):
     """A probe of a diff's lines on the scoreboard (#705): its mode, each missed mutant (its
     file, its line, the mutation in the tool's words, the stage whose set it survived), the
@@ -4431,8 +4700,18 @@ def probe_lines(result):
     counts = {kind: sum(row[kind] for row in rows) for kind in OUTCOMES.values()}
     unfinished = result.get("unfinished", [])
     surfaces = result.get("probe_surfaces", {})
+    # The diff's mutants are the plan's listing; the shards whose records the score reads
+    # hold fewer candidates where the bound left shards out, a shard left no record or a
+    # shard took a stated field deletion out of its candidates (#705), and the line says both
+    # (a plan read without its listing gives the records' count alone).
+    reported = sum(row["generated"] for row in rows)
+    listed = [held["mutants"] for held in surfaces.values()]
+    on_diff = sum(listed) if listed and None not in listed else reported
+    mutants = (f"{on_diff} mutants" if on_diff == reported else
+               f"{on_diff} mutants on the diff, {reported} of them candidates of the shards "
+               f"that reported")
     lines = [f"Mode: a probe of the diff against {diff['ref']} ({len(diff['files'])} files, "
-             f"{sum(row['generated'] for row in rows)} mutants), from the merge base "
+             f"{mutants}), from the merge base "
              f"`{diff['merge_base']}` (#705): only the mutants on the lines the commit adds or "
              f"changes (a moved or renamed line counts as added); nothing carried, no record "
              f"written, no floor judged. Every mutant is judged in stage one first; stage two "

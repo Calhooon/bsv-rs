@@ -542,7 +542,8 @@ holds every mutant's recorded seconds and the entries the tool listed twice,
 which `ProbeReplayOfThreeRuns1183` replays through the plan and the shard's
 shape (each stage-one timeout's re-run in its own set taken to cost its whole
 bound, by its set's recorded baseline, `stage_one_baselines`). Under the default
-bound of 12 runner-hours:
+bound of 12 runner-hours, each shard charged its job's 60 minutes, as a surface
+with no measured shard is (below):
 
 | run | shards | longest job (min) | mutants with a stage-one verdict | left out, each named | duplicates dropped | timeouts not re-run (whole set, own set) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -708,22 +709,115 @@ still run, so the score names the shard `NOT JUDGED` with those mutants; a shard
 whose job is cancelled is still named `CANCELLED`.
 
 **A probe's runner minutes are said before a shard starts, and bounded.** The
-plan writes `probe_runner_minutes` (its shards and their job limits in all,
-the bound and why) and prints them with the shards' line. The bound,
-`PROBE_RUNNER_MINUTES`, is 12 runner-hours by default (12 shards of 60
-minutes), which cuts two of the three recorded diffs (their plans take 7, 27
-and 44 shards); the dispatch's `probe_runner_hours` raises it for one run, to at
-most 96 (`probe_runner_bound`), and a plan without a probe refuses it. A
-probe's shard jobs run at most 12 at once (`PROBE_MAX_PARALLEL`), whatever the
-window's figure or `heavy_max_parallel` gives. A probe past its bound is cut,
-not refused: it keeps a share of each surface's
-round-robin shards from shard 0 (one each to begin with, then by each surface's
-shards), so what it keeps of a surface is a uniform sample of its mutants, and
-`probe_left_out` names every mutant it leaves out by the tool's own listing
+plan writes `probe_runner_minutes` (its shards, the minutes they are budgeted,
+their job limits in all, the bound and why, each surface's measure) and prints
+them with the shards' line. The bound, `PROBE_RUNNER_MINUTES`, is 12
+runner-hours by default; the dispatch's `probe_runner_hours` raises it for one
+run, to at most 96 (`probe_runner_bound`), and a plan without a probe refuses
+it. A probe's shard jobs run at most 12 at once (`PROBE_MAX_PARALLEL`), whatever
+the window's figure or `heavy_max_parallel` gives. A probe past its bound is
+cut, not refused: it keeps a share of each surface's round-robin shards from
+shard 0 (one each to begin with, then each surface's share of the minutes left
+by the minutes its other shards are budgeted, then a shard more wherever one
+still fits), so what it keeps of a surface is a uniform sample of its mutants,
+and `probe_left_out` names every mutant it leaves out by the tool's own listing
 (the i-th mutant listed is shard i mod n's), printed `LEFT OUT by the bound`
 on the scoreboard. A refusal would tell a reader nothing of a large diff; the
 sample tells them its survivors' share and names what was not run, which a
-probe of the files the reader cares for can then measure.
+probe of the files the reader cares for can then measure. A probe that left a
+mutant out is red by that alone (`<n> mutants LEFT OUT by the bound`): a mutant
+no shard ran is not a caught one.
+
+**The bound counts the minutes shards measure, not their job limits.** Each
+shard of a probe is charged `budget_minutes` (`probe_budget_minutes`): its
+surface's measured minutes a shard that no mutant accounts for, plus its
+measured minutes a mutant times the shard's mutants, the sum times 3/2
+(`PROBE_BUDGET_MARGIN`), rounded up, never more than the job's 60. The measures
+are means over the probe shards recorded in `.github/scripts/probe_minutes/`
+(`probe_measures`), one file a run, each the `timing` operation's output for
+that run (`nightly_mutants.py timing --artifacts <the run's artifacts> --jobs
+<its jobs, as the API lists them> --run-id <id> --commit <the head it measured>
+--output .github/scripts/probe_minutes/run-<id>.json`): a row a shard with its
+job's minutes, its mutants and the minutes the tool spent building and testing
+them in its two stages, the minutes no mutant accounts for the job's less those
+(the setup, the passes' baselines, a lone re-run, the package and the upload).
+A run's rows of a surface are read only where every
+one of them ran to its end, so a stopped shard's minutes are never taken for a
+mutant's, and a file there that is no `timing` output of the schema
+`shard-minutes/1` stops the plan (`PROBE_MEASURE_SCHEMA`), so no measure is read
+in another form's fields. The files stand beside the script and not under
+`docs/`: a probe of
+another head (`probe_head`) takes `.github/scripts` from the dispatched commit
+and everything else from the head, so a measure kept elsewhere would be the
+probed head's, absent on an older head and the head's own word on any. A
+surface no run measured is charged its job's 60 minutes a shard, as every
+surface was until this budget, and the plan's line says which surfaces are
+charged which way. A new measure is a file added there by the command above,
+after a probe whose shards all ended.
+
+The mean and a margin, where the limit stood, because the bound holds a sum:
+the minutes of many shards together stay near the sum of their means, where the
+limit is the most one shard can take. Nothing else of a shard moves: how many
+mutants it holds (stage one inside half its job, by the worst recorded costs),
+its stop at 50 minutes and its job's limit of 60 are as they were, so the
+budget decides how many shards a bound holds and never how long one may run.
+A probe can therefore still take its shards' job limits in all, which the line
+prints beside the budget (`at most`); one shard can pass its own budget, and the
+sum is what the margin holds.
+
+The run that showed the need: the probe of a diff of 265 mutants (run
+48392796420, 2026-12-09: 214 on `numbers` in 11 shards, 51 on `script` in 6)
+was charged 60 minutes a shard, kept 12 of its 17 shards under the default
+bound and left 73 mutants out. Its twelve jobs took 5.1 to 26.4 minutes, 184 in
+whole minutes (190 by their seconds) of the 720, and the probe was red for the
+mutants it had not run. `.github/scripts/fixtures/nightly_mutants/probe_budget_replay.json`
+holds that run's listing and what its plan recorded, which
+`ProbeBudgetByMeasuredMinutes` replays: charged its job limits the plan is the
+run's own cut (12 shards, 57 and 16 mutants left out by name); by the measured
+minutes its 17 shards are budgeted 419 of the 720 (the twelve that ran 299,
+against the 190 they took) and none is left out. Each of the two recorded runs,
+budgeted by the other's shards alone, is promised more than it took (285
+against 200, 308 against 190). A diff that does not fit is still cut: four
+times that run's number surface beside an unmeasured surface keeps a share of
+each and names every mutant of the rest.
+
+**A probe's report names the tests that caught each mutant.** The tool's
+`outcomes.json` says a mutant was caught and names no test; its log of the
+mutant holds libtest's `test <name> ... FAILED` lines (`test <name> - should
+panic ... FAILED` for a `#[should_panic]` test, read by its name alone, as a
+failed baseline's log is read too), and the logs are not
+kept (below). A probe's shard reads them when a pass ends (`caught_by`,
+`catchers_of`) and writes into `run.json`, for each mutant the pass caught, the
+names of the tests that failed (five at most, sorted, and the count of all)
+and the test binary the log ran last, its hash dropped: cargo stops at the
+binary whose tests failed, so that binary is the one that caught the mutant and
+the binaries after it did not run. A name is kept only in the form of a test's
+path (`CAUGHT_TEST_NAME`), since a test's own output can print a line of that
+shape, and the score reads a record's entry only in the same forms
+(`read_catcher`, its count of all no more than `CAUGHT_FAILED_MOST`), so a
+record a head's own code wrote puts no other text on the
+scoreboard. The score job prints them under `### Caught mutants and the tests
+that failed`, the last section of `mutation-summary.md`, one line a caught
+mutant with the stage that caught it, and the same rows are `stage_kills` in
+`mutation-summary.json` (`caught_by`); a kill whose record names none says so.
+The section holds 500 rows at most (`CAUGHT_LINES`): a step's summary holds
+one mebibyte and a probe under a raised bound can catch thousands, so past the
+500 one line counts the rest and names `stage_kills` of
+`mutation-summary.json`, which holds every row.
+The cost is a few hundred bytes a caught mutant in a shard's `run.json` and one
+line of the summary. A night and a complete run record none: their records and
+scoreboards are as they were.
+
+**The mode line says both counts where they differ.** A probe of a diff prints
+`Mode: ... (<n> files, <m> mutants)`, the mutants the plan's own listing of the
+diff. Until this change the figure was the sum of the candidates of the shards
+that reported, so the run above printed 192 where its diff held 265: the 73
+between them were the mutants the bound had left out. Where the two differ the
+line now reads `<m> mutants on the diff, <k> of them candidates of the shards
+that reported`. The second figure is the lower one where the bound left shards
+out, where a shard left no record, and where a shard took a stated field
+deletion out of its candidates (#705, above); in the last case every shard
+reported, so the line counts candidates and calls no shard missing.
 
 The lone re-runs use copied source trees, with `--in-place` absent; the stages
 run in place (above). Both copies and build products are under the runner's

@@ -17,3 +17,13 @@ it over the run's shards, which bound a stage-one timeout's re-run in its own se
 `CanaryReplayOfItsTimeouts`: each shard's stage-one passes in order, each its baseline
 `[build, test]` seconds and every mutant `[fate, build, test]` in the tool's order, a fate as
 above. No name, path of a runner or log is kept.
+
+`probe_budget_replay.json`: the probe of a diff of 265 mutants (run 48392796420, 2026-12-09,
+the `numbers` and `script` surfaces), cut from its plan for `ProbeBudgetByMeasuredMinutes`:
+its files a surface, each file's stage-one set, each surface's listing in the tool's order as
+the place of each mutant's file among the surface's files (round-robin: the i-th mutant
+listed was shard i mod n's), and what the plan recorded (`recorded`: each surface's shards,
+the shards it kept as `[shard, mutants, estimated minutes]` and what it left out;
+`runner_minutes`: the plan's own figures). The minutes that run's twelve jobs took are not
+here: they are its file in `.github/scripts/probe_minutes/`, which the planner reads. No
+name of a mutant, path of a runner or log is kept.
