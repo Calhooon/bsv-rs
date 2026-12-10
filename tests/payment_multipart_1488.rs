@@ -454,7 +454,7 @@ mod client {
     }
 
     /// A response deadline far past any honest run, for a test whose unpaid
-    /// request carries megabytes. The harness's deadline of 2,000 ms bounds
+    /// request carries megabytes. The harness's deadline of 30 s bounds
     /// each round trip, so on a slow or loaded runner such a request could
     /// end in `Timed out waiting for authenticated response.` before the 402
     /// came back, with no action made, and the refusal the test reads would

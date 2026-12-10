@@ -10,6 +10,7 @@ use rand::{RngExt, SeedableRng};
 
 use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::merkle_path_walk::hash_pair;
+use crate::util::growth_tests::least_time_ratio;
 
 fn random_hash(rng: &mut StdRng) -> MerkleHash {
     MerkleHash::from_wire_bytes(rng.random())
@@ -206,43 +207,51 @@ fn untrimmed_union(rng: &mut StdRng, k: usize, start: u64) -> MerklePath {
     union
 }
 
-/// The least of nine timings of `run` on a fresh copy of `input` each time.
-fn least_of_nine<T: Clone>(input: &T, run: impl Fn(T)) -> std::time::Duration {
-    run(input.clone());
-    (0..9)
-        .map(|_| {
-            let copy = input.clone();
-            let started = std::time::Instant::now();
-            run(copy);
-            started.elapsed()
-        })
-        .min()
-        .unwrap()
-}
+/// The most copies of its input a linear `trim` or `combine_verified` may
+/// cost: measured at 24 and 30 on a loaded host, against 809 and 1,546 for the
+/// scans they replaced, so the bound is about five times from each.
+const COPIES_BOUND: f64 = 150.0;
 
-/// `trim` is linear in a compound's leaves: four times the leaves cost about
-/// four times the time, where the scan it replaced (a `find` over level 0 per
-/// plain leaf, a `Vec` searched per node above) cost sixteen. The bound,
-/// eight, sits between them; the least of nine timings absorbs a spike. Red on
-/// the scan.
-#[test]
-fn trim_is_linear_in_the_compound() {
-    let mut rng = StdRng::seed_from_u64(0x7121);
-    let small = untrimmed_union(&mut rng, 8192, 0);
-    let big = untrimmed_union(&mut rng, 32768, 0);
-    let t_small = least_of_nine(&small, |mut p| p.trim());
-    let t_big = least_of_nine(&big, |mut p| p.trim());
-    let ratio = t_big.as_secs_f64() / t_small.as_secs_f64().max(1e-9);
+/// `run` on `input` against a copy of `input`, the least of nine timings of
+/// each taken in turn ([`least_time_ratio`]): the ratio of the copy and the
+/// run to the copy alone, at most `bound`, with a failure that names `what`.
+///
+/// No counter reaches the slow forms these two tests refuse: a `find` over a
+/// level and a `contains` over a `Vec` hash, link and allocate nothing. So
+/// they stay on the clock, in the form that keeps a host's speed and load out
+/// of the verdict: both sides touch the same input at the same size, so a
+/// slow host, a busy allocator or a cold cache slows the two alike, and the
+/// ratio is the operation's cost in copies of its input. A linear operation
+/// costs a few copies whatever the size; the scan costs a copy per leaf, so at
+/// the tens of thousands of leaves here it is hundreds of copies past the bound.
+fn assert_cheap_beside_a_copy<T: Clone>(what: &str, input: &T, bound: f64, run: impl Fn(T)) {
+    let (t_copy, t_run, ratio) = least_time_ratio(
+        9,
+        || drop(std::hint::black_box(input.clone())),
+        || run(input.clone()),
+    );
     assert!(
-        ratio <= 8.0,
-        "four times the leaves: {t_small:?} then {t_big:?}, ratio {ratio:.1} (linear ~4, quadratic ~16)"
+        ratio <= bound,
+        "{what}: a copy {t_copy:?}, the copy and the run {t_run:?}, ratio {ratio:.1} \
+         (at most {bound}; a scan of a level costs about a copy per leaf)"
     );
 }
 
-/// `combine_verified` is linear in the leaves of the two paths it merges:
-/// four times the leaves cost about four times the time, where the `find`
-/// over the receiver's level per leaf of the other it replaced cost sixteen.
-/// Red on the `find`.
+/// `trim` is linear in a compound's leaves: on 32,768 txids it costs a few
+/// dozen copies of the compound, where the scan it replaced (a `find` over
+/// level 0 per plain leaf, a `Vec` searched per node above) cost about eight
+/// hundred. Red on the scan.
+#[test]
+fn trim_is_linear_in_the_compound() {
+    let mut rng = StdRng::seed_from_u64(0x7121);
+    let compound = untrimmed_union(&mut rng, 32768, 0);
+    assert_cheap_beside_a_copy("trim", &compound, COPIES_BOUND, |mut p| p.trim());
+}
+
+/// `combine_verified` is linear in the leaves of the two paths it merges: on
+/// two compounds of 8,192 txids each it costs a few dozen copies of them,
+/// where the `find` over the receiver's level per leaf of the other it
+/// replaced cost about fifteen hundred. Red on the `find`.
 #[test]
 fn combine_verified_is_linear_in_the_two_paths() {
     let mut rng = StdRng::seed_from_u64(0xC0B1);
@@ -258,14 +267,11 @@ fn combine_verified_is_linear_in_the_two_paths() {
             MerklePath::combine_many(&proofs(2)),
         )
     };
-    let small = pair(&mut rng, 2048);
-    let big = pair(&mut rng, 8192);
-    let merge = |(mut receiver, other): (MerklePath, MerklePath)| receiver.combine_verified(&other);
-    let t_small = least_of_nine(&small, merge);
-    let t_big = least_of_nine(&big, merge);
-    let ratio = t_big.as_secs_f64() / t_small.as_secs_f64().max(1e-9);
-    assert!(
-        ratio <= 8.0,
-        "four times the leaves: {t_small:?} then {t_big:?}, ratio {ratio:.1} (linear ~4, quadratic ~16)"
+    let two = pair(&mut rng, 8192);
+    assert_cheap_beside_a_copy(
+        "combine_verified",
+        &two,
+        COPIES_BOUND,
+        |(mut receiver, other): (MerklePath, MerklePath)| receiver.combine_verified(&other),
     );
 }

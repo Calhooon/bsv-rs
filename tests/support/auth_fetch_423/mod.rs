@@ -278,7 +278,11 @@ impl Environment {
                 handler,
             }
         })
-        .with_response_timeout_ms(2000);
+        // A guard against an answer that never comes, for every test that does
+        // not set its own deadline: thirty seconds, so a slow host's wait cannot
+        // reach it (2 s until a tag's run stopped on it). A test of the deadline
+        // sets its own value.
+        .with_response_timeout_ms(30_000);
         Self {
             mock,
             client,

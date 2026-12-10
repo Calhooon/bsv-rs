@@ -1628,8 +1628,11 @@ async fn the_asynchronous_reader_refuses_a_transaction_with_no_input() {
 
 /// The whole path's bound on one wide BUMP: the reader answers 8,192 leaves
 /// in 0.012 s (release, NL-8); 0.4.1's whole path gave no answer in 120 s.
-/// Generous for a debug build and a loaded machine.
-const WHOLE_PATH_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+/// A guard against that walk and no measure of speed: thirty seconds, which
+/// a debug build on a slow or loaded host does not reach and the walk once
+/// per leaf crosses at 8,192 leaves in any build (ten until a tag's run on a
+/// slow hosted machine stopped on a timing of another test).
+const WHOLE_PATH_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Runs `f` on its own thread and waits at most `bound` for its answer: a
 /// walk that gives none is a failure named so, not a hang.

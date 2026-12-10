@@ -623,15 +623,20 @@ fn value_at_answers_as_the_pairwise_one_on_hand_built_points_880() {
 // same time.
 // ---------------------------------------------------------------------------
 
-fn least_of_three(mut run: impl FnMut()) -> Duration {
-    (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            run();
-            start.elapsed()
-        })
-        .min()
-        .unwrap()
+/// The least of three timings of `one` and of `other`, taken in turn
+/// (one, other, one, ...), so a slow stretch of the host reaches both.
+fn least_of_three_in_turn(mut one: impl FnMut(), mut other: impl FnMut()) -> (Duration, Duration) {
+    let time = |run: &mut dyn FnMut()| {
+        let start = Instant::now();
+        run();
+        start.elapsed()
+    };
+    let (mut a, mut b) = (Duration::MAX, Duration::MAX);
+    for _ in 0..3 {
+        a = a.min(time(&mut one));
+        b = b.min(time(&mut other));
+    }
+    (a, b)
 }
 
 #[test]
@@ -640,11 +645,22 @@ fn recovery_at_128_of_128_costs_a_fraction_of_the_pairwise_oracle_880() {
     let shares = seeded_split(880, &key, 128, 128);
     let zero = BigNumber::zero();
     let polynomial = Polynomial::new(shares.points.clone(), 128);
-    let mut values = Vec::new();
-    let batched = least_of_three(|| values.push(polynomial.value_at(&zero)));
-    let pairwise = least_of_three(|| values.push(oracle_value_at(&shares.points, 128, &zero)));
+    let values = std::cell::RefCell::new(Vec::new());
+    let (batched, pairwise) = least_of_three_in_turn(
+        || values.borrow_mut().push(polynomial.value_at(&zero)),
+        || {
+            values
+                .borrow_mut()
+                .push(oracle_value_at(&shares.points, 128, &zero))
+        },
+    );
+    let values = values.into_inner();
     assert!(values.iter().all(|v| v.to_bytes_be(32) == key.to_bytes()));
-    println!("880 cost at 128 of 128: value_at {batched:?}, the pairwise oracle {pairwise:?}");
+    println!(
+        "880 cost at 128 of 128: value_at {batched:?}, the pairwise oracle {pairwise:?}, \
+         ratio {:.1}",
+        pairwise.as_secs_f64() / batched.as_secs_f64().max(1e-9)
+    );
     assert!(
         pairwise >= batched * 5,
         "value_at took {batched:?} where the pairwise oracle took {pairwise:?}: \

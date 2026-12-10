@@ -106,6 +106,8 @@ mod merkle_path_legal;
 mod merkle_path_tsc;
 mod merkle_path_verify;
 mod merkle_path_walk;
+#[cfg(test)]
+pub(crate) use merkle_path_walk::pairs_hashed;
 pub mod output;
 pub(crate) mod proof_ambiguity;
 mod size;

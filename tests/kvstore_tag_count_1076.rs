@@ -127,8 +127,14 @@ fn a_field_of_120000_unique_tags_is_judged_at_once_1076() {
             .len(),
         120_000
     );
+    // A guard against the quadratic scan (120,000 tags, about 7 billion
+    // comparisons) and no measure of speed: thirty seconds, which a debug
+    // build on a slow or loaded host does not reach (ten until a tag's run on
+    // a slow hosted machine stopped on a timing of another test). The scan
+    // planted on a scratch copy took 132.8 s on an Apple M-series host in a
+    // debug build (both readers), where this test takes under a second.
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
+        started.elapsed() < std::time::Duration::from_secs(30),
         "{:?}",
         started.elapsed()
     );

@@ -9,6 +9,10 @@
 
 #[cfg(feature = "transaction")]
 pub(crate) mod debug_redact;
+/// A claim of growth held by a count of work, never a clock: the one form
+/// of the tests that pin a door linear in its input.
+#[cfg(test)]
+pub(crate) mod growth_tests;
 /// An idle-gap bound for an HTTP exchange: no byte in either direction for
 /// the bound ends it, however long a steady transfer takes (#1162).
 #[cfg(all(feature = "http", any(feature = "auth", feature = "storage")))]

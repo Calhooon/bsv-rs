@@ -205,6 +205,13 @@ thread_local! {
     pub(super) static PAIRS_HASHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// The pairs [`hash_pair`] has been asked on this thread so far, for a test
+/// outside `transaction` that holds a merge linear by them.
+#[cfg(test)]
+pub(crate) fn pairs_hashed() -> u64 {
+    PAIRS_HASHED.with(std::cell::Cell::get)
+}
+
 /// The parent of two nodes, `left` at the even offset: the double SHA-256 of
 /// their bytes in wire order, as the reference's `hashPair` hashes two
 /// 32-byte hashes (`ts-stack@edf6e03` `MerklePath.ts:30-32`). Until #843 the

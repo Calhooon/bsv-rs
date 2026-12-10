@@ -136,10 +136,10 @@ fn one_worker() -> Runtime {
 }
 
 /// The tasks alive on `runtime` once they settle at `want`, or the count
-/// still seen after five seconds: an aborted task is dropped by a worker soon
-/// after its abort, not at it.
+/// still seen after thirty seconds: an aborted task is dropped by a worker
+/// soon after its abort, not at it, and a slow host only lengthens the wait.
 fn settled_tasks(runtime: &Runtime, want: usize) -> usize {
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + Duration::from_secs(30);
     loop {
         let alive = runtime.metrics().num_alive_tasks();
         if alive == want || Instant::now() >= until {
