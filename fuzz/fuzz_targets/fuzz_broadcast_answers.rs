@@ -1,18 +1,21 @@
 #![no_main]
 //! A broadcaster's reading of a service's answer: ARC's verdict on a 2xx
-//! body, Teranode's success and WhatsOnChain's verdict, and the fee policy's
-//! reading of a policy body (`LivePolicy::refresh`), on arbitrary bytes
-//! (#1065, #1322). The answer comes from a loopback listener in this process
-//! (hermetic: no route leaves the host), so each door's whole decoding runs
-//! as it runs against its service, through `reqwest`. The four doors are
-//! built once for the process, so a connection is kept alive and reused from
-//! one input to the next (a 204 is answered `Connection: close`: the client
-//! reads no body there, and the bytes after the head would be read as the
-//! next answer's).
+//! body, Teranode's success and WhatsOnChain's verdict, the fee policy's
+//! reading of a policy body (`LivePolicy::refresh`), and the two chain
+//! trackers' reading of their service's answer to each question (#1328), on
+//! arbitrary bytes (#1065, #1322). The answer comes from a loopback listener
+//! in this process (hermetic: no route leaves the host), so each door's whole
+//! decoding runs as it runs against its service, through `reqwest`. The eight
+//! doors are built once for the process, so a connection is kept alive and
+//! reused from one input to the next (a 204 is answered `Connection: close`:
+//! the client reads no body there, and the bytes after the head would be read
+//! as the next answer's).
 //!
-//! The input: byte 0's low two bits pick the door (0 ARC, 1 Teranode,
-//! 2 WhatsOnChain, 3 the fee policy), byte 1 the status; the rest is the
-//! body. The assertions: each call
+//! The input: byte 0's low three bits pick the door (0 ARC, 1 Teranode,
+//! 2 WhatsOnChain, 3 the fee policy; 4 and 5 WhatsOnChain's tracker, 6 and 7
+//! the headers service's, the root question and then the height question of
+//! each), byte 1 the status (a tracker's door from a table of its own); the
+//! rest is the body. The assertions: each call
 //! returns; a success's `tx_status` is a status word the reference's
 //! `boundedText` admits (1 to 128 bytes, no control character), ARC's
 //! `message` that word and the body's `extraInfo` trimmed (#1161), where
@@ -37,13 +40,25 @@
 //! only from a 2xx whose body is read, and where that body is an object whose
 //! mining fee (its own, else its `policy`'s) is an object, is that fee's
 //! `satoshis` (1 when absent) times 1000 over its `bytes` (1 when absent),
-//! floored, by the target's own arithmetic.
+//! floored, by the target's own arithmetic. A tracker: a `404` is
+//! `BlockNotFound` of the height asked on the root question and
+//! `InvalidResponse("HTTP 404 Not Found")` on the height question; any other
+//! status that is no success is `InvalidResponse` or a transport fault, both
+//! `HTTP <status>`; a 2xx body past the trackers' cap is refused in the cap's
+//! words; an answer comes only from a 2xx whose body is read, and where that
+//! body is JSON to the target's own reader too, a root's verdict is the
+//! service's root (WhatsOnChain's `merkleroot`; the headers service's
+//! `merkleroot`, else its `merkleRoot`) against the root asked, case aside,
+//! and a height the service's (WhatsOnChain's `blocks`; the headers service's
+//! `height`, else `blockHeight`, else `blocks`).
 use bsv_rs::script::{LockingScript, UnlockingScript};
 #[allow(deprecated)] // ARC's wire: the deprecated broadcaster's own reading (#350)
 use bsv_rs::transaction::ArcBroadcaster;
 use bsv_rs::transaction::{
-    BroadcastResponse, Broadcaster, LivePolicy, LivePolicyConfig, TeranodeBroadcaster, Transaction,
-    TransactionInput, TransactionOutput, WhatsOnChainBroadcaster, WocBroadcastNetwork,
+    BlockHeadersServiceConfig, BlockHeadersServiceTracker, BroadcastResponse, Broadcaster,
+    ChainTracker, ChainTrackerError, LivePolicy, LivePolicyConfig, TeranodeBroadcaster,
+    Transaction, TransactionInput, TransactionOutput, WhatsOnChainBroadcaster, WhatsOnChainTracker,
+    WocBroadcastNetwork, WocNetwork,
 };
 use libfuzzer_sys::fuzz_target;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -53,6 +68,16 @@ use std::thread;
 use std::time::Duration;
 
 const STATUSES: [u16; 6] = [200, 200, 201, 202, 204, 400];
+
+/// A tracker's door's statuses: a `404` reads as a missing block on the root
+/// question alone, a `503` is a transport fault, a `400` is not.
+const TRACKER_STATUSES: [u16; 6] = [200, 200, 404, 204, 400, 503];
+
+/// The trackers' cap on a body, small, so a body past it is reached.
+const TRACKER_CAP: usize = 256;
+
+/// The height each tracker is asked about.
+const HEIGHT: u32 = 800_000;
 
 /// The words the reference's Teranode reads as a rejection on a 2xx
 /// (`BroadcasterValidation.ts:7-13`, `Teranode.ts:123-131` at `ts-stack@57c5f13`).
@@ -88,6 +113,8 @@ struct Harness {
     teranode: TeranodeBroadcaster,
     whatsonchain: WhatsOnChainBroadcaster,
     policy: LivePolicy,
+    woc_tracker: WhatsOnChainTracker,
+    headers_tracker: BlockHeadersServiceTracker,
 }
 
 fn serve(stream: TcpStream) {
@@ -173,6 +200,19 @@ fn harness() -> &'static Harness {
                 None,
             ),
             policy,
+            woc_tracker: WhatsOnChainTracker::with_base_url(&url, WocNetwork::Mainnet)
+                .with_max_response_bytes(TRACKER_CAP)
+                .expect("a cap the setter takes"),
+            // A token, so the question carries the bearer header as it does
+            // against a service that asks for one.
+            headers_tracker: BlockHeadersServiceTracker::with_config(
+                BlockHeadersServiceConfig::default()
+                    .with_base_url(url)
+                    .with_auth_token(Some("fuzz-token".to_string())),
+            )
+            .expect("a bounded URL")
+            .with_max_response_bytes(TRACKER_CAP)
+            .expect("a cap the setter takes"),
         }
     })
 }
@@ -306,11 +346,141 @@ async fn policy_door(harness: &Harness, status: u16, body: &[u8]) {
     }
 }
 
+/// The member of `names`, read in their order, that the body holds and that
+/// is not `null`: the one a tracker reads.
+fn held_member<'a>(value: &'a serde_json::Value, names: &[&str]) -> Option<&'a serde_json::Value> {
+    names
+        .iter()
+        .find_map(|name| value.get(*name).filter(|member| !member.is_null()))
+}
+
+/// A tracker's refusal of an answer that is no success, read before its body.
+fn check_status_refusal(error: &ChainTrackerError, status: u16) {
+    let words = format!(
+        "HTTP {}",
+        reqwest::StatusCode::from_u16(status).expect("a status of the table")
+    );
+    match error {
+        ChainTrackerError::InvalidResponse(detail) => assert_eq!(detail, &words),
+        ChainTrackerError::TransportFault {
+            status: Some(at),
+            detail,
+            ..
+        } => {
+            assert_eq!(*at, status);
+            assert_eq!(detail, &words);
+        }
+        other => panic!("another refusal of a {status} {other:?}"),
+    }
+}
+
+/// A tracker's refusal of a 2xx: the body past the cap, the body not its
+/// answer, or a fault of the way while the body was read.
+fn check_success_refusal(error: &ChainTrackerError, status: u16, body: &[u8]) {
+    if status != 204 && body.len() > TRACKER_CAP {
+        assert_eq!(
+            error,
+            &ChainTrackerError::InvalidResponse(format!(
+                "Response body exceeds the {TRACKER_CAP}-byte response limit"
+            ))
+        );
+        return;
+    }
+    assert!(
+        matches!(
+            error,
+            ChainTrackerError::InvalidResponse(_) | ChainTrackerError::TransportFault { .. }
+        ),
+        "another refusal of a 2xx {error:?}"
+    );
+}
+
+/// An answer comes only from a 2xx whose body is read and within the cap.
+fn check_answered(status: u16, body: &[u8]) {
+    assert!(
+        (200..300).contains(&status) && status != 204,
+        "an answer at {status}"
+    );
+    assert!(body.len() <= TRACKER_CAP, "an answer past the cap");
+}
+
+/// A tracker's door: the root question (`root`) or the height question, at
+/// WhatsOnChain (`woc`) or the headers service, against the target's own
+/// reading of the body.
+async fn tracker_door(
+    harness: &Harness,
+    woc: bool,
+    root: bool,
+    asked: &str,
+    status: u16,
+    body: &[u8],
+) {
+    let tracker: &dyn ChainTracker = if woc {
+        &harness.woc_tracker
+    } else {
+        &harness.headers_tracker
+    };
+    // A body the reader takes may still be no `Value` (bytes that are not
+    // UTF-8 under a member the reader does not read): no claim there.
+    let value = serde_json::from_slice::<serde_json::Value>(body).ok();
+    if root {
+        match tracker.is_valid_root_for_height(asked, HEIGHT).await {
+            Ok(valid) => {
+                check_answered(status, body);
+                let names: &[&str] = if woc {
+                    &["merkleroot"]
+                } else {
+                    &["merkleroot", "merkleRoot"]
+                };
+                if let Some(value) = value {
+                    let held = held_member(&value, names)
+                        .and_then(|member| member.as_str())
+                        .expect("a verdict from a body with no root");
+                    assert_eq!(valid, held.to_lowercase() == asked.to_lowercase());
+                }
+            }
+            Err(error) if status == 404 => {
+                assert_eq!(error, ChainTrackerError::BlockNotFound(HEIGHT));
+            }
+            Err(error) if (200..300).contains(&status) => {
+                check_success_refusal(&error, status, body);
+            }
+            Err(error) => check_status_refusal(&error, status),
+        }
+    } else {
+        match tracker.current_height().await {
+            Ok(height) => {
+                check_answered(status, body);
+                let names: &[&str] = if woc {
+                    &["blocks"]
+                } else {
+                    &["height", "blockHeight", "blocks"]
+                };
+                if let Some(value) = value {
+                    let held = held_member(&value, names)
+                        .and_then(|member| member.as_u64())
+                        .expect("a height from a body with none");
+                    assert_eq!(u64::from(height), held);
+                }
+            }
+            Err(error) if (200..300).contains(&status) => {
+                check_success_refusal(&error, status, body);
+            }
+            Err(error) => check_status_refusal(&error, status),
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let [door, status, body @ ..] = data else {
         return;
     };
-    let status = STATUSES[*status as usize % STATUSES.len()];
+    let door = door & 7;
+    let status = if door < 4 {
+        STATUSES[*status as usize % STATUSES.len()]
+    } else {
+        TRACKER_STATUSES[*status as usize % TRACKER_STATUSES.len()]
+    };
     // A 204's body is never read by a client: the connection is not kept, so
     // the bytes after the head are no part of the next answer.
     let close = if status == 204 {
@@ -330,8 +500,12 @@ fuzz_target!(|data: &[u8]| {
     // One transaction per input.
     let tx = transaction();
     harness.runtime.block_on(async {
-        let door = door & 3;
-        if door == 2 {
+        if door >= 4 {
+            // The root asked: the submitted transaction's id, the root of a
+            // block that holds it alone.
+            let asked = tx.txid().to_string();
+            tracker_door(harness, door < 6, door % 2 == 0, &asked, status, body).await;
+        } else if door == 2 {
             whatsonchain_door(harness, &tx, status, body).await;
         } else if door == 3 {
             policy_door(harness, status, body).await;

@@ -148,3 +148,186 @@ pub(crate) fn add_seeds(answers: &mut Corpus) {
     seed.extend_from_slice(br#"{"miningFee":{"satoshis":1,"bytes":1000,"note":1e7000000}}"#);
     answers.add("policy-200_unread_number_past_the_double_range", &seed);
 }
+
+/// A tracker door's index of a status in the target's table of its own:
+/// 200, 404, 204, 400 or 503.
+const TRACKER_OK: u8 = 0;
+const TRACKER_NOT_FOUND: u8 = 2;
+const TRACKER_NO_CONTENT: u8 = 3;
+const TRACKER_BAD_REQUEST: u8 = 4;
+const TRACKER_UNAVAILABLE: u8 = 5;
+
+/// The trackers' doors (#1328): byte 0 is 4 (WhatsOnChain's root question),
+/// 5 (its height question), 6 (the headers service's root question) or 7
+/// (its height question). The root asked is the id of the transaction the
+/// target submits, so a body names it, names it in upper case or names
+/// another; each field name a tracker reads, a `null` before the other name,
+/// a body past the target's cap of 256 bytes, each status of the table.
+pub(crate) fn add_tracker_seeds(answers: &mut Corpus) {
+    let id = submitted_id();
+    let upper = id.to_ascii_uppercase();
+    let another = "4d76b00f29e480e0a933cef9d9ffe303d6ab919e2cdb265dd2cea41089baa85a";
+    let past_the_cap = format!(r#"{{"merkleroot":"{id}","note":"{}"}}"#, "a".repeat(256));
+    let root: [(&str, u8, u8, String); 16] = [
+        (
+            "tracker-woc_root-200_named",
+            4,
+            TRACKER_OK,
+            format!(r#"{{"merkleroot":"{id}"}}"#),
+        ),
+        (
+            "tracker-woc_root-200_upper_case",
+            4,
+            TRACKER_OK,
+            format!(r#"{{"merkleroot":"{upper}"}}"#),
+        ),
+        (
+            "tracker-woc_root-200_another",
+            4,
+            TRACKER_OK,
+            format!(r#"{{"merkleroot":"{another}"}}"#),
+        ),
+        (
+            "tracker-woc_root-200_missing",
+            4,
+            TRACKER_OK,
+            r#"{"hash":"00"}"#.to_string(),
+        ),
+        (
+            "tracker-woc_root-200_past_the_cap",
+            4,
+            TRACKER_OK,
+            past_the_cap.clone(),
+        ),
+        (
+            "tracker-woc_root-404",
+            4,
+            TRACKER_NOT_FOUND,
+            "Not Found".to_string(),
+        ),
+        ("tracker-woc_root-204", 4, TRACKER_NO_CONTENT, String::new()),
+        (
+            "tracker-woc_root-503",
+            4,
+            TRACKER_UNAVAILABLE,
+            "busy".to_string(),
+        ),
+        (
+            "tracker-headers_root-200_named",
+            6,
+            TRACKER_OK,
+            format!(r#"{{"merkleroot":"{id}"}}"#),
+        ),
+        (
+            "tracker-headers_root-200_other_name",
+            6,
+            TRACKER_OK,
+            format!(r#"{{"merkleRoot":"{upper}"}}"#),
+        ),
+        (
+            "tracker-headers_root-200_null_before_other_name",
+            6,
+            TRACKER_OK,
+            format!(r#"{{"merkleroot":null,"merkleRoot":"{id}"}}"#),
+        ),
+        (
+            "tracker-headers_root-200_both_names",
+            6,
+            TRACKER_OK,
+            format!(r#"{{"merkleroot":"{another}","merkleRoot":"{id}"}}"#),
+        ),
+        (
+            "tracker-headers_root-200_neither_name",
+            6,
+            TRACKER_OK,
+            "{}".to_string(),
+        ),
+        (
+            "tracker-headers_root-200_past_the_cap",
+            6,
+            TRACKER_OK,
+            past_the_cap,
+        ),
+        (
+            "tracker-headers_root-404",
+            6,
+            TRACKER_NOT_FOUND,
+            String::new(),
+        ),
+        (
+            "tracker-headers_root-400",
+            6,
+            TRACKER_BAD_REQUEST,
+            "bad height".to_string(),
+        ),
+    ];
+    let height: [(&str, u8, u8, &str); 12] = [
+        (
+            "tracker-woc_height-200",
+            5,
+            TRACKER_OK,
+            r#"{"chain":"main","blocks":800000}"#,
+        ),
+        (
+            "tracker-woc_height-200_past_u32",
+            5,
+            TRACKER_OK,
+            r#"{"blocks":4294967296}"#,
+        ),
+        (
+            "tracker-woc_height-200_a_fraction",
+            5,
+            TRACKER_OK,
+            r#"{"blocks":1.5}"#,
+        ),
+        (
+            "tracker-woc_height-200_not_json",
+            5,
+            TRACKER_OK,
+            "<html>busy</html>",
+        ),
+        ("tracker-woc_height-404", 5, TRACKER_NOT_FOUND, "Not Found"),
+        ("tracker-woc_height-503", 5, TRACKER_UNAVAILABLE, ""),
+        (
+            "tracker-headers_height-200_height",
+            7,
+            TRACKER_OK,
+            r#"{"height":800000}"#,
+        ),
+        (
+            "tracker-headers_height-200_block_height",
+            7,
+            TRACKER_OK,
+            r#"{"blockHeight":800001}"#,
+        ),
+        (
+            "tracker-headers_height-200_blocks",
+            7,
+            TRACKER_OK,
+            r#"{"blocks":800002}"#,
+        ),
+        (
+            "tracker-headers_height-200_null_before_others",
+            7,
+            TRACKER_OK,
+            r#"{"height":null,"blockHeight":null,"blocks":7}"#,
+        ),
+        (
+            "tracker-headers_height-200_none",
+            7,
+            TRACKER_OK,
+            r#"{"hash":"00"}"#,
+        ),
+        ("tracker-headers_height-404", 7, TRACKER_NOT_FOUND, ""),
+    ];
+    for (name, door, status, body) in root {
+        let mut seed = vec![door, status];
+        seed.extend_from_slice(body.as_bytes());
+        answers.add(name, &seed);
+    }
+    for (name, door, status, body) in height {
+        let mut seed = vec![door, status];
+        seed.extend_from_slice(body.as_bytes());
+        answers.add(name, &seed);
+    }
+}

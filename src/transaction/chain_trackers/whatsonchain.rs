@@ -36,7 +36,7 @@
 use async_trait::async_trait;
 
 #[cfg(feature = "http")]
-use crate::transaction::broadcasters::transport_fault as fault;
+use super::request::{read_answer, response_cap};
 use crate::transaction::{ChainTracker, ChainTrackerError};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
@@ -180,9 +180,7 @@ impl WhatsOnChainTracker {
         mut self,
         max_response_bytes: usize,
     ) -> Result<Self, ChainTrackerError> {
-        self.max_response_bytes =
-            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
-                .map_err(|m| ChainTrackerError::Other(m.to_string()))?;
+        self.max_response_bytes = response_cap(max_response_bytes)?;
         Ok(self)
     }
 
@@ -239,34 +237,13 @@ impl ChainTracker for WhatsOnChainTracker {
         }
 
         let url = format!("{}/block/{}/header", self.base_url(), height);
-
-        let response = self
-            .client
-            .get(&url)
-            .timeout(std::time::Duration::from_millis(self.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::tracker_send_error(&e))?;
-
-        if response.status().as_u16() == 404 {
-            return Err(ChainTrackerError::BlockNotFound(height));
-        }
-
-        if !response.status().is_success() {
-            return Err(fault::tracker_status_error(&response));
-        }
-
-        // Bound the body before buffering it (the configured-party response
-        // reader): an over-bound answer is refused before the allocation.
-        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
+        let header: BlockHeader = read_answer(
+            self.client.get(&url),
+            self.timeout_ms,
+            Some(height),
             self.max_response_bytes,
-            || fault::tracker_body_too_large(self.max_response_bytes),
-            |e| fault::tracker_body_error(&e),
         )
         .await?;
-        let header: BlockHeader = serde_json::from_slice(&bytes)
-            .map_err(|e| fault::tracker_parse_error(e.to_string()))?;
 
         // Compare merkle roots case-insensitively
         Ok(header.merkleroot.to_lowercase() == root.to_lowercase())
@@ -278,9 +255,7 @@ impl ChainTracker for WhatsOnChainTracker {
         _root: &str,
         _height: u32,
     ) -> Result<bool, ChainTrackerError> {
-        Err(ChainTrackerError::NetworkError(
-            "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-        ))
+        Err(super::http_not_enabled())
     }
 
     #[cfg(feature = "http")]
@@ -293,39 +268,20 @@ impl ChainTracker for WhatsOnChainTracker {
         }
 
         let url = format!("{}/chain/info", self.base_url());
-
-        let response = self
-            .client
-            .get(&url)
-            .timeout(std::time::Duration::from_millis(self.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::tracker_send_error(&e))?;
-
-        if !response.status().is_success() {
-            return Err(fault::tracker_status_error(&response));
-        }
-
-        // Bound the body before buffering it (the configured-party response
-        // reader): an over-bound answer is refused before the allocation.
-        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
+        let info: ChainInfo = read_answer(
+            self.client.get(&url),
+            self.timeout_ms,
+            None,
             self.max_response_bytes,
-            || fault::tracker_body_too_large(self.max_response_bytes),
-            |e| fault::tracker_body_error(&e),
         )
         .await?;
-        let info: ChainInfo = serde_json::from_slice(&bytes)
-            .map_err(|e| fault::tracker_parse_error(e.to_string()))?;
 
         Ok(info.blocks)
     }
 
     #[cfg(not(feature = "http"))]
     async fn current_height(&self) -> Result<u32, ChainTrackerError> {
-        Err(ChainTrackerError::NetworkError(
-            "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-        ))
+        Err(super::http_not_enabled())
     }
 }
 
