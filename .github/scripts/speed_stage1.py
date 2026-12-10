@@ -13,6 +13,15 @@ not move:
   `valgrind --tool=dhat`, each allocation counted when a frame of its stack is a
   `Bencher::iter*`.
 
+A row whose callgrind count is zero is refused with a diagnostic (`row_diagnostic`: the
+binary's symbols of Criterion's frame, what a run collecting everything saw, and `binary_report`:
+the binary's ELF header, program headers and sections, the linker its `.comment` names, its
+function symbols against the functions the tool named under it, the tool's own trace of reading
+its symbols and, for the costliest functions the tool named by an address alone, the symbol the
+file's table gives). `measure --diagnose true` (the workflow's input `diagnose`, off by default)
+prints the same diagnostic once, for the bench's opening row, on a row that counts, and changes
+no count.
+
 A row timed through `iter_batched` or `iter_batched_ref` counts its setup too: Criterion 0.5
 calls the bench's setup closure, and drops the routine's output (and under `iter_batched_ref`
 its input), inside that frame, and no frame of Criterion's own stands around the setup for a
@@ -66,7 +75,7 @@ nothing.
     python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree> [--only '<bench>; <bench>']
     python3 -B .github/scripts/speed_stage1.py measure --tree <tree> --bench <name>
         --side <base|head|again> --sha <sha> --output <cell.json> [--repeats N]
-        [--codegen-units N]
+        [--codegen-units N] [--link-layout system-linker|unchanged]
     python3 -B .github/scripts/speed_stage1.py compare --cells <dir> --base <sha> --head <sha>
         --benches <json list> --output <stage1.json> [--rows '<id>; <id>'] [--not-run <json list>]
 
@@ -153,11 +162,29 @@ commit's manifest sets it. The workflow's input names that build by the word `ma
 dispatch that sends the input empty is given its default, and hands `measure` the empty setting
 for the word. The cell records the setting, `compare` refuses cells built with two settings,
 naming them, and its heading says which build was counted, or that no cell was read.
+
+`measure --link-layout <setting>` sets how the counted bench build is linked, the same on every
+side (`LINK_LAYOUTS`, passed to cargo through `RUSTFLAGS` for that one build, after any flags the
+job's environment already gives): `system-linker`, the default, links with the system's linker in
+place of the toolchain's bundled one (`-C linker-features=-lld`); `unchanged` passes nothing, the
+build's own layout. Hosted runs of 2026-12-10 under one codegen unit show callgrind reading none
+of a bench binary's symbols (every function of it named by an address, its trace of reading
+symbols holding no line for it) in each build of the toolchain's linker whose two writable load
+segments meet, the first ending where the second begins in address and, to its page, in file
+offset, and reading the binary whole where the second begins inside a page or where the binary
+has one writable segment, as every build of the system linker on those runs has. So under
+`unchanged` a side is read or not by how its own build happens to be laid out: of two such runs,
+one read the head alone and the other no side. Why the tool
+leaves such a binary unread is not shown here. The setting acts on the link alone, which takes
+the same object files and places them. The cell records the setting (a cell that names none was
+linked unchanged), `compare` refuses cells of two settings, naming them, and prints which layout
+was counted beside its heading.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -230,6 +257,18 @@ CODEGEN_UNITS_ENV = "CARGO_PROFILE_BENCH_CODEGEN_UNITS"
 # default too: under one unit a row's count does not move with how the compiler splits the crate.
 DEFAULT_CODEGEN_UNITS = "1"
 
+# How the counted bench build is linked (`--link-layout`): each setting's flags for rustc, the
+# same on every side, and the words the comparison prints for it. Each acts on the link alone.
+LINK_LAYOUTS: dict[str, tuple[list[str], str]] = {
+    "system-linker": (["-C", "linker-features=-lld"], "the system linker"),
+    "unchanged": ([], "the build's own layout"),
+}
+# The layout a count is linked with when no other is asked for, the workflow's default too: the
+# setting every side of the hosted runs of 2026-12-10 counted under (`benches/README.md`).
+DEFAULT_LINK_LAYOUT = "system-linker"
+# What a cell that names no layout was linked with: a cell of a script before the setting.
+UNNAMED_LINK_LAYOUT = "unchanged"
+
 # The frames of Criterion's timed routine: `Bencher::iter`, `iter_custom`, `iter_batched` and
 # `iter_batched_ref` (and their `AsyncBencher` forms), each `#[inline(never)]` in Criterion 0.5.
 # `iter_with_setup`, `iter_with_large_drop` and `iter_with_large_setup` match the pattern too
@@ -237,6 +276,8 @@ DEFAULT_CODEGEN_UNITS = "1"
 # of the tree uses them.
 TOGGLE = "*criterion::bencher::*Bencher*::iter*"
 ROUTINE_FRAME = re.compile(r"criterion::bencher::(?:Async)?Bencher\b.*::iter")
+# The symbols of that frame in a binary's `nm` listing, as the diagnostic names them.
+ROUTINE_SYMBOL = re.compile(r"Bencher.*iter")
 # The batched forms, whose frame holds the bench's setup beside the routine.
 BATCHED_FRAME = re.compile(r"criterion::bencher::(?:Async)?Bencher\b.*::iter_batched")
 
@@ -819,6 +860,44 @@ def dhat_batched(text: str) -> bool:
     return any(BATCHED_FRAME.search(frame) for frame in json.loads(text)["ftbl"])
 
 
+def callgrind_functions(text: str) -> dict[str, int]:
+    """Every function a callgrind output file names (`fn=` and `cfn=`, compressed or not, the
+    file format's `(id) name` defining an id and `(id)` alone naming it again) with the
+    instructions counted in it, its own: the cost lines under its `fn=`, less the line after
+    each `calls=`, which is the call's inclusive cost."""
+    names: dict[str, str] = {}
+    own: dict[str, int] = {}
+    current: str | None = None
+    after_calls = False
+
+    def named(spec: str) -> str:
+        spec = spec.strip()
+        match = re.fullmatch(r"\((\d+)\)(?:\s+(.*))?", spec)
+        if match is None:
+            return spec
+        if match.group(2) is not None:
+            names[match.group(1)] = match.group(2)
+        return names.get(match.group(1), spec)
+
+    for line in text.splitlines():
+        if line.startswith("fn="):
+            current = named(line[3:])
+            own.setdefault(current, 0)
+            after_calls = False
+        elif line.startswith("cfn="):
+            own.setdefault(named(line[4:]), 0)
+        elif line.startswith("calls="):
+            after_calls = True
+        elif line[:1].isdigit() or line[:1] in ("+", "-", "*"):
+            if after_calls:
+                after_calls = False
+                continue
+            fields = line.split()
+            if current is not None and len(fields) >= 2 and fields[1].isdigit():
+                own[current] += int(fields[1])
+    return own
+
+
 def parse_dhat(text: str) -> tuple[int, int]:
     """The blocks and bytes a DHAT output file counted inside the timed routine: the sum of
     `tbk` and `tb` over every program point whose frames (`fs`, indices into `ftbl`) hold a
@@ -865,23 +944,36 @@ def units_named(settings: list[str]) -> str:
     return ", ".join("as each commit's manifest sets it" if s == "None" else s for s in settings)
 
 
-def build_env(environ: dict[str, str], units: int | None) -> dict[str, str]:
+def build_env(environ: dict[str, str], units: int | None, layout: str = UNNAMED_LINK_LAYOUT) -> dict[str, str]:
     """The build's environment: the job's, with the bench profile's codegen units set when asked
-    and left to the manifest (the variable removed) when not."""
+    and left to the manifest (the variable removed) when not, and the link layout's flags added
+    after the rustc flags the job already gives (`CARGO_ENCODED_RUSTFLAGS` when the job sets it,
+    as cargo then reads no other, else `RUSTFLAGS`); `unchanged` adds none. A tree's
+    `build.rustflags` is not read once these are set, as cargo reads one source of flags."""
     env = dict(environ)
     env.pop(CODEGEN_UNITS_ENV, None)
     if units is not None:
         env[CODEGEN_UNITS_ENV] = str(units)
+    flags = LINK_LAYOUTS[layout][0]
+    if flags and "CARGO_ENCODED_RUSTFLAGS" in env:
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([f for f in env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if f] + flags)
+    elif flags:
+        env["RUSTFLAGS"] = " ".join([*env.get("RUSTFLAGS", "").split(), *flags])
     return env
 
 
-def build(tree: Path, bench: str, units: int | None = None) -> Path:
+def layouts_named(settings: list[str]) -> str:
+    """The cells' link layouts in words, each with its setting's name."""
+    return ", ".join(f"{s} ({LINK_LAYOUTS[s][1]})" if s in LINK_LAYOUTS else s for s in settings)
+
+
+def build(tree: Path, bench: str, units: int | None = None, layout: str = UNNAMED_LINK_LAYOUT) -> Path:
     """Build one bench of the tree and give its executable, with the bench profile's codegen
-    units set to `units` when given."""
+    units set to `units` when given and linked by the layout `layout` (`LINK_LAYOUTS`)."""
     out = subprocess.run(
         ["cargo", "bench", "--no-run", "--features", FEATURES, "--bench", bench, "--message-format=json-render-diagnostics"],
         cwd=tree,
-        env=build_env(dict(os.environ), units),
+        env=build_env(dict(os.environ), units, layout),
         check=True,
         stdout=subprocess.PIPE,
         text=True,
@@ -935,6 +1027,252 @@ def version(command: list[str]) -> str:
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
+def frame_symbols(nm_text: str) -> list[str]:
+    """The symbols of a binary's `nm -n --defined-only` listing of Criterion's timed frame,
+    each with its address and the other names the listing gives at that address (a function
+    folded into another, or an alias of one, shows here)."""
+    at: dict[str, list[str]] = {}
+    for line in nm_text.splitlines():
+        parts = line.split(maxsplit=2)
+        if len(parts) == 3:
+            at.setdefault(parts[0], []).append(parts[2])
+    found = []
+    for address, symbols in at.items():
+        for symbol in symbols:
+            if ROUTINE_SYMBOL.search(symbol):
+                others = [s for s in symbols if not ROUTINE_SYMBOL.search(s)]
+                found.append(f"{address} {symbol}" + (f" (also named {', '.join(others)})" if others else ""))
+    return found
+
+
+def frame_report(functions: dict[str, int], top: int = 12) -> list[str]:
+    """What a callgrind run that collected everything saw, read for a row that counted nothing
+    inside Criterion's frame: how many functions it named, how many it could not name (an
+    address in place of a name), the functions of the toggle, and the costliest functions."""
+    unnamed = [name for name in functions if name.startswith("0x")]
+    toggled = [name for name in functions if fnmatch.fnmatchcase(name, TOGGLE)]
+    inside = [name for name in functions if ROUTINE_FRAME.search(name)]
+    lines = [
+        f"functions named {len(functions) - len(unnamed)}, unnamed (an address in place of a name) {len(unnamed)}",
+        f"functions the toggle `{TOGGLE}` matches: {len(toggled)}",
+    ]
+    lines += [f"  toggle matches {name}: {functions[name]} instructions of its own" for name in toggled[:top]]
+    lines += [f"  frame pattern matches {name}" for name in inside[:top] if name not in toggled]
+    lines.append(f"the {top} costliest functions:")
+    lines += [f"  {cost} {name}" for name, cost in sorted(functions.items(), key=lambda kv: -kv[1])[:top]]
+    return lines
+
+
+# The address the tool loads a position-independent program at on Linux (valgrind's ELF loader,
+# `m_ume/elf.c`), with address-space randomization off: an unnamed address of such a program
+# less this is its address in the file. A program linked at a fixed address is loaded there.
+PIE_LOAD_BASE = 0x108000
+
+# How many of a binary's unnamed functions the diagnostic looks up in the file's own table.
+UNNAMED_LOOKED_UP = 5
+
+
+def callgrind_objects(text: str) -> dict[str, tuple[int, int]]:
+    """For each object of a callgrind output (`ob=`, compressed or not), how many functions
+    under it (`fn=`) the tool named and how many it named by an address alone."""
+    names: dict[str, str] = {}
+    seen: dict[str, set[str]] = {}
+    current = "???"
+
+    def named(spec: str) -> str:
+        spec = spec.strip()
+        match = re.fullmatch(r"\((\d+)\)(?:\s+(.*))?", spec)
+        if match is None:
+            return spec
+        if match.group(2) is not None:
+            names[match.group(1)] = match.group(2)
+        return names.get(match.group(1), spec)
+
+    fn_names: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("ob="):
+            current = named(line[3:])
+        elif line.startswith("fn="):
+            spec = line[3:].strip()
+            match = re.fullmatch(r"\((\d+)\)(?:\s+(.*))?", spec)
+            if match is None:
+                function = spec
+            else:
+                if match.group(2) is not None:
+                    fn_names[match.group(1)] = match.group(2)
+                function = fn_names.get(match.group(1), spec)
+            seen.setdefault(current, set()).add(function)
+    return {
+        ob: (sum(1 for f in fns if not f.startswith("0x")), sum(1 for f in fns if f.startswith("0x")))
+        for ob, fns in seen.items()
+    }
+
+
+def callgrind_unnamed(text: str, binary: str) -> list[tuple[int, int]]:
+    """The functions of the object whose file name is `binary` that a callgrind output names by
+    an address alone, with their own instructions, the costliest ahead."""
+    functions = callgrind_functions(text)
+    in_binary: set[str] = set()
+    current = ""
+    obs: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("ob="):
+            spec = line[3:].strip()
+            match = re.fullmatch(r"\((\d+)\)(?:\s+(.*))?", spec)
+            if match is not None and match.group(2) is not None:
+                obs[match.group(1)] = match.group(2)
+            current = obs.get(match.group(1), spec) if match is not None else spec
+        elif line.startswith("fn=") and Path(current).name == binary:
+            name = line[3:].strip()
+            match = re.fullmatch(r"\(\d+\)\s+(.*)", name)
+            in_binary.add(match.group(1) if match else name)
+    unnamed = [(int(name, 16), cost) for name, cost in functions.items() if name in in_binary and re.fullmatch(r"0x[0-9a-fA-F]+", name)]
+    return sorted(unnamed, key=lambda pair: -pair[1])
+
+
+def elf_type(header_text: str) -> str:
+    """The ELF type `readelf -h` gives (`DYN`, `EXEC`), or `?`."""
+    match = re.search(r"^\s*Type:\s+(\S+)", header_text, re.MULTILINE)
+    return match.group(1) if match else "?"
+
+
+def elf_sections(text: str) -> list[tuple[str, int, int]]:
+    """The sections `readelf -SW` lists that have an address or a size: name, address, size."""
+    found = []
+    for line in text.splitlines():
+        match = re.match(r"^\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+([0-9a-fA-F]+)\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s", line)
+        # the table's opening row, the null section, has no name, no address and no size
+        if match and (int(match.group(2), 16), int(match.group(3), 16)) != (0, 0):
+            found.append((match.group(1), int(match.group(2), 16), int(match.group(3), 16)))
+    return found
+
+
+def function_symbol_counts(text: str) -> dict[str, int]:
+    """The defined functions of each symbol table `readelf -sW` lists (`.symtab`, `.dynsym`)."""
+    counts: dict[str, int] = {}
+    table = "?"
+    for line in text.splitlines():
+        heading = re.match(r"^Symbol table '([^']+)'", line)
+        if heading:
+            table = heading.group(1)
+            counts.setdefault(table, 0)
+            continue
+        fields = line.split()
+        if len(fields) >= 8 and fields[3] == "FUNC" and fields[6] != "UND":
+            counts[table] = counts.get(table, 0) + 1
+    return counts
+
+
+def file_symbol(nm_text: str, address: int) -> str:
+    """The symbol of an `nm -n --defined-only` listing at or below a file address, with the
+    offset into it, or `no symbol`."""
+    best: tuple[int, str] | None = None
+    for line in nm_text.splitlines():
+        parts = line.split(maxsplit=2)
+        if len(parts) != 3 or parts[1] not in ("t", "T", "w", "W", "i"):
+            continue
+        try:
+            value = int(parts[0], 16)
+        except ValueError:
+            continue
+        if value <= address and (best is None or value >= best[0]):
+            best = (value, parts[2])
+    return "no symbol" if best is None else f"{best[1]}+{address - best[0]:#x}"
+
+
+def section_of(sections: list[tuple[str, int, int]], address: int) -> str:
+    for name, start, size in sections:
+        if start <= address < start + size and size > 0:
+            return name
+    return "no section"
+
+
+def run_text(command: list[str]) -> str:
+    """A command's standard output, or the line that says it could not be read."""
+    try:
+        return subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=600).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"<{' '.join(command[:2])} could not be read: {error}>"
+
+
+def binary_report(exe: Path, nm_text: str, collected: str, setarch: str, valgrind: str, tree: Path, env: dict[str, str]) -> list[str]:
+    """What settles why the tool names only part of a binary: the binary's ELF header, program
+    headers and sections with their sizes and addresses, the linker its `.comment` names, its
+    function symbols against the functions the tool named under it, the tool's own trace of
+    reading the binary's symbols, and the symbol the file's table gives for the costliest
+    functions the tool could not name. Every part that cannot be read says so."""
+    lines: list[str] = []
+    headers = run_text(["readelf", "-hlSW", str(exe)])
+    lines.append("the binary's ELF header, program headers and sections (readelf -hlSW):")
+    lines += [f"  {line}" for line in headers.splitlines()[:200]]
+    comment = run_text(["readelf", "-p", ".comment", str(exe)])
+    named = [line.split("]", 1)[1].strip() for line in comment.splitlines() if "]" in line and line.strip().startswith("[")]
+    lines.append("the linker and compilers the binary's .comment names: " + ("; ".join(named) if named else f"none ({comment.strip()[:200] or 'empty'})"))
+    symbols = function_symbol_counts(run_text(["readelf", "-sW", str(exe)]))
+    lines.append("the binary's defined functions by symbol table: " + (", ".join(f"{t} {n}" for t, n in sorted(symbols.items())) or "none read"))
+    per_object = callgrind_objects(collected)
+    lines.append("functions the tool named and named by an address alone, by object:")
+    for ob, (named_n, unnamed_n) in sorted(per_object.items(), key=lambda kv: -sum(kv[1])):
+        mark = " (the binary)" if Path(ob).name == exe.name else ""
+        lines.append(f"  {ob}{mark}: named {named_n}, unnamed {unnamed_n}")
+    kind = elf_type(headers)
+    sections = elf_sections(headers)
+    biases = [PIE_LOAD_BASE] if kind == "DYN" else [0]
+    lines.append(f"the costliest functions of the binary the tool could not name, each looked up in the file's table (ELF type {kind}, the load address taken {', '.join(hex(b) for b in biases)}):")
+    for address, cost in callgrind_unnamed(collected, exe.name)[:UNNAMED_LOOKED_UP]:
+        for bias in biases:
+            in_file = address - bias
+            lines.append(f"  {address:#x} ({cost} instructions): file {in_file:#x} in {section_of(sections, in_file)}, {file_symbol(nm_text, in_file)}")
+    trace_file = exe.name
+    command = [setarch, platform.machine(), "-R", valgrind, "-v", "--tool=none", "--trace-symtab=yes", f"--trace-symtab-patt=*{trace_file}*", str(exe), "--bench", "--list"]
+    try:
+        proc = subprocess.run(command, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=ROW_TIMEOUT)
+        trace = proc.stderr.splitlines()
+        records = [line for line in trace if "rec(" in line]
+        lines.append(f"the tool's trace of reading the binary's symbols (valgrind -v --trace-symtab=yes, exit {proc.returncode}): {len(trace)} lines, symbol records (`rec(`) {len(records)}; its lines but the records:")
+        lines += [f"  {line}" for line in [line for line in trace if "rec(" not in line][:150]]
+    except (OSError, subprocess.SubprocessError) as error:
+        lines.append(f"the tool's trace of reading the binary's symbols could not be run: {error}")
+    return lines
+
+
+def row_diagnostic(tree: Path, exe: Path, row: str, scratch: Path, env: dict[str, str], heading: str) -> str:
+    """What the job can say of a row's count: the binary's symbols of Criterion's frame, the row run
+    once more under callgrind collecting everything (no toggle, no `--quiet`), its functions
+    read by `frame_report`, the binary's layout and the tool's reading of its symbols
+    (`binary_report`) and the tool's last words. Every part that cannot be read says so; the
+    diagnostic never raises."""
+    lines = [f"DIAGNOSTIC of {row!r}: {heading}"]
+    nm_text = ""
+    try:
+        nm_text = subprocess.run(["nm", "-n", "--defined-only", str(exe)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout
+        symbols = frame_symbols(nm_text)
+        lines.append(f"the binary's symbols of the frame: {len(symbols)}")
+        lines += [f"  {s}" for s in symbols[:40]]
+    except (OSError, subprocess.CalledProcessError) as error:
+        lines.append(f"the binary's symbols could not be read: {error}")
+    try:
+        out_file = scratch / "callgrind.all.out"
+        if out_file.exists():
+            out_file.unlink()
+        setarch = shutil.which("setarch")
+        valgrind = shutil.which("valgrind")
+        if setarch is None or valgrind is None:
+            raise OSError("no setarch or no valgrind on PATH")
+        tool_args = ["--tool=callgrind", f"--callgrind-out-file={out_file}", "--collect-atstart=yes", "--compress-strings=no", "--compress-pos=no"]
+        command = [c for c in counted_command(setarch, valgrind, tool_args, exe, row) if c != "--quiet"]
+        proc = subprocess.run(command, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=ROW_TIMEOUT)
+        lines.append(f"the row run again collecting everything: exit {proc.returncode}")
+        collected = out_file.read_text(encoding="utf-8")
+        lines += frame_report(callgrind_functions(collected))
+        lines += binary_report(exe, nm_text, collected, setarch, valgrind, tree, env)
+        lines.append("the tool's last words:")
+        lines += [f"  {line}" for line in proc.stderr.splitlines()[-20:]]
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        lines.append(f"the row could not be run again: {error}")
+    return "\n".join(lines)
+
+
 def run_row(tree: Path, exe: Path, row: str, scratch: Path, tool: str, env: dict[str, str]) -> tuple[dict[str, int], bool]:
     """One run of one row under one tool, in the environment `env` (`counted_env`): its
     counts, and whether the row was timed through a batched form (its setup counted with its
@@ -966,8 +1304,11 @@ def run_row(tree: Path, exe: Path, row: str, scratch: Path, tool: str, env: dict
     if tool == "callgrind":
         instructions = parse_callgrind(text)
         if instructions == 0:
-            # the toggle matched no frame: the routine was never counted
-            raise RuntimeError(f"the row {row!r} under callgrind counted no instruction inside `{TOGGLE}`")
+            # the toggle matched no frame: the routine was never counted; the diagnostic says
+            # what the binary and the tool held instead
+            diagnostic = row_diagnostic(tree, exe, row, scratch, env, f"no instruction counted inside `{TOGGLE}`")
+            print(diagnostic, file=sys.stderr, flush=True)
+            raise RuntimeError(f"the row {row!r} under callgrind counted no instruction inside `{TOGGLE}`\n{diagnostic}")
         return {"instructions": instructions}, callgrind_batched(text)
     blocks, bytes_ = parse_dhat(text)
     return {"blocks": blocks, "bytes": bytes_}, dhat_batched(text)
@@ -978,6 +1319,7 @@ def cmd_measure(args: argparse.Namespace) -> int:
     units = codegen_units(args.codegen_units)
     cell: dict[str, Any] = {"bench": args.bench, "side": args.side, "sha": args.sha, "repeats": args.repeats}
     cell["codegen_units"] = units
+    cell["link_layout"] = args.link_layout
     cell["rustc"] = version(["rustc", "--version"])
     cell["valgrind"] = version(["valgrind", "--version"])
     manifest = (tree / "Cargo.toml").read_text(encoding="utf-8")
@@ -990,11 +1332,12 @@ def cmd_measure(args: argparse.Namespace) -> int:
     if args.bench not in bench_names(manifest):
         cell["absent"] = True
     else:
-        exe = build(tree, args.bench, units)
+        exe = build(tree, args.bench, units, args.link_layout)
         ids = listed(
             subprocess.run([str(exe), "--bench", "--list"], cwd=tree, check=True, stdout=subprocess.PIPE, text=True).stdout
         )
         build_shim(scratch)
+        diagnose = args.diagnose == "true"
         for row in ids:
             counts: dict[str, list[int]] = {metric: [] for metric in METRICS}
             batched = False
@@ -1005,6 +1348,11 @@ def cmd_measure(args: argparse.Namespace) -> int:
                     for metric, value in values.items():
                         counts[metric].append(value)
             rows[row] = counts
+            if diagnose:
+                # asked for once: what the binary and the tool hold, on a row that counted
+                diagnose = False
+                heading = f"asked for; counted {counts['instructions']} instructions inside `{TOGGLE}`"
+                print(row_diagnostic(tree, exe, row, scratch, env, heading), file=sys.stderr, flush=True)
             if batched:
                 setup_counted.append(row)
             print(f"{row}: " + ", ".join(f"{m} {counts[m]}" for m in METRICS), flush=True)
@@ -1050,7 +1398,7 @@ def compare(
     whole: set[str] = set()
     read_in: dict[str, set[str]] = {}
     sides: dict[str, dict[str, dict[str, list[int]]]] = {side: {} for side in SIDES}
-    tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set(), "codegen_units": set()}
+    tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set(), "codegen_units": set(), "link_layout": set()}
     for bench in benches:
         if all(len([c for c in cells if c["bench"] == bench and c["side"] == side]) == 1 for side in SIDES):
             whole.add(bench)
@@ -1064,7 +1412,7 @@ def compare(
             if cell.get("sha") != expected:
                 refused.append(f"{bench} on {side}: read at {cell.get('sha')}, not {expected}")
             for key in tools:
-                tools[key].add(str(cell.get(key)))
+                tools[key].add(str(cell.get(key, UNNAMED_LINK_LAYOUT if key == "link_layout" else None)))
             for row, counts in cell["rows"].items():
                 read_in.setdefault(row, set()).add(bench)
                 if row in sides[side]:
@@ -1075,6 +1423,8 @@ def compare(
     for key, seen in tools.items():
         if len(seen) > 1 and key == "codegen_units":
             refused.append(f"the cells were built under more than one setting of the bench profile's codegen units: {units_named(sorted(seen))}")
+        elif len(seen) > 1 and key == "link_layout":
+            refused.append(f"the cells were linked under more than one link layout: {layouts_named(sorted(seen))}")
         elif len(seen) > 1:
             refused.append(f"the cells were read with more than one {key}: {sorted(seen)}")
 
@@ -1114,6 +1464,7 @@ def compare(
         "valgrind": sorted(tools["valgrind"]),
         "recipe": sorted(tools["recipe"]),
         "codegen_units": sorted(tools["codegen_units"]),
+        "link_layout": sorted(tools["link_layout"]),
         "benches": benches,
         "not_run": list(not_run or []),
         "excluded": EXCLUDED,
@@ -1195,6 +1546,17 @@ def build_heading(result: dict[str, Any]) -> str:
     return f"Built with the bench profile's codegen units set to {units[0]} on every side."
 
 
+def layout_heading(result: dict[str, Any]) -> str | None:
+    """How the counted builds were linked, as the summary's second line says it; no line when no
+    cell was read."""
+    layouts = result.get("link_layout", [])
+    if not layouts:
+        return None
+    if len(layouts) > 1:
+        return f"Linked under more than one link layout: {layouts_named(layouts)}."
+    return f"Linked with the link layout {layouts_named(layouts)} on every side."
+
+
 def claimed_rows(text: str | None) -> list[str]:
     """The claimed row ids of the `rows` input, separated by `;` or a line break: a Criterion
     id holds spaces and commas (`Script Parsing/...`, `compute_sighash (5 inputs, 5 outputs)`),
@@ -1210,6 +1572,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(build_heading(result))
+    linked = layout_heading(result)
+    if linked:
+        print(linked)
     print(
         f"rows read on A, B and A': {len(result['rows'])}; moved: {len(result['moved'])}; unstable: {len(result['unstable'])}; "
         f"new: {len(result['new'])}; removed: {len(result['removed'])}"
@@ -1269,6 +1634,8 @@ def main(argv: list[str] | None = None) -> int:
     measure.add_argument("--sha", required=True)
     measure.add_argument("--repeats", type=int, default=2)
     measure.add_argument("--codegen-units", default=DEFAULT_CODEGEN_UNITS, help="the bench profile's codegen units for the build, 1 by default; empty, as the manifest sets them (the workflow's `manifest`)")
+    measure.add_argument("--link-layout", default=DEFAULT_LINK_LAYOUT, choices=tuple(LINK_LAYOUTS), help="how the counted bench build is linked, the same on every side: system-linker (the default) or unchanged, the build's own layout (the workflow's input `link_layout`)")
+    measure.add_argument("--diagnose", default="false", choices=("true", "false"), help="print the diagnostic of the bench's opening row once, on a row that counts (the workflow's input `diagnose`)")
     measure.add_argument("--scratch", type=cli_paths.output_text, default=os.environ.get("RUNNER_TEMP", ".") + "/stage1-scratch")
     measure.add_argument("--output", required=True, type=cli_paths.output_text)
     measure.set_defaults(func=cmd_measure)

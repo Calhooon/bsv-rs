@@ -10,13 +10,14 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -67,6 +68,59 @@ totals: 1873
 BATCHED_CALLGRIND = CALLGRIND.replace(
     "fn=(1) criterion::bencher::Bencher<M>::iter\n", "fn=(1) criterion::bencher::Bencher<M>::iter_batched\n"
 )
+
+# A run that collected everything (`--collect-atstart=yes`, no toggle), as the diagnostic of a
+# row that counted nothing runs it: the strings uncompressed, one function the tool could not
+# name.
+ALL_CALLGRIND = """# callgrind format
+version: 1
+positions: line
+events: Ir
+ob=/runner/target/release/deps/memory_bench-0123456789abcdef
+fl=???
+fn=0x0000000000401000
+0 40
+fn=std::rt::lang_start_internal
+0 90000
+cfn=memory_bench::bench_encryption_memory
+calls=1 0
+0 5000
+fn=memory_bench::bench_encryption_memory
+0 1500
+ob=/usr/lib/x86_64-linux-gnu/libc.so.6
+fl=???
+fn=__memcpy_avx_unaligned_erms
+0 300
+totals: 91840
+"""
+
+# What `readelf` gives for the stand-in binary: its header, program headers and sections
+# (`-hlSW`), its `.comment` strings (`-p .comment`) and its symbol tables (`-sW`).
+READELF_HEADERS = """ELF Header:
+  Type:                              EXEC (Executable file)
+Program Headers:
+  LOAD           0x001000 0x0000000000401000 0x0000000000401000 0x002000 0x002000 R E 0x1000
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 002000 00  AX  0   0 16
+"""
+READELF_COMMENT = """
+String dump of section '.comment':
+  [     0]  Linker: LLD 20.1.8
+  [    13]  rustc version 1.100.1
+"""
+READELF_SYMBOLS = """
+Symbol table '.dynsym' contains 2 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND
+     1: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND malloc
+
+Symbol table '.symtab' contains 3 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     1: 0000000000401000    16 FUNC    LOCAL  DEFAULT    1 _RNvCs1_12memory_bench4main
+     2: 0000000000402000    32 FUNC    LOCAL  DEFAULT    1 _RINvMNtCs1_9criterion7bencherNtB2_7Bencher4iterE
+"""
 
 
 def dhat(points: list[tuple[int, int, list[int]]], batched: bool = True) -> str:
@@ -335,6 +389,60 @@ class BenchesInput(unittest.TestCase):
             self.assertEqual(record["claimed_not_read"], [elsewhere])
 
 
+class BinaryReport(unittest.TestCase):
+    """The readers of what the tool named and of the binary's own tables."""
+
+    def test_a_callgrind_output_s_functions_and_their_own_counts(self) -> None:
+        got = speed_stage1.callgrind_functions(ALL_CALLGRIND)
+        self.assertEqual(
+            got,
+            {
+                "0x0000000000401000": 40,
+                "std::rt::lang_start_internal": 90000,
+                "memory_bench::bench_encryption_memory": 1500,
+                "__memcpy_avx_unaligned_erms": 300,
+            },
+        )
+        # compressed names, and a call's inclusive line left out of the caller's own
+        compressed = "fn=(1) a\n0 5\ncfn=(2) b\ncalls=1 0\n0 70\nfn=(2)\n0 70\nfn=(1)\n0 1\n"
+        self.assertEqual(speed_stage1.callgrind_functions(compressed), {"a": 6, "b": 70})
+
+    def test_a_symbol_folded_onto_criterion_s_frame_is_named(self) -> None:
+        iter_symbol = "_RINvMNtCs1_9criterion7bencherNtB2_7Bencher4iterE"
+        listing = f"0000000000401000 t main\n0000000000402000 t {iter_symbol}\n0000000000402000 t _RNvCs1_1a6folded\n"
+        self.assertEqual(speed_stage1.frame_symbols(listing), [f"0000000000402000 {iter_symbol} (also named _RNvCs1_1a6folded)"])
+        self.assertEqual(speed_stage1.frame_symbols("0000000000401000 t main\n"), [])
+
+    def test_the_functions_named_by_object(self) -> None:
+        self.assertEqual(
+            speed_stage1.callgrind_objects(ALL_CALLGRIND),
+            {"/runner/target/release/deps/memory_bench-0123456789abcdef": (2, 1), "/usr/lib/x86_64-linux-gnu/libc.so.6": (1, 0)},
+        )
+        # compressed: an object or a function named again by its id alone
+        compressed = "ob=(1) /b/x\nfn=(1) 0x0000000000401000\n0 5\nob=(2) /lib/c.so\nfn=(2) memcpy\n0 9\nob=(1)\nfn=(3) main\n0 1\nfn=(1)\n0 2\n"
+        self.assertEqual(speed_stage1.callgrind_objects(compressed), {"/b/x": (1, 1), "/lib/c.so": (1, 0)})
+        self.assertEqual(speed_stage1.callgrind_unnamed(compressed, "x"), [(0x401000, 7)])
+        self.assertEqual(speed_stage1.callgrind_unnamed(compressed, "c.so"), [])
+
+    def test_the_binary_s_tables_are_read(self) -> None:
+        self.assertEqual(speed_stage1.elf_type(READELF_HEADERS), "EXEC")
+        self.assertEqual(speed_stage1.elf_type("  Type:                              DYN (Position-Independent Executable file)\n"), "DYN")
+        self.assertEqual(speed_stage1.elf_type(""), "?")
+        self.assertEqual(speed_stage1.elf_sections(READELF_HEADERS), [(".text", 0x401000, 0x2000)])
+        self.assertEqual(speed_stage1.function_symbol_counts(READELF_SYMBOLS), {".dynsym": 0, ".symtab": 2})
+
+    def test_an_unnamed_address_is_looked_up_in_the_file(self) -> None:
+        listing = "0000000000001000 t _RNvCs1_1a4main\n0000000000002000 T _RNvCs1_1a5other\n0000000000003000 d data\n"
+        self.assertEqual(speed_stage1.file_symbol(listing, 0x2010), "_RNvCs1_1a5other+0x10")
+        self.assertEqual(speed_stage1.file_symbol(listing, 0x3010), "_RNvCs1_1a5other+0x1010")
+        self.assertEqual(speed_stage1.file_symbol(listing, 0x10), "no symbol")
+        # a position-independent program loaded where the tool loads one: the file address is
+        # the address less that base
+        self.assertEqual(speed_stage1.file_symbol(listing, 0x10a010 - speed_stage1.PIE_LOAD_BASE), "_RNvCs1_1a5other+0x10")
+        self.assertEqual(speed_stage1.section_of([(".text", 0x1000, 0x2000)], 0x2fff), ".text")
+        self.assertEqual(speed_stage1.section_of([(".text", 0x1000, 0x2000)], 0x3000), "no section")
+
+
 class StandInValgrind(unittest.TestCase):
     """A stand-in for valgrind on PATH, which writes the tool's documented output where it is
     told to and prints what Criterion's test mode prints."""
@@ -346,6 +454,7 @@ class StandInValgrind(unittest.TestCase):
         (self.root / "dhat.fixture").write_text(dhat([(1, 34, [1, 4]), (5, 500, [1, 7])], batched=False), encoding="utf-8")
         (self.root / "callgrind.batched.fixture").write_text(BATCHED_CALLGRIND, encoding="utf-8")
         (self.root / "dhat.batched.fixture").write_text(dhat([(2, 64, [1, 6]), (5, 500, [1, 7])]), encoding="utf-8")
+        (self.root / "callgrind.all.fixture").write_text(ALL_CALLGRIND, encoding="utf-8")
         fake = self.root / "bin" / "valgrind"
         fake.parent.mkdir()
         # the tool's arguments pinned by value: a toggle, a stack depth or a test-mode call
@@ -356,19 +465,29 @@ class StandInValgrind(unittest.TestCase):
             f"root = {str(self.root)!r}\n"
             "import os\n"
             "args = sys.argv[1:]\n"
-            "assert args[0] == '--quiet', args\n"
+            "everything = '--collect-atstart=yes' in args\n"
+            "assert (args[0] == '--quiet') != (everything or '--tool=none' in args), args\n"
             "assert os.environ.get('SETARCH_SAW') == '-R', 'not run under setarch -R'\n"
             "assert os.environ['LD_PRELOAD'].endswith('entropy.so'), os.environ\n"
             "assert 'RUNNER_NAME' not in os.environ, 'the runner environment reached the counted process'\n"
             "assert os.environ['BSV_SCRIPT_CORPUS'] == '/corpus/seed', os.environ\n"
+            "if '--tool=none' in args:\n"
+            "    assert args[:3] == ['-v', '--tool=none', '--trace-symtab=yes'], args\n"
+            "    assert args[3].startswith('--trace-symtab-patt=*') and args[-2:] == ['--bench', '--list'], args\n"
+            "    print('--1-- Reading syms from ' + args[-3], file=sys.stderr)\n"
+            "    print('--1--    rec(t) [   1]: val 0x401000, sz 16 main', file=sys.stderr)\n"
+            "    print('--1--   rx_map: avma 0x401000 size 8192 foff 4096', file=sys.stderr)\n"
+            "    sys.exit(0)\n"
             "out = [a.split('=', 1)[1] for a in args if a.startswith(('--callgrind-out-file=', '--dhat-out-file='))][0]\n"
             "tool = 'callgrind' if '--tool=callgrind' in args else 'dhat'\n"
-            "assert tool == 'dhat' or '--toggle-collect=*criterion::bencher::*Bencher*::iter*' in args, args\n"
+            "toggles = [a.split('=', 1)[1] for a in args if a.startswith('--toggle-collect=')]\n"
+            "assert tool == 'dhat' or toggles == ([] if everything else ['*criterion::bencher::*Bencher*::iter*']), args\n"
             "assert tool == 'callgrind' or '--num-callers=500' in args, args\n"
             "assert args[-4:-1] == ['--bench', '--test', '--exact'], args\n"
             "row = args[-1]\n"
             "kind = '.batched' if row.startswith('batched') else ''\n"
-            "shutil.copy(f'{root}/{tool}{kind}.fixture', out)\n"
+            "shutil.copy(f'{root}/callgrind.all.fixture' if everything else f'{root}/{tool}{kind}.fixture', out)\n"
+            "print('warning: the debuginfo of the bench could not be read', file=sys.stderr) if everything else None\n"
             "print(f'Testing {row}')\n"
             "print('Success' if row != 'broken' else 'panicked')\n"
             "sys.exit(3 if row == 'exits' else 0)\n",
@@ -379,6 +498,26 @@ class StandInValgrind(unittest.TestCase):
         setarch = fake.parent / "setarch"
         setarch.write_text('#!/bin/sh\n[ "$2" = -R ] || exit 9\nSETARCH_SAW=-R\nexport SETARCH_SAW\nshift 2\nexec "$@"\n', encoding="utf-8")
         setarch.chmod(setarch.stat().st_mode | stat.S_IXUSR)
+        # a stand-in for nm: a symbol of Criterion's frame, and a function folded onto its address
+        nm = fake.parent / "nm"
+        nm.write_text(
+            "#!/bin/sh\n"
+            "echo '0000000000401000 t _RNvCs1_12memory_bench4main'\n"
+            "echo '0000000000402000 t _RINvMNtCs1_9criterion7bencherNtB2_7Bencher4iterE'\n"
+            "echo '0000000000402000 t _RNvCs1_12memory_bench6folded'\n",
+            encoding="utf-8",
+        )
+        nm.chmod(nm.stat().st_mode | stat.S_IXUSR)
+        # a stand-in for readelf, answering each of the three readings by its option
+        for name, text in (("headers", READELF_HEADERS), ("comment", READELF_COMMENT), ("symbols", READELF_SYMBOLS)):
+            (self.root / f"readelf.{name}").write_text(text, encoding="utf-8")
+        readelf = fake.parent / "readelf"
+        readelf.write_text(
+            "#!/bin/sh\n"
+            f'case "$1" in -hlSW) cat {self.root}/readelf.headers ;; -p) cat {self.root}/readelf.comment ;; -sW) cat {self.root}/readelf.symbols ;; *) exit 9 ;; esac\n',
+            encoding="utf-8",
+        )
+        readelf.chmod(readelf.stat().st_mode | stat.S_IXUSR)
         environ = {"RUNNER_NAME": "GitHub Actions 7", "BSV_SCRIPT_CORPUS": "/corpus/seed", "SIDE": "base"}
         self.env = speed_stage1.counted_env(environ, self.root / "scratch" / "entropy.so")
         self.path = os.environ["PATH"]
@@ -417,6 +556,86 @@ class RunRow(StandInValgrind):
         with self.assertRaises(RuntimeError):
             speed_stage1.run_row(self.root, self.root / "x", ROW, scratch, "callgrind", self.env)
 
+    def test_a_row_that_counted_nothing_names_its_own_cause(self) -> None:
+        # the diagnostic: the binary's symbols of the frame (one folded onto its address), and
+        # the row run again collecting everything, read for what the tool could and could not name
+        text = CALLGRIND.replace("summary: 1873", "summary: 0").replace("totals: 1873", "totals: 0")
+        (self.root / "callgrind.fixture").write_text(text, encoding="utf-8")
+        scratch = self.root / "scratch"
+        scratch.mkdir()
+        err = io.StringIO()
+        exe = self.root / "memory_bench-0123456789abcdef"
+        with self.assertRaises(RuntimeError) as raised, redirect_stderr(err):
+            speed_stage1.run_row(self.root, exe, ROW, scratch, "callgrind", self.env)
+        said = str(raised.exception)
+        self.assertIn("counted no instruction inside `*criterion::bencher::*Bencher*::iter*`", said)
+        self.assertIn("the binary's symbols of the frame: 1", said)
+        self.assertIn("0000000000402000 _RINvMNtCs1_9criterion7bencherNtB2_7Bencher4iterE (also named _RNvCs1_12memory_bench6folded)", said)
+        self.assertIn("the row run again collecting everything: exit 0", said)
+        self.assertIn("functions named 3, unnamed (an address in place of a name) 1", said)
+        self.assertIn("functions the toggle `*criterion::bencher::*Bencher*::iter*` matches: 0", said)
+        self.assertIn("  90000 std::rt::lang_start_internal", said)
+        self.assertIn("  warning: the debuginfo of the bench could not be read", said)
+        self.assertIn("DIAGNOSTIC of", err.getvalue())
+        # what settles why the tool names only part of the binary: its layout, its linker, its
+        # function symbols against the functions the tool named under it, the tool's reading
+        # of its symbols, and the file's own symbol at each address the tool could not name
+        self.assertIn("the binary's ELF header, program headers and sections (readelf -hlSW):", said)
+        self.assertIn("  LOAD           0x001000 0x0000000000401000 0x0000000000401000 0x002000 0x002000 R E 0x1000", said)
+        self.assertIn("  [ 1] .text             PROGBITS        0000000000401000 001000 002000 00  AX  0   0 16", said)
+        self.assertIn("the linker and compilers the binary's .comment names: Linker: LLD 20.1.8; rustc version 1.100.1", said)
+        self.assertIn("the binary's defined functions by symbol table: .dynsym 0, .symtab 2", said)
+        self.assertIn("  /runner/target/release/deps/memory_bench-0123456789abcdef (the binary): named 2, unnamed 1", said)
+        self.assertIn("  /usr/lib/x86_64-linux-gnu/libc.so.6: named 1, unnamed 0", said)
+        self.assertIn("  0x401000 (40 instructions): file 0x401000 in .text, _RNvCs1_12memory_bench4main+0x0", said)
+        # the trace's count is every line the stand-in's process wrote: its own three (one a
+        # record) and, on Linux, one line of the loader for each process it starts, since the
+        # stand-in's scratch holds no entropy library to preload (macOS's loader prints none);
+        # so the count is read against the lines the diagnostic prints, not against a figure
+        heading = re.search(r"\(valgrind -v --trace-symtab=yes, exit 0\): (\d+) lines, symbol records \(`rec\(`\) 1; its lines but the records:\n", said)
+        assert heading is not None, said
+        printed = said[heading.end() :].split("\nthe tool's last words:", 1)[0].splitlines()
+        own = [line for line in printed if not line.startswith("  ERROR: ld.so: ")]
+        self.assertEqual(own, [f"  --1-- Reading syms from {exe}", "  --1--   rx_map: avma 0x401000 size 8192 foff 4096"])
+        self.assertEqual(int(heading.group(1)), len(printed) + 1)
+        self.assertIn(f"  --1-- Reading syms from {exe}", said)
+        self.assertIn("  --1--   rx_map: avma 0x401000 size 8192 foff 4096", said)
+        self.assertNotIn("val 0x401000, sz 16 main", said)
+
+    def test_the_diagnostic_is_printed_once_on_demand_and_moves_no_count(self) -> None:
+        tree = self.root / "tree"
+        tree.mkdir()
+        (tree / "Cargo.toml").write_text('[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n', encoding="utf-8")
+        exe = self.root / "script_bench"
+        exe.write_text(f"#!/bin/sh\nprintf '%s: benchmark\\n' '{ROW}' 'batched/row'\n", encoding="utf-8")
+        exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+        output = self.root / "cell" / "script_bench-head.json"
+        argv = ["measure", "--tree", str(tree), "--bench", "script_bench", "--side", "head", "--sha", B]
+        argv += ["--scratch", str(self.root / "scratch"), "--output", str(output)]
+        cells = []
+        for asked in ([], ["--diagnose", "false"], ["--diagnose", "true"]):
+            err = io.StringIO()
+            with (
+                mock.patch.object(speed_stage1, "build", return_value=exe),
+                mock.patch.object(speed_stage1, "build_shim"),
+                mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+                mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(err),
+            ):
+                self.assertEqual(speed_stage1.main(argv + asked), 0)
+            cells.append(json.loads(output.read_text(encoding="utf-8")))
+            said = err.getvalue()
+            if asked != ["--diagnose", "true"]:
+                self.assertNotIn("DIAGNOSTIC", said)
+        self.assertEqual(cells[0], cells[1])
+        self.assertEqual(cells[0], cells[2])
+        self.assertEqual(said.count("DIAGNOSTIC of"), 1, said)
+        self.assertIn(f"DIAGNOSTIC of {ROW!r}: asked for; counted [1873, 1873] instructions inside `*criterion::bencher::*Bencher*::iter*`", said)
+        self.assertIn("the binary's ELF header, program headers and sections (readelf -hlSW):", said)
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            speed_stage1.main(argv + ["--diagnose", "yes"])
+
     def test_a_row_that_did_not_run_once_is_refused(self) -> None:
         scratch = self.root / "scratch"
         scratch.mkdir()
@@ -447,7 +666,7 @@ class RunRow(StandInValgrind):
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(speed_stage1.main(argv), 0)
-        build.assert_called_once_with(tree, "script_bench", 1)
+        build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT)
         shim.assert_called_once_with(self.root / "scratch")
         got = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual((got["bench"], got["side"], got["sha"], got["repeats"]), ("script_bench", "head", B, 3))
@@ -512,7 +731,7 @@ class ReleaseNewRows(StandInValgrind):
         }
         cells = self.root / "cells"
         with (
-            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units: exes[(tree, bench)]),
+            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units, layout: exes[(tree, bench)]),
             mock.patch.object(speed_stage1, "build_shim"),
             mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
             mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
@@ -1473,7 +1692,7 @@ class CodegenUnits(unittest.TestCase):
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(speed_stage1.main(argv), 0)
-            build.assert_called_once_with(tree, "script_bench", 1)
+            build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], 1)
 
     def test_measure_builds_with_one_unit_unless_asked_otherwise(self) -> None:
@@ -1494,7 +1713,7 @@ class CodegenUnits(unittest.TestCase):
                     redirect_stdout(io.StringIO()),
                 ):
                     self.assertEqual(speed_stage1.main(argv), 0)
-                build.assert_called_once_with(tree, "script_bench", expected)
+                build.assert_called_once_with(tree, "script_bench", expected, speed_stage1.DEFAULT_LINK_LAYOUT)
                 self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], expected)
 
     def test_the_workflow_builds_with_one_unit_by_default(self) -> None:
@@ -1562,6 +1781,136 @@ class CodegenUnits(unittest.TestCase):
         # the word is no setting of the script's own: only the workflow reads it
         with self.assertRaises(ValueError):
             speed_stage1.codegen_units(MANIFEST_WORD)
+
+
+class LinkLayout(unittest.TestCase):
+    """How the counted bench build is linked: one setting on every side, recorded in the cell,
+    and cells of two settings refused by name."""
+
+    def tree(self, folder: str) -> tuple[Path, Path]:
+        tree = Path(folder)
+        (tree / "Cargo.toml").write_text('[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n', encoding="utf-8")
+        exe = tree / "script_bench"
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+        return tree, exe
+
+    def test_each_setting_adds_its_flags_after_the_job_s_and_unchanged_adds_none(self) -> None:
+        # the system linker by default: every side of the hosted runs of 2026-12-10 under it counted
+        self.assertEqual(speed_stage1.DEFAULT_LINK_LAYOUT, "system-linker")
+        self.assertEqual(
+            {name: flags for name, (flags, _) in speed_stage1.LINK_LAYOUTS.items()},
+            {
+                "system-linker": ["-C", "linker-features=-lld"],
+                "unchanged": [],
+            },
+        )
+        plain = {"PATH": "/bin"}
+        self.assertEqual(speed_stage1.build_env(plain, 1, "unchanged"), {"PATH": "/bin", speed_stage1.CODEGEN_UNITS_ENV: "1"})
+        self.assertEqual(speed_stage1.build_env(plain, 1), speed_stage1.build_env(plain, 1, "unchanged"))
+        self.assertEqual(speed_stage1.build_env(plain, None, "system-linker")["RUSTFLAGS"], "-C linker-features=-lld")
+        kept = speed_stage1.build_env({"RUSTFLAGS": "-C target-cpu=x86-64"}, None, "system-linker")
+        self.assertEqual(kept["RUSTFLAGS"], "-C target-cpu=x86-64 -C linker-features=-lld")
+        encoded = speed_stage1.build_env({"CARGO_ENCODED_RUSTFLAGS": "-Cdebuginfo=0"}, None, "system-linker")
+        self.assertEqual(
+            encoded["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"),
+            ["-Cdebuginfo=0", "-C", "linker-features=-lld"],
+        )
+        self.assertNotIn("RUSTFLAGS", encoded)
+        self.assertEqual(speed_stage1.build_env({"RUSTFLAGS": "-C x"}, None, "unchanged")["RUSTFLAGS"], "-C x")
+
+    def test_build_hands_cargo_the_layout_on_both_sides_alike(self) -> None:
+        artifact = json.dumps({"reason": "compiler-artifact", "target": {"name": "script_bench", "kind": ["bench"]}, "executable": "/x/script_bench"})
+        for layout in speed_stage1.LINK_LAYOUTS:
+            with (
+                self.subTest(layout=layout),
+                mock.patch.dict(os.environ, {"RUSTFLAGS": ""}),
+                mock.patch.object(speed_stage1.subprocess, "run", return_value=mock.Mock(stdout=artifact + "\n")) as run,
+            ):
+                os.environ.pop("CARGO_ENCODED_RUSTFLAGS", None)
+                for tree in (Path("a"), Path("b")):
+                    speed_stage1.build(tree, "script_bench", 1, layout)
+                flags = [call.kwargs["env"].get("RUSTFLAGS", "").split() for call in run.call_args_list]
+                self.assertEqual(flags, [speed_stage1.LINK_LAYOUTS[layout][0]] * 2)
+
+    def test_measure_links_by_the_default_unless_asked_and_records_the_setting(self) -> None:
+        for given, expected in (([], "system-linker"), (["--link-layout", "system-linker"], "system-linker"), (["--link-layout", "unchanged"], "unchanged")):
+            with self.subTest(given=given), tempfile.TemporaryDirectory() as folder:
+                tree, exe = self.tree(folder)
+                output = tree / "cell.json"
+                argv = ["measure", "--tree", str(tree), "--bench", "script_bench", "--side", "base", "--sha", A]
+                argv += ["--scratch", str(tree / "scratch"), "--output", str(output), *given]
+                with (
+                    mock.patch.object(speed_stage1, "build", return_value=exe) as build,
+                    mock.patch.object(speed_stage1, "build_shim"),
+                    mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(speed_stage1.main(argv), 0)
+                build.assert_called_once_with(tree, "script_bench", 1, expected)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["link_layout"], expected)
+
+    def test_measure_refuses_a_setting_it_does_not_know(self) -> None:
+        argv = ["measure", "--tree", ".", "--bench", "script_bench", "--side", "base", "--sha", A, "--output", "x.json"]
+        # `separate-segments` among them: every side of the hosted runs linked so counted nothing
+        for bad in ("", "lld", "System-Linker", "separate-segments", "separate-loadable-segments"):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                speed_stage1.main([*argv, "--link-layout", bad])
+
+    def test_cells_of_two_layouts_are_refused_in_words_that_name_them(self) -> None:
+        one = [cell(side, UNCHANGED, link_layout="system-linker") for side in speed_stage1.SIDES]
+        result = speed_stage1.compare(one, A, B, ["script_bench"], [])
+        self.assertEqual((result["refused"], result["link_layout"]), ([], ["system-linker"]))
+        self.assertEqual(
+            speed_stage1.layout_heading(result),
+            "Linked with the link layout system-linker (the system linker) on every side.",
+        )
+        mixed = [
+            cell("base", UNCHANGED, link_layout="unchanged"),
+            cell("head", UNCHANGED, link_layout="system-linker"),
+            cell("again", UNCHANGED, link_layout="unchanged"),
+        ]
+        refused = speed_stage1.compare(mixed, A, B, ["script_bench"], [])
+        self.assertEqual(
+            refused["refused"],
+            ["the cells were linked under more than one link layout: system-linker (the system linker), unchanged (the build's own layout)"],
+        )
+        self.assertEqual(
+            speed_stage1.layout_heading(refused),
+            "Linked under more than one link layout: system-linker (the system linker), unchanged (the build's own layout).",
+        )
+        # a cell that names no layout was written before the setting: linked unchanged
+        older = [cell(side, UNCHANGED) for side in speed_stage1.SIDES]
+        self.assertEqual(speed_stage1.compare(older, A, B, ["script_bench"], [])["link_layout"], ["unchanged"])
+        against = [cell("base", UNCHANGED), cell("head", UNCHANGED, link_layout="system-linker"), cell("again", UNCHANGED)]
+        self.assertEqual(
+            speed_stage1.compare(against, A, B, ["script_bench"], [])["refused"],
+            ["the cells were linked under more than one link layout: system-linker (the system linker), unchanged (the build's own layout)"],
+        )
+        self.assertIsNone(speed_stage1.layout_heading(speed_stage1.compare([], A, B, [], [])))
+
+    def test_compare_prints_the_layout_beside_its_heading(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cells = Path(folder) / "cells"
+            cells.mkdir()
+            for side in speed_stage1.SIDES:
+                (cells / f"script_bench-{side}.json").write_text(json.dumps(cell(side, UNCHANGED, codegen_units=1, link_layout="system-linker")), encoding="utf-8")
+            argv = ["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]', "--output", str(Path(folder) / "stage1.json")]
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(speed_stage1.main(argv), 0)
+            lines = out.getvalue().splitlines()
+            self.assertEqual(lines[:2], ["Built with the bench profile's codegen units set to 1 on every side.", "Linked with the link layout system-linker (the system linker) on every side."])
+
+    def test_the_workflow_offers_the_script_s_settings_and_hands_measure_its_input(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        block = workflow.split("      link_layout:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+        self.assertIn("        type: choice", block)
+        self.assertIn(f"        default: {speed_stage1.DEFAULT_LINK_LAYOUT}", block)
+        options = [line.strip()[2:] for line in block if line.startswith("          - ")]
+        self.assertEqual(options, list(speed_stage1.LINK_LAYOUTS))
+        self.assertIn("      LINK_LAYOUT: ${{ inputs.link_layout }}\n", workflow)
+        self.assertIn('--link-layout "$LINK_LAYOUT"', workflow)
 
 
 if __name__ == "__main__":

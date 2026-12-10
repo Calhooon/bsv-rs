@@ -60,7 +60,11 @@ pair of commits of a refactor that changes no behaviour read
 leaves it (run 48353057313) and
 `rows 185 moved 8 faster 0 slower 0 new 0 removed 0` under one unit (run
 48353136983), the slower row a loop the change did not name, moved by the
-crate's split into units. A is
+crate's split into units. Every side's bench is linked by one layout too, the
+input `link_layout`, by default the system's linker, which acts on the link
+alone (`benches/README.md`, which names the runs: under the build's own
+layout a side's bench binary is read or not by how that build happens to be
+laid out, and under the system's linker every side was read). A is
 counted a second time, A', on a runner of its own. The artifact `stage1`
 holds `stage1.json`: every row's counts on A, B and A', the rows whose counts
 moved and those of them the `rows` input does not claim, the rows whose counts

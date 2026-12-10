@@ -631,7 +631,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 92] = [
+const TRIGGERS: [(&str, &str, &str); 100] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -881,8 +881,48 @@ const TRIGGERS: [(&str, &str, &str); 92] = [
     ),
     (
         "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/diagnose/default",
+        "false",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/diagnose/required",
+        "false",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/diagnose/type",
+        "boolean",
+    ),
+    (
+        "speed-stage1.yml",
         "on/workflow_dispatch/inputs/head/required",
         "true",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/link_layout/default",
+        "system-linker",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/link_layout/options/[0]",
+        "system-linker",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/link_layout/options/[1]",
+        "unchanged",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/link_layout/required",
+        "false",
+    ),
+    (
+        "speed-stage1.yml",
+        "on/workflow_dispatch/inputs/link_layout/type",
+        "choice",
     ),
     (
         "speed-stage1.yml",
@@ -1155,7 +1195,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 637] = [
+static EXPRESSIONS: [(&str, &str, &str); 639] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1712,6 +1752,8 @@ static EXPRESSIONS: [(&str, &str, &str); 637] = [
     ("speed-stage1.yml", "jobs/counts/env/BSV_SCRIPT_CORPUS", "${{ github.workspace }}"),
     ("speed-stage1.yml", "jobs/counts/env/CARGO_TARGET_DIR", "${{ github.workspace }}"),
     ("speed-stage1.yml", "jobs/counts/env/CODEGEN_UNITS", "${{ inputs.codegen_units }}"),
+    ("speed-stage1.yml", "jobs/counts/env/DIAGNOSE", "${{ inputs.diagnose && 'true' || 'false' }}"),
+    ("speed-stage1.yml", "jobs/counts/env/LINK_LAYOUT", "${{ inputs.link_layout }}"),
     ("speed-stage1.yml", "jobs/counts/env/SHA", "${{ matrix.side == 'head' && needs.plan.outputs.head || needs.plan.outputs.base }}"),
     ("speed-stage1.yml", "jobs/counts/env/SIDE", "${{ matrix.side }}"),
     ("speed-stage1.yml", "jobs/counts/if", "${{ needs.plan.outputs.count != '0' }}"),
