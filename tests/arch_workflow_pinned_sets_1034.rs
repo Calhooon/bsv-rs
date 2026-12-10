@@ -872,7 +872,7 @@ const TRIGGERS: [(&str, &str, &str); 92] = [
     (
         "speed-stage1.yml",
         "on/workflow_dispatch/inputs/codegen_units/default",
-        "",
+        "1",
     ),
     (
         "speed-stage1.yml",

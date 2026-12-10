@@ -81,12 +81,20 @@ default. The script's tests hold the table and the manifest to each other
 manifest lacks).
 
 The counts build each side with `cargo bench --no-run --features wallet` under
-the bench profile the commit's manifest sets. A dispatch with
-`-f codegen_units=1` builds both sides with one codegen unit for the bench
-profile instead (`CARGO_PROFILE_BENCH_CODEGEN_UNITS`), so a row whose count
-moves with how the compiler splits the crate into units can be read again with
-that split out of the way; the comparison's heading names the build it read,
-and cells built with two settings are refused. `python3 -B
+the bench profile with one codegen unit (`CARGO_PROFILE_BENCH_CODEGEN_UNITS`,
+the input `codegen_units`, `1` by default for a pull request's counts and a
+release's alike), so a row's count does not move with how the compiler splits
+the crate into units (`docs/SPEED-LOOP.md`, "The rule", names the two runs that
+showed it). A dispatch with the word `manifest`, `-f codegen_units=manifest`,
+counts both sides as each commit's manifest sets the profile, as the counts
+were built before, and one with another number builds both sides with it; `16`
+is not the build of before, as the compiler merges its small units only when
+no number is given. An empty value, `-f codegen_units=`, is not that build
+either: a dispatch that sends the input empty is given its default, one unit
+(run 48417059542, sent so, read `Built with the bench profile's codegen units
+set to 1 on every side.`). The plan takes a whole number from 1 to 256 or that
+word and refuses anything else. The comparison's heading names the build it
+read, and cells built with two settings are refused. `python3 -B
 .github/scripts/speed_stage1.py verdict stage1.json` prints the run's one
 line, `rows <n> moved <n> faster <n> slower <n> new <n> removed <n>`, by the
 rule of `docs/SPEED-LOOP.md`, and names each slower row; a run that counted no

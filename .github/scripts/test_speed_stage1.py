@@ -23,6 +23,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 import speed_stage1  # noqa: E402
 
+# The workflow the script's counts are run by, and the word its `codegen_units` input takes for
+# the build as each commit's manifest sets it.
+WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "speed-stage1.yml"
+MANIFEST_WORD = "manifest"
+
 ROOT = speed_stage1.ROOT
 A = "a" * 40
 B = "b" * 40
@@ -442,7 +447,7 @@ class RunRow(StandInValgrind):
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(speed_stage1.main(argv), 0)
-        build.assert_called_once_with(tree, "script_bench", None)
+        build.assert_called_once_with(tree, "script_bench", 1)
         shim.assert_called_once_with(self.root / "scratch")
         got = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual((got["bench"], got["side"], got["sha"], got["repeats"]), ("script_bench", "head", B, 3))
@@ -1434,7 +1439,22 @@ class CodegenUnits(unittest.TestCase):
         plain = speed_stage1.compare([cell("base", UNCHANGED), cell("head", UNCHANGED), cell("again", UNCHANGED)], A, B, ["script_bench"], [])
         self.assertEqual(speed_stage1.build_heading(plain), "Built with the bench profile as each commit's manifest sets it.")
         mixed = speed_stage1.compare([cell("base", UNCHANGED, codegen_units=1), cell("head", UNCHANGED), cell("again", UNCHANGED, codegen_units=1)], A, B, ["script_bench"], [])
-        self.assertTrue(any("codegen_units" in r for r in mixed["refused"]), mixed["refused"])
+        self.assertEqual(
+            mixed["refused"],
+            ["the cells were built under more than one setting of the bench profile's codegen units: 1, as each commit's manifest sets it"],
+        )
+
+    def test_the_heading_names_no_build_it_did_not_read(self) -> None:
+        empty = speed_stage1.compare([], A, B, [], [])
+        self.assertEqual(speed_stage1.build_heading(empty), "No cell was read: the run names no build.")
+        for units, named in ((None, "1, as each commit's manifest sets it"), (16, "1, 16")):
+            with self.subTest(units=units):
+                cells = [cell("base", UNCHANGED, codegen_units=1), cell("head", UNCHANGED, codegen_units=units), cell("again", UNCHANGED, codegen_units=1)]
+                mixed = speed_stage1.compare(cells, A, B, ["script_bench"], [])
+                self.assertEqual(
+                    speed_stage1.build_heading(mixed),
+                    f"Built with more than one setting of the bench profile's codegen units: {named}.",
+                )
 
     def test_measure_passes_the_setting_to_the_build(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -1455,6 +1475,93 @@ class CodegenUnits(unittest.TestCase):
                 self.assertEqual(speed_stage1.main(argv), 0)
             build.assert_called_once_with(tree, "script_bench", 1)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], 1)
+
+    def test_measure_builds_with_one_unit_unless_asked_otherwise(self) -> None:
+        for given, expected in (([], 1), (["--codegen-units", "16"], 16), (["--codegen-units", ""], None)):
+            with self.subTest(given=given), tempfile.TemporaryDirectory() as folder:
+                tree = Path(folder)
+                (tree / "Cargo.toml").write_text('[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n', encoding="utf-8")
+                exe = tree / "script_bench"
+                exe.write_text("#!/bin/sh\n", encoding="utf-8")
+                exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+                output = tree / "cell.json"
+                argv = ["measure", "--tree", str(tree), "--bench", "script_bench", "--side", "base", "--sha", A]
+                argv += ["--scratch", str(tree / "scratch"), "--output", str(output), *given]
+                with (
+                    mock.patch.object(speed_stage1, "build", return_value=exe) as build,
+                    mock.patch.object(speed_stage1, "build_shim"),
+                    mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(speed_stage1.main(argv), 0)
+                build.assert_called_once_with(tree, "script_bench", expected)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], expected)
+
+    def test_the_workflow_builds_with_one_unit_by_default(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        block = workflow.split("      codegen_units:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("        default: '1'", block.splitlines())
+        self.assertEqual(speed_stage1.DEFAULT_CODEGEN_UNITS, "1")
+
+    def test_the_heading_of_lost_cells_claims_no_build(self) -> None:
+        # the count jobs ran and no cell arrived: a bench may have been built, so the heading
+        # says what was read and nothing of what was built
+        lost = speed_stage1.compare([], A, B, ["script_bench"], [])
+        self.assertEqual(lost["refused"], [f"script_bench on {side}: 0 cells, not one" for side in speed_stage1.SIDES])
+        self.assertEqual(speed_stage1.build_heading(lost), "No cell was read: the run names no build.")
+        self.assertNotIn("built", speed_stage1.build_heading(lost))
+
+    def workflow_shell(self, opens: str, ends: str) -> str:
+        """The workflow's shell from its one line that opens with `opens` and names the input's
+        variable to the next line that ends with `ends`, each line less its indent."""
+        lines = [line.strip() for line in WORKFLOW.read_text(encoding="utf-8").splitlines()]
+        opening = [at for at, line in enumerate(lines) if line.startswith(opens) and '"$CODEGEN_UNITS"' in line]
+        self.assertEqual(len(opening), 1, opens)
+        closing = [at for at, line in enumerate(lines) if at >= opening[0] and line.endswith(ends)]
+        self.assertTrue(closing, ends)
+        return "\n".join(lines[opening[0] : closing[0] + 1])
+
+    def dispatched(self, shell: str, value: str) -> subprocess.CompletedProcess[str]:
+        """The workflow's shell run under bash, as its steps run it, for one value of the input."""
+        return subprocess.run(
+            ["bash", "-c", "set -euo pipefail\n" + shell],
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "CODEGEN_UNITS": value},
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_the_workflow_takes_a_number_or_the_word_and_nothing_else(self) -> None:
+        check = self.workflow_shell("[[ ", "exit 1; }")
+        for value in (MANIFEST_WORD, "1", "2", "16", "99", "100", "256"):
+            with self.subTest(taken=value):
+                ran = self.dispatched(check, value)
+                self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+        # an input sent empty never reaches the check (the dispatch is given the default), and
+        # the check takes no empty value for the manifest's build
+        for value in ("", "0", "257", "999", "1000", "01", "-1", "1.5", " 1", "1 ", "1\n", "16 units", "Manifest", "MANIFEST", "manifest ", "manifests", "as the manifest sets it", "none", "default"):
+            with self.subTest(refused=value):
+                ran = self.dispatched(check, value)
+                self.assertEqual(ran.returncode, 1)
+                self.assertEqual(
+                    ran.stderr,
+                    f"::error::codegen_units `{value}` is neither a whole number from 1 to 256 nor the word `{MANIFEST_WORD}`\n",
+                )
+
+    def test_the_workflow_hands_measure_an_empty_setting_for_the_word(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('--codegen-units "$units"', workflow)
+        self.assertNotIn('--codegen-units "$CODEGEN_UNITS"', workflow)
+        hand = self.workflow_shell("units=", "fi") + '\nprintf "%s" "$units"'
+        for value, setting, built in ((MANIFEST_WORD, "", None), ("1", "1", 1), ("16", "16", 16), ("256", "256", 256)):
+            with self.subTest(value=value):
+                ran = self.dispatched(hand, value)
+                self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, setting, ""))
+                # what `measure` builds for the setting it is handed
+                self.assertEqual(speed_stage1.codegen_units(ran.stdout), built)
+        # the word is no setting of the script's own: only the workflow reads it
+        with self.assertRaises(ValueError):
+            speed_stage1.codegen_units(MANIFEST_WORD)
 
 
 if __name__ == "__main__":
