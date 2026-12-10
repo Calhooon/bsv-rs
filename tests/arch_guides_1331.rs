@@ -74,9 +74,9 @@ const LARGER: &[(&str, usize, &str)] = &[
     ),
     (
         "tests/CLAUDE.md",
-        144 * 1024,
-        "the integration tests' guide carries the notes of every test binary beside the \
-         rows of `tests/rows/`",
+        138_785 + 4_096,
+        "the integration tests' guide carries the vector tables and the notes a binary's row \
+         does not hold, beside the rows of `tests/rows/`",
     ),
 ];
 
