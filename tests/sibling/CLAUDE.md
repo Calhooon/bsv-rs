@@ -62,8 +62,9 @@ passes here (the review's witness: the default mode's shift-count bound at
 
 ## When it runs: always
 
-The job (`ci.yml`'s `sibling`) runs on a pull request into beta, a push to beta, every
-dispatch and a tag's call, and on every one of them it builds the harness and judges: there
+The job (`ci.yml`'s `sibling`) runs on every dispatch and a tag's call (a pull request into
+beta and a push to beta ran it too while there were two lines; `ci.yml` runs on `main` alone
+since #1357), and on every one of them it builds the harness and judges: there
 is no reach filter (#853's fold, the captain's ruling of 2026-11-10). A list of paths decided
 whether the PR's first head judged anything, and the reads found it missed `src/lib.rs`,
 `build.rs` and a file renamed out of a listed path, and that no list can see a dependency's
@@ -115,14 +116,13 @@ only when `RELEASING.md` step 16's precondition holds, and never on `beta` (`REL
 25, by the comment of 2026-12-01 on issue #97), so until then the sentence above stays true of
 what a merge needs.
 
-Nor is `sibling`, the `ci.yml` job's own context, in beta's protection yet. Read live on
+Nor was `sibling`, the `ci.yml` job's own context, ever in beta's protection. Read live on
 2026-11-14 (`gh api repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq
 '{strict, checks}'`): `strict: true` and five contexts (`Test Suite (ubuntu-latest, stable)`,
 the context of the job that held `beta` to carry `main`, since removed (#1357), `semver`, `lint`,
-`checks`), none of them `sibling` or the App's. The job runs
-and judges on every pull request into beta, and a red one blocks no merge until the PATCH;
-`REQUIRED_ON_BETA` in `tests/arch_ci_pr_runs_the_required_set.rs` lists `sibling` ahead of it
-and says so (#97's comment of 2026-11-14, fact 1).
+`checks`), none of them `sibling` or the App's. The job ran and judged on every pull request
+into beta while there were two lines, a red one blocking no merge (#97's comment of 2026-11-14,
+fact 1); since #1357 no pull request runs it, and no protection names its context.
 
 ## column.json
 

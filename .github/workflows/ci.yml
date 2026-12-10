@@ -11,7 +11,7 @@ on:
   # and a landing is up to date with it), so a run on its push judged that tree twice;
   # tests/arch_ci_pr_runs_the_required_set.rs derives the list from the cache steps
   push:
-    branches: [main, beta]
+    branches: [main]
     paths:
       - Cargo.toml
       - Cargo.lock
@@ -24,7 +24,7 @@ on:
       - tests/sibling/PIN
       - .github/workflows/ci.yml
   pull_request:
-    branches: [main, beta]
+    branches: [main]
   # a pull request queued for main is tested once more as a group of the queue: the line's tip,
   # the pull requests queued ahead of it and itself, on a branch under gh-readonly-queue/main/;
   # every check of main's required set answers on the group, or the queue cannot merge it (the
@@ -54,7 +54,7 @@ permissions:
 # The required set, nothing more (the owner's word of 2026-10-26 for a pull request, of
 # 2026-10-27 for a push): a pull request runs exactly the required contexts of its base line's
 # protection (and the jobs `dependents` needs to decide), one test cell, `lint` and `checks`
-# among them; a push to beta or main runs the same set for its line, less the job that reads a
+# among them; a push to main runs the same set, less the job that reads a
 # pull request (`semver`), plus the seed of `semver`'s tool cache (#696), which
 # judges nothing; a push runs only when it changes a file the caches are keyed on (the `push`
 # trigger's paths). A scheduled run, twice a day on main, runs a push to main's set less
@@ -71,9 +71,10 @@ permissions:
 # `a8-read-in-place` on), machete.yml, docs.yml (actionlint, which the `workflows` step of
 # `checks` also runs, #1340).
 # Documentation judges the commit
-# and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
+# and joins the required set (#515, decided on 2026-10-30), a step of
 # `checks` since the small gates were bundled (docs/lanes/ci-speed-2.md).
-# Each condition is on the event and the refs, so the one file serves both lines;
+# Each condition is on the event and the refs; `main` is the only line (#1357), so no trigger
+# names another branch and no condition reads another line's ref;
 # tests/arch_ci_pr_runs_the_required_set.rs pins
 # the exact set for every event.
 #
@@ -90,13 +91,14 @@ env:
   RUSTFLAGS: -Dwarnings
 
 jobs:
-  # dependents is required on main alone: a pull request into beta and a push to beta skip the
-  # three jobs; a dispatch on any line and a tag's call run them
+  # dependents is required on main: a pull request into main, a group of its merge queue, a
+  # push to main, a dispatch on any branch and a tag's call run the three jobs; a scheduled run
+  # skips them
   dependents-plan:
     name: Plan pinned dependents
     if: >-
       github.base_ref == 'main' ||
-      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))
+      (github.event_name != 'pull_request' && github.event_name != 'schedule')
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -213,7 +215,7 @@ jobs:
     needs: [dependents-plan, dependent-check]
     if: >-
       always() && (github.base_ref == 'main' ||
-      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta')))
+      (github.event_name != 'pull_request' && github.event_name != 'schedule'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -684,7 +686,7 @@ jobs:
           shared-key: test-suite
           cache-bin: "false"
           cache-on-failure: "true"
-          save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main')) }}
+          save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') }}
 
       - name: Install cargo-nextest
         if: steps.plan.outputs.build == 'true'
@@ -1161,8 +1163,8 @@ jobs:
           python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
 
-      # the node oracle's judge and its harness (#97): sibling_judge.py, which will judge a pull
-      # request's raw sibling output from beta's files, and sibling_harness.py, on hermetic
+      # the node oracle's judge and its harness (#97): sibling_judge.py, which judges a pull
+      # request's raw sibling output from the judge's line's files, and sibling_harness.py, on hermetic
       # fixtures (no network; a fake of the one GitHub class; git objects built in a temporary
       # directory), on every pull request: the `sibling` job runs the harness's tests too, but
       # no protection names it and no job ran the judge's
@@ -1445,15 +1447,16 @@ jobs:
   # verdict the node's specification column's, a divergence the sibling's rules table explains
   # refused as an unexplained one is (no waiver, no explained row); REASONS, this crate's words
   # per entry against tests/sibling/column.json, recorded from this tree (a reason changed on
-  # purpose changes the column in the same commit). Beta's line and every dispatch and tag; a
-  # pull request into main and a push to main do not run it (fixes are born on beta). It builds
-  # and judges on every such event, with no reach filter (a path list cannot see a dependency's
+  # purpose changes the column in the same commit). Every dispatch and a tag's call; a pull
+  # request, a group of main's merge queue, a push to main and a scheduled run do not run it (a
+  # pull request into main and a group are judged by sibling-run.yml's stage R and the App's
+  # check). It builds and judges on every such event, with no reach filter (a path list cannot see a dependency's
   # release, and no Cargo.lock is tracked): about 1m7s on GitHub, its step 46 s cold.
   # The manual: tests/sibling/CLAUDE.md.
   sibling:
     name: sibling
     if: >-
-      (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&
+      github.event_name != 'pull_request' && github.event_name != 'merge_group' &&
       github.event_name != 'schedule' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
@@ -1512,12 +1515,14 @@ jobs:
         with:
           toolchain: 1.95.0
 
+      # saved by a dispatch on main (the nightly's, the weekly's), in main's scope, where a tag's
+      # call and a later dispatch restore it
       - name: Cache the harness's build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: sibling
           workspaces: sibling/harness -> ../../sibling-target
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/beta' }}
+          save-if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
       - name: sibling
         shell: bash

@@ -209,6 +209,174 @@ fn no_job_holds_a_pull_request_into_main_to_beta_1357() {
     }
 }
 
+/// What a workflow's text (`name` its file's name) says of a second line (#1357), each a refusal
+/// naming its line: a `beta` branch in a trigger's `branches:` (a flow list or a block list under
+/// the `on:` key, the list's items indented below the key or at its own indent), and, on every
+/// line outside a comment, a condition or an expression that reads `beta`'s ref
+/// (`refs/heads/beta`) or compares a ref or a base with `'beta'`. The Rust toolchain named
+/// `beta` in `ci.yml`'s test matrix is no line and is not read (it is written `"beta"` inside a
+/// JSON list), nor is a matrix value `beta` outside the `on:` key.
+fn second_line_refusals(name: &str, ci: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut in_on = false;
+    let mut in_branches: Option<usize> = None;
+    for (n, line) in ci.lines().enumerate() {
+        let at = n + 1;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let code = line.split(" # ").next().unwrap_or(line);
+        let trimmed = code.trim();
+        if indent == 0 {
+            in_on = trimmed == "on:";
+            in_branches = None;
+            continue;
+        }
+        let words = |text: &str| -> bool {
+            text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .any(|w| w == "beta")
+        };
+        if in_on {
+            if let Some(depth) = in_branches {
+                if indent >= depth && trimmed.starts_with('-') {
+                    if words(trimmed) {
+                        errors.push(format!(
+                            "{name}:{at}: a trigger names the branch beta: `{trimmed}`"
+                        ));
+                    }
+                    continue;
+                }
+                in_branches = None;
+            }
+            if let Some(value) = trimmed.strip_prefix("branches:") {
+                if value.trim().is_empty() {
+                    in_branches = Some(indent);
+                } else if words(value) {
+                    errors.push(format!(
+                        "{name}:{at}: a trigger names the branch beta: `{trimmed}`"
+                    ));
+                }
+            }
+        }
+        if code.contains("refs/heads/beta") || code.contains("'beta'") {
+            errors.push(format!(
+                "{name}:{at}: a condition reads beta's ref: `{trimmed}`"
+            ));
+        }
+    }
+    errors
+}
+
+/// One line (#1357): `ci.yml` runs on a pull request into `main` and a push to `main` alone, and
+/// no condition, cache rule or expression of it reads `beta`'s ref, so no job of it serves a
+/// second line. The plants are the forms the file held before: `[main, beta]` on both triggers,
+/// a block list, the dependents' and the cache's `refs/heads/beta`, and the `sibling` job's
+/// `github.base_ref == 'beta'`.
+#[test]
+fn ci_yml_runs_on_main_alone_and_reads_no_ref_of_a_second_line_1357() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(second_line_refusals("ci.yml", &ci), Vec::<String>::new());
+    assert_eq!(
+        ci.matches("    branches: [main]\n").count(),
+        3,
+        "push, pull_request, merge_group"
+    );
+    let plant = |old: &str, new: &str| {
+        assert_eq!(ci.matches(old).count(), 1, "the plant's site: {old}");
+        second_line_refusals("ci.yml", &ci.replacen(old, new, 1))
+    };
+    for (old, new, refused) in [
+        (
+            "  push:\n    branches: [main]\n",
+            "  push:\n    branches: [main, beta]\n",
+            "a trigger names the branch beta: `branches: [main, beta]`",
+        ),
+        (
+            "  pull_request:\n    branches: [main]\n",
+            "  pull_request:\n    branches: [main, beta]\n",
+            "a trigger names the branch beta: `branches: [main, beta]`",
+        ),
+        (
+            "  pull_request:\n    branches: [main]\n",
+            "  pull_request:\n    branches:\n      - main\n      - beta\n",
+            "a trigger names the branch beta: `- beta`",
+        ),
+        (
+            "  pull_request:\n    branches: [main]\n",
+            "  pull_request:\n    branches:\n    - main\n    - beta\n",
+            "a trigger names the branch beta: `- beta`",
+        ),
+        (
+            "      (github.event_name != 'pull_request' && github.event_name != 'schedule')\n    runs-on",
+            "      (github.event_name != 'pull_request' && github.event_name != 'schedule' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta'))\n    runs-on",
+            "a condition reads beta's ref: `(github.event_name != 'pull_request'",
+        ),
+        (
+            "&& github.ref == 'refs/heads/main') }}",
+            "&& (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main')) }}",
+            "a condition reads beta's ref: `save-if: ",
+        ),
+        (
+            "      github.event_name != 'pull_request' && github.event_name != 'merge_group' &&\n",
+            "      (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&\n",
+            "a condition reads beta's ref: `(github.event_name != 'pull_request' || github.base_ref == 'beta')",
+        ),
+    ] {
+        let errors = plant(old, new);
+        assert_eq!(errors.len(), 1, "{new}: {errors:?}");
+        assert!(errors[0].contains(refused), "{new}: {errors:?}");
+    }
+    // the toolchain named `beta` in a JSON list, and a comment that names the branch, are no line
+    assert!(ci.contains("'[\"stable\", \"beta\"]'"));
+    assert!(second_line_refusals("ci.yml", "on:\n  push:\n    branches: [main] # not beta\njobs:\n  a:\n    # refs/heads/beta\n    runs-on: x\n").is_empty());
+}
+
+/// One line (#1357), over every workflow: no workflow under `.github/workflows` but the judge's
+/// two (`is_the_judges`, the judge's own change reads them) names `beta` in a trigger's
+/// `branches:` or reads `beta`'s ref in a condition (a `push` or `pull_request` trigger with no
+/// `branches:` filter is not read here; none of these workflows holds one).
+/// The plant is the form `proof.yml` held before: a pull request into `main` or `beta`.
+#[test]
+fn no_workflow_but_the_judges_runs_on_an_event_of_a_second_line_1357() {
+    let workflows: Vec<(String, String)> = every_workflow_1340()
+        .into_iter()
+        .filter(|(path, _)| !is_the_judges(path))
+        .collect();
+    assert!(workflows
+        .iter()
+        .any(|(path, _)| path.ends_with("/proof.yml")));
+    assert!(workflows.iter().any(|(path, _)| path.ends_with("/ci.yml")));
+    let refusals = |files: &[(String, String)]| -> Vec<String> {
+        files
+            .iter()
+            .flat_map(|(path, text)| second_line_refusals(path, text))
+            .collect()
+    };
+    assert_eq!(refusals(&workflows), Vec::<String>::new());
+    let planted: Vec<(String, String)> = workflows
+        .iter()
+        .map(|(path, text)| {
+            if path.ends_with("/proof.yml") {
+                let old = "  pull_request:\n    branches: [main]\n";
+                assert_eq!(text.matches(old).count(), 1, "the plant's site in {path}");
+                let new = "  pull_request:\n    branches: [main, beta]\n";
+                (path.clone(), text.replacen(old, new, 1))
+            } else {
+                (path.clone(), text.clone())
+            }
+        })
+        .collect();
+    let errors = refusals(&planted);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with(".github/workflows/proof.yml:")
+            && errors[0].ends_with("a trigger names the branch beta: `branches: [main, beta]`"),
+        "{errors:?}"
+    );
+}
+
 /// The judge's own files under `.github` (#97): its two workflows and every script whose path
 /// below `.github/scripts/` has `sibling_` in a part, as the judge's class rule reads them. They
 /// change in a pull request of the judge alone, so they are read apart here.

@@ -16,7 +16,7 @@ name: proof
 # docs/RATCHETS.md, "The proofs for a lint slice or a function cut".
 on:
   pull_request:
-    branches: [main, beta]
+    branches: [main]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
