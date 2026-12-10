@@ -61,7 +61,8 @@ impl AsyncStreamVerifier {
             last_spend: None,
             verdict: None,
             unfolded: None,
-            remainder: None,
+            chunk: None,
+            chunk_at: 0,
             boundary,
         }
     }
@@ -141,6 +142,11 @@ impl AsyncStreamVerifier {
     /// verdict (#1512). A retryable error (the source or the header lookup
     /// failed) is not a verdict: `run` may be driven again on the same
     /// verifier and source, and the reading resumes at the byte it paused on.
+    /// A `run` future dropped mid-fold (a caller's timeout around a slow
+    /// header host, say) resumes the same way when `run` is driven again on
+    /// the same verifier: the element it was folding and the chunk's read
+    /// offset are held before the fold is awaited, so a re-drive re-folds that
+    /// element and reads on, never skipping it (bsv-rs#1547).
     pub async fn run<S: AsyncByteSource>(
         &mut self,
         source: &mut S,
@@ -150,19 +156,18 @@ impl AsyncStreamVerifier {
         if let Some(verdict) = &self.verdict {
             return Ok(verdict.clone());
         }
-        // A release a retryable error paused (the inner release below, or a
-        // cursor taken between a release and its fold). A held element a fold
-        // error paused is folded in the loop, so this runs ahead of it, over
-        // the transactions ready before it, as it did before the pause.
+        // A release a pause left (the inner release below, or a cursor taken
+        // between a release and its fold). A held element a fold pause left is
+        // folded in the loop, so this runs ahead of it, over the transactions
+        // ready before it, as it did before the pause. Its one await precedes
+        // every index change, so a drop here loses nothing.
         if let Some(verdict) = self.release_all(tracker).await? {
             return Ok(self.latch(verdict));
         }
         loop {
-            // The chunk a retryable error paused in (its unread remainder),
-            // else the next chunk.
-            let chunk = if let Some(remainder) = self.remainder.take() {
-                remainder
-            } else {
+            // The chunk a pause left partly read (kept in `self` with the
+            // offset it reached), else the next chunk.
+            if self.chunk.is_none() {
                 let Some(chunk) = source
                     .next_chunk()
                     .await
@@ -170,21 +175,36 @@ impl AsyncStreamVerifier {
                 else {
                     return Ok(self.conclude());
                 };
-                chunk
-            };
-            let mut input = chunk.as_slice();
+                self.chunk = Some(chunk);
+                self.chunk_at = 0;
+            }
             loop {
-                let (element, from) = match self.next_to_fold(&mut input) {
-                    Next::Fold(element, from) => (element, from),
+                match self.next_to_fold() {
+                    Next::Fold => {}
                     Next::Drained => break,
                     Next::Verdict(verdict) => return Ok(verdict),
+                }
+                // The element (`unfolded`) and chunk offset are held before
+                // this await, so a dropped or returned-error drive resumes it
+                // (`fold_into` borrows the index and evaluation, not `self`).
+                let Some((element, from)) = self.unfolded.as_ref() else {
+                    break;
                 };
-                let folded = self.fold_element(&element, from, tracker).await;
-                if let Some(answer) = self.after_fold(folded, element, from, input) {
+                let folded = Self::fold_into(
+                    &mut self.judge.index,
+                    &self.evaluation,
+                    element,
+                    *from,
+                    tracker,
+                )
+                .await;
+                if let Some(answer) = self.after_fold(folded) {
                     return answer;
                 }
+                // The held transactions this element woke; the chunk offset is
+                // held, so a drop before the latch resumes the same chunk.
                 let woken = self.release_all(tracker).await;
-                if let Some(answer) = self.after_release(woken, input) {
+                if let Some(answer) = self.after_release(woken) {
                     return answer;
                 }
             }
@@ -200,23 +220,39 @@ impl AsyncStreamVerifier {
         self.latch(verdict)
     }
 
-    /// The element to fold: a held one a retryable error paused before its
-    /// fold (re-asked of the tracker, never re-decoded), else the next decoded
-    /// element; [`Next::Drained`] when `input` holds no whole element, and
-    /// [`Next::Verdict`], latched, when the decoder or the named subject refuses.
-    fn next_to_fold(&mut self, input: &mut &[u8]) -> Next {
-        if let Some((element, from)) = self.unfolded.take() {
-            return Next::Fold(element, from);
+    /// The element to fold, held in `unfolded`: one a pause left before its
+    /// fold (re-asked of the tracker, never re-decoded), else the next element,
+    /// decoded from the chunk at the offset reached and held before its fold is
+    /// awaited so a drop mid-fold resumes it; [`Next::Drained`] when the chunk
+    /// holds no whole element, and [`Next::Verdict`], latched, when the decoder
+    /// or the named subject refuses.
+    fn next_to_fold(&mut self) -> Next {
+        if self.unfolded.is_some() {
+            return Next::Fold;
         }
-        let step = match self.decoder.next_raw(input) {
+        // A chunk is in hand here (the outer loop set one); the fallback asks
+        // for the next, which loses nothing.
+        let Some(chunk) = self.chunk.as_ref() else {
+            return Next::Drained;
+        };
+        let mut input: &[u8] = &chunk[self.chunk_at..];
+        let before = input.len();
+        let step = match self.decoder.next_raw(&mut input) {
             Ok(step) => step,
             Err(r) => return Next::Verdict(self.latch(r.into())),
         };
+        let read = before - input.len();
+        self.chunk_at += read;
         if let Err(r) = self.judge.check_named_subject(&self.decoder) {
             return Next::Verdict(self.latch(r.into()));
         }
         let element = match step {
-            Step::NeedMore | Step::Done => return Next::Drained,
+            // The chunk ended mid-element (buffered in the decoder) or the
+            // frame is done: the next chunk, or the end.
+            Step::NeedMore | Step::Done => {
+                self.chunk = None;
+                return Next::Drained;
+            }
             Step::Element(element) => element,
         };
         // The spend candidate and the input a resumed reading
@@ -233,28 +269,26 @@ impl AsyncStreamVerifier {
                 self.judge.start_of(other)
             }
         };
-        Next::Fold(element, from)
+        self.unfolded = Some((element, from));
+        Next::Fold
     }
 
     /// What a fold's answer leaves `run` to do: `Some` is `run`'s own answer,
-    /// `None` reads on. A retryable header-lookup error keeps the element and
-    /// the chunk's unread remainder so the next `run` resumes at the right
-    /// byte; a fold refusal is a terminal verdict, latched.
+    /// `None` reads on. The element (`unfolded`) and the chunk offset are held
+    /// in the verifier before the fold is awaited, so a retryable header-lookup
+    /// error `run` returns and a dropped-then-redriven future both resume at
+    /// the same element and byte; a fold refusal is a terminal verdict, latched.
     fn after_fold(
         &mut self,
         folded: Result<Option<Verdict>, AsyncVerifyError>,
-        element: Element,
-        from: u32,
-        input: &[u8],
     ) -> Option<Result<Verdict, AsyncVerifyError>> {
         let folded = match folded {
             Ok(folded) => folded,
-            Err(e) => {
-                self.unfolded = Some((element, from));
-                self.remainder = Some(input.to_vec());
-                return Some(Err(e));
-            }
+            // The element and the chunk offset are already held in `self`.
+            Err(e) => return Some(Err(e)),
         };
+        // The fold completed: drain the held element.
+        self.unfolded = None;
         if let Some(verdict) = folded {
             return Some(Ok(self.latch(verdict)));
         }
@@ -267,20 +301,17 @@ impl AsyncStreamVerifier {
     }
 
     /// What the release of the held transactions an element woke leaves `run`
-    /// to do: `Some` is `run`'s own answer, `None` reads on. A retryable error
-    /// keeps the remainder so the next `run` resumes the chunk after its top
-    /// release re-folds the waiters.
+    /// to do: `Some` is `run`'s own answer, `None` reads on. The chunk offset
+    /// is held in the verifier, so a retryable error resumes the chunk after
+    /// the next `run`'s top release re-folds the waiters.
     fn after_release(
         &mut self,
         woken: Result<Option<Verdict>, AsyncVerifyError>,
-        input: &[u8],
     ) -> Option<Result<Verdict, AsyncVerifyError>> {
         let woken = match woken {
             Ok(woken) => woken,
-            Err(e) => {
-                self.remainder = Some(input.to_vec());
-                return Some(Err(e));
-            }
+            // The chunk offset is already held in `self`.
+            Err(e) => return Some(Err(e)),
         };
         if let Some(verdict) = woken {
             return Some(Ok(self.latch(verdict)));
@@ -295,13 +326,20 @@ impl AsyncStreamVerifier {
         verdict
     }
 
-    /// Asks the tracker for a decoded element's context and folds it in:
-    /// `Ok(None)` when it folds, `Ok(Some(verdict))` when the fold refuses (a
-    /// terminal verdict), and a retryable `Err` when the header lookup fails,
-    /// the element left for the caller to re-fold. The element is borrowed, so
-    /// a retryable error loses nothing.
-    async fn fold_element(
-        &mut self,
+    /// Asks the tracker for a decoded element's context and folds it into
+    /// `index`: `Ok(None)` when it folds, `Ok(Some(verdict))` when the fold
+    /// refuses (a terminal verdict), and a retryable `Err` when the header
+    /// lookup fails, the element left for the caller to re-fold.
+    ///
+    /// Every tracker await precedes the one change this makes to `index`, and
+    /// the element and `evaluation` are borrowed, so a future dropped at an
+    /// await loses nothing: `index` is untouched and the caller still holds
+    /// the element. Taking `index` and `evaluation` as borrows, rather than
+    /// `&mut self`, lets `run` keep the element held in `self.unfolded` across
+    /// the await beside them.
+    async fn fold_into(
+        index: &mut BeefIndex,
+        evaluation: &Evaluation,
         element: &Element,
         from: u32,
         tracker: &dyn ChainTracker,
@@ -315,7 +353,7 @@ impl AsyncStreamVerifier {
                         .map_err(AsyncVerifyError::Headers)?,
                     Err(_) => false,
                 };
-                self.judge.index.fold_bump_decoded(bump, carried)
+                index.fold_bump_decoded(bump, carried)
             }
             other => {
                 // The mining tip is read whenever the fold checks spends and
@@ -324,7 +362,7 @@ impl AsyncStreamVerifier {
                 // deferred-release path and the synchronous reader read it. A
                 // fold that judges an entry unproven reads the tip its finality
                 // check needs; a proven entry reads no tip.
-                let needs_tip = self.judge.index.check_spends
+                let needs_tip = index.check_spends
                     && match other {
                         Element::Tx {
                             bump_index, body, ..
@@ -339,9 +377,8 @@ impl AsyncStreamVerifier {
                 } else {
                     None
                 };
-                self.judge
-                    .index
-                    .fold_checked_from(other, from, &mut || false, &self.evaluation, tip)
+                index
+                    .fold_checked_from(other, from, &mut || false, evaluation, tip)
                     .map(|_| ())
             }
         };
@@ -351,8 +388,8 @@ impl AsyncStreamVerifier {
 
 /// What [`AsyncStreamVerifier::run`] does after it asks for the element to fold.
 enum Next {
-    /// Fold this element, its scripts from this input.
-    Fold(Element, u32),
+    /// Fold the element now held in `unfolded`.
+    Fold,
     /// The chunk holds no whole element: read the next chunk.
     Drained,
     /// A refusal, already latched: `run` answers it.
