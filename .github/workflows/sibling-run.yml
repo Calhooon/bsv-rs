@@ -6,8 +6,8 @@ run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 # against the sibling at the head's own pin and runs the line's `sibling_harness.py raw` on it,
 # with no secret, no environment and no write: it judges nothing and uploads the raw output as
 # `sibling-raw`, which sibling-judge.yml, on main, reads with the line's files and reports as the
-# App's check `sibling-judge`. It runs on every pull request into beta or main and on a dispatch
-# (the sync's on its branch, a re-drive by hand), with no path filter and no condition but the
+# App's check `sibling-judge`. It runs on every pull request into main and on a dispatch (a
+# re-drive by hand), with no path filter and no condition but the
 # upload's: a skipped stage R would be a run without an artifact. Which of those pull requests is
 # owed a check is the judge's question, not this file's. A run that reached a verdict ends success
 # whatever the verdict; a crate that does not build ends failure with no artifact. ci.yml's
@@ -16,13 +16,12 @@ run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 # GitHub merges: `sibling-judge` is a required check of main, and a required check that no run
 # reports on a group holds the queue until its timeout. The group's branch names the pull request
 # it was built for, which the stamp carries; the judge reads the rest from the run.
-# The line: one line, `main`, once the history of `refs/heads/main` contains ONE_LINE_COMMIT (the
-# commit of the last prerelease of the 0.9 line, a commit of beta that only the minor's merge brings
-# to main), else the judge's line is `beta`; read by git in the step below, never by HEAD or a pull
-# request's ref, and a line that cannot be read ends the job, never a guess.
+# The line is `main`, the one line since the 0.9.0 release (#1357): the step below checks out the
+# tip of refs/heads/main as GitHub answers it, never HEAD or a pull request's ref, and a tip that
+# does not read ends the job, never a guess.
 on:
   pull_request:
-    branches: [beta, main]
+    branches: [main]
   merge_group:
     branches: [main]
   workflow_dispatch:
@@ -51,47 +50,24 @@ jobs:
           path: head
           persist-credentials: false
 
-      # the line by the witness above: main's branch fetched with its history and no tree (never the
-      # merge ref, whose second parent is the head, and never the head), the commit fetched by its
-      # id, then the ancestry: 0 is one line (main), 1 is two (beta), anything else, a shallow
-      # history or a failed fetch ends the job with its words. The tip of the line it names is
-      # checked out by sha to `judge/`: the line's scripts run on the head's tree, the head's own
-      # .github/scripts is never executed (git alone, no credential kept and no expression, so stage
-      # R's steps and their expressions are those of before). The history is read in a scratch
-      # repository under the runner's temp folder, where the trampoline's stands, and here fetched
-      # with git's automatic maintenance off and never removed: a fetch ends by starting `git
-      # maintenance run --auto --detach`, which was still writing the commit-graph under
-      # `.git/objects` when this step removed the repository (`rm: cannot remove 'line/.git':
-      # Directory not empty`)
+      # the line's tip: main's branch read by its ref (never the merge ref, whose second parent is
+      # the head, and never the head), a failed read or an answer that is not one commit id ends
+      # the job with its words. That commit is checked out by sha to `judge/`: the line's scripts
+      # run on the head's tree, the head's own .github/scripts is never executed (git alone, no
+      # credential kept and no expression)
       - name: Check out the line
         shell: bash
         run: |
           set -euo pipefail
-          ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
           refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git init -q "$RUNNER_TEMP/line"
-          git -C "$RUNNER_TEMP/line" -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags --filter=tree:0 "$url" \
-            +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
-          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
-          rc=0
-          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
-          case "$rc" in
-            0) name=main ;;
-            1) name=beta ;;
-            *) refuse "git merge-base --is-ancestor exited $rc" ;;
-          esac
-          if [ "$name" = main ]; then
-            tip="$(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main)"
-          else
-            tip="$(git ls-remote "$url" refs/heads/beta | cut -f1)" || refuse "the read of refs/heads/beta failed"
-          fi
-          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || refuse "the tip of $name does not read as a commit"
+          tip="$(git ls-remote "$url" refs/heads/main | cut -f1)" || refuse "the read of refs/heads/main failed"
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || refuse "the tip of main does not read as a commit"
           git init -q judge
           git -C judge fetch -q --no-tags --depth 1 "$url" "$tip"
           git -C judge checkout -q --detach "$tip"
           test "$(git -C judge rev-parse HEAD)" = "$tip"
-          echo "the judge's line: $name at $tip (one line once main's history holds $ONE_LINE_COMMIT)"
+          echo "the judge's line: main at $tip"
 
       # the head's pin, never the line's: a pull request that moves the pin is run at its own
       - name: Read the head's pin
@@ -132,7 +108,7 @@ jobs:
         with:
           toolchain: 1.95.0
 
-      # beta's push run of ci.yml's `sibling` saves this cache; a pull request's head never does
+      # a dispatch of ci.yml's `sibling` on main saves this cache; a pull request's head never does
       - name: Restore the harness's build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

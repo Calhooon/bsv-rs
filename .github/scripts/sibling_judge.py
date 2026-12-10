@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """The node oracle's judge (#97): a pull request's raw sibling output judged from the line's files.
 
-The line is `main` once `main`'s history contains the commit `ONE_LINE_COMMIT` (the commit of the last
-prerelease of the 0.9 line, a commit of `beta` that only the minor's merge of `beta`'s history can
-bring to `main`), else `beta`; `sibling-run.yml` reads the same commit by git, `line_of` here by
-GitHub's comparison, and a line that cannot be read is a `NOT JUDGED` failure, never a guess. A pull
+The line is `main`, the one line since the 0.9.0 release (`MAIN`; no witness is read). A pull
 request into the line is owed a check.
 Stage R (a workflow on the pull request's head, no secret) runs the line's `sibling_harness.py raw`
 on the head's tree, from its `judge/` checkout of the line, and uploads what it wrote as the artifact
@@ -89,17 +86,8 @@ RUN_WORKFLOW = ".github/workflows/sibling-run.yml"
 JUDGE_WORKFLOW = ".github/workflows/sibling-judge.yml"
 CHECK_NAME = "sibling-judge"
 ARTIFACT_NAME = "sibling-raw"
-# The line (#97): one line, `main`, once `main`'s history contains this commit (the commit of the
-# last prerelease of the 0.9 line, tagged v0.9.0-beta.13, a commit of beta: a pick makes another
-# commit, so only the minor's merge of beta's history puts it there, and no deletion in a tree takes
-# it away), else two lines and the judge's is `beta`. The same forty digits under the same name in
-# `sibling-run.yml`, `sibling-judge.yml` and `line.sh`.
-ONE_LINE_COMMIT = "d3aec0f0fbb38d6e56d51453aef24835d555f548"
-# GitHub's comparison of ONE_LINE_COMMIT with main (`compare/<commit>...main`): main holds the
-# commit when it is ahead of it or the same commit, does not when the two diverged or main is behind
-ONE_LINE_STATUSES = {"ahead": "main", "identical": "main", "diverged": "beta", "behind": "beta"}
+# The line (#97, #1357): `main`, the one line since the 0.9.0 release
 MAIN = "main"
-BETA = "beta"
 EVENTS = ("pull_request", "workflow_dispatch", "merge_group")
 # a group of a merge queue (a stage R run of event `merge_group`): its branch, as the run names it
 # (`head_branch`, with or without `refs/heads/`), names the queue's base and the pull request the
@@ -134,7 +122,6 @@ OWN_STAGE_R = "JUDGE CHANGE (stage R ran this head's own file)"
 JUDGE_FILES = (RUN_WORKFLOW, JUDGE_WORKFLOW, "tests/arch_ci_sibling_judge_97.rs")
 NAMED_CRATE = (
     ".github/workflows/ci.yml",
-    ".github/workflows/sync-main-into-beta.yml",
     "tests/arch_ci_pr_runs_the_required_set.rs",
 )
 # the folders whose Markdown files, directly under them, are words (class N) as the documents they
@@ -227,49 +214,6 @@ class GitHub:
             raise GitHubError(0, f"gh api {path}: not JSON") from error
 
 
-class LineUnread(GitHubError):
-    """The judge's line could not be read: neither answer is taken (a `NOT JUDGED` failure on the
-    head of the stage R run judged, whatever its base: the line decides who is owed, so with no line
-    no head is passed over). `run` is the run whose identity was being read, when known."""
-    run = None
-
-
-def line_of(gh, repository):
-    """The judge's line, read from GitHub's comparison of `ONE_LINE_COMMIT` with `main` (its
-    branch, never a pull request's ref): `main` when the comparison answers `ahead` or
-    `identical` (main's history contains the commit), `beta` when it answers `diverged` or
-    `behind`; any other answer, or a call that fails (an unknown commit's 404 among them), is
-    `LineUnread`, never either line. The script reads the line itself: the workflow that calls it
-    hands it no word for the line."""
-    try:
-        # one commit a page, the second page: the answer's `status` alone is read, the same on every
-        # page, and GitHub lists the changed files on page 1 alone (a page past the commits
-        # still answers it: identical, ahead, behind and diverged, each read so)
-        answer = gh.get(f"repos/{repository}/compare/{ONE_LINE_COMMIT}...{MAIN}?per_page=1&page=2")
-    except GitHubError as error:
-        raise LineUnread(error.status, f"the judge's line cannot be read: the comparison of {ONE_LINE_COMMIT} "
-                                       f"with main failed ({error})") from error
-    status = answer.get("status") if isinstance(answer, dict) else None
-    line = ONE_LINE_STATUSES.get(status) if isinstance(status, str) else None
-    if line is None:
-        raise LineUnread(0, f"the judge's line cannot be read: the comparison of {ONE_LINE_COMMIT} with main "
-                            f"answered {clean(repr(status), 100)}, none of ahead, identical, diverged, behind")
-    return line
-
-
-def line_of_git(git, ref):
-    """The judge's line read from local git objects (a dry run's checkout): `main` when `ref`'s
-    history contains `ONE_LINE_COMMIT`, `beta` when it does not; `LineUnread` when the commit or
-    the ref is not here, or git answers anything else."""
-    done = git.run("merge-base", "--is-ancestor", ONE_LINE_COMMIT, ref, ok=None)
-    if done.returncode == 0:
-        return MAIN
-    if done.returncode == 1:
-        return BETA
-    raise LineUnread(0, f"the judge's line cannot be read: git merge-base --is-ancestor {ONE_LINE_COMMIT} {ref} "
-                        f"exited {done.returncode} (the commit or the ref is not in the judge's objects)")
-
-
 def tip_of(gh, repository, branch):
     """The commit at the tip of a branch, as GitHub answers it, or the read's error."""
     answer = gh.get(f"repos/{repository}/branches/{branch}")
@@ -279,49 +223,12 @@ def tip_of(gh, repository, branch):
     return sha
 
 
-def is_owed(gh, repository, line, pr):
-    """Whether a pull request is owed a check: its base is the line, or, while THE TRANSITION's
-    block below stands, the one shape it names. The caller has read the pull request as open, from
-    this repository, with the run's head."""
-    if (pr.get("base") or {}).get("ref") == line:
-        return True
-    return transition_owes(gh, repository, line, pr)  # THE TRANSITION: this call goes with the block
+def is_owed(line, pr):
+    """Whether a pull request is owed a check: its base is the line. The caller has read the pull
+    request as open, from this repository, with the run's head."""
+    return (pr.get("base") or {}).get("ref") == line
 
 
-# ---- THE TRANSITION (#97): one removable block, these two functions. It goes after the minor's
-# merge: once `main`'s history holds ONE_LINE_COMMIT the line is `main` and the block owes nothing. The pull request
-# that removes it deletes the block whole and the two lines that call it (each marked `THE
-# TRANSITION`, in `is_owed` and `command_sweep`), and their tests (`Transition97`). While the line
-# is beta, a pull request into main is owed a check when its head holds beta's tip and its tree is
-# the tree of beta's tip (the shape of the one admitted merge,
-# .github/scripts/beta_born_admitted_merge.sh); it is judged by beta's rules against beta's tip.
-# Every other pull request into main stays silent, as before.
-def transition_owes(gh, repository, line, pr):
-    """While the line is beta: a pull request into main whose head holds beta's tip and whose
-    tree is the tree of beta's tip."""
-    if line != BETA or (pr.get("base") or {}).get("ref") != MAIN:
-        return False
-    head = (pr.get("head") or {}).get("sha")
-    if not isinstance(head, str) or not SHA.fullmatch(head):
-        return False
-    tip = tip_of(gh, repository, BETA)
-    compared = gh.get(f"repos/{repository}/compare/{tip}...{head}")
-    if not isinstance(compared, dict) or compared.get("behind_by") != 0:
-        return False
-    trees = []
-    for sha in (tip, head):
-        commit = gh.get(f"repos/{repository}/git/commits/{sha}")
-        trees.append((commit.get("tree") or {}).get("sha") if isinstance(commit, dict) else None)
-    return isinstance(trees[0], str) and SHA.fullmatch(trees[0]) is not None and trees[0] == trees[1]
-
-
-def transition_pulls(gh, repository, line):
-    """The open pull requests into main `transition_owes` owes (none once the line is main)."""
-    if line != BETA:
-        return []
-    pulls = gh.get(f"repos/{repository}/pulls?state=open&base={MAIN}&per_page=100")
-    return [pr for pr in (pulls if isinstance(pulls, list) else []) if transition_owes(gh, repository, line, pr)]
-# ---- end of THE TRANSITION ----
 
 
 class Git:
@@ -391,11 +298,6 @@ class Git:
             at += 2
         return found
 
-    def last_change(self, sha, path):
-        """The commit time of `path`'s last change at `sha`, in seconds since the epoch, or None
-        when git answers no such time (no commit, or text that is not a decimal integer)."""
-        out = self.run("log", "-1", "--format=%ct", sha, "--", path).stdout.decode().strip()
-        return int(out) if re.fullmatch(r"[0-9]{1,12}", out) else None
 
 
 class Verdict(Exception):
@@ -591,10 +493,10 @@ def pack(out, dest):
 class Judgment:
     """One judgment of one stage R run; the rules in order, the shape of the change first."""
 
-    def __init__(self, gh, git, temp, sibling_url, repository=None, repository_id=None, dry=False, line=BETA):
+    def __init__(self, gh, git, temp, sibling_url, repository=None, repository_id=None, dry=False, line=MAIN):
         self.gh, self.git, self.temp, self.sibling_url = gh, git, Path(temp), sibling_url
         self.repository, self.repository_id, self.dry = repository, repository_id, dry
-        # the line the judgment reads: `identity()`'s (a dry run's, from its checkout) before any rule
+        # the line the judgment reads: `identity()`'s, `main`
         self.line = line
         self.head = self.beta = self.trampoline = self.pin = None
         self.run = self.pr = None
@@ -640,7 +542,7 @@ class Judgment:
             "",
         ]
 
-    # -- the two lines -----------------------------------------------------------------------
+    # -- the line's tip ----------------------------------------------------------------------
     def lines(self, workflow_sha):
         self.beta = self.git.rev_parse("HEAD")
         self.trampoline = workflow_sha
@@ -657,33 +559,6 @@ class Judgment:
                               [f"the judge ran from {self.beta}; the line is {self.line}, whose tip is {tip}: "
                                "the line's rules judge, from the line's tip alone (the trampoline checks out the line)"],
                               act=self.redrive())
-        if self.line != BETA:
-            # one line: the trampoline that runs is the line's own file, and no second copy is read
-            return
-        try:
-            self.git.ensure(workflow_sha)
-        except sh.Stop as error:
-            raise Verdict(NOT_JUDGED, "the trampoline's commit could not be read", [str(error)],
-                          act=self.redrive()) from error
-        main = self.git.entry(workflow_sha, JUDGE_WORKFLOW)
-        beta = self.git.entry(self.beta, JUDGE_WORKFLOW)
-        if main is None or beta is None:
-            which = "main" if main is None else "beta"
-            raise Verdict(NOT_JUDGED, f"{JUDGE_WORKFLOW} is absent on {which}",
-                          [f"the trampoline on main and beta's file must be one file; {which} lacks it"],
-                          act=self.redrive())
-        if main[1] != beta[1]:
-            main_time = self.git.last_change(workflow_sha, JUDGE_WORKFLOW)
-            beta_time = self.git.last_change(self.beta, JUDGE_WORKFLOW)
-            if not isinstance(main_time, int) or not isinstance(beta_time, int):
-                which = "main" if not isinstance(main_time, int) else "beta"
-                raise Verdict(NOT_JUDGED, f"the trampoline on main differs from beta's; {which}'s commit time does not read",
-                              [f"{JUDGE_WORKFLOW}: main {main[1]}, beta {beta[1]}; the last change's commit time on {which} is not a time"],
-                              act=self.redrive())
-            behind = "main" if main_time <= beta_time else "beta"
-            raise Verdict(NOT_JUDGED, f"the trampoline on main differs from beta's; {behind} is behind",
-                          [f"{JUDGE_WORKFLOW}: main {main[1]}, beta {beta[1]}; {behind} is behind (pick or sync it)"],
-                          act=self.redrive())
 
     # -- the head ----------------------------------------------------------------------------
     def read_head(self):
@@ -940,11 +815,7 @@ def identity(gh, repository, repository_id, run_id):
     head = run.get("head_sha") or ""
     if not SHA.fullmatch(head):
         raise Silent(f"run {run_id} names no head sha")
-    try:
-        line = line_of(gh, repository)
-    except LineUnread as error:
-        error.run = run
-        raise
+    line = MAIN
     if run.get("event") == "merge_group":
         return run, group_pull_request(gh, repository, repository_id, line, run_id, run), line
     pulls = gh.get(f"repos/{repository}/commits/{head}/pulls")
@@ -954,7 +825,7 @@ def identity(gh, repository, repository_id, run_id):
             and (pr.get("head") or {}).get("sha") == head
             and ((pr.get("head") or {}).get("repo") or {}).get("id") == repository_id
             and ((pr.get("base") or {}).get("repo") or {}).get("id") == repository_id
-            and is_owed(gh, repository, line, pr)
+            and is_owed(line, pr)
         ):
             return run, pr, line
     raise Silent(f"no open pull request into {line} from this repository has head {head}")
@@ -980,7 +851,7 @@ def group_pull_request(gh, repository, repository_id, line, run_id, run):
         and ((pr.get("head") or {}).get("repo") or {}).get("id") == repository_id
         and ((pr.get("base") or {}).get("repo") or {}).get("id") == repository_id
         and (pr.get("base") or {}).get("ref") == line
-        and is_owed(gh, repository, line, pr)
+        and is_owed(line, pr)
     ):
         return pr
     raise Silent(f"run {run_id}'s group names pull request #{number}, which is no open pull request into {line} "
@@ -1097,9 +968,9 @@ def _judge(args, gh, temp):
     try:
         try:
             if args.dry_run:
-                j.unmade += ["the run's identity", "the superseded test", "the artifact's record", "the trampoline's comparison",
-                             "the self-check against the line's tip (the line read from the checkout's origin/main)"]
-                j.line = line_of_git(git, f"refs/remotes/origin/{MAIN}")
+                j.unmade += ["the run's identity", "the superseded test", "the artifact's record",
+                             "the self-check against the line's tip"]
+                j.line = MAIN
                 j.head = args.head
                 j.pr_number = sh.pull_request_of(args.pull_request)
                 j.event = "pull_request" if j.pr_number else "workflow_dispatch"
@@ -1164,9 +1035,7 @@ def _judge(args, gh, temp):
         print(f"sibling_judge: no check: {silent}", flush=True)
     except (GitHubError, sh.Stop) as error:
         check.post = "yes"
-        # a line that cannot be read owes the check whatever the base (the line decides who is owed)
-        unread = "the judge's line cannot be read" if isinstance(error, LineUnread) else "the judge could not read what it needs"
-        check.title = f"{NOT_JUDGED}: {unread}"
+        check.title = f"{NOT_JUDGED}: the judge could not read what it needs"
         # a read that failed before the run judged was known (`resolve`'s own): the re-judge names
         # the run called, which resolves again to the newest run of its head
         called = rejudge_of_the_call(args)
@@ -1351,26 +1220,14 @@ def command_report(args, gh=None, env=None):
     except Silent as silent:
         print(f"sibling_judge: no check: {silent}", flush=True)
         return 0
-    except LineUnread as error:
-        # the run is a stage R run of this repository (identity read that much) and the line does
-        # not read: a NOT JUDGED failure on its head, never silence, whatever the judge's outputs say
-        if not isinstance(error.run, dict) or not SHA.fullmatch(str(error.run.get("head_sha") or "")):
-            print(f"sibling_judge: could not read the run ({error})", file=sys.stderr)
-            return 1
-        unread, run = error, error.run
     except GitHubError as error:
         print(f"sibling_judge: could not read the run ({error})", file=sys.stderr)
         return 1
-    else:
-        unread = None
     head = run["head_sha"]
     redrive = f"gh workflow run sibling-judge.yml --repo {args.repository} --ref main -f run_id={target}"
     called = [f"Called for run {args.run_id}; the head's newest stage R run is run {target}"] if target != args.run_id else []
     got = outputs_of(env)
-    if unread is not None:
-        post, conclusion, title = "yes", "failure", f"{NOT_JUDGED}: the judge's line cannot be read"
-        text = bounded([f"stage R run {target} attempt {attempt}", *called, str(unread)], [], redrive)
-    elif args.judge_result != "success" or got is None:
+    if args.judge_result != "success" or got is None:
         why = f"the judge job ended {clean(args.judge_result, 40)}" if args.judge_result != "success" else "the judge's outputs are absent or malformed"
         post, conclusion, title = "yes", "failure", f"{NOT_JUDGED}: {why}"
         text = bounded([f"stage R run {target} attempt {attempt}", *called, why], [], redrive)
@@ -1511,10 +1368,9 @@ def command_sweep(args, gh=None):
     gh = gh or GitHub()
     repository = args.repository
     try:
-        the_line = line_of(gh, repository)
+        the_line = MAIN
         pulls = gh.get(f"repos/{repository}/pulls?state=open&base={the_line}&per_page=100")
         pulls = list(pulls if isinstance(pulls, list) else [])
-        pulls += transition_pulls(gh, repository, the_line)  # THE TRANSITION: this call goes with the block
         running = judging(gh, repository)
         for pr in sorted(pulls, key=lambda p: p.get("number") or 0):
             number = pr.get("number")
@@ -1592,7 +1448,7 @@ def parser():
     j.add_argument("--dry-run", action="store_true")
     j.add_argument("--artifact", help="a dry run's artifact zip or raw tree")
     j.add_argument("--head", help="a dry run's head commit")
-    j.add_argument("--beta", help="a dry run's commit of the judge's line, `beta` or `main` as the line reads "
+    j.add_argument("--beta", help="a dry run's commit of the judge's line, `main` "
                                  "(the name is older than the line; default: the judge checkout's HEAD)")
     j.add_argument("--pull-request", help="a dry run's pull request number, compared with the stamp's")
     j.add_argument("--offline", action="store_true", help="a dry run asks GitHub nothing (the pin's place unmade)")

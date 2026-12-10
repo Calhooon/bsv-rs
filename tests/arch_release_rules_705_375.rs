@@ -28,11 +28,12 @@
 //! `v0.9.0-beta.13`'s commit) with its one command, the sitting's precondition as three checks,
 //! and the day's order, nine sub-steps read in their order (the release commit `beta`'s tip, the
 //! precondition, the merge commit and its pull request, its green check, the protection changed
-//! after it, the fast-forward, the tag on the merge commit, `beta` locked, the probe); step 25
-//! reads the judge's line by that rule. Step 16 is the record of that day: the five sites its
-//! precondition names are read there as words, not in the tree, since the reader of the line
-//! and its test are removed (#1357, held by `tests/arch_ci_lines.rs`) and the judge's own files
-//! hold the commit until the judge's change of that issue.
+//! after it, the fast-forward, the tag on the merge commit, `beta` locked, the probe). Step 16
+//! is the record of that day: the five sites its precondition names are read there as words,
+//! not in the tree, since the reader of the line and its test are removed and the judge reads
+//! no witness (#1357, held by `tests/arch_ci_lines.rs` and `tests/arch_ci_sibling_judge_97.rs`);
+//! step 25 says the judge serves `main` alone, and a sentence of it stating two lines is
+//! refused.
 //!
 //! Read from the tree; no network, no environment. Each refusal is shown on a planted text.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -265,9 +266,9 @@ fn merge_gate_errors(t: &Tree) -> Vec<String> {
 /// 16 writes it.
 const THE_WITNESS: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
 
-/// The name step 16 and step 25 give that commit. Written in two parts, so the search of #1357
-/// for the removed reader's words finds no line of this file; the name stands in the judge's own
-/// files until the judge's change of that issue, and in `RELEASING.md`'s record of the day.
+/// The name step 16 gives that commit. Written in two parts, so the search of #1357 for the
+/// removed reader's words finds no line of this file; the name stands in `RELEASING.md`'s record
+/// of the day alone.
 const WITNESS_NAME: &str = concat!("ONE_LINE", "_COMMIT");
 
 /// The reader of the line, removed by #1357 with its test. Step 16 names it among the five sites
@@ -342,30 +343,34 @@ fn one_line_day_errors(t: &Tree) -> Vec<String> {
             Some(at) => last = at,
         }
     }
+    // Step 25 since #1357: the judge serves `main` alone and reads no witness of the line; the
+    // two lines' reading is history in its words, never the rule.
     let step25 = folded(&releasing_step(&t.releasing, "25. "));
-    let two_stages = format!(
-        "Two stages judge a pull request into the judge's line (`beta` until `main`'s history holds `{WITNESS_NAME}`, then `main`) against the node's verdicts with that line's files"
-    );
-    let sitting_on_main = format!(
-        "once the history of `main` holds `{WITNESS_NAME}`, `main`'s pull request, then the same sweep and re-judges"
-    );
-    let the_lift = format!(
-        "lifting `sibling-judge` from the judge's line's protection (`beta`'s until `main`'s history holds `{WITNESS_NAME}`, then `main`'s) for that one merge"
-    );
     for needle in [
-        "step 16's rule of the one line, which the judge reads on `main`'s history",
+        "Two stages judge a pull request into the judge's line, `main`, against the node's verdicts with `main`'s files",
+        "The judge serves `main` alone and reads no witness of the line (#1357)",
         "after that pull request's own check `sibling-judge` reads GREEN and only when step 16's precondition holds",
-        two_stages.as_str(),
-        "runs on every pull request into `beta` or `main` and on a dispatch",
-        "it runs the judge's line's `sibling_harness.py raw`",
-        "checks the judge's line out",
-        "A change to the trampoline is one sitting with the queue held: while the judge's line is `beta`, `beta`'s pull request, `main`'s pick",
-        sitting_on_main.as_str(),
-        the_lift.as_str(),
+        "runs on every pull request into `main` and on a dispatch",
+        "it runs the judge's line's `sibling_harness.py raw` (`main`'s",
+        "checks out `refs/heads/main` as each job's first step",
+        "A change to the trampoline is one sitting with the queue held: `main`'s pull request, then the sweep",
+        "lifting `sibling-judge` from the judge's line's protection (`main`'s) for that one merge",
         "branches/<line>/protection/required_status_checks",
     ] {
         if !step25.contains(needle) {
             errors.push(format!("RELEASING.md step 25: lacks `{needle}`"));
+        }
+    }
+    let two_lines = format!("until `main`'s history holds `{WITNESS_NAME}`");
+    for stale in [
+        two_lines.as_str(),
+        "runs on every pull request into `beta` or `main`",
+        "while the judge's line is `beta`, `beta`'s pull request",
+    ] {
+        if step25.contains(stale) {
+            errors.push(format!(
+                "RELEASING.md step 25: still states two lines, `{stale}`"
+            ));
         }
     }
     errors
@@ -393,11 +398,13 @@ fn each_one_line_day_refusal_is_shown_on_a_planted_text_97() {
     );
     let t = planted("RELEASING.md", |s| {
         s.replace(
-            &format!("holds `{WITNESS_NAME}`, then `main`)"),
-            "holds the commit, then `main`)",
+            "judge's line, `main`, against",
+            &format!("judge's line (`beta` until `main`'s history holds `{WITNESS_NAME}`, then `main`), against"),
         )
     });
-    refused(&one_line_day_errors(&t), "Two stages judge a pull request");
+    let errors = one_line_day_errors(&t);
+    refused(&errors, "Two stages judge a pull request");
+    refused(&errors, "still states two lines");
 
     let t = planted("RELEASING.md", |s| {
         s.replace(
