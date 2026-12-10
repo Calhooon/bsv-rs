@@ -110,6 +110,11 @@ pub fn to_hex(data: &[u8]) -> String {
 ///
 /// The decoded bytes, or an error if the string is invalid
 ///
+/// # Errors
+///
+/// `Error::InvalidHex` for an odd number of characters or a character that is
+/// not hexadecimal.
+///
 /// # Example
 ///
 /// ```rust
@@ -180,6 +185,11 @@ pub fn to_base58(data: &[u8]) -> String {
 /// # Returns
 ///
 /// The decoded bytes, or an error if the string contains invalid characters
+///
+/// # Errors
+///
+/// `Error::InvalidBase58` for an empty string, and for a character outside the
+/// Bitcoin alphabet (whitespace included).
 ///
 /// # Example
 ///
@@ -266,6 +276,11 @@ pub fn to_base58_check(payload: &[u8], version: &[u8]) -> String {
 ///
 /// A tuple of (version, payload), or an error if the checksum is invalid
 ///
+/// # Errors
+///
+/// The refusals of [`from_base58_check_with_prefix_length`] with a one-byte
+/// prefix.
+///
 /// # Example
 ///
 /// ```rust
@@ -303,6 +318,12 @@ pub fn from_base58_check(s: &str) -> Result<(Vec<u8>, Vec<u8>)> {
 /// # Returns
 ///
 /// A tuple of (version, payload), or an error if the checksum is invalid
+///
+/// # Errors
+///
+/// `Error::InvalidBase58` when `s` is not Base58 text, as [`from_base58`]
+/// refuses it, and when the decoded bytes are fewer than the prefix and the
+/// 4-byte checksum; `Error::InvalidChecksum` when the checksum does not match.
 pub fn from_base58_check_with_prefix_length(
     s: &str,
     prefix_length: usize,
@@ -375,6 +396,12 @@ pub fn to_base64(data: &[u8]) -> String {
 /// # Returns
 ///
 /// The decoded bytes, or an error if the string is invalid
+///
+/// # Errors
+///
+/// `Error::InvalidBase64` when the text, its whitespace removed and its
+/// URL-safe characters read as standard ones, is not Base64 with or without
+/// padding.
 ///
 /// # Example
 ///
@@ -451,6 +478,10 @@ pub fn to_utf8_bytes(s: &str) -> Vec<u8> {
 /// # Returns
 ///
 /// The decoded string, or an error if the bytes are not valid UTF-8
+///
+/// # Errors
+///
+/// `Error::InvalidUtf8` when `data` is not UTF-8.
 ///
 /// # Example
 ///

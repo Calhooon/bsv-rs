@@ -67,6 +67,11 @@ impl PrivateKey {
     ///
     /// The private key, or an error if the value is invalid (zero or >= curve order)
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidKeyLength` for other than 32 bytes; `Error::InvalidPrivateKey`
+    /// for a value of zero or not below the curve order.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -95,6 +100,11 @@ impl PrivateKey {
     ///
     /// * `hex` - The hex-encoded 32-byte secret
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` when `hex` is not an even number of hexadecimal digits;
+    /// then the refusals of [`from_bytes`](Self::from_bytes).
+    ///
     /// # Example
     ///
     /// ```rust
@@ -118,6 +128,14 @@ impl PrivateKey {
     /// # Arguments
     ///
     /// * `wif` - The WIF-encoded private key
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` when `wif` is not Base58 text or is too short for its
+    /// checksum; `Error::InvalidChecksum` when the checksum does not match;
+    /// `Error::InvalidPrivateKey` for a version byte other than `0x80` or `0xef`
+    /// and for a payload other than 32 bytes or 33 ending in `0x01`; then the
+    /// refusals of [`from_bytes`](Self::from_bytes).
     ///
     /// # Example
     ///
@@ -183,6 +201,11 @@ impl PrivateKey {
     /// # Returns
     ///
     /// A low-S signature, or an error if signing fails
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` (`Signing failed: ...`) when the signer refuses the
+    /// digest, which it does not for a 32-byte digest and a valid key.
     ///
     /// # Example
     ///
@@ -283,6 +306,11 @@ impl PrivateKey {
     /// `Debug` prints no secret, and it is revealed only through
     /// `to_compressed`, `x` and `to_point`.
     ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the product is the point at infinity, which a
+    /// valid key and a point of the curve do not give.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -326,6 +354,13 @@ impl PrivateKey {
     /// # Returns
     ///
     /// The derived child private key
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` (`Derived key would be zero`) when the key and the
+    /// HMAC sum to the curve order; the refusals of
+    /// [`derive_shared_secret`](Self::derive_shared_secret). Neither is reached but
+    /// by chance.
     ///
     /// # Example
     ///

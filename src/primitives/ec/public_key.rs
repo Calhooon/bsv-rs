@@ -39,6 +39,12 @@ impl PublicKey {
     /// tag `05` (the compact form k256 reads) is refused, as the reference's
     /// `Point.fromDER` refuses every prefix but `02`, `03`, `04`, `06` and
     /// `07` (`ts-stack@edf6e03` `Point.ts:303-325`; #550).
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidPublicKey` for a length or prefix that is not a compressed or
+    /// uncompressed key (the compact `05` included), for the encoding of the point
+    /// at infinity, and for a point that is not on the curve.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.first() == Some(&0x05) {
             return Err(Error::InvalidPublicKey(
@@ -74,6 +80,14 @@ impl PublicKey {
     /// # Returns
     ///
     /// The parsed public key, or an error if the format is invalid
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for a character that is not hexadecimal, named at its
+    /// place in `hex`; `Error::InvalidPublicKey` for decoded bytes that are not a
+    /// compressed, uncompressed or hybrid key (a hybrid prefix that does not name
+    /// y's parity included) or whose reduced coordinates are not a point of the
+    /// curve.
     pub fn from_hex(hex: &str) -> Result<Self> {
         super::public_key_forms::from_reference_hex(hex)
     }
@@ -240,6 +254,11 @@ impl PublicKey {
     ///
     /// The derived child public key
     ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the shared secret or the child is the point at
+    /// infinity, which is not reached but by chance.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -299,6 +318,11 @@ impl PublicKey {
     /// result is the ECDH shared secret as a `PublicKey`, which prints the
     /// point; the derivation doors (`derive_shared_secret`) return a
     /// [`SharedSecret`](super::SharedSecret) instead.
+    ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
+    /// scalar of zero.
     pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
         Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * scalar)
@@ -342,6 +366,11 @@ impl PublicKey {
     /// The shared secret, a [`SharedSecret`](super::SharedSecret): its
     /// `Debug` prints no secret, and it is revealed only through
     /// `to_compressed`, `x` and `to_point`.
+    ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the product is the point at infinity, which a
+    /// valid key and a point of the curve do not give.
     pub fn derive_shared_secret(
         &self,
         other_privkey: &super::PrivateKey,
@@ -361,6 +390,11 @@ impl PublicKey {
     /// # Returns
     ///
     /// The resulting public key, or an error if the result would be the point at infinity
+    ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
+    /// scalar of zero.
     pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
 
@@ -389,6 +423,11 @@ impl PublicKey {
     /// # Returns
     ///
     /// The resulting public key, or an error if the result would be the point at infinity
+    ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the sum is the point at infinity, as for a key
+    /// and its negation.
     pub fn add(&self, other: &PublicKey) -> Result<PublicKey> {
         let self_point = ProjectivePoint::from(*self.inner.as_affine());
         let other_point = ProjectivePoint::from(*other.inner.as_affine());

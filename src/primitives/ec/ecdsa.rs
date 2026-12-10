@@ -22,6 +22,10 @@ use super::{PrivateKey, PublicKey, Signature};
 ///
 /// A low-S signature
 ///
+/// # Errors
+///
+/// The refusals of `PrivateKey::sign`.
+///
 /// # Example
 ///
 /// ```rust
@@ -107,6 +111,13 @@ pub fn verify(msg_hash: &[u8; 32], signature: &Signature, public_key: &PublicKey
 ///
 /// The recovered public key, or an error if recovery fails
 ///
+/// # Errors
+///
+/// `Error::InvalidSignature` for a `recovery_id` other than 0 or 1, and for an
+/// r or s that is zero or not below the curve order; `Error::CryptoError` when
+/// no key is recovered from the signature and the digest (`Public key recovery
+/// failed: ...`).
+///
 /// # Example
 ///
 /// ```rust
@@ -175,6 +186,12 @@ pub fn recover_public_key(
 /// # Returns
 ///
 /// The recovery ID (0 or 1), or an error if no valid recovery ID is found
+///
+/// # Errors
+///
+/// `Error::CryptoError` (`Could not find valid recovery ID`) when neither
+/// recovery id recovers `public_key`, as for a signature made by another key or
+/// over another digest.
 pub fn calculate_recovery_id(
     msg_hash: &[u8; 32],
     signature: &Signature,

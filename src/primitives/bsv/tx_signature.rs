@@ -90,6 +90,12 @@ impl TransactionSignature {
     ///
     /// The parsed transaction signature, or an error if parsing fails
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidSignature` when the bytes before the last are not a DER
+    /// signature as `Signature::from_der` reads it (one byte alone is an empty DER,
+    /// refused). An empty input is the blank signature, not an error.
+    ///
     /// # Example
     ///
     /// ```rust,ignore

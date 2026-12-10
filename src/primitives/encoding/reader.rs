@@ -115,6 +115,10 @@ impl<'a> Reader<'a> {
     // ------------------------------------------------------------------------
 
     /// Reads a single unsigned byte.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when no byte remains; the position is unchanged.
     pub fn read_u8(&mut self) -> Result<u8> {
         self.ensure_remaining(1)?;
         let val = self.data[self.pos];
@@ -123,6 +127,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a 16-bit unsigned integer in little-endian format.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 2 bytes remain; the position is
+    /// unchanged.
     pub fn read_u16_le(&mut self) -> Result<u16> {
         self.ensure_remaining(2)?;
         let bytes = [self.data[self.pos], self.data[self.pos + 1]];
@@ -131,6 +140,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a 32-bit unsigned integer in little-endian format.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 4 bytes remain; the position is
+    /// unchanged.
     pub fn read_u32_le(&mut self) -> Result<u32> {
         self.ensure_remaining(4)?;
         let bytes = [
@@ -144,6 +158,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a 64-bit unsigned integer in little-endian format.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 8 bytes remain; the position is
+    /// unchanged.
     pub fn read_u64_le(&mut self) -> Result<u64> {
         self.ensure_remaining(8)?;
         let bytes = [
@@ -165,6 +184,10 @@ impl<'a> Reader<'a> {
     // ------------------------------------------------------------------------
 
     /// Reads a single signed byte.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when no byte remains; the position is unchanged.
     pub fn read_i8(&mut self) -> Result<i8> {
         self.ensure_remaining(1)?;
         let val = self.data[self.pos] as i8;
@@ -173,6 +196,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a 16-bit signed integer in little-endian format.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 2 bytes remain; the position is
+    /// unchanged.
     pub fn read_i16_le(&mut self) -> Result<i16> {
         self.ensure_remaining(2)?;
         let bytes = [self.data[self.pos], self.data[self.pos + 1]];
@@ -181,6 +209,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a 32-bit signed integer in little-endian format.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 4 bytes remain; the position is
+    /// unchanged.
     pub fn read_i32_le(&mut self) -> Result<i32> {
         self.ensure_remaining(4)?;
         let bytes = [
@@ -194,6 +227,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a 64-bit signed integer in little-endian format.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 8 bytes remain; the position is
+    /// unchanged.
     pub fn read_i64_le(&mut self) -> Result<i64> {
         self.ensure_remaining(8)?;
         let bytes = [
@@ -231,6 +269,12 @@ impl<'a> Reader<'a> {
     ///
     /// The decoded value as a u64
     ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside the varint;
+    /// `Error::NonCanonicalVarInt` for a value written wider than it needs. The
+    /// position is not restored on either: it stands past what was read.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -263,6 +307,11 @@ impl<'a> Reader<'a> {
     /// assert_eq!(Reader::new(&[0xfd, 0, 0]).read_var_int_lenient()?, 0);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside the varint; the prefix
+    /// byte, once read, stays read.
     pub fn read_var_int_lenient(&mut self) -> Result<u64> {
         let prefix = self.read_u8()?;
         match prefix {
@@ -280,6 +329,11 @@ impl<'a> Reader<'a> {
     /// use bsv_rs::primitives::{Reader, to_var_int, MAX_COMPACT_SIZE};
     /// assert!(Reader::new(&to_var_int(MAX_COMPACT_SIZE + 1)).read_compact_size().is_err());
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`read_var_int`](Self::read_var_int);
+    /// `Error::CompactSizeTooLarge` for a value above `MAX_COMPACT_SIZE`, read past.
     pub fn read_compact_size(&mut self) -> Result<u64> {
         let value = self.read_var_int()?;
         if value > MAX_COMPACT_SIZE {
@@ -292,6 +346,11 @@ impl<'a> Reader<'a> {
     ///
     /// This is a convenience method that converts the u64 result to usize.
     /// It will return an error if the value exceeds `usize::MAX` on 32-bit platforms.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`read_var_int`](Self::read_var_int); `Error::CryptoError`
+    /// for a value that does not fit a `usize` (on a 32-bit target), read past.
     pub fn read_var_int_num(&mut self) -> Result<usize> {
         let val = self.read_var_int()?;
         usize::try_from(val)
@@ -311,6 +370,11 @@ impl<'a> Reader<'a> {
     /// # Returns
     ///
     /// A slice of the requested bytes
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than `len` bytes remain; the position is
+    /// unchanged.
     pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]> {
         self.ensure_remaining(len)?;
         let bytes = &self.data[self.pos..self.pos + len];
@@ -325,6 +389,12 @@ impl<'a> Reader<'a> {
     /// # Returns
     ///
     /// A slice of the bytes
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`read_var_int_num`](Self::read_var_int_num) for the length,
+    /// then of [`read_bytes`](Self::read_bytes) for the bytes; on the second the
+    /// length stays read.
     pub fn read_var_bytes(&mut self) -> Result<&'a [u8]> {
         let len = self.read_var_int_num()?;
         self.read_bytes(len)

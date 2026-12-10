@@ -56,6 +56,10 @@ const BSM_MAGIC: &[u8] = b"Bitcoin Signed Message:\n";
 ///
 /// A 65-byte compact signature with recovery flag
 ///
+/// # Errors
+///
+/// The refusals of [`sign_message_with_compression`].
+///
 /// # Example
 ///
 /// ```rust
@@ -81,6 +85,12 @@ pub fn sign_message(private_key: &PrivateKey, message: &[u8]) -> Result<Vec<u8>>
 /// # Returns
 ///
 /// A 65-byte compact signature with recovery flag
+///
+/// # Errors
+///
+/// `Error::CryptoError` when the signer refuses the digest (`Signing failed:
+/// ...`) or no recovery id recovers the key (`Could not find valid recovery
+/// ID`); neither is reached for a valid key and a 32-byte digest.
 pub fn sign_message_with_compression(
     private_key: &PrivateKey,
     message: &[u8],
@@ -119,6 +129,12 @@ pub fn sign_message_with_compression(
 /// # Returns
 ///
 /// `true` if the signature is valid for the given address, `false` otherwise
+///
+/// # Errors
+///
+/// The refusals of [`recover_public_key_from_signature`]: a signature that
+/// cannot be read is an `Err`, while a signature for another key or message is
+/// `Ok(false)`.
 ///
 /// # Example
 ///
@@ -159,6 +175,14 @@ pub fn verify_message(address: &str, signature: &[u8], message: &[u8]) -> Result
 /// # Returns
 ///
 /// A tuple of (`recovered_public_key`, `was_compressed`)
+///
+/// # Errors
+///
+/// `Error::InvalidSignature` for a signature other than 65 bytes, a recovery
+/// flag outside 27 to 34, a recovery id other than 0 or 1 (a flag of 29, 30,
+/// 33 or 34), and r or s that is zero or not below the curve order;
+/// `Error::CryptoError` when no key is recovered from r, s and the digest
+/// (`Public key recovery failed: ...`).
 ///
 /// # Example
 ///
@@ -287,6 +311,12 @@ pub fn magic_hash(message: &[u8]) -> [u8; 32] {
 /// # Returns
 ///
 /// `true` if the signature is valid for the given public key and message
+///
+/// # Errors
+///
+/// `Error::InvalidSignature` when `der_signature` is not a DER signature as
+/// `Signature::from_der` reads it. A signature that does not verify is
+/// `Ok(false)`.
 ///
 /// # Example
 ///

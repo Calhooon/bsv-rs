@@ -597,4 +597,70 @@ mod tests {
         );
         assert_eq!(Reader::new(&buf).read_var_int_lenient().unwrap(), 50000);
     }
+
+    /// Each reader's `# Errors` section says where the reader stands after a
+    /// refusal; this holds every one of those sentences.
+    #[test]
+    fn a_refused_read_leaves_the_reader_where_its_errors_section_says() {
+        // The fixed-width readers and `read_bytes`, one byte in: the position is unchanged
+        // (not back at the start).
+        let bytes = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
+        type Read = fn(&mut Reader<'_>) -> bool;
+        let refusals: [(usize, Read); 9] = [
+            (1, |r| r.read_u8().is_err()),
+            (1, |r| r.read_i8().is_err()),
+            (2, |r| r.read_u16_le().is_err()),
+            (2, |r| r.read_i16_le().is_err()),
+            (4, |r| r.read_u32_le().is_err()),
+            (4, |r| r.read_i32_le().is_err()),
+            (8, |r| r.read_u64_le().is_err()),
+            (8, |r| r.read_i64_le().is_err()),
+            (8, |r| r.read_bytes(8).is_err()),
+        ];
+        for (width, refused) in refusals {
+            let mut reader = Reader::new(&bytes[..width]);
+            reader.read_u8().unwrap();
+            assert!(refused(&mut reader));
+            assert_eq!(reader.position(), 1);
+        }
+
+        // A varint that ends early: the prefix stays read.
+        let mut reader = Reader::new(&[0xFD, 0x01]);
+        assert!(reader.read_var_int().is_err());
+        assert_eq!(reader.position(), 1);
+        let mut reader = Reader::new(&[0xFD, 0x01]);
+        assert!(reader.read_var_int_lenient().is_err());
+        assert_eq!(reader.position(), 1);
+
+        // A varint written wider than it needs: the reader stands past it.
+        let mut reader = Reader::new(&[0xFD, 0x01, 0x00]);
+        assert!(reader.read_var_int().is_err());
+        assert_eq!(reader.position(), 3);
+
+        // A compact size above the bound: read past.
+        let too_large = to_var_int(MAX_COMPACT_SIZE + 1);
+        let mut reader = Reader::new(&too_large);
+        assert!(reader.read_compact_size().is_err());
+        assert_eq!(reader.position(), too_large.len());
+
+        // A length that does not fit a `usize`: read past.
+        #[cfg(target_pointer_width = "32")]
+        {
+            let wide = to_var_int(u64::from(u32::MAX) + 1);
+            let mut reader = Reader::new(&wide);
+            assert!(reader.read_var_int_num().is_err());
+            assert_eq!(reader.position(), wide.len());
+        }
+
+        // A length longer than the bytes left: the length stays read.
+        let mut reader = Reader::new(&[0x05, 0xAA, 0xBB]);
+        assert!(reader.read_var_bytes().is_err());
+        assert_eq!(reader.position(), 1);
+
+        // The writer refuses a compact size above the bound and is unchanged.
+        let mut writer = Writer::new();
+        writer.write_u8(0x07);
+        assert!(writer.write_compact_size(MAX_COMPACT_SIZE + 1).is_err());
+        assert_eq!(writer.as_bytes(), &[0x07]);
+    }
 }

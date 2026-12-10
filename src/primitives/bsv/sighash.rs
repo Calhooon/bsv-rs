@@ -170,6 +170,13 @@ pub struct RawTransaction {
 ///
 /// The parsed transaction, or an error if parsing fails. A buffer with bytes
 /// after the transaction is refused (it is not exactly one transaction).
+///
+/// # Errors
+///
+/// `Error::ReaderUnderflow` when the bytes end inside the transaction;
+/// `Error::NonCanonicalVarInt` for a count or script length written wider than
+/// it needs; `Error::CryptoError` for bytes after the transaction, and for a
+/// count or a script length that does not fit a `usize` (on a 32-bit target).
 pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
     let mut reader = Reader::new(raw);
 
@@ -488,6 +495,11 @@ pub fn compute_sighash_for_signing(params: &SighashParams) -> [u8; 32] {
 /// # Returns
 ///
 /// The 32-byte sighash digest, or an error if parsing fails
+///
+/// # Errors
+///
+/// The refusals of [`parse_transaction`]; `Error::CryptoError` when
+/// `input_index` is not an input of the transaction.
 pub fn compute_sighash_from_raw(
     raw_tx: &[u8],
     input_index: usize,
