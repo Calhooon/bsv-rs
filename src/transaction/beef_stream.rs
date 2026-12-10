@@ -733,15 +733,23 @@ pub struct AsyncStreamVerifier {
     /// verdict (#1512). A retryable error (the source or the header lookup)
     /// is not a verdict and is not kept here.
     verdict: Option<Verdict>,
-    /// An element decoded but not yet folded when a retryable header-lookup
-    /// error paused its fold (its `from`, the input a resumed reading reached
-    /// in it, beside it): the next `run` re-asks the tracker and folds it,
-    /// never re-decoding it, so the read stays aligned (#1512).
+    /// An element decoded but not yet folded: held here BEFORE its fold is
+    /// awaited (its `from`, the input a resumed reading reached in it, beside
+    /// it), so the next `run` re-asks the tracker and folds it, never
+    /// re-decoding it, whether the pause was a retryable header-lookup error
+    /// `run` returned or a `run` future dropped mid-fold and driven again
+    /// (#1512, bsv-rs#1547); the read stays aligned either way.
     unfolded: Option<(Element, u32)>,
-    /// The current chunk's unread bytes, kept when a retryable error paused the
-    /// reading mid-chunk: the next `run` resumes at the right byte rather than
-    /// skipping to the next chunk and losing an element (#1512).
-    remainder: Option<Vec<u8>>,
+    /// The current chunk and the offset consumed in it (`chunk_at`), held here
+    /// BEFORE each fold is awaited: a pause (a retryable error `run` returned,
+    /// or a `run` future dropped mid-fold) resumes at the right byte rather
+    /// than asking the source for the next chunk and losing the rest of this
+    /// one (#1512, bsv-rs#1547). The whole chunk is kept by one move per
+    /// chunk, never a copy per element, so a chunk of many elements stays
+    /// linear.
+    chunk: Option<Vec<u8>>,
+    /// The bytes of [`chunk`](Self::chunk) already read.
+    chunk_at: usize,
     /// The frame before the element in hand: after the last element folded, as
     /// [`StreamVerifier`]'s own boundary is. A [`cursor`](AsyncStreamVerifier::cursor)
     /// taken while an element is held for a retryable error (`unfolded`) stands
