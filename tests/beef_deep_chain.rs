@@ -439,6 +439,10 @@ const LINEAR_SCALE: usize = 16;
 /// `(1 + q) / (1/16 + q/256) > 64` exactly when `q > 4`.
 const LINEAR_RATIO_BOUND: f64 = 64.0;
 
+/// How many times each depth of the reversed chain is read, in turn with the
+/// other; the least reading of each is judged.
+const LINEAR_ROUNDS: usize = 2;
+
 /// Below this many links at the smaller depth the ratio is not judged: a
 /// depth set by `BEEF_DEPTH` for a stack probe reads too fast to time.
 const LINEAR_MIN_SMALL: usize = 1_000;
@@ -535,8 +539,11 @@ fn read_reversed(
 /// `InputNamesNoElement` on both.
 ///
 /// Linear is judged by a ratio in one run (#1027): each reader at `N` and at
-/// `N / 16`, the longer reading under 64 times the shorter
-/// ([`LINEAR_RATIO_BOUND`]). Until #1027 each reading was held under 30 s
+/// `N / 16`, the two depths read in turn twice and the least reading of each
+/// judged ([`LINEAR_ROUNDS`]), the longer under 64 times the shorter
+/// ([`LINEAR_RATIO_BOUND`]). No counter reaches the held set's release, so
+/// this claim stays on the clock; `tests/arch_wall_clock_bounds.rs` carries
+/// its figures. Until #1027 each reading was held under 30 s
 /// alone, a bound whose margin on the slowest hosted runner was not read:
 /// the whole test took 14.9 s and 19.1 s there (macos-15-intel, the
 /// full-matrix run 46243317204), so one reading could pass 30 s on a host
@@ -549,15 +556,26 @@ fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small
     let small_bytes = (small >= 1).then(|| reversed_chain(small));
     for reader in [Reader::Whole, Reader::Stream, Reader::StreamWithScripts] {
         let name = reader.name();
-        let (verdict, elapsed) = read_reversed(reader, big_bytes.clone(), big_root);
-        println!("reversed {name}: N={n} {verdict:?} in {elapsed:?}");
-        assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
         let Some((bytes, root)) = small_bytes.clone() else {
+            let (verdict, elapsed) = read_reversed(reader, big_bytes.clone(), big_root);
+            println!("reversed {name}: N={n} {verdict:?} in {elapsed:?}");
+            assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
             continue;
         };
-        let (verdict, short) = read_reversed(reader, bytes, root);
-        println!("reversed {name}: N={small} {verdict:?} in {short:?}");
-        assert_eq!(verdict, Ok(()), "reversed {name} at N={small}");
+        // The two depths read in turn, twice, the least of each judged: a
+        // slow stretch of the host that lengthens one reading reaches the
+        // other depth's next reading too.
+        let (mut short, mut elapsed) = (Duration::MAX, Duration::MAX);
+        for _ in 0..LINEAR_ROUNDS {
+            let (verdict, t) = read_reversed(reader, bytes.clone(), root);
+            println!("reversed {name}: N={small} {verdict:?} in {t:?}");
+            assert_eq!(verdict, Ok(()), "reversed {name} at N={small}");
+            short = short.min(t);
+            let (verdict, t) = read_reversed(reader, big_bytes.clone(), big_root);
+            println!("reversed {name}: N={n} {verdict:?} in {t:?}");
+            assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
+            elapsed = elapsed.min(t);
+        }
         if small < LINEAR_MIN_SMALL {
             continue;
         }
@@ -572,17 +590,52 @@ fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small
 }
 
 /// The 0.3.21 regression's shape (`a_deep_diamond_chain_links_and_verifies_in_linear_time`
-/// in `src/transaction/beef/reattach_tests.rs`): 24 levels, each spending both outputs of the
-/// level below. Linking it by cloning every input in full is 2^24 subtrees.
+/// in `src/transaction/beef/reattach_tests.rs`): each level spending both
+/// outputs of the level below. Linking it by cloning every input in full is
+/// 2^levels subtrees. Linear is held by a count, not a clock: the source
+/// objects the linked subject holds, read at 12 levels before 24, so a linker
+/// that clones every input whole is refused at 12 (thousands of objects
+/// against a bound of 52) and never builds the 2^24 of the deeper diamond.
 #[test]
-fn a_24_deep_diamond_parses_and_links_in_under_a_second_on_a_small_stack() {
-    let (mut beef, subject) = diamond_beef(24);
-    let bytes = beef.to_binary().expect("the BEEF is writable");
-    let (id, elapsed) = on_small_stack("diamond", move || {
-        let tx = Transaction::from_beef(&bytes, None).expect("the diamond parses and links");
-        tx.id()
-    });
-    println!("24-deep diamond: from_beef in {elapsed:?}");
-    assert_eq!(id, subject);
-    assert!(elapsed < Duration::from_secs(1), "took {elapsed:?}");
+fn a_24_deep_diamond_parses_and_links_in_linear_work_on_a_small_stack() {
+    for levels in [12usize, 24] {
+        let (mut beef, subject) = diamond_beef(levels);
+        let bytes = beef.to_binary().expect("the BEEF is writable");
+        let bound = 4 * (levels + 1);
+        let (id, sources) = on_stack("diamond", SMALL_STACK, move || {
+            let tx = Transaction::from_beef(&bytes, None).expect("the diamond parses and links");
+            (tx.id(), linked_sources_up_to(&tx, bound + 1))
+        });
+        assert_eq!(id, subject);
+        assert!(
+            sources <= bound,
+            "the linked ancestry must be linear: more than {bound} source objects for {levels} levels"
+        );
+        assert!(
+            sources >= levels,
+            "every level must still be reachable: {sources} source objects"
+        );
+    }
+}
+
+/// The `source_transaction` objects reachable from `tx` through every input,
+/// a repeat counted again, without recursion; the walk stops at `cap`, so a
+/// linked form that grows with 2^levels is counted only to the cap.
+fn linked_sources_up_to(tx: &Transaction, cap: usize) -> usize {
+    let mut count = 0;
+    let mut stack = vec![tx];
+    while let Some(next) = stack.pop() {
+        for source in next
+            .inputs()
+            .iter()
+            .filter_map(|input| input.source_transaction.as_deref())
+        {
+            count += 1;
+            if count >= cap {
+                return count;
+            }
+            stack.push(source);
+        }
+    }
+    count
 }

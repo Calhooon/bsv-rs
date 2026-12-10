@@ -38,12 +38,14 @@ use bsv_rs::transaction::{
 use bsv_rs::Error;
 
 /// RED: the parse of 8,192 leaves takes longer than this.
+///
+/// A guard against the walk once per leaf (P0-5c: no answer in 120 s at
+/// 8,192 leaves in a release build) and no measure of speed: thirty seconds
+/// in every build, which a debug build on a slow or loaded host does not
+/// reach (ten in a debug build and one in a release build until a tag's run
+/// on a slow hosted machine stopped on a timing of another test).
 fn parse_bound() -> Duration {
-    if cfg!(debug_assertions) {
-        Duration::from_secs(10)
-    } else {
-        Duration::from_secs(1)
-    }
+    Duration::from_secs(30)
 }
 
 // ---------------------------------------------------------------------------

@@ -38,9 +38,12 @@ use bsv_rs::transaction::{
     ATOMIC_BEEF, BEEF_V1, BEEF_V2,
 };
 
-/// Each reader's bound: the deep-chain tests link 100,000 transactions in
-/// a few seconds; a ring of three is read in microseconds.
-const BOUND: Duration = Duration::from_secs(5);
+/// Each reader's bound, a guard against a walk that never returns and no
+/// measure of speed: a ring of three is read in microseconds, and a reader
+/// that walks a ring forever crosses any bound. Thirty seconds, so a slow or
+/// loaded host never reaches it (five until a tag's run on a slow hosted
+/// machine stopped on a timing of another test).
+const BOUND: Duration = Duration::from_secs(30);
 
 /// Runs `f` on its own thread and returns its value and the time it took,
 /// or fails the test when it panics or does not return within `BOUND`.

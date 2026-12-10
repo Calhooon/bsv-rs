@@ -33,7 +33,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `local_parser_words.rs` | Uses reference words only when the reference also refuses the input; accepted-reference keys keep native parser words (#489); the point and envelope words come from `script::templates::pushdrop_position` since #537, its point check `PublicKey::from_reference_der` (#498) |
 | `local_token.rs` | Signed local value envelopes, matching PushDrop.lock (#454); its `forSelf: false` request (#478); since #816 through `PushDrop::lock_with_wallet` (the same two requests, the key text judged before createSignature, as `PushDrop.ts:155-185` orders them; `tests/pushdrop_lock_key_order_816.rs`) |
 | `local_outpoint.rs` | Exactly one validated completed output with the requested amount and new script; reference refusal words; amount option is this crate's addition (#478) |
-| `token_merge_1165_tests.rs` | The token merge linear in the token count at 512 and 2,048 one-block tokens, the least of five timings (#1165; red on the loop of `merge_beef`) |
+| `token_merge_1165_tests.rs` | The token merge linear in the token count at 512 and 2,048 one-block tokens, by the merkle pairs hashed (`transaction::pairs_hashed`), a count and no clock (#1165; red on the loop of `merge_beef`) |
 | `tag_rule_1076_tests.rs` | The tag rule's refusal words past 32 tags: a repeat, an empty, a 257-byte (`é` written 128 times and one `a`) and a non-string tag after 33 good ones (#1076) |
 | `local_outpoint_tests.rs` | Recorded one-satoshi search: nonzero index, no match and two matches (#478) |
 | `bound/checks_held_output_1180_tests.rs` | An input holding its spent output aside is valued by it at the bound action's input value (#1180) |

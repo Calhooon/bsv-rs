@@ -1,15 +1,17 @@
 #![cfg(test)]
-//! The proofs of one block merge into a bundle in time that grows with their
-//! count, the bytes unchanged. `to_beef` and the key-value store's token merge
+//! The proofs of one block merge into a bundle with work that grows with
+//! their count, the bytes unchanged. `to_beef` and the key-value store's token merge
 //! (`Beef::merge_beefs`) fold a block's proofs into one compound BUMP in a
 //! single pass, where folding `combine` over the proofs one at a time re-trims
 //! the whole growing compound per proof.
 
 use crate::primitives::to_hex;
 use crate::transaction::merkle_path_walk::hash_pair;
+use crate::transaction::pairs_hashed;
 use crate::transaction::{
     Beef, MerkleHash, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
 };
+use crate::util::growth_tests::assert_count_grows_within;
 
 /// The parent of two nodes given as display text, as display text.
 fn pair_text(left: &str, right: &str) -> String {
@@ -225,43 +227,31 @@ fn merge_beefs_writes_the_bytes_the_merge_beef_fold_writes() {
     );
 }
 
-/// The proofs of one block merge into a bundle in time that grows with their
-/// COUNT, not its square. `to_beef` folds a block's proofs into one compound
-/// BUMP in a single linear pass; folding `combine` over the proofs one at a time
-/// re-trims the whole growing compound per proof and is quadratic, so a wallet
-/// sweeping coins proven in one block, or any builder serialising such a
-/// transaction, paid time in the square of the count. Four times the coins must
-/// cost about four times the work, not sixteen. Held, not planted: the fixture
-/// is built by this crate's own writer, the merge is timed in isolation, the
-/// bound (eight, between linear's four and quadratic's sixteen) is one host load
-/// cannot cross, and the minimum of repeats absorbs a spike.
+/// The proofs of one block merge into a bundle with work that grows with
+/// their COUNT, not its square. `to_beef` folds a block's proofs into one
+/// compound BUMP in a single linear pass; folding `combine` over the proofs
+/// one at a time re-walks and re-trims the whole growing compound per proof
+/// and is quadratic, so a wallet sweeping coins proven in one block, or any
+/// builder serialising such a transaction, paid work in the square of the
+/// count. Four times the coins must cost about four times the work, not
+/// sixteen. The work is the merkle pairs hashed, a count no host or load
+/// moves; the bound, eight, sits between them. Red on the per-proof fold.
+/// The count sees the pairs hashed alone: a step that hashes nothing (a
+/// scan placing entries) is not held here; `trim` and `combine_verified`
+/// keep their own tests in `merkle_path_batch_tests.rs`.
 #[test]
 fn the_proofs_of_one_block_merge_into_a_bundle_in_linear_time() {
     const SMALL: usize = 512;
     const BIG: usize = 2048; // four times SMALL
 
+    let pairs = |tx: &Transaction| {
+        let before = pairs_hashed();
+        assert!(!tx.to_beef(true).unwrap().is_empty());
+        pairs_hashed() - before
+    };
     let small_tx = one_block_sweep(SMALL);
     let big_tx = one_block_sweep(BIG);
-
-    let time = |tx: &Transaction| {
-        // Warm twice, then the minimum of five (a spike only lengthens a run, so
-        // the minimum holds under a shared host's load).
-        let _ = tx.to_beef(true).unwrap();
-        let _ = tx.to_beef(true).unwrap();
-        (0..5)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                let beef = tx.to_beef(true).unwrap();
-                let e = started.elapsed();
-                assert!(!beef.is_empty());
-                e
-            })
-            .min()
-            .unwrap()
-    };
-
-    let small = time(&small_tx);
-    let big = time(&big_tx);
+    let counts = (pairs(&small_tx), pairs(&big_tx));
 
     // The merge is correct: one compound BUMP for the block, holding every
     // coin's proof, and the bundle parses back.
@@ -273,11 +263,11 @@ fn the_proofs_of_one_block_merge_into_a_bundle_in_linear_time() {
         "the compound proves every coin"
     );
 
-    let ratio = big.as_secs_f64() / small.as_secs_f64().max(1e-9);
-    assert!(
-        ratio <= 8.0,
-        "four times the coins must cost about four times the work, not its square: \
-         {SMALL} coins {small:?}, {BIG} coins {big:?}, ratio {ratio:.1} (linear ~4, quadratic ~16)"
+    assert_count_grows_within(
+        "to_beef of a one-block sweep, merkle pairs hashed at 512 and 2,048 coins",
+        4,
+        8,
+        counts,
     );
 }
 
@@ -389,11 +379,11 @@ fn merge_beefs_flags_a_sibling_leaf_as_the_merge_beef_fold_does() {
 }
 
 /// The key-value store's token merge (`Beef::merge_beefs`) folds a block's
-/// proofs into one compound BUMP in time that grows with the token count, the
-/// bytes equal to a fold of `merge_beef`. Four times the tokens must cost about
-/// four times the work, not sixteen. Held, not planted: this crate's own writer
-/// builds the sources, only the merge is timed, the bound (eight) is one a host
-/// load cannot cross, and the minimum of repeats absorbs a spike.
+/// proofs into one compound BUMP with work that grows with the token count,
+/// the bytes equal to a fold of `merge_beef`. Four times the tokens must cost
+/// about four times the work, not sixteen. The work is the merkle pairs
+/// hashed, a count no host or load moves; the bound, eight, sits between
+/// them. Red on the loop of `merge_beef` (`merge_beefs_by_loop`).
 #[test]
 fn the_token_bundle_merge_is_linear_in_the_count() {
     const SMALL: usize = 512;
@@ -402,30 +392,14 @@ fn the_token_bundle_merge_is_linear_in_the_count() {
     let small = same_block_source_beefs(SMALL);
     let big = same_block_source_beefs(BIG);
 
-    let time = |sources: &[Beef]| {
-        let run = || {
-            let mut merged = Beef::new();
-            merged.merge_beefs(sources).unwrap();
-            merged.to_binary().unwrap().len()
-        };
-        // Warm twice, then the minimum of five (a spike only lengthens a run, so
-        // the minimum holds under a shared host's load).
-        let _ = run();
-        let _ = run();
-        (0..5)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                let n = run();
-                let e = started.elapsed();
-                assert!(n > 0);
-                e
-            })
-            .min()
-            .unwrap()
+    let pairs = |sources: &[Beef]| {
+        let before = pairs_hashed();
+        let mut merged = Beef::new();
+        merged.merge_beefs(sources).unwrap();
+        assert!(!merged.to_binary().unwrap().is_empty());
+        pairs_hashed() - before
     };
-
-    let t_small = time(&small);
-    let t_big = time(&big);
+    let counts = (pairs(&small), pairs(&big));
 
     // The merge is correct at the larger count: one compound BUMP proving every
     // token, and the bytes equal the per-source fold's near the boundary.
@@ -438,11 +412,11 @@ fn the_token_bundle_merge_is_linear_in_the_count() {
         "the compound proves every token"
     );
 
-    let ratio = t_big.as_secs_f64() / t_small.as_secs_f64().max(1e-9);
-    assert!(
-        ratio <= 8.0,
-        "four times the tokens must cost about four times the work, not its square: \
-         {SMALL} tokens {t_small:?}, {BIG} tokens {t_big:?}, ratio {ratio:.1} (linear ~4, quadratic ~16)"
+    assert_count_grows_within(
+        "merge_beefs of one-block tokens, merkle pairs hashed at 512 and 2,048 tokens",
+        4,
+        8,
+        counts,
     );
 }
 

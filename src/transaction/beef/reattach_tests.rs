@@ -198,43 +198,42 @@ mod merkle_path_reattach_tests {
     /// (found by the zanaadu overlay engine's regression suite, 2026-09-08).
     /// The linking must be linear in the BEEF and `verify` must still pass.
     ///
+    /// Linear is held by a count, not a clock: the source objects the linked
+    /// transaction holds, one full link per distinct parent plus one bare stub
+    /// per repeat input, so a couple a level, never 2^level. The count is read
+    /// at 12 levels before 24, so a linker that clones every input whole is
+    /// refused at 12 (6,142 sources against a bound of 52) and never builds
+    /// the 2^24 of the deeper chain.
+    ///
     /// The test itself builds the BEEF by hand and signs each level against a
     /// SHALLOW copy of its parent, so the fixture stays linear too.
     #[tokio::test]
     async fn a_deep_diamond_chain_links_and_verifies_in_linear_time() {
-        const LEVELS: u32 = 24;
-
-        let (beef, subject_txid) = diamond_chain_beef(LEVELS, None).await;
-
-        let started = std::time::Instant::now();
-        let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap()))
-            .expect("a 24-deep diamond of unproven spends must parse and link");
-        let verified = parsed
-            .verify(&MockChainTracker::always_valid(800_100), None, None)
-            .await;
-        let elapsed = started.elapsed();
-
-        assert!(
-            matches!(verified, Ok(true)),
-            "a 24-deep diamond of valid unproven spends verifies: {verified:?}"
-        );
-        assert!(
-            elapsed.as_secs() < 5,
-            "linking plus verification must be linear in the chain, took {elapsed:?}"
-        );
-        // The linked structure itself must stay small: one full link per
-        // distinct parent plus one bare stub per repeat input, so a couple of
-        // source objects per level, never 2^level.
-        let sources = count_linked_sources(&parsed);
-        assert!(
-            sources <= 4 * (LEVELS as usize + 1),
-            "the linked ancestry must be linear: {sources} source objects for {LEVELS} levels"
-        );
-        assert!(
-            sources >= LEVELS as usize,
-            "every level must still be reachable: {sources} source objects"
-        );
-        println!("24-deep diamond: {sources} source objects, linked+verified in {elapsed:?}");
+        for levels in [12u32, 24] {
+            let (beef, subject_txid) = diamond_chain_beef(levels, None).await;
+            let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap()))
+                .expect("a deep diamond of unproven spends must parse and link");
+            let sources = count_linked_sources(&parsed);
+            assert!(
+                sources <= 4 * (levels as usize + 1),
+                "the linked ancestry must be linear: {sources} source objects for {levels} levels"
+            );
+            assert!(
+                sources >= levels as usize,
+                "every level must still be reachable: {sources} source objects"
+            );
+            if levels < 24 {
+                continue;
+            }
+            let verified = parsed
+                .verify(&MockChainTracker::always_valid(800_100), None, None)
+                .await;
+            assert!(
+                matches!(verified, Ok(true)),
+                "a 24-deep diamond of valid unproven spends verifies: {verified:?}"
+            );
+            println!("24-deep diamond: {sources} source objects");
+        }
     }
 
     /// The same chain with one byte of the signature flipped in a MIDDLE
