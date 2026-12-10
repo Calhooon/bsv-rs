@@ -89,6 +89,7 @@ impl Multisig {
     /// # Arguments
     ///
     /// * `threshold` - The number of signatures required (M). Must be 1-16.
+    #[must_use]
     pub fn new(threshold: u8) -> Self {
         Self { threshold }
     }
@@ -155,6 +156,7 @@ impl Multisig {
     ///   order as their corresponding public keys appear in the locking script.
     /// * `sign_outputs` - Which outputs to sign.
     /// * `anyone_can_pay` - Whether to allow other inputs to be added.
+    #[must_use]
     pub fn unlock(
         signers: &[PrivateKey],
         sign_outputs: SignOutputs,

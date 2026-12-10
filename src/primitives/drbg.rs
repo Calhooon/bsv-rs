@@ -36,6 +36,7 @@ impl HmacDrbg {
     /// let mut drbg = HmacDrbg::new(&entropy, &nonce, &[]);
     /// let random_bytes = drbg.generate(32);
     /// ```
+    #[must_use]
     pub fn new(entropy: &[u8], nonce: &[u8], personalization: &[u8]) -> Self {
         Self::new_with_hash(entropy, nonce, personalization, false)
     }
@@ -44,6 +45,7 @@ impl HmacDrbg {
     ///
     /// # Arguments
     /// * `use_sha512` - If true, use SHA-512; otherwise SHA-256
+    #[must_use]
     pub fn new_with_hash(
         entropy: &[u8],
         nonce: &[u8],

@@ -40,6 +40,7 @@ use crate::primitives::encoding::{from_base58, to_base58};
 /// assert_eq!(base58::encode(&[0x00]), "1");
 /// assert_eq!(base58::encode(&[0x00, 0x00, 0x00]), "111");
 /// ```
+#[must_use]
 pub fn encode(data: &[u8]) -> String {
     to_base58(data)
 }

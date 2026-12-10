@@ -117,6 +117,7 @@ impl RankChangeReceiver {
 
     /// How many events this receiver passed over because it was more than the
     /// tracker's 64 kept events behind; 0 for a receiver that kept up.
+    #[must_use]
     pub fn missed(&self) -> u64 {
         self.missed
     }

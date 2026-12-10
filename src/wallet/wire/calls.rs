@@ -76,11 +76,13 @@ pub enum WalletCall {
 
 impl WalletCall {
     /// Returns the call code as a u8.
+    #[must_use]
     pub fn as_u8(self) -> u8 {
         self as u8
     }
 
     /// Returns the method name for this call.
+    #[must_use]
     pub fn method_name(self) -> &'static str {
         match self {
             WalletCall::CreateAction => "createAction",

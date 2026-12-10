@@ -27,6 +27,7 @@ impl Default for BeefDecoder {
 
 impl BeefDecoder {
     /// A decoder at the start of a stream.
+    #[must_use]
     pub fn new() -> Self {
         Self::at(Frame::start())
     }
@@ -62,8 +63,7 @@ impl BeefDecoder {
         }
     }
 
-    /// The refusal of the content of the transaction just yielded, when
-    /// collecting.
+    /// The refusal of the content of the transaction just yielded, when collecting.
     pub(crate) fn take_deferred(&mut self) -> Option<Refusal> {
         self.deferred.take()
     }

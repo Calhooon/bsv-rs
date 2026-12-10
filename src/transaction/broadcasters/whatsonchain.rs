@@ -67,6 +67,7 @@ impl WocBroadcastNetwork {
     }
 
     /// Get the broadcast URL for this network.
+    #[must_use]
     pub fn broadcast_url(&self) -> String {
         format!(
             "https://api.whatsonchain.com/v1/bsv/{}/tx/raw",
@@ -191,16 +192,19 @@ impl Default for WhatsOnChainBroadcaster {
 
 impl WhatsOnChainBroadcaster {
     /// Create a mainnet broadcaster.
+    #[must_use]
     pub fn mainnet() -> Self {
         Self::new(WocBroadcastNetwork::Mainnet, None)
     }
 
     /// Create a testnet broadcaster.
+    #[must_use]
     pub fn testnet() -> Self {
         Self::new(WocBroadcastNetwork::Testnet, None)
     }
 
     /// Create an STN (Scaling Test Network) broadcaster.
+    #[must_use]
     pub fn stn() -> Self {
         Self::new(WocBroadcastNetwork::Stn, None)
     }
@@ -211,6 +215,7 @@ impl WhatsOnChainBroadcaster {
     ///
     /// * `network` - The network to broadcast to
     /// * `api_key` - Optional API key for higher rate limits
+    #[must_use]
     pub fn new(network: WocBroadcastNetwork, api_key: Option<String>) -> Self {
         Self::with_config(WocBroadcastConfig {
             network,
@@ -220,6 +225,7 @@ impl WhatsOnChainBroadcaster {
     }
 
     /// Create with full configuration.
+    #[must_use]
     pub fn with_config(config: WocBroadcastConfig) -> Self {
         Self {
             config,
@@ -240,6 +246,7 @@ impl WhatsOnChainBroadcaster {
     /// * `base_url` - The base URL to use instead of the standard WhatsOnChain API URL
     /// * `network` - The network to broadcast to (used for URL path segment)
     /// * `api_key` - Optional API key
+    #[must_use]
     pub fn with_base_url(
         base_url: &str,
         network: WocBroadcastNetwork,
@@ -254,11 +261,13 @@ impl WhatsOnChainBroadcaster {
     }
 
     /// Get the configured network.
+    #[must_use]
     pub fn network(&self) -> WocBroadcastNetwork {
         self.config.network
     }
 
     /// Get the configured API key.
+    #[must_use]
     pub fn api_key(&self) -> Option<&str> {
         self.config.api_key.as_deref()
     }

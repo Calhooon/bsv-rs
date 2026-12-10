@@ -123,6 +123,7 @@ pub enum EngineIoPacket {
 
 impl EngineIoPacket {
     /// Encode this packet to its on-the-wire string form.
+    #[must_use]
     pub fn encode(&self) -> String {
         match self {
             EngineIoPacket::Open(payload) => format!("0{payload}"),
@@ -170,6 +171,7 @@ impl EngineIoPacket {
 
 /// Encode a batch of packets into a single HTTP polling body using
 /// the `\x1e` record separator.
+#[must_use]
 pub fn encode_polling_batch(packets: &[EngineIoPacket]) -> String {
     let mut out = String::new();
     for (i, p) in packets.iter().enumerate() {
@@ -256,6 +258,7 @@ const DEFAULT_NSP: &str = "/";
 
 impl SocketIoPacket {
     /// Borrow the namespace string for this packet.
+    #[must_use]
     pub fn nsp(&self) -> &str {
         match self {
             SocketIoPacket::Connect { nsp, .. }
@@ -267,6 +270,7 @@ impl SocketIoPacket {
     }
 
     /// The packet's id, on every type as the reference carries it.
+    #[must_use]
     pub fn ack_id(&self) -> Option<u64> {
         match self {
             SocketIoPacket::Connect { ack_id, .. }
@@ -280,6 +284,7 @@ impl SocketIoPacket {
     /// Encode this packet to the on-the-wire string form (without the
     /// surrounding Engine.IO `4` prefix — wrap with
     /// `EngineIoPacket::Message(s.encode())` to send).
+    #[must_use]
     pub fn encode(&self) -> String {
         let mut out = String::new();
         let type_code = match self {

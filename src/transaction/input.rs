@@ -149,6 +149,7 @@ impl TransactionInput {
     /// // A text that is no txid never becomes an input's (#845).
     /// assert!(Txid::from_hex("abcd").is_err());
     /// ```
+    #[must_use]
     pub fn new(source_txid: Txid, source_output_index: u32) -> Self {
         Self {
             source_transaction: None,

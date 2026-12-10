@@ -114,6 +114,7 @@ impl ProtoWallet {
     /// let wallet = ProtoWallet::new(Some(PrivateKey::random()));
     /// let anyone_wallet = ProtoWallet::new(None);
     /// ```
+    #[must_use]
     pub fn new(root_key: Option<PrivateKey>) -> Self {
         Self {
             key_deriver: Arc::new(CachedKeyDeriver::new(root_key, None)),
@@ -124,11 +125,13 @@ impl ProtoWallet {
     /// Creates a `ProtoWallet` with the special "anyone" key.
     ///
     /// The "anyone" key allows publicly derivable operations.
+    #[must_use]
     pub fn anyone() -> Self {
         Self::new(None)
     }
 
     /// Returns a reference to the internal key deriver.
+    #[must_use]
     pub fn key_deriver(&self) -> &CachedKeyDeriver {
         &self.key_deriver
     }
@@ -136,11 +139,13 @@ impl ProtoWallet {
     /// Returns the identity public key.
     ///
     /// This is the root public key that identifies this wallet.
+    #[must_use]
     pub fn identity_key(&self) -> PublicKey {
         self.key_deriver.identity_key()
     }
 
     /// Returns the identity public key as a hex string.
+    #[must_use]
     pub fn identity_key_hex(&self) -> String {
         self.key_deriver.identity_key_hex()
     }

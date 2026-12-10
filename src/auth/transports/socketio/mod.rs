@@ -443,6 +443,7 @@ where
 /// Parse a `{eventName, data}` JSON envelope from a General message's
 /// `payload` bytes. Returns `("", Value::Null)` on parse failure so
 /// callers can observe malformed traffic without panicking.
+#[must_use]
 pub fn parse_app_event_payload(payload: &[u8]) -> (String, Value) {
     match serde_json::from_slice::<Value>(payload) {
         Ok(json) => {
@@ -477,6 +478,7 @@ pub fn parse_app_event_payload(payload: &[u8]) -> (String, Value) {
 /// crate-wide feature flip, this uses a typed `Envelope` struct, which
 /// serializes fields in **declaration order** (`eventName` first, `data`
 /// second). Verified by the byte-exact vector tests in this module.
+#[must_use]
 pub fn build_envelope_payload(event_name: &str, data: &Value) -> Vec<u8> {
     #[derive(Serialize)]
     struct Envelope<'a> {

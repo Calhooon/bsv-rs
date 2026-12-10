@@ -72,6 +72,7 @@ impl BigNumber {
     // ========================================================================
 
     /// Creates a `BigNumber` with value zero.
+    #[must_use]
     pub fn zero() -> Self {
         Self {
             inner: engine::zero(),
@@ -79,6 +80,7 @@ impl BigNumber {
     }
 
     /// Creates a `BigNumber` with value one.
+    #[must_use]
     pub fn one() -> Self {
         Self {
             inner: engine::one(),
@@ -86,6 +88,7 @@ impl BigNumber {
     }
 
     /// Creates a `BigNumber` from an i64 value.
+    #[must_use]
     pub fn from_i64(val: i64) -> Self {
         Self {
             inner: engine::from_i64(val),
@@ -93,6 +96,7 @@ impl BigNumber {
     }
 
     /// Creates a `BigNumber` from a u64 value.
+    #[must_use]
     pub fn from_u64(val: u64) -> Self {
         Self {
             inner: engine::from_u64(val),
@@ -180,6 +184,7 @@ impl BigNumber {
     /// let n = BigNumber::from_bytes_be(&[0x12, 0x34]);
     /// assert_eq!(n.to_hex(), "1234");
     /// ```
+    #[must_use]
     pub fn from_bytes_be(bytes: &[u8]) -> Self {
         if bytes.is_empty() {
             return Self::zero();
@@ -199,6 +204,7 @@ impl BigNumber {
     /// let n = BigNumber::from_bytes_le(&[0x34, 0x12]);
     /// assert_eq!(n.to_hex(), "1234");
     /// ```
+    #[must_use]
     pub fn from_bytes_le(bytes: &[u8]) -> Self {
         if bytes.is_empty() {
             return Self::zero();
@@ -211,6 +217,7 @@ impl BigNumber {
     /// Creates a `BigNumber` from big-endian bytes (signed, two's complement).
     ///
     /// The most significant bit indicates the sign.
+    #[must_use]
     pub fn from_signed_bytes_be(bytes: &[u8]) -> Self {
         if bytes.is_empty() {
             return Self::zero();
@@ -236,6 +243,7 @@ impl BigNumber {
     /// assert_eq!(BigNumber::zero().to_hex(), "0");
     /// assert_eq!(BigNumber::from_hex("ff").unwrap().to_hex(), "ff");
     /// ```
+    #[must_use]
     pub fn to_hex(&self) -> String {
         if self.is_zero() {
             return "0".to_string();
@@ -262,6 +270,7 @@ impl BigNumber {
     /// assert_eq!(n.to_bytes_be(4), vec![0x00, 0x00, 0x12, 0x34]);
     /// ```
     #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    #[must_use]
     pub fn to_bytes_be(&self, len: usize) -> Vec<u8> {
         let bytes = engine::magnitude_bytes(&self.inner, true);
         let byte_len = bytes.len();
@@ -296,6 +305,7 @@ impl BigNumber {
     /// assert_eq!(n.to_bytes_le(4), vec![0x34, 0x12, 0x00, 0x00]);
     /// ```
     #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    #[must_use]
     pub fn to_bytes_le(&self, len: usize) -> Vec<u8> {
         let bytes = engine::magnitude_bytes(&self.inner, false);
         let byte_len = bytes.len();
@@ -330,6 +340,7 @@ impl BigNumber {
     /// let empty: Vec<u8> = vec![];
     /// assert_eq!(z.to_bytes_be_min(), empty);
     /// ```
+    #[must_use]
     pub fn to_bytes_be_min(&self) -> Vec<u8> {
         if self.is_zero() {
             return Vec::new();
@@ -340,6 +351,7 @@ impl BigNumber {
     /// Converts to little-endian bytes with minimum length (no padding).
     ///
     /// Returns an empty vec for zero.
+    #[must_use]
     pub fn to_bytes_le_min(&self) -> Vec<u8> {
         if self.is_zero() {
             return Vec::new();
@@ -357,6 +369,7 @@ impl BigNumber {
     /// let n = BigNumber::from_i64(12345);
     /// assert_eq!(n.to_dec_string(), "12345");
     /// ```
+    #[must_use]
     pub fn to_dec_string(&self) -> String {
         engine::to_dec_string(&self.inner)
     }

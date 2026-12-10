@@ -63,6 +63,7 @@ impl PointInFiniteField {
     ///     BigNumber::from_hex("abcdef").unwrap()
     /// );
     /// ```
+    #[must_use]
     pub fn new(x: BigNumber, y: BigNumber) -> Self {
         let p = BigNumber::secp256k1_prime();
         Self {
@@ -133,6 +134,7 @@ impl PointInFiniteField {
     /// );
     /// let s = point.to_string();
     /// ```
+    #[must_use]
     pub fn to_point_string(&self) -> String {
         // Get minimal byte representations
         let x_bytes = self.x.to_bytes_be_min();
@@ -213,6 +215,7 @@ impl Polynomial {
     /// ];
     /// let poly = Polynomial::new(points, 2);
     /// ```
+    #[must_use]
     pub fn new(points: Vec<PointInFiniteField>, threshold: usize) -> Self {
         Self { points, threshold }
     }

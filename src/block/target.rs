@@ -25,6 +25,7 @@ impl CompactTarget {
     /// assert!(CompactTarget::from_bits(0x21123456).overflow);
     /// assert!(!CompactTarget::from_bits(0x01803456).negative);
     /// ```
+    #[must_use]
     pub fn from_bits(bits: u32) -> Self {
         let size = bits >> 24;
         let mut word = bits & 0x007f_ffff;
@@ -47,6 +48,7 @@ impl CompactTarget {
     /// ```
     /// assert!(!bsv_rs::block::CompactTarget::from_bits(0).is_valid());
     /// ```
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         !self.negative && !self.overflow && !self.target.is_zero()
     }
@@ -57,6 +59,7 @@ impl U256 {
     /// ```
     /// assert_eq!(bsv_rs::primitives::U256::from_u64(128).to_compact(), 0x02008000);
     /// ```
+    #[must_use]
     pub fn to_compact(&self) -> u32 {
         self.to_compact_signed(false)
     }
@@ -69,6 +72,7 @@ impl U256 {
     /// assert_eq!(U256::ZERO.to_compact_signed(true), 0);
     /// ```
     #[allow(clippy::cast_possible_truncation, reason = "compact mantissa fits u32")]
+    #[must_use]
     pub fn to_compact_signed(&self, negative: bool) -> u32 {
         let mut size = self.bits().div_ceil(8);
         let mut compact = if size <= 3 {
@@ -158,6 +162,7 @@ impl PowError {
     /// ```
     /// assert_eq!(bsv_rs::block::PowError::HighHash { bits: 1 }.reject_reason(), "high-hash");
     /// ```
+    #[must_use]
     pub fn reject_reason(&self) -> &'static str {
         "high-hash"
     }

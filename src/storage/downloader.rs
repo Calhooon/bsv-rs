@@ -193,6 +193,7 @@ impl StorageDownloader {
     /// [`DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS`] (change it with
     /// [`StorageDownloader::with_idle_timeout_ms`]); no total bound unless
     /// [`StorageDownloaderConfig::timeout_ms`] sets one.
+    #[must_use]
     pub fn new(config: StorageDownloaderConfig) -> Self {
         let allow_http = config.allow_http || config.network_preset.allow_http();
         let resolver = config.resolver.unwrap_or_else(|| {
@@ -225,11 +226,13 @@ impl StorageDownloader {
     }
 
     /// Returns the idle bound in milliseconds.
+    #[must_use]
     pub fn idle_timeout_ms(&self) -> u64 {
         self.idle_timeout_ms
     }
 
     /// Returns the total bound in milliseconds, `None` when none was set.
+    #[must_use]
     pub fn timeout_ms(&self) -> Option<u64> {
         self.timeout_ms
     }

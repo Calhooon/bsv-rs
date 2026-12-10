@@ -4934,18 +4934,19 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
     def test_705_the_trees_three_field_entries_name_the_runs_three_survivors(self):
         # The run named them at 404:21, 405:21 and 406:21 (83b68c4e); the release's later
         # changes to the file moved the three lines, and the entries with them, to 447 to 449,
-        # #1187's split of the file by moves alone to 130 to 132, and #1390's parse-budget
-        # threading of the client's internal resolver and broadcaster to 133 to 135.
+        # #1187's split of the file by moves alone to 130 to 132, #1390's parse-budget
+        # threading of the client's internal resolver and broadcaster to 133 to 135, and the
+        # `#[must_use]` of #1361 above the function to 134 to 136.
         text = nightly.mutants_entries.assembled_text(self.ROOT / ".cargo/mutants.toml")
-        names = [self.FIELD.replace(":404:21:", ":133:21:"),
-                 self.FIELD.replace(":404:21:", ":134:21:").replace("protocol_id", "key_id"),
-                 self.FIELD.replace(":404:21:", ":135:21:").replace("protocol_id",
+        names = [self.FIELD.replace(":404:21:", ":134:21:"),
+                 self.FIELD.replace(":404:21:", ":135:21:").replace("protocol_id", "key_id"),
+                 self.FIELD.replace(":404:21:", ":136:21:").replace("protocol_id",
                                                                     "counterparty")]
         source = (self.ROOT / "src/identity/client.rs").read_text().splitlines()
         for name in names:
             line, field = int(name.split(":")[1]), name.split(" ")[3]
             self.assertEqual(source[line - 1].strip(), f"{field}: None,", name)
-        caught = self.listed("src/identity/client.rs:132:21: delete field identity_key from "
+        caught = self.listed("src/identity/client.rs:133:21: delete field identity_key from "
                              "struct crate::wallet::GetPublicKeyArgs expression in "
                              "IdentityClient<W>::get_identity_key")
         kept, stated = nightly.stated_apart([caught, *map(self.listed, names)], text)

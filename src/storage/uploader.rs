@@ -77,6 +77,7 @@ impl StorageUploaderConfig {
     }
 
     /// Set the default retention period.
+    #[must_use]
     pub fn with_retention_minutes(mut self, minutes: u32) -> Self {
         self.default_retention_minutes = minutes;
         self
@@ -277,6 +278,7 @@ impl StorageUploader {
     }
 
     /// Returns the idle bound in milliseconds.
+    #[must_use]
     pub fn idle_timeout_ms(&self) -> u64 {
         self.idle_timeout_ms
     }
@@ -299,11 +301,13 @@ impl StorageUploader {
     }
 
     /// Returns the total bound in milliseconds, `None` when none was set.
+    #[must_use]
     pub fn timeout_ms(&self) -> Option<u64> {
         self.timeout_ms
     }
 
     /// Get the base URL of the storage service.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }

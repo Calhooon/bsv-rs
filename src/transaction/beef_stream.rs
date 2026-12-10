@@ -116,6 +116,7 @@ use crate::transaction::beef_tx::BEEF_V2;
 pub use crate::primitives::Hash32;
 
 /// The display form of a digest: the bytes reversed, in hex.
+#[must_use]
 pub fn display_hex(hash: &Hash32) -> String {
     let mut bytes = *hash;
     bytes.reverse();

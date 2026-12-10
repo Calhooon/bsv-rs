@@ -67,6 +67,7 @@ impl P256PrivateKey {
     /// Where the platform's random source refuses the draw, with the message
     /// `Error: <reason>`: the signature cannot fail, and the key is never drawn
     /// from another source.
+    #[must_use]
     pub fn random() -> Self {
         // Rejection sampling over the OS CSPRNG, as p256 0.13's `SecretKey::random`
         // sampled: 32 uniform bytes are a key unless they are zero or at least n.
@@ -145,6 +146,7 @@ impl P256PrivateKey {
     /// let key = P256PrivateKey::random();
     /// let pubkey = key.public_key();
     /// ```
+    #[must_use]
     pub fn public_key(&self) -> P256PublicKey {
         P256PublicKey {
             inner: *self.inner.verifying_key(),
@@ -171,6 +173,7 @@ impl P256PrivateKey {
     /// let key = P256PrivateKey::random();
     /// let sig = key.sign(b"Hello, P-256!");
     /// ```
+    #[must_use]
     pub fn sign(&self, message: &[u8]) -> P256Signature {
         let hash = sha256(message);
         self.sign_hash(&hash)
@@ -195,6 +198,7 @@ impl P256PrivateKey {
     /// answers `Ok` for every 32-byte hash. The trait's signature is fallible,
     /// and a `Result` here would change this public signature within 0.9.
     #[allow(clippy::expect_used)] // #134: an infallible public signature; a Result here is a breaking change
+    #[must_use]
     pub fn sign_hash(&self, hash: &[u8; 32]) -> P256Signature {
         // Use prehash signing (sign a hash directly). The RFC 6979 prehash
         // signer of the `ecdsa` crate returns `Ok` whatever the hash, so the
@@ -208,6 +212,7 @@ impl P256PrivateKey {
     }
 
     /// Exports the private key as raw 32 bytes.
+    #[must_use]
     pub fn to_bytes(&self) -> [u8; 32] {
         let bytes = self.inner.to_bytes();
         let mut result = [0u8; 32];
@@ -216,6 +221,7 @@ impl P256PrivateKey {
     }
 
     /// Exports the private key as a hex string.
+    #[must_use]
     pub fn to_hex(&self) -> String {
         hex::encode(self.to_bytes())
     }
@@ -320,6 +326,7 @@ impl P256PublicKey {
     /// assert!(pubkey.verify(message, &sig));
     /// assert!(!pubkey.verify(b"wrong message", &sig));
     /// ```
+    #[must_use]
     pub fn verify(&self, message: &[u8], signature: &P256Signature) -> bool {
         let hash = sha256(message);
         self.verify_hash(&hash, signature)
@@ -335,6 +342,7 @@ impl P256PublicKey {
     /// # Returns
     ///
     /// `true` if the signature is valid, `false` otherwise
+    #[must_use]
     pub fn verify_hash(&self, hash: &[u8; 32], signature: &P256Signature) -> bool {
         use p256::ecdsa::signature::hazmat::PrehashVerifier;
         self.inner.verify_prehash(hash, &signature.inner).is_ok()
@@ -343,6 +351,7 @@ impl P256PublicKey {
     /// Exports the public key as compressed format (33 bytes).
     ///
     /// Format: `02/03 || X` where the prefix indicates Y parity.
+    #[must_use]
     pub fn to_compressed(&self) -> [u8; 33] {
         let point = self.inner.to_sec1_point(true);
         let bytes = point.as_bytes();
@@ -354,6 +363,7 @@ impl P256PublicKey {
     /// Exports the public key as uncompressed format (65 bytes).
     ///
     /// Format: `04 || X || Y`
+    #[must_use]
     pub fn to_uncompressed(&self) -> [u8; 65] {
         let point = self.inner.to_sec1_point(false);
         let bytes = point.as_bytes();
@@ -363,16 +373,19 @@ impl P256PublicKey {
     }
 
     /// Exports the public key as compressed hex.
+    #[must_use]
     pub fn to_hex(&self) -> String {
         hex::encode(self.to_compressed())
     }
 
     /// Exports the public key as uncompressed hex.
+    #[must_use]
     pub fn to_hex_uncompressed(&self) -> String {
         hex::encode(self.to_uncompressed())
     }
 
     /// Returns the X coordinate (32 bytes, big-endian).
+    #[must_use]
     pub fn x(&self) -> [u8; 32] {
         let point = self.inner.to_sec1_point(false);
         let mut result = [0u8; 32];
@@ -384,6 +397,7 @@ impl P256PublicKey {
     }
 
     /// Returns the Y coordinate (32 bytes, big-endian).
+    #[must_use]
     pub fn y(&self) -> [u8; 32] {
         let point = self.inner.to_sec1_point(false);
         let mut result = [0u8; 32];
@@ -484,6 +498,7 @@ impl P256Signature {
     }
 
     /// Returns the R component (32 bytes, big-endian).
+    #[must_use]
     pub fn r(&self) -> [u8; 32] {
         let bytes = self.inner.to_bytes();
         let mut result = [0u8; 32];
@@ -492,6 +507,7 @@ impl P256Signature {
     }
 
     /// Returns the S component (32 bytes, big-endian).
+    #[must_use]
     pub fn s(&self) -> [u8; 32] {
         let bytes = self.inner.to_bytes();
         let mut result = [0u8; 32];
@@ -502,12 +518,14 @@ impl P256Signature {
     /// Encodes the signature in DER format.
     ///
     /// The signature is normalized to low-S form before encoding.
+    #[must_use]
     pub fn to_der(&self) -> Vec<u8> {
         let normalized = self.to_low_s();
         normalized.inner.to_der().as_bytes().to_vec()
     }
 
     /// Encodes the signature in compact format (64 bytes: R || S).
+    #[must_use]
     pub fn to_compact(&self) -> [u8; 64] {
         let bytes = self.inner.to_bytes();
         let mut result = [0u8; 64];
@@ -516,6 +534,7 @@ impl P256Signature {
     }
 
     /// Checks if S is in low form (S <= n/2).
+    #[must_use]
     pub fn is_low_s(&self) -> bool {
         let s = self.s();
         let half = half_order();
@@ -536,6 +555,7 @@ impl P256Signature {
     ///
     /// If S > n/2, returns a new signature with S' = n - S.
     /// Otherwise returns a clone of this signature.
+    #[must_use]
     pub fn to_low_s(&self) -> P256Signature {
         // The signature type's own normalization: S' = n - S where S is high,
         // the signature as it is otherwise; both are valid signatures.
@@ -574,6 +594,7 @@ impl std::fmt::Display for P256Signature {
 /// let hex = generate_private_key_hex();
 /// assert_eq!(hex.len(), 64);
 /// ```
+#[must_use]
 pub fn generate_private_key_hex() -> String {
     P256PrivateKey::random().to_hex()
 }
@@ -622,6 +643,7 @@ pub fn sign(message: &[u8], private_key_hex: &str) -> Result<P256Signature> {
 /// # Returns
 ///
 /// `true` if the signature is valid, `false` otherwise
+#[must_use]
 pub fn verify(message: &[u8], signature: &P256Signature, public_key: &P256PublicKey) -> bool {
     public_key.verify(message, signature)
 }

@@ -307,6 +307,7 @@ pub enum Reason {
 
 impl Reason {
     /// The reason without its data.
+    #[must_use]
     pub fn kind(&self) -> Kind {
         match self {
             Reason::BadVersion { .. } => Kind::BadVersion,

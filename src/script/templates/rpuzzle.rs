@@ -112,6 +112,7 @@ impl RPuzzleType {
     }
 
     /// Computes the hash of the given data using this hash type.
+    #[must_use]
     pub fn hash(self, data: &[u8]) -> Vec<u8> {
         match self {
             RPuzzleType::Raw => data.to_vec(),
@@ -161,6 +162,7 @@ impl RPuzzle {
     /// # Arguments
     ///
     /// * `puzzle_type` - Whether to use raw R value or a hashed variant
+    #[must_use]
     pub fn new(puzzle_type: RPuzzleType) -> Self {
         Self { puzzle_type }
     }
@@ -225,6 +227,7 @@ impl RPuzzle {
     /// let unlock = RPuzzle::unlock(&k, &private_key, SignOutputs::All, false);
     /// let unlocking = unlock.sign(&context)?;
     /// ```
+    #[must_use]
     pub fn unlock(
         k: &BigNumber,
         private_key: &PrivateKey,

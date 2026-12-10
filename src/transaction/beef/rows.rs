@@ -485,6 +485,7 @@ impl Beef {
     /// given rows' own, as after any door.
     #[cfg(any(test, feature = "internal-test-doors"))]
     #[doc(hidden)]
+    #[must_use]
     pub fn with_rows_for_test(version: u32, txs: Vec<BeefTx>, bumps: Vec<MerklePath>) -> Self {
         Self::of_rows(version, txs, bumps, false)
     }

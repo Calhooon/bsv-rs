@@ -42,6 +42,7 @@ impl SatoshisPerKilobyte {
     ///
     /// let fee_model = SatoshisPerKilobyte::new(100); // 100 sat/KB
     /// ```
+    #[must_use]
     pub fn new(value: u64) -> Self {
         Self { value }
     }

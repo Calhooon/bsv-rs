@@ -356,6 +356,7 @@ pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
     all(feature = "a8-read-in-place", feature = "internal-test-doors")
 ))]
 #[doc(hidden)]
+#[must_use]
 pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
     let mut steps = Vec::new();
     let mut pos = 0;
@@ -380,6 +381,7 @@ pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
     all(feature = "a8-read-in-place", feature = "internal-test-doors")
 ))]
 #[doc(hidden)]
+#[must_use]
 pub fn push_only_for_test(bytes: &[u8]) -> bool {
     push_only(bytes)
 }

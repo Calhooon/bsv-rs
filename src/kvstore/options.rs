@@ -34,23 +34,27 @@ crate::util::non_exhaustive::assert_no_drop!(KVStoreGetOptions, bsv_rs::kvstore:
 
 impl KVStoreGetOptions {
     /// Creates default options.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Include history.
+    #[must_use]
     pub fn with_history(mut self, history: bool) -> Self {
         self.history = history;
         self
     }
 
     /// Include token data.
+    #[must_use]
     pub fn with_include_token(mut self, include: bool) -> Self {
         self.include_token = include;
         self
     }
 
     /// Override service name.
+    #[must_use]
     pub fn with_service_name(mut self, name: impl Into<String>) -> Self {
         self.service_name = Some(name.into());
         self
@@ -94,35 +98,41 @@ crate::util::non_exhaustive::assert_no_drop!(KVStoreSetOptions, bsv_rs::kvstore:
 
 impl KVStoreSetOptions {
     /// Creates default options.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Override protocol ID.
+    #[must_use]
     pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self {
         self.protocol_id = Some(protocol_id.into());
         self
     }
 
     /// Set description.
+    #[must_use]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = Some(desc.into());
         self
     }
 
     /// Override token amount.
+    #[must_use]
     pub fn with_token_amount(mut self, amount: u64) -> Self {
         self.token_amount = Some(amount);
         self
     }
 
     /// Set tags.
+    #[must_use]
     pub fn with_tags(mut self, tags: Vec<String>) -> Self {
         self.tags = Some(tags);
         self
     }
 
     /// Set time-to-live. The entry will be treated as expired after this duration.
+    #[must_use]
     pub fn with_ttl(mut self, ttl: std::time::Duration) -> Self {
         self.ttl = Some(ttl);
         self
@@ -161,17 +171,20 @@ crate::util::non_exhaustive::assert_no_drop!(
 
 impl KVStoreRemoveOptions {
     /// Creates default options.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Override protocol ID.
+    #[must_use]
     pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self {
         self.protocol_id = Some(protocol_id.into());
         self
     }
 
     /// Set description.
+    #[must_use]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = Some(desc.into());
         self

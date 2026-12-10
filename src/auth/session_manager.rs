@@ -35,6 +35,7 @@ pub struct SessionManager {
 
 impl SessionManager {
     /// Creates a new session manager.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

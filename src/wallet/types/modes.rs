@@ -19,6 +19,7 @@ pub enum QueryMode {
 
 impl QueryMode {
     /// Returns the query mode as a string.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             QueryMode::Any => "any",
@@ -66,6 +67,7 @@ pub enum OutputInclude {
 
 impl OutputInclude {
     /// Returns the include mode as a string.
+    #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
             OutputInclude::LockingScripts => "locking scripts",

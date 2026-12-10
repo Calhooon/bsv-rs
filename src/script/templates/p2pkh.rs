@@ -71,6 +71,7 @@ pub struct P2PKH;
 
 impl P2PKH {
     /// Creates a new P2PKH template instance.
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -148,6 +149,7 @@ impl P2PKH {
     /// // Sign
     /// let unlocking_script = unlock.sign(&context)?;
     /// ```
+    #[must_use]
     pub fn unlock(
         private_key: &PrivateKey,
         sign_outputs: SignOutputs,

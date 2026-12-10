@@ -124,6 +124,7 @@ pub use types::{
 /// `tests/arch_test_doors_869.rs`; #1166's fuzz target, `fuzz_host_answer_maps`).
 #[cfg(any(test, feature = "internal-test-doors"))]
 #[doc(hidden)]
+#[must_use]
 pub fn certificate_record_for_test(fields: &[Vec<u8>]) -> bool {
     client::record::read(fields).is_some()
 }

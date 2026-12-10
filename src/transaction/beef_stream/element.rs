@@ -43,6 +43,7 @@ impl Refusal {
     }
 
     /// The reason without its data.
+    #[must_use]
     pub fn kind(&self) -> Kind {
         self.reason.kind()
     }
@@ -180,6 +181,7 @@ pub enum Element {
 
 impl Element {
     /// The stream offset of the element.
+    #[must_use]
     pub fn offset(&self) -> u64 {
         match self {
             Element::Bump(b) => b.offset,
@@ -188,6 +190,7 @@ impl Element {
     }
 
     /// The bytes the element occupies on the wire, framing aside.
+    #[must_use]
     pub fn wire_len(&self) -> u64 {
         match self {
             Element::Bump(b) => b.wire_len,

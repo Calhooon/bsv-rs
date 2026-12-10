@@ -143,7 +143,7 @@ mod tests {
     #[should_panic(expected = "BigNumber requires")]
     fn test_to_bytes_be_overflow() {
         let n = BigNumber::from_hex("123456").unwrap();
-        n.to_bytes_be(2); // Should panic
+        let _ = n.to_bytes_be(2); // Should panic
     }
 
     // ========================================================================

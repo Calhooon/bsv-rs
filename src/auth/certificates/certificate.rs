@@ -143,6 +143,7 @@ impl Certificate {
     }
 
     /// Returns the certificate with its revocation outpoint set.
+    #[must_use]
     pub fn with_revocation_outpoint(mut self, revocation_outpoint: Option<Outpoint>) -> Self {
         self.set_revocation_outpoint(revocation_outpoint);
         self
@@ -150,12 +151,14 @@ impl Certificate {
 
     /// Returns the certificate with its fields replaced. Takes any iterator of
     /// name/value pairs, so a caller's own map passes unchanged.
+    #[must_use]
     pub fn with_fields(mut self, fields: impl IntoIterator<Item = (String, String)>) -> Self {
         self.set_fields(fields);
         self
     }
 
     /// Returns the certificate with its signature set.
+    #[must_use]
     pub fn with_signature(mut self, signature: Option<Vec<u8>>) -> Self {
         self.set_signature(signature);
         self
@@ -164,6 +167,7 @@ impl Certificate {
     /// Returns the certificate with the unsigned prefix as an issuer wrote
     /// it, as an assignment to [`received_unsigned`](Self::received_unsigned)
     /// does (#843): used only while it reads back to the current values.
+    #[must_use]
     pub fn with_received_unsigned(mut self, received_unsigned: Option<Vec<u8>>) -> Self {
         self.received_unsigned = received_unsigned;
         self
@@ -573,6 +577,7 @@ impl Certificate {
     /// the key ID is just the field name.
     ///
     /// Returns (`protocol_name`, `key_id`)
+    #[must_use]
     pub fn get_field_encryption_key_id_master(field_name: &str) -> String {
         field_name.to_string()
     }
@@ -583,6 +588,7 @@ impl Certificate {
     /// the key ID is "{`serial_number`} {`field_name`}".
     ///
     /// Returns (`protocol_name`, `key_id`)
+    #[must_use]
     pub fn get_field_encryption_key_id_verifiable(
         field_name: &str,
         serial_number: &[u8; 32],

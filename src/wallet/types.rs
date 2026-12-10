@@ -234,6 +234,7 @@ impl<'de> serde::Deserialize<'de> for Outpoint {
 
 impl Outpoint {
     /// Creates a new outpoint.
+    #[must_use]
     pub fn new(txid: Txid, vout: u32) -> Self {
         Self { txid, vout }
     }

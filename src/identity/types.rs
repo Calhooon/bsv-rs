@@ -75,6 +75,7 @@ impl KnownCertificateType {
     ///
     /// These IDs are SHA-256 hashes of the type name, matching the
     /// TypeScript and Go SDK implementations.
+    #[must_use]
     pub fn type_id(&self) -> &'static str {
         match self {
             Self::IdentiCert => "z40BOInXkI8m7f/wBrv4MJ09bZfzZbTj2fJqCtONqCY=",
@@ -90,6 +91,7 @@ impl KnownCertificateType {
     }
 
     /// Get the human-readable name of this certificate type.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Self::IdentiCert => "IdentiCert",
@@ -107,6 +109,7 @@ impl KnownCertificateType {
     /// Try to identify a certificate type from its base64 type ID.
     ///
     /// Returns `None` if the type ID doesn't match any known certificate type.
+    #[must_use]
     pub fn from_type_id(type_id: &str) -> Option<Self> {
         match type_id {
             "z40BOInXkI8m7f/wBrv4MJ09bZfzZbTj2fJqCtONqCY=" => Some(Self::IdentiCert),
@@ -123,6 +126,7 @@ impl KnownCertificateType {
     }
 
     /// Returns all known certificate types.
+    #[must_use]
     pub fn all() -> &'static [Self] {
         &[
             Self::IdentiCert,
@@ -201,6 +205,7 @@ impl DisplayableIdentity {
     /// Create a minimal identity from just an identity key.
     ///
     /// Uses default values for all display fields.
+    #[must_use]
     pub fn from_key(identity_key: &str) -> Self {
         let abbreviated = abbreviate_key(identity_key);
 
@@ -216,6 +221,7 @@ impl DisplayableIdentity {
     }
 
     /// Create a default unknown identity.
+    #[must_use]
     pub fn unknown() -> Self {
         Self {
             name: DefaultIdentityValues::NAME.to_string(),
@@ -412,6 +418,7 @@ impl Contact {
     /// `abbreviated_key` carried as given: the reference's contact is the
     /// identity (`ContactsManager.ts:28`), its `saveContact` keeping every
     /// display field (`:171-198`; #558, #568).
+    #[must_use]
     pub fn from_identity(identity: DisplayableIdentity) -> Self {
         Self::new(identity.name, identity.identity_key)
             .with_avatar_url(identity.avatar_url)
@@ -427,6 +434,7 @@ impl Contact {
     /// returns a contact read (`IdentityClient.ts:575-576`; #558), and its
     /// `abbreviated_key` the stored one (#568); a contact built here with
     /// none takes this crate's form, the one its saved record carries.
+    #[must_use]
     pub fn to_displayable_identity(&self) -> DisplayableIdentity {
         let abbreviated = self
             .abbreviated_key
@@ -507,18 +515,21 @@ impl IdentityQuery {
     }
 
     /// Set the maximum number of results; `query` refuses one outside 1 to 100 (#756).
+    #[must_use]
     pub fn with_limit(mut self, limit: u32) -> Self {
         self.limit = Some(limit);
         self
     }
 
     /// Set the offset for pagination; `query` refuses one above 100000 (#756).
+    #[must_use]
     pub fn with_offset(mut self, offset: u32) -> Self {
         self.offset = Some(offset);
         self
     }
 
     /// Filter by certifier.
+    #[must_use]
     pub fn with_certifier(mut self, certifier: impl Into<String>) -> Self {
         self.certifier = Some(certifier.into());
         self

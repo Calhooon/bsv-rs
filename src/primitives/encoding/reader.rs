@@ -31,6 +31,7 @@ use crate::error::{Error, Result};
 /// `min_elem_bytes` is clamped to a minimum of 1 to avoid division by zero;
 /// pass the true minimum encoded size of one element for the tightest bound.
 #[inline]
+#[must_use]
 pub fn bounded_capacity(count: usize, remaining: usize, min_elem_bytes: usize) -> usize {
     count.min(remaining / min_elem_bytes.max(1))
 }
@@ -79,27 +80,32 @@ impl<'a> Reader<'a> {
     /// # Returns
     ///
     /// A new reader positioned at the beginning
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         Reader { data, pos: 0 }
     }
 
     /// Returns the number of bytes remaining to be read.
+    #[must_use]
     pub fn remaining(&self) -> usize {
         self.data.len().saturating_sub(self.pos)
     }
 
     /// Returns true if there are no more bytes to read.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.remaining() == 0
     }
 
     /// Returns the current read position.
+    #[must_use]
     pub fn position(&self) -> usize {
         self.pos
     }
 
     /// Returns a slice of the underlying data from `from_pos` to the current position.
     /// Useful for capturing raw bytes consumed by a series of read operations.
+    #[must_use]
     pub fn consumed_since(&self, from_pos: usize) -> &'a [u8] {
         &self.data[from_pos..self.pos]
     }

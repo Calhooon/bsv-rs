@@ -18,11 +18,13 @@ use super::{
 
 impl BeefIndex {
     /// An empty index that checks spends.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_spend_checks(true)
     }
 
     /// An empty index for the BEEF's structure alone: the Lean's validity.
+    #[must_use]
     pub fn structure_only() -> Self {
         Self::with_spend_checks(false)
     }

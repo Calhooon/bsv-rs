@@ -174,6 +174,7 @@ impl WalletClient {
     /// // Use specific substrate
     /// let client = WalletClient::new(SubstrateType::JsonApi, Some("myapp.com".into()));
     /// ```
+    #[must_use]
     pub fn new(substrate_type: SubstrateType, originator: Option<String>) -> Self {
         Self {
             substrate_type,

@@ -68,6 +68,7 @@ impl AsyncStreamVerifier {
     }
 
     /// A reader at the start of a stream (see [`StreamVerifier::new`](super::StreamVerifier::new)).
+    #[must_use]
     pub fn new(subject: Option<Hash32>) -> Self {
         Self::from_parts(
             BeefDecoder::new(),
@@ -77,6 +78,7 @@ impl AsyncStreamVerifier {
     }
 
     /// The same for the BEEF's structure alone.
+    #[must_use]
     pub fn structure_only(subject: Option<Hash32>) -> Self {
         Self::from_parts(
             BeefDecoder::new(),
