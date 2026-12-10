@@ -25,25 +25,31 @@ fn transaction(vout: u32) -> Transaction {
     tx
 }
 
-/// Allocations and bytes across `to_ef` then `from_ef` of the EF written.
+#[path = "support/heap_count.rs"]
+mod heap_count;
+
+/// Allocations and bytes across `to_ef` then `from_ef` of the EF written, the
+/// least of several counts (the harness's own thread can add to one;
+/// `support/heap_count.rs`).
 fn counted(tx: &Transaction) -> (u64, u64) {
-    let before = dhat::HeapStats::get();
-    let ef = tx.to_ef().unwrap();
-    let read = Transaction::from_ef(&ef).unwrap();
-    let after = dhat::HeapStats::get();
+    let (counted, (ef, read)) = heap_count::least_heap(
+        || (),
+        |()| {
+            let ef = tx.to_ef().unwrap();
+            let read = Transaction::from_ef(&ef).unwrap();
+            (ef, read)
+        },
+    );
     assert_eq!(read.to_ef().unwrap(), ef);
-    (
-        after.total_blocks - before.total_blocks,
-        after.total_bytes - before.total_bytes,
-    )
+    (counted.blocks, counted.bytes)
 }
 
 #[test]
 fn the_ef_reader_and_writer_allocate_as_much_at_the_largest_output_number_as_at_zero_1180() {
-    let _profiler = dhat::Profiler::builder().testing().build();
     let low = transaction(0);
     let high = transaction(u32::MAX);
-    // One pass each first, so a lazily filled cache is not counted once.
+    // One pass each before the counts, so a lazily filled cache is not counted
+    // once (the least of the counts drops it too).
     counted(&low);
     counted(&high);
     let at_zero = counted(&low);

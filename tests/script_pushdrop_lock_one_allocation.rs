@@ -14,6 +14,9 @@ use bsv_rs::script::templates::{LockPosition, PushDrop};
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
+#[path = "support/heap_count.rs"]
+mod heap_count;
+
 /// The one dhat profiler of this process, whose heap figures are the whole
 /// process's: EVERY test of this binary takes this guard as its opening
 /// statement and holds it for its whole body, so no neighbour allocates while
@@ -97,12 +100,36 @@ fn a_three_field_lock_builds_its_chunk_list_in_one_allocation_545() {
     let _serial = serial();
     for position in [LockPosition::Before, LockPosition::After] {
         let template = PushDrop::new(key(), bench_fields()).with_position(position);
-        let profiler = dhat::Profiler::builder().testing().build();
-        let script = template.lock();
-        let stats = dhat::HeapStats::get();
-        drop(profiler);
+        // The least of several counts: the harness's own thread can add to
+        // one (`support/heap_count.rs`).
+        let (counted, script) = heap_count::least_heap(|| (), |()| template.lock());
         drop(script);
         // The chunk list, the key's 33 bytes and the three fields' copies.
-        assert_eq!(stats.total_blocks, 5, "{position:?}: {stats:?}");
+        assert_eq!(counted.blocks, 5, "{position:?}: {counted:?}");
+    }
+}
+
+/// The helper answers the least of its counts: a block one run alone
+/// allocates (as another thread's would land in one count) is not in the
+/// answer, and a block every run allocates is.
+#[test]
+fn the_least_count_drops_a_block_one_run_alone_allocates() {
+    let _serial = serial();
+    for stray_run in [1, 4, heap_count::REPEATS] {
+        let mut run = 0;
+        let (counted, kept) = heap_count::least_heap(
+            || (),
+            |()| {
+                run += 1;
+                let stray = (run == stray_run).then(|| std::hint::black_box(Box::new([0u8; 48])));
+                (Vec::<u8>::with_capacity(16), stray)
+            },
+        );
+        assert_eq!(
+            (counted.blocks, counted.bytes),
+            (1, 16),
+            "stray in run {stray_run}: {counted:?}"
+        );
+        assert!(kept.1.is_none());
     }
 }

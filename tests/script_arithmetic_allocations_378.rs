@@ -9,8 +9,11 @@ use bsv_rs::script::{op::*, LockingScript, Script, Spend, SpendParams, Unlocking
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-#[test]
-fn arithmetic_guard_metadata_allocates_nothing() {
+#[path = "support/heap_count.rs"]
+mod heap_count;
+
+/// A spend of `OP_2 OP_3 OP_MUL` stepped to the multiplication.
+fn spend_at_the_multiplication() -> Spend {
     let mut lock = Script::new();
     lock.write_opcode(OP_2)
         .write_opcode(OP_3)
@@ -32,10 +35,24 @@ fn arithmetic_guard_metadata_allocates_nothing() {
     });
     spend.step().unwrap();
     spend.step().unwrap();
-    let _profiler = dhat::Profiler::builder().testing().build();
-    assert!(spend.step().unwrap());
-    let stats = dhat::HeapStats::get();
-    assert!(stats.total_blocks <= 3, "{stats:?}");
-    assert!(stats.total_bytes <= 17, "{stats:?}");
-    assert_eq!(stats.curr_bytes, 1);
+    spend
+}
+
+#[test]
+fn arithmetic_guard_metadata_allocates_nothing() {
+    // The least of several counts of the step, each on a spend prepared
+    // before its profiler starts: the harness's own thread can add to one
+    // (`support/heap_count.rs`). The spend is kept past the count, so the
+    // live figure holds the result it pushed. The two pushes run before the
+    // profiler starts, so the interpreter's small-integer constants, filled
+    // once a process, are in no count.
+    let (counted, (done, _spend)) =
+        heap_count::least_heap(spend_at_the_multiplication, |mut spend| {
+            let done = spend.step().unwrap();
+            (done, spend)
+        });
+    assert!(done);
+    assert!(counted.blocks <= 3, "{counted:?}");
+    assert!(counted.bytes <= 17, "{counted:?}");
+    assert_eq!(counted.live, 1, "{counted:?}");
 }
