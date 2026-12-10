@@ -33,7 +33,7 @@ impl std::fmt::Display for Mnemonic {
 /// The refusal of a word no list holds, by its position (zero-based here,
 /// written from one), never the word: a mistyped word of a phrase is most of
 /// the word, and an error is logged. The reference echoes the word
-/// (`ts-stack@edf6e03` `compat/Mnemonic.ts:332`), the root `CLAUDE.md` row.
+/// (`ts-stack@edf6e03` `compat/Mnemonic.ts:332`), a row of `docs/DIVERGENCES.md`.
 pub(super) fn unknown_word(position: usize, count: usize, language: Language) -> Error {
     Error::InvalidMnemonicWord(format!(
         "word {} of {} is not in the {:?} wordlist",

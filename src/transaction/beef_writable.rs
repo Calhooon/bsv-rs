@@ -37,7 +37,7 @@ impl Beef {
     /// exactly one transaction, with or without `bump_index`, the BEEF
     /// untouched. The reference's `mergeRawTx` throws only without an index,
     /// its scan's words (`Beef.ts:835-845`, `BeefTx.ts:16-48`), and keeps
-    /// bytes after the lock time (stated rows, the root `CLAUDE.md`).
+    /// bytes after the lock time (stated rows, `docs/DIVERGENCES.md`).
     pub fn merge_raw_tx(&mut self, raw_tx: Vec<u8>, bump_index: Option<usize>) -> Result<&BeefTx> {
         let new_tx = BeefTx::from_raw_tx(raw_tx, bump_index)?;
         let txid = new_tx.txid();
@@ -179,8 +179,8 @@ impl Beef {
     ///   #621's fold), in [`BeefTx::from_raw_tx`](crate::transaction::BeefTx::from_raw_tx)'s words.
     ///
     /// The last class and the version word are written by the
-    /// reference as bytes no reader reads back as written (stated rows, the
-    /// root `CLAUDE.md`). Until #817 a txid-only entry outside V2 panicked
+    /// reference as bytes no reader reads back as written (stated rows,
+    /// `docs/DIVERGENCES.md`). Until #817 a txid-only entry outside V2 panicked
     /// and the rest were written. A txid-only entry's txid is a `Txid` since
     /// #843b: the three refusals of a txid text that is no txid (the empty
     /// text ahead of everything, a non-hex character, another length) have

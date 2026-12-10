@@ -276,7 +276,7 @@ assert!(!decrypted.contains_key("email"));
 | `VerifiableCertificate::cert_type()` | `&CertificateType` | `&CertificateType` |
 | `to_wallet_certificate`, `type_base64`, `signature_key_id` | the base64 text | the base64 text |
 
-Verification of another length is proven on the reference's own vectors (`tests/vectors/legacy_certificates_843.json`, its `specs/wallet/fixtures/legacy-certificates.json` byte for byte: seven certificates of 1, 16, 31, 32, 33, 39 and 128 bytes signed by `@bsv/sdk` 2.7.1), each verified over its recorded preimage by `tests/auth_certificate_type_843.rs`. The doors that hold the type as text (the requested set, the wallet's records and wire, `get_verifiable_certificates`, the identity parsers) keep 32 bytes: the root `CLAUDE.md`'s row.
+Verification of another length is proven on the reference's own vectors (`tests/vectors/legacy_certificates_843.json`, its `specs/wallet/fixtures/legacy-certificates.json` byte for byte: seven certificates of 1, 16, 31, 32, 33, 39 and 128 bytes signed by `@bsv/sdk` 2.7.1), each verified over its recorded preimage by `tests/auth_certificate_type_843.rs`. The doors that hold the type as text (the requested set, the wallet's records and wire, `get_verifiable_certificates`, the identity parsers) keep 32 bytes: a row of `docs/DIVERGENCES.md`.
 
 ## Deref and Trait Implementations
 

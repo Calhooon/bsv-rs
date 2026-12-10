@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Every file and item a guide names is in the tree, and no guide's table states a file's line count (#1329).
 
-A guide is a `CLAUDE.md` anywhere in the repository. Its prose is for a person to read; three
-kinds of fact in it can be checked by a machine, and this script checks them:
+A guide is a `CLAUDE.md` anywhere in the repository, and the list of cross-SDK divergences
+(`docs/DIVERGENCES.md`), which names files and items as a guide does, is read as one. Its
+prose is for a person to read; three kinds of fact in it can be checked by a machine, and
+this script checks them:
 
 1. A file path. A code span that names a file by an extension this tree holds (`.rs`,
    `.py`, `.json`, `.md`, ...) or a folder by a trailing `/` names one that exists. It is
@@ -51,6 +53,8 @@ from nightly_mutants import cell_spans  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = "CLAUDE.md"
+# The document read as a guide beside them: the list of cross-SDK divergences.
+DIVERGENCES = "docs/DIVERGENCES.md"
 # Folders no guide describes: build output, the VCS, dependencies.
 SKIP_DIRS = {".git", "target", "node_modules", "artifacts"}
 # The extensions a path of this tree is read by; another repository's files carry others
@@ -223,7 +227,7 @@ class Tree:
         return word in self.words or f"read_{word}" in self.words or f"write_{word}" in self.words
 
     def guides(self):
-        return [f for f in self.files if f.name == GUIDE]
+        return [f for f in self.files if f.name == GUIDE or f.as_posix() == DIVERGENCES]
 
     def resolve(self, guide, section, span):
         """The tree's file or folder a path span names from `guide` under `section` (a folder

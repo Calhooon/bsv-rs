@@ -61,7 +61,7 @@
 //! string or an object, EVENT an array headed by a number or an unreserved
 //! name, ACK an array), else `invalid payload`. The rules are in
 //! `packet_rules.rs`; the frames the reference reads and this codec refuses
-//! are listed in `CLAUDE.md`'s cross-SDK divergences.
+//! are listed in `docs/DIVERGENCES.md`.
 //!
 //! Only the no-namespace and default-`/` namespace cases are exercised
 //! by [`SocketIoTransport`](super::SocketIoTransport), but the parser
@@ -79,7 +79,7 @@
 //! `100`, `-0.0` for `0`, an integer within `u64` kept exact); a number past
 //! the double range is a `Malformed` refusal, where the reference's
 //! `JSON.parse` reads it as `Infinity` and `JSON.stringify` writes `null`
-//! back (a divergence, stated in `CLAUDE.md`).
+//! back (a divergence, stated in `docs/DIVERGENCES.md`).
 
 use serde_json::value::RawValue;
 use serde_json::Value;

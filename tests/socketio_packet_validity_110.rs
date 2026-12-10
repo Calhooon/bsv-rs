@@ -44,7 +44,7 @@ fn vector() -> Vector {
 }
 
 /// The frames the reference reads and this crate refuses, each with its
-/// reason (the stated difference of `CLAUDE.md`'s divergence list).
+/// reason (the stated difference, `docs/DIVERGENCES.md`).
 const REFUSED_HERE: [(&str, &str); 14] = [
     (
         "the issue's second fuzz input",

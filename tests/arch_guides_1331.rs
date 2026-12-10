@@ -4,10 +4,11 @@
 //! holds what a guide says against the tree (every file and item it names exists, no table
 //! states a line count); this test holds the guides as a set:
 //!
-//! - every guide, and `docs/ARCHITECTURE.md`, is within its ceiling in bytes:
-//!   `GUIDE_CEILING` for each, or the ceiling of its row in `LARGER` with the reason it is
-//!   larger. A row's ceiling stands at most `SLACK` above its file, and a row whose file is
-//!   within `GUIDE_CEILING` fails, so a row falls with its file;
+//! - every guide, `docs/ARCHITECTURE.md` and `docs/DIVERGENCES.md` (the list of cross-SDK
+//!   divergences) is within its ceiling in bytes: `GUIDE_CEILING` for each, or the ceiling of
+//!   its row in `LARGER` with the reason it is larger. A row's ceiling stands at most `SLACK`
+//!   above its file, and a row whose file is within `GUIDE_CEILING` fails, so a row falls
+//!   with its file;
 //! - the root guide opens with `## Reading order`, a list numbered from 1 with no gap whose
 //!   every item opens with a code span naming a file of the tree;
 //! - every top-level module of `src/lib.rs` has a guide at `src/<module>/CLAUDE.md` or is a
@@ -25,7 +26,7 @@
 //!
 //! What it does not see, stated: whether a guide's words are true (the script holds its
 //! names, a reader the rest), and the size of a document that is neither a guide nor
-//! `docs/ARCHITECTURE.md`.
+//! one of those two.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "arch_support/rules.rs"]
@@ -39,11 +40,13 @@ use std::process::Command;
 const GUIDE: &str = "CLAUDE.md";
 const ROOT_GUIDE: &str = "CLAUDE.md";
 const ARCHITECTURE: &str = "docs/ARCHITECTURE.md";
+const DIVERGENCES: &str = "docs/DIVERGENCES.md";
 const LIB: &str = "src/lib.rs";
 const MODULE_GRAPH: &str = "tests/arch_module_graph_1331.rs";
 const READING_ORDER: &str = "## Reading order";
 
-/// The ceiling of every guide and of `docs/ARCHITECTURE.md`, in bytes, but a row of `LARGER`.
+/// The ceiling of every guide, of `docs/ARCHITECTURE.md` and of `docs/DIVERGENCES.md`, in
+/// bytes, but a row of `LARGER`.
 const GUIDE_CEILING: usize = 80 * 1024;
 
 /// How far a row's ceiling may stand above its file, in bytes: a file that shrinks lowers
@@ -55,9 +58,13 @@ const SLACK: usize = 32 * 1024;
 const LARGER: &[(&str, usize, &str)] = &[
     (
         "CLAUDE.md",
-        488_183 + 4_096,
-        "the root guide carries the rules and the list of every stated cross-SDK divergence, \
-         one row a divergence",
+        86_890 + 4_096,
+        "the root guide carries the rules, the layout, the features and the contracts in short",
+    ),
+    (
+        DIVERGENCES,
+        402_783 + 8_192,
+        "the list of every stated cross-SDK divergence, one row a matter",
     ),
     (
         "src/transaction/CLAUDE.md",
@@ -228,7 +235,8 @@ fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> 
         }
         match held.get(path) {
             None => faults.push(format!(
-                "LARGER's row for {path} names no guide and not {ARCHITECTURE}: remove it"
+                "LARGER's row for {path} names no guide, not {ARCHITECTURE} and not {DIVERGENCES}: \
+                 remove it"
             )),
             Some(size) if *size <= GUIDE_CEILING => faults.push(format!(
                 "LARGER's row for {path}: {size} bytes, within the ceiling of every guide \
@@ -519,7 +527,7 @@ fn report(faults: Vec<String>) {
 #[test]
 fn every_guide_is_within_its_ceiling_1331() {
     let mut documents = guides();
-    documents.push(ARCHITECTURE.to_string());
+    documents.extend([ARCHITECTURE, DIVERGENCES].map(str::to_string));
     let sizes: Vec<(String, usize)> = documents
         .into_iter()
         .map(|path| {

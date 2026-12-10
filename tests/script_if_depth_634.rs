@@ -28,7 +28,7 @@
 //! versions 1 and 2), written by `tests/support/script_if_depth_634.mjs` under
 //! Node 22, with go-sdk's reading transcribed from its source (run once by
 //! the cold read of #652). The shapes are this crate's writer's bytes. The
-//! difference from go-sdk is stated (`CLAUDE.md`'s divergence list). The
+//! difference from go-sdk is stated (`docs/DIVERGENCES.md`). The
 //! verdicts are pinned in every mode, and pinned not to
 //! depend on the chunking: the interpreter reaches a stray `OP_ENDIF` (and
 //! refuses the script) before any `OP_RETURN` the readers fold differently.

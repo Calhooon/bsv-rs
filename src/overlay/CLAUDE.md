@@ -14,7 +14,7 @@ The module maintains cross-SDK compatibility with the TypeScript and Go BSV SDKs
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module root; re-exports |
-| `types.rs` | Core types (Protocol, TaggedBEEF, Steak, LookupQuestion/Answer, etc.) and constants; a JSON `null` on `OutputListItem::txid` reads as absent (`None`), the output kept and no contradiction counted, where the reference drops a present non-string hint (`TransactionEvidence.ts:123`) and the HTTPS-JSON facilitator refuses it (divergence list, the #735/#796 hint row; bsv-rs#1296) |
+| `types.rs` | Core types (Protocol, TaggedBEEF, Steak, LookupQuestion/Answer, etc.) and constants; a JSON `null` on `OutputListItem::txid` reads as absent (`None`), the output kept and no contradiction counted, where the reference drops a present non-string hint (`TransactionEvidence.ts:123`) and the HTTPS-JSON facilitator refuses it (`docs/DIVERGENCES.md`, the #735/#796 hint row; bsv-rs#1296) |
 | `host_reputation_tracker.rs` | Host performance tracking with exponential backoff and rank change events; the module's `#[path]` test child follows |
 | `host_reputation_tracker_tests.rs` | `host_reputation_tracker.rs`'s unit tests: recording, backoff, ranking, the JSON form, persistence and the rank change events; a `#[path]` test child of `host_reputation_tracker.rs`, moved from it for the file-size ratchet (#1187); compiled only while `host_reputation_tracker.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` |
 | `rank_change_receiver.rs` | #843dforeign: `RankChangeReceiver`, the queue `HostReputationTracker::subscribe` hands back (a `tokio::sync::broadcast::Receiver` in the signature until then): `recv`, `try_recv`, `missed` (a lag counted and read past, never an `Err`), `Send`, a `Debug` that prints no event; no `tokio::spawn`, no time driver, so it builds in the wasm32 slice. Pinned by `tests/overlay_rank_change_receiver_843dforeign.rs` |
@@ -296,7 +296,7 @@ pub struct RankChangeEvent {
 - **The lag**: the channel keeps the newest 64 events; a receiver further behind reads on from the oldest kept and `missed()` counts what it passed over, the same events in the same order as tokio's `Err(RecvError::Lagged(n))` then the next read (tokio 1.54.1 `src/sync/broadcast.rs:41-52`)
 - **`on_rank_change(callback)`** was removed with #843dforeign (it returned a `tokio::task::JoinHandle`, called `tokio::spawn` in a module of the wasm32 slice, and its loop ended at one lag): read the receiver on the caller's own executor. If a callback form returns, it names no foreign type (a callback and an id, the reference's listener shape, `Peer.ts:538-540`)
 - Dropping all receivers is safe — send errors are silently ignored
-- The reference's tracker has no subscription (`HostReputationTracker.ts:87-205` at `ts-stack@edf6e03`): the events are this crate's addition (the root `CLAUDE.md`'s row)
+- The reference's tracker has no subscription (`HostReputationTracker.ts:87-205` at `ts-stack@edf6e03`): the events are this crate's addition (a row of `docs/DIVERGENCES.md`)
 - Pinned by `tests/overlay_rank_change_receiver_843dforeign.rs` and the tracker's four unit tests (in `host_reputation_tracker_tests.rs`); the receiver lives in its own file, put there by #843dforeign while the tracker's file was past the ratchet's 800 lines
 
 ## Historian

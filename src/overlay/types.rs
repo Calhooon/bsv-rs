@@ -172,8 +172,8 @@ pub struct OutputListItem {
     /// this crate's own HTTPS-JSON facilitator already refuses a null or
     /// non-64-hex hint as `Malformed lookup response`
     /// (`normalizeLookupOutput`, `LookupResolver.ts:347-350`). An absent hint
-    /// is valid on both sides; a null is not a valid hint. See the divergence
-    /// list (the #735/#796 hint row).
+    /// is valid on both sides; a null is not a valid hint. See
+    /// `docs/DIVERGENCES.md` (the #735/#796 hint row).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub txid: Option<String>,
 }

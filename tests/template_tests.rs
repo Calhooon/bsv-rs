@@ -643,7 +643,7 @@ mod rpuzzle_reference_603 {
     /// 77 the reference's `{ op: value.length, data: value }` is not the minimal
     /// push (77 an `OP_PUSHDATA2` whose length is 77, 78 an `OP_PUSHDATA4`, from 79
     /// the opcode alone, its data dropped, `Script.ts:539-562`), and this crate keeps
-    /// the minimal push (CLAUDE.md's divergence list). Kills the `<` replacements
+    /// the minimal push (docs/DIVERGENCES.md). Kills the `<` replacements
     /// at `rpuzzle.rs:350` (`==`, `>`: a 32-byte value as `OP_PUSHDATA1`) and at
     /// `rpuzzle.rs:352` (`==`, `>`: a 76-byte value as `OP_PUSHDATA2`; `<=`: a
     /// 256-byte value as `OP_PUSHDATA1` with a length byte of 0).

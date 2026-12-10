@@ -275,7 +275,7 @@ fn combine_of_two_paths_of_one_block_is_the_references_compound_wire_bump_pairs(
 /// and writes it (its levels in ascending offset order). The reference
 /// combines over `this`'s levels alone (`MerklePath.ts:520`), so its result
 /// has one level and climbs to another root (recorded); this crate does not
-/// follow it, a stated difference (the root `CLAUDE.md`'s divergence list).
+/// follow it, a stated difference (`docs/DIVERGENCES.md`).
 #[test]
 fn combine_extends_a_shorter_path_to_the_others_levels_wire_bump_005() {
     let v = recorded();

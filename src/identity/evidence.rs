@@ -26,7 +26,7 @@
 //! in the reference's stack order could reach the stub before the full
 //! link. Not ported: the coordinator's script and proof verification
 //! against a chain tracker (`TransactionEvidenceCoordinator.ts:317-345`),
-//! the `CLAUDE.md` #553 row's remaining residue.
+//! the remaining residue of the #553 row of `docs/DIVERGENCES.md`.
 //!
 //! The lookup output's `txid` hint (`OutputListItem::txid` since #735, the
 //! toolbox passing the whole output at `identityUtils.ts:602`) is compared

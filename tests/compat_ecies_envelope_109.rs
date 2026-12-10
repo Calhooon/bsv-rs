@@ -241,7 +241,7 @@ fn the_reference_opens_this_crates_envelopes() {
 /// The off-curve key (x at or above the field prime): the reference's
 /// `PublicKey.fromString` reduces x modulo p and refuses later (the mismatch,
 /// or the MAC); `PublicKey::from_bytes` refuses it here, a stated difference
-/// (CLAUDE.md, the #109 line)
+/// (docs/DIVERGENCES.md, the #109 row)
 const OFF_CURVE: &str = "a-compressed-key-off-the-curve";
 
 #[test]

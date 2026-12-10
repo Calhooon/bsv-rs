@@ -41,7 +41,7 @@ fn main() {
 
 ## Interoperability
 
-The crate reads and writes the bytes the TypeScript and Go SDKs read and write: transactions, BEEF, merkle paths, BRC-42 keys, the BRC-100 wallet wire and its HTTP JSON, BRC-103 messages. CI runs the TypeScript reference's script corpus at a pinned commit, replays the recorded wire fixtures ([docs/FIXTURES.md](docs/FIXTURES.md)) and checks the Go SDK's wallet wire vectors; where this crate answers otherwise, a row of [the list of differences](CLAUDE.md#known-cross-sdk-divergences-keep-this-list-honest) states the difference and the source it was read against. <!-- F8 -->
+The crate reads and writes the bytes the TypeScript and Go SDKs read and write: transactions, BEEF, merkle paths, BRC-42 keys, the BRC-100 wallet wire and its HTTP JSON, BRC-103 messages. CI runs the TypeScript reference's script corpus at a pinned commit, replays the recorded wire fixtures ([docs/FIXTURES.md](docs/FIXTURES.md)) and checks the Go SDK's wallet wire vectors; where this crate answers otherwise, a row of [the list of differences](docs/DIVERGENCES.md) states the difference and the source it was read against. <!-- F8 -->
 
 ## Features
 

@@ -31,8 +31,8 @@
 //!   validation refuses a createAction description of that size before its
 //!   size check).
 //!
-//! Two of these pin a difference from the reference, stated in the root
-//! guide's divergence list (the row "A call's arguments are sent unvalidated
+//! Two of these pin a difference from the reference, stated in
+//! `docs/DIVERGENCES.md` (the row "A call's arguments are sent unvalidated
 //! by `HttpWalletJson`, ..."): this substrate validates no call's arguments but
 //! internalizeAction's, where the reference's substrate runs
 //! `validateWalletArgs` before every request (`HTTPWalletJSON.ts:291` at

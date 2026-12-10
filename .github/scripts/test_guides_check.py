@@ -84,6 +84,16 @@ class TheTree(unittest.TestCase):
         self.assertEqual([m for _, m in faults],
                          [f"`{name}`: no item named `{name}` in the code"])
 
+    def test_a_fault_planted_in_the_divergence_list_is_red(self):
+        page = Path(guides.DIVERGENCES)
+        self.assertIn(page, self.tree.guides())
+        name = "".join(["Planted", "Row", "Never", "Declared"])
+        text = (REPO / page).read_text() + f"- A row of `no_such_file.rs` and `{name}`. Ours: x.\n"
+        faults = guides.check_guide(self.tree, page, set(), guides.ELSEWHERE, text=text)
+        self.assertEqual([m for _, m in faults],
+                         ["`no_such_file.rs`: no such file or folder in the tree",
+                          f"`{name}`: no item named `{name}` in the code"])
+
 
 class ASmallTree(unittest.TestCase):
     """Each rule on a tree of its own, so a fault is the one planted."""
@@ -156,6 +166,12 @@ class ASmallTree(unittest.TestCase):
             with self.subTest(span=span):
                 faults = self.check(f"See `{span}`.\n")
                 self.assertEqual(faults, [f"src/m/CLAUDE.md:1: `{span}`: no item named `{word}` in the code"])
+
+    def test_the_divergence_list_is_read_and_another_page_is_not(self):
+        write(self.root, {"docs/DIVERGENCES.md": "- See `gone.rs`. Ours: x.\n",
+                          "docs/OTHER.md": "See `gone.rs`.\n"})
+        self.assertEqual(self.check("See `mod.rs`.\n"),
+                         ["docs/DIVERGENCES.md:1: `gone.rs`: no such file or folder in the tree"])
 
     def test_the_checks_own_tests_supply_no_word(self):
         write(self.root, {".github/scripts/test_guides_check.py": "PlantedOnly = 1\n",
