@@ -5897,7 +5897,9 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
     def test_the_measures_beside_the_script_are_their_runs_shards(self):
         files = sorted(nightly.PROBE_MEASURES_DIR.glob("*.json"))
         self.assertEqual([f.name for f in files],
-                         ["run-48392796420.json", "run-48407994849.json"])
+                         ["run-48392796420.json", "run-48407994849.json", "run-48575963067.json",
+                          "run-48585205881.json", "run-48587684220.json", "run-48589583365.json",
+                          "run-48621752871.json"])
         for file in files:
             data = json.loads(file.read_text())
             self.assertEqual((data["schema"], f"run-{data['run_id']}.json"),
@@ -5909,10 +5911,18 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
         self.assertEqual((len(jobs), int(min(jobs)), int(max(jobs)), sum(map(int, jobs)),
                           round(sum(jobs))), (12, 5, 26, 184, 190))
         self.assertEqual(self.measured, {
-            "numbers": {"fixed": 6.98, "per_mutant": 0.471, "shards": 16, "mutants": 313,
-                        "runs": ["48392796420", "48407994849"]},
-            "script": {"fixed": 9.24, "per_mutant": 0.84, "shards": 8, "mutants": 68,
-                       "runs": ["48392796420", "48407994849"]}})
+            "identity": {"fixed": 4.53, "per_mutant": 0.365, "shards": 8, "mutants": 48,
+                         "runs": ["48585205881", "48589583365"]},
+            "numbers": {"fixed": 7.76, "per_mutant": 0.889, "shards": 44, "mutants": 871,
+                        "runs": ["48392796420", "48407994849", "48621752871"]},
+            "rest": {"fixed": 9.05, "per_mutant": 1.281, "shards": 15, "mutants": 80,
+                     "runs": ["48575963067", "48587684220", "48589583365"]},
+            "script": {"fixed": 8.52, "per_mutant": 0.832, "shards": 9, "mutants": 69,
+                       "runs": ["48392796420", "48407994849", "48621752871"]},
+            "substrates": {"fixed": 8.5, "per_mutant": 2.121, "shards": 7, "mutants": 28,
+                           "runs": ["48587684220"]},
+            "wire": {"fixed": 8.35, "per_mutant": 0.694, "shards": 2, "mutants": 16,
+                     "runs": ["48587684220"]}})
         # The measures are read beside the script, which a probed head never replaces.
         self.assertEqual(nightly.PROBE_MEASURES_DIR,
                          Path(nightly.__file__).resolve().parent / "probe_minutes")
@@ -5997,14 +6007,14 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
         for row in matrix:
             budget[row["surface"]] += row["budget_minutes"]
         self.assertEqual((budget, sum(budget.values()), bound),
-                         ({"script": 150, "numbers": 269}, 419, 720))
+                         ({"script": 144, "numbers": 417}, 561, 720))
         self.assertEqual(len(matrix) * nightly.PROBE_JOB_TIMEOUT_MINUTES, 1020)
         # What the plan promises of the twelve shards the run ran, against what they took.
         took = {(row["surface"], row["shard"]): row["job_minutes"]
                 for row in self.measure_rows(self.RUN)}
         ran = [row for row in matrix if (row["surface"], row["shard"]) in took]
         self.assertEqual((len(ran), sum(row["budget_minutes"] for row in ran),
-                          round(sum(took.values()))), (12, 299, 190))
+                          round(sum(took.values()))), (12, 404, 190))
         for surface in recorded:
             self.assertGreaterEqual(
                 sum(row["budget_minutes"] for row in ran if row["surface"] == surface),
@@ -6042,11 +6052,11 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
             self.assertEqual(sum(len(out["names"]) for out in left.values()), 57 + 16)
 
     def test_a_diff_that_does_not_fit_is_cut_by_its_budget_and_every_mutant_left_out_named(self):
-        # Four times the run's number surface beside a surface no run measured.
+        # Four times the run's number surface beside a surface no run measured (BEEF).
         slots = nightly.uniform_slots
-        listing = {"numbers": slots(856, 1), "rest": slots(40, 1)}
+        listing = {"numbers": slots(856, 1), "beef": slots(40, 1)}
         counts = {surface: len(v) for surface, v in listing.items()}
-        files = {"numbers": ["src/primitives/number/mod.rs"], "rest": ["src/lib.rs"]}
+        files = {"numbers": ["src/primitives/number/mod.rs"], "beef": ["src/transaction/beef.rs"]}
         matrix = nightly.shard_matrix(files, "probe", None, {}, None, counts,
                                       probe_listing=listing, probe_measured=self.measured)
         names = {surface: [f"{surface} {i}" for i in range(count)]
@@ -6056,7 +6066,7 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
         kept, left = nightly.probe_cut(matrix, names, bound)
         spent = sum(row["budget_minutes"] for row in kept)
         self.assertEqual((Counter(row["surface"] for row in kept), spent),
-                         ({"numbers": 24, "rest": 2}, 720))
+                         ({"numbers": 15, "beef": 2}, 705))
         self.assertLessEqual(spent, bound)
         for surface in counts:
             mine = [row for row in matrix if row["surface"] == surface]
@@ -6073,10 +6083,10 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
             self.assertEqual(out["names"], sorted(
                 name for i, name in enumerate(names[surface]) if i % count >= len(held)))
         # The measured surface is charged its measure and the other its job's limit.
-        self.assertEqual({row["budget_minutes"] for row in matrix if row["surface"] == "rest"},
+        self.assertEqual({row["budget_minutes"] for row in matrix if row["surface"] == "beef"},
                          {nightly.PROBE_JOB_TIMEOUT_MINUTES})
         self.assertLess(max(row["budget_minutes"] for row in matrix
-                            if row["surface"] == "numbers"), 30)
+                            if row["surface"] == "numbers"), nightly.PROBE_JOB_TIMEOUT_MINUTES)
         # Raised by the dispatch's input, the bound holds every shard.
         self.assertEqual(nightly.probe_cut(matrix, names, 48 * 60), (matrix, {}))
 

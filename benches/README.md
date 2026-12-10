@@ -54,13 +54,16 @@ test module or file a `#[cfg(test)]` declaration names, no hunk of comments or
 of an inline `#[cfg(test)]` module alone), maps each one's top-level subtree
 through this table as it stands at `<head>`, drops the targets the script
 excludes, and prints the list the workflow's `benches` input takes, `none`
-when no measured code changed, or `every target` when a changed subtree is
-none of the table's (`src/util/`, `src/error.rs`, `src/lib.rs`, or a module no
-row names). A test file of `src/` is one every declaration of which is under
+when no measured code changed or what changed lies wholly in the modules the
+paragraph above says no target reaches, or `every target` when a changed
+subtree is none of the table's and none of that paragraph's (`src/util/`,
+`src/error.rs`, `src/lib.rs`, or a module this section does not mention). A test file of `src/` is one every declaration of which is under
 `#[cfg(test)]`: a file declared plainly and again by a test module is measured,
 and adding or removing a `#[cfg(test)]` line is a measured change. Outside
 `src/`, a change to the manifest, the lock file, the build script, the
-toolchain file or anything under `.cargo/` reaches every target; a change to a
+toolchain file or cargo's configuration file (`.cargo/config.toml`,
+`.cargo/config`) reaches every target, and the equivalent-mutants record under
+`.cargo/` (`mutants.toml`, `mutants.d/`), which no build reads, reaches none; a change to a
 bench target's own source (`benches/<target>.rs`) or to a file its source
 declares, to every depth (`benches/support/`, `benches/wire_codec/`, a file of
 `tests/` a `#[path]` names), reaches the targets that declare it; a change to
