@@ -1017,7 +1017,7 @@ fn conformance_atomic_beef() {
             // `from_atomic_beef` finds the subject and does not judge the
             // graph; `@bsv/sdk` 3's `fromAtomicBEEF` does (`isAtomic`, its
             // closure cut at each proof), 2.1.4's did not: a stated
-            // divergence (CLAUDE.md).
+            // divergence (docs/DIVERGENCES.md).
             Err(_) => true,
         };
         let got = (full, structure, whole.clone().map(|_| ()), valid, subject);

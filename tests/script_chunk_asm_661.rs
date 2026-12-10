@@ -11,7 +11,7 @@
 //! its data's hex alone, whatever its opcode). So the reference round-trips
 //! none of these shapes either, and this crate's answer is the reference's,
 //! not a stricter one: `from_chunks` refuses nothing, the bytes and the ASM
-//! are the reference's, save the rows stated in `CLAUDE.md` (#634's writer
+//! are the reference's, save the rows stated in `docs/DIVERGENCES.md` (#634's writer
 //! of an `OP_RETURN` with data, the name of a direct push without data;
 //! `OP_0` and `OP_1NEGATE` written by the reference's names since #723) and
 //! the readings of `from_asm` #603 shard A states (the empty token, the short

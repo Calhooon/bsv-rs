@@ -19,7 +19,7 @@ impl Beef {
     /// in order). [`find_bump`](Self::find_bump) is this index's BUMP.
     ///
     /// `None` when no BUMP holds the txid, and for an entry the readers set
-    /// aside (the BEEF row of the root `CLAUDE.md`), which
+    /// aside (the BEEF contract of the root `CLAUDE.md`), which
     /// answers as one with no proof whatever its BUMP holds
     /// (`BeefTx::proof_vouches`). The answer does not read the entry's own
     /// index: an entry with no index, or one naming another BUMP, gets the
@@ -61,8 +61,8 @@ impl Beef {
     /// is then flagged as a txid; an entry that names an index already keeps
     /// it, as the reference keeps one. Answers the entry's
     /// [`BeefTx::bump_index`] after the call: `None` when no BUMP holds the
-    /// txid, and for an entry the readers set aside (the BEEF row of the
-    /// root `CLAUDE.md`), which is given the index as a merge gives it one
+    /// txid, and for an entry the readers set aside (the BEEF contract of
+    /// the root `CLAUDE.md`), which is given the index as a merge gives it one
     /// and answers as unproven to every public proof word.
     ///
     /// The answer is an index, never a verdict: an index the entry already

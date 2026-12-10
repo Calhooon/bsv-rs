@@ -1,13 +1,12 @@
-//! One matter, one row of the root guide's divergence list (#375).
+//! One matter, one row of the divergence list, `docs/DIVERGENCES.md` (#375).
 //!
-//! Two pull requests that each edit a row of `CLAUDE.md`'s "Known cross-SDK
-//! divergences" list can, on their merges, leave the row twice: one copy
-//! carrying the later edit, the other the earlier text, with no conflict to
-//! say so. Four rows stood twice on `beta` that way until #375 made each one
-//! row, and in each pair one copy said what the code no longer does (the
-//! link bound's lookup answering `None` where it answers a `Result`, the
-//! Teranode broadcaster answering `Ok` for a body past its size bound, the
-//! fee-policy reader without its URL check).
+//! Two pull requests that each edit a row of the list can, on their merges,
+//! leave the row twice: one copy carrying the later edit, the other the
+//! earlier text, with no conflict to say so. Four rows stood twice on `beta`
+//! that way until #375 made each one row, and in each pair one copy said
+//! what the code no longer does (the link bound's lookup answering `None`
+//! where it answers a `Result`, the Teranode broadcaster answering `Ok` for a
+//! body past its size bound, the fee-policy reader without its URL check).
 //!
 //! The rules, read from the text alone: no two rows of the list open with the
 //! same [`PREFIX_CHARS`] characters, and no two rows carry the same title (the
@@ -18,7 +17,10 @@
 //! carries. A family whose rows are not exactly its words, one row a word,
 //! fails too, so a family that loses a row, gains a twin or changes its
 //! opening is read again. Not seen, stated: two rows of one matter whose
-//! openings and titles both differ; such a pair is a reader's matter.
+//! openings and titles both differ; such a pair is a reader's matter. The
+//! root guide keeps a pointer to the list and no row: a rebase of a change
+//! older than the list's page can put a row back there, where no reader of the
+//! page would see it.
 //!
 //! The same merges double a row of a guide's Files table. Every guide the
 //! repository carries (each `CLAUDE.md` at the root and under `src/`,
@@ -33,9 +35,9 @@
 //! bare name), and a table whose header opens otherwise, where a repeated
 //! first cell can be the table's shape (one row per pair of two columns).
 //!
-//! The same merges double a list row of a module guide, a line of the root
+//! The same merges double a list row of a guide, a line of the root
 //! guide's Features block and an entry of a released changelog section. Every
-//! guide but the root is read once more: inside one section no two list rows
+//! guide is read once more: inside one section no two list rows
 //! carry one bold title, and no two rows without a bold title share their
 //! opening [`PREFIX_CHARS`] characters. In the root guide's Features block no
 //! two lines open with one feature's name. In `CHANGELOG.md` no two entries of
@@ -62,8 +64,8 @@ const PREFIX_CHARS: usize = 70;
 /// How far into a row its title (the text before the first `: `) is looked for.
 const TITLE_CHARS: usize = 200;
 
-/// The list's heading in the root guide.
-const HEADING: &str = "## Known cross-SDK divergences (keep this list honest)";
+/// The page that is the list.
+const LIST: &str = "docs/DIVERGENCES.md";
 
 /// The rows that share their opening on purpose: the opening, and for each
 /// row of the family the words that row alone carries.
@@ -86,20 +88,15 @@ const DISTINCT: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The rows of the list in `guide`, in order.
-fn rows(guide: &str) -> Vec<&str> {
-    let at = guide
-        .find(HEADING)
-        .expect("the root guide has its divergence list");
-    let section = &guide[at + HEADING.len()..];
-    let section = section.split("\n## ").next().unwrap_or(section);
-    section.lines().filter(|l| l.starts_with("- ")).collect()
+/// The rows of `list`, in order.
+fn rows(list: &str) -> Vec<&str> {
+    list.lines().filter(|l| l.starts_with("- ")).collect()
 }
 
-/// What is wrong with the rows of `guide`, one line a fault.
-fn faults(guide: &str) -> Vec<String> {
+/// What is wrong with the rows of `list`, one line a fault.
+fn faults(list: &str) -> Vec<String> {
     let mut by_opening: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for row in rows(guide) {
+    for row in rows(list) {
         let opening: String = row.chars().take(PREFIX_CHARS).collect();
         by_opening.entry(opening).or_default().push(row);
     }
@@ -132,7 +129,7 @@ fn faults(guide: &str) -> Vec<String> {
         }
     }
     let mut by_title: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for row in rows(guide) {
+    for row in rows(list) {
         let head: String = row.chars().take(TITLE_CHARS).collect();
         if let Some((title, _)) = head.split_once(": ") {
             by_title.entry(title.to_string()).or_default().push(row);
@@ -157,25 +154,64 @@ fn faults(guide: &str) -> Vec<String> {
     faults
 }
 
-fn root_guide() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("CLAUDE.md");
-    std::fs::read_to_string(&path).expect("the root guide reads")
+fn read(path: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    std::fs::read_to_string(&path).expect("the document reads")
+}
+
+fn divergence_list() -> String {
+    read(LIST)
 }
 
 #[test]
 fn no_row_of_the_divergence_list_stands_twice_375() {
-    let found = faults(&root_guide());
+    let found = faults(&divergence_list());
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The heading the root guide keeps its pointer to the list under.
+const POINTER_HEADING: &str = "## Known cross-SDK divergences (keep this list honest)";
+
+/// What is wrong with the pointer of the root guide `guide`: no section under
+/// [`POINTER_HEADING`], one that does not name [`LIST`], or one holding a row.
+fn pointer_faults(guide: &str) -> Vec<String> {
+    let Some((_, section)) = guide.split_once(POINTER_HEADING) else {
+        return vec![format!("the root guide has no `{POINTER_HEADING}`")];
+    };
+    let section = section.split("\n## ").next().unwrap_or(section);
+    let mut faults = Vec::new();
+    if !section.contains(&format!("`{LIST}`")) {
+        faults.push(format!("the root guide's pointer does not name {LIST}"));
+    }
+    for row in rows(section) {
+        let opening: String = row.chars().take(PREFIX_CHARS).collect();
+        faults.push(format!(
+            "{opening:?} is in the root guide: its place is {LIST}"
+        ));
+    }
+    faults
+}
+
+#[test]
+fn the_root_guide_names_the_list_and_holds_no_row_of_it_375() {
+    let guide = read("CLAUDE.md");
+    assert_eq!(pointer_faults(&guide), Vec::<String>::new());
+    let list = divergence_list();
+    let row = rows(&list)[0];
+    let back = guide.replacen(POINTER_HEADING, &format!("{POINTER_HEADING}\n\n{row}"), 1);
+    let found = pointer_faults(&back);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("its place is"), "{found:?}");
 }
 
 #[test]
 fn a_row_written_twice_is_refused_375() {
-    let guide = root_guide();
-    let row = rows(&guide)
+    let list = divergence_list();
+    let row = rows(&list)
         .into_iter()
         .find(|r| r.contains("(#1161)"))
         .expect("the Teranode row of #1161 is a row");
-    let twice = guide.replacen(row, &format!("{row}\n{row}"), 1);
+    let twice = list.replacen(row, &format!("{row}\n{row}"), 1);
     let found = faults(&twice);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(
@@ -186,14 +222,14 @@ fn a_row_written_twice_is_refused_375() {
 
 #[test]
 fn a_row_of_another_opening_and_the_same_title_is_refused_375() {
-    let guide = root_guide();
-    let row = rows(&guide)
+    let list = divergence_list();
+    let row = rows(&list)
         .into_iter()
         .find(|r| r.contains("(#1161)"))
         .expect("the Teranode row of #1161 is a row");
     let (title, rest) = row.split_once(": ").expect("the row has a title");
     let other = format!("{title}: a later edit of the same matter. {rest}");
-    let twice = guide.replacen(row, &format!("{row}\n{other}"), 1);
+    let twice = list.replacen(row, &format!("{row}\n{other}"), 1);
     let found = faults(&twice);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("rows carry the title"), "{found:?}");
@@ -201,12 +237,12 @@ fn a_row_of_another_opening_and_the_same_title_is_refused_375() {
 
 #[test]
 fn a_family_row_written_twice_is_refused_375() {
-    let guide = root_guide();
-    let row = rows(&guide)
+    let list = divergence_list();
+    let row = rows(&list)
         .into_iter()
         .find(|r| r.contains("`Missing hash at height H, offset O`"))
         .expect("the hashless leaf's row is a row");
-    let twice = guide.replacen(row, &format!("{row}\n{row}"), 1);
+    let twice = list.replacen(row, &format!("{row}\n{row}"), 1);
     let found = faults(&twice);
     assert!(
         found
@@ -403,12 +439,11 @@ fn list_row_faults(name: &str, text: &str) -> Vec<String> {
 fn no_list_row_of_a_guide_stands_twice_in_one_section() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut found = Vec::new();
-    // the root guide's list is held by its own rule above, families and all
-    for path in guides().iter().filter(|p| **p != root.join("CLAUDE.md")) {
-        let text = std::fs::read_to_string(path).expect("a guide reads");
+    for path in guides() {
+        let text = std::fs::read_to_string(&path).expect("a guide reads");
         let name = path
             .strip_prefix(root)
-            .unwrap_or(path)
+            .unwrap_or(&path)
             .display()
             .to_string();
         found.extend(list_row_faults(&name, &text));
@@ -472,7 +507,7 @@ fn feature_line_faults(guide: &str) -> Vec<String> {
 
 #[test]
 fn no_feature_line_of_the_root_guide_stands_twice() {
-    let guide = root_guide();
+    let guide = read("CLAUDE.md");
     assert!(
         guide.contains("\ninternal-test-doors = ") && guide.contains("\ndefault = "),
         "the Features block is found"

@@ -551,7 +551,7 @@ fn a_transaction_entry_naming_no_bump_is_copied_with_its_inputs_rescanned_798() 
 /// (`BeefTx.getRawTxBytes`), so the same entries written atomic after it
 /// copy through the raw branch (parent, uncle, join); this crate's writer
 /// caches no bytes in the entries, so its atomic BEEF is the never-serialized
-/// one whatever was written before (the root `CLAUDE.md` row).
+/// one whatever was written before (a row of `docs/DIVERGENCES.md`).
 #[test]
 fn a_transaction_entry_after_to_hex_keeps_the_never_serialized_order_stated_798() {
     let v = vector();

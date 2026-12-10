@@ -1320,21 +1320,15 @@ fn corpus_total() -> Result<u64, String> {
     Ok(total)
 }
 
-/// The divergence list of `CLAUDE.md` holds rows, against both other SDKs.
+/// `docs/DIVERGENCES.md` holds rows, against both other SDKs.
 fn divergence_list() -> Result<(), String> {
-    let text = read("CLAUDE.md")?;
-    let heading = "## Known cross-SDK divergences (keep this list honest)";
-    let at = text
-        .find(heading)
-        .ok_or("CLAUDE.md has no divergence list")?;
-    let section = &text[at + heading.len()..];
-    let section = section.split("\n## ").next().unwrap_or(section);
-    let rows = section.lines().filter(|l| l.starts_with("- ")).count();
+    let list = read("docs/DIVERGENCES.md")?;
+    let rows = list.lines().filter(|l| l.starts_with("- ")).count();
     if rows == 0 {
-        return Err("CLAUDE.md's divergence list has no row".into());
+        return Err("docs/DIVERGENCES.md has no row".into());
     }
     for side in ["ts-stack", "go-sdk"] {
-        require(section, side, "CLAUDE.md's divergence list")?;
+        require(&list, side, "docs/DIVERGENCES.md")?;
     }
     Ok(())
 }
@@ -1668,7 +1662,7 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
     ),
     (
         "F6",
-        "the corpus total pinned in tests/conformance_scripts.rs and CLAUDE.md's divergence list",
+        "the corpus total pinned in tests/conformance_scripts.rs and the rows of docs/DIVERGENCES.md",
         |line| {
             if line.contains("maintainers hear") {
                 return Err("the line speaks of another SDK's maintainers".into());

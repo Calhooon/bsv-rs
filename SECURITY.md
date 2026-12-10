@@ -18,7 +18,7 @@ A defect that a peer's bytes or text can reach, where the peer is anyone who can
 - **A refusal that should be an acceptance at a consensus door:** a valid transaction or block-level verdict refused under the node's word.
 - Unbounded work or memory from a small input, where the crate claims a bound.
 
-Out of scope: a difference from another SDK that the root `CLAUDE.md` already states as a known divergence; a defect in a dependency (report it to that project; tell us too if this crate's use of it makes it reachable); behaviour that needs the caller's own hand edit of a value, with no peer input involved (report it as an ordinary issue).
+Out of scope: a difference from another SDK that `docs/DIVERGENCES.md` already states as a known divergence; a defect in a dependency (report it to that project; tell us too if this crate's use of it makes it reachable); behaviour that needs the caller's own hand edit of a value, with no peer input involved (report it as an ordinary issue).
 
 ## Audits
 

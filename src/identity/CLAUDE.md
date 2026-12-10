@@ -547,7 +547,7 @@ Key compatibility points:
 
 ## Open structs and the unified record (#843's structs change)
 
-`IdentityResolutionResult` is `#[non_exhaustive]` (a record this crate produces; `IdentityResolutionResult::new(identity, certificates)`), pinned by its `compile_fail` doc test and `assert_no_drop!`. `IdentityClient::parse_identity` takes `&wallet::IdentityCertificate` (the decision (f) of 2026-11-17 recorded on #843), its body the same reading (the type's known fields, the certifier's name and icon), its abbreviation cut by character since the subject is a wallet's text (the root list's row records the reading). Pinned by `tests/identity_parse_identity_843.rs`, the door `tests/identity_tests.rs` could not reach before. The two configurations waited on row 8c (built, #843d8c).
+`IdentityResolutionResult` is `#[non_exhaustive]` (a record this crate produces; `IdentityResolutionResult::new(identity, certificates)`), pinned by its `compile_fail` doc test and `assert_no_drop!`. `IdentityClient::parse_identity` takes `&wallet::IdentityCertificate` (the decision (f) of 2026-11-17 recorded on #843), its body the same reading (the type's known fields, the certifier's name and icon), its abbreviation cut by character since the subject is a wallet's text (a row of `docs/DIVERGENCES.md` records the reading). Pinned by `tests/identity_parse_identity_843.rs`, the door `tests/identity_tests.rs` could not reach before. The two configurations waited on row 8c (built, #843d8c).
 
 ## Parse budget decline (#1390)
 

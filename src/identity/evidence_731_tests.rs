@@ -196,7 +196,7 @@ impl sdk::transaction::beef_stream::Headers for EveryRoot {
 /// by side on the four recorded shapes: the streaming reader's verdict
 /// (with and without its scripts), the whole reader's (`verify_valid`), and
 /// the evidence door's. They are two readers with two rules, and on two of
-/// the four shapes they part, stated (the root list's row): the stream and
+/// the four shapes they part, stated in `docs/DIVERGENCES.md`: the stream and
 /// `verify_valid` judge each entry where it is read, so a txid-only entry
 /// is valid when a BUMP of the BEEF proves its txid and `StubNotProven`
 /// when none does, whichever side of the raw entry it is written on; the
@@ -206,7 +206,7 @@ impl sdk::transaction::beef_stream::Headers for EveryRoot {
 /// to the stream and skipped by the door, and an unproven subject written
 /// txid-only then raw is refused by the stream and read by the door. The
 /// reference's own `verifyValid` refuses all four as a txid held twice (the
-/// root list's row on a BEEF carrying one txid twice).
+/// row of `docs/DIVERGENCES.md` on a BEEF carrying one txid twice).
 #[test]
 fn the_stream_and_the_evidence_door_on_a_subject_written_twice_stated_817() {
     use sdk::transaction::beef_stream::{verify_stream, verify_stream_structure, Verdict};

@@ -39,7 +39,7 @@ struct Case {
 }
 
 /// The two shapes #660 states as a divergence (`CHANGELOG.md`'s #660 entry,
-/// its parity paragraph; `CLAUDE.md`'s row for #660): a 33- or 65-byte key
+/// its parity paragraph; `docs/DIVERGENCES.md`'s row for #660): a 33- or 65-byte key
 /// with the right prefix whose point is off the curve. The reference's
 /// `#checkPublicKeyEncoding` parses the point and refuses it
 /// (`Spend.ts:687-718`, `The public key is in an unknown format.`, the

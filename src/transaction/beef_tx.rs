@@ -124,7 +124,7 @@ impl BeefTx {
     /// time, `Serialized transaction has N bytes after its lock time`. A raw
     /// entry has no length on the wire, so such bytes would misframe every
     /// element a writer wrote after them. The reference scans only where no
-    /// index is given and reads a prefix (stated rows, the root `CLAUDE.md`);
+    /// index is given and reads a prefix (stated rows, `docs/DIVERGENCES.md`);
     /// until #817 this kept the bytes and dropped the parse's failure.
     pub fn from_raw_tx(raw_tx: Vec<u8>, bump_index: Option<usize>) -> Result<Self> {
         super::beef_raw_frame::one_transaction(&raw_tx).map_err(crate::Error::BeefError)?;
@@ -733,7 +733,7 @@ mod tests {
     /// entry has none. A read since #843b: the reference keeps the bytes it
     /// computes, and this crate kept them until then (`&mut self`); nothing
     /// is kept now, so an entry held as a transaction stays one (the atomic
-    /// copy's branch, the root `CLAUDE.md`'s #798 row).
+    /// copy's branch, the #798 row of `docs/DIVERGENCES.md`).
     #[test]
     fn raw_tx_or_compute_is_the_held_bytes_or_the_serialization_beef_tx_ts_144_151() {
         let raw = from_hex(TEST_TX_HEX).unwrap();

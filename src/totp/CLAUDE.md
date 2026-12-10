@@ -63,7 +63,7 @@ impl Totp {
 | `period` | 1 to 86400 seconds | `TOTP period must be an integer between 1 and 86400 seconds.` |
 | `skew` | 0 to 100 | `TOTP skew must be an integer between 0 and 100.` |
 
-The secret length and the timestamp upper bound the reference also checks are not enforced here: any byte length is a valid HMAC key and any `u64` timestamp is a valid second count (see the divergence list). Of two options out of range the reference's order names one: the skew before the digit count, the digit count before the period (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:140-191`).
+The secret length and the timestamp upper bound the reference also checks are not enforced here: any byte length is a valid HMAC key and any `u64` timestamp is a valid second count (see `docs/DIVERGENCES.md`). Of two options out of range the reference's order names one: the skew before the digit count, the digit count before the period (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:140-191`).
 
 ## Usage Examples
 
@@ -159,7 +159,7 @@ The `skew` parameter allows validation to accept codes from adjacent time period
 | 1 | current +/- 1 | +/- 30 seconds |
 | 2 | current +/- 2 | +/- 60 seconds |
 
-A step that would pass either end of the counter's range (below 0, above `u64::MAX`) is skipped, never wrapped; the upward skip is reached only with a period of 1 second and a timestamp within the skew window of `u64::MAX`. The reference skips the step below 0 alike (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:91`) and never reaches the top of its counter, since it refuses a timestamp above 2^53 - 1 milliseconds before the window (`:170-177`; the root divergence list's row).
+A step that would pass either end of the counter's range (below 0, above `u64::MAX`) is skipped, never wrapped; the upward skip is reached only with a period of 1 second and a timestamp within the skew window of `u64::MAX`. The reference skips the step below 0 alike (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:91`) and never reaches the top of its counter, since it refuses a timestamp above 2^53 - 1 milliseconds before the window (`:170-177`; a row of `docs/DIVERGENCES.md`).
 
 ## RFC 6238 Test Vectors
 

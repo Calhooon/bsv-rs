@@ -12,7 +12,7 @@
 //!
 //! The reference's `maxTrackers`, `hostConcurrency`, `trackerConcurrency`,
 //! `maxEvidenceOutputs` and `maxEvidenceBytes` are not here: this crate asks
-//! every tracker and host at once (`CLAUDE.md`, the #769 row).
+//! every tracker and host at once (`docs/DIVERGENCES.md`, the #769 row).
 
 use crate::overlay::types::LookupAnswer;
 use crate::primitives::SeededHashSet;

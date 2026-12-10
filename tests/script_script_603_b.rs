@@ -613,7 +613,7 @@ fn op_0_is_an_opcode_without_data_ts_stack_script_001() {
 /// `215:35` (`<` to `<=`), under which the chunk carries an empty `Some` and
 /// prints as `""`. That mutant is the reference's reading (`Script.ts:608-610`
 /// gives `data: []`, `toASM` `''`); the node's is kept, a stated divergence
-/// (`CLAUDE.md`, the changelog's parity note for #603 shard B).
+/// (`docs/DIVERGENCES.md`, the changelog's parity note for #603 shard B).
 #[test]
 fn a_bare_op_return_is_an_opcode_without_data_bytes_00107() {
     let lock = Script::from_binary(&hex(BYTES_00107.prevout_script_hex)).unwrap();

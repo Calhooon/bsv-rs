@@ -20,8 +20,8 @@
 //! `verify_valid` roots asked of the tracker (the reference's `Beef.verify`).
 //! The streaming reader keeps its verdict at the four tips: it reads a
 //! coinbase by its null input (`beef_stream/spends.rs`), not by its offset,
-//! so at a tip of `h + 99` the doors part (a stated difference, the root
-//! `CLAUDE.md`'s row).
+//! so at a tip of `h + 99` the doors part (a stated difference, a row
+//! of `docs/DIVERGENCES.md`).
 //!
 //! The fold of the strength read adds 24 cells (80 in all): the lone leaf and
 //! the two-leaf offset 0 against a tip of 0, of 1 and of `h - 1`, a tracker

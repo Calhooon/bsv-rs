@@ -268,7 +268,7 @@ fn a_pair_with_one_real_link_and_one_named_link_is_refused_in_both_orders() {
 #[test]
 fn the_atomic_form_of_a_ring_is_refused_by_the_readers_and_from_atomic_beef_stops() {
     // `Transaction::from_atomic_beef` finds the subject and does not judge
-    // the graph (CLAUDE.md's divergence list): it returns the subject with
+    // the graph (a row of docs/DIVERGENCES.md): it returns the subject with
     // the input that names no entry unlinked, and the transaction it
     // returns does not verify. The readers refuse the same bytes.
     for (label, ring) in [

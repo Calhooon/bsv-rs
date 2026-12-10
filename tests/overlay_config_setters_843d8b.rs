@@ -321,8 +321,8 @@ fn every_setter_of_the_two_overlay_configs_is_must_use_815() {
 /// A figure above its default is held as given, to the type's largest: no
 /// setter clamps, saturates or refuses, and the limits are held whole.
 /// The reference's constructor refuses cache figures outside its ranges;
-/// this crate does not judge them at `new` (stated, the root list's endpoint
-/// constructors' row).
+/// this crate does not judge them at `new` (stated, the endpoint
+/// constructors' row of `docs/DIVERGENCES.md`).
 #[test]
 fn a_setter_holds_a_value_above_its_default_as_given_815() {
     let mut limits = LookupLimits::default();

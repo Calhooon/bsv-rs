@@ -1,5 +1,5 @@
-//! Every row of the root guide's divergence list states its filing in one of
-//! three forms (#375).
+//! Every row of the divergence list, `docs/DIVERGENCES.md`, states its filing in one
+//! of three forms (#375).
 //!
 //! A row says what this crate does (its verdict: `Ours:`, `Theirs:` or both).
 //! A row whose verdict names another implementation as the one that differs
@@ -31,8 +31,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The list's heading in the root guide.
-const HEADING: &str = "## Known cross-SDK divergences (keep this list honest)";
+/// The page that is the list.
+const LIST: &str = "docs/DIVERGENCES.md";
 
 /// The implementations a `Theirs:` clause may name, each with the repository
 /// its forms name.
@@ -58,17 +58,12 @@ const ALLOWED: &[&str] = &[
     "release the queue after 500 ms",
 ];
 
-/// The rows of the list in `guide`, in order, each with its continuation
+/// The rows of `list`, in order, each with its continuation
 /// lines joined by a space.
-fn rows(guide: &str) -> Vec<String> {
-    let at = guide
-        .find(HEADING)
-        .expect("the root guide has its divergence list");
-    let section = &guide[at + HEADING.len()..];
-    let section = section.split("\n## ").next().unwrap_or(section);
+fn rows(list: &str) -> Vec<String> {
     let mut rows: Vec<String> = Vec::new();
     let mut open = false;
-    for line in section.lines() {
+    for line in list.lines() {
         if let Some(row) = line.strip_prefix("- ") {
             rows.push(row.to_string());
             open = true;
@@ -207,21 +202,21 @@ fn row_faults(row: &str) -> Vec<String> {
     faults
 }
 
-/// What is wrong with the list in `guide`, one line a fault.
-fn faults(guide: &str) -> Vec<String> {
-    rows(guide).iter().flat_map(|r| row_faults(r)).collect()
+/// What is wrong with the rows of `list`, one line a fault.
+fn faults(list: &str) -> Vec<String> {
+    rows(list).iter().flat_map(|r| row_faults(r)).collect()
 }
 
-fn root_guide() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("CLAUDE.md");
-    std::fs::read_to_string(&path).expect("the root guide reads")
+fn divergence_list() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(LIST);
+    std::fs::read_to_string(&path).expect("the divergence list reads")
 }
 
 #[test]
 fn every_row_states_its_filing_in_one_of_three_forms_375() {
-    let guide = root_guide();
-    assert!(rows(&guide).len() > 150, "the rows are read");
-    let found = faults(&guide);
+    let list = divergence_list();
+    assert!(rows(&list).len() > 150, "the rows are read");
+    let found = faults(&list);
     assert!(
         found.is_empty(),
         "{} faults:\n{}",
@@ -380,14 +375,14 @@ fn every_guides_theirs_clause_states_its_filing_in_one_of_three_forms_375() {
     );
 }
 
-/// The `filed:` forms of the root guide's list, counted: a total that moves is a finding (a row
+/// The `filed:` forms of the list, counted: a total that moves is a finding (a row
 /// that took a filing, or lost one). 29 since the empty ASM text's row took its issue.
 const FILED_FORMS: usize = 29;
 
 #[test]
 fn the_asm_text_row_names_its_public_filing_and_the_filed_total_is_pinned_375() {
-    let guide = root_guide();
-    let rows = rows(&guide);
+    let list = divergence_list();
+    let rows = rows(&list);
     let asm: Vec<&String> = rows
         .iter()
         .filter(|row| row.starts_with("TS's `Script.fromASM` splits the text on one space"))

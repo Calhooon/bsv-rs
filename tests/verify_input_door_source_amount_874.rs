@@ -14,8 +14,8 @@
 //! `:1816-1825`), so the recorded default `Spend` answers `The top stack
 //! element must be truthy after script evaluation.` on every cell past the
 //! control. This crate's default mode judges the input over the amount's
-//! bytes, valid, as every word and the node do: the stated row of #874 in the
-//! root `CLAUDE.md`, by the recording beside each cell. No coin holds such an amount (`MAX_MONEY`,
+//! bytes, valid, as every word and the node do: the stated row of #874 in
+//! `docs/DIVERGENCES.md`, by the recording beside each cell. No coin holds such an amount (`MAX_MONEY`,
 //! `amount.h:130`), and this crate's readers refuse a source amount of 2^53 or
 //! more read from bytes (`from_ef`, the BEEF readers, #844), so only a caller's
 //! own `source_satoshis` reaches the cell.

@@ -1,7 +1,7 @@
 //! Architecture (bsv-rs #1162): every network wait door in `src/` is
 //! bounded, and a new one must join the enumerated class. Two directions: an
-//! outward request (the class the WhatsOnChain tracker row of the root
-//! `CLAUDE.md` began, #98) and an inbound background read loop.
+//! outward request (the class the WhatsOnChain tracker row of
+//! `docs/DIVERGENCES.md` began, #98) and an inbound background read loop.
 //!
 //! Outward, two kinds:
 //!  - a `reqwest` HTTP request made on a client with no bound (neither a
@@ -23,8 +23,8 @@
 //!      site CANNOT hide behind a `//` written inside a URL on its own line
 //!      (`client.get("https://h").send()`);
 //!  (2) each door this change bounds is bounded, at one shared place each,
-//!      by the bound the reference sets at that door (the root `CLAUDE.md`
-//!      rows name the lines):
+//!      by the bound the reference sets at that door (the rows of
+//!      `docs/DIVERGENCES.md` name the lines):
 //!        - storage downloader: a connect timeout on its client builder, a
 //!          total only when the caller sets one, its file `GET` under the
 //!          idle gap;

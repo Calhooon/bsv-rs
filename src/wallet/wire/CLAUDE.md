@@ -64,7 +64,7 @@ The WalletWire protocol provides efficient binary serialization for wallet opera
 └─────────┴──────────────┴────────────┴────────────────┘
 ```
 
-The transceiver's methods take `originator: Option<&str>` as `WalletInterface` does (#329): `None` and `Some("")` are written as the length-0 originator, and the processor reads length 0 back as `None` (a named originator validated, trimmed, lower-cased and its port dropped, #338). The reference's processor reads length 0 as `''` (`WalletWireProcessor.ts:292-294` at `ts-stack@edf6e03`): the divergence is in the root `CLAUDE.md`'s list.
+The transceiver's methods take `originator: Option<&str>` as `WalletInterface` does (#329): `None` and `Some("")` are written as the length-0 originator, and the processor reads length 0 back as `None` (a named originator validated, trimmed, lower-cased and its port dropped, #338). The reference's processor reads length 0 as `''` (`WalletWireProcessor.ts:292-294` at `ts-stack@edf6e03`): the divergence is a row of `docs/DIVERGENCES.md`.
 
 The reader also maps a BOM-only header to `None` (#471): strict UTF-8 decoding removes one leading U+FEFF before that empty check, matching Node 22's `toUTF8Strict` (`utils.ts:224-228`). A second or nonleading BOM survives decoding; `validateOriginator` then trims edge BOMs (`validationHelpers.ts:1005`), so `BOM + a.b`, `BOM + BOM + a.b` and `a.b + BOM` all dispatch `a.b`. Go's `wallet/serializer/frame.go:54-58` at `2ca481c` preserves the bytes without BOM removal. The transceiver's validation and encoding do not decode or apply this reader rule.
 
