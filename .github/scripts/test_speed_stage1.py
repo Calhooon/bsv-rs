@@ -1302,9 +1302,29 @@ class Affected(unittest.TestCase):
         })
         self.assertEqual(got, "none")
 
-    def test_a_subtree_the_table_does_not_name_reaches_every_target(self) -> None:
-        self.assertEqual(self.change({"src/auth/mod.rs": AUTH.replace("1", "2")}), "every target")
+    def test_a_subtree_the_map_names_nowhere_reaches_every_target(self) -> None:
+        # Unknown is not unreached: a subtree the section does not mention at all.
+        self.assertEqual(self.change({"src/fresh/mod.rs": "pub fn x() -> u8 {\n    1\n}\n"}), "every target")
+        # `src/lib.rs` stands under every module, as the section says.
         self.assertEqual(self.change({"src/lib.rs": "pub mod auth;\npub mod script;\npub mod wallet;\npub mod util;\n"}), "every target")
+
+    def test_a_change_inside_modules_the_map_says_no_target_reaches_counts_none(self) -> None:
+        self.assertEqual(self.change({"src/auth/mod.rs": AUTH.replace("1", "2")}), "none")
+        self.assertEqual(self.change({"src/kvstore/mod.rs": "pub fn k() -> u8 {\n    1\n}\n", "src/send_rule/mod.rs": "pub fn s() {}\n"}), "none")
+
+    def test_an_unreached_and_a_measured_module_reach_the_measured_one_s_targets(self) -> None:
+        got = self.change({"src/auth/mod.rs": AUTH.replace("1", "3"), "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')})
+        self.assertEqual(got, "wire_codec")
+
+    def test_the_unreached_modules_are_read_from_the_map_s_own_sentence(self) -> None:
+        unreached = speed_stage1.unreached_modules(README)
+        for module in ("auth", "messages", "overlay", "storage", "registry", "kvstore", "identity", "compat", "totp", "public_address", "send_rule"):
+            self.assertIn(module, unreached)
+        # No module a row names, and none the section stands under every module, is read as unreached.
+        for module in ("primitives", "script", "transaction", "wallet", "block", "util", "error", "lib", "outward_client"):
+            self.assertNotIn(module, unreached)
+        # A map without the sentence says no module is unreached, so every unnamed subtree reaches every target.
+        self.assertEqual(speed_stage1.unreached_modules(README.replace(speed_stage1.UNREACHED_OPENING, "Some modules: ", 1)), set())
 
     def test_a_comment_or_an_inline_test_module_alone_reaches_none(self) -> None:
         text = SCRIPT_MOD.replace("//! The script module.", "//! The script module, its parts.")
@@ -1334,9 +1354,19 @@ class Affected(unittest.TestCase):
             ("build.rs", "fn main() {}\n"),
             ("rust-toolchain.toml", '[toolchain]\nchannel = "1.100.1"\n'),
             (".cargo/config.toml", "[build]\n"),
+            (".cargo/config", "[build]\n"),
         ):
             with self.subTest(name=name):
                 self.assertEqual(self.from_base({name: text}), "every target")
+
+    def test_a_file_under_cargo_that_cargo_does_not_read_reaches_none(self) -> None:
+        # The equivalent-mutants record: read by cargo-mutants and `mutants_entries.py`, never by a build.
+        for name, text in (
+            (".cargo/mutants.d/script-chunk.toml", "exclude_re = []\n"),
+            (".cargo/mutants.toml", "timeout_multiplier = 2.0\n"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.from_base({name: text}), "none")
 
     def test_a_bench_source_reaches_the_targets_that_read_it(self) -> None:
         for files, want in (

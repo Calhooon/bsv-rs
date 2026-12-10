@@ -1,0 +1,58 @@
+{
+  "commit": "30e43f0c630ec447b98a5aa76304b6f21c62fb94",
+  "run_id": "48575963067",
+  "schema": "shard-minutes/1",
+  "shards": [
+    {
+      "ended": "complete",
+      "fixed_minutes": 3.8,
+      "job_minutes": 10.8,
+      "mutant_minutes": 7.0,
+      "mutants": 8,
+      "rerun_minutes": 0,
+      "reruns": 0,
+      "shard": "0/3",
+      "stage_one_minutes": 7.0,
+      "stage_one_mutants": 8,
+      "stage_two_minutes": null,
+      "stages": 2,
+      "surface": "rest",
+      "survivors": 0,
+      "whole_set_baseline_minutes": null
+    },
+    {
+      "ended": "complete",
+      "fixed_minutes": 4.2,
+      "job_minutes": 10.3,
+      "mutant_minutes": 6.1,
+      "mutants": 8,
+      "rerun_minutes": 0,
+      "reruns": 0,
+      "shard": "1/3",
+      "stage_one_minutes": 6.1,
+      "stage_one_mutants": 8,
+      "stage_two_minutes": null,
+      "stages": 2,
+      "surface": "rest",
+      "survivors": 0,
+      "whole_set_baseline_minutes": null
+    },
+    {
+      "ended": "complete",
+      "fixed_minutes": 3.2,
+      "job_minutes": 7.7,
+      "mutant_minutes": 4.5,
+      "mutants": 7,
+      "rerun_minutes": 0,
+      "reruns": 0,
+      "shard": "2/3",
+      "stage_one_minutes": 4.5,
+      "stage_one_mutants": 7,
+      "stage_two_minutes": null,
+      "stages": 2,
+      "surface": "rest",
+      "survivors": 0,
+      "whole_set_baseline_minutes": null
+    }
+  ]
+}

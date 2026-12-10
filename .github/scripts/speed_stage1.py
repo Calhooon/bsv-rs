@@ -98,12 +98,16 @@ rows is named: its rows are the removed list, named by the reader from A's run o
 benches reach which modules") as it stands at `<head>`, read through git and never copied here,
 and prints the list the workflow's `benches` input takes: the targets separated by `; `, in the
 order of `<head>`'s manifest, less the ones `EXCLUDED` holds; `none` when the change touches no
-measured code, or only code that excluded targets alone reach; `every target` when it touches a
-subtree of `src/` the map's table does not name (`src/util/`, `src/error.rs`, `src/lib.rs`, a
-module no row lists), as the map cannot place it. Outside `src/`:
+measured code, or only code that excluded targets alone reach, or only code of the modules the
+map's sentence `No target reaches ...` names (`unreached_modules`); `every target` when it touches
+a subtree of `src/` the map's table does not name and that sentence does not name either
+(`src/util/`, `src/error.rs`, `src/lib.rs`, a module the section does not mention), as the map
+cannot place it. Outside `src/`:
 
 - a change to an input of every build (`BUILD_INPUTS`: the manifest, the lock file, the build
-  script, the toolchain file; anything under `.cargo/`) reaches every target;
+  script, the toolchain file, cargo's configuration file `.cargo/config.toml` or `.cargo/config`)
+  reaches every target; the equivalent-mutants record under `.cargo/` (`mutants.toml`,
+  `mutants.d/`), which no build reads, reaches none;
 - a change to a file a bench target's build reads (its root, `benches/<name>.rs` or the manifest's
   `path`, and every module file the root declares, to every depth: `benches/support/`,
   `benches/wire_codec/`, a file under `tests/` a `#[path]` names), read at both commits, reaches
@@ -228,9 +232,22 @@ NO_TARGET = "none"
 MAP_HEADING = "## Which benches reach which modules (#1348)"
 
 # The inputs of every bench target's build outside `src/`: a change to one reaches every target
-# (`affected`).
-BUILD_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml")
-BUILD_INPUT_FOLDERS = (".cargo/",)
+# (`affected`). Under `.cargo/` cargo reads its configuration file alone, `config.toml` or the
+# older `config`; the rest of that folder is the equivalent-mutants record (`mutants.toml` and
+# `mutants.d/`), read by cargo-mutants and `mutants_entries.py`, never by a build.
+BUILD_INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
+    ".cargo/config",
+)
+
+# The sentence of the map's section that names the modules no bench target reaches
+# (`unreached_modules`): the names written in backticks after it, up to its first `(` or `:`.
+UNREACHED_OPENING = "No target reaches "
 
 # The files under `benches/` that no bench build reads: the scoreboard's record, read by
 # `tools/bench-compare` alone. Any other file there that no target declares reaches every target.
@@ -445,6 +462,24 @@ def bench_reads(readme: str) -> dict[str, list[str]]:
         for target in ticked(cells[1]):
             reads[target] = paths
     return reads
+
+
+def unreached_modules(readme: str) -> set[str]:
+    """The top-level modules of `src/` the map's section says no bench target reaches: the names
+    in backticks of its sentence opening `UNREACHED_OPENING`, up to the sentence's first `(` or
+    `:`. A section without that sentence names none, so a subtree it does not place is unknown."""
+    readme = readme.replace("\r\n", "\n")
+    start = readme.find(MAP_HEADING)
+    if start < 0:
+        raise ValueError(f"benches/README.md has no section `{MAP_HEADING}`")
+    rest = readme[start + len(MAP_HEADING):]
+    opening = rest.find(UNREACHED_OPENING)
+    if opening < 0:
+        return set()
+    sentence = rest[opening + len(UNREACHED_OPENING):]
+    ends = [at for at in (sentence.find("("), sentence.find(":")) if at >= 0]
+    sentence = sentence[: min(ends)] if ends else sentence
+    return {as_module(token) for token in ticked(sentence)}
 
 
 def read_reaches(listed: str, path: str) -> bool:
@@ -744,8 +779,8 @@ def measured_paths(repo: Path, base: str, head: str) -> list[str]:
 
 
 def builds_every_target(path: str) -> bool:
-    """Whether a changed path is an input of every build (`BUILD_INPUTS`, `BUILD_INPUT_FOLDERS`)."""
-    return path in BUILD_INPUTS or path.startswith(BUILD_INPUT_FOLDERS)
+    """Whether a changed path is an input of every build (`BUILD_INPUTS`)."""
+    return path in BUILD_INPUTS
 
 
 def file_at(repo: Path, commit: str | None, path: str) -> str | None:
@@ -823,9 +858,12 @@ def affected(repo: Path, base: str, head: str) -> str:
                 return EVERY_TARGET
     paths = measured_paths(repo, base, head)
     if paths:
-        table = bench_map(git(repo, "show", f"{head}:benches/README.md"))
+        readme = git(repo, "show", f"{head}:benches/README.md")
+        table = bench_map(readme)
         vocabulary = {subtree for subtrees in table.values() for subtree in subtrees}
-        subtrees = {subtree_of(path) for path in paths}
+        # A subtree the map says no target reaches moves no count; one it does not place at all
+        # may reach any target.
+        subtrees = {subtree_of(path) for path in paths} - (unreached_modules(readme) - vocabulary)
         if not subtrees <= vocabulary:
             return EVERY_TARGET
         reached |= {t for t in order if subtrees & set(table.get(t, []))}
