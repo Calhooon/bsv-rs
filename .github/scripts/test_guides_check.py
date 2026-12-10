@@ -94,6 +94,17 @@ class TheTree(unittest.TestCase):
                          ["`no_such_file.rs`: no such file or folder in the tree",
                           f"`{name}`: no item named `{name}` in the code"])
 
+    def test_a_fault_planted_in_the_layout_or_the_contracts_is_red(self):
+        name = "".join(["Planted", "Layout", "Never", "Declared"])
+        for page in (Path(guides.LAYOUT), Path(guides.CONTRACTS)):
+            with self.subTest(page=page):
+                self.assertIn(page, self.tree.guides())
+                text = (REPO / page).read_text() + f"\nSee `no_such_file.rs` and `{name}`.\n"
+                faults = guides.check_guide(self.tree, page, set(), guides.ELSEWHERE, text=text)
+                self.assertEqual([m for _, m in faults],
+                                 ["`no_such_file.rs`: no such file or folder in the tree",
+                                  f"`{name}`: no item named `{name}` in the code"])
+
 
 class ASmallTree(unittest.TestCase):
     """Each rule on a tree of its own, so a fault is the one planted."""
@@ -172,6 +183,13 @@ class ASmallTree(unittest.TestCase):
                           "docs/OTHER.md": "See `gone.rs`.\n"})
         self.assertEqual(self.check("See `mod.rs`.\n"),
                          ["docs/DIVERGENCES.md:1: `gone.rs`: no such file or folder in the tree"])
+
+    def test_the_layout_and_the_contracts_are_read(self):
+        write(self.root, {"docs/LAYOUT.md": "| `gone.rs` | x |\n",
+                          "docs/CONTRACTS.md": "- See `lost.rs`.\n"})
+        self.assertEqual(sorted(self.check("See `mod.rs`.\n")),
+                         ["docs/CONTRACTS.md:1: `lost.rs`: no such file or folder in the tree",
+                          "docs/LAYOUT.md:1: `gone.rs`: no such file or folder in the tree"])
 
     def test_the_checks_own_tests_supply_no_word(self):
         write(self.root, {".github/scripts/test_guides_check.py": "PlantedOnly = 1\n",

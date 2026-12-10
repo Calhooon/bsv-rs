@@ -4,8 +4,9 @@
 //! holds what a guide says against the tree (every file and item it names exists, no table
 //! states a line count); this test holds the guides as a set:
 //!
-//! - every guide, `docs/ARCHITECTURE.md` and `docs/DIVERGENCES.md` (the list of cross-SDK
-//!   divergences) is within its ceiling in bytes: `GUIDE_CEILING` for each, or the ceiling of
+//! - every guide and each document of `PAGES` (`docs/ARCHITECTURE.md`, the list of cross-SDK
+//!   divergences `docs/DIVERGENCES.md`, and the two pages that hold what the root guide
+//!   carried, `docs/LAYOUT.md` and `docs/CONTRACTS.md`) is within its ceiling in bytes: `GUIDE_CEILING` for each, or the ceiling of
 //!   its row in `LARGER` with the reason it is larger. A row's ceiling stands at most `SLACK`
 //!   above its file, and a row whose file is within `GUIDE_CEILING` fails, so a row falls
 //!   with its file;
@@ -26,7 +27,7 @@
 //!
 //! What it does not see, stated: whether a guide's words are true (the script holds its
 //! names, a reader the rest), and the size of a document that is neither a guide nor
-//! one of those two.
+//! one of `PAGES`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "arch_support/rules.rs"]
@@ -41,12 +42,21 @@ const GUIDE: &str = "CLAUDE.md";
 const ROOT_GUIDE: &str = "CLAUDE.md";
 const ARCHITECTURE: &str = "docs/ARCHITECTURE.md";
 const DIVERGENCES: &str = "docs/DIVERGENCES.md";
+/// The documents held to a ceiling beside the guides: the picture of the crate, the list of
+/// cross-SDK divergences, and the layout of the tree and the contracts, the two pages that
+/// hold what the root guide carried under `## Layout` and `## The contracts`.
+const PAGES: [&str; 4] = [
+    ARCHITECTURE,
+    DIVERGENCES,
+    "docs/LAYOUT.md",
+    "docs/CONTRACTS.md",
+];
 const LIB: &str = "src/lib.rs";
 const MODULE_GRAPH: &str = "tests/arch_module_graph_1331.rs";
 const READING_ORDER: &str = "## Reading order";
 
-/// The ceiling of every guide, of `docs/ARCHITECTURE.md` and of `docs/DIVERGENCES.md`, in
-/// bytes, but a row of `LARGER`.
+/// The ceiling of every guide and of each document of `PAGES`, in bytes, but a row of
+/// `LARGER`.
 const GUIDE_CEILING: usize = 80 * 1024;
 
 /// How far a row's ceiling may stand above its file, in bytes: a file that shrinks lowers
@@ -56,11 +66,6 @@ const SLACK: usize = 32 * 1024;
 /// The documents larger than `GUIDE_CEILING`, each `(path, ceiling in bytes, reason)`. A
 /// commit that takes one past its ceiling raises the ceiling beside the text it adds.
 const LARGER: &[(&str, usize, &str)] = &[
-    (
-        "CLAUDE.md",
-        86_890 + 4_096,
-        "the root guide carries the rules, the layout, the features and the contracts in short",
-    ),
     (
         DIVERGENCES,
         402_783 + 8_192,
@@ -88,7 +93,7 @@ const NO_GUIDE: &[(&str, &str)] = &[
     ),
     (
         "util",
-        "crate-private helpers, described by the root guide's layout",
+        "crate-private helpers, described by `docs/LAYOUT.md`",
     ),
     (
         "send_rule",
@@ -235,8 +240,7 @@ fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> 
         }
         match held.get(path) {
             None => faults.push(format!(
-                "LARGER's row for {path} names no guide, not {ARCHITECTURE} and not {DIVERGENCES}: \
-                 remove it"
+                "LARGER's row for {path} names no guide and no document of PAGES: remove it"
             )),
             Some(size) if *size <= GUIDE_CEILING => faults.push(format!(
                 "LARGER's row for {path}: {size} bytes, within the ceiling of every guide \
@@ -527,7 +531,7 @@ fn report(faults: Vec<String>) {
 #[test]
 fn every_guide_is_within_its_ceiling_1331() {
     let mut documents = guides();
-    documents.extend([ARCHITECTURE, DIVERGENCES].map(str::to_string));
+    documents.extend(PAGES.map(str::to_string));
     let sizes: Vec<(String, usize)> = documents
         .into_iter()
         .map(|path| {
@@ -536,6 +540,84 @@ fn every_guide_is_within_its_ceiling_1331() {
         })
         .collect();
     report(ceiling_faults(&sizes, LARGER));
+}
+
+/// The sections of the root guide whose text has a page of its own, each `(heading, page)`:
+/// under the heading the root guide keeps one line naming the page and nothing more.
+const MOVED: [(&str, &str); 2] = [
+    ("## Layout", "docs/LAYOUT.md"),
+    ("## The contracts", "docs/CONTRACTS.md"),
+];
+
+/// What is wrong with the root guide `guide` against `MOVED`: a heading missing, a section
+/// that does not name its page, or a section holding more than one line (a row of the table
+/// or a contract put back, as a rebase of a change older than the move can do).
+fn moved_section_faults(guide: &str) -> Vec<String> {
+    let mut faults = Vec::new();
+    for (heading, page) in MOVED {
+        let Some(start) = guide.find(&format!("\n{heading}")) else {
+            faults.push(format!("the root guide has no `{heading}`"));
+            continue;
+        };
+        let body = &guide[start + 1..];
+        let body = body.split_once('\n').map_or("", |(_, rest)| rest);
+        let body = body.split("\n## ").next().unwrap_or(body);
+        let lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
+        if !body.contains(&format!("`{page}`")) {
+            faults.push(format!(
+                "the root guide's `{heading}` does not name `{page}`"
+            ));
+        }
+        if lines.len() > 1 {
+            faults.push(format!(
+                "the root guide's `{heading}` holds {} lines: its text is `{page}`'s, and the \
+                 section keeps one line naming the page",
+                lines.len()
+            ));
+        }
+    }
+    faults
+}
+
+#[test]
+fn the_root_guide_names_the_pages_of_its_moved_sections_and_holds_none_of_their_text() {
+    let guide = read(ROOT_GUIDE);
+    assert_eq!(moved_section_faults(&guide), Vec::<String>::new());
+    let layout = read("docs/LAYOUT.md");
+    let row = layout
+        .lines()
+        .find(|l| l.starts_with("| `src/lib.rs`"))
+        .expect("the layout holds the crate root's row");
+    let back = guide.replacen("## Layout\n", &format!("## Layout\n\n{row}\n"), 1);
+    let found = moved_section_faults(&back);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`## Layout` holds 2 lines"), "{found:?}");
+    let unnamed = guide.replacen("`docs/LAYOUT.md`.", "the layout page.", 1);
+    let found = moved_section_faults(&unnamed);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("does not name `docs/LAYOUT.md`"),
+        "{found:?}"
+    );
+    let contract = read("docs/CONTRACTS.md")
+        .lines()
+        .find(|l| l.starts_with("- `Spend` = "))
+        .expect("the contracts in short hold the evaluator's contract")
+        .to_string();
+    let heading = "## The contracts (the short form; `docs/CONTRACTS.md` has the long one)\n";
+    let back = guide.replacen(heading, &format!("{heading}\n{contract}\n"), 1);
+    let found = moved_section_faults(&back);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("`## The contracts` holds 2 lines"),
+        "{found:?}"
+    );
+    assert!(
+        read("docs/CONTRACTS.md")
+            .lines()
+            .any(|l| l == "## The contracts in short"),
+        "the page holds the heading the root guide names"
+    );
 }
 
 #[test]

@@ -783,7 +783,7 @@ fn a_cursor_in_no_layout_is_refused_by_its_word_wire_beef_023() {
 /// with empty unlocks, written by this crate's `Transaction::to_binary`;
 /// with `refused`, that input's unlock is `OP_0`, leaving two items on the
 /// stack, which the default mode refuses at version 1 (CLEANSTACK, the
-/// contract of `CLAUDE.md`: strict for version 1). Returns the BEEF, the
+/// contract of `docs/CONTRACTS.md`: strict for version 1). Returns the BEEF, the
 /// headers and the subject's element offset.
 fn three_inputs_with(refused: Option<u32>) -> (Vec<u8>, HashMap<u64, Hash32>, u64) {
     let (funding, bump, roots) = funding(3);

@@ -24,8 +24,9 @@
 //!
 //! The same merges double a row of a guide's Files table. Every guide the
 //! repository carries (each `CLAUDE.md` at the root and under `src/`,
-//! `tests/` and `benches/`, `fuzz/fuzz_targets/CLAUDE.md`, and
-//! `docs/ARCH-RULES.md`) is read too: inside one
+//! `tests/` and `benches/`, `fuzz/fuzz_targets/CLAUDE.md`,
+//! `docs/ARCH-RULES.md`, and the two pages that hold what the root guide
+//! carried, `docs/LAYOUT.md` and `docs/CONTRACTS.md`) is read too: inside one
 //! section (the text between two headings, a fenced block skipped) that holds
 //! a table whose header opens with `File`, `Path` or `Module`, no two table rows carry
 //! the same first cell, a row separated from its table by a blank line
@@ -334,6 +335,8 @@ fn guides() -> Vec<PathBuf> {
     let mut out = vec![
         root.join("CLAUDE.md"),
         root.join("docs/ARCH-RULES.md"),
+        root.join("docs/LAYOUT.md"),
+        root.join("docs/CONTRACTS.md"),
         root.join("fuzz/fuzz_targets/CLAUDE.md"),
     ];
     for dir in ["src", "tests", "benches"] {
@@ -358,6 +361,36 @@ fn no_files_table_names_a_file_twice_375() {
         found.extend(files_table_faults(&name, &text));
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn a_row_written_twice_in_the_layout_or_contracts_page_is_refused_375() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = guides();
+    for page in ["docs/LAYOUT.md", "docs/CONTRACTS.md"] {
+        assert!(read.contains(&root.join(page)), "the guard reads {page}");
+    }
+    let layout = std::fs::read_to_string(root.join("docs/LAYOUT.md")).expect("the layout reads");
+    let row = layout
+        .lines()
+        .find(|l| l.starts_with("| `src/lib.rs`"))
+        .expect("the crate root's row");
+    let found = files_table_faults(
+        "docs/LAYOUT.md",
+        &layout.replacen(row, &format!("{row}\n{row}"), 1),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    let contracts =
+        std::fs::read_to_string(root.join("docs/CONTRACTS.md")).expect("the contracts read");
+    let line = contracts
+        .lines()
+        .find(|l| l.starts_with("- `Spend` = "))
+        .expect("the evaluator's contract");
+    let found = list_row_faults(
+        "docs/CONTRACTS.md",
+        &contracts.replacen(line, &format!("{line}\n{line}"), 1),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 #[test]

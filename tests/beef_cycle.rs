@@ -1,6 +1,6 @@
 //! A BEEF whose source links form a cycle is refused in bounded time (#160).
 //!
-//! CLAUDE.md's BEEF contract says "cycles terminate"; the linking memo was
+//! The BEEF contract of docs/CONTRACTS.md says "cycles terminate"; the linking memo was
 //! pinned only through the diamond tests. A raw entry is named by the hash
 //! of its bytes, and an input names its parent by a txid field, so on the
 //! wire a ring of raw transactions (A spends B, B spends A) can be written
