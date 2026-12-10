@@ -411,6 +411,84 @@ mod cases {
         assert!(refusals >= 1_000, "{refusals} refusals");
     }
 
+    /// The multiply's rungs above the basecase through the door: products and
+    /// squares at the byte lengths of the Karatsuba and square thresholds at
+    /// 64-bit limbs and one byte either side (287 to 289, 415 to 417), the
+    /// unbalanced form at two blocks, both whole (576 over 288) and the last
+    /// one short (580 over 289), and at three and four blocks (1000), both
+    /// signs, each against the oracle's schoolbook; the block counts held at
+    /// both limb widths below. A square is the one operand twice, as
+    /// `OP_DUP OP_MUL` gives it.
+    #[test]
+    fn the_multiplys_rungs_answer_as_the_plain_oracle_514() {
+        const RUNGS: [usize; 9] = [287, 288, 289, 415, 416, 417, 576, 580, 1000];
+        // the unbalanced form's blocks of a `long` by `short` byte product at
+        // `width`-byte limbs (the shorter at the Karatsuba threshold, 36 limbs
+        // of 8 bytes and 72 of 4, or past it, and at most half the longer, as
+        // `mul_slices` takes the form), else 0
+        const fn blocks(long: usize, short: usize, width: usize) -> usize {
+            let (n, k) = (long.div_ceil(width), short.div_ceil(width));
+            if k >= 36 * 8 / width && k <= n.div_ceil(2) {
+                n.div_ceil(k)
+            } else {
+                0
+            }
+        }
+        const _: () = {
+            let mut width = 4;
+            while width <= 8 {
+                assert!(
+                    blocks(576, 288, width) == 2
+                        && 576usize.div_ceil(width) % 288usize.div_ceil(width) == 0
+                );
+                assert!(
+                    blocks(580, 289, width) == 2
+                        && 580usize.div_ceil(width) % 289usize.div_ceil(width) != 0
+                );
+                assert!(blocks(1000, 416, width) == 3);
+                assert!(blocks(1000, 288, width) == 4);
+                width += 4;
+            }
+        };
+        let mut rng = Rng(0x5eed_0514_0002_0001);
+        let long = |len: usize, rng: &mut Rng| {
+            let mut bytes: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
+            // a top byte under the sign bit and not zero: minimal at its length
+            bytes[len - 1] = (bytes[len - 1] & 0x7f) | 0x01;
+            if rng.below(2) == 0 {
+                bytes[len - 1] |= 0x80;
+            }
+            bytes
+        };
+        let mut products = 0;
+        for &la in &RUNGS {
+            for &lb in &RUNGS {
+                let a = long(la, &mut rng);
+                let b = if la == lb && rng.below(2) == 0 {
+                    a.clone()
+                } else {
+                    long(lb, &mut rng)
+                };
+                let answer = agree(2, &a, &b, true)
+                    .unwrap_or_else(|diff| panic!("the engines differ at {la} x {lb}: {diff}"))
+                    .unwrap_or_else(|words| panic!("refused at {la} x {lb}: {words}"));
+                let want = oracle(2, &Plain::read(&a), &Plain::read(&b))
+                    .map_or_else(Vec::new, |p| p.write());
+                assert_eq!(answer, want, "{la} x {lb}");
+                products += 1;
+            }
+            let a = long(la, &mut rng);
+            let answer = agree(2, &a, &a, true)
+                .unwrap_or_else(|diff| panic!("the engines differ at the square of {la}: {diff}"))
+                .unwrap_or_else(|words| panic!("refused at the square of {la}: {words}"));
+            let want =
+                oracle(2, &Plain::read(&a), &Plain::read(&a)).map_or_else(Vec::new, |p| p.write());
+            assert_eq!(answer, want, "square of {la}");
+            products += 1;
+        }
+        assert_eq!(products, RUNGS.len() * (RUNGS.len() + 1));
+    }
+
     /// The edges the canonical rule and the node's rules turn on, each against
     /// the oracle: the small range's bounds and one past them, the `int64` edges
     /// and their 9-byte forms, and the products and sums that leave the small form.

@@ -120,6 +120,12 @@ fn the_nightly_fuzzes_the_engines_under_the_numbers_feature_alone_514() {
     assert!(nightly
         .contains("          - target: fuzz_script_numbers\n            features: numbers\n"));
     assert!(fuzz.contains(
+        "name = \"fuzz_script_numbers_long\"\npath = \"fuzz_targets/fuzz_script_numbers_long.rs\"\nrequired-features = [\"numbers\"]\n"
+    ));
+    assert!(nightly.contains("          - fuzz_script_numbers_long\n"));
+    assert!(nightly
+        .contains("          - target: fuzz_script_numbers_long\n            features: numbers\n"));
+    assert!(fuzz.contains(
         "name = \"fuzz_bignumber_readers\"\npath = \"fuzz_targets/fuzz_bignumber_readers.rs\"\nrequired-features = [\"numbers\"]\n"
     ));
     assert!(nightly.contains("          - fuzz_bignumber_readers\n"));

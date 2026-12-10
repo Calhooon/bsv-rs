@@ -513,9 +513,10 @@ fn signed_bytes_read_as_num_bigint_at_the_sign_edges_514() {
     }
 }
 
-/// The bridge's multiply and divide are `num-bigint`'s, both signs.
+/// The multiply (the engine's own at these lengths since step L2) and the
+/// bridge's divide and remainder are `num-bigint`'s, both signs.
 #[test]
-fn the_bridged_multiply_and_divide_are_num_bigints_514() {
+fn the_multiply_and_the_bridged_divide_are_num_bigints_514() {
     let mut rng = Rng(0xdead_beef_cafe_f00d);
     for len in [17usize, 33, 64, 200] {
         for _ in 0..8 {

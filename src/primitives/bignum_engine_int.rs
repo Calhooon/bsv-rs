@@ -5,11 +5,13 @@
 //! An operation whose operands are all in `Int`'s small form (an `i128`
 //! inline, every value of `-(2^127 - 1) ..= 2^127 - 1`) is computed there
 //! where its result stays in that range; add, subtract, negate, the absolute
-//! value, the shifts, the parity, the byte forms and the decimal and
-//! hexadecimal texts are `Int`'s own engine's (`number/large.rs`); every
-//! other operation (multiply, divide, `pow`, `modpow`, `gcd`, the text
-//! readers) is the first engine's function on the values as `BigInt`, its
-//! result put back in `Int`'s canonical form. The differential
+//! value, the shifts, the parity, the byte forms, the decimal and
+//! hexadecimal texts and a multiply whose shorter operand is under the
+//! transform's threshold are `Int`'s own engine's (`number/large.rs`,
+//! `number/large/mul.rs`); every other operation (a multiply at or past
+//! that threshold, divide, `pow`, `modpow`, `gcd`, the text readers) is the
+//! first engine's function on the values as `BigInt`, its result put back
+//! in `Int`'s canonical form. The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`
 //! operation to the first engine's answer.
 
@@ -175,9 +177,14 @@ pub(crate) fn sub_owned_rhs(a: &E, b: E) -> E {
     b.sub_ref(a).neg()
 }
 
-/// `a * b`.
+/// `a * b`: the small form's where it stays in the small range, else the
+/// engine's multiply (`number/large/mul.rs`, step L2), on copies of the
+/// operands. `owned` copies each operand at its exact length before the
+/// product's buffer and the scratch are reserved, two allocations where
+/// `num-bigint`'s `&a * &b` copies neither operand; no speed is claimed at
+/// this step.
 pub(crate) fn mul(a: &E, b: &E) -> E {
-    binary(a, b, i128::checked_mul, big::mul)
+    small_result(a, b, i128::checked_mul).unwrap_or_else(|| owned(a).mul(owned(b)))
 }
 
 /// `a / b`, truncated toward zero; the caller has refused a zero divisor.

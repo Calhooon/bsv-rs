@@ -1,9 +1,11 @@
 //! The large form's engine (#514, the design's step L1,
 //! `docs/a8/design-514-large-form.md`): this crate's own representation of
 //! an integer outside [`Int`](super::Int)'s small range, its linear
-//! operations, its byte forms and its decimal text. Multiply and divide go
-//! through [`bridge`] to `num-bigint` until the design's later steps build
-//! their rungs here.
+//! operations, its byte forms and its decimal text, and (step L2) the
+//! multiply below the transform ([`mod@mul`]: the basecase, Karatsuba, the
+//! unbalanced form and the squares). A product at or above the transform's
+//! threshold, and every divide, go through [`bridge`] to `num-bigint` until
+//! the design's later steps build their rungs here.
 //!
 //! The value is a sign and a magnitude, the magnitude a vector of limbs,
 //! least significant first, with no zero limb at the top (zero is the empty
@@ -21,13 +23,15 @@
 
 mod bridge;
 mod bytes;
+mod mul;
 mod text;
 
-pub(super) use bridge::{div, from_bigint, mul, rem, to_bigint};
+pub(super) use bridge::{div, from_bigint, rem, to_bigint};
 pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
     write_magnitude,
 };
+pub(super) use mul::mul;
 #[cfg(test)]
 use text::{dec_chunk_room, dec_chunks};
 pub(super) use text::{magnitude_hex, to_dec_string};

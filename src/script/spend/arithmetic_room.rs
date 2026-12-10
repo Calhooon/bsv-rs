@@ -53,11 +53,16 @@ const RESERVATION_FLOOR: u64 = 1 << 16;
 /// one operand's digits (`+`, `-`, `<< 1`, `/ 2`, negation owned), then
 /// encoded beside them; measured 1.0 times the operands' bytes.
 const STEP_PEAK_LINEAR: u64 = 2;
-/// `OP_MUL`: the product's digits (both operands' length) and num-bigint
-/// 0.4.8's Toom-3 scratch (the six parts, the four sums, the five point
-/// products, a third the size at each level of its recursion); measured at
-/// most 5.12 times the operands' bytes, where the shorter is just over half
-/// the longer.
+/// `OP_MUL`: the product's digits (both operands' length) and the multiply's
+/// scratch (num-bigint 0.4.8's Toom-3: the six parts, the four sums, the five
+/// point products, a third the size at each level of its recursion). Measured
+/// at the multiply's worst operand shape (the longer operand one limb under
+/// twice the shorter) by `tests/number_mul_peak_514.rs` run on a copy whose
+/// step reservation was lowered under the arithmetic (the test as it stands
+/// reads the reservation, this constant, past the floor): `num-bigint`, the
+/// default build's engine, at most 5.15 times the operands' bytes; this
+/// crate's engine under the unstable `a8-numbers`, 2.92 below the transform's
+/// threshold and 5.15 past it, where it multiplies through `num-bigint`.
 const STEP_PEAK_MUL: u64 = 6;
 /// `OP_DIV`, `OP_MOD`: num-bigint 0.4.8's Burnikel-Ziegler division, which
 /// pads the dividend to a power of two of digits (doubled once when its top

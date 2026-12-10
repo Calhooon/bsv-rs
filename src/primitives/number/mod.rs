@@ -7,8 +7,9 @@
 //! `-(2^127 - 1) ..= 2^127 - 1`, which is every script number of up to 16
 //! bytes, and none other (the canonical rule: a value in that range is always
 //! small, a value outside it always large). The large form is this crate's
-//! own engine ([`large`]: a sign and a magnitude of limbs, multiply and
-//! divide through `num-bigint` until the design's later steps), so nothing
+//! own engine ([`large`]: a sign and a magnitude of limbs, its multiply
+//! below the transform's threshold its own, a product at or past it and
+//! every divide through `num-bigint` until the design's later steps), so nothing
 //! outside this module names its implementation. The node's own `CScriptNum` has the same
 //! two-form shape (a machine integer and a big integer).
 //!
@@ -305,8 +306,8 @@ impl Int {
         refused(self.try_clone())
     }
 
-    /// `self * other` (the multiply's rungs are the design's later steps:
-    /// through the bridge to `num-bigint` today).
+    /// `self * other`: the engine's multiply below the transform's
+    /// threshold (step L2), the bridge to `num-bigint` at and above it.
     pub(crate) fn try_mul(self, other: Self) -> Result<Self, TryReserveError> {
         self.try_bridged(other, i128::checked_mul, large::mul)
     }
@@ -323,8 +324,10 @@ impl Int {
         self.try_bridged(other, i128::checked_rem, large::rem)
     }
 
-    /// A binary operation through the bridge: the small form's where both
-    /// operands are small and its result stays in the small range.
+    /// A binary operation with a small form: the small form's where both
+    /// operands are small and its result stays in the small range, else
+    /// `bridged` on the large forms (the engine's multiply, the bridge's
+    /// divide and remainder).
     fn try_bridged(
         self,
         other: Self,
@@ -354,9 +357,8 @@ impl Int {
         refused(self.try_sub(other))
     }
 
-    // the tests' and the differential door's infallible form
-    #[cfg(any(test, feature = "internal-test-doors"))]
-    /// `self * other`.
+    /// `self * other`, infallible (`BigNumber`'s multiply, the tests' and
+    /// the differential door's).
     pub(crate) fn mul(self, other: Self) -> Self {
         refused(self.try_mul(other))
     }

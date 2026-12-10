@@ -368,7 +368,7 @@ is decoded a result whose least length passes the bound (only `OP_MUL`'s can pas
 operands by more than a byte) is declined from the operands' bytes, the others' exact length
 judged after; in every mode the step's peak, when 64 KiB or more, is asked of the allocator
 first (`try_reserve_exact`, released), its refusal a decline: 6 times the operands' bytes for
-`OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for the rest (measured at most 5.12, 10.0 and 1.0:
+`OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for the rest (measured at most 5.15, 10.0 and 1.0:
 the decode reads the element without a copy, the arithmetic is owned, the encoding sized up
 front); a number's read (1.5 times its bytes) and the numeric shifts' results are asked the
 same way, and every encoded number is allocated fallibly. The default mode reads a number as
