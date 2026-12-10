@@ -3,8 +3,8 @@
 
 The slices are `docs/wasm-budgets.json`: each a name and the feature set a wasm32 consumer
 builds this crate with (`combined`, a step of `ci.yml`'s `checks`, and the seven cells of
-`features.yml`'s `wasm32-slices`). The file holds no ceiling yet; a ceiling and the check
-against it are a later step of #96.
+`features.yml`'s `wasm32-slices`). Beside the slices the file holds each slice's ceiling on
+the probe's size (below), raw and gzip, with the record it was taken from (#1353).
 
 A slice is measured as one artifact, built from this crate alone: the release `cdylib`
 
@@ -26,7 +26,18 @@ the raw bytes of that module and its `gzip -9` bytes are written beside the reco
 function body's bytes go to the crate of the function's path (the crate that defines the
 function, so a generic instantiated for another crate's type counts for the generic's crate),
 the data segments and the module's other sections each a line of their own; written as
-`wasm-attribution.json`. A report: no figure here is checked against a ceiling.
+`wasm-attribution.json`.
+
+The ceilings bind the probe, raw and gzip: the recorded figure times 1.05, rounded down. Each is
+written beside its record (the commit, the run and `rustc -V` it was measured at, and the
+record's bytes by crate), by `ceilings` from a run's downloaded size artifacts, never by hand.
+`check` reads a slice's `wasm-sizes.json` (the probe step's, so nothing is built a second time)
+and exits 1 when either figure is over its ceiling, printing the slice, the figure, the
+ceiling, the record with its commit and compiler, the compiler of the measurement, the crates
+that grew most since the record and the command that records every slice again. A slice with
+no ceiling, or a ceiling whose record does not name its compiler, is refused. A raise is its
+own pull request: every slice recorded again by `ceilings`, each crate that grew or entered
+named from `wasm-attribution.json`.
 
     python3 -B .github/scripts/wasm_sizes.py names              # the slices, one a line
     python3 -B .github/scripts/wasm_sizes.py features <slice>   # its feature set
@@ -34,6 +45,12 @@ the data segments and the module's other sections each a line of their own; writ
     python3 -B .github/scripts/wasm_sizes.py record <slice> <wasm> [--out <path>]
     python3 -B .github/scripts/wasm_sizes.py probe <slice> [--out <path>] [--attribution <path>]
     python3 -B .github/scripts/wasm_sizes.py reach <slice> <wasm> [--out <path>] [--attribution <path>]
+    python3 -B .github/scripts/wasm_sizes.py check <slice> --sizes <path> --attribution <path>
+    python3 -B .github/scripts/wasm_sizes.py check --all --dir <folder>
+    python3 -B .github/scripts/wasm_sizes.py ceilings <folder> --run <id>
+
+`check --all` and `ceilings` read a folder holding each slice's artifact as `gh run download`
+writes it, `<folder>/wasm-sizes-<slice>/wasm-sizes.json` and `wasm-attribution.json`.
 
 `measure` builds and records; `record` records a module already built (the unit tests' door).
 Both print one line, `<slice>: <raw> bytes, <gzip> bytes gzip -9 (release cdylib, dead code
@@ -80,6 +97,12 @@ TARGET = "wasm32-unknown-unknown"
 CRATE = "bsv_rs"
 WASM_MAGIC = b"\0asm"
 SCHEMA = 1
+# A ceiling is the recorded figure times FACTOR_NUM / FACTOR_DEN, rounded down.
+FACTOR_NUM, FACTOR_DEN = 105, 100
+FACTOR = "1.05"
+METRICS = (("probe_raw_bytes", "raw"), ("probe_gzip_bytes", "gzip -9"))
+RECORD_KEYS = ("commit", "run", "rustc")
+GREW_SHOWN = 8
 
 
 class SizeError(Exception):
@@ -721,6 +744,241 @@ def write(rec: dict, out: str | None) -> None:
         path.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
 
 
+def ceiling_of(recorded: int) -> int:
+    """The ceiling of a recorded figure: times 1.05, rounded down."""
+    return recorded * FACTOR_NUM // FACTOR_DEN
+
+
+def load_ceilings(path: Path = BUDGETS) -> dict[str, dict]:
+    """Each slice's ceiling entry by name, checked: its record names its commit, its run and
+    its compiler, and holds both figures and its bytes by crate; its ceilings are numbers."""
+    names = [s["name"] for s in load_slices(path)]
+    data = json.loads(path.read_text(encoding="utf-8"))
+    listed = data.get("ceilings", [])
+    if not isinstance(listed, list):
+        raise SizeError(f"{path}: \"ceilings\" is not a list")
+    out: dict[str, dict] = {}
+    for i, c in enumerate(listed):
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str):
+            raise SizeError(f"{path}: ceiling {i} has no slice name")
+        name = c["name"]
+        if name not in names:
+            raise SizeError(f"{path}: the ceiling of `{name}` is no slice's")
+        if name in out:
+            raise SizeError(f"{path}: `{name}` has two ceilings")
+        rec = c.get("record")
+        if not isinstance(rec, dict):
+            raise SizeError(f"{path}: the ceiling of `{name}` has no record")
+        for key in RECORD_KEYS:
+            if not isinstance(rec.get(key), str) or not rec[key].strip():
+                raise SizeError(f"{path}: the record of `{name}`'s ceiling does not name its {key}")
+        if not rec["rustc"].startswith("rustc "):
+            raise SizeError(f"{path}: the record of `{name}`'s ceiling names no compiler (`rustc -V`)")
+        ceiling = c.get("ceiling")
+        if not isinstance(ceiling, dict):
+            raise SizeError(f"{path}: `{name}` has no ceiling figures")
+        for key, _label in METRICS:
+            for held in (rec, ceiling):
+                value = held.get(key)
+                if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                    raise SizeError(f"{path}: `{name}`'s {key} is not a positive number")
+        crates = rec.get("crates")
+        if not isinstance(crates, dict) or not all(
+            isinstance(v, int) and not isinstance(v, bool) for v in crates.values()
+        ):
+            raise SizeError(f"{path}: the record of `{name}`'s ceiling has no bytes by crate")
+        out[name] = c
+    return out
+
+
+def ceiling_named(name: str, path: Path = BUDGETS) -> dict:
+    slice_named(name, path)
+    found = load_ceilings(path).get(name)
+    if found is None:
+        raise SizeError(f"{path}: the slice `{name}` has no ceiling: record every slice by `ceilings`")
+    return found
+
+
+def read_json(path: Path, what: str) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SizeError(f"{what} {path}: {e}") from e
+    if not isinstance(value, dict):
+        raise SizeError(f"{what} {path}: not an object")
+    return value
+
+
+def measured_entry(name: str, sizes_rec: dict) -> dict:
+    """The slice's probe figures in a `wasm-sizes.json` the probe step wrote."""
+    listed = sizes_rec.get("slices")
+    if (
+        sizes_rec.get("schema") != SCHEMA
+        or not isinstance(listed, list)
+        or len(listed) != 1
+        or not isinstance(listed[0], dict)
+        or listed[0].get("name") != name
+    ):
+        raise SizeError(f"the size record given is not `{name}`'s")
+    entry = listed[0]
+    for key, _label in METRICS:
+        if not isinstance(entry.get(key), int):
+            raise SizeError(f"the size record of `{name}` holds no {key}: the probe step writes it")
+    return entry
+
+
+def crates_of(attr: dict) -> dict[str, int]:
+    listed = attr.get("crates")
+    if not isinstance(listed, list):
+        raise SizeError("the attribution given has no `crates` list")
+    return {e["crate"]: e["bytes"] for e in listed if isinstance(e, dict) and "crate" in e}
+
+
+def grew(recorded: dict[str, int], now: dict[str, int]) -> list[tuple[str, int, int, bool]]:
+    """The crates that grew or entered since the record, the largest gain at the top:
+    `(crate, bytes now, bytes gained, entered)`."""
+    out = []
+    for crate, size in now.items():
+        before = recorded.get(crate)
+        if before is None:
+            out.append((crate, size, size, True))
+        elif size > before:
+            out.append((crate, size, size - before, False))
+    return sorted(out, key=lambda r: (-r[2], r[0]))
+
+
+def record_again_command() -> str:
+    run = os.environ.get("GITHUB_RUN_ID") or "<run id>"
+    return (
+        f"gh run download {run} -p 'wasm-sizes-*' -D wasm-sizes-run && "
+        f"python3 -B .github/scripts/wasm_sizes.py ceilings wasm-sizes-run --run {run}"
+    )
+
+
+def check_lines(name: str, ceiling: dict, sizes_rec: dict, attr: dict | None) -> tuple[bool, list[str]]:
+    """Whether the slice is within its ceilings, and the lines that say so."""
+    entry = measured_entry(name, sizes_rec)
+    rec = ceiling["record"]
+    measured_at = f"{str(sizes_rec.get('commit', '?'))[:12]} under {sizes_rec.get('rustc', '?')}"
+    recorded_at = f"{rec['commit'][:12]}, run {rec['run']}, {rec['rustc']}"
+    over = []
+    lines = []
+    for key, label in METRICS:
+        size, top, was = entry[key], ceiling["ceiling"][key], rec[key]
+        room = top - size
+        if size > top:
+            over.append(label)
+            lines.append(
+                f"OVER: slice `{name}`, the probe (what a Worker reaches), {label}: {size} bytes, "
+                f"{size - top} over its ceiling of {top}; the record {was} bytes at {recorded_at}; "
+                f"measured at {measured_at}"
+            )
+        else:
+            lines.append(
+                f"{name}: the probe, {label}: {size} bytes, ceiling {top}, room {room} bytes "
+                f"({100.0 * room / top:.2f}%)"
+            )
+    if over:
+        if sizes_rec.get("rustc") != rec["rustc"]:
+            lines.append(
+                f"  the compiler differs: recorded under {rec['rustc']}, measured under {sizes_rec.get('rustc')}"
+            )
+        if attr is not None:
+            moved = grew(rec["crates"], crates_of(attr))
+            if moved:
+                lines.append("  the crates that grew most since the record (bytes now, gained):")
+                for crate, size, gained, entered in moved[:GREW_SHOWN]:
+                    note = "  (entered)" if entered else ""
+                    lines.append(f"  {size:>9}  +{gained:<8} {crate}{note}")
+            else:
+                lines.append("  no crate grew since the record")
+        lines.append(
+            "  a raise is its own pull request: every slice recorded again, each crate that grew "
+            "or entered named; to record again: " + record_again_command()
+        )
+    return not over, lines
+
+
+def check_one(name: str, budgets: Path, sizes_path: Path, attr_path: Path | None) -> bool:
+    ceiling = ceiling_named(name, budgets)
+    sizes_rec = read_json(sizes_path, "the size record")
+    attr = read_json(attr_path, "the attribution") if attr_path else None
+    ok, lines = check_lines(name, ceiling, sizes_rec, attr)
+    for text in lines:
+        print(text)
+    return ok
+
+
+def run_folder(folder: Path, name: str) -> tuple[Path, Path]:
+    base = folder / f"wasm-sizes-{name}"
+    return base / "wasm-sizes.json", base / "wasm-attribution.json"
+
+
+def ceilings_from(folder: Path, run: str, budgets: Path = BUDGETS) -> list[dict]:
+    """Every slice's ceiling entry from a run's downloaded size artifacts: each slice present,
+    one commit and one compiler across them."""
+    entries = []
+    seen_commit = seen_rustc = None
+    for s in load_slices(budgets):
+        name = s["name"]
+        sizes_path, attr_path = run_folder(folder, name)
+        sizes_rec = read_json(sizes_path, "the size record")
+        attr = read_json(attr_path, "the attribution")
+        entry = measured_entry(name, sizes_rec)
+        commit, rustc = sizes_rec.get("commit"), sizes_rec.get("rustc")
+        if not isinstance(rustc, str) or not rustc.startswith("rustc "):
+            raise SizeError(f"the size record of `{name}` names no compiler")
+        if not isinstance(commit, str) or not commit:
+            raise SizeError(f"the size record of `{name}` names no commit")
+        if attr.get("commit") != commit or attr.get("slice") != name:
+            raise SizeError(f"the attribution of `{name}` is not its size record's")
+        if seen_commit is not None and (commit, rustc) != (seen_commit, seen_rustc):
+            raise SizeError(f"`{name}` was measured at {commit} under {rustc}, another slice at {seen_commit} under {seen_rustc}")
+        seen_commit, seen_rustc = commit, rustc
+        record_: dict[str, object] = {"commit": commit, "run": str(run), "rustc": rustc}
+        for key, _label in METRICS:
+            record_[key] = entry[key]
+        record_["crates"] = crates_of(attr)
+        entries.append(
+            {
+                "name": name,
+                "ceiling": {key: ceiling_of(entry[key]) for key, _label in METRICS},
+                "record": record_,
+            }
+        )
+    return entries
+
+
+def budgets_text(slices: list[dict], ceilings: list[dict]) -> str:
+    """The file as this script writes it: the slices one a line, then the ceilings."""
+    rows = ",\n".join(
+        f'    {{ "name": {json.dumps(s["name"])}, "features": {json.dumps(s["features"])} }}' for s in slices
+    )
+    blocks = ",\n".join(
+        "\n".join("    " + text for text in json.dumps(c, indent=2).splitlines()) for c in ceilings
+    )
+    return (
+        "{\n"
+        f'  "schema": {SCHEMA},\n'
+        f'  "slices": [\n{rows}\n  ],\n'
+        f'  "factor": "{FACTOR}",\n'
+        f'  "ceilings": [\n{blocks}\n  ]\n'
+        "}\n"
+    )
+
+
+def write_ceilings(folder: Path, run: str, budgets: Path) -> None:
+    slices = load_slices(budgets)
+    entries = ceilings_from(folder, run, budgets)
+    budgets.write_text(budgets_text(slices, entries), encoding="utf-8")
+    load_ceilings(budgets)
+    for c in entries:
+        print(
+            f"{c['name']}: record {c['record']['probe_raw_bytes']}/{c['record']['probe_gzip_bytes']}, "
+            f"ceiling {c['ceiling']['probe_raw_bytes']}/{c['ceiling']['probe_gzip_bytes']} (raw/gzip)"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--budgets", default=str(BUDGETS), help=argparse.SUPPRESS)
@@ -744,6 +1002,15 @@ def main(argv: list[str] | None = None) -> int:
     reach_p.add_argument("wasm")
     reach_p.add_argument("--out", type=cli_paths.output_text)
     reach_p.add_argument("--attribution", type=cli_paths.output_text)
+    check_p = sub.add_parser("check")
+    check_p.add_argument("slice", nargs="?")
+    check_p.add_argument("--all", action="store_true")
+    check_p.add_argument("--dir")
+    check_p.add_argument("--sizes")
+    check_p.add_argument("--attribution")
+    ceilings_p = sub.add_parser("ceilings")
+    ceilings_p.add_argument("dir")
+    ceilings_p.add_argument("--run", required=True)
     args = parser.parse_args(argv)
     budgets = Path(args.budgets)
     try:
@@ -757,6 +1024,25 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "probe":
             slice_ = slice_named(args.slice, budgets)
             write_reach(slice_, build_probe(slice_), args.out, args.attribution)
+        elif args.command == "check":
+            if args.all == bool(args.slice):
+                raise SizeError("check takes a slice or --all")
+            if args.all:
+                if not args.dir:
+                    raise SizeError("check --all reads a run's folder: --dir <folder>")
+                ok = True
+                for s in load_slices(budgets):
+                    sizes_path, attr_path = run_folder(Path(args.dir), s["name"])
+                    ok = check_one(s["name"], budgets, sizes_path, attr_path) and ok
+            else:
+                if not args.sizes:
+                    raise SizeError("check <slice> reads the probe step's record: --sizes <path>")
+                attr = Path(args.attribution) if args.attribution else None
+                ok = check_one(args.slice, budgets, Path(args.sizes), attr)
+            if not ok:
+                return 1
+        elif args.command == "ceilings":
+            write_ceilings(Path(args.dir), args.run, budgets)
         elif args.command == "reach":
             slice_ = slice_named(args.slice, budgets)
             write_reach(slice_, Path(args.wasm).read_bytes(), args.out, args.attribution)

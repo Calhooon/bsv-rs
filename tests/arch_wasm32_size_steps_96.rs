@@ -1,10 +1,13 @@
 //! Every wasm32 slice's size record is made and kept (#96): `features.yml` measures each slice of
 //! `docs/wasm-budgets.json`, then measures what a Worker reaches through the probe of
-//! `tools/wasm-probe/`, then uploads both files the two steps write.
+//! `tools/wasm-probe/`, then uploads both files the two steps write, then holds the probe's size
+//! to the slice's ceiling in that file (#1353).
 //!
 //! The seven cells of the `wasm32-slices` matrix share that job's steps, so the job is held: its
-//! measure step, its probe step and its upload of `wasm-sizes.json` and `wasm-attribution.json`,
-//! in that order and with no condition on any of them. The combined slice is held the same way
+//! measure step, its probe step, its upload of `wasm-sizes.json` and `wasm-attribution.json` and
+//! its check against the ceiling, in that order and with no condition on any of them; and the
+//! matrix is `fail-fast: false`, since a raise of the ceilings takes every cell's figure from
+//! one run, so a red cell must not cancel the others. The combined slice is held the same way
 //! in the job `wasm32-combined-sizes`, beside the probe's build test. The matrix's cells and the
 //! combined slice together are every slice of the file.
 
@@ -78,9 +81,15 @@ fn budget_names(budgets: &str) -> Vec<String> {
         .collect()
 }
 
-/// What one job must hold: a step running each command, in order, the last an upload of both
-/// files under `artifact`, none of them conditional.
-fn job_errors(job_name: &str, job: &str, commands: &[&str], artifact: &str) -> Vec<String> {
+/// What one job must hold: a step running each command, in order, then an upload of both files
+/// under `artifact`, then the check of the ceiling, none of them conditional.
+fn job_errors(
+    job_name: &str,
+    job: &str,
+    commands: &[&str],
+    artifact: &str,
+    check: &str,
+) -> Vec<String> {
     let mut errors = Vec::new();
     for line in job.lines() {
         let t = line.trim_start();
@@ -130,10 +139,18 @@ fn job_errors(job_name: &str, job: &str, commands: &[&str], artifact: &str) -> V
             if !steps[i].contains("if-no-files-found: error") {
                 errors.push(format!("{job_name}: the upload lets a missing file pass"));
             }
+            match steps.iter().position(|s| s.contains(check)) {
+                None => errors.push(format!("{job_name}: no step runs `{check}`")),
+                Some(c) if c <= i => errors.push(format!(
+                    "{job_name}: the check of the ceiling runs before the upload"
+                )),
+                Some(_) => {}
+            }
         }
     }
     for step in &steps {
         let held = commands.iter().any(|c| step.contains(c))
+            || step.contains(check)
             || step.contains(&format!("name: {artifact}\n"));
         if held
             && step.lines().any(|l| {
@@ -157,6 +174,11 @@ fn workflow_errors(workflow: &str, budgets: &str) -> Vec<String> {
             if !j.contains("      SLICE_NAME: ${{ matrix.consumer }}\n") {
                 errors.push(format!("{SLICES_JOB}: SLICE_NAME is not the cell's name"));
             }
+            if !j.contains("\n      fail-fast: false\n") {
+                errors.push(format!(
+                    "{SLICES_JOB}: a red cell may cancel the others before their upload; a raise needs every slice of one run"
+                ));
+            }
             errors.extend(job_errors(
                 SLICES_JOB,
                 j,
@@ -165,6 +187,7 @@ fn workflow_errors(workflow: &str, budgets: &str) -> Vec<String> {
                     &format!("python3 -B .github/scripts/wasm_sizes.py probe \"$SLICE_NAME\" --out {SIZES} --attribution {ATTRIBUTION}\n"),
                 ],
                 "wasm-sizes-${{ matrix.consumer }}",
+                &format!("python3 -B .github/scripts/wasm_sizes.py check \"$SLICE_NAME\" --sizes {SIZES} --attribution {ATTRIBUTION}\n"),
             ));
             let mut named = cells(j);
             named.push("combined".to_string());
@@ -189,6 +212,7 @@ fn workflow_errors(workflow: &str, budgets: &str) -> Vec<String> {
                 &format!("python3 -B .github/scripts/wasm_sizes.py probe combined --out {SIZES} --attribution {ATTRIBUTION}\n"),
             ],
             "wasm-sizes-combined",
+            &format!("python3 -B .github/scripts/wasm_sizes.py check combined --sizes {SIZES} --attribution {ATTRIBUTION}\n"),
         )),
     }
     errors
@@ -213,6 +237,7 @@ fn a_size_step_dropped_or_changed_on_a_planted_copy_is_refused() {
         for step in steps(j) {
             let size_step = step.contains("wasm_sizes.py measure")
                 || step.contains("wasm_sizes.py probe")
+                || step.contains("wasm_sizes.py check")
                 || step.contains("cargo test --manifest-path tools/wasm-probe")
                 || step.contains("upload-artifact");
             if !size_step {
@@ -257,8 +282,8 @@ fn a_size_step_dropped_or_changed_on_a_planted_copy_is_refused() {
         }
     }
     assert_eq!(
-        planted, 7,
-        "three size steps of the slices job and four of the combined job"
+        planted, 9,
+        "four size steps of the slices job and five of the combined job"
     );
     let swapped = workflow.replacen(
         "python3 -B .github/scripts/wasm_sizes.py probe \"$SLICE_NAME\"",
@@ -269,4 +294,55 @@ fn a_size_step_dropped_or_changed_on_a_planted_copy_is_refused() {
         !workflow_errors(&swapped, &budgets).is_empty(),
         "a cell probing another slice unnoticed"
     );
+    let checks_another = workflow.replacen(
+        "python3 -B .github/scripts/wasm_sizes.py check \"$SLICE_NAME\"",
+        "python3 -B .github/scripts/wasm_sizes.py check chaintracks",
+        1,
+    );
+    assert_ne!(checks_another, workflow, "the plant found no check step");
+    assert!(
+        !workflow_errors(&checks_another, &budgets).is_empty(),
+        "a cell checking another slice's ceiling unnoticed"
+    );
+    let fast = workflow.replacen("fail-fast: false", "fail-fast: true", 1);
+    assert_ne!(fast, workflow, "the plant found no fail-fast line");
+    assert!(
+        !workflow_errors(&fast, &budgets).is_empty(),
+        "a matrix that cancels its cells unnoticed"
+    );
+    let unset = workflow.replacen("      fail-fast: false\n", "", 1);
+    assert_ne!(unset, workflow, "the plant found no fail-fast line");
+    assert!(
+        !workflow_errors(&unset, &budgets).is_empty(),
+        "a matrix left to the default, which cancels its cells, unnoticed"
+    );
+}
+
+#[test]
+fn the_check_of_the_ceiling_before_the_upload_is_refused() {
+    let workflow = read(".github/workflows/features.yml");
+    let budgets = read("docs/wasm-budgets.json");
+    for job_name in [SLICES_JOB, COMBINED_JOB] {
+        let j = job(&workflow, job_name).expect("the job");
+        let all = steps(j);
+        let upload = all
+            .iter()
+            .find(|s| s.contains("upload-artifact"))
+            .expect("an upload");
+        let check = all
+            .iter()
+            .find(|s| s.contains("wasm_sizes.py check"))
+            .expect("a check");
+        let moved =
+            workflow
+                .replacen(check, "", 1)
+                .replacen(upload, &format!("{check}{upload}"), 1);
+        let errors = workflow_errors(&moved, &budgets);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("the check of the ceiling runs before the upload")),
+            "{job_name}: {errors:?}"
+        );
+    }
 }

@@ -422,5 +422,226 @@ class Reach(unittest.TestCase):
         self.assertTrue(cmd[cmd.index("--manifest-path") + 1].endswith("tools/wasm-probe/Cargo.toml"))
 
 
+TABLE_FEATURES = {"combined": "auth,wallet,transaction,overlay,socketio,wasm", "chaintracks": "block"}
+RUSTC = "rustc 1.100.1 (20ddd0171 2026-11-25)"
+RECORDED = {"probe_raw_bytes": 200000, "probe_gzip_bytes": 60000}
+
+
+def run_folder(directory: str, name: str, raw: int, packed: int, crates: dict, rustc: str = RUSTC,
+               commit: str = "c" * 40) -> None:
+    """A slice's size artifacts as `gh run download` writes them, under `directory`."""
+    base = Path(directory) / f"wasm-sizes-{name}"
+    base.mkdir(parents=True, exist_ok=True)
+    features = {"combined": TABLE_FEATURES["combined"], "chaintracks": TABLE_FEATURES["chaintracks"]}[name]
+    sizes = {
+        "schema": 1, "commit": commit, "rustc": rustc, "target": "wasm32-unknown-unknown",
+        "slices": [{"name": name, "features": features, "raw_bytes": 1, "gzip_bytes": 1,
+                    "probe_raw_bytes": raw, "probe_gzip_bytes": packed}],
+    }
+    attr = {
+        "schema": 1, "commit": commit, "rustc": rustc, "slice": name, "features": features,
+        "raw_bytes": raw,
+        "crates": [{"crate": c, "bytes": b, "functions": 1} for c, b in crates.items()],
+    }
+    (base / "wasm-sizes.json").write_text(json.dumps(sizes), encoding="utf-8")
+    (base / "wasm-attribution.json").write_text(json.dumps(attr), encoding="utf-8")
+
+
+def recorded_table(directory: str) -> Path:
+    """A slice table whose ceilings `ceilings` wrote from a planted run of both slices."""
+    run = Path(directory) / "run"
+    run_folder(str(run), "combined", RECORDED["probe_raw_bytes"], RECORDED["probe_gzip_bytes"],
+               {"bsv_rs": 150000, "core": 50000})
+    run_folder(str(run), "chaintracks", 1000, 500, {"bsv_rs": 1000})
+    budgets = table_file(directory, TABLE)
+    with redirect_stdout(io.StringIO()):
+        code = wasm_sizes.main(["--budgets", str(budgets), "ceilings", str(run), "--run", "7"])
+    assert code == 0
+    return budgets
+
+
+def check(budgets: Path, sizes_dir: str, name: str = "combined") -> tuple[int, str, str]:
+    base = Path(sizes_dir) / f"wasm-sizes-{name}"
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = wasm_sizes.main(["--budgets", str(budgets), "check", name,
+                                "--sizes", str(base / "wasm-sizes.json"),
+                                "--attribution", str(base / "wasm-attribution.json")])
+    return code, out.getvalue(), err.getvalue()
+
+
+def set_ceiling(budgets: Path, name: str, key: str, value: int) -> None:
+    data = json.loads(budgets.read_text(encoding="utf-8"))
+    for c in data["ceilings"]:
+        if c["name"] == name:
+            c["ceiling"][key] = value
+    budgets.write_text(json.dumps(data), encoding="utf-8")
+
+
+class Ceilings(unittest.TestCase):
+    def test_a_ceiling_is_the_record_times_1_05_rounded_down(self):
+        self.assertEqual(wasm_sizes.ceiling_of(200000), 210000)
+        self.assertEqual(wasm_sizes.ceiling_of(19), 19)  # 19.95
+        self.assertEqual(wasm_sizes.ceiling_of(2308513), 2423938)  # 2,423,938.65
+
+    def test_the_ceilings_door_writes_each_slice_beside_its_record(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            got = wasm_sizes.load_ceilings(budgets)["combined"]
+            self.assertEqual(got["ceiling"], {"probe_raw_bytes": 210000, "probe_gzip_bytes": 63000})
+            rec = got["record"]
+            self.assertEqual((rec["commit"], rec["run"], rec["rustc"]), ("c" * 40, "7", RUSTC))
+            self.assertEqual(rec["crates"], {"bsv_rs": 150000, "core": 50000})
+            # the slices stay one a line, as the file is read by the arch tests
+            self.assertIn('    { "name": "chaintracks", "features": "block" }\n', budgets.read_text())
+
+    def test_a_ceiling_one_byte_under_its_record_is_red(self):
+        for key, label in wasm_sizes.METRICS:
+            with self.subTest(key), tempfile.TemporaryDirectory() as d:
+                budgets = recorded_table(d)
+                set_ceiling(budgets, "combined", key, RECORDED[key] - 1)
+                code, out, _err = check(budgets, str(Path(d) / "run"))
+                self.assertEqual(code, 1)
+                self.assertIn(f"OVER: slice `combined`, the probe (what a Worker reaches), {label}: "
+                              f"{RECORDED[key]} bytes, 1 over its ceiling of {RECORDED[key] - 1}", out)
+                self.assertIn(f"the record {RECORDED[key]} bytes at cccccccccccc, run 7, {RUSTC}", out)
+                self.assertIn(f"measured at cccccccccccc under {RUSTC}", out)
+                self.assertIn("wasm_sizes.py ceilings wasm-sizes-run --run", out)
+
+    def test_a_ceiling_at_its_record_is_green(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            for key, _label in wasm_sizes.METRICS:
+                set_ceiling(budgets, "combined", key, RECORDED[key])
+            code, out, err = check(budgets, str(Path(d) / "run"))
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("combined: the probe, raw: 200000 bytes, ceiling 200000, room 0 bytes", out)
+            self.assertNotIn("OVER", out)
+
+    def test_the_red_check_names_the_crates_that_grew_and_a_compiler_that_differs(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            now = Path(d) / "now"
+            run_folder(str(now), "combined", 220000, 62000,
+                       {"bsv_rs": 160000, "core": 50000, "regex_syntax": 11000},
+                       rustc="rustc 1.101.0 (x 2027-01-08)")
+            code, out, _err = check(budgets, str(now))
+            self.assertEqual(code, 1)
+            self.assertIn("raw: 220000 bytes, 10000 over its ceiling of 210000", out)
+            self.assertIn("gzip -9: 62000 bytes, ceiling 63000, room 1000 bytes", out)
+            self.assertIn(f"recorded under {RUSTC}, measured under rustc 1.101.0 (x 2027-01-08)", out)
+            grew = [line.split() for line in out.splitlines() if line.startswith("    ")]
+            self.assertEqual(grew, [["11000", "+11000", "regex_syntax", "(entered)"],
+                                    ["160000", "+10000", "bsv_rs"]])
+
+    def test_a_slice_with_no_ceiling_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            data = json.loads(budgets.read_text(encoding="utf-8"))
+            data["ceilings"] = [c for c in data["ceilings"] if c["name"] != "combined"]
+            budgets.write_text(json.dumps(data), encoding="utf-8")
+            code, out, err = check(budgets, str(Path(d) / "run"))
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("the slice `combined` has no ceiling", err)
+
+    def test_a_record_without_its_compiler_is_refused(self):
+        for rustc in (None, "", "1.100.1"):
+            with self.subTest(rustc=rustc), tempfile.TemporaryDirectory() as d:
+                budgets = recorded_table(d)
+                data = json.loads(budgets.read_text(encoding="utf-8"))
+                rec = data["ceilings"][0]["record"]
+                if rustc is None:
+                    del rec["rustc"]
+                else:
+                    rec["rustc"] = rustc
+                budgets.write_text(json.dumps(data), encoding="utf-8")
+                code, out, err = check(budgets, str(Path(d) / "run"))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("the record of `combined`'s ceiling", err)
+
+    def test_a_run_measured_at_two_commits_or_two_compilers_or_without_a_slice_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "run"
+            run_folder(str(run), "combined", 100, 50, {"bsv_rs": 100})
+            budgets = table_file(d, TABLE)
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(wasm_sizes.main(["--budgets", str(budgets), "ceilings", str(run), "--run", "7"]), 1)
+            run_folder(str(run), "chaintracks", 100, 50, {"bsv_rs": 100}, commit="d" * 40)
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                self.assertEqual(wasm_sizes.main(["--budgets", str(budgets), "ceilings", str(run), "--run", "7"]), 1)
+            self.assertIn("another slice at", err.getvalue())
+            self.assertNotIn("ceilings", json.loads(budgets.read_text(encoding="utf-8")))
+            # one commit, two compilers
+            run_folder(str(run), "chaintracks", 100, 50, {"bsv_rs": 100}, rustc="rustc 1.101.0 (x 2027-01-08)")
+            err2 = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err2):
+                self.assertEqual(wasm_sizes.main(["--budgets", str(budgets), "ceilings", str(run), "--run", "7"]), 1)
+            self.assertIn("another slice at", err2.getvalue())
+            self.assertIn("under rustc 1.101.0 (x 2027-01-08)", err2.getvalue())
+            self.assertNotIn("ceilings", json.loads(budgets.read_text(encoding="utf-8")))
+
+    def test_an_attribution_of_another_commit_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "run"
+            run_folder(str(run), "combined", 100, 50, {"bsv_rs": 100})
+            run_folder(str(run), "chaintracks", 100, 50, {"bsv_rs": 100})
+            attr_path = run / "wasm-sizes-chaintracks" / "wasm-attribution.json"
+            attr = json.loads(attr_path.read_text(encoding="utf-8"))
+            attr["commit"] = "d" * 40
+            attr_path.write_text(json.dumps(attr), encoding="utf-8")
+            budgets = table_file(d, TABLE)
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                self.assertEqual(wasm_sizes.main(["--budgets", str(budgets), "ceilings", str(run), "--run", "7"]), 1)
+            self.assertIn("the attribution of `chaintracks` is not its size record's", err.getvalue())
+            self.assertNotIn("ceilings", json.loads(budgets.read_text(encoding="utf-8")))
+
+    def test_check_all_reads_a_runs_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = wasm_sizes.main(["--budgets", str(budgets), "check", "--all", "--dir", str(Path(d) / "run")])
+            self.assertEqual(code, 0)
+            self.assertEqual(len(out.getvalue().splitlines()), 4)
+
+    def test_check_all_is_red_when_an_earlier_slice_is_over_and_a_later_one_is_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            # `combined` is read before `chaintracks`, which stays within its ceiling
+            set_ceiling(budgets, "combined", "probe_raw_bytes", RECORDED["probe_raw_bytes"] - 1)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = wasm_sizes.main(["--budgets", str(budgets), "check", "--all", "--dir", str(Path(d) / "run")])
+            self.assertEqual(code, 1)
+            self.assertIn("OVER: slice `combined`", out.getvalue())
+            self.assertIn("chaintracks: the probe, raw: 1000 bytes", out.getvalue())
+            self.assertNotIn("OVER: slice `chaintracks`", out.getvalue())
+
+    def test_a_size_record_of_another_slice_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            budgets = recorded_table(d)
+            other = Path(d) / "run" / "wasm-sizes-combined" / "wasm-sizes.json"
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = wasm_sizes.main(["--budgets", str(budgets), "check", "chaintracks", "--sizes", str(other)])
+            self.assertEqual((code, out.getvalue()), (1, ""))
+            self.assertIn("the size record given is not `chaintracks`'s", err.getvalue())
+
+    def test_the_repository_ceilings_are_the_scripts_own_from_their_records(self):
+        ceilings = wasm_sizes.load_ceilings()
+        self.assertEqual(sorted(ceilings), sorted(s["name"] for s in wasm_sizes.load_slices()))
+        runs = {(c["record"]["commit"], c["record"]["run"], c["record"]["rustc"]) for c in ceilings.values()}
+        self.assertEqual(len(runs), 1, "every slice is recorded from one run")
+        for name, c in ceilings.items():
+            for key, _label in wasm_sizes.METRICS:
+                with self.subTest(name=name, key=key):
+                    self.assertEqual(c["ceiling"][key], wasm_sizes.ceiling_of(c["record"][key]))
+        text = wasm_sizes.BUDGETS.read_text(encoding="utf-8")
+        data = json.loads(text)
+        self.assertEqual(text, wasm_sizes.budgets_text(data["slices"], data["ceilings"]))
+
+
 if __name__ == "__main__":
     unittest.main()
