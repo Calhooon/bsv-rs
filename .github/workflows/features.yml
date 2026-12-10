@@ -89,8 +89,11 @@ jobs:
   # and then what a Worker reaches: the probe of tools/wasm-probe/ (a release cdylib exporting
   # a named list of the crate's doors, dead code removed), its size beside the record's and
   # its bytes by crate in `wasm-attribution.json`; both uploaded as `wasm-sizes-<slice>`
-  # (#96), a report with no ceiling. The matrix names are held to the file's by that test; a
-  # name the file lacks fails the step that reads its features
+  # (#96). Then the probe's size, raw and gzip, is held to the slice's ceiling in that file
+  # (#1353), after the upload, so a red check leaves the record a raise is taken from; the
+  # matrix does not fail fast, so a red cell cancels no other cell's record. The matrix names
+  # are held to the file's by that test; a name the file lacks fails the step that reads its
+  # features
   wasm32-slices:
     name: wasm32 (${{ matrix.consumer }})
     runs-on: ubuntu-latest
@@ -137,11 +140,14 @@ jobs:
             wasm-sizes/wasm-attribution.json
           if-no-files-found: error
 
+      - name: Hold what a Worker reaches to its ceiling
+        run: python3 -B .github/scripts/wasm_sizes.py check "$SLICE_NAME" --sizes wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
+
   # The combined slice's record and reach, the slice of docs/wasm-budgets.json beside the cells (its
   # build is a step of ci.yml's `checks`, which records nothing), uploaded as
-  # `wasm-sizes-combined`; and the probe's build test, natively, with every feature a slice
-  # names (its format and lints, then its test): each door it exports is reached and none
-  # panics on its input.
+  # `wasm-sizes-combined`, then held to its ceiling (#1353); and the probe's build test,
+  # natively, with every feature a slice names (its format and lints, then its test): each
+  # door it exports is reached and none panics on its input.
   wasm32-combined-sizes:
     name: wasm32 (combined) sizes
     runs-on: ubuntu-latest
@@ -180,6 +186,9 @@ jobs:
             wasm-sizes/wasm-sizes.json
             wasm-sizes/wasm-attribution.json
           if-no-files-found: error
+
+      - name: Hold what a Worker reaches to its ceiling
+        run: python3 -B .github/scripts/wasm_sizes.py check combined --sizes wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
 
   # The unit and integration tests RUN on a 32-bit target (#96): every other test run of this
   # repository is on a 64-bit host, and a branch only a 32-bit `usize` takes (a length or a count

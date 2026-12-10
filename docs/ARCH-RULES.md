@@ -704,9 +704,30 @@ input, holding that none panics. The lookup door is built without the library's
 question before any host is asked; the test runs it on a question and on an
 empty input. A dispatch of `features.yml` uploads both files for each slice:
 the seven cells' as `wasm-sizes-<slice>`, and the combined slice's, with the
-probe's test, from the job `wasm32 (combined) sizes`. A report: no figure is
-checked against a ceiling. The script's own tests (`test_wasm_sizes.py`, on
-planted modules) run on every pull request, in the plan step of `ci.yml`'s
+probe's test, from the job `wasm32 (combined) sizes`. After the upload each of
+the two jobs holds the probe's size, raw and gzip, to the slice's ceiling in
+`docs/wasm-budgets.json` (#1353):
+
+```sh
+python3 -B .github/scripts/wasm_sizes.py check <slice> \
+  --sizes wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
+```
+
+A ceiling is the recorded figure times 1.05, rounded down, written beside its
+record (the commit, the run, `rustc -V` and the record's bytes by crate) by
+`wasm_sizes.py ceilings <folder> --run <id>` from a run's downloaded
+`wasm-sizes-*` artifacts, never by hand; `check --all --dir <folder>` reads
+such a folder whole. Over a ceiling the step is red and prints the slice, the
+figure, its size and ceiling, the record with its commit and compiler, the
+compiler it was measured under, the crates that grew or entered most since the
+record, and the command that records every slice again; a slice with no
+ceiling, or a record that does not name its compiler, is refused. A raise is
+its own pull request: every slice recorded again, each crate that grew or
+entered named. The check runs where the size jobs run, before a tag, on the
+weekly run and on a dispatch of `features.yml`, and on no pull request yet
+(#1354). The script's own tests (`test_wasm_sizes.py`, on planted modules and
+planted runs, and the repository's ceilings held equal to the script's own
+from their records) run on every pull request, in the plan step of `ci.yml`'s
 `test` job.
 
 The probe is built by no pull request's run, so two architecture tests hold
@@ -719,9 +740,10 @@ item renamed, a re-export removed while the item stays public in its own file,
 and a method called on a value are read by the probe's build alone, at the
 next dispatch, weekly or tag run of `features.yml`). `tests/arch_wasm32_size_steps_96.rs`
 holds the workflow: every cell of `wasm32-slices` and the combined job measure,
-probe and upload both files, in that order, with no condition. The budgets and
-the check against them are later steps of
-[#96](https://github.com/Calhooon/bsv-rs/issues/96).
+probe, upload both files and check the slice's ceiling, in that order, with no
+condition, and the matrix does not fail fast: a raise takes every slice's
+figure from one run, so a red cell cancels no other. A pull request's required job runs no check of a ceiling yet
+([#1354](https://github.com/Calhooon/bsv-rs/issues/1354)).
 
 Baseline finding at `efe12e6`, fixed before this landed: with the workflow's
 `RUSTFLAGS=-Dwarnings`, the native `block`, `compat`, `primitives` and `totp`
