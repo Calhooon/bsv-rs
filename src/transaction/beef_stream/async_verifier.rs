@@ -243,17 +243,31 @@ impl AsyncStreamVerifier {
         };
         let read = before - input.len();
         self.chunk_at += read;
-        if let Err(r) = self.judge.check_named_subject(&self.decoder) {
-            return Next::Verdict(self.latch(r.into()));
-        }
         let element = match step {
             // The chunk ended mid-element (buffered in the decoder) or the
-            // frame is done: the next chunk, or the end.
+            // frame is done: the next chunk, or the end. The named-subject
+            // check runs once a complete element is in hand (below) or at the
+            // conclusion (`conclude`, after `finish` has caught a truncation),
+            // as the synchronous reader runs it (`verifier.rs`), never on the
+            // `NeedMore` a chunk boundary after the header produces: so a
+            // stream truncated before its first element completes names the
+            // truncation, as the synchronous reader does, not a caller's
+            // subject mismatch at offset 4 (bsv-rs#1547).
             Step::NeedMore | Step::Done => {
                 self.chunk = None;
                 return Next::Drained;
             }
-            Step::Element(element) => element,
+            Step::Element(element) => {
+                // The prefix's subject is known once the first element is
+                // decoded (the header precedes it): a caller-named subject the
+                // prefix does not match is refused here, before the element is
+                // folded, as the synchronous reader refuses it. Latched after
+                // the first element, so later elements do not re-check.
+                if let Err(r) = self.judge.check_named_subject(&self.decoder) {
+                    return Next::Verdict(self.latch(r.into()));
+                }
+                element
+            }
         };
         // The spend candidate and the input a resumed reading
         // reached are read once, before the fold's tracker call
