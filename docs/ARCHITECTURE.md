@@ -199,11 +199,9 @@ Documentation runs in `ci.yml` on every pull request and every push it runs on,
 a step of the required `checks` job since the small gates were bundled
 (`docs/lanes/ci-speed-2.md`); tag calls run it through CI too.
 The node oracle's judge (#97) runs beside `ci.yml` on a pull request into
-the judge's line: `main` once `main`'s history contains the commit
-`ONE_LINE_COMMIT` (`d3aec0f0`, tagged `v0.9.0-beta.13`, a commit of `beta`
-that only the minor's merge brings to `main`), else `beta` (today `main`),
-read on `main`'s branch by git at stage R and by GitHub's comparison in the
-script, a refusal where neither answer reads. `sibling-run.yml` (stage R, no secret) uploads the raw
+the judge's line, `main`, read with no witness since #1357 (stage R reads
+the tip of `refs/heads/main`, the trampoline checks it out, the script's
+line is a constant). `sibling-run.yml` (stage R, no secret) uploads the raw
 output and `sibling-judge.yml`, the trampoline on `main`, judges it with the
 line's files and posts the App's check `sibling-judge`, a required check of
 `main`, reported on a pull request's head and on a group's head (`RELEASING.md`

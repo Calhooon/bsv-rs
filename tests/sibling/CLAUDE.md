@@ -103,9 +103,9 @@ What the pin cannot hold, and what holds it now: the arch test, the workflow and
 travel in the pull request's own tree, so a pull request that edits the job edits the pin beside
 it. The two stages of the judge below hold that against a pull request by a machine (#97's wiring
 lane): stage R (`.github/workflows/sibling-run.yml`, job `raw`) runs on every pull request into
-beta or main with no secret and uploads the raw output; stage J (`.github/workflows/sibling-judge.yml`,
+main with no secret and uploads the raw output; stage J (`.github/workflows/sibling-judge.yml`,
 the trampoline, on main) judges it with the line's scripts, pin rules and column rules (the line:
-beta until the minor's merge, main after it; "The line", below), never the head's, and posts the
+`main`; "The line", below), never the head's, and posts the
 App's check `sibling-judge`. A pull request that edits the judging files is class J and judged by
 the line's copy of them; one that moves the pin is class P;
 neither can change the rules its own verdict is read by. What remains is the manual's stated
@@ -183,87 +183,38 @@ line the step summary carries). Measured on this host
 (`docs/lanes/fix-97-s1.md`): about 18.5 s cold, 11 s with the crate rebuilt over
 cached dependencies, 3 s warm, all nine corpora (13,765 entries).
 
-## The line (#97: which branch the judge serves, one rule)
+## The line (#97, #1357: which branch the judge serves, one rule)
 
-The rule, as a newcomer can state it: **there is one line, `main`, once `main`'s history contains
-the commit `ONE_LINE_COMMIT` (`d3aec0f0fbb38d6e56d51453aef24835d555f548`, the commit of the last
-prerelease of the 0.9 line, tagged `v0.9.0-beta.13`, a commit of beta); until then the judge's line
-is `beta`. A pull request whose base is the line is owed a check, judged by the line's copy of the
-judge's files at the line's tip.** The commit is the witness because a pick makes a new commit: no
-landing that main's guard admitted while there were two lines could put it in main's history, only the release's one merge
-of beta's history can; nothing in a tree can be deleted to take it away; and what becomes of beta
-later moves nothing.
+The rule: **the judge's line is `main`, the one line since the 0.9.0 release. A pull request whose
+base is `main` (or a group of `main`'s merge queue) is owed a check, judged by `main`'s copy of the
+judge's files at `main`'s tip.** No witness is read: from 0.9.0's prereleases until #1357 each
+stage read whether `main`'s history held the commit of `v0.9.0-beta.13` and served `beta` while it
+did not; `main` has held it since the release, and #1357 removed the reading with its answer for
+two lines.
 
-Two sites read it, each itself, each carrying the forty digits once under the name
-`ONE_LINE_COMMIT` (`tests/arch_ci_sibling_judge_97.rs` holds both; the reader of the line that
-held a third copy is removed, #1357):
+- Stage R's step `Check out the line` (`sibling-run.yml`) reads the tip of `refs/heads/main` by
+  `git ls-remote` (never `HEAD`, never a pull request's merge ref, whose second parent is the
+  head), and a failed read or an answer that is no commit id ends the job with `the judge's line
+  cannot be read: ...` (no artifact, so no verdict). It then checks that commit out by sha to
+  `judge/`.
+- The trampoline's two jobs check out `refs/heads/main` as their first step.
+- The script's line is the constant `MAIN` (`identity` takes it): a pull request into `beta` is
+  owed nothing (silent, `owed=no`), and nothing of the judgement reads `beta`
+  (`OneLine1357` in `.github/scripts/test_sibling_judge.py`).
 
-- Stage R's step `Check out the line` (`sibling-run.yml`) fetches `refs/heads/main` with its history
-  and no tree, and the commit by its id, then asks `git merge-base --is-ancestor`: 0 is one line
-  (main), 1 is two (beta), and any other exit, a shallow history or a failed fetch ends the job with
-  `the judge's line cannot be read: ...` (no artifact, so no verdict). It then checks out the tip of
-  the line it named by sha to `judge/`. The history is read in a scratch repository under
-  `$RUNNER_TEMP` (the trampoline's stands there too, fetched with git's defaults and never
-  removed), fetched here with git's automatic maintenance off
-  (`-c gc.auto=0 -c maintenance.auto=false`) and never removed: until 2026-12-05 the scratch
-  repository stood in the workspace and the step ended with `rm -rf line`, which by chance met the
-  detached `git maintenance run --auto` the fetch had started, still writing the commit-graph
-  (`rm: cannot remove 'line/.git': Directory not empty`, the judge then `NOT JUDGED: stage R ended
-  failure` on a sound head); the runner discards its temp folder, and nothing after the reads
-  uses the repository, so leaving it hides no fault (`tests/arch_ci_sibling_judge_97.rs` refuses a
-  removal by `rm`, by `find ... -delete` or by a `mv`, a scratch repository in the workspace, a
-  second fetch of the history and a fetch with the maintenance on).
-- The script asks GitHub (`line_of`): the comparison `compare/<ONE_LINE_COMMIT>...main` (one commit
-  a page, its second page: the `status` alone is read, and that page carries no changed files) answers
-  `ahead` or `identical` (main's history holds the commit: main) or `diverged` or `behind` (beta).
-  Any other answer, or a failed call (an unknown commit's 404 among them), is `LineUnread`, never a
-  line: the judgement is a `NOT JUDGED` failure titled `the judge's line cannot be read`, and
-  `report`, reading the line itself, posts that failure on the head of the stage R run it judged,
-  whatever the pull request's base (the line decides who is owed, so with no line no head is passed
-  over), even over outputs that say GREEN; `owed` answers `yes`; the sweep stops with its words and
-  exits 1. A dry run reads the same commit by git on its checkout's `origin/main`, refusing in the
-  same words when the commit is not there.
-
-Both read `main`'s branch alone: never `HEAD`, never a pull request's merge ref (a merge whose second
-parent is the head, so a pull request from beta's history would read one line on its own run) and
-never the base of a pull request into beta (beta's history holds the commit already). The script
-takes no word for the line from the workflow that calls it. So the switch needs no file changed on
-the day: the merge lands, and the next judgement reads main.
-
-The line's earlier form, `main` once main's tree held `.github/scripts/sibling_judge.py`, is refused
-by a built case: while there were two lines main's guard admitted a pick of any beta commit by its patch or its link, so a pick
-could bring the script to main's tree before the release, switch the line early (and silence the
-judge on pull requests into beta), and a later deletion would switch it back.
+`tests/arch_ci_sibling_judge_97.rs` holds the three
+(`the_judge_serves_main_alone_and_reads_no_witness_1357`: no witness of the line, no
+`refs/heads/beta` and no answer `beta` in the two workflows and the script, stage R's read of
+main's tip by its ref with no fallback, and the script's `MAIN`; `the_trampoline_checks_out_main_1357`;
+`no_step_of_the_trampoline_names_beta_1357`; `no_file_under_github_names_the_lines_witness_1357`).
 
 The self-check: `judge` refuses to judge from a checkout that is not the line's tip as it reads
-it, a `NOT JUDGED` failure titled `the judge's checkout is not the tip of <line>`, posted (never a
-success, never silence for a pull request owed a check). A trampoline that still checks out beta
-after the switch therefore posts that failure on every pull request into main, never a green. The
-same failure meets a judgement whose line moved between the trampoline's checkout and the read; its
-re-judge reads the new tip.
-
-**The transition** (one removable block in `sibling_judge.py`, `transition_owes` and
-`transition_pulls`, between `# ---- THE TRANSITION` and `# ---- end of THE TRANSITION`, with the
-one marked call in `is_owed` and the one in `command_sweep`; its tests are `Transition97` in
-`.github/scripts/test_sibling_judge.py`): while the line is beta, a pull request into main is owed
-a check if and only if its head holds beta's tip and its tree is the tree of beta's tip (the shape
-of the one admitted merge: two parents, the second beta's tip, the tree that tip's), and it is judged by
-beta's rules against beta's tip (an empty difference: its class N, and the artifact's verdict still
-decides GREEN or RED). Every other pull request into main stays silent, as before. The block goes
-after the minor's merge: once the line is main it owes nothing, and a pull request removes it whole
-with its two calls and its tests.
-
-After the switch: a pull request into main is judged from main's checkout by main's copy of the
-judge's files; a pull request into beta is owed nothing (silent, `owed=no`); the comparison of the
-trampoline on two branches ("The two lines", rule 2 below) is no longer asked, so a frozen beta
-turns no check red; and nothing of the judgement reads beta (`AfterTheSwitch97`), so beta can be
-removed later.
+it, a `NOT JUDGED` failure titled `the judge's checkout is not the tip of main`, posted (never a
+success, never silence for a pull request owed a check). The same failure meets a judgement whose
+line moved between the trampoline's checkout and the read; its re-judge reads the new tip.
 
 Stage R starts only where the pull request's merge ref holds `sibling-run.yml` (GitHub runs the
-workflow file of the event's ref, for `pull_request` the merge ref `refs/pull/<n>/merge`). Main's
-tree holds no copy today, so a pull request into main starts stage R only when its head descends
-from beta (the merge's own pull request does); which line it serves is still the witness's, read on
-main's branch, never the presence of a file.
+workflow file of the event's ref, for `pull_request` the merge ref `refs/pull/<n>/merge`).
 
 **A change to the judge's own files once the check is required on main**, step by step:
 
@@ -312,33 +263,9 @@ the one job holding the App's token (`bsv-rs-sibling-judge`, ID 5700082, from th
 `sibling-judge`), which creates the check run `sibling-judge` once, already completed. The
 script names no App id and no secret: the id is an option, the token the environment's.
 
-The judge's line, in each job of the trampoline (#97): there is one line (`main`) once the
-history of refs/heads/main holds the commit `ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548`
-(the commit of `v0.9.0-beta.13`, on `beta`), else two (`beta`). A pick makes a new commit, so no
-landing `main`'s guards admit puts that commit in `main`'s history but the release's merge of
-`beta`'s history; nothing deleted from a tree takes it out again, and what later becomes of `beta`
-does not move it. (An earlier form of this step read whether the tree at `main`'s tip held
-`.github/scripts/sibling_judge.py`; it was set aside before landing because main's guard of that time admitted a
-pick of any `beta` commit by its patch or its link, so a pick could bring that file to `main`
-early, and a later deletion could take it back.) Each job reads it before its checkout, in a step
-of its own (`The judge's line`): the history of refs/heads/main and the commit by its id, fetched
-from the repository itself with no tree and no credential, never `HEAD` and never a pull
-request's ref (GitHub's merge ref is a merge whose second parent is the head, so read there a
-pull request from `beta`'s history would read one line on its own run);
-`git merge-base --is-ancestor` answers 0 (one line) or 1 (two). Three answers, never two: a
-failed fetch, a shallow repository or any other exit ends the job with the reader's words
-(`::error::the judge's line cannot be read: ...`; `judge`'s failure is `report`'s `NOT JUDGED`, a
-failure in `report` posts nothing), never a fallback to either branch; the job then checks out
-`refs/heads/<line>`. The literal stands in each job under the name `ONE_LINE_COMMIT` (the
-trampoline runs from `main` before any checkout and sources no script), the name every reader of
-the line gives it. `tests/arch_ci_sibling_judge_97.rs` holds the trampoline's half
-(`the_trampoline_checks_out_the_judges_line_97`: the step before each checkout is the sentence
-alone and the checkout takes its ref, sixteen plants refused, `HEAD`, a pull request's ref, a
-refusal that falls back, a second constant and the file-presence sentence among them;
-`no_step_of_the_trampoline_names_beta_but_the_lines_fallback_97`: `refs/heads/beta` nowhere in the
-file's code, `beta` in the answer for two lines alone;
-`every_one_line_commit_under_github_is_the_same_97`: every assignment of `ONE_LINE_COMMIT` under
-`.github/` holds the same forty digits, the trampoline once in each job).
+The judge's line, in each job of the trampoline (#97, #1357): `main`. Each job checks out
+`refs/heads/main` to `judge/` as its first step, with its whole history and no credential, never
+`HEAD` and never a pull request's ref ("The line", above, names the tests that hold it).
 
 `judge`'s rules, in this order (the shape of the change before the state of the run, so a bad
 pin reads `REFUSED` and never `NOT JUDGED`):
@@ -347,8 +274,8 @@ pin reads `REFUSED` and never `NOT JUDGED`):
    `actions/runs/<id>`; the run's `path` is `.github/workflows/sibling-run.yml` (never its
    name), its `head_repository.id` this repository's, its event `pull_request` or
    `workflow_dispatch`, and `commits/<head>/pulls`, asked at judge time, holds an open pull
-   request with that head, both repositories this one, owed a check ("The line": base the line,
-   or the transition's shape). Otherwise no check, a line
+   request with that head, both repositories this one, owed a check ("The line": base the line).
+   Otherwise no check, a line
    in the log (`post` `no`). One verdict per head (fix-97c): a judgement of a stage R run judges
    the newest stage R run of the same head (`resolve`: by id, among the runs whose path, head
    repository and event are stage R's, at the run's latest attempt), so a run nobody will judge (one
@@ -373,15 +300,14 @@ pin reads `REFUSED` and never `NOT JUDGED`):
    a newer `sibling-run` run or a newer attempt superseded earned no check, and trusted that run's
    own judge to come, which never came for a run the `GITHUB_TOKEN` started (witness 11, #947). No
    branch name enters a URL.
-2. **The two lines.** Every fact of the line is read at one sha, `git rev-parse HEAD` of the
+2. **The line's tip.** Every fact of the line is read at one sha, `git rev-parse HEAD` of the
    judge's checkout, which must be the line's tip as the script reads it (the self-check, "The
-   line"), else `NOT JUDGED`. While the line is beta, main is `github.workflow_sha` and the file
-   the run executes (`<workflow_sha>:.github/workflows/sibling-judge.yml`) must be beta's, else
-   `NOT JUDGED` naming the line that is behind; once the line is main this comparison is not asked.
+   line"), else `NOT JUDGED`. The trampoline that runs is the line's own file, so no second copy
+   of it is compared (the comparison of two lines' trampolines went with #1357).
 3. **The head.** Never checked out: its `tests/sibling/PIN` and `tests/sibling/column.json`
    are blobs read by `git cat-file` after a fetch by sha, mode 100644 each. The head must hold
    the line's tip (`git merge-base --is-ancestor`), else `REFUSED: behind <line> by N commits`.
-4. **The class**, from `git diff --raw -z --no-renames --no-abbrev <beta> <head>` (the names and
+4. **The class**, from `git diff --raw -z --no-renames --no-abbrev <line's tip> <head>` (the names and
    modes, a rename its old name deleted; no API list, whose compare stops at 300 files and whose
    pull request files at 3,000); a mode other than 100644 at a J, P or W path refused. The table,
    the earliest match deciding:
@@ -392,20 +318,20 @@ pin reads `REFUSED` and never `NOT JUDGED`):
    | W | `tests/sibling/column.json` |
    | N | `CHANGELOG.md`, `docs/**`, every `CLAUDE.md`, a Markdown file directly under `changelog.d/` (a changelog entry between releases, `changelog_fragments.py`), a Markdown file directly under `tests/rows/` (a row of the tests' guide, `rows_from_sources.py`); in either folder a file that is not Markdown (the suffix `.md`, read case for case) and a deeper path are C |
    | J | `.github/workflows/sibling-run.yml`, `.github/workflows/sibling-judge.yml`, every path under `.github/scripts/` whose file name or a directory name carries `sibling_`, every other path under `tests/sibling/`, `tests/arch_ci_sibling_judge_97.rs` |
-   | C | every other path, `.github/workflows/ci.yml`, `.github/workflows/sync-main-into-beta.yml` and `tests/arch_ci_pr_runs_the_required_set.rs` among them |
+   | C | every other path, `.github/workflows/ci.yml` and `tests/arch_ci_pr_runs_the_required_set.rs` among them |
 
    At most one of J, P, C; N rides with any; W rides with C, with P or alone, never beside J (so
-   in a J diff the column is beta's). No class makes a check green by itself: every class is
+   in a J diff the column is the line's). No class makes a check green by itself: every class is
    judged from its artifact. A J diff's title reads `JUDGE CHANGE: <paths>`, in place of `GREEN`
    or after a failure's opening word, save one row:
 
    | Head | Every entry agrees | A divergence or a refusal |
    |---|---|---|
-   | J, `sibling-run.yml` the same blob as beta's | `success`, `JUDGE CHANGE: <paths>` | `failure`, `RED (JUDGE CHANGE: <paths>): ...` or `REFUSED (...)` |
-   | J, `sibling-run.yml` a changed path (its blob not beta's; a head that removes it starts no stage R and gets no check) | `failure`, `JUDGE CHANGE (stage R ran this head's own file): <paths>` | as the row above |
+   | J, `sibling-run.yml` the same blob as the line's | `success`, `JUDGE CHANGE: <paths>` | `failure`, `RED (JUDGE CHANGE: <paths>): ...` or `REFUSED (...)` |
+   | J, `sibling-run.yml` a changed path (its blob not the line's; a head that removes it starts no stage R and gets no check) | `failure`, `JUDGE CHANGE (stage R ran this head's own file): <paths>` | as the row above |
 
    The second row's artifact is what the head's own stage R file wrote, so no agreement in it is the
-   judge's (`test_a_head_whose_own_stage_r_file_differs_from_betas_is_a_failure_titled_judge_change_97`). N cannot move a verdict:
+   judge's (`test_a_head_whose_own_stage_r_file_differs_from_the_lines_is_a_failure_titled_judge_change_97`). N cannot move a verdict:
    `tests/arch_ci_sibling_judge_97.rs` refuses an `include_str!`, `include_bytes!` or
    `include!` of such a file (`CHANGELOG.md`, a path under `docs/`, `changelog.d/` or
    `tests/rows/`, a `CLAUDE.md`) under `src/` or in `build.rs`. A row file is read by the guide's
@@ -454,7 +380,7 @@ read) where it once spent the job's ten minutes and left no line. The longest wa
 reads around it stay within 360 of the judge job's 600 seconds.
 
 A failed check's title opens with one of three words: `RED` (a divergence: the change's),
-`REFUSED` (its shape: the classes, the pin, the column's rules, a head behind beta) or
+`REFUSED` (its shape: the classes, the pin, the column's rules, a head behind main) or
 `NOT JUDGED` (stage R, the artifact, the trampoline, GitHub: re-drive). Every string from the
 artifact or the head goes into the text inside one fenced block (backticks and control bytes
 replaced, 500 bytes a line, 60,000 characters in all, the lines cut counted), save a J diff's
@@ -467,7 +393,7 @@ could not report: a `workflow_run`'s own jobs sit on main's tip, and a RED in a 
 never paint the stable line red.
 
 **A change that needs both sides at once.** A J diff is judged like any other, from its
-artifact, with beta's script in stage R (run on the head's tree) and beta's judge in stage J. So a change of an interface the two stages share lands in two pull
+artifact, with the line's script in stage R (run on the head's tree) and the line's judge in stage J. So a change of an interface the two stages share lands in two pull
 requests, the reader made tolerant and then the writer: the `raw` command's options with the
 workflow that calls it; `stamp.json`'s fields with the judge's stamp check; the artifact's
 members with `members`; `sibling_words.rs` with a public item the harness's adapter builds
@@ -484,8 +410,7 @@ python3 -I -B .github/scripts/sibling_judge.py sweep --app-id 5700082
 
 The dry run calls no GitHub write (and with `--offline` no read: the pin's place on the
 sibling's `main` is then unmade) and prints the check it would post; it says which rules it could
-not make (the run's identity, the superseded test, the artifact's record, the trampoline's
-comparison). The sweep reads and never writes: for every open pull request owed a check (into the line, and the transition's shape) its head,
+not make (the run's identity, the superseded test, the artifact's record). The sweep reads and never writes: for every open pull request owed a check (into the line) its head,
 its newest stage R run (a run whose path, event and head repository are stage R's: GitHub's failed
 `push` run of a `sibling-run.yml` it could not parse is none) and whether a verdict of the App
 stands (`check stands`: its newest completed check, one whose app id is the configured one, a check
@@ -497,7 +422,7 @@ name quoted by `shlex.quote` there and in every re-push act a check carries (no 
 dispatch of stage R; only GitHub's failed run of an unparsed file: a push of a `sibling-run.yml`
 that parses, since a re-judge of that run is silent (its event) and a dispatch of a file that does
 not parse is refused; a run still running: its re-judge once it completes; a run and no check: its
-re-judge; a conflict with beta; a fork's head). Its last line reads back the key's environment
+re-judge; a conflict with main; a fork's head). Its last line reads back the key's environment
 (#958): `environment sibling-judge: can_admins_bypass <true|false>; deployment branches: <names>
 (main alone)`, or `(NOT main alone: ...)`, or `not read (...)` for a setting GitHub did not
 answer; the line is a read-back for whoever runs the sweep and moves no exit status.
@@ -562,7 +487,7 @@ re-run of its stage R posts one while the group stands.
 ## Where no check is posted, and the re-drives
 
 Silence is named, not excluded (`RELEASING.md` step 25 carries the same list). No `sibling-judge`
-check is ever posted for: a pull request in conflict with beta (GitHub starts no `pull_request`
+check is ever posted for: a pull request in conflict with main (GitHub starts no `pull_request`
 run); a skip instruction in the head's commit message; a head pushed with the `GITHUB_TOKEN`; a stage R run the `GITHUB_TOKEN`
 dispatched, by itself (GitHub: "events triggered by the `GITHUB_TOKEN` will not create a new
 workflow run", `workflow_dispatch` and `repository_dispatch` excepted, so its end starts no
@@ -610,15 +535,15 @@ the trampoline's concurrency group keeps one pending judgement per head, a newer
 replacing the older (GitHub's documented rule), recovered by every judgement judging the newest
 stage R run of its head and by the sweep. The group is the head's for an event's
 judgement and the run id's for a dispatch, so a dispatch may run beside an event's judgement of
-the same head: both judge the head's newest stage R run, and beta's strict protection bounds a
+the same head: both judge the head's newest stage R run, and main's strict protection bounds a
 slower one posting last (the file's comment says so since fix-97-trampoline2).
 
-A RED on beta's own push run of `sibling` (a dependency's release: no `Cargo.lock` is tracked, so
+A RED on a dispatch's run of `sibling` (a dependency's release: no `Cargo.lock` is tracked, so
 each run resolves afresh) turns every pull request RED with no change of its own at fault, and
 holds them all until the repairing pull request lands.
 
 The tests: `.github/scripts/test_sibling_judge.py` (hermetic: a fake of the one GitHub class
-counting every write, a sibling, an upstream and beta's clone built under a temporary directory;
+counting every write, a sibling, an upstream and main's clone built under a temporary directory;
 `fixtures/sibling_judge/` holds the two run records of 2026-11-12 as GitHub answered them, less the
 fields the judge never reads, the `path` alone replaced; no real fork is used, the identity
 table's foreign `head_repository.id` is that witness), run by `checks`' `judge-tests` with
