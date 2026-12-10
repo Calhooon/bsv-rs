@@ -52,6 +52,8 @@ mod endpoint_constructors;
 mod totp;
 // `fuzz_multipart_payment`'s seeds (#1488).
 mod multipart_payment;
+// `fuzz_identity_lookup_output`'s seeds (#1328).
+mod identity_lookup_output;
 // `fuzz_script_asm`'s seeds (the ASM text reader).
 mod script_asm;
 // `fuzz_p256_public_key`'s seeds.
@@ -971,6 +973,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     endpoint_constructors::endpoint_constructors_corpus(base);
     totp::totp_corpus(base);
     multipart_payment::multipart_payment_corpus(base);
+    identity_lookup_output::identity_lookup_output_corpus(base);
     script_asm::script_asm_corpus(base);
     p256_public_key::p256_public_key_corpus(base);
     pushdrop_lock_with_wallet::pushdrop_lock_with_wallet_corpus(base);

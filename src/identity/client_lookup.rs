@@ -72,14 +72,8 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         else {
             return Ok(Vec::new());
         };
-        let mut certificates = Vec::new();
-        for output in &outputs {
-            if let Some(cert) = self.parse_output_to_certificate(output).await? {
-                if cert.certificate.subject() == &asked {
-                    certificates.push(cert);
-                }
-            }
-        }
+        let mut certificates = self.revealed_of(&outputs).await?;
+        certificates.retain(|cert| cert.certificate.subject() == &asked);
         // A record the reference refuses is refused for the whole call, as
         // `#parseResults` throws (`IdentityClient.ts:1001-1002`).
         trust::ordered_by_trust(certificates)
@@ -371,12 +365,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         else {
             return Ok(Vec::new());
         };
-        let mut certificates = Vec::new();
-        for output in &outputs {
-            if let Some(cert) = self.parse_output_to_certificate(output).await? {
-                certificates.push(cert);
-            }
-        }
+        let mut certificates = self.revealed_of(&outputs).await?;
         // Every output parsed, then only what the question asked for (#746, #751)
         certificates.retain(|cert| super::client_attributes::is_asked(cert, &query));
         certificates
@@ -393,6 +382,19 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     // =========================================================================
     // Helper Methods
     // =========================================================================
+
+    /// Every output of an `ls_identity` answer parsed in order by
+    /// `parse_output_to_certificate`, a skipped one passed over, a limit
+    /// anywhere the call's refusal (#730, #737, #746).
+    async fn revealed_of(&self, outputs: &[OutputListItem]) -> Result<Vec<RevealedCertificate>> {
+        let mut certificates = Vec::new();
+        for output in outputs {
+            if let Some(cert) = self.parse_output_to_certificate(output).await? {
+                certificates.push(cert);
+            }
+        }
+        Ok(certificates)
+    }
 
     /// Parse a lookup output into an `IdentityCertificate`.
     ///
@@ -412,30 +414,11 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             return Ok(None);
         };
 
-        // Step 5: The certificate, each field held as its base64 text, as
-        // BRC-52 signs it (#261), in the order of the token's text (#394)
-        let mut certificate = Certificate::new(
-            record.cert_type,
-            record.serial_number,
-            record.subject,
-            record.certifier,
-        );
-        certificate.revocation_outpoint = record.revocation_outpoint;
-        certificate.set_fields(record.maps.fields);
-        certificate.signature = record.signature;
-
-        // Step 6: Parse the keyring from JSON, each entry held as its base64
-        // text and decoded only where the wallet decrypts (#268)
-        let keyring = record.maps.keyring;
-
-        // Create the verifiable certificate with the keyring
-        let mut verifiable_cert = VerifiableCertificate::new(certificate, keyring);
-
-        // Step 7: Verify the certificate signature
-        match verifiable_cert.verify() {
-            Ok(true) => {}
-            Ok(false) | Err(_) => return Ok(None), // Signature verification failed
-        }
+        // Steps 5 to 7: the certificate, its keyring and its signature
+        // verified, or skipped
+        let Some(mut verifiable_cert) = Self::verified_certificate(record) else {
+            return Ok(None); // Signature verification failed
+        };
 
         // Step 8: Decrypt fields using 'anyone' wallet
         let anyone_wallet = ProtoWallet::anyone();
@@ -498,46 +481,11 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         Ok(Some(record))
     }
 
-    /// Parse a lookup output into a `VerifiableCertificate`.
-    ///
-    /// This is a simpler version of `parse_output_to_certificate` that returns
-    /// just the `VerifiableCertificate` without decrypting fields or adding certifier info.
-    pub(super) async fn parse_output_to_verifiable_certificate(
-        &self,
-        output: &OutputListItem,
-    ) -> Result<Option<VerifiableCertificate>> {
-        // Step 1: The BEEF's subject (#721) under the reference's evidence
-        // check, a refused one skipped, a limit the discovery's refusal
-        // (TransactionEvidence.ts:93-201, identityUtils.ts:600-634, #730)
-        let Some(tx) = super::evidence::admit(
-            output,
-            &self.hint_contradictions,
-            &self.config.beef_parse_budget,
-        )?
-        else {
-            return Ok(None);
-        };
-
-        // Step 2: Get the output at the specified index
-        let Some(tx_output) = tx.outputs().get(output.output_index as usize) else {
-            return Ok(None); // Output index out of range
-        };
-
-        // Step 3: Decode lock-before alone, as IdentityClient.ts:773 does (#537)
-        let Some(pushdrop) = decode_token(&tx_output.locking_script) else {
-            return Ok(None); // Failed to decode PushDrop
-        };
-
-        // Step 4: The toolbox's record checks and byte bounds, or skipped (#553)
-        let Some(record) = record::read(&pushdrop.fields) else {
-            return Ok(None);
-        };
-        // The subject's signed revelation, or skipped (#544)
-        if !self.is_authenticated_token(&tx_output.locking_script, &pushdrop, &record.subject) {
-            return Ok(None);
-        }
-
-        // The certificate, each field held as its base64 text, as
+    /// Steps 5 to 7 of `parse_output_to_certificate`: the record's
+    /// certificate with its keyring, once its signature verifies; `None`
+    /// where it does not.
+    fn verified_certificate(record: record::Record) -> Option<VerifiableCertificate> {
+        // Step 5: The certificate, each field held as its base64 text, as
         // BRC-52 signs it (#261), in the order of the token's text (#394)
         let mut certificate = Certificate::new(
             record.cert_type,
@@ -549,17 +497,35 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         certificate.set_fields(record.maps.fields);
         certificate.signature = record.signature;
 
-        // Parse the keyring from JSON, each entry held as its base64 text and
-        // decoded only where the wallet decrypts (#268)
+        // Step 6: Parse the keyring from JSON, each entry held as its base64
+        // text and decoded only where the wallet decrypts (#268)
         let keyring = record.maps.keyring;
 
         // Create the verifiable certificate with the keyring
         let verifiable_cert = VerifiableCertificate::new(certificate, keyring);
 
-        // Verify the certificate signature
+        // Step 7: Verify the certificate signature
         match verifiable_cert.verify() {
-            Ok(true) => Ok(Some(verifiable_cert)),
-            Ok(false) | Err(_) => Ok(None), // Signature verification failed
+            Ok(true) => Some(verifiable_cert),
+            Ok(false) | Err(_) => None, // Signature verification failed
         }
+    }
+
+    /// Parse a lookup output into a `VerifiableCertificate`.
+    ///
+    /// This is a simpler version of `parse_output_to_certificate` that returns
+    /// just the `VerifiableCertificate` without decrypting fields or adding certifier info.
+    pub(super) async fn parse_output_to_verifiable_certificate(
+        &self,
+        output: &OutputListItem,
+    ) -> Result<Option<VerifiableCertificate>> {
+        // Steps 1 to 4: the admitted output's authenticated record, or skipped
+        let Some(record) = self.authenticated_record(output)? else {
+            return Ok(None);
+        };
+
+        // Steps 5 to 7: the certificate, its keyring and its signature
+        // verified, or skipped
+        Ok(Self::verified_certificate(record))
     }
 }

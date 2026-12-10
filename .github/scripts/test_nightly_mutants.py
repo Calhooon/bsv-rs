@@ -2003,8 +2003,9 @@ class IdentitySurface907(unittest.TestCase):
         self.assertIn("src/identity/contacts_actions.rs", files)
         self.assertEqual({f: measured.get(f) for f in files}, {f: "identity" for f in files})
         # 26 since #1187's split of `client.rs` added `client_display.rs` and `client_lookup.rs`;
-        # 27 since its split of `types.rs` added `config.rs`.
-        self.assertEqual(len(files), 27)
+        # 27 since its split of `types.rs` added `config.rs`; 28 since #1328 added
+        # `client_lookup_door.rs`, the lookup parsers' test door, measured under the tests.
+        self.assertEqual(len(files), 28)
         self.assertFalse(any(nightly.is_gate_path(f) for f in files))
 
     def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
@@ -4851,7 +4852,7 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # transform, `number/large/mul.rs` (8 to 9).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 27, "numbers": 9})
+                          "substrates": 25, "identity": 28, "numbers": 9})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set

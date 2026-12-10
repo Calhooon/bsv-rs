@@ -27,7 +27,7 @@ mod legacy;
 #[path = "contacts_record.rs"]
 mod record;
 #[path = "contacts_spend.rs"]
-mod spend;
+pub(super) mod spend;
 
 use crate::primitives::SeededHashMap;
 use std::sync::Arc;

@@ -245,12 +245,9 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     fn anyone_verifier_key() -> Result<String> {
         // Create the "anyone" verifier public key (using scalar 1)
         // This allows anyone to decrypt the revealed fields
-        let anyone_verifier = PrivateKey::from_bytes(&[
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 1,
-        ])?
-        .public_key()
-        .to_hex();
+        let mut scalar = [0u8; 32];
+        scalar[31] = 1;
+        let anyone_verifier = PrivateKey::from_bytes(&scalar)?.public_key().to_hex();
         Ok(anyone_verifier)
     }
 
@@ -457,3 +454,7 @@ mod display;
 
 #[path = "client_lookup.rs"]
 mod lookup;
+
+#[cfg(any(test, feature = "internal-test-doors"))]
+#[path = "client_lookup_door.rs"]
+pub(super) mod lookup_door;

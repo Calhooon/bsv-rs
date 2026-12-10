@@ -370,3 +370,52 @@ fn the_largest_valid_record_is_under_the_plaintext_bound_705() {
         "the largest record writes {written} bytes"
     );
 }
+
+/// The contact spend's checks of an input's outpoint and of the template,
+/// each refusal in its own words (`ContactsManager.ts:666-727`): an input
+/// with no source, a source the input contradicts, an output's script
+/// moved. The answers are the same on the code before these checks were
+/// written once with the revocation's (#1328).
+#[test]
+fn the_contact_spends_outpoint_and_template_checks_refuse_in_their_own_words_1328() {
+    use crate::script::LockingScript;
+    use crate::transaction::{Transaction, Txid};
+    let txid: Txid = "22".repeat(32).parse().unwrap();
+    let mut tx = Transaction::new();
+    tx.add_input(TransactionInput::new(txid, 1)).unwrap();
+    tx.add_output(TransactionOutput::new(
+        1,
+        LockingScript::from_hex("52").unwrap(),
+    ))
+    .unwrap();
+    let outpoint = format!("{txid}.1");
+    assert_eq!(spend::find_bound_input(&tx, &outpoint), Ok(0));
+    assert_eq!(spend::assert_template(&tx, &tx), Ok(()));
+
+    let mut no_source = tx.clone();
+    no_source.inputs_mut()[0].source_txid = None;
+    assert_eq!(
+        spend::find_bound_input(&no_source, &outpoint),
+        Err(Error::IdentityError(
+            "Contact transaction input has no canonical source ID".to_string()
+        ))
+    );
+
+    let mut contradicted = tx.clone();
+    contradicted.inputs_mut()[0].source_transaction = Some(Box::new(tx.clone()));
+    assert_eq!(
+        spend::find_bound_input(&contradicted, &outpoint),
+        Err(Error::IdentityError(
+            "Contact transaction input source mismatch".to_string()
+        ))
+    );
+
+    let mut script = tx.clone();
+    script.outputs_mut()[0].locking_script = LockingScript::from_hex("53").unwrap();
+    assert_eq!(
+        spend::assert_template(&tx, &script),
+        Err(Error::IdentityError(
+            "Signed contact transaction substituted an authorized output".to_string()
+        ))
+    );
+}
