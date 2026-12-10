@@ -53,8 +53,8 @@ fn the_number_engine_holds_no_panic_of_its_own_514() {
             errors.push(format!("{}:{line}: {name}!", source.path));
         }
     }
-    // the module, the engine and its three parts at least
-    assert!(read >= 5, "{read} engine files read");
+    // the module, the engine and its four parts at least
+    assert!(read >= 6, "{read} engine files read");
     assert!(
         errors.is_empty(),
         "panics in the engine:\n{}",

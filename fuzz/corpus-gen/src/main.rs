@@ -1191,6 +1191,44 @@ fn parser_corpora(base: &Path) {
     seed("read-non-minimal", 10, 1, &[0x01, 0x00], &[]);
     seed("read-negative-zero-loose", 10, 0, &[0x00, 0x80], &[]);
     numbers.report("fuzz_script_numbers");
+
+    // The same engines on long operands (#514): the operation, the minimal
+    // rule, the first operand's length in two bytes, the operands. A product
+    // at each of the multiply's rungs above the basecase, by bytes (so at
+    // either limb width): Karatsuba at its threshold (288 x 288), the
+    // unbalanced form at its edge (296 x 592) and over many blocks
+    // (300 x 2000), and the Karatsuba square at its threshold (416 twice).
+    let mut long = Corpus::new(base, "fuzz_script_numbers_long");
+    let mut state = 0x0514_0002_u64;
+    let mut operand = |len: usize, negative: bool| {
+        let mut bytes: Vec<u8> = (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect();
+        // a top byte under the sign bit and not zero: the whole length counts
+        bytes[len - 1] = (bytes[len - 1] & 0x7f) | 0x01 | if negative { 0x80 } else { 0 };
+        bytes
+    };
+    let mut seed = |name: &str, a: &[u8], b: &[u8]| {
+        let mut input = vec![2, 0];
+        input.extend_from_slice(&(a.len() as u16).to_le_bytes());
+        input.extend_from_slice(a);
+        input.extend_from_slice(b);
+        long.add(name, &input);
+    };
+    let (a, b) = (operand(288, false), operand(288, true));
+    seed("mul-karatsuba-288x288", &a, &b);
+    let (a, b) = (operand(296, true), operand(592, false));
+    seed("mul-unbalanced-edge-296x592", &a, &b);
+    let (a, b) = (operand(300, false), operand(2000, false));
+    seed("mul-unbalanced-blocks-300x2000", &a, &b);
+    let a = operand(416, true);
+    seed("sqr-karatsuba-416", &a, &a);
+    long.report("fuzz_script_numbers_long");
     bignumber_readers::bignumber_readers_corpus(base);
 
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");

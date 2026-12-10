@@ -2,9 +2,9 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/primitives/number/mod.rs:434:29, `<` to `<=` in `Int::try_shr_bits_toward_zero`
+  # src/primitives/number/mod.rs:436:29, `<` to `<=` in `Int::try_shr_bits_toward_zero`
   # (#514, step L1). The rule: the comparison differs only where `a` is 0, and there the
   # magnitude `a.unsigned_abs() >> bits` is 0, so `shifted` is 0 and `-shifted` is 0: the
   # small value written is 0 on both arms, and the function allocates on neither.
-  '^src/primitives/number/mod\.rs:434:29: replace < with <= in Int::try_shr_bits_toward_zero$',
+  '^src/primitives/number/mod\.rs:436:29: replace < with <= in Int::try_shr_bits_toward_zero$',
 ]

@@ -1032,6 +1032,7 @@ jobs:
           - fuzz_script_cursor
           - fuzz_script_into_source_bytes
           - fuzz_script_numbers
+          - fuzz_script_numbers_long
           - fuzz_script_parse_before
           - fuzz_script_parser
           - fuzz_script_read_in_place
@@ -1076,6 +1077,10 @@ jobs:
           # The two number engines' differential (#514) builds the fuzz
           # crate's `numbers` feature, the unstable `a8-numbers` alone.
           - target: fuzz_script_numbers
+            features: numbers
+          # The same on long operands, which reach the multiply's rungs above
+          # the basecase (#514), the same feature.
+          - target: fuzz_script_numbers_long
             features: numbers
           # `BigNumber`'s readers on the same engine (#514), the same feature.
           - target: fuzz_bignumber_readers

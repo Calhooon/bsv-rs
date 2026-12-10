@@ -277,7 +277,8 @@ fn an_engine_refusal_is_a_decline_at_the_read_the_binary_opcodes_and_the_left_sh
         // of opposite signs is a sum of the magnitudes)
         &[OP_ADD, OP_DROP, OP_1],
         &[OP_SUB, OP_DROP, OP_1],
-        // the bridged product
+        // the product, the engine's own under the transform's threshold (a
+        // square here: the two operands' magnitudes are equal)
         &[OP_MUL, OP_DROP, OP_1],
         // the left shift's result
         &[OP_DROP, OP_1, OP_NOP7, OP_DROP, OP_1],

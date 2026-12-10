@@ -39,6 +39,7 @@ const SET: &[&str] = &[
     "src/primitives/bignum_differential_tests.rs",
     // the fuzz targets of the `numbers` feature, and their seeds' writers
     "fuzz/fuzz_targets/fuzz_script_numbers.rs",
+    "fuzz/fuzz_targets/fuzz_script_numbers_long.rs",
     "fuzz/fuzz_targets/fuzz_bignumber_readers.rs",
     "fuzz/corpus-gen/src/bignumber_readers.rs",
 ];
@@ -233,7 +234,7 @@ fn every_fuzz_target_of_the_numbers_feature_is_of_the_set_514() {
         assert!(SET.contains(&path.as_str()), "{path} is not of the set");
         found += 1;
     }
-    assert_eq!(found, 2, "the targets of the `numbers` feature");
+    assert_eq!(found, 3, "the targets of the `numbers` feature");
 }
 
 #[test]
