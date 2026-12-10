@@ -81,8 +81,10 @@ fn default_errors(table: &BTreeMap<String, Vec<String>>) -> Vec<String> {
 const SELECT: &str =
     "features=$(python3 -B .github/scripts/wasm_sizes.py features \"$SLICE_NAME\")";
 
-/// The line of `ci.yml`'s combined step that prints its size through the same script.
-const MEASURE_COMBINED: &str = "python3 -B .github/scripts/wasm_sizes.py measure combined\n";
+/// The start of the line of `ci.yml`'s combined step that builds the slice's probe through the
+/// same script, under the pinned compiler (#1354; the whole step is `tests/arch_ci_lines.rs`').
+const PROBE_COMBINED: &str =
+    "RUSTUP_TOOLCHAIN=\"$PROBE_TOOLCHAIN\" python3 -B .github/scripts/wasm_sizes.py probe combined ";
 
 /// `docs/wasm-budgets.json`'s slices, `(name, features)` in file order.
 fn budget_slices(budgets: &str) -> Vec<(String, String)> {
@@ -244,8 +246,8 @@ fn the_combined_step_builds_its_set() {
         "ci.yml: the combined wasm32 step's set is not `{COMBINED}`"
     );
     assert!(
-        ci.contains(MEASURE_COMBINED),
-        "ci.yml: the combined wasm32 step does not print its size through wasm_sizes.py"
+        ci.contains(PROBE_COMBINED),
+        "ci.yml: the combined wasm32 step does not build its probe through wasm_sizes.py"
     );
     let combined: Vec<String> = budget_slices(&read("docs/wasm-budgets.json"))
         .into_iter()

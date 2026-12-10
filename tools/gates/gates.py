@@ -24,7 +24,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 HERE = Path(__file__).resolve().parent
 
@@ -260,6 +260,20 @@ def find_step(workflow: Dict[str, Any], job: str, name: str) -> Optional[Dict[st
     return None
 
 
+def named_toolchains(lines: List[str], env: Dict[str, str]) -> Set[str]:
+    """The toolchains a block names beside its job's: each `cargo +N`, and each
+    `RUSTUP_TOOLCHAIN=` a line sets, a value or a variable of the gate's environment."""
+    text = "\n".join(lines)
+    names = set(re.findall(r"cargo \+([0-9][0-9.]*)", text))
+    for value in re.findall(r'RUSTUP_TOOLCHAIN="?([^"\s]+)"?\s', text):
+        variable = re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", value)
+        name = env.get(variable.group(1), "") if variable else value
+        if not name:
+            raise Refusal(f"RUSTUP_TOOLCHAIN={value} names no toolchain here")
+        names.add(name)
+    return names
+
+
 def job_toolchain(workflow: Dict[str, Any], job: str, name: str, stable: str) -> str:
     """The toolchain the job's last rust-toolchain step before the named step installs:
     `stable` (or the matrix's stable cell) as the table's number."""
@@ -451,8 +465,9 @@ class Runner:
         env.update(overrides)
         return env
 
-    def needs(self, gate: Dict[str, Any], env: Dict[str, str], toolchain: str) -> None:
-        """Make or find what the gate needs, or refuse it in words."""
+    def needs(self, gate: Dict[str, Any], env: Dict[str, str], toolchains: List[str]) -> None:
+        """Make or find what the gate needs, or refuse it in words; a target is asked of every
+        toolchain the gate's block runs."""
         bin_dir = self.runner_temp / "bin"
         bin_dir.mkdir(exist_ok=True)
         env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
@@ -485,15 +500,16 @@ class Runner:
                 if not os.environ.get(words[1]):
                     raise Refusal(f"{words[1]} is not set (CI checks out its own; name yours)")
             elif kind == "target":
-                try:
-                    installed = subprocess.run(
-                        ["rustup", "target", "list", "--installed", "--toolchain", toolchain],
-                        capture_output=True, text=True, check=False).stdout.split()
-                except OSError:
-                    installed = []
-                if words[1] not in installed:
-                    raise Refusal(f"the target {words[1]} is not installed for {toolchain}: "
-                                  f"rustup target add {words[1]} --toolchain {toolchain}")
+                for toolchain in toolchains:
+                    try:
+                        installed = subprocess.run(
+                            ["rustup", "target", "list", "--installed", "--toolchain", toolchain],
+                            capture_output=True, text=True, check=False).stdout.split()
+                    except OSError:
+                        installed = []
+                    if words[1] not in installed:
+                        raise Refusal(f"the target {words[1]} is not installed for {toolchain}: "
+                                      f"rustup target add {words[1]} --toolchain {toolchain}")
             else:
                 raise Refusal(f"a need this tool does not read: {need}")
 
@@ -539,8 +555,11 @@ class Runner:
             link.unlink()
         link.symlink_to(place)
 
-    def toolchain_ready(self, toolchain: str, lines: List[str]) -> None:
-        wanted = {toolchain} | set(re.findall(r"cargo \+([0-9][0-9.]*)", "\n".join(lines)))
+    def toolchain_ready(self, toolchain: str, lines: List[str], env: Dict[str, str]) -> List[str]:
+        """Refuse the gate unless every toolchain its block names is installed: the job's,
+        each `cargo +N`, and each a line selects by `RUSTUP_TOOLCHAIN=` (the combined wasm32
+        slice's probe, #1354). The toolchains, sorted."""
+        wanted = {toolchain} | named_toolchains(lines, env)
         for name in sorted(wanted):
             try:
                 shown = subprocess.run(["rustup", "run", name, "rustc", "--version"],
@@ -551,6 +570,7 @@ class Runner:
             if shown.returncode != 0 or not shown.stdout.startswith(f"rustc {name} "):
                 raise Refusal(f"the toolchain {name} is not installed (rustup toolchain install "
                               f"{name}); this tool installs none and changes no default")
+        return sorted(wanted)
 
     def report(self, name: str, verdict: str, detail: str) -> str:
         """The gate's one line: `ok`, `FAILED` with its log, or `not run:` with the reason."""
@@ -577,12 +597,13 @@ class Runner:
             lines = [substitute(line, self.known()) for line in gate_lines(gate, step)]
             env = self.environment(gate, step)
             toolchain = ""
+            toolchains: List[str] = []
             if gate.get("cargo"):
                 toolchain = job_toolchain(self.workflow, gate["job"], gate["step"],
                                           self.table["stable"])
-                self.toolchain_ready(toolchain, lines)
+                toolchains = self.toolchain_ready(toolchain, lines, env)
                 env["RUSTUP_TOOLCHAIN"] = toolchain
-            self.needs(gate, env, toolchain or self.table["stable"])
+            self.needs(gate, env, toolchains or [toolchain or self.table["stable"]])
         except Refusal as refusal:
             return "not run", str(refusal)
         script = self.runner_temp / "scripts" / f"{name}.sh"

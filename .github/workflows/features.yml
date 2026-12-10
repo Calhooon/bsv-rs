@@ -144,7 +144,8 @@ jobs:
         run: python3 -B .github/scripts/wasm_sizes.py check "$SLICE_NAME" --sizes wasm-sizes/wasm-sizes.json --attribution wasm-sizes/wasm-attribution.json
 
   # The combined slice's record and reach, the slice of docs/wasm-budgets.json beside the cells (its
-  # build is a step of ci.yml's `checks`, which records nothing), uploaded as
+  # build, its probe and its ceiling's check are a step of ci.yml's `checks` too, #1354, which
+  # uploads no record), uploaded as
   # `wasm-sizes-combined`, then held to its ceiling (#1353); and the probe's build test,
   # natively, with every feature a slice names (its format and lints, then its test): each
   # door it exports is reached and none panics on its input.
