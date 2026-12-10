@@ -27,24 +27,55 @@ pub(super) fn parse_atomic(value: &[u8], field: &str) -> Result<Transaction> {
     Transaction::from_atomic_beef(bounded_beef(value, field)?)
 }
 
+/// The words of the outpoint's and the template's refusals: the contact
+/// spend's here, the revocation's in `revoke.rs` (`IdentityClient.ts:149-200`),
+/// the same checks in each one's own words.
+pub(in crate::identity) struct TemplateWords {
+    pub malformed: &'static str,
+    pub mismatch: &'static str,
+    pub no_source: &'static str,
+    pub template: &'static str,
+    pub input: &'static str,
+    pub output: &'static str,
+}
+
+/// The contact spend's words (`ContactsManager.ts:666-727`).
+const CONTACT: TemplateWords = TemplateWords {
+    malformed: "Contact transaction input is malformed",
+    mismatch: "Contact transaction input source mismatch",
+    no_source: "Contact transaction input has no canonical source ID",
+    template: "Signed contact transaction substituted the authorized transaction template",
+    input: "Signed contact transaction substituted an authorized input",
+    output: "Signed contact transaction substituted an authorized output",
+};
+
 /// `#inputOutpoint` (`:666-687`): an input's outpoint as `<txid>.<index>`,
 /// its txid the one it names or the one of the source it carries, the two
 /// equal when both are present, 64 lower-case hex digits.
 pub(super) fn input_outpoint(tx: &Transaction, index: usize) -> Result<String> {
+    outpoint_in(tx, index, &CONTACT)
+}
+
+/// An input's outpoint, refused in `words`.
+pub(in crate::identity) fn outpoint_in(
+    tx: &Transaction,
+    index: usize,
+    words: &TemplateWords,
+) -> Result<String> {
     let input = tx
         .inputs()
         .get(index)
-        .ok_or_else(|| refused("Contact transaction input is malformed"))?;
+        .ok_or_else(|| refused(words.malformed))?;
     let embedded = input.source_transaction.as_ref().map(|t| t.txid());
     if let (Some(named), Some(embedded)) = (&input.source_txid, &embedded) {
         if named != embedded {
-            return Err(refused("Contact transaction input source mismatch"));
+            return Err(refused(words.mismatch));
         }
     }
     let txid = input
         .source_txid
         .or(embedded)
-        .ok_or_else(|| refused("Contact transaction input has no canonical source ID"))?;
+        .ok_or_else(|| refused(words.no_source))?;
     Ok(format!("{txid}.{}", input.source_output_index))
 }
 
@@ -69,31 +100,34 @@ pub(super) fn find_bound_input(tx: &Transaction, outpoint: &str) -> Result<usize
 /// the signable one's version, lock time, inputs (outpoint and sequence)
 /// and outputs (satoshis and script).
 pub(super) fn assert_template(signable: &Transaction, signed: &Transaction) -> Result<()> {
+    template_kept(signable, signed, &CONTACT)
+}
+
+/// The template's checks, refused in `words`.
+pub(in crate::identity) fn template_kept(
+    signable: &Transaction,
+    signed: &Transaction,
+    words: &TemplateWords,
+) -> Result<()> {
     if signable.version() != signed.version()
         || signable.lock_time() != signed.lock_time()
         || signable.inputs().len() != signed.inputs().len()
         || signable.outputs().len() != signed.outputs().len()
     {
-        return Err(refused(
-            "Signed contact transaction substituted the authorized transaction template",
-        ));
+        return Err(refused(words.template));
     }
     for index in 0..signable.inputs().len() {
-        if input_outpoint(signable, index)? != input_outpoint(signed, index)?
+        if outpoint_in(signable, index, words)? != outpoint_in(signed, index, words)?
             || signable.inputs()[index].sequence != signed.inputs()[index].sequence
         {
-            return Err(refused(
-                "Signed contact transaction substituted an authorized input",
-            ));
+            return Err(refused(words.input));
         }
     }
     for (expected, actual) in signable.outputs().iter().zip(signed.outputs()) {
         if expected.satoshis != actual.satoshis
             || expected.locking_script.to_binary() != actual.locking_script.to_binary()
         {
-            return Err(refused(
-                "Signed contact transaction substituted an authorized output",
-            ));
+            return Err(refused(words.output));
         }
     }
     Ok(())

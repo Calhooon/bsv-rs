@@ -927,6 +927,7 @@ identity/mod.rs			pub use client::IdentityClient
 identity/mod.rs			pub use contacts::ContactsManager
 identity/mod.rs			pub use types::{ Base64String, CertificateFieldNameUnder50Bytes, Contact, ContactsManagerConfig, DefaultIdentityValues, DisplayableIdentity, IdentityCertificate, IdentityCertifier, IdentityClientConfig, IdentityQuery, IdentityResolutionResult, KnownCertificateType, OriginatorDomainNameStringUnder250Bytes, PubKeyHex, StaticAvatarUrls, DEFAULT_SOCIALCERT_CERTIFIER}
 identity/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn certificate_record_for_test(fields: &[Vec<u8>]) -> bool
+identity/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn lookup_output_parsers_for_test(beef: &[u8], output_index: u32) -> (crate::Result<Option<crate::auth::VerifiableCertificate>>, crate::Result<Option<crate::auth::VerifiableCertificate>>)
 identity/reveal.rs			impl Serialize for InOrder<'_>
 identity/types.rs			impl Default for DisplayableIdentity
 identity/types.rs			pub const DEFAULT_SOCIALCERT_CERTIFIER: &str

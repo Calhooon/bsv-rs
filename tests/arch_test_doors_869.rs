@@ -34,7 +34,9 @@
 //! answer's `requiredHeaders`, an identity token's record; and (#1165) the
 //! batch merge the fuzz target holds to a loop of `merge_beef`; and (#1215)
 //! the WebSocket transport's reading of an upgrade answer held in memory,
-//! which `fuzz_websocket_upgrade` drives with no socket.
+//! which `fuzz_websocket_upgrade` drives with no socket; and (#1328) the
+//! two `ls_identity` parsers on one lookup output, which
+//! `fuzz_identity_lookup_output` holds to each other.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -98,6 +100,7 @@ const DOORS: &[(&str, &str)] = &[
         "upgrade_answer_for_test",
     ),
     ("src/identity/mod.rs", "certificate_record_for_test"),
+    ("src/identity/mod.rs", "lookup_output_parsers_for_test"),
     ("src/overlay/mod.rs", "steak_answer_for_test"),
     (
         "src/script/cursor.rs",

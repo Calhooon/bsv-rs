@@ -62,3 +62,19 @@ fn a_lock_after_revelation_is_refused_by_the_parsers_decode_site_744() {
         "the parsers' decode site reads lock-before alone"
     );
 }
+
+/// The anyone verifier is the public key of the scalar 1, the curve's
+/// generator in compressed form: the reference writes the same key as a
+/// literal (`ts-stack@4d0ea63c8` `packages/sdk/src/identity/IdentityClient.ts:378`)
+/// and derives it as `new PrivateKey(1).toPublicKey()` in the older
+/// `ts-sdk` (`src/identity/IdentityClient.ts:82`); its x coordinate is the
+/// generator's (`src/primitives/Curve.ts:961`) (#1328).
+#[test]
+fn the_anyone_verifier_is_the_key_of_scalar_one_1328() {
+    const ANYONE_VERIFIER: &str =
+        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+    assert_eq!(
+        IdentityClient::<ProtoWallet>::anyone_verifier_key().unwrap(),
+        ANYONE_VERIFIER
+    );
+}

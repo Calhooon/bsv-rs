@@ -166,6 +166,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_endpoint_constructors", 208, 1),
     ("fuzz_host_answer_maps", 7, 0),
     ("fuzz_http_json_responses", 119, 0),
+    ("fuzz_identity_lookup_output", 7, 0),
     ("fuzz_kvstore_global_query", 10, 0),
     ("fuzz_lookup_answer", 32, 0),
     ("fuzz_merkle_path", 22, 0),

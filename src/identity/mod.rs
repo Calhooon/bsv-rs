@@ -129,6 +129,25 @@ pub fn certificate_record_for_test(fields: &[Vec<u8>]) -> bool {
     client::record::read(fields).is_some()
 }
 
+/// What the two `ls_identity` parsers answer for the output at
+/// `output_index` of `beef`: `parse_output_to_certificate`'s certificate and
+/// `parse_output_to_verifiable_certificate`'s, read by a client over the
+/// anyone wallet with the default configuration: for this repository's fuzz
+/// crate alone, no part of the API (`internal-test-doors`,
+/// `tests/arch_test_doors_869.rs`; the fuzz target
+/// `fuzz_identity_lookup_output`, #1328).
+#[cfg(any(test, feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub fn lookup_output_parsers_for_test(
+    beef: &[u8],
+    output_index: u32,
+) -> (
+    crate::Result<Option<crate::auth::VerifiableCertificate>>,
+    crate::Result<Option<crate::auth::VerifiableCertificate>>,
+) {
+    client::lookup_door::both_parsers(beef, output_index)
+}
+
 #[cfg(test)]
 mod certificate_record_door_1166_tests {
     use super::certificate_record_for_test;

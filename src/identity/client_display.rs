@@ -222,16 +222,7 @@ impl<W: WalletInterface> IdentityClient<W> {
         decrypted: &SeededIndexMap<String, String>,
         certifier_info: &IdentityCertifier,
     ) -> Result<Shown> {
-        let name = dv::field(decrypted, "userName", DefaultIdentityValues::NAME)?;
-        let avatar = dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
-        let badge = format!("X account certified by {}", certifier_info.name);
-        Ok((
-            name,
-            avatar,
-            badge,
-            certifier_info.icon_url.clone(),
-            "https://socialcert.net".to_string(),
-        ))
+        Self::account_cert_fields(decrypted, certifier_info, "X")
     }
 
     /// A Discord certificate's shown fields.
@@ -239,9 +230,19 @@ impl<W: WalletInterface> IdentityClient<W> {
         decrypted: &SeededIndexMap<String, String>,
         certifier_info: &IdentityCertifier,
     ) -> Result<Shown> {
+        Self::account_cert_fields(decrypted, certifier_info, "Discord")
+    }
+
+    /// An account certificate's shown fields (X, Discord): the user name and
+    /// photo, the badge naming the account and its certifier.
+    fn account_cert_fields(
+        decrypted: &SeededIndexMap<String, String>,
+        certifier_info: &IdentityCertifier,
+        account: &str,
+    ) -> Result<Shown> {
         let name = dv::field(decrypted, "userName", DefaultIdentityValues::NAME)?;
         let avatar = dv::field(decrypted, "profilePhoto", DefaultIdentityValues::AVATAR_URL)?;
-        let badge = format!("Discord account certified by {}", certifier_info.name);
+        let badge = format!("{account} account certified by {}", certifier_info.name);
         Ok((
             name,
             avatar,

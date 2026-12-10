@@ -13,6 +13,7 @@
 //!
 //! [`IdentityClient::revoke_certificate_revelation`]: super::IdentityClient::revoke_certificate_revelation
 
+use super::contacts::spend::{outpoint_in, template_kept, TemplateWords};
 use super::types::IdentityClientConfig;
 use crate::auth::certificates::Certificate;
 use crate::overlay::{
@@ -471,25 +472,22 @@ fn certificate_verifies(parsed: &serde_json::Map<String, serde_json::Value>) -> 
         .is_ok_and(|certificate| matches!(certificate.verify(), Ok(true)))
 }
 
+/// The revocation's words for the checks it shares with the contact spend
+/// (`IdentityClient.ts:149-200`).
+const REVELATION: TemplateWords = TemplateWords {
+    malformed: "Revelation transaction input is malformed",
+    mismatch: "Revelation transaction input source mismatch",
+    no_source: "Revelation transaction input has no canonical source ID",
+    template: "Signed revelation transaction substituted the authorized template",
+    input: "Signed revelation transaction substituted an authorized input",
+    output: "Signed revelation transaction substituted an authorized output",
+};
+
 /// `revelationInputOutpoint` (`IdentityClient.ts:149-172`): an input's
 /// outpoint as `<txid>.<index>`, its txid the one it names or the one of
 /// the source it carries, the two equal when both are present.
 fn input_outpoint(tx: &Transaction, index: usize) -> Result<String> {
-    let input = tx
-        .inputs()
-        .get(index)
-        .ok_or_else(|| refused("Revelation transaction input is malformed"))?;
-    let embedded = input.source_transaction.as_ref().map(|t| t.txid());
-    if let (Some(named), Some(embedded)) = (&input.source_txid, &embedded) {
-        if named != embedded {
-            return Err(refused("Revelation transaction input source mismatch"));
-        }
-    }
-    let txid = input
-        .source_txid
-        .or(embedded)
-        .ok_or_else(|| refused("Revelation transaction input has no canonical source ID"))?;
-    Ok(format!("{txid}.{}", input.source_output_index))
+    outpoint_in(tx, index, &REVELATION)
 }
 
 /// The reference's checks of the signed transaction (`:917-932`,
@@ -504,31 +502,7 @@ fn check_signed(
     outpoint: &str,
     unlocking_hex: &str,
 ) -> Result<()> {
-    if signable.version() != signed.version()
-        || signable.lock_time() != signed.lock_time()
-        || signable.inputs().len() != signed.inputs().len()
-        || signable.outputs().len() != signed.outputs().len()
-    {
-        return Err(refused(
-            "Signed revelation transaction substituted the authorized template",
-        ));
-    }
-    for index in 0..signable.inputs().len() {
-        if input_outpoint(signable, index)? != input_outpoint(signed, index)?
-            || signable.inputs()[index].sequence != signed.inputs()[index].sequence
-        {
-            return Err(refused(
-                "Signed revelation transaction substituted an authorized input",
-            ));
-        }
-    }
-    for (a, b) in signable.outputs().iter().zip(signed.outputs()) {
-        if a.satoshis != b.satoshis || a.locking_script.to_hex() != b.locking_script.to_hex() {
-            return Err(refused(
-                "Signed revelation transaction substituted an authorized output",
-            ));
-        }
-    }
+    template_kept(signable, signed, &REVELATION)?;
     if input_outpoint(signed, input_index)? != outpoint {
         return Err(refused(
             "Signed transaction does not spend the requested revelation output.",
@@ -550,3 +524,7 @@ fn check_signed(
 #[cfg(test)]
 #[path = "revoke_decode_746_tests.rs"]
 mod decode_746_tests;
+
+#[cfg(test)]
+#[path = "revoke_spend_words_tests.rs"]
+mod spend_words_tests;

@@ -89,6 +89,25 @@ fn a_wallet_answer_is_parsed_843() {
     assert_eq!(email.identity_key, SUBJECT);
 }
 
+/// The two account certificates (X, Discord) are shown by one reading of
+/// their user name and photo, each badge naming its own account (#1328).
+#[test]
+fn a_discord_answer_names_its_own_account_1328() {
+    let result = answer(vec![entry(
+        KnownCertificateType::DiscordCert.type_id(),
+        json!({ "userName": "bob", "profilePhoto": "https://example.com/bob.png" }),
+    )]);
+    let discord = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[0]).unwrap();
+    assert_eq!(discord.name, "bob");
+    assert_eq!(discord.avatar_url, "https://example.com/bob.png");
+    assert_eq!(
+        discord.badge_label,
+        "Discord account certified by SocialCert"
+    );
+    assert_eq!(discord.badge_icon_url, "https://socialcert.net/favicon.ico");
+    assert_eq!(discord.badge_click_url, "https://socialcert.net");
+}
+
 /// The identity module's two names are the wallet's types: a record of one
 /// path is a record of the other, with no conversion.
 #[test]
