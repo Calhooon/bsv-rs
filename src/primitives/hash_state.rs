@@ -121,6 +121,10 @@ impl BuildHasher for SeededState {
     type Hasher = SeededHasher;
     #[inline]
     fn build_hasher(&self) -> SeededHasher {
+        // In the unit tests, a hasher that is not SipHash-1-3 fails every
+        // table at its first hash, before a table it degrades can stall.
+        #[cfg(test)]
+        short_write_tests::sound_or_every_table_fails();
         let (k0, k1) = *self.key.get_or_init(process_seed);
         SeededHasher::new_with_keys(k0, k1)
     }
@@ -249,8 +253,79 @@ fn read_u64_le_partial(buf: &[u8], start: usize, len: usize) -> u64 {
     out
 }
 
+impl SeededHasher {
+    /// One word of the message through SipHash-1-3's one compression round.
+    #[inline]
+    fn compress(&mut self, m: u64) {
+        self.v3 ^= m;
+        sipround(&mut self.v0, &mut self.v1, &mut self.v2, &mut self.v3);
+        self.v0 ^= m;
+    }
+
+    /// One integer of `size` bytes (`1..=8`), given as `x`: the little-endian
+    /// value of the bytes [`Hasher::write`] would be handed for it (the
+    /// integer's native-endian bytes), zero above `size` bytes. The state
+    /// after it is the state `write` leaves for those bytes, bit for bit: the
+    /// integer's bytes join the tail at its position, a full tail is one
+    /// compression, and what is left over is the new tail. It skips the
+    /// general path's byte loops for a write that fits in one word.
+    #[inline]
+    fn short_write(&mut self, x: u64, size: usize) {
+        debug_assert!((1..=8).contains(&size));
+        debug_assert!(size == 8 || x >> (8 * size) == 0);
+        self.length = self.length.wrapping_add(size);
+
+        // The bytes the tail lacks to be a word: 1 to 8, as `ntail` is 0 to 7.
+        let needed = 8 - self.ntail;
+        self.tail |= x << (8 * self.ntail);
+        if size < needed {
+            self.ntail += size;
+            return;
+        }
+
+        self.compress(self.tail);
+
+        self.ntail = size - needed;
+        // `needed` is 8 only when the tail was empty and the integer is a
+        // whole word, which leaves nothing over (and `x >> 64` would overflow).
+        self.tail = if needed < 8 { x >> (8 * needed) } else { 0 };
+    }
+}
+
 impl Hasher for SeededHasher {
+    // The integer writes below give the hash the default methods give (each
+    // writes the integer's native-endian bytes through `write`): the value
+    // handed to `short_write` is those bytes read little-endian, on every
+    // byte order and for `usize` at every pointer width.
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.short_write(u64::from(i), 1);
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.short_write(u64::from(u32::from_le_bytes(i.to_ne_bytes())), 4);
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.short_write(u64::from_le_bytes(i.to_ne_bytes()), 8);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        const SIZE: usize = core::mem::size_of::<usize>();
+        // A `usize` of more than a word would not fit the short path.
+        const _: () = assert!(SIZE >= 1 && SIZE <= 8);
+        let mut word = [0u8; 8];
+        word[..SIZE].copy_from_slice(&i.to_ne_bytes());
+        self.short_write(u64::from_le_bytes(word), SIZE);
+    }
+
     fn write(&mut self, msg: &[u8]) {
+        #[cfg(test)]
+        short_write_tests::count_general_write();
         let length = msg.len();
         self.length = self.length.wrapping_add(length);
 
@@ -263,9 +338,7 @@ impl Hasher for SeededHasher {
                 self.ntail += length;
                 return;
             }
-            self.v3 ^= self.tail;
-            sipround(&mut self.v0, &mut self.v1, &mut self.v2, &mut self.v3);
-            self.v0 ^= self.tail;
+            self.compress(self.tail);
             self.ntail = 0;
             self.tail = 0;
         }
@@ -284,9 +357,7 @@ impl Hasher for SeededHasher {
                 msg[i + 6],
                 msg[i + 7],
             ]);
-            self.v3 ^= mi;
-            sipround(&mut self.v0, &mut self.v1, &mut self.v2, &mut self.v3);
-            self.v0 ^= mi;
+            self.compress(mi);
             i += 8;
         }
 
@@ -626,3 +697,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "hash_state_short_write_tests.rs"]
+mod short_write_tests;
