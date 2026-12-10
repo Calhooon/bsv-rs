@@ -1224,7 +1224,7 @@ async fn test_find_competent_hosts_with_custom_config() {
 mod rand {
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    pub fn random() -> u64 {
+    pub(crate) fn random() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()

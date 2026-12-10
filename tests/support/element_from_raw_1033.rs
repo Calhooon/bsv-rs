@@ -8,7 +8,7 @@ use bsv_rs::primitives::{sha256d, Reader};
 use bsv_rs::transaction::beef_stream::{InputRef, OutputRef, TxBody};
 use bsv_rs::transaction::Element;
 
-pub fn element_from_raw(offset: u64, raw: &[u8], bump_index: Option<u64>) -> Element {
+pub(crate) fn element_from_raw(offset: u64, raw: &[u8], bump_index: Option<u64>) -> Element {
     let mut reader = Reader::new(raw);
     let version = reader.read_u32_le().unwrap();
     let mut inputs = Vec::new();

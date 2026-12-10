@@ -59,7 +59,7 @@ fn head_and_last_raw(stored: &[u8]) -> (Vec<u8>, usize) {
 /// last raw entry's length and proof word stripped, the subject entry dropped,
 /// and the two trailing presence bytes (held, metered) removed. The cursor must
 /// hold nothing, meter nothing and carry no pause.
-pub fn to_bsc3(stored: &[u8]) -> Vec<u8> {
+pub(crate) fn to_bsc3(stored: &[u8]) -> Vec<u8> {
     assert_eq!(
         &stored[stored.len() - 2..],
         &[0, 0],
@@ -79,7 +79,7 @@ pub fn to_bsc3(stored: &[u8]) -> Vec<u8> {
 /// `stored` the edges section begins: the input count (8), the edges (the
 /// caller's own count), the wanted byte (1) and BSC6's two trailing presence
 /// bytes (2). The wanted byte is re-emitted as 0 (BSC2 keeps the outputs).
-pub fn to_bsc2(stored: &[u8], edges_tail: usize) -> Vec<u8> {
+pub(crate) fn to_bsc2(stored: &[u8], edges_tail: usize) -> Vec<u8> {
     assert_eq!(
         &stored[stored.len() - 2..],
         &[0, 0],

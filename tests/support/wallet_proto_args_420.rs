@@ -78,7 +78,7 @@ macro_rules! args {
     };
 }
 
-pub fn invoke(case: &Value) -> Result<Value> {
+pub(crate) fn invoke(case: &Value) -> Result<Value> {
     let r: Request = serde_json::from_value(case["args"].clone()).unwrap();
     let wallet = wallet(42);
     match case["method"].as_str().unwrap() {

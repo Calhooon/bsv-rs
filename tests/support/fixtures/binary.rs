@@ -179,7 +179,7 @@ fn file(path: &str) -> Vec<u8> {
     std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
 }
 
-pub fn record(suite: &mut Suite) {
+pub(crate) fn record(suite: &mut Suite) {
     // A changed example needs a recipe review. Keep this guard in test code so
     // an example's comment/format edit can leave the golden bytes unchanged.
     for (source, expected) in [

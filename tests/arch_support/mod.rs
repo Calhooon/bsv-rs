@@ -5,18 +5,18 @@
 //! hiding production code that follows a test module.
 #![allow(dead_code)] // Each integration test uses a different part of the scanner.
 
-pub mod rules;
+pub(crate) mod rules;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub struct Source {
+pub(crate) struct Source {
     pub path: String,
     pub text: String,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Token<'a> {
+pub(crate) struct Token<'a> {
     pub text: &'a str,
     pub line: usize,
     pub literal: bool,
@@ -26,26 +26,26 @@ pub struct Token<'a> {
 /// checkout made before `.gitattributes`' `* text=auto eol=lf` (lane
 /// fix-windows-crlf), or with the rule removed, holds the sources in CRLF, and
 /// the rules' needles are written with `\n` (bsv-rs#367).
-pub fn read(file: &str) -> String {
+pub(crate) fn read(file: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     normalize(&fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
 }
 
 /// `\r\n` to `\n`, before any search.
-pub fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
 /// FNV-1a, 64 bits: the digest every text pin of the architecture rules takes
 /// (`sealed` in `arch_field_writes_843.rs`, the macro file in
 /// `arch_non_exhaustive_pins_819.rs`).
-pub fn fnv(text: &str) -> u64 {
+pub(crate) fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-pub fn sources() -> Vec<Source> {
+pub(crate) fn sources() -> Vec<Source> {
     fn visit(root: &Path, dir: &Path, out: &mut Vec<Source>) {
         for entry in fs::read_dir(dir).expect("read source directory") {
             let path = entry.expect("source entry").path();
@@ -71,11 +71,11 @@ pub fn sources() -> Vec<Source> {
 }
 
 impl Source {
-    pub fn tokens(&self) -> Vec<Token<'_>> {
+    pub(crate) fn tokens(&self) -> Vec<Token<'_>> {
         code_tokens(&self.text, false)
     }
 
-    pub fn portable_tokens(&self) -> Vec<Token<'_>> {
+    pub(crate) fn portable_tokens(&self) -> Vec<Token<'_>> {
         code_tokens(&self.text, true)
     }
 
@@ -83,18 +83,18 @@ impl Source {
     /// item under a cfg this scan knows false is still skipped whole, its
     /// attributes with it (#869's fifth fold, the field guard's attribute
     /// rule).
-    pub fn tokens_with_attributes(&self) -> Vec<Token<'_>> {
+    pub(crate) fn tokens_with_attributes(&self) -> Vec<Token<'_>> {
         scan_tokens(&self.text, false, true)
     }
 
     /// Every token as written, no attribute and no cfg-gated item skipped
     /// (comments and literals still opaque): the sealed-module pin's reading
     /// (#869's sixth fold), which a `#[cfg(..)]` must not hide from.
-    pub fn raw_tokens(&self) -> Vec<Token<'_>> {
+    pub(crate) fn raw_tokens(&self) -> Vec<Token<'_>> {
         lex(&self.text)
     }
 
-    pub fn line(&self, number: usize) -> &str {
+    pub(crate) fn line(&self, number: usize) -> &str {
         self.text.lines().nth(number - 1).unwrap_or_default().trim()
     }
 }
@@ -301,13 +301,13 @@ fn after_item(tokens: &[Token<'_>], mut i: usize) -> usize {
     i
 }
 
-pub fn code_tokens(source: &str, wasm: bool) -> Vec<Token<'_>> {
+pub(crate) fn code_tokens(source: &str, wasm: bool) -> Vec<Token<'_>> {
     scan_tokens(source, wasm, false)
 }
 
 /// [`code_tokens`] with the attributes kept, on a text: what
 /// [`Source::tokens_with_attributes`] reads from a file (#843d8a's probes).
-pub fn scan_tokens_with_attributes(source: &str) -> Vec<Token<'_>> {
+pub(crate) fn scan_tokens_with_attributes(source: &str) -> Vec<Token<'_>> {
     scan_tokens(source, false, true)
 }
 
@@ -353,7 +353,7 @@ fn scan_tokens(source: &str, wasm: bool, keep_attributes: bool) -> Vec<Token<'_>
     out
 }
 
-pub fn is_call(tokens: &[Token<'_>], at: usize, names: &[&str]) -> bool {
+pub(crate) fn is_call(tokens: &[Token<'_>], at: usize, names: &[&str]) -> bool {
     let receiver = (at > 0 && matches!(tokens[at - 1].text, "." | "::"))
         || (at >= 3
             && tokens[at - 1].text == "#"
@@ -371,14 +371,18 @@ pub fn is_call(tokens: &[Token<'_>], at: usize, names: &[&str]) -> bool {
 /// An entry that matches no site the rule finds is red too, and so is a
 /// ceiling above the sites it matches (#347): an allowance dies with its
 /// line, so the fix is to delete the entry or lower its ceiling.
-pub fn check_sites(rule: &str, sites: &[(String, usize, String)], allowed: &[(&str, &str, usize)]) {
+pub(crate) fn check_sites(
+    rule: &str,
+    sites: &[(String, usize, String)],
+    allowed: &[(&str, &str, usize)],
+) {
     let errors = site_errors(rule, sites, allowed);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 /// The refusals `check_sites` asserts on: each site past its entry's ceiling,
 /// then each entry no site used or used fewer times than its ceiling.
-pub fn site_errors(
+pub(crate) fn site_errors(
     rule: &str,
     sites: &[(String, usize, String)],
     allowed: &[(&str, &str, usize)],
@@ -410,7 +414,7 @@ pub fn site_errors(
 
 /// The index after the group that opens at `tokens[open]` (`(`, `[` or `{`),
 /// literals opaque; `tokens.len()` when it does not close.
-pub fn group_end(tokens: &[Token<'_>], open: usize) -> usize {
+pub(crate) fn group_end(tokens: &[Token<'_>], open: usize) -> usize {
     let (o, c) = match tokens[open].text {
         "(" => ("(", ")"),
         "[" => ("[", "]"),
@@ -434,7 +438,7 @@ pub fn group_end(tokens: &[Token<'_>], open: usize) -> usize {
 }
 
 /// The tokens' texts joined by one space.
-pub fn joined(tokens: &[Token<'_>]) -> String {
+pub(crate) fn joined(tokens: &[Token<'_>]) -> String {
     tokens.iter().map(|t| t.text).collect::<Vec<_>>().join(" ")
 }
 
@@ -444,7 +448,7 @@ pub fn joined(tokens: &[Token<'_>]) -> String {
 /// doc comment is no attribute here (a `#[doc = ..]` is). Shared by rule 14's
 /// module declarations (`tests/arch_field_writes_843.rs`) and #819's
 /// (`tests/arch_non_exhaustive_pins_819.rs`).
-pub fn attributes_before(tokens: &[Token<'_>], mut at: usize) -> Vec<String> {
+pub(crate) fn attributes_before(tokens: &[Token<'_>], mut at: usize) -> Vec<String> {
     let mut names = Vec::new();
     // Skip a visibility.
     if at >= 1 && tokens[at - 1].text == "pub" {

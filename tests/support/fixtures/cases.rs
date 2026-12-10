@@ -4,18 +4,19 @@ use serde_json::{json, Value};
 
 // Public curve points, never private keys. All byte arrays below are synthetic
 // codec inputs, not encrypted user data or operational wallet material.
-pub const PUBLIC_KEY: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+pub(crate) const PUBLIC_KEY: &str =
+    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
 const VERIFIER: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
-pub const SEED: &str = "fixed public curve points; byte ramps and repeated bytes; height 800000; time 2026-10-19T00:00:00Z; no RNG";
+pub(crate) const SEED: &str = "fixed public curve points; byte ramps and repeated bytes; height 800000; time 2026-10-19T00:00:00Z; no RNG";
 
 #[derive(Clone)]
-pub struct Case {
+pub(crate) struct Case {
     pub name: &'static str,
     pub input: Value,
     pub result: Value,
 }
 
-pub fn cases(call: WalletCall) -> Vec<Case> {
+pub(crate) fn cases(call: WalletCall) -> Vec<Case> {
     [false, true]
         .into_iter()
         .map(|full| {
@@ -31,7 +32,7 @@ pub fn cases(call: WalletCall) -> Vec<Case> {
 
 /// Keep an accepting action in the wire corpus when result validation changes.
 /// The minimal request asks for remix change; these writers supply its BEEF.
-pub fn accepting_wire_action(call: WalletCall, mut case: Case) -> Case {
+pub(crate) fn accepting_wire_action(call: WalletCall, mut case: Case) -> Case {
     if case.name != "minimal" || !matches!(call, WalletCall::CreateAction | WalletCall::SignAction)
     {
         return case;

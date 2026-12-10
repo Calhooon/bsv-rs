@@ -11,13 +11,13 @@ use std::io::Read;
 
 use bsv_rs::primitives::sha256d;
 
-pub type Hash32 = [u8; 32];
+pub(crate) type Hash32 = [u8; 32];
 
-pub const SATS: u64 = 1_000;
-pub const HEIGHT: u64 = 800_000;
+pub(crate) const SATS: u64 = 1_000;
+pub(crate) const HEIGHT: u64 = 800_000;
 const OP_TRUE: u8 = 0x51;
 
-pub fn varint(n: u64) -> Vec<u8> {
+pub(crate) fn varint(n: u64) -> Vec<u8> {
     if n < 0xFD {
         vec![n as u8]
     } else if n < 0x1_0000 {
@@ -37,7 +37,7 @@ pub fn varint(n: u64) -> Vec<u8> {
 
 /// A transaction spending `prev:0` with an empty unlock, paying `outputs`
 /// `OP_TRUE` outputs of `SATS` each (the P0-5 `spend`).
-pub fn spend(prev: &Hash32, outputs: usize) -> Vec<u8> {
+pub(crate) fn spend(prev: &Hash32, outputs: usize) -> Vec<u8> {
     let mut v = 1u32.to_le_bytes().to_vec();
     v.push(1);
     v.extend_from_slice(prev);
@@ -55,17 +55,17 @@ pub fn spend(prev: &Hash32, outputs: usize) -> Vec<u8> {
 }
 
 /// The proven funding transaction of the P0-5 chain.
-pub fn funding() -> Vec<u8> {
+pub(crate) fn funding() -> Vec<u8> {
     spend(&[0xAA; 32], 2)
 }
 
 /// The funding transaction's txid: the root its one-leaf BUMP computes.
-pub fn funding_root() -> Hash32 {
+pub(crate) fn funding_root() -> Hash32 {
     sha256d(&funding())
 }
 
 /// The subject of the chain of `n` transactions: the last one's txid.
-pub fn subject(n: usize) -> Hash32 {
+pub(crate) fn subject(n: usize) -> Hash32 {
     let mut prev = funding_root();
     for _ in 1..n {
         prev = sha256d(&spend(&prev, 1));
@@ -74,7 +74,7 @@ pub fn subject(n: usize) -> Hash32 {
 }
 
 /// The chain of `n` transactions as a BEEF V2, written as it is read.
-pub struct ChainSource {
+pub(crate) struct ChainSource {
     n: usize,
     /// The transactions written so far.
     written: usize,
@@ -86,7 +86,7 @@ pub struct ChainSource {
 }
 
 impl ChainSource {
-    pub fn new(n: usize) -> Self {
+    pub(crate) fn new(n: usize) -> Self {
         assert!(n >= 1);
         // The version word, one BUMP (the coinbase shape: one level, the one
         // leaf at offset 0 flagged as a txid), the transaction count.
@@ -107,7 +107,7 @@ impl ChainSource {
     }
 
     /// The source positioned at `offset`: the rest of the same BEEF.
-    pub fn from_offset(n: usize, offset: u64) -> Self {
+    pub(crate) fn from_offset(n: usize, offset: u64) -> Self {
         let mut source = Self::new(n);
         std::io::copy(&mut (&mut source).take(offset), &mut std::io::sink()).unwrap();
         source

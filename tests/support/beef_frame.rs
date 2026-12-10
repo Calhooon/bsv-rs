@@ -12,7 +12,7 @@ use bsv_rs::primitives::Writer;
 use bsv_rs::transaction::{Beef, BeefTx, MerklePath, BEEF_V2};
 
 /// The frame of `bumps` and `entries` at `version`, in the order given.
-pub fn frame(version: u32, bumps: &[MerklePath], entries: &[BeefTx]) -> Vec<u8> {
+pub(crate) fn frame(version: u32, bumps: &[MerklePath], entries: &[BeefTx]) -> Vec<u8> {
     let mut w = Writer::new();
     w.write_u32_le(version);
     w.write_var_int(bumps.len() as u64);
@@ -29,6 +29,6 @@ pub fn frame(version: u32, bumps: &[MerklePath], entries: &[BeefTx]) -> Vec<u8> 
 }
 
 /// A V2 BEEF holding `bumps` and `entries` as given, read from their frame.
-pub fn beef_of(bumps: Vec<MerklePath>, entries: Vec<BeefTx>) -> Beef {
+pub(crate) fn beef_of(bumps: Vec<MerklePath>, entries: Vec<BeefTx>) -> Beef {
     Beef::from_binary(&frame(BEEF_V2, &bumps, &entries)).expect("the frame reads back")
 }

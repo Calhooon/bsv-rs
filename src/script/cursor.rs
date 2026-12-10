@@ -341,6 +341,9 @@ pub(crate) fn push_only(bytes: &[u8]) -> bool {
     test,
     all(feature = "a8-read-in-place", feature = "internal-test-doors")
 ))]
+// The unit tests build it without those features too, where no path reaches
+// it, so the lint is allowed there on this item alone.
+#[cfg_attr(test, allow(unreachable_pub))]
 #[doc(hidden)]
 pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
 
@@ -355,6 +358,9 @@ pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
     test,
     all(feature = "a8-read-in-place", feature = "internal-test-doors")
 ))]
+// The unit tests build it without those features too, where no path reaches
+// it, so the lint is allowed there on this item alone.
+#[cfg_attr(test, allow(unreachable_pub))]
 #[doc(hidden)]
 #[must_use]
 pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
@@ -380,6 +386,9 @@ pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
     test,
     all(feature = "a8-read-in-place", feature = "internal-test-doors")
 ))]
+// The unit tests build it without those features too, where no path reaches
+// it, so the lint is allowed there on this item alone.
+#[cfg_attr(test, allow(unreachable_pub))]
 #[doc(hidden)]
 #[must_use]
 pub fn push_only_for_test(bytes: &[u8]) -> bool {

@@ -34,15 +34,15 @@ const SETTLE: &[u8] = b"SETTLE\r\n\r\n";
 const ATTEMPTS: usize = 3;
 
 /// The timeout a test configures at its door.
-pub const DOOR_TIMEOUT: Duration = Duration::from_millis(500);
+pub(crate) const DOOR_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The margin a call must end inside: forty times the door's timeout, so a
 /// loaded host does not fail a door that is bounded, and a door that is not
 /// bounded fails here and does not hang the suite.
-pub const BOUND: Duration = Duration::from_secs(20);
+pub(crate) const BOUND: Duration = Duration::from_secs(20);
 
 /// The stub's address and its count of requests read whole.
-pub struct BodyStub {
+pub(crate) struct BodyStub {
     pub url: String,
     addr: SocketAddr,
     requests: Arc<AtomicUsize>,
@@ -50,13 +50,13 @@ pub struct BodyStub {
 
 impl BodyStub {
     /// A stub that closes after its twelve bytes of body.
-    pub async fn cut() -> Self {
+    pub(crate) async fn cut() -> Self {
         Self::start(false).await
     }
 
     /// A stub that sends its twelve bytes of body and nothing more, the
     /// connection held open.
-    pub async fn stalled() -> Self {
+    pub(crate) async fn stalled() -> Self {
         Self::start(true).await
     }
 
@@ -128,7 +128,7 @@ impl BodyStub {
 
     /// The requests read whole so far: the count of a call the stub answered
     /// (the cut), which it counted before it answered.
-    pub fn requests(&self) -> usize {
+    pub(crate) fn requests(&self) -> usize {
         self.requests.load(Ordering::SeqCst)
     }
 
@@ -137,7 +137,7 @@ impl BodyStub {
     /// stub's own answer. Every door that called is dropped before this is
     /// asked (a connection a live client holds idle has neither a request nor
     /// a close, and the question would end at [`BOUND`]).
-    pub async fn settled(&self) -> usize {
+    pub(crate) async fn settled(&self) -> usize {
         let asked = async {
             let mut stream = tokio::net::TcpStream::connect(self.addr).await.unwrap();
             stream.write_all(SETTLE).await.unwrap();
@@ -156,7 +156,7 @@ impl BodyStub {
     /// door's timeout and inside [`BOUND`] ([`bounded`]), and the stub read
     /// exactly one request of it, counted after the stub's reads ended. A
     /// call none of whose request reached the stub is made again.
-    pub async fn stalled_once<F, Fut>(&self, what: &str, mut call: F) -> Fut::Output
+    pub(crate) async fn stalled_once<F, Fut>(&self, what: &str, mut call: F) -> Fut::Output
     where
         F: FnMut() -> Fut,
         Fut: Future,
@@ -204,7 +204,7 @@ fn request_read(request: &[u8]) -> bool {
 
 /// `call`'s answer, which must come no earlier than the door's timeout (the
 /// stall was waited out, not refused at once) and inside [`BOUND`].
-pub async fn bounded<F: Future>(what: &str, call: F) -> F::Output {
+pub(crate) async fn bounded<F: Future>(what: &str, call: F) -> F::Output {
     let started = Instant::now();
     let Ok(answer) = tokio::time::timeout(BOUND, call).await else {
         panic!("{what}: no answer within {BOUND:?} of a body that never ends");

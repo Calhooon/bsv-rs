@@ -22,12 +22,12 @@ use bsv_rs::wallet::{
 use bsv_rs::{Error, Result};
 
 /// The recorded case the bench measures; the test checks both.
-pub const CASE: &str = "full";
-pub const CASES: [&str; 2] = ["minimal", "full"];
+pub(crate) const CASE: &str = "full";
+pub(crate) const CASES: [&str; 2] = ["minimal", "full"];
 
 /// One field's codec, in frame order.
 #[derive(Clone, Debug)]
-pub enum Layout {
+pub(crate) enum Layout {
     U8,
     I8,
     Var,
@@ -74,7 +74,7 @@ pub enum Layout {
 
 /// A decoded field, written back by `encode`.
 #[derive(Clone, Debug)]
-pub enum Value {
+pub(crate) enum Value {
     U8(u8),
     I8(i8),
     Var(u64),
@@ -224,7 +224,7 @@ fn read(field: &Layout, r: &mut WireReader<'_>) -> Result<Value> {
 }
 
 /// Reads `bytes` through `layout`; a byte left over is an error.
-pub fn decode(layout: &[Layout], bytes: &[u8]) -> Result<Vec<Value>> {
+pub(crate) fn decode(layout: &[Layout], bytes: &[u8]) -> Result<Vec<Value>> {
     let mut r = WireReader::new(bytes);
     let values = read_all(layout, &mut r)?;
     if !r.is_empty() {
@@ -355,20 +355,20 @@ fn write(value: &Value, w: &mut WireWriter) {
 }
 
 /// Writes `values` back with the same writer calls `decode` read them with.
-pub fn encode(values: &[Value]) -> Vec<u8> {
+pub(crate) fn encode(values: &[Value]) -> Vec<u8> {
     let mut w = WireWriter::new();
     write_all(values, &mut w);
     w.into_bytes()
 }
 
 /// One call's recorded frames: the request and the result, each with its envelope.
-pub struct Frames {
+pub(crate) struct Frames {
     pub request: Vec<u8>,
     pub result: Vec<u8>,
 }
 
 /// The recording `tests/fixtures/wire/<method>.json`, case `case`.
-pub fn frames(call: WalletCall, case: &str) -> Frames {
+pub(crate) fn frames(call: WalletCall, case: &str) -> Frames {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/wire")
         .join(format!("{}.json", call.method_name()));
@@ -387,21 +387,21 @@ pub fn frames(call: WalletCall, case: &str) -> Frames {
 }
 
 /// The 28 calls by code.
-pub fn calls() -> Vec<WalletCall> {
+pub(crate) fn calls() -> Vec<WalletCall> {
     (1..=28)
         .map(|code| WalletCall::try_from(code).expect("call code"))
         .collect()
 }
 
 /// The request frame: the call code, the originator, the arguments.
-pub fn request_layout(call: WalletCall) -> Vec<Layout> {
+pub(crate) fn request_layout(call: WalletCall) -> Vec<Layout> {
     let mut out = vec![Layout::U8, Layout::Originator];
     out.extend(request_args(call));
     out
 }
 
 /// The result frame: the success byte, then the result's fields.
-pub fn result_layout(call: WalletCall) -> Vec<Layout> {
+pub(crate) fn result_layout(call: WalletCall) -> Vec<Layout> {
     let mut out = vec![Layout::U8];
     out.extend(result_fields(call));
     out
@@ -409,7 +409,7 @@ pub fn result_layout(call: WalletCall) -> Vec<Layout> {
 
 /// An error frame: the code, the message behind its length, the stack behind
 /// its length (the recorded minimal verdicts of #197: a false verdict).
-pub fn error_layout() -> Vec<Layout> {
+pub(crate) fn error_layout() -> Vec<Layout> {
     vec![Layout::U8, Layout::Str, Layout::Blob]
 }
 

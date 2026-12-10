@@ -6,7 +6,7 @@ use serde_json::Value;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Case {
+pub(crate) struct Case {
     pub name: String,
     pub group: String,
     pub call: String,
@@ -21,7 +21,7 @@ pub struct Case {
 }
 
 #[derive(Deserialize)]
-pub struct Expansion {
+pub(crate) struct Expansion {
     marker: String,
     length: usize,
     #[serde(default)]
@@ -30,7 +30,7 @@ pub struct Expansion {
 }
 
 impl Case {
-    pub fn body(&self) -> String {
+    pub(crate) fn body(&self) -> String {
         match &self.expansion {
             Some(e) => {
                 let expanded = if e.array {
@@ -45,7 +45,7 @@ impl Case {
     }
 }
 
-pub fn cases() -> Vec<Case> {
+pub(crate) fn cases() -> Vec<Case> {
     #[derive(Deserialize)]
     struct Vector {
         source: String,
@@ -59,7 +59,7 @@ pub fn cases() -> Vec<Case> {
     vector.cases
 }
 
-pub async fn invoke(wallet: &HttpWalletJson, c: &Case) -> Result<(), Error> {
+pub(crate) async fn invoke(wallet: &HttpWalletJson, c: &Case) -> Result<(), Error> {
     macro_rules! call {
         ($name:ident) => {
             wallet

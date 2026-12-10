@@ -11,24 +11,24 @@
 //! since step 6) to it.
 #![allow(dead_code)]
 
-pub const OP_PUSHDATA1: u8 = 0x4c;
-pub const OP_PUSHDATA2: u8 = 0x4d;
-pub const OP_PUSHDATA4: u8 = 0x4e;
-pub const OP_IF: u8 = 0x63;
-pub const OP_NOTIF: u8 = 0x64;
-pub const OP_VERIF: u8 = 0x65;
-pub const OP_VERNOTIF: u8 = 0x66;
-pub const OP_ENDIF: u8 = 0x68;
-pub const OP_RETURN: u8 = 0x6a;
+pub(crate) const OP_PUSHDATA1: u8 = 0x4c;
+pub(crate) const OP_PUSHDATA2: u8 = 0x4d;
+pub(crate) const OP_PUSHDATA4: u8 = 0x4e;
+pub(crate) const OP_IF: u8 = 0x63;
+pub(crate) const OP_NOTIF: u8 = 0x64;
+pub(crate) const OP_VERIF: u8 = 0x65;
+pub(crate) const OP_VERNOTIF: u8 = 0x66;
+pub(crate) const OP_ENDIF: u8 = 0x68;
+pub(crate) const OP_RETURN: u8 = 0x6a;
 
 /// One chunk as the parse yields it.
-pub type OpData = (u8, Option<Vec<u8>>);
+pub(crate) type OpData = (u8, Option<Vec<u8>>);
 
 /// A decline's figures: the budget and the header memory asked for.
-pub type Decline = (u64, u64);
+pub(crate) type Decline = (u64, u64);
 
 /// The end of a push of `len` bytes at `pos`, clamped to the script.
-pub fn clamp(length: usize, pos: usize, len: usize) -> usize {
+pub(crate) fn clamp(length: usize, pos: usize, len: usize) -> usize {
     pos.saturating_add(len).min(length)
 }
 
@@ -36,7 +36,7 @@ pub fn clamp(length: usize, pos: usize, len: usize) -> usize {
 /// `src/script/chunk_budget.rs` at `5b3fddd41`), arm for arm: the chunks
 /// parsed, and the decline when a chunk's header would cross `budget`
 /// (`unit` bytes a chunk, charged before the chunk is built).
-pub fn oracle_parse(
+pub(crate) fn oracle_parse(
     bytes: &[u8],
     fold: bool,
     budget: usize,
@@ -128,7 +128,7 @@ pub fn oracle_parse(
 
 /// `truncated_push_index` as it stood before #601 step 6 (`src/script/script.rs`
 /// at `5b3fddd41`), arm for arm.
-pub fn oracle_truncated(bytes: &[u8]) -> Option<usize> {
+pub(crate) fn oracle_truncated(bytes: &[u8]) -> Option<usize> {
     let length = bytes.len();
     let overflows = |pos: usize, declared: usize| declared > length.saturating_sub(pos);
     let mut pos = 0;

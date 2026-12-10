@@ -10,7 +10,7 @@ use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 use bsv_rs::wallet::{CreateActionOptions, SignActionArgs};
 use serde_json::{json, Map, Value};
 
-pub fn signature_requests(args: &[bsv_rs::wallet::CreateSignatureArgs]) -> Value {
+pub(crate) fn signature_requests(args: &[bsv_rs::wallet::CreateSignatureArgs]) -> Value {
     Value::Array(args.iter().map(|a| {
         let mut request = json!({
             "protocolID": [a.protocol_id.security_level as u8, a.protocol_id.protocol_name],
@@ -23,7 +23,7 @@ pub fn signature_requests(args: &[bsv_rs::wallet::CreateSignatureArgs]) -> Value
     }).collect())
 }
 
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/vectors/signaction_reference_326.json"
@@ -33,7 +33,7 @@ pub fn vector() -> Value {
 }
 
 /// A token's source: one made-up input, output 0 the token.
-pub fn source_of(lock: &[u8], satoshis: u64) -> Transaction {
+pub(crate) fn source_of(lock: &[u8], satoshis: u64) -> Transaction {
     let mut tx = Transaction::new();
     let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
@@ -69,7 +69,7 @@ fn sorted_keys(v: &Value) -> Vec<String> {
 /// the text the wallet answered, the members and the spend indexes the
 /// reference's, each spend's unlocking script aside; the options the
 /// reference's rule applied to each side's own createAction.
-pub fn assert_reference_sign_metadata(
+pub(crate) fn assert_reference_sign_metadata(
     name: &str,
     case: &Value,
     ours: &SignActionArgs,
@@ -152,7 +152,7 @@ pub fn assert_reference_sign_metadata(
 }
 
 /// Compare signatures as well when both wallets spend the recorded transaction.
-pub fn assert_reference_sign(
+pub(crate) fn assert_reference_sign(
     name: &str,
     case: &Value,
     ours: &SignActionArgs,

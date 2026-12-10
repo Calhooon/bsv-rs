@@ -16,13 +16,13 @@ use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::{Beef, MerklePath, Transaction, TransactionInput, TransactionOutput};
 
 /// The height the one BUMP of a fixture proves its funding transaction at.
-pub const HEIGHT: u64 = 800_000;
+pub(crate) const HEIGHT: u64 = 800_000;
 /// The transactions of a `bytes` or `outputs` fixture, at every size.
-pub const FIXED_TRANSACTIONS: usize = 1_000;
+pub(crate) const FIXED_TRANSACTIONS: usize = 1_000;
 
 /// What grows with a fixture's size.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Family {
+pub(crate) enum Family {
     /// The count of 1 KB links.
     Count,
     /// The unlocking push of each of [`FIXED_TRANSACTIONS`] transactions.
@@ -32,9 +32,9 @@ pub enum Family {
 }
 
 impl Family {
-    pub const ALL: [Family; 3] = [Family::Count, Family::Bytes, Family::Outputs];
+    pub(crate) const ALL: [Family; 3] = [Family::Count, Family::Bytes, Family::Outputs];
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Family::Count => "count",
             Family::Bytes => "bytes",
@@ -98,7 +98,7 @@ fn transaction(family: Family, previous: String, grown: usize) -> Transaction {
 }
 
 /// The directory the fixtures are written to, outside the checkout.
-pub fn fixtures_dir() -> PathBuf {
+pub(crate) fn fixtures_dir() -> PathBuf {
     let base = std::env::var_os("BSV_BENCH_ARTIFACT_DIR")
         .or_else(|| std::env::var_os("CARGO_TARGET_DIR"))
         .or_else(|| std::env::var_os("TMPDIR"))
@@ -110,14 +110,14 @@ pub fn fixtures_dir() -> PathBuf {
 
 /// A fixture as written: the root its one BUMP computes, the count of its
 /// transactions and the bytes of the largest of them.
-pub struct Fixture {
+pub(crate) struct Fixture {
     pub root: [u8; 32],
     pub transactions: usize,
     pub largest_element: usize,
 }
 
 /// Writes the fixture of `family` at `path`, `bytes` long to the byte.
-pub fn build_fixture(family: Family, path: &Path, bytes: usize) -> Fixture {
+pub(crate) fn build_fixture(family: Family, path: &Path, bytes: usize) -> Fixture {
     // One BUMP and a chain of transactions, all written by Beef. Neither
     // fixture construction nor a resident byte vector is timed.
     let count = family.transactions(bytes);

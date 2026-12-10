@@ -43,7 +43,7 @@ fn hex_in_json(value: &serde_json::Value, out: &mut Vec<Vec<u8>>) {
 }
 
 /// Each seed's name (the file, and the string's index in it) and bytes.
-pub fn seeds() -> Vec<(String, Vec<u8>)> {
+pub(crate) fn seeds() -> Vec<(String, Vec<u8>)> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut seeds: Vec<(String, Vec<u8>)> = Vec::new();
     for dir in [

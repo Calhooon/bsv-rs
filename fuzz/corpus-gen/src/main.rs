@@ -954,7 +954,7 @@ fn main() {
 /// of `fuzz_script_spend`, one per family, the others under `rest`). The gate
 /// `tests/fuzz_corpus_regenerates_802.rs` calls it with no sibling and holds
 /// the checked-in corpus to what it writes.
-pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&Path>) {
+pub(crate) fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&Path>) {
     assert_eq!(ROOT.get_or_init(|| tree.to_path_buf()), tree);
     beef_corpora(base);
     wallet_corpora(base);

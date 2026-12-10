@@ -166,6 +166,11 @@ tracing = { version = "0.1", default-features = false, optional = true }
 [lints.rust]
 # no `unsafe` in the crate (#135)
 unsafe_code = "forbid"
+# a `pub` item is one a caller outside its crate can reach: an item only its crate uses is
+# written `pub(crate)` or `pub(super)`, in the library, its unit tests, the tests, the benches
+# and the examples alike, so every `pub` item of the library is a line of
+# `docs/public-surface.txt` (#1331, #1336)
+unreachable_pub = "deny"
 # `cfg(fuzzing)`, cargo-fuzz's: `Beef::merge_snapshot_oracle` for `fuzz_beef_parser` (#621)
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 # every public item says what it is (#135)

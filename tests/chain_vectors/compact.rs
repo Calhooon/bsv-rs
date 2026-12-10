@@ -1,6 +1,6 @@
 // Rust transcriptions at the sibling@50d437b node pin.
 // bitcoin-sv@6504a3af src/test/arith_uint256_tests.cpp:501-538.
-pub const SET_COMPACT: [(u32, bool, bool, &str); 14] = [
+pub(crate) const SET_COMPACT: [(u32, bool, bool, &str); 14] = [
     (0x00123456, false, false, "0"),
     (0x01123456, false, false, "12"),
     (0x02123456, false, false, "1234"),
@@ -38,7 +38,7 @@ pub const SET_COMPACT: [(u32, bool, bool, &str); 14] = [
 ];
 // bitcoin-sv@6504a3af src/test/arith_uint256_tests.cpp:540-703.
 // Includes the design probe's repeated zero regression row.
-pub const GET_COMPACT: [(u32, u32, bool, bool, bool); 21] = [
+pub(crate) const GET_COMPACT: [(u32, u32, bool, bool, bool); 21] = [
     (0, 0, false, false, false),
     (0x00123456, 0, false, false, false),
     (0x01003456, 0, false, false, false),

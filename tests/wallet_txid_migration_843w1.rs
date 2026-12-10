@@ -204,11 +204,16 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
         use bsv_rs::transaction::Txid;
         use serde::{Deserialize, Deserializer, Serializer};
 
-        pub fn serialize<S: Serializer>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error> {
+        pub(crate) fn serialize<S: Serializer>(
+            txid: &Txid,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
             serializer.collect_str(txid)
         }
 
-        pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Txid, D::Error> {
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Txid, D::Error> {
             String::deserialize(deserializer)?
                 .parse()
                 .map_err(serde::de::Error::custom)
@@ -219,11 +224,14 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
     mod my_hex {
         use serde::{Deserialize, Deserializer, Serializer};
 
-        pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        pub(crate) fn serialize<S: Serializer>(
+            bytes: &[u8],
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
             serializer.serialize_str(&hex::encode(bytes))
         }
 
-        pub fn deserialize<'de, D: Deserializer<'de>>(
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
             deserializer: D,
         ) -> Result<Vec<u8>, D::Error> {
             hex::decode(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
@@ -232,7 +240,7 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
     mod my_hex_option {
         use serde::{Deserialize, Deserializer, Serializer};
 
-        pub fn serialize<S: Serializer>(
+        pub(crate) fn serialize<S: Serializer>(
             bytes: &Option<Vec<u8>>,
             serializer: S,
         ) -> Result<S::Ok, S::Error> {
@@ -242,7 +250,7 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
             }
         }
 
-        pub fn deserialize<'de, D: Deserializer<'de>>(
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
             deserializer: D,
         ) -> Result<Option<Vec<u8>>, D::Error> {
             Option::<String>::deserialize(deserializer)?
@@ -254,7 +262,7 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
         use bsv_rs::transaction::Txid;
         use serde::{Deserialize, Deserializer, Serializer};
 
-        pub fn serialize<S: Serializer>(
+        pub(crate) fn serialize<S: Serializer>(
             txids: &Option<Vec<Txid>>,
             serializer: S,
         ) -> Result<S::Ok, S::Error> {
@@ -264,7 +272,7 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
             }
         }
 
-        pub fn deserialize<'de, D: Deserializer<'de>>(
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
             deserializer: D,
         ) -> Result<Option<Vec<Txid>>, D::Error> {
             Option::<Vec<String>>::deserialize(deserializer)?

@@ -4,14 +4,14 @@ use bsv_rs::primitives::PrivateKey;
 use bsv_rs::wallet::*;
 use bsv_rs::{Error, Result};
 
-pub struct TestWallet {
+pub(crate) struct TestWallet {
     pub inner: ProtoWallet,
     pub answering: bool,
     pub failure: Option<Error>,
 }
 
 impl TestWallet {
-    pub fn new(key: PrivateKey, answering: bool) -> Self {
+    pub(crate) fn new(key: PrivateKey, answering: bool) -> Self {
         Self {
             inner: ProtoWallet::new(Some(key)),
             answering,

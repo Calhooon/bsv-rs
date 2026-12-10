@@ -11,15 +11,15 @@ use bsv_rs::script::LockingScript;
 use bsv_rs::wallet::{Protocol, SecurityLevel};
 use serde_json::Value;
 
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../vectors/registry_token_fields_543.json")).unwrap()
 }
 
-pub fn cases(group: &str) -> Vec<Value> {
+pub(crate) fn cases(group: &str) -> Vec<Value> {
     vector()[group].as_array().unwrap().clone()
 }
 
-pub fn definition_type(case: &Value) -> DefinitionType {
+pub(crate) fn definition_type(case: &Value) -> DefinitionType {
     match case["definition_type"].as_str().unwrap() {
         "basket" => DefinitionType::Basket,
         "protocol" => DefinitionType::Protocol,
@@ -27,12 +27,12 @@ pub fn definition_type(case: &Value) -> DefinitionType {
     }
 }
 
-pub fn script(case: &Value) -> LockingScript {
+pub(crate) fn script(case: &Value) -> LockingScript {
     LockingScript::from_hex(case["script"].as_str().unwrap()).unwrap()
 }
 
 /// The data fields the reference wrote, as bytes.
-pub fn fields(case: &Value) -> Vec<Vec<u8>> {
+pub(crate) fn fields(case: &Value) -> Vec<Vec<u8>> {
     case["fields"]
         .as_array()
         .unwrap()
@@ -42,7 +42,7 @@ pub fn fields(case: &Value) -> Vec<Vec<u8>> {
 }
 
 /// The definition the reference's `registerDefinition` was given.
-pub fn definition(case: &Value) -> DefinitionData {
+pub(crate) fn definition(case: &Value) -> DefinitionData {
     let d = &case["definition"];
     let text = |key: &str| d[key].as_str().unwrap().to_string();
     match definition_type(case) {

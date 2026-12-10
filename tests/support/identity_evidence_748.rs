@@ -16,12 +16,12 @@ use super::sdk::transaction::{
 use serde_json::Value;
 
 /// The vector.
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../vectors/identity_evidence_748.json")).unwrap()
 }
 
 /// The vector's shape `name`.
-pub fn case(name: &str) -> Value {
+pub(crate) fn case(name: &str) -> Value {
     vector()["shapes"]
         .as_array()
         .unwrap()
@@ -67,7 +67,7 @@ fn merge_proven(beef: &mut Beef, tx: &Transaction) {
 }
 
 /// A shape's BEEF, its subject and the transactions under it.
-pub struct Built {
+pub(crate) struct Built {
     /// The bytes.
     pub beef: Vec<u8>,
     /// The subject's txid.
@@ -83,7 +83,7 @@ pub struct Built {
 }
 
 /// The vector's shape `name`.
-pub fn build(name: &str) -> Built {
+pub(crate) fn build(name: &str) -> Built {
     match name {
         "shared_unproven_grandparent" => {
             // GG's one output of 2 satoshis, G's two of 1.

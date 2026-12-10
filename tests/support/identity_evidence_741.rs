@@ -14,12 +14,12 @@ use super::sdk::transaction::{
 use serde_json::Value;
 
 /// The vector.
-pub fn vector() -> Value {
+pub(crate) fn vector() -> Value {
     serde_json::from_str(include_str!("../vectors/identity_evidence_741.json")).unwrap()
 }
 
 /// The vector's shape `name`.
-pub fn case(name: &str) -> Value {
+pub(crate) fn case(name: &str) -> Value {
     vector()["shapes"]
         .as_array()
         .unwrap()
@@ -50,7 +50,7 @@ fn input(txid: &str, vout: u32) -> TransactionInput {
 }
 
 /// A shape's BEEF, its subject and the three transactions under it.
-pub struct Built {
+pub(crate) struct Built {
     /// The bytes.
     pub beef: Vec<u8>,
     /// The subject's txid.
@@ -65,7 +65,7 @@ pub struct Built {
 
 /// The vector's shape `name`: P1 of the vector's `p1_inputs`, P2 of the
 /// shape's `size`.
-pub fn build(name: &str) -> Built {
+pub(crate) fn build(name: &str) -> Built {
     let p1 = vector()["p1_inputs"].as_u64().unwrap() as usize;
     let p2 = case(name)["size"].as_u64().unwrap() as usize;
     two_branches(p1, p2)

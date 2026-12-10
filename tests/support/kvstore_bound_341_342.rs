@@ -37,12 +37,12 @@ impl OverlayLookupFacilitator for Lookup {
     }
 }
 
-pub enum Store {
+pub(crate) enum Store {
     Global(GlobalKVStore<Counting>),
     Local(LocalKVStore<Counting>),
 }
 impl Store {
-    pub async fn set(&self, value: &str) -> bsv_rs::Result<String> {
+    pub(crate) async fn set(&self, value: &str) -> bsv_rs::Result<String> {
         match self {
             Self::Global(store) => {
                 store
@@ -56,7 +56,7 @@ impl Store {
             Self::Local(store) => store.set("alpha", value, None).await,
         }
     }
-    pub async fn remove(&self) -> bsv_rs::Result<()> {
+    pub(crate) async fn remove(&self) -> bsv_rs::Result<()> {
         match self {
             Self::Global(store) => store.remove("alpha", None).await.map(|_| ()),
             Self::Local(store) => store.remove("alpha", None).await.map(|_| ()),
@@ -64,7 +64,7 @@ impl Store {
     }
 }
 
-pub fn source(lock: &[u8], value: u64) -> Transaction {
+pub(crate) fn source(lock: &[u8], value: u64) -> Transaction {
     let mut tx = Transaction::new();
     tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
@@ -76,11 +76,11 @@ pub fn source(lock: &[u8], value: u64) -> Transaction {
     tx
 }
 
-pub async fn setup(global: bool, config: KVStoreConfig) -> (Store, Counting) {
+pub(crate) async fn setup(global: bool, config: KVStoreConfig) -> (Store, Counting) {
     setup_with_options(global, config, None).await
 }
 
-pub async fn setup_with_options(
+pub(crate) async fn setup_with_options(
     global: bool,
     config: KVStoreConfig,
     options: Option<(bool, bool)>,
@@ -152,12 +152,12 @@ pub async fn setup_with_options(
     (store, wallet)
 }
 
-pub fn vector() -> serde_json::Value {
+pub(crate) fn vector() -> serde_json::Value {
     serde_json::from_str(include_str!("../vectors/kvstore_bound_action_341_342.json")).unwrap()
 }
 
 // #470 adds local action context around the same bound-action refusal.
-pub fn inner_bound_error(error: bsv_rs::Error) -> bsv_rs::Error {
+pub(crate) fn inner_bound_error(error: bsv_rs::Error) -> bsv_rs::Error {
     match error {
         bsv_rs::Error::KvStoreLocalError(message) => bsv_rs::Error::KvStoreError(
             message
@@ -171,7 +171,7 @@ pub fn inner_bound_error(error: bsv_rs::Error) -> bsv_rs::Error {
     }
 }
 
-pub fn assert_options(wallet: &Counting, global: bool, operation: &str, mode: &str) {
+pub(crate) fn assert_options(wallet: &Counting, global: bool, operation: &str, mode: &str) {
     let fixture = vector();
     let kind = if global { "global" } else { "local" };
     let case = &fixture[mode][kind][operation];

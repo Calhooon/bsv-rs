@@ -108,7 +108,9 @@
 // an item only the crate uses is written `pub(super)` or `pub(crate)`, so
 // every `pub` item is a line of `docs/public-surface.txt` a caller sees, held
 // to its budget by `tests/arch_public_surface_budget_1331.rs` (#1331). The
-// unit tests' own items (`cfg(test)`) are outside the lint.
+// lint is denied in every target by `Cargo.toml`'s `[lints.rust]` (#1336);
+// this attribute stays, as the crate root's attributes are a line of the
+// surface's text, which the lint's adoption leaves as it was.
 #![cfg_attr(not(test), deny(unreachable_pub))]
 
 // Error types (shared across modules)

@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a well-formed pin reads as through [`masked`].
-pub const PIN: &str = "@PINNED_COMMIT";
+pub(crate) const PIN: &str = "@PINNED_COMMIT";
 
 /// The length of the commit id at `text[at..]` followed by ` # ` and a version, or `None`.
 fn pin_at(text: &str, at: usize) -> Option<usize> {
@@ -39,7 +39,7 @@ fn pin_at(text: &str, at: usize) -> Option<usize> {
 }
 
 /// `text` with every `@<40 lower-case hex> # v<version>` written [`PIN`].
-pub fn masked(text: &str) -> String {
+pub(crate) fn masked(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = 0;
     let mut from = 0;
@@ -62,7 +62,7 @@ pub fn masked(text: &str) -> String {
 /// Every `uses:` value of a workflow's text naming an action of another repository
 /// (`owner/repo[/path]@ref ...`), its comment kept: a local action (`./`) and a container
 /// (`docker://`) are not named.
-pub fn external_uses(text: &str) -> Vec<String> {
+pub(crate) fn external_uses(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let t = l.trim_start();
@@ -79,7 +79,9 @@ pub fn external_uses(text: &str) -> Vec<String> {
 /// each `uses:` value that is no well-formed pin, with its file. An action is its repository
 /// (`owner/repo`, the part before a third `/`): two steps of one repository
 /// (`github/codeql-action/init` and `github/codeql-action/analyze`) are one action.
-pub fn pins(files: &[(String, String)]) -> (BTreeMap<String, BTreeSet<String>>, Vec<String>) {
+pub(crate) fn pins(
+    files: &[(String, String)],
+) -> (BTreeMap<String, BTreeSet<String>>, Vec<String>) {
     let mut by_action: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut malformed = Vec::new();
     for (name, text) in files {

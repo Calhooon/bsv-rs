@@ -182,7 +182,7 @@ fn node_script_door(input: &Value) -> Option<Result<(), String>> {
 }
 
 #[derive(Default)]
-pub struct DoorCensus {
+pub(crate) struct DoorCensus {
     pub scripts: usize,
     pub inputs: usize,
     pub not_expressed: Vec<String>,
@@ -229,7 +229,7 @@ fn node_transaction_door(id: &str, input: &Value, census: &mut DoorCensus) {
 }
 
 /// Runs every vector of the corpus file through the door beside its runner.
-pub fn door_census(vectors: &[Value]) -> DoorCensus {
+pub(crate) fn door_census(vectors: &[Value]) -> DoorCensus {
     let mut census = DoorCensus::default();
     for vector in vectors {
         let id = s(vector, "id");

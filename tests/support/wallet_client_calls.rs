@@ -41,20 +41,20 @@ const CALLS: [(&str, &str); 28] = [
     ("get_version", "get_version"),
 ];
 
-pub fn from<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
+pub(crate) fn from<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
     serde_json::from_value(value).unwrap()
 }
 
-pub fn key(n: u8) -> bsv_rs::primitives::PublicKey {
+pub(crate) fn key(n: u8) -> bsv_rs::primitives::PublicKey {
     PrivateKey::from_bytes(&[n; 32]).unwrap().public_key()
 }
 
-pub fn protocol() -> Protocol {
+pub(crate) fn protocol() -> Protocol {
     Protocol::new(SecurityLevel::App, "client instance")
 }
 
 /// Calls all 28 methods through the public inherent surface.
-pub async fn call_every_method(client: &mut WalletClient) {
+pub(crate) async fn call_every_method(client: &mut WalletClient) {
     keys(client).await;
     signatures(client).await;
     linkage(client).await;
@@ -63,7 +63,7 @@ pub async fn call_every_method(client: &mut WalletClient) {
     discovery_and_status(client).await;
 }
 
-pub fn received() -> Vec<&'static str> {
+pub(crate) fn received() -> Vec<&'static str> {
     CALLS.iter().map(|(_, method)| *method).collect()
 }
 async fn keys(client: &mut WalletClient) {

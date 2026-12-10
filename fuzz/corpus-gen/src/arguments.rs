@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 /// What `--help` prints.
-pub const USAGE: &str = "\
+pub(crate) const USAGE: &str = "\
 corpus-gen: writes the fuzz targets' seed corpora from the tree's own vectors
 
 usage: cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- [OPTIONS]
@@ -26,7 +26,7 @@ A folder to write that begins with `-` is refused: write ./-name to mean one.";
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Command {
+pub(crate) enum Command {
     /// Print [`USAGE`] and write nothing.
     Help,
     /// Print the census of the recorded wallet arguments and write nothing.
@@ -43,7 +43,7 @@ pub enum Command {
 
 /// Reads the arguments after the program's name; `Err` holds the words of a
 /// refusal, and nothing has been written.
-pub fn read(args: &[String]) -> Result<Command, String> {
+pub(crate) fn read(args: &[String]) -> Result<Command, String> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         return Ok(Command::Help);
     }

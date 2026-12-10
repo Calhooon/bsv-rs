@@ -320,7 +320,7 @@ async fn error_frames() -> Vec<Value> {
     entries
 }
 
-pub async fn record(suite: &mut Suite) {
+pub(crate) async fn record(suite: &mut Suite) {
     for call in calls() {
         let mut entries = Vec::new();
         for case in cases::cases(call) {

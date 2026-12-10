@@ -1,3 +1,3 @@
 //! Transaction module tests.
 
-pub mod vectors;
+pub(crate) mod vectors;

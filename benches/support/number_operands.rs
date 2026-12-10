@@ -8,11 +8,11 @@ use bsv_rs::primitives::BigNumber;
 use num_bigint::{BigInt, Sign};
 
 /// The two seeds of a row: the left operand's, then the right's.
-pub const SEEDS: [u64; 2] = [0x9e37_79b9_7f4a_7c15, 0xdead_beef_cafe_f00d];
+pub(crate) const SEEDS: [u64; 2] = [0x9e37_79b9_7f4a_7c15, 0xdead_beef_cafe_f00d];
 
 /// `n` bytes from xorshift64 started at `seed`, most significant byte first, that byte's
 /// `0x40` set and `0x80` clear.
-pub fn big_endian(seed: u64, n: usize) -> Vec<u8> {
+pub(crate) fn big_endian(seed: u64, n: usize) -> Vec<u8> {
     assert!(n > 0, "an operand has at least one byte");
     let mut state = seed;
     let mut bytes = Vec::with_capacity(n);
@@ -28,18 +28,18 @@ pub fn big_endian(seed: u64, n: usize) -> Vec<u8> {
 }
 
 /// The same bytes least significant first: a script number's order.
-pub fn little_endian(seed: u64, n: usize) -> Vec<u8> {
+pub(crate) fn little_endian(seed: u64, n: usize) -> Vec<u8> {
     let mut bytes = big_endian(seed, n);
     bytes.reverse();
     bytes
 }
 
 /// The operand as `num-bigint` holds it (the oracle's side of a pair).
-pub fn oracle(seed: u64, n: usize) -> BigInt {
+pub(crate) fn oracle(seed: u64, n: usize) -> BigInt {
     BigInt::from_bytes_be(Sign::Plus, &big_endian(seed, n))
 }
 
 /// The operand as this crate's `BigNumber` holds it (the engine's side of a pair).
-pub fn engine(seed: u64, n: usize) -> BigNumber {
+pub(crate) fn engine(seed: u64, n: usize) -> BigNumber {
     BigNumber::from_bytes_be(&big_endian(seed, n))
 }

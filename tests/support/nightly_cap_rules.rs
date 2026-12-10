@@ -12,12 +12,12 @@ use std::path::PathBuf;
 
 /// A workflow's text put in its file's place on one thread (#909).
 #[path = "grown_909.rs"]
-pub mod grown;
+pub(crate) mod grown;
 
 /// A dispatch outside the nightly whose workflow a trigger other than a hand act starts:
 /// `(file, job, dispatched, reason)`. The rule refuses one missing here and an entry the
 /// workflows no longer carry.
-pub const STATED: [(&str, &str, &str, &str); 8] = [
+pub(crate) const STATED: [(&str, &str, &str, &str); 8] = [
     (
         "docs.yml",
         "release-checks",
@@ -84,13 +84,13 @@ pub const STATED: [(&str, &str, &str, &str); 8] = [
     ),
 ];
 
-pub fn root() -> PathBuf {
+pub(crate) fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 /// Every workflow's file name and text (CRLF read as LF), sorted by name; a text
 /// `grown::growing` put in a file's place on this thread is read for it (#909).
-pub fn workflows() -> Vec<(String, String)> {
+pub(crate) fn workflows() -> Vec<(String, String)> {
     let dir = root().join(".github/workflows");
     let mut out: Vec<(String, String)> = fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
@@ -114,7 +114,7 @@ pub fn workflows() -> Vec<(String, String)> {
     out
 }
 
-pub fn text_of<'a>(workflows: &'a [(String, String)], file: &str) -> &'a str {
+pub(crate) fn text_of<'a>(workflows: &'a [(String, String)], file: &str) -> &'a str {
     workflows
         .iter()
         .find(|(name, _)| name == file)
@@ -123,7 +123,7 @@ pub fn text_of<'a>(workflows: &'a [(String, String)], file: &str) -> &'a str {
 }
 
 /// The keys at two spaces under the top-level `key:`, each with the lines under it.
-pub fn block<'a>(text: &'a str, key: &str) -> Vec<(String, Vec<&'a str>)> {
+pub(crate) fn block<'a>(text: &'a str, key: &str) -> Vec<(String, Vec<&'a str>)> {
     let mut out: Vec<(String, Vec<&str>)> = Vec::new();
     let mut inside = false;
     for line in text.lines() {
@@ -143,7 +143,7 @@ pub fn block<'a>(text: &'a str, key: &str) -> Vec<(String, Vec<&'a str>)> {
 
 /// A job's value at four spaces (`needs`, `if`, `timeout-minutes`, `uses`); a step's key,
 /// at six or more, is not read.
-pub fn field<'a>(lines: &[&'a str], name: &str) -> Option<&'a str> {
+pub(crate) fn field<'a>(lines: &[&'a str], name: &str) -> Option<&'a str> {
     lines
         .iter()
         .filter(|line| line.starts_with("    ") && !line.starts_with("     "))
@@ -151,7 +151,7 @@ pub fn field<'a>(lines: &[&'a str], name: &str) -> Option<&'a str> {
         .map(str::trim)
 }
 
-pub fn needs_of(lines: &[&str]) -> Vec<String> {
+pub(crate) fn needs_of(lines: &[&str]) -> Vec<String> {
     let value = field(lines, "needs").unwrap_or("");
     value
         .trim_matches(|c| c == '[' || c == ']')
@@ -163,7 +163,7 @@ pub fn needs_of(lines: &[&str]) -> Vec<String> {
 }
 
 /// A job's code: its lines without comments, trimmed, a `\` continuation joined to the next.
-pub fn code(lines: &[&str]) -> Vec<String> {
+pub(crate) fn code(lines: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut open = false;
     for line in lines.iter().map(|line| line.trim()) {
@@ -182,7 +182,7 @@ pub fn code(lines: &[&str]) -> Vec<String> {
 
 /// The text after `needle` where it stands at a command position: the line's start (after
 /// `- `, `run:`), or after `&&`, `||`, `;`, `|`, `$(`, `then`, `do`; never inside an `echo`.
-pub fn invoked<'a>(line: &'a str, needle: &str) -> Option<&'a str> {
+pub(crate) fn invoked<'a>(line: &'a str, needle: &str) -> Option<&'a str> {
     let (before, after) = line.split_once(needle)?;
     let before = before.trim_start_matches("- ").trim_start();
     let before = before.strip_prefix("run:").unwrap_or(before).trim();
@@ -194,7 +194,7 @@ pub fn invoked<'a>(line: &'a str, needle: &str) -> Option<&'a str> {
 }
 
 /// A line's commands: split at `&&`, `||`, `;`, each trimmed of `- `, `run:`, `export `.
-pub fn commands(line: &str) -> Vec<&str> {
+pub(crate) fn commands(line: &str) -> Vec<&str> {
     line.split(';')
         .flat_map(|part| part.split("&&"))
         .flat_map(|part| part.split("||"))
@@ -209,7 +209,7 @@ pub fn commands(line: &str) -> Vec<&str> {
 /// The one literal value a job gives the variable `name` (a shell `NAME=value` at a command's
 /// start, or a step's `env:` key `NAME: value`); none when it is unassigned, assigned twice
 /// with other values, or assigned an expression (`$`, `${{ }}`): such a name is unreadable.
-pub fn assigned(lines: &[&str], name: &str) -> Option<String> {
+pub(crate) fn assigned(lines: &[&str], name: &str) -> Option<String> {
     let mut values: Vec<String> = Vec::new();
     for line in code(lines) {
         for command in commands(&line) {
@@ -235,7 +235,7 @@ pub fn assigned(lines: &[&str], name: &str) -> Option<String> {
 
 /// `target` read through the job's assignment when it is a variable (`$WF`, `${WF}`); kept
 /// as written (beginning `$`, so unreadable) when the job gives it no one literal value.
-pub fn resolved(lines: &[&str], target: String) -> String {
+pub(crate) fn resolved(lines: &[&str], target: String) -> String {
     let Some(name) = target.strip_prefix('$') else {
         return target;
     };
@@ -245,7 +245,7 @@ pub fn resolved(lines: &[&str], target: String) -> String {
 
 /// The workflows a job dispatches or calls, by file name, a variable read through its
 /// assignment (a dispatch whose file is unreadable keeps its text: it is still a dispatch).
-pub fn dispatches(lines: &[&str]) -> Vec<String> {
+pub(crate) fn dispatches(lines: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     for line in code(lines) {
         let word = |rest: &str| {
@@ -277,7 +277,7 @@ pub fn dispatches(lines: &[&str]) -> Vec<String> {
 }
 
 /// A job runs mutants or fuzzes (from a line that is not a comment).
-pub fn runs_heavy(lines: &[&str]) -> bool {
+pub(crate) fn runs_heavy(lines: &[&str]) -> bool {
     code(lines).iter().any(|line| {
         line.contains("nightly_mutants.py run")
             || line.contains("cargo fuzz run")
@@ -285,12 +285,12 @@ pub fn runs_heavy(lines: &[&str]) -> bool {
     })
 }
 
-pub fn heavy(lines: &[&str]) -> bool {
+pub(crate) fn heavy(lines: &[&str]) -> bool {
     runs_heavy(lines) || !dispatches(lines).is_empty()
 }
 
 /// Whether `job` reaches `ancestor` by `needs:`.
-pub fn after(graph: &[(String, Vec<String>)], job: &str, ancestor: &str) -> bool {
+pub(crate) fn after(graph: &[(String, Vec<String>)], job: &str, ancestor: &str) -> bool {
     let parents = |name: &str| {
         graph
             .iter()
@@ -311,7 +311,7 @@ pub fn after(graph: &[(String, Vec<String>)], job: &str, ancestor: &str) -> bool
     false
 }
 
-pub fn graph(jobs: &[(String, Vec<&str>)]) -> Vec<(String, Vec<String>)> {
+pub(crate) fn graph(jobs: &[(String, Vec<&str>)]) -> Vec<(String, Vec<String>)> {
     jobs.iter()
         .map(|(name, lines)| (name.clone(), needs_of(lines)))
         .collect()
@@ -319,7 +319,7 @@ pub fn graph(jobs: &[(String, Vec<&str>)]) -> Vec<(String, Vec<String>)> {
 
 /// Whether a workflow starts by a hand act alone: its `on:` keys are `workflow_dispatch` and a
 /// `push` of tags with no branch.
-pub fn hand_triggered(text: &str) -> bool {
+pub(crate) fn hand_triggered(text: &str) -> bool {
     let triggers = block(text, "on");
     !triggers.is_empty()
         && triggers.iter().all(|(key, lines)| match key.as_str() {
@@ -336,7 +336,7 @@ pub fn hand_triggered(text: &str) -> bool {
 }
 
 /// Rule 1: what is wrong with the dispatches and calls of workflows in every workflow.
-pub fn dispatch_rule_errors(workflows: &[(String, String)]) -> Vec<String> {
+pub(crate) fn dispatch_rule_errors(workflows: &[(String, String)]) -> Vec<String> {
     let mut errors = Vec::new();
     let mut stated_seen = Vec::new();
     for (file, text) in workflows {
@@ -384,7 +384,7 @@ pub fn dispatch_rule_errors(workflows: &[(String, String)]) -> Vec<String> {
 }
 
 /// Rule 2: every heavy job of the nightly after the shards keeps `!cancelled()` in its `if:`.
-pub fn cancelled_errors(nightly: &str) -> Vec<String> {
+pub(crate) fn cancelled_errors(nightly: &str) -> Vec<String> {
     let jobs = block(nightly, "jobs");
     let graph = graph(&jobs);
     jobs.iter()
@@ -400,7 +400,7 @@ pub fn cancelled_errors(nightly: &str) -> Vec<String> {
 
 /// Every integer after `prefix` in a job's code, the token up to a space, `;`, `)`, `|`, `&`;
 /// `None` when one is no plain integer (`sleep 2m`, `seq 1 "$P"`): the figure is unreadable.
-pub fn numbers_after(code: &[String], prefix: &str) -> Option<Vec<u32>> {
+pub(crate) fn numbers_after(code: &[String], prefix: &str) -> Option<Vec<u32>> {
     let mut out = Vec::new();
     for line in code {
         for (at, _) in line.match_indices(prefix) {
@@ -420,14 +420,14 @@ pub fn numbers_after(code: &[String], prefix: &str) -> Option<Vec<u32>> {
 /// assignment of `budget` the floor `budget=1`, which only lowers it); the largest poll count
 /// (`seq 1 P`) and the largest interval (`sleep I`, plain seconds), so an earlier decoy is no
 /// reading. A figure absent or in any other form is `None`.
-pub struct Figures {
+pub(crate) struct Figures {
     pub timeout: Option<u32>,
     pub budget: Option<u32>,
     pub polls: Option<u32>,
     pub interval: Option<u32>,
 }
 
-pub fn figures(lines: &[&str]) -> Figures {
+pub(crate) fn figures(lines: &[&str]) -> Figures {
     let code = code(lines);
     let mut minutes: Vec<Option<u32>> = Vec::new();
     for line in &code {
@@ -457,7 +457,7 @@ pub fn figures(lines: &[&str]) -> Figures {
 }
 
 /// A job's waits: its lines with `gh run watch`.
-pub fn watches(lines: &[&str]) -> Vec<String> {
+pub(crate) fn watches(lines: &[&str]) -> Vec<String> {
     code(lines)
         .into_iter()
         .filter(|line| line.contains("gh run watch"))
@@ -465,7 +465,7 @@ pub fn watches(lines: &[&str]) -> Vec<String> {
 }
 
 /// Rule 3: every wait gives up at or under its job's `timeout-minutes` minus five.
-pub fn give_up_errors(workflows: &[(String, String)]) -> Vec<String> {
+pub(crate) fn give_up_errors(workflows: &[(String, String)]) -> Vec<String> {
     let mut errors = Vec::new();
     for (file, text) in workflows {
         for (job, lines) in block(text, "jobs") {
@@ -495,7 +495,7 @@ pub fn give_up_errors(workflows: &[(String, String)]) -> Vec<String> {
 
 /// The workflows a job's `gh run` lines list (`--workflow X`, `--workflow=X`, `-w X`), each
 /// read through the job's assignment when it is a variable.
-pub fn listed(lines: &[&str]) -> Vec<String> {
+pub(crate) fn listed(lines: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     for line in code(lines).iter().filter(|line| line.contains("gh run ")) {
         let mut tokens = line.split_whitespace();
@@ -515,7 +515,7 @@ pub fn listed(lines: &[&str]) -> Vec<String> {
 
 /// Rule 4: the set of workflows a waiting job dispatches is the set its list names, both
 /// directions, every name read (a variable the job does not assign once is refused).
-pub fn wait_workflow_errors(workflows: &[(String, String)]) -> Vec<String> {
+pub(crate) fn wait_workflow_errors(workflows: &[(String, String)]) -> Vec<String> {
     let mut errors = Vec::new();
     for (file, text) in workflows {
         for (job, lines) in block(text, "jobs") {
@@ -548,7 +548,7 @@ pub fn wait_workflow_errors(workflows: &[(String, String)]) -> Vec<String> {
 /// `needs:`, directly or through another) carries a `gh run watch` per dispatch (a reusable
 /// call, a job-level `uses:` and not a step's, is its own wait: the caller ends with the
 /// called run).
-pub fn watch_errors(nightly: &str) -> Vec<String> {
+pub(crate) fn watch_errors(nightly: &str) -> Vec<String> {
     let jobs = block(nightly, "jobs");
     let graph = graph(&jobs);
     let mut errors = Vec::new();
@@ -572,7 +572,7 @@ pub fn watch_errors(nightly: &str) -> Vec<String> {
 /// `timeout $budget` read the same), the bound the step's exit 124 arm reads as the give-up,
 /// and `budget` is the one assignment rule 3 reads, so the give-up rule 3 judges is the
 /// watch's bound; a `timeout` with options, a literal or another variable is refused.
-pub fn watch_bound_errors(workflows: &[(String, String)]) -> Vec<String> {
+pub(crate) fn watch_bound_errors(workflows: &[(String, String)]) -> Vec<String> {
     let bounds = [
         "timeout \"$budget\"",
         "timeout \"${budget}\"",
@@ -597,7 +597,7 @@ pub fn watch_bound_errors(workflows: &[(String, String)]) -> Vec<String> {
 }
 
 /// The workflows with `edit` applied to `file`'s text.
-pub fn with(file: &str, edit: impl Fn(&str) -> String) -> Vec<(String, String)> {
+pub(crate) fn with(file: &str, edit: impl Fn(&str) -> String) -> Vec<(String, String)> {
     workflows()
         .into_iter()
         .map(|(name, text)| {
@@ -609,7 +609,7 @@ pub fn with(file: &str, edit: impl Fn(&str) -> String) -> Vec<(String, String)> 
 
 /// `text` with `from` replaced by `to` inside the job `job` alone (its key to the next key at
 /// two spaces or at none).
-pub fn in_job(text: &str, job: &str, from: &str, to: &str) -> String {
+pub(crate) fn in_job(text: &str, job: &str, from: &str, to: &str) -> String {
     let at = text.find(&format!("\n  {job}:\n")).expect("the job") + 1;
     let body = at + job.len() + 4;
     let end = text[body..]

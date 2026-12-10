@@ -36,7 +36,7 @@ pub(crate) use wallet_call;
 
 /// The reference text the #326 wallet answers createAction with: the
 /// recorder's, the base64 of eight bytes of 0x52.
-pub const SIGNABLE_REFERENCE: &str = "UlJSUlJSUlI=";
+pub(crate) const SIGNABLE_REFERENCE: &str = "UlJSUlJSUlI=";
 
 /// A signable transaction spending output 0 of `source` to `outputs`.
 fn spending_signable(source: &Transaction, outputs: &[CreateActionOutput]) -> SignableTransaction {
@@ -88,16 +88,16 @@ fn finished_transaction(outputs: &[CreateActionOutput]) -> Transaction {
 }
 
 /// #545: a rewrite of getPublicKey's compressed answer into another form.
-pub type KeyForm = fn(&str) -> String;
+pub(crate) type KeyForm = fn(&str) -> String;
 
 /// #803: a rewrite of createSignature's answer (the DER bytes).
-pub type SignatureForm = fn(Vec<u8>) -> Vec<u8>;
+pub(crate) type SignatureForm = fn(Vec<u8>) -> Vec<u8>;
 
 /// A ProtoWallet that records each call by name; proveCertificate answers
 /// a keyring of the names asked (or of `keyring` when set), createAction
 /// no transaction; getPublicKey's and createSignature's arguments kept.
 #[derive(Clone)]
-pub struct Counting {
+pub(crate) struct Counting {
     inner: Arc<ProtoWallet>,
     calls: Arc<Mutex<Vec<&'static str>>>,
     originators: Arc<Mutex<Vec<Option<String>>>>,
@@ -168,12 +168,12 @@ impl std::fmt::Debug for Counting {
 
 impl Counting {
     /// The #307 wallet: the key of 32 bytes of 5.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::of_key(PrivateKey::from_bytes(&[5u8; 32]).unwrap())
     }
 
     /// A wallet of the scalar `n`, the reference's `new PrivateKey(n)`.
-    pub fn of_scalar(n: u8) -> Self {
+    pub(crate) fn of_scalar(n: u8) -> Self {
         let mut scalar = [0u8; 32];
         scalar[31] = n;
         Self::of_key(PrivateKey::from_bytes(&scalar).unwrap())
@@ -183,7 +183,7 @@ impl Counting {
     /// a full wallet does: an empty listing until one is set, a finished
     /// transaction for a create, the signed transaction for a spend. Since
     /// #904 the manager returns the wallet's failure where it swallowed it.
-    pub fn answering_contacts(n: u8) -> Self {
+    pub(crate) fn answering_contacts(n: u8) -> Self {
         let wallet = Self::of_scalar(n);
         *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
             outputs: vec![],
@@ -232,13 +232,13 @@ impl Counting {
         }
     }
 
-    pub fn calls(&self) -> Vec<&'static str> {
+    pub(crate) fn calls(&self) -> Vec<&'static str> {
         self.calls.lock().unwrap().clone()
     }
 
     /// The originator each call received, in the order of `calls` (#318;
     /// `None` an absent one, #329).
-    pub fn originators(&self) -> Vec<Option<String>> {
+    pub(crate) fn originators(&self) -> Vec<Option<String>> {
         self.originators.lock().unwrap().clone()
     }
 
@@ -251,7 +251,7 @@ impl Counting {
     }
 
     /// #904: the signable transaction createAction last answered.
-    pub fn pending(&self) -> Option<SignableTransaction> {
+    pub(crate) fn pending(&self) -> Option<SignableTransaction> {
         self.pending.lock().unwrap().clone()
     }
 

@@ -22,7 +22,7 @@ use std::sync::{
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-pub fn fixture(name: &str) -> Value {
+pub(crate) fn fixture(name: &str) -> Value {
     let vector: Value =
         serde_json::from_str(include_str!("../vectors/kvstore_retry_340.json")).unwrap();
     vector["runs"]
@@ -81,7 +81,7 @@ fn listing(tokens: &Value) -> ListOutputsResult {
     }
 }
 
-pub fn review(case: &Value) -> Error {
+pub(crate) fn review(case: &Value) -> Error {
     Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
             txid: Some(bsv_rs::transaction::Txid::from_display_bytes([0x22; 32])),
@@ -174,12 +174,12 @@ impl OverlayBroadcastFacilitator for Ship {
     }
 }
 
-pub enum Store {
+pub(crate) enum Store {
     Global(GlobalKVStore<Counting>),
     Local(LocalKVStore<Counting>),
 }
 
-pub struct Harness {
+pub(crate) struct Harness {
     pub store: Store,
     pub wallet: Counting,
     pub case: Value,
@@ -189,7 +189,7 @@ pub struct Harness {
 }
 
 impl Harness {
-    pub async fn run(&self) -> Result<()> {
+    pub(crate) async fn run(&self) -> Result<()> {
         match (&self.store, self.case["operation"].as_str().unwrap()) {
             (Store::Global(s), "set") => s.set("alpha", "two", None).await.map(|_| ()),
             (Store::Global(s), _) => s.remove("alpha", None).await.map(|_| ()),
@@ -199,12 +199,12 @@ impl Harness {
     }
 }
 
-pub fn setup(name: &str) -> Harness {
+pub(crate) fn setup(name: &str) -> Harness {
     setup_with(name, KVStoreConfig::default())
 }
 
 /// [`setup`] with the global store built under `config` (bsv-rs#1390).
-pub fn setup_with(name: &str, config: KVStoreConfig) -> Harness {
+pub(crate) fn setup_with(name: &str, config: KVStoreConfig) -> Harness {
     let case = fixture(name);
     let mut wallet = Counting::of_scalar(9);
     wallet.create_from_request = true;
@@ -305,7 +305,7 @@ pub fn setup_with(name: &str, config: KVStoreConfig) -> Harness {
     }
 }
 
-pub fn assert_attempts(h: &Harness, attempts: usize, aborts: usize) {
+pub(crate) fn assert_attempts(h: &Harness, attempts: usize, aborts: usize) {
     let creates = h.wallet.creates.lock().unwrap();
     assert_eq!(creates.len(), attempts, "reference attempt count");
     let signs = h.wallet.signs.lock().unwrap();

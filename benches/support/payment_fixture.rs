@@ -27,25 +27,25 @@ use bsv_rs::transaction::{
 /// The seed every key, sibling hash and outpoint of the fixtures is drawn from.
 const SEED: &[u8] = b"bsv-rs beef_payment fixture";
 /// The levels of every BUMP: a block of 4,096 transactions.
-pub const TREE_HEIGHT: usize = 12;
+pub(crate) const TREE_HEIGHT: usize = 12;
 /// The block height of the first BUMP; each further BUMP one block on.
-pub const FIRST_HEIGHT: u32 = 900_000;
+pub(crate) const FIRST_HEIGHT: u32 = 900_000;
 /// The bound [`large_payment`] is held under: 600 KiB.
-pub const BOUND: usize = 600 * 1024;
+pub(crate) const BOUND: usize = 600 * 1024;
 
 /// The proven funding transactions of [`large_payment`].
-pub const FUNDING: usize = 4;
+pub(crate) const FUNDING: usize = 4;
 /// The outputs of each funding transaction.
-pub const COINS_PER_FUNDING: usize = 250;
+pub(crate) const COINS_PER_FUNDING: usize = 250;
 /// The layers of unproven transactions between the funding and the subject.
-pub const LAYERS: usize = 3;
+pub(crate) const LAYERS: usize = 3;
 /// The transactions of each layer.
-pub const WIDTH: usize = 100;
+pub(crate) const WIDTH: usize = 100;
 /// The inputs, and the outputs, of each transaction of a layer.
-pub const FAN: usize = 10;
+pub(crate) const FAN: usize = 10;
 
 /// A shape as written: its Atomic BEEF and what it holds.
-pub struct Payment {
+pub(crate) struct Payment {
     /// The Atomic BEEF.
     pub bytes: Vec<u8>,
     /// Each BUMP's block height and the root it computes, in wire order.
@@ -62,7 +62,7 @@ pub struct Payment {
 
 /// The bench's chain tracker: it carries exactly the roots the fixture's
 /// BUMPs compute, at their heights.
-pub struct Roots(pub Vec<(u64, [u8; 32])>);
+pub(crate) struct Roots(pub Vec<(u64, [u8; 32])>);
 
 impl Headers for Roots {
     fn carries(&self, height: u64, root: &[u8; 32]) -> bool {
@@ -71,14 +71,14 @@ impl Headers for Roots {
 }
 
 /// The per-input work limit a payment check sets.
-pub const WORK_LIMIT: u64 = 1_000_000;
+pub(crate) const WORK_LIMIT: u64 = 1_000_000;
 /// The stack memory budget a payment check sets, in bytes per stack.
-pub const MEMORY_LIMIT: usize = 1_000_000;
+pub(crate) const MEMORY_LIMIT: usize = 1_000_000;
 
 /// One reading of `bytes`, as a payment check reads it: the streaming reader
 /// in the default mode, every unproven input's script run, under
 /// [`WORK_LIMIT`] and [`MEMORY_LIMIT`].
-pub fn check(bytes: &[u8], roots: &Roots) -> Verdict {
+pub(crate) fn check(bytes: &[u8], roots: &Roots) -> Verdict {
     let mut reader = StreamVerifier::new(bytes, roots, None).with_work_budget(Some(WORK_LIMIT));
     reader.set_memory_limit(Some(MEMORY_LIMIT));
     reader.run().expect("an in-memory source does not fail")
@@ -205,7 +205,7 @@ fn write(proven: &[Transaction], unproven: &[Transaction]) -> Payment {
 }
 
 /// A payment-sized Atomic BEEF: two proven parents, one unproven subject.
-pub fn common_payment() -> Payment {
+pub(crate) fn common_payment() -> Payment {
     let parents: Vec<Transaction> = (0..2)
         .map(|i| {
             spend(
@@ -233,7 +233,7 @@ pub fn common_payment() -> Payment {
 /// transactions, [`LAYERS`] layers of [`WIDTH`] unproven transactions of
 /// [`FAN`] inputs and outputs, and a subject spending one output of each
 /// transaction of the last layer.
-pub fn large_payment() -> Payment {
+pub(crate) fn large_payment() -> Payment {
     const COIN: u64 = 10_000;
     const FEE: u64 = 100;
     let funding: Vec<Transaction> = (0..FUNDING)

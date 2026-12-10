@@ -12,10 +12,10 @@ use bsv_rs::transaction::{MerklePath, Transaction, TransactionInput, Transaction
 /// asks the same: at 1 MiB the array form peaked at 2.25 times its text and
 /// the object form at 19 times it, at 128 KiB at 2.86 and 20.6 times, under
 /// the bound of 4 at both (through the mock server, #339's measurement).
-pub const TX_PUSH: usize = 1 << 17;
+pub(crate) const TX_PUSH: usize = 1 << 17;
 
 /// The answer's `tx` and its two bodies.
-pub struct Answer {
+pub(crate) struct Answer {
     /// The atomic BEEF the answer carries.
     pub tx: Vec<u8>,
     /// `{"txid", "tx": [b, ...]}`, the form the typed reading takes.
@@ -31,7 +31,7 @@ pub struct Answer {
 /// output of a proven funding transaction (the one transaction of its block,
 /// as `examples/transaction.rs` builds it) into one OP_FALSE OP_RETURN output
 /// pushing `TX_PUSH` bytes of `i % 256`.
-pub fn answer() -> Answer {
+pub(crate) fn answer() -> Answer {
     let mut funding = Transaction::new();
     let mut mined = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     mined.unlocking_script = Some(UnlockingScript::new());

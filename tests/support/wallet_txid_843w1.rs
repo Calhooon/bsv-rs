@@ -19,12 +19,12 @@ use bsv_rs::Error;
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
 
-pub const VECTOR: &str = "tests/vectors/wallet_txid_wires_843w1.json";
-pub const IDS: u32 = 64;
+pub(crate) const VECTOR: &str = "tests/vectors/wallet_txid_wires_843w1.json";
+pub(crate) const IDS: u32 = 64;
 
 /// The id of a counter: the crate's SHA-256 of its four little-endian bytes,
 /// as hex text. Never its own reverse (asserted), so an order moved is seen.
-pub fn id(counter: u32) -> String {
+pub(crate) fn id(counter: u32) -> String {
     let text = to_hex(&sha256(&counter.to_le_bytes()));
     let mut reversed = from_hex(&text).unwrap();
     reversed.reverse();
@@ -32,12 +32,12 @@ pub fn id(counter: u32) -> String {
     text
 }
 
-pub fn vout(counter: u32) -> u32 {
+pub(crate) fn vout(counter: u32) -> u32 {
     counter * 37 + 1
 }
 
 /// A wire double: keeps the frame sent and answers the reply given.
-pub struct Tape {
+pub(crate) struct Tape {
     reply: Vec<u8>,
     sent: Mutex<Vec<u8>>,
 }
@@ -267,7 +267,7 @@ async fn wires(counter: u32) -> Value {
 
 /// The JSON text of every type that holds an id, read from `text` (which may
 /// be in upper case) and written back.
-pub fn json_forms(text: &str, n: u32) -> Value {
+pub(crate) fn json_forms(text: &str, n: u32) -> Value {
     let outpoint = format!("{text}.{n}");
     json!({
         "Outpoint (string)": read::<Outpoint>(outpoint.clone().into()),
@@ -295,7 +295,7 @@ pub fn json_forms(text: &str, n: u32) -> Value {
 
 /// The texts every reader and text door is asked: a txid in lower, upper
 /// and mixed case, and the texts that are none.
-pub fn cells() -> Vec<(&'static str, String)> {
+pub(crate) fn cells() -> Vec<(&'static str, String)> {
     let good = id(7);
     let mixed: String = good
         .chars()
@@ -330,7 +330,7 @@ pub fn cells() -> Vec<(&'static str, String)> {
 
 /// What each JSON reader answers for one cell: the text written back, or
 /// the refusal's sentence.
-pub fn json_cells(text: &str) -> Value {
+pub(crate) fn json_cells(text: &str) -> Value {
     let outpoint = format!("{text}.3");
     json!({
         "hex_txid (SendWithResult.txid)": read::<SendWithResult>(json!({ "txid": text, "status": "unproven" })),
@@ -359,7 +359,7 @@ fn said<T>(result: Result<T, Error>, show: impl FnOnce(T) -> String) -> Value {
 
 /// What each text door answers for one cell. A validated id is shown by a
 /// wire writer's bytes, since `ValidCreateActionOptions` has no JSON form.
-pub fn door_cells(text: &str) -> Value {
+pub(crate) fn door_cells(text: &str) -> Value {
     let outpoint = format!("{text}.3");
     let options = |raw: CreateActionOptionsRaw| {
         said(validate_create_action_options(Some(&raw)), |valid| {
@@ -397,7 +397,7 @@ pub fn door_cells(text: &str) -> Value {
 }
 
 /// Everything, as one JSON value: the vector's whole content.
-pub async fn compute() -> Value {
+pub(crate) async fn compute() -> Value {
     let mut ids = Vec::new();
     for counter in 0..IDS {
         let text = id(counter);
@@ -422,6 +422,6 @@ pub async fn compute() -> Value {
     })
 }
 
-pub fn recorded() -> Value {
+pub(crate) fn recorded() -> Value {
     serde_json::from_str(&std::fs::read_to_string(VECTOR).expect("the recorded vector")).unwrap()
 }

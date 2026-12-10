@@ -55,7 +55,7 @@ mod sites {
     /// The wallet's answer for a derived key: a text that is not hex, which
     /// the reference's `toArray(_, 'hex')` refuses (`Invalid hex string`,
     /// `primitives/hex.ts:6-17`) before `createSignature`.
-    pub const NO_KEY: &str = "zz";
+    pub(crate) const NO_KEY: &str = "zz";
 
     fn no_key(_: &str) -> String {
         NO_KEY.to_string()
@@ -63,7 +63,7 @@ mod sites {
 
     /// The scalar 9's wallet, every derived key answered `zz` (its identity
     /// key unchanged), nothing listed.
-    pub fn wallet() -> Counting {
+    pub(crate) fn wallet() -> Counting {
         let wallet = Counting::of_scalar(9);
         *wallet.key_form.lock().unwrap() = Some(no_key);
         *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
@@ -78,7 +78,7 @@ mod sites {
     /// refusal moved ahead of a wallet call, its text did not move). Then
     /// the calls: the lock key's `getPublicKey` is the last call the wallet
     /// saw, and no signature and no action was asked.
-    pub fn assert_refused_before_any_signature<T: std::fmt::Debug>(
+    pub(crate) fn assert_refused_before_any_signature<T: std::fmt::Debug>(
         site: &str,
         wallet: &Counting,
         answer: bsv_rs::Result<T>,
@@ -114,7 +114,7 @@ mod sites {
     }
 
     /// The originator every client of these tests is configured with.
-    pub const ORIGINATOR: &str = "lock816.example";
+    pub(crate) const ORIGINATOR: &str = "lock816.example";
 
     fn empty(_: &str) -> String {
         String::new()
@@ -128,12 +128,12 @@ mod sites {
     /// Three answers that are no key: one that is not hex, and two that
     /// decode as hex (the reference signs for those and pushes them, #782's
     /// residue (a); here each is refused after the key call alone).
-    pub const NO_KEYS: [(&str, KeyForm); 3] =
+    pub(crate) const NO_KEYS: [(&str, KeyForm); 3] =
         [("not hex", no_key), ("empty", empty), ("tag 05", tag_05)];
 
     /// The scalar 9's wallet answering every derived key through `form`,
     /// nothing listed.
-    pub fn wallet_answering(form: KeyForm) -> Counting {
+    pub(crate) fn wallet_answering(form: KeyForm) -> Counting {
         let wallet = wallet();
         *wallet.key_form.lock().unwrap() = Some(form);
         wallet
@@ -143,7 +143,7 @@ mod sites {
     /// words are the key parser's for the text the wallet answered (the
     /// lock's key request asked again of a wallet of the same scalar, its
     /// answer put through `form`).
-    pub async fn assert_refused_after_the_key<T: std::fmt::Debug>(
+    pub(crate) async fn assert_refused_after_the_key<T: std::fmt::Debug>(
         site: &str,
         form: KeyForm,
         wallet: &Counting,
@@ -186,7 +186,7 @@ mod sites {
     /// the signature asked for the same protocol, key ID and counterparty,
     /// and both calls carrying `ORIGINATOR`; the `n`th lock's key ID is
     /// `key_ids[n]` where `key_ids` names it (an empty slice names none).
-    pub fn assert_lock_requests(
+    pub(crate) fn assert_lock_requests(
         site: &str,
         wallet: &Counting,
         locks: usize,
@@ -335,14 +335,14 @@ mod identity_paths {
     use bsv_rs::wallet::WalletCertificate;
     use serde_json::Value;
 
-    pub const PATHS: [&str; 3] = ["reveal", "add_contact", "save_contact"];
+    pub(crate) const PATHS: [&str; 3] = ["reveal", "add_contact", "save_contact"];
 
     fn contact() -> Contact {
         let key = PrivateKey::from_bytes(&[7; 32]).unwrap().public_key();
         Contact::new("Contact 816", key.to_hex())
     }
 
-    pub async fn run(path: &str, mut wallet: Counting) -> (Counting, bsv_rs::Result<()>) {
+    pub(crate) async fn run(path: &str, mut wallet: Counting) -> (Counting, bsv_rs::Result<()>) {
         let config = IdentityClientConfig::default().with_originator(ORIGINATOR);
         let answer = match path {
             "reveal" => {
@@ -392,9 +392,9 @@ mod registry_paths {
     use bsv_rs::wallet::SignableTransaction;
     use serde_json::{json, Value};
 
-    pub const PATHS: [&str; 2] = ["register_definition", "update_definition"];
+    pub(crate) const PATHS: [&str; 2] = ["register_definition", "update_definition"];
 
-    pub async fn run(path: &str, mut wallet: Counting) -> (Counting, bsv_rs::Result<()>) {
+    pub(crate) async fn run(path: &str, mut wallet: Counting) -> (Counting, bsv_rs::Result<()>) {
         let config = RegistryClientConfig::new().with_originator(ORIGINATOR);
         if path == "register_definition" {
             let basket = BasketDefinitionData::new("basket_816", "Basket 816");
@@ -454,10 +454,10 @@ mod kvstore_paths {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    pub const LOCAL: [&str; 3] = ["local set", "local set encrypted", "local batch_set"];
-    pub const GLOBAL: [&str; 2] = ["global set", "global batch_set"];
+    pub(crate) const LOCAL: [&str; 3] = ["local set", "local set encrypted", "local batch_set"];
+    pub(crate) const GLOBAL: [&str; 2] = ["global set", "global batch_set"];
     /// The entries of each `batch_set`.
-    pub const BATCH: [(&str, &str); 2] = [("alpha", "one"), ("beta", "two")];
+    pub(crate) const BATCH: [(&str, &str); 2] = [("alpha", "one"), ("beta", "two")];
 
     struct NothingFound;
 
@@ -495,7 +495,7 @@ mod kvstore_paths {
         GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver)
     }
 
-    pub async fn run(path: &str, wallet: Counting) -> (Counting, bsv_rs::Result<()>) {
+    pub(crate) async fn run(path: &str, wallet: Counting) -> (Counting, bsv_rs::Result<()>) {
         let local = |encrypt| {
             let config = KVStoreConfig::default()
                 .with_encrypt(encrypt)

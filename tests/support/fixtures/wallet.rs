@@ -6,22 +6,22 @@ use bsv_rs::Error;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
-pub const CALL_COUNT: u8 = 28;
-pub const ORIGINATOR: &str = "fixtures.invalid";
+pub(crate) const CALL_COUNT: u8 = 28;
+pub(crate) const ORIGINATOR: &str = "fixtures.invalid";
 
-pub fn calls() -> impl Iterator<Item = WalletCall> {
+pub(crate) fn calls() -> impl Iterator<Item = WalletCall> {
     (1..=CALL_COUNT).map(|code| WalletCall::try_from(code).unwrap())
 }
 
 #[derive(Clone)]
-pub struct Stub {
+pub(crate) struct Stub {
     pub reply: Value,
     pub error: Option<Error>,
     pub observed: Arc<Mutex<Option<Value>>>,
 }
 
 impl Stub {
-    pub fn new(reply: Value) -> Self {
+    pub(crate) fn new(reply: Value) -> Self {
         Self {
             reply,
             error: None,
@@ -44,7 +44,7 @@ impl Stub {
     }
 }
 
-pub struct WireWallet<T: WalletWire>(pub WalletWireTransceiver<T>);
+pub(crate) struct WireWallet<T: WalletWire>(pub WalletWireTransceiver<T>);
 
 macro_rules! methods {
     ($m:ident) => { $m! {
@@ -73,7 +73,7 @@ macro_rules! methods {
 
 macro_rules! implementations {
     ($(($call:ident, $method:ident, $args:ty, $result:ty)),* $(,)?) => {
-        pub async fn invoke(wallet: &dyn WalletInterface, call: WalletCall, input: Value) -> bsv_rs::Result<Value> {
+        pub(crate) async fn invoke(wallet: &dyn WalletInterface, call: WalletCall, input: Value) -> bsv_rs::Result<Value> {
             Ok(match call {
                 $(WalletCall::$call => wallet.$method(<$args>::from_fixture(input), Some(ORIGINATOR)).await?.fixture(),)*
                 WalletCall::IsAuthenticated => wallet.is_authenticated(Some(ORIGINATOR)).await?.fixture(),
@@ -137,7 +137,7 @@ macro_rules! implementations {
 }
 methods!(implementations);
 
-pub fn outcome(result: bsv_rs::Result<Value>) -> Value {
+pub(crate) fn outcome(result: bsv_rs::Result<Value>) -> Value {
     match result {
         Ok(value) => json!({"ok": value}),
         Err(error) => json!({"error": format!("{error:?}"), "display": error.to_string()}),

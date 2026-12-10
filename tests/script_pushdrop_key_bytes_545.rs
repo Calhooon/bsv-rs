@@ -25,12 +25,12 @@ mod sites {
     use bsv_rs::script::LockingScript;
     use bsv_rs::wallet::{ListOutputsResult, WalletInterface};
 
-    pub fn uncompressed(answer: &str) -> String {
+    pub(crate) fn uncompressed(answer: &str) -> String {
         PublicKey::from_hex(answer).unwrap().to_hex_uncompressed()
     }
 
     /// `06`/`07` + x + y, the prefix's low bit y's.
-    pub fn hybrid(answer: &str) -> String {
+    pub(crate) fn hybrid(answer: &str) -> String {
         let bytes = PublicKey::from_hex(answer).unwrap().to_uncompressed();
         let prefix = if bytes[64] & 1 == 1 { "07" } else { "06" };
         format!("{prefix}{}", to_hex(&bytes[1..]))
@@ -38,7 +38,7 @@ mod sites {
 
     /// The scalar 9's wallet, its derived keys answered in `form`, nothing
     /// listed.
-    pub fn wallet(form: fn(&str) -> String) -> Counting {
+    pub(crate) fn wallet(form: fn(&str) -> String) -> Counting {
         let wallet = Counting::of_scalar(9);
         *wallet.key_form.lock().unwrap() = Some(form);
         *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
@@ -52,7 +52,7 @@ mod sites {
     /// The token's first push is the bytes of the wallet's answer for the
     /// lock key, as the reference pushes them, and that answer is no
     /// compressed key.
-    pub async fn assert_pushed_as_returned(site: &str, wallet: &Counting) {
+    pub(crate) async fn assert_pushed_as_returned(site: &str, wallet: &Counting) {
         let created = wallet.created.lock().unwrap().clone().unwrap();
         let output = &created.outputs.as_ref().unwrap()[0];
         let script = LockingScript::from_binary(&output.locking_script).unwrap();
