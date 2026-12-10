@@ -73,11 +73,17 @@ fn many_opcode_script(n: usize) -> Vec<u8> {
 /// Builds a default-mode spend of `locking` by a trivial push-only unlocking,
 /// under the chunk-header budget `memory_limit`.
 fn spend_of(locking: &[u8], memory_limit: Option<usize>) -> Spend {
+    spend_of_script(LockingScript::from_binary(locking).unwrap(), memory_limit)
+}
+
+/// Builds a default-mode spend of `locking` as `spend_of` does, the script as
+/// given (a script parsed before the spend keeps its chunks).
+fn spend_of_script(locking: LockingScript, memory_limit: Option<usize>) -> Spend {
     Spend::new(SpendParams {
         source_txid: [0x11; 32],
         source_output_index: 0,
         source_satoshis: 1_000,
-        locking_script: LockingScript::from_binary(locking).unwrap(),
+        locking_script: locking,
         transaction_version: 2,
         other_inputs: Vec::new(),
         outputs: vec![TxOutput {
@@ -115,6 +121,35 @@ fn a_budgeted_spend_of_a_many_opcode_locking_script_declines_before_materialisin
         err.resource_limit.map(|limit| limit.resource),
         Some(ScriptResource::ElementSize),
         "declines on the chunk-element resource before materialising: {}",
+        err.message
+    );
+}
+
+#[test]
+fn a_budgeted_spend_of_a_parsed_many_opcode_locking_script_declines_before_copying_its_chunks() {
+    let serial = serial();
+    // A parsed script runs the chunk program whatever the interpreter reads by
+    // default. Its 3,000,000 chunks are held before the measure, so what the
+    // spend could allocate is its copy of them (96,000,000 bytes of headers on
+    // a 64-bit host, past `PEAK_BOUND`): the set budget refuses that copy
+    // before it allocates. The test above reaches whichever program reads a
+    // never-parsed script; this one reaches the chunk program in every build.
+    const N: usize = 3_000_000;
+    let locking = LockingScript::from_binary(&many_opcode_script(N)).unwrap();
+    let parsed = locking.as_script().chunks().len();
+    assert_eq!(parsed, N, "the locking script is parsed before the spend");
+    let (verdict, peak): (Result<bool, ScriptEvaluationError>, usize) = measure(&serial, || {
+        spend_of_script(locking, Some(BUDGET)).validate()
+    });
+    assert!(
+        peak < PEAK_BOUND,
+        "{peak} bytes live copying a {N}-chunk script under a {BUDGET}-byte budget"
+    );
+    let err = verdict.unwrap_err();
+    assert_eq!(
+        err.resource_limit.map(|limit| limit.resource),
+        Some(ScriptResource::ElementSize),
+        "declines on the chunk-element resource before copying: {}",
         err.message
     );
 }
@@ -174,15 +209,19 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     // same walks (the parsed unlocking cache, the bytes), and no copy of the
     // unlocking chunks beside them (3,200,000 bytes of headers on a 64-bit
     // host). RED when the unlocking chunks are stored before the locking
-    // script is charged. Feature-off only: with `a8-read-in-place` on, a
-    // `from_binary` script runs the Bytes program and holds no chunk list, so
-    // the pin is green on any order of the stores (CI runs it in the
-    // whole-suite step, feature-off).
+    // script is charged. The unlocking script is parsed before the spend is
+    // built: a parsed script runs the chunk program whatever the interpreter
+    // reads by default (a never-parsed one may be read in place from its
+    // bytes, which builds no chunk list and leaves this pin nothing to hold),
+    // so the pin reaches the chunk program with `a8-read-in-place` on or off.
     const N: usize = 100_000;
     let unlocking = many_opcode_script(N);
     let locking = many_opcode_script(2_000_000);
     let unit = core::mem::size_of::<bsv_rs::script::ScriptChunk>();
     let (spend, spend_live) = live_after(&serial, || {
+        let unlocking_script = UnlockingScript::from_binary(&unlocking).unwrap();
+        let parsed = unlocking_script.as_script().chunks().len();
+        assert_eq!(parsed, N, "the unlocking script is parsed before the spend");
         Spend::new(SpendParams {
             source_txid: [0x11; 32],
             source_output_index: 0,
@@ -195,7 +234,7 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
                 script: vec![0x51],
             }],
             input_index: 0,
-            unlocking_script: UnlockingScript::from_binary(&unlocking).unwrap(),
+            unlocking_script,
             input_sequence: 0xffff_ffff,
             lock_time: 0,
             memory_limit: Some(BUDGET),
@@ -218,6 +257,13 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
         err.message
     );
     drop((u, l));
+    // The spend holds the unlocking script's parsed chunks as the two scripts
+    // do: a spend that read the unlocking script in place, or dropped its
+    // chunks, would hold a chunk list fewer, and this pin would hold nothing.
+    assert!(
+        spend_live + N * unit / 2 > scripts_live,
+        "a declined spend holds {spend_live} bytes live where its two scripts hold {scripts_live}: the unlocking script's chunk list is gone, so the spend did not run the chunk program"
+    );
     assert!(
         spend_live < scripts_live + N * unit / 2,
         "a declined spend holds {spend_live} bytes live where its two scripts hold {scripts_live}: a chunk list of the unlocking script ({} bytes) is kept",
