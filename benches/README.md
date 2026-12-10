@@ -318,7 +318,15 @@ neither build), and both through the head's tool
 run from the head's tree; until #1346 the base was built in another
 directory and target dir with `RUSTFLAGS=''` and the head in the checkout
 under `-Dwarnings`. The head's lint gate is the Benchmarks Build job, which
-builds every bench of the head under `-Dwarnings` uncapped. CI measures
+builds every bench of the head under `-Dwarnings` uncapped. After the
+attempts the job says whether the two trees built the same bench code
+(#1346): for each bench executable cargo names for each side's measured build,
+the SHA-256 of its `.text` section (`objcopy`), written to `builds.json` in the
+evidence and one line of the summary, `builds: same code (...)`,
+`builds: <n> of <m> benches differ in their .text: ...` or
+`builds: NOT READ (...)`; the line judges nothing, and a row named over the
+same code is the runner's, not the build's (`tools/bench-compare/tests/builds.rs`
+runs the step). CI measures
 attempt 1 the base before the head and attempt 2 the head before the base, and
 runs attempt 2 only when
 attempt 1 exits 4.
