@@ -181,6 +181,27 @@ dbg_macro = "deny"
 # the default-hasher collections are refused in the library alone (`#![deny]` in `src/lib.rs`,
 # the list in `clippy.toml`, #1166); a test, a bench or an example keeps its own collections
 disallowed_types = "allow"
+# The nursery and cargo lints are adopted by name, never as a group, each denied where it has
+# no site in any target, and the ones declined are allowed here with their reasons (#1334).
+# They were read on Clippy 1.100.1; a later toolchain can rename, add or move one.
+# `const` on a public function is a promise no later release can take back.
+missing_const_for_fn = "allow"
+# Its rewrite turns a `pub(crate)` item of a private module into the `pub` that the denied
+# `unreachable_pub` refuses.
+redundant_pub_crate = "allow"
+# Its rewrite to a fused multiply-add changes a floating-point answer.
+suboptimal_flops = "allow"
+# A style with no fault behind it, and no machine fix.
+option_if_let_else = "allow"
+# A guard's scope moved by hand, with no fault behind it, and no machine fix.
+significant_drop_tightening = "allow"
+# A dependency's release would fail an unchanged tree; the `deny` step holds each duplicate
+# against `docs/duplicate-versions.txt` with its reason.
+multiple_crate_versions = "allow"
+cargo_common_metadata = "deny"
+negative_feature_names = "deny"
+redundant_feature_names = "deny"
+wildcard_dependencies = "deny"
 
 [dev-dependencies]
 rand = "0.10"
