@@ -1,0 +1,1 @@
+`.github/scripts/test_proof_plan.py` holds no Rust binary: the unit tests of `.github/scripts/proof_plan.py`, which proofs the `proof` job runs (#1187): the labels choose, the pull request's body declares; run in the Test Suite's plan step.

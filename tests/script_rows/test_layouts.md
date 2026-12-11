@@ -1,0 +1,1 @@
+`tools/layouts/test_layouts.py` holds no Rust binary: the layout scripts' own tests (#1346), run by `tools/bench-compare/tests/layouts.rs`: nothing is built and no benchmark runs (`tools/layouts/measure.py`'s commands are answered by a stand-in), and every test that reads the platform states it, so no result depends on the host.

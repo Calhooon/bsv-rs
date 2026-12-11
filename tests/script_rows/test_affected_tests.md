@@ -1,0 +1,1 @@
+`.github/scripts/test_affected_tests.py` holds no Rust binary: the unit tests of `.github/scripts/affected_tests.py`, the Test Suite's plan (#667: the binaries and steps a change reaches, a docs-only change, the rows a change moves), each rule run on a fixture tree and a diff; run in the Test Suite's plan step.

@@ -140,6 +140,10 @@ def tree_copy(target):
     data = {"vectors", "sibling", "chain_vectors"}  # under `tests/` itself: no source of a binary
     shutil.copytree(REPO / "tests", target / "tests",
                     ignore=lambda folder, names: data & set(names) if Path(folder) == REPO / "tests" else ())
+    # the script tests the script rows name (#1330), each at its path
+    for name in rows.script_tests(REPO):
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO / name, target / name)
 
 
 class GeneratorIdentity(unittest.TestCase):
@@ -335,6 +339,146 @@ class OneRowAFile(unittest.TestCase):
         (self.rows / "a.md").write_text(
             "| `a.rs`, `b.rs` | 9 each | none | `a.rs`: `script`; `b.rs`: `script` | d |\n")
         self.assertEqual(rows.check(self.root), [])
+
+
+def script_row(path, words="the unit tests of a script"):
+    return f"`{path}` holds no Rust binary: {words}.\n"
+
+
+class ScriptRows(unittest.TestCase):
+    """The tests that are no Rust binary (#1330): each script test's row is the one line of
+    `tests/script_rows/<stem>.md`, and `--check` holds the script tests EQUAL to the files the
+    rows name, and the guide naming none of them."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        fixture_tree(self.root)
+        for stem in ("a", "b"):
+            (self.root / "tests" / "rows" / f"{stem}.md").write_text(row(stem))
+        self.scripts = self.root / ".github" / "scripts"
+        self.scripts.mkdir(parents=True)
+        (self.scripts / "test_one.py").write_text("import unittest\n")
+        (self.scripts / "test_two.py").write_text("import unittest\n")
+        self.rows = self.root / "tests" / "script_rows"
+        self.rows.mkdir()
+        (self.rows / "test_one.md").write_text(script_row(".github/scripts/test_one.py"))
+        (self.rows / "test_two.md").write_text(script_row(".github/scripts/test_two.py"))
+
+    def refusals(self):
+        return rows.script_row_refusals(self.root)
+
+    def test_one_row_a_script_test_passes(self):
+        self.assertEqual(rows.check(self.root), [])
+        self.assertEqual(rows.script_tests(self.root),
+                         [".github/scripts/test_one.py", ".github/scripts/test_two.py"])
+
+    def test_a_script_test_with_no_row_is_refused(self):
+        (self.rows / "test_two.md").unlink()
+        self.assertEqual(self.refusals(), [
+            ".github/scripts/test_two.py: no row in tests/script_rows/ (its row is the one line of "
+            "tests/script_rows/test_two.md, opening with `.github/scripts/test_two.py`), and no "
+            "paragraph of tests/CLAUDE.md"])
+        # in a subfolder, and in another tree of scripts, a test file is a test file
+        (self.rows / "test_two.md").write_text(script_row(".github/scripts/test_two.py"))
+        for path in ("tools/gates/test_gates.py", ".github/scripts/sub/test_deep.py"):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text("")
+            self.assertEqual(len(self.refusals()), 1, path)
+            self.assertTrue(self.refusals()[0].startswith(f"{path}: no row"), self.refusals())
+            (self.rows / f"{Path(path).stem}.md").write_text(script_row(path))
+            self.assertEqual(self.refusals(), [], path)
+
+    def test_a_row_with_no_script_test_is_refused(self):
+        (self.rows / "test_gone.md").write_text(script_row(".github/scripts/test_gone.py"))
+        self.assertEqual(self.refusals(), [
+            "tests/script_rows/test_gone.md: its row names `.github/scripts/test_gone.py`, which is "
+            "no script test of the tree; a row with no test file is removed or renamed with it"])
+
+    def test_a_renamed_script_test_is_refused_at_both_ends(self):
+        (self.scripts / "test_two.py").rename(self.scripts / "test_three.py")
+        self.assertEqual([r.split(":")[0] for r in self.refusals()],
+                         ["tests/script_rows/test_two.md", ".github/scripts/test_three.py"])
+
+    def test_two_script_tests_of_one_stem_are_refused(self):
+        (self.root / "tools").mkdir()
+        (self.root / "tools" / "test_one.py").write_text("")
+        self.assertEqual(self.refusals()[0],
+                         ".github/scripts/test_one.py and tools/test_one.py: two script tests of the "
+                         "stem `test_one`; a row is found by its test's stem "
+                         "(tests/script_rows/test_one.md): rename one")
+
+    def test_a_row_of_several_tests_names_each_in_its_subject(self):
+        (self.rows / "test_two.md").unlink()
+        (self.rows / "test_one.md").write_text(
+            "`.github/scripts/test_one.py` and `test_two.py` hold no Rust binary: "
+            "the words name `test_gone.py` after the colon, which no check reads as the row's.\n")
+        self.assertEqual(self.refusals(), [])
+        self.assertEqual(rows.script_row_files(read := (self.rows / "test_one.md").read_text()),
+                         [".github/scripts/test_one.py", ".github/scripts/test_two.py"], read)
+        # a test named by two rows
+        (self.rows / "test_two.md").write_text(script_row(".github/scripts/test_two.py"))
+        self.assertEqual(self.refusals(), [
+            ".github/scripts/test_two.py: named by 2 rows, tests/script_rows/test_one.md and "
+            "tests/script_rows/test_two.md; one row a test file"])
+
+    def test_a_row_file_is_one_line_opening_with_its_test_and_named_by_its_stem(self):
+        form = ("tests/script_rows/test_one.md: a script test's row is one line, a paragraph opening "
+                "with the test file's path (`.github/scripts/<stem>.py` ...), ending in a newline")
+        no_row = (".github/scripts/test_one.py: no row in tests/script_rows/ (its row is the one line "
+                  "of tests/script_rows/test_one.md, opening with `.github/scripts/test_one.py`), and "
+                  "no paragraph of tests/CLAUDE.md")
+        good = script_row(".github/scripts/test_one.py")
+        for text in (good[:-1], good + good, "words about `.github/scripts/test_one.py`.\n",
+                     "`.github/scripts/one.py` holds the tests.\n", good[:-1] + "\u2028more\n"):
+            (self.rows / "test_one.md").write_text(text)
+            self.assertEqual(self.refusals(), [form, no_row], repr(text))
+        (self.rows / "test_one.md").unlink()
+        (self.rows / "one.md").write_text(good)
+        self.assertEqual(self.refusals(), [
+            "tests/script_rows/one.md: its row opens with `.github/scripts/test_one.py`; a row file "
+            "is named by its opening test's stem (tests/script_rows/test_one.md)"])
+        (self.rows / "one.md").unlink()
+        (self.rows / "test_one.md").write_text(good)
+        (self.rows / "notes.txt").write_text("x\n")
+        self.assertEqual(self.refusals(), [
+            "tests/script_rows/notes.txt: not a row file; the folder holds `<stem>.md` files alone"])
+
+    def test_a_script_test_named_in_the_guide_is_refused_in_any_spelling(self):
+        guide = self.root / "tests" / "CLAUDE.md"
+        base = guide.read_text()
+        for paragraph in (script_row(".github/scripts/test_two.py"),
+                          "The spelling check's tests are in test_two.py.\n",
+                          "The unit tests of `two.py` (`test_two`) plant a fault.\n",
+                          "Run `.github/scripts/test_two.py` beside the check.\n",
+                          "The spelling check's tests, test_two, plant a word.\n",
+                          "Its tests (.github/scripts/test_two) plant a word.\n"):
+            guide.write_text(base + "\n" + paragraph)
+            self.assertEqual(self.refusals(), [
+                "tests/CLAUDE.md:7: names `test_two.py`, a script test; a script test's words are "
+                "its row (tests/script_rows/<stem>.md), not a paragraph of the guide"], paragraph)
+        # a glob of script tests and a test the tree does not hold yet are named all the same
+        guide.write_text(base + "\nThe proofs' tests, `test_proof_*.py`, and `test_new.py`.\n")
+        self.assertEqual([r.split(", a script")[0] for r in self.refusals()],
+                         ["tests/CLAUDE.md:7: names `test_new.py`", "tests/CLAUDE.md:7: names `test_proof_*.py`"])
+        # the one the guide names in passing, and its entry held to the guide
+        (self.scripts / "test_rows_from_sources.py").write_text("")
+        (self.rows / "test_rows_from_sources.md").write_text(
+            script_row(".github/scripts/test_rows_from_sources.py"))
+        guide.write_text(base)
+        self.assertEqual(self.refusals(), [
+            "rows_from_sources.py: NAMED_IN_GUIDE lists `test_rows_from_sources.py`, which "
+            "tests/CLAUDE.md no longer names; remove the entry"])
+        guide.write_text(base + "\nThe writer's tests (`.github/scripts/test_rows_from_sources.py`).\n")
+        self.assertEqual(self.refusals(), [])
+
+    def test_the_tree_holds_one_row_a_script_test(self):
+        self.assertEqual(rows.script_row_refusals(REPO), [])
+        named = {n for p in (REPO / rows.SCRIPT_ROWS).glob("*.md")
+                 for n in rows.script_row_files(p.read_text(encoding="utf-8"))}
+        self.assertEqual(named, set(rows.script_tests(REPO)))
+        self.assertGreaterEqual(len(named), 30)
 
 
 if __name__ == "__main__":

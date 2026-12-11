@@ -1,0 +1,1 @@
+`tools/gates/test_gates.py` holds no Rust binary: the unit tests of `tools/gates/gates.py`, the engine of `tools/gates/run`, hermetic: a stub workflow, a stub table and a stub plan script in a scratch git repository, no network and no cargo, and nothing of the checkout read but `tools/gates/gates.toml` for the reader's agreement with `tomllib`; run in the Test Suite's plan step.

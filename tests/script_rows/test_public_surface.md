@@ -1,0 +1,1 @@
+`.github/scripts/test_public_surface.py` holds no Rust binary: the unit tests of `.github/scripts/public_surface.py` (#843), each case a small crate written under a temporary folder and its surface read, and this tree's own: `docs/public-surface.txt` the sources', the writer run on a copy of the tree changing no byte; run in the Test Suite's plan step.

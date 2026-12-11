@@ -4,7 +4,8 @@
 A guide is a `CLAUDE.md` anywhere in the repository, and three pages that name files and
 items as a guide does are read as one: the list of cross-SDK divergences
 (`docs/DIVERGENCES.md`), the layout of the tree (`docs/LAYOUT.md`) and the contracts
-(`docs/CONTRACTS.md`), the last two holding what the root guide carried. Its
+(`docs/CONTRACTS.md`), the last two holding what the root guide carried. So are the script
+tests' rows (`tests/script_rows/<stem>.md`, #1330), paragraphs the tests' guide held. Its
 prose is for a person to read; three kinds of fact in it can be checked by a machine, and
 this script checks them:
 
@@ -61,6 +62,10 @@ DIVERGENCES = "docs/DIVERGENCES.md"
 LAYOUT = "docs/LAYOUT.md"
 CONTRACTS = "docs/CONTRACTS.md"
 PAGES = (DIVERGENCES, LAYOUT, CONTRACTS)
+# The rows of the tests that are no Rust binary (`tests/script_rows/<stem>.md`, #1330), each
+# a paragraph that stood in the tests' guide until it moved to a file of its own: read as a
+# guide is, so a name it states is held as it was there.
+SCRIPT_ROWS = "tests/script_rows"
 # Folders no guide describes: build output, the VCS, dependencies.
 SKIP_DIRS = {".git", "target", "node_modules", "artifacts"}
 # The extensions a path of this tree is read by; another repository's files carry others
@@ -233,7 +238,8 @@ class Tree:
         return word in self.words or f"read_{word}" in self.words or f"write_{word}" in self.words
 
     def guides(self):
-        return [f for f in self.files if f.name == GUIDE or f.as_posix() in PAGES]
+        return [f for f in self.files if f.name == GUIDE or f.as_posix() in PAGES
+                or (f.parent.as_posix() == SCRIPT_ROWS and f.suffix == ".md")]
 
     def resolve(self, guide, section, span):
         """The tree's file or folder a path span names from `guide` under `section` (a folder
