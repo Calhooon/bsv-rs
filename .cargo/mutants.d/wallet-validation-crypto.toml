@@ -1,0 +1,16 @@
+# The equivalence entries of src/wallet/validation/crypto.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/wallet/validation/crypto.rs:616:24, the length guard `bytes.len() < 8 ||
+  # bytes.len() > MAX_SIGNATURE_BYTES` of `is_canonical_der_signature` made `&&`, so it never
+  # refuses. The rest of the function accepts only `30 L 02 a R 02 b S` with each of `a` and `b`
+  # from 1 to 33 and the parts filling the input exactly (`offset == bytes.len()`), so every
+  # frame it accepts is 6 + a + b bytes, from 8 to 72: no frame the guard refuses is accepted
+  # after it. Nothing after it can panic on a frame of another length: the slice pattern
+  # `[0x30, declared, ..]` refuses a frame under 2 bytes before `bytes.len() - 2`, and every
+  # other read goes through `get`. `canonical_der_agrees_with_a_plain_oracle_on_generated_shapes`
+  # (`crypto_der_tests.rs`) reads every length from 0 to 80 and stays green with the mutant
+  # planted. Three independent reads accept it as equivalent.
+  '''^src/wallet/validation/crypto\.rs:616:24: replace \|\| with && in is_canonical_der_signature$''',
+]

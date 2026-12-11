@@ -2,6 +2,7 @@
 //!
 //! This module provides the [`WalletClient`] which offers a unified interface
 //! for communicating with wallets over various transport substrates.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 #[cfg(feature = "http")]
 use futures::lock::Mutex;

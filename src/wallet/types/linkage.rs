@@ -4,6 +4,7 @@
 //! at `5119a9b`, `:1011-1018`, `:1043-1052`) and the reference's
 //! `HTTPWalletJSON` reads them (`ts-stack@edf6e03` `Wallet.interfaces.ts:719-744`;
 //! #105).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Protocol, SecurityLevel};
 use crate::primitives::PublicKey;

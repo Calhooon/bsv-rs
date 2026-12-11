@@ -1,4 +1,5 @@
 //! ISO timestamp shape and V8 Date.parse ranges, shared with the wire.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{invalid, Result};
 
@@ -17,9 +18,9 @@ pub(crate) fn validate(value: &str, call: &str, field: &str) -> Result<()> {
     } else {
         let n = bytes.len();
         n >= 6
-            && matches!(bytes[n - 6], b'+' | b'-')
+            && matches!(bytes.get(n - 6), Some(b'+' | b'-'))
             && digits(n - 5..n - 3).is_some()
-            && bytes[n - 3] == b':'
+            && bytes.get(n - 3) == Some(&b':')
             && digits(n - 2..n).is_some()
     };
     let pattern = digits(0..4).is_some()

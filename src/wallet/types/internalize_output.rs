@@ -1,4 +1,5 @@
 //! Keep a JSON null remittance distinct from an absent member (#393).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{BasketInsertion, WalletPayment};
 use crate::wallet::validation::remittance_error;

@@ -12,6 +12,7 @@
 //! member's bytes alone (`result_values/bytes.rs`'s object fallback and the
 //! overlay lookup facilitator). The two agree on every byte member, pinned by
 //! a seeded property test with [`byte_array`] as the oracle.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededIndexMap;
 use serde::de::{MapAccess, SeqAccess, Visitor};

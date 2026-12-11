@@ -1,12 +1,13 @@
 //! The action status, the createAction records and results and the listed action records.
-
-use crate::transaction::Txid;
-use serde::{Deserialize, Serialize};
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{
     base64_bytes, byte_array_option, hex_bytes, hex_bytes_option, hex_txid, hex_txid_option,
     hex_txid_vec_option, review_txid, Outpoint, SatoshiValue,
 };
+
+use crate::transaction::Txid;
+use serde::{Deserialize, Serialize};
 
 // =============================================================================
 // Action Status

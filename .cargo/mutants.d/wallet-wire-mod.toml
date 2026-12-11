@@ -1,0 +1,14 @@
+# The equivalence entries of src/wallet/wire/mod.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/wallet/wire/mod.rs:401:9, the first `||` of `require_compressed_key` made `&&`: the key is
+  # refused when `(len != 33 && the tag is not 02 or 03) || PublicKey::from_bytes fails`. The two
+  # forms differ only on a key that `PublicKey::from_bytes` accepts with exactly one of the two
+  # shape checks failing, and there is none: `from_bytes` refuses the tag `05` itself and reads
+  # every other key through SEC 1 (`sec1` 0.8, k256 0.14), which knows the tags `00`, `02`, `03`,
+  # `04` and `05` alone and requires each tag's own length (1, 33, 33, 65, 33), so a `02` or `03`
+  # key is accepted at 33 bytes alone and a 33-byte key of any other tag is refused. The words of
+  # the refusal are the same on both paths. Three independent reads accept it as equivalent.
+  '''^src/wallet/wire/mod\.rs:401:9: replace \|\| with && in require_compressed_key$''',
+]

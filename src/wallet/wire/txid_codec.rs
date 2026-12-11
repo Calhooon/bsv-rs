@@ -10,6 +10,7 @@
 //! else: this file is the only non-test code outside `src/transaction/` that names
 //! `to_display_bytes` or `from_display_bytes`
 //! (`tests/arch_one_txid_843w1.rs`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{WireReader, WireWriter};
 use crate::transaction::Txid;

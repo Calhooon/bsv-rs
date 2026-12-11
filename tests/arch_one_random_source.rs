@@ -37,7 +37,7 @@ const SOURCE_NAMES: [&str; 7] = [
 ];
 
 /// The files that name `rand`, each compiled for tests alone, with the generated inputs it seeds.
-const SEEDED: [(&str, &str); 6] = [
+const SEEDED: [(&str, &str); 7] = [
     (
         "src/overlay/historian.rs",
         "its `#[cfg(test)]` module's random ancestries",
@@ -61,6 +61,10 @@ const SEEDED: [(&str, &str); 6] = [
     (
         "src/transaction/merkle_path_linear_tests.rs",
         "the generated paths",
+    ),
+    (
+        "src/wallet/validation/crypto_der_tests.rs",
+        "the generated signature shapes",
     ),
 ];
 

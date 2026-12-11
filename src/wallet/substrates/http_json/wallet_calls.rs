@@ -1,4 +1,5 @@
 //! The wallet calls of `HttpWalletJson`, each one JSON request through the parent's `request`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::key_requests::{
     key_params, permission, JsonCreateHmacRequest, JsonCreateHmacResponse,

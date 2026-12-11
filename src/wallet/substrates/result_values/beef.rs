@@ -1,5 +1,6 @@
 //! Read-only result BEEF: exact framing, loose historical formats and subject selection.
 //! WalletResultBEEF.ts at edf6e03. This is not transaction/script verification.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{bytes, invalid, Result};
 use crate::primitives::{sha256d, Reader};
@@ -146,11 +147,18 @@ fn bump(reader: &mut Reader<'_>) -> Result<SeededHashSet<String>> {
         path.push(leaves);
     }
     // The reference attempts a root for duplicate-only level-zero leaves too.
-    if path[0].iter().all(|leaf| leaf.hash().is_none()) {
+    // The height is 1 to 32, so the path holds a level zero.
+    if path
+        .first()
+        .is_none_or(|leaves| leaves.iter().all(|leaf| leaf.hash().is_none()))
+    {
         return Err(malformed());
     }
     let path = MerklePath::new_unchecked(0, path)?;
-    Ok(path.path[0]
+    let Some(leaves) = path.path.first() else {
+        return Err(malformed());
+    };
+    Ok(leaves
         .iter()
         .filter_map(|leaf| leaf.hash().map(|hash| hash.to_string()))
         .collect())

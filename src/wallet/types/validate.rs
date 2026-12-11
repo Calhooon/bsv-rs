@@ -1,4 +1,7 @@
 //! The four `validate_*` helpers of the wallet types.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
+use super::validation;
 
 // =============================================================================
 // Validation Helpers
@@ -7,7 +10,7 @@
 /// Validates a satoshi value: [`super::validation::validate_satoshis`] with
 /// no minimum, the same verdicts and words.
 pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64> {
-    super::validation::validate_satoshis(value, name, None)
+    validation::validate_satoshis(value, name, None)
 }
 
 /// Validates a description string (5-50 characters).

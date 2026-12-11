@@ -2,6 +2,7 @@
 //!
 //! This module defines the 28 call codes used in the `WalletWire` binary protocol.
 //! Each call code corresponds to a method on the `WalletInterface`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::Error;
 

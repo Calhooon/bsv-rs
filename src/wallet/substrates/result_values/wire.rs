@@ -1,6 +1,7 @@
 //! Borrow byte fields from the decoded wire answer; serialize only metadata.
 //! Empty arrays stand in for those fields in the graph walk (a byte array is
 //! one node). Row predicates read the original slices through `Fields`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{boundary::MAX_BYTES, bytes::Fields, validate_with_bytes, Result};
 use crate::wallet::{
@@ -197,12 +198,26 @@ impl WireResult for ListOutputsResult {
     }
 }
 
-fn linkage(value: &crate::wallet::KeyLinkageResult) -> (Value, Fields<'_>) {
-    let metadata = serde_json::json!({
-        "prover": value.prover, "verifier": value.verifier,
-        "counterparty": value.counterparty,
-        "encryptedLinkage": [], "encryptedLinkageProof": [],
-    });
+/// A key linkage answer's members, `more` after the five every linkage
+/// answer carries, checked as `check` checks a result.
+fn check_linkage<'a>(
+    value: &'a crate::wallet::KeyLinkageResult,
+    more: impl IntoIterator<Item = (&'static str, Value)>,
+    call: &str,
+    request: &Value,
+    action: Option<&'a crate::wallet::CreateActionArgs>,
+) -> Result<()> {
+    let mut metadata = serde_json::Map::from_iter([
+        ("prover".to_string(), serde_json::json!(value.prover)),
+        ("verifier".to_string(), serde_json::json!(value.verifier)),
+        (
+            "counterparty".to_string(),
+            serde_json::json!(value.counterparty),
+        ),
+        ("encryptedLinkage".to_string(), serde_json::json!([])),
+        ("encryptedLinkageProof".to_string(), serde_json::json!([])),
+    ]);
+    metadata.extend(more.into_iter().map(|(name, v)| (name.to_string(), v)));
     let bytes = Fields {
         binary: vec![
             ("encryptedLinkage", &value.encrypted_linkage),
@@ -210,7 +225,7 @@ fn linkage(value: &crate::wallet::KeyLinkageResult) -> (Value, Fields<'_>) {
         ],
         ..Fields::default()
     };
-    (metadata, bytes)
+    check(call, &metadata, request, bytes, action)
 }
 
 impl WireResult for RevealCounterpartyKeyLinkageResult {
@@ -220,9 +235,11 @@ impl WireResult for RevealCounterpartyKeyLinkageResult {
         request: &Value,
         action: Option<&crate::wallet::CreateActionArgs>,
     ) -> Result<()> {
-        let (mut metadata, bytes) = linkage(&self.linkage);
-        metadata["revelationTime"] = Value::String(self.revelation_time.clone());
-        check(call, &metadata, request, bytes, action)
+        let revealed = [(
+            "revelationTime",
+            Value::String(self.revelation_time.clone()),
+        )];
+        check_linkage(&self.linkage, revealed, call, request, action)
     }
 }
 
@@ -233,11 +250,12 @@ impl WireResult for RevealSpecificKeyLinkageResult {
         request: &Value,
         action: Option<&crate::wallet::CreateActionArgs>,
     ) -> Result<()> {
-        let (mut metadata, bytes) = linkage(&self.linkage);
-        metadata["protocolID"] = serde_json::json!(self.protocol.to_tuple());
-        metadata["keyID"] = Value::String(self.key_id.clone());
-        metadata["proofType"] = Value::from(self.proof_type);
-        check(call, &metadata, request, bytes, action)
+        let revealed = [
+            ("protocolID", serde_json::json!(self.protocol.to_tuple())),
+            ("keyID", Value::String(self.key_id.clone())),
+            ("proofType", Value::from(self.proof_type)),
+        ];
+        check_linkage(&self.linkage, revealed, call, request, action)
     }
 }
 

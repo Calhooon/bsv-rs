@@ -1,4 +1,5 @@
 //! The createAction arguments and the signAction, abortAction and listActions records.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};

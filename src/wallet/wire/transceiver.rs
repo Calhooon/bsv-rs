@@ -2,6 +2,7 @@
 //!
 //! The [`WalletWireTransceiver`] serializes wallet method calls into binary messages
 //! and deserializes the responses.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::{WireReader, WireWriter};
 use super::{WalletCall, WalletWire};

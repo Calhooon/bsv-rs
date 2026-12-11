@@ -1,5 +1,6 @@
 //! The processor's readers of a request's parameters, one per call, where a
 //! call's frame needs more than the handler's few lines.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::WireReader;
 use crate::wallet::types::{Counterparty, Protocol};

@@ -2,6 +2,7 @@
 //! `validateWalletArgs` precedes transmission at `WalletWireTransceiver.ts`
 //! :162,624,1476,1565 (ts-stack@edf6e03). These use the same typed byte and
 //! `InvalidParameter` helpers as the processor's crypto argument validators.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{crypto, originator::invalid_parameter};
 use crate::primitives::PublicKey;

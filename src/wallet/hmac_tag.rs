@@ -7,6 +7,7 @@
 //! By the owner's 19.5 (a) of 2026-10-28, this crate also accepts a tag under
 //! the former 32-byte key on a miss, named and counted as legacy. A store
 //! without pre-amendment tags should use [`HmacVerifyPolicy::MinimalLengthOnly`].
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -75,7 +76,7 @@ pub(crate) fn minimal_length_key(key: &SymmetricKey) -> &[u8] {
         .take_while(|b| **b == 0)
         .count()
         .min(bytes.len() - 1);
-    &bytes[omitted..]
+    bytes.get(omitted..).unwrap_or(bytes)
 }
 
 /// A wallet's HMAC verification policy and legacy acceptance count,

@@ -2,6 +2,7 @@
 //!
 //! This module provides an HTTP-based wallet substrate that communicates
 //! using JSON-encoded payloads instead of the binary wire protocol.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::wallet::validation::validate_originator;

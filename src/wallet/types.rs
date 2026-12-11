@@ -12,6 +12,7 @@
 //! - **Certificate Types**: `WalletCertificate`, `AcquireCertificate`, `ListCertificates`, `ProveCertificate`
 //! - **Discovery Types**: `DiscoverByIdentityKey`, `DiscoverByAttributes`
 //! - **Auth/Chain Types**: Authentication, `GetHeader`, `GetHeight`, `GetNetwork`, `GetVersion`
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::validation;
 use crate::transaction::Txid;
@@ -242,13 +243,12 @@ impl Outpoint {
     /// Parses an outpoint from the string format "txid.vout".
     pub fn from_string(s: &str) -> crate::Result<Self> {
         let parts: Vec<&str> = s.split('.').collect();
-        if parts.len() != 2 {
+        let [txid_hex, vout] = parts[..] else {
             return Err(crate::Error::WalletError(format!(
                 "Invalid outpoint format: expected 'txid.vout', got '{s}'"
             )));
-        }
+        };
 
-        let txid_hex = parts[0];
         if txid_hex.len() != 64 {
             return Err(crate::Error::WalletError(format!(
                 "Invalid txid length: expected 64 hex chars, got {}",
@@ -259,9 +259,9 @@ impl Outpoint {
         crate::primitives::from_hex(txid_hex)?;
         let txid = Txid::from_hex(txid_hex)?;
 
-        let vout: u32 = parts[1]
+        let vout: u32 = vout
             .parse()
-            .map_err(|_| crate::Error::WalletError(format!("Invalid vout: '{}'", parts[1])))?;
+            .map_err(|_| crate::Error::WalletError(format!("Invalid vout: '{vout}'")))?;
 
         Ok(Self { txid, vout })
     }

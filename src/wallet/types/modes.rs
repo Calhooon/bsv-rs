@@ -1,4 +1,5 @@
 //! [`QueryMode`] and [`OutputInclude`].
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde::{Deserialize, Serialize};
 

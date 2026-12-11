@@ -1,4 +1,5 @@
 //! Certificate filters and proofs, WalletResultValidation.ts:1800-1916,2307-2363.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::identity;
 use super::{certificate, invalid, lists, member, record, scalars as s, Object, Result};

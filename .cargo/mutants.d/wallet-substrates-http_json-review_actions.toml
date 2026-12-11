@@ -2,12 +2,12 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/wallet/substrates/http_json/review_actions.rs:284:9 and 285:9, the `||` before the txid's
+  # src/wallet/substrates/http_json/review_actions.rs:285:9 and 286:9, the `||` before the txid's
   # hex check and the `||` before `index.is_empty()` to `&&` in `outpoint`: a txid either lets
   # through is not 64 hex digits and `txid_of` (`Txid::from_hex`) refuses it, and an empty index
   # fails `parse::<u32>`, each in the same `canonical()` words; `!digits` and the leading-zero
-  # clause still stand (their mutants, 286:9, 287:9 and 287:25, are killed by
+  # clause still stand (their mutants, 287:9, 288:9 and 288:25, are killed by
   # `an_outpoint_index_is_canonical_decimal_digits_705`).
-  '^src/wallet/substrates/http_json/review_actions\.rs:284:9: replace \|\| with && in outpoint$',
   '^src/wallet/substrates/http_json/review_actions\.rs:285:9: replace \|\| with && in outpoint$',
+  '^src/wallet/substrates/http_json/review_actions\.rs:286:9: replace \|\| with && in outpoint$',
 ]

@@ -5,6 +5,7 @@
 //! characters (`:595`, `:522-530`), and BRC-100's positive integer for
 //! `unlockingScriptLength` (`brcs@5119a9b` `wallet/0100.md:649`), which the
 //! reference's helper does not enforce (`:598`; bsv-rs#282).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{
     parse_wallet_outpoint, validate_description_5_2000, validate_hex_string, CreateActionInputRaw,

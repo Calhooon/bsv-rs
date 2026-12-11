@@ -6,6 +6,7 @@
 //! `p <module> balance <basket>`. Such a query's `totalOutputs` is a balance,
 //! not an output count: it is not bounded by `2^32 - 1`, and its answer
 //! carries no outputs and no BEEF (`Wallet.interfaces.ts:662-673`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// True when `basket` names a BRC-112 balance query.
 pub(crate) fn is_balance_query(basket: &str) -> bool {

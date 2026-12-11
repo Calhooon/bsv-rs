@@ -1,4 +1,5 @@
 //! The reference's identity search and ISO date predicates, including literal token order.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{invalid, Object, Result};
 use regex::Regex;

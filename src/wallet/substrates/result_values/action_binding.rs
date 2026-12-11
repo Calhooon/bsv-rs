@@ -1,6 +1,7 @@
 //! Transactions bound to their action requests, WalletResultValidation.ts:1036-1240.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{beef, invalid, scalars, Result};
+use super::{beef, invalid, requested_option, scalars, Result};
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use serde_json::Value;
 
@@ -154,7 +155,7 @@ fn inputs(
 ) -> Result<()> {
     let mut candidates = SeededHashMap::default();
     for (i, input) in tx.inputs.iter().enumerate() {
-        if candidates.insert(input.outpoint(), i).is_some() {
+        if candidates.insert(input.outpoint(), (i, input)).is_some() {
             return Err(invalid(
                 call,
                 &format!("tx.inputs[{i}]"),
@@ -188,21 +189,14 @@ fn inputs(
                 "a unique requested input",
             ));
         }
-        let candidate_index = *candidates
+        let (candidate_index, candidate) = *candidates
             .get(&outpoint)
             .ok_or_else(|| invalid(call, "tx.inputs", "every requested input exactly once"))?;
         let script = typed
             .and_then(|a| a.inputs.as_ref())
             .and_then(|a| a.get(i))
             .and_then(|input| input.unlocking_script.as_deref());
-        match_input(
-            &tx.inputs[candidate_index],
-            input,
-            candidate_index,
-            &field,
-            call,
-            script,
-        )?;
+        match_input(candidate, input, candidate_index, &field, call, script)?;
     }
     Ok(())
 }
@@ -307,7 +301,7 @@ fn outputs(
             })?;
             &decoded
         };
-        if request["options"]["randomizeOutputs"] == false {
+        if requested_option(request, "randomizeOutputs") == false {
             output_at_position(tx, i, amount, script, call)?;
         } else {
             if requested_count == 1

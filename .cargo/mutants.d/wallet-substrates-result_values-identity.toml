@@ -2,14 +2,14 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/wallet/substrates/result_values/identity.rs:108:58, `raw.len() > 1` to `>=` in
+  # src/wallet/substrates/result_values/identity.rs:109:58, `raw.len() > 1` to `>=` in
   # `text_matches`: the one query part of a byte starting `-` is `-` itself (a quoted part is
   # two bytes or more), and its terms are empty read either way, `-` being `\p{Dash}`, which
   # the token pattern leaves out; an empty term list neither refuses nor counts.
-  '^src/wallet/substrates/result_values/identity\.rs:108:58: replace > with >= in text_matches$',
-  # src/wallet/substrates/result_values/identity.rs:156:16, `usable += 1` to `-= 1` in `bind`:
+  '^src/wallet/substrates/result_values/identity\.rs:109:58: replace > with >= in text_matches$',
+  # src/wallet/substrates/result_values/identity.rs:157:16, `usable += 1` to `-= 1` in `bind`:
   # `usable` is an `i32` read only by `usable == 0`; counting down from 0 is non-zero once a
   # usable attribute is counted, as counting up is, and no request carries 2^31 attributes, so
   # it never wraps.
-  '^src/wallet/substrates/result_values/identity\.rs:156:16: replace \+= with -= in bind$',
+  '^src/wallet/substrates/result_values/identity\.rs:157:16: replace \+= with -= in bind$',
 ]

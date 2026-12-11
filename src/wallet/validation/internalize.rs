@@ -10,6 +10,7 @@
 //! (`ts-stack@edf6e03` `validationHelpers.ts:966-984`): the protocol
 //! (`:968-970`), then the one remittance its protocol names and no other
 //! (`:971-977`), then the remittances' fields (`:978-983`; bsv-rs#384).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::validate_optional_string_length;
 use crate::error::{Error, Result, WalletRefusalClass};

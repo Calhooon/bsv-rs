@@ -1,4 +1,5 @@
 //! The processor's call handlers: the call read from the frame, then each of the 28 calls run.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Answer, WalletWireProcessor};
 use crate::primitives::to_base64;

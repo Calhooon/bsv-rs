@@ -1,4 +1,5 @@
 //! The listed output record and the listOutputs and relinquishOutput records.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde::{Deserialize, Serialize};
 

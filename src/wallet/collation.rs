@@ -28,6 +28,7 @@
 //! with its base letter), so a name carrying one may be ordered otherwise
 //! than the reference orders it; a received certificate is verified over
 //! its own bytes and is not affected (#249).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// One collation element: primary, secondary, tertiary (0 = no weight).
 type Element = (u8, u8, u8);
@@ -64,6 +65,10 @@ const fn hex_digit(b: u8) -> u32 {
 }
 
 /// The four hex digits at `at` and the position after them.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "run only in `TABLE`'s initializer: an index out of range is a compile error on the data file"
+)]
 const fn code_point(line: &[u8], at: usize) -> (u32, usize) {
     assert!(at + 4 <= line.len(), "a collation line is cut short");
     let mut v = 0;
@@ -76,6 +81,10 @@ const fn code_point(line: &[u8], at: usize) -> (u32, usize) {
 }
 
 /// The decimal weight at `at`, at most 255, and the position after it.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "run only in `TABLE`'s initializer: an index out of range is a compile error on the data file"
+)]
 #[allow(clippy::cast_possible_truncation, reason = "weight asserted below 256")]
 const fn weight(line: &[u8], at: usize) -> (u8, usize) {
     let mut v: u32 = 0;
@@ -91,6 +100,10 @@ const fn weight(line: &[u8], at: usize) -> (u8, usize) {
 
 /// One to three space-separated elements `p.s.t` from `at` to the line's
 /// end.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "run only in `TABLE`'s initializer: an index out of range is a compile error on the data file"
+)]
 const fn elements(line: &[u8], mut at: usize) -> Row {
     let mut row = [(0, 0, 0); 3];
     let mut n = 0;
@@ -121,6 +134,10 @@ const fn elements(line: &[u8], mut at: usize) -> Row {
 
 /// The next LF-terminated line from `at`, as `(start, end)`, and the
 /// position after its LF.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "run only in `TABLE`'s initializer: an index out of range is a compile error on the data file"
+)]
 const fn next_line(text: &[u8], at: usize) -> (usize, usize, usize) {
     let mut end = at;
     while end < text.len() && text[end] != b'\n' {
@@ -135,6 +152,10 @@ const fn next_line(text: &[u8], at: usize) -> (usize, usize, usize) {
 /// (`00B7 18.1.1`), then `006C 00B7` and `004C 00B7` with their elements,
 /// then the end. Evaluated in [`TABLE`]'s initializer, so a line out of
 /// order or malformed is a compile error, never a runtime one.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "run only in `TABLE`'s initializer: an index out of range is a compile error on the data file"
+)]
 #[allow(clippy::cast_possible_truncation, reason = "code point below 256")]
 const fn parse(text: &'static str) -> Table {
     let text = text.as_bytes();
@@ -220,8 +241,26 @@ impl SortKey {
 /// (`ts-stack@edf6e03` `Certificate.ts:282`), equal sort keys by their
 /// bytes: the one order `auth::Certificate`'s serializer signs and
 /// `WireWriter::write_wallet_certificate` writes (#249, #246).
+#[cfg_attr(
+    not(feature = "auth"),
+    allow(dead_code, reason = "its readers are `auth`'s")
+)]
 pub(crate) fn sort_field_names(names: &mut [&str]) {
-    names.sort_by_cached_key(|&name| (sort_key(name), name.as_bytes()));
+    sort_by_name(names, |&name| name);
+}
+
+/// A certificate's fields, each name with its value, in
+/// [`sort_field_names`]' order.
+pub(crate) fn sort_fields(fields: &mut [(&str, &str)]) {
+    sort_by_name(fields, |&(name, _)| name);
+}
+
+/// `items` in the order of the names `name` reads from them.
+fn sort_by_name<'a, T>(items: &mut [T], name: impl Fn(&T) -> &'a str) {
+    items.sort_by_cached_key(|item| {
+        let name = name(item);
+        (sort_key(name), name.as_bytes())
+    });
 }
 
 /// The sort key of `name` under the reference's order.

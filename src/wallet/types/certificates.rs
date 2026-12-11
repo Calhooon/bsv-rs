@@ -1,4 +1,5 @@
 //! The certificate and discovery records.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::PublicKey;
 use serde::{Deserialize, Serialize};

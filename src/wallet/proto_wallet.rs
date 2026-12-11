@@ -31,6 +31,7 @@
 //! // Or create an "anyone" wallet for publicly derivable operations
 //! let anyone_wallet = ProtoWallet::anyone();
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::Arc;
 

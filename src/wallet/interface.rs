@@ -11,6 +11,7 @@
 //!
 //! The `WalletWireProcessor` is generic over `WalletInterface`, allowing it to work
 //! with any compliant wallet implementation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::PublicKey;
 use crate::wallet::types::{

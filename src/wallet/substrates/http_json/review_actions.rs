@@ -17,6 +17,7 @@
 //! `tx`, the send and review results for it alone, no `tx`, `noSendChange`
 //! or `signableTransaction`. The request's `tx` is parsed only when such a
 //! body arrives.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::result_values::projected_bytes;
 use crate::primitives::SeededHashSet;

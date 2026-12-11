@@ -1,8 +1,11 @@
 //! The transceiver's certificate calls, getHeaderForHeight and waitForAuthentication.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::encoding::{WireReader, WireWriter};
-use super::result_validation::Binding;
-use super::{WalletCall, WalletWire, WalletWireTransceiver};
+use super::{
+    encoding::{WireReader, WireWriter},
+    result_validation::Binding,
+    WalletCall, WalletWire, WalletWireTransceiver,
+};
 use crate::primitives::bounded_capacity;
 use crate::primitives::{from_base64, from_hex, to_hex};
 use crate::wallet::{

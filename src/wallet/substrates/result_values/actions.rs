@@ -1,6 +1,10 @@
 //! Action-result order and member bindings, WalletResultValidation.ts:1242-1374.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{action_binding, array, beef, bytes, invalid, member, record, scalars, Object, Result};
+use super::{
+    action_binding, array, beef, bytes, invalid, member, record, requested_option, scalars, Object,
+    Result,
+};
 use crate::primitives::SeededHashSet;
 use serde_json::{value::RawValue, Value};
 
@@ -160,11 +164,11 @@ fn request_shape(action: &Action, call: &str, request: &Value) -> Result<()> {
         .unwrap_or_default();
     let creates = !inputs.is_empty()
         || request["outputs"].as_array().is_some_and(|v| !v.is_empty())
-        || request["options"]["sendWith"]
+        || requested_option(request, "sendWith")
             .as_array()
             .is_none_or(Vec::is_empty);
     let deferred = creates
-        && (request["options"]["signAndProcess"] == false
+        && (requested_option(request, "signAndProcess") == false
             || inputs
                 .iter()
                 .any(|input| input.get("unlockingScript").is_none()));
@@ -208,7 +212,7 @@ fn bind(action: &Action, result: &Object<'_>, call: &str, request: &Value) -> Re
     }
     let mut allowed: SeededHashSet<String> =
         subject.map(str::to_ascii_lowercase).into_iter().collect();
-    if let Some(sends) = request["options"]["sendWith"].as_array() {
+    if let Some(sends) = requested_option(request, "sendWith").as_array() {
         allowed.extend(
             sends
                 .iter()
@@ -236,7 +240,7 @@ fn outcome(action: &Action, result: &Object<'_>, call: &str, request: &Value) ->
     if request.is_object()
         && action.txid.is_some()
         && action.tx.is_none()
-        && request["options"]["returnTXIDOnly"] != true
+        && requested_option(request, "returnTXIDOnly") != true
     {
         return Err(invalid(
             call,

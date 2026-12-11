@@ -1,4 +1,5 @@
 //! A wallet's `WERR_REVIEW_ACTIONS` with the results it carries (#327).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Outpoint, ReviewActionResult, SendWithResult, Txid};
 

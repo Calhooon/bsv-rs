@@ -1,6 +1,7 @@
 //! Bounds at the reference's reads, before allocating or parsing entries (#473).
 //! `ts-stack@edf6e03`: WalletWireTransceiver.ts:1955-1969 and
 //! WalletWireProcessor.ts:109-126. Generic string-array/map codecs stay uncapped.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{integer_refusal, refused, WireReader};
 use crate::wallet::{ListActionsResult, ListOutputsResult};

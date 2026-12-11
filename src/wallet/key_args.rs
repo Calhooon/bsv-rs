@@ -7,6 +7,7 @@
 //! at `ts-stack@edf6e03`; BRC-100 `wallet/0100.md`), an absent field the
 //! reference's default: not privileged, no reason, permission sought (#193).
 //! A literal takes the three fields or `..Default::default()`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::types::{Counterparty, Protocol, SecurityLevel};
 

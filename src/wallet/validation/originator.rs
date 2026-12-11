@@ -6,6 +6,7 @@
 //! value, as BRC-100 wallet permissions are scoped to the hostname, not to a
 //! TCP port. Every refusal is `WERR_INVALID_PARAMETER` in the reference's
 //! words (`validateStringLength`'s at `:348-356` for the three lengths).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result, WalletRefusalClass};
 

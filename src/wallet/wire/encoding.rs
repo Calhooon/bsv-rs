@@ -3,6 +3,7 @@
 //! This module provides [`WireReader`] and [`WireWriter`] types that extend the
 //! primitives Reader/Writer with signed varint support and convenience methods
 //! for the `WalletWire` protocol.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{counterparty_codes, status_codes};
 use crate::primitives::encoding::{Reader, Writer};

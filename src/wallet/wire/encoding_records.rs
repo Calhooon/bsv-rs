@@ -1,4 +1,5 @@
 //! The wire protocol's record reads: [`WireReader`]'s readers of the wallet's records.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::NIL_SENTINEL;
 use super::WireReader;

@@ -1,6 +1,7 @@
 //! HTTP and snapshot bounds, WalletResultValidation.ts:623-821.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{record, Result};
+use super::{record, requested_option, Result};
 use crate::Error;
 use serde_json::{value::RawValue, Value};
 
@@ -37,8 +38,12 @@ pub(crate) fn request(call: &str, body: &[u8]) -> Result<Value> {
     if call == "createAction" {
         let sources =
             super::action_binding::capture_sources(fields.get("inputBEEF").copied(), &request)?;
-        request["$sourceValues"] =
+        let sources =
             serde_json::to_value(sources).map_err(|e| Error::WalletError(e.to_string()))?;
+        // The request is the object built above.
+        if let Value::Object(captured) = &mut request {
+            captured.insert("$sourceValues".to_string(), sources);
+        }
     }
     Ok(request)
 }
@@ -97,7 +102,7 @@ fn request_keys(request: &Value) -> Result<()> {
         bounded_request_array(&request[field])?;
     }
     for field in ["sendWith", "knownTxids"] {
-        bounded_request_array(&request["options"][field])?;
+        bounded_request_array(requested_option(request, field))?;
     }
     let mut pending = vec![request];
     while let Some(value) = pending.pop() {

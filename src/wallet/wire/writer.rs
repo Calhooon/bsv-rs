@@ -3,6 +3,7 @@
 //! `encoding.rs`.
 //!
 //! [`WireReader`]: super::WireReader
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 #[allow(
     clippy::disallowed_types,
@@ -655,11 +656,11 @@ fn certificate_bytes(cert: &WalletCertificate) -> Result<Vec<u8>, Error> {
     // `localeCompare`'s (`Certificate.ts:282`), not the bytes: a byte-ordered
     // frame of a certificate signed here does not verify over the bytes
     // received (#246)
-    let names = checked_field_names(&cert.fields)?;
-    w.write_var_int(names.len() as u64);
-    for name in names {
+    let fields = checked_fields(&cert.fields)?;
+    w.write_var_int(fields.len() as u64);
+    for (name, value) in fields {
         w.write_string(name);
-        w.write_string(&cert.fields[name]);
+        w.write_string(value);
     }
 
     // Signature: raw bytes, no length prefix (the bytes remaining)
@@ -692,14 +693,14 @@ fn decoded_32_bytes(text: &str, what: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
-/// The field names in the signed order, every bound checked first in the map's
+/// The fields, each name with its value, in the signed order, every bound checked first in the map's
 /// order, as `snapshotCertificateFields` walks `Reflect.ownKeys` before `toBinary`
 /// sorts (`Certificate.ts:56-83`, `:281-282`): at most 100,000 fields, each name
 /// 1 to 50 bytes and safe, each value at most 1 MiB, in the readers' words (#246, #385).
 #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
-fn checked_field_names<S: std::hash::BuildHasher>(
+fn checked_fields<S: std::hash::BuildHasher>(
     fields: &indexmap::IndexMap<String, String, S>,
-) -> Result<Vec<&str>, Error> {
+) -> Result<Vec<(&str, &str)>, Error> {
     if fields.len() > super::MAX_CERTIFICATE_FIELDS {
         return Err(super::refused(format!(
             "Certificate field count exceeds the maximum of {}",
@@ -713,7 +714,10 @@ fn checked_field_names<S: std::hash::BuildHasher>(
             return Err(super::refused(super::certificate_field_value_refusal(name)));
         }
     }
-    let mut names: Vec<&str> = fields.keys().map(String::as_str).collect();
-    crate::wallet::collation::sort_field_names(&mut names);
-    Ok(names)
+    let mut entries: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    crate::wallet::collation::sort_fields(&mut entries);
+    Ok(entries)
 }

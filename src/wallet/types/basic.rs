@@ -1,4 +1,5 @@
 //! The amounts, the network, the security level, the protocol and the counterparty.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::PublicKey;
 use serde::{Deserialize, Serialize};

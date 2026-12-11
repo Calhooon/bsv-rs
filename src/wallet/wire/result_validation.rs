@@ -1,6 +1,7 @@
 //! The eleven client result-validation sites in WalletWireTransceiver.ts (#487, #495).
 //! The existing BRC-100 serde forms borrow the typed answer for the shared
 //! validator; returning the original value preserves every public field.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use crate::wallet::substrates::result_values;
@@ -21,10 +22,11 @@ impl<'a> Binding<'a> {
         // Capture the binding fields without ever serializing inputBEEF.
         let mut request = result_values::request("createAction", &serde_json::to_vec(&json!({
             "inputs": args.inputs.as_ref().map(|inputs| inputs.iter().map(|input| {
-                let mut value = json!({"outpoint": input.outpoint});
-                if input.unlocking_script.is_some() { value["unlockingScript"] = json!(""); }
-                if let Some(sequence) = input.sequence_number { value["sequenceNumber"] = json!(sequence); }
-                value
+                let mut value = serde_json::Map::new();
+                value.insert("outpoint".to_string(), json!(input.outpoint));
+                if input.unlocking_script.is_some() { value.insert("unlockingScript".to_string(), json!("")); }
+                if let Some(sequence) = input.sequence_number { value.insert("sequenceNumber".to_string(), json!(sequence)); }
+                Value::Object(value)
             }).collect::<Vec<_>>()),
             "outputs": args.outputs.as_ref().map(|outputs| outputs.iter().map(|output| {
                 json!({"satoshis": output.satoshis, "lockingScript": ""})
@@ -33,11 +35,13 @@ impl<'a> Binding<'a> {
             "lockTime": args.lock_time, "options": args.options,
         })).map_err(|e| Error::WalletError(e.to_string()))?)?;
         // Absent optional arguments must remain absent, as in their serde form.
+        let sources =
+            serde_json::to_value(sources).map_err(|e| Error::WalletError(e.to_string()))?;
+        // `result_values::request` gives the object it captured.
         if let Some(object) = request.as_object_mut() {
             object.retain(|_, value| !value.is_null());
+            object.insert("$sourceValues".to_string(), sources);
         }
-        request["$sourceValues"] =
-            serde_json::to_value(sources).map_err(|e| Error::WalletError(e.to_string()))?;
         Ok(Self {
             call: "createAction",
             request,

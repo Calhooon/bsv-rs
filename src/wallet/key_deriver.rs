@@ -28,6 +28,7 @@
 //! let key_id = "invoice-123";
 //! let pub_key = deriver.derive_public_key(&protocol, key_id, &Counterparty::Self_, true).unwrap();
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::hash::sha256_hmac;

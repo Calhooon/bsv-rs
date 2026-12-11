@@ -16,6 +16,7 @@
 //! data-type flag, a 32-byte hash or HMAC read as 32 bytes), or the crate's
 //! types carry (a boolean, a `u8`) is not repeated here; the two linkage
 //! calls' keys, read raw as the reference reads them, are judged here (#226).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::WireReader;
 use super::requests::{RevealCounterpartyRequest, RevealSpecificRequest};

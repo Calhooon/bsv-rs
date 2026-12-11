@@ -7,6 +7,7 @@
 //! whose answer the client's own substrates give in another shape (a
 //! status call's bare value, `get_header` for `getHeaderForHeight`) are
 //! adapted here to the shape the client returns.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::ops::Deref;
 use std::sync::Arc;
