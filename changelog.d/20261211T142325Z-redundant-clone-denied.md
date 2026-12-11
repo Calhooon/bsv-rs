@@ -1,0 +1,6 @@
+### Style: `redundant_clone` is denied by name
+
+- **What changed.** `[lints.clippy]` in `Cargo.toml` now denies Clippy's nursery lint `redundant_clone` by name (#1334). Its sites were rewritten earlier, but for one in a file that changed on its own; that file's change has landed, so the lint is denied here. Two sites that the earlier rewrite did not reach are rewritten the same way: a test of the workflow pins (`tests/arch_workflow_pinned_sets_1034.rs`) and a unit test of the number engine's divide (`src/primitives/number/large/div_tests.rs`) each move a value where its last use cloned it. No target has a site of the lint: the library, its unit tests, the integration tests and their support, the benches and the examples.
+- **Why.** A lint that is fixed and not denied comes back with the next change, as the two sites did; with the lint denied by name a new site fails the Clippy step in any target.
+- **Which tests pin it.** The Clippy step of `ci.yml` (`-D warnings` over every target), which fails on the tree before this change with this denial, naming each site; and `tests/arch_nursery_cargo_lints_1334.rs`, whose list `ADOPTED` now names the lint, held denied in the table and never lowered by an `allow` or an `expect` in a source.
+- **Migration.** None: no public item, answer or default moves, and no code outside a test changes.

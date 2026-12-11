@@ -595,7 +595,7 @@ fn the_recursion_is_the_basecase_and_uses_exactly_its_scratch_514() {
         // past the depth bound a block is the basecase's, with no scratch
         if m <= n {
             assert_eq!(divide_scratch(m, n, DIV_DEPTH_LIMIT), Some(0));
-            let mut rest = a.clone();
+            let mut rest = a;
             divide(&mut q, &mut rest, &b, &mut [], DIV_DEPTH_LIMIT).unwrap();
             assert_eq!((&q, &rest), (&want, &left), "{m} by {n} past the depth");
         }
