@@ -131,7 +131,7 @@ fn release_errors(release: &str) -> Vec<String> {
 const DOCS_JOB: &str = "  release-checks:
     name: release checks
     if: github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/release-checks.yml
+    uses: ./.github/workflows/release-checks.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     permissions:
       contents: read
 ";
@@ -223,9 +223,9 @@ fn a_dispatch_of_docs_runs_the_release_checks_at_a_lines_tip_99() {
     let docs = workflow("docs.yml");
     assert_eq!(docs_errors(&docs), Vec::<String>::new());
     for (from, to, needle) in [
-        ("    if: github.event_name == 'workflow_dispatch'\n    uses: ./.github/workflows/release-checks.yml\n", "    uses: ./.github/workflows/release-checks.yml\n", "on a dispatch alone"),
-        ("    uses: ./.github/workflows/release-checks.yml\n    permissions:\n      contents: read\n", "    uses: ./.github/workflows/release-checks.yml\n    permissions:\n      contents: read\n      id-token: write\n", "on a dispatch alone"),
-        ("    uses: ./.github/workflows/release-checks.yml\n", "    uses: ./.github/workflows/release.yml\n", "on a dispatch alone"),
+        ("    if: github.event_name == 'workflow_dispatch'\n    uses: ./.github/workflows/release-checks.yml", "    uses: ./.github/workflows/release-checks.yml", "on a dispatch alone"),
+        ("    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      id-token: write\n", "on a dispatch alone"),
+        ("    uses: ./.github/workflows/release-checks.yml #", "    uses: ./.github/workflows/release.yml #", "on a dispatch alone"),
         ("  release-checks:\n", "  checks:\n", "no job `release-checks`"),
         ("on:\n  workflow_dispatch:\n", "on:\n", "no `workflow_dispatch`"),
     ] {

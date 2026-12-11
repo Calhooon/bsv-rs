@@ -1331,7 +1331,7 @@ fn a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705() 
     assert_ne!(built, nightly);
     assert_eq!(
         probe_base_errors(&built),
-        ["nightly.yml source: `- name: Install Rust` runs on a diff that measures nothing"]
+        ["nightly.yml source: `- name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests` runs on a diff that measures nothing"]
     );
 }
 
@@ -1771,7 +1771,7 @@ fn a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705() {
         let step = &nightly[step_at..step_end];
         let without = format!("{}{}", &nightly[..step_at], &nightly[step_end..]);
         let install = without[at..]
-            .find("      - name: Install Rust\n")
+            .find("      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests\n")
             .map(|i| at + i)
             .expect("the install");
         let after = install + without[install..].find("\n\n").expect("the install's end") + 1;
@@ -1780,7 +1780,7 @@ fn a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705() {
             drop_root_errors(&late),
             [
                 format!("nightly.yml {job}: root is not dropped right after the dispatched scripts are in place"),
-                format!("nightly.yml {job}: `- name: Install Rust` builds before root is dropped"),
+                format!("nightly.yml {job}: `- name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests` builds before root is dropped"),
             ],
             "{job}"
         );

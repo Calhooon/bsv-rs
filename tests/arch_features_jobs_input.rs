@@ -447,7 +447,7 @@ fn each_planted_breach_of_the_text_is_refused() {
         );
     }
     let release_with = release.replacen(
-        "uses: ./.github/workflows/features.yml\n",
+        "uses: ./.github/workflows/features.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads\n",
         "uses: ./.github/workflows/features.yml\n    with:\n      jobs: tests-32-bit\n",
         1,
     );

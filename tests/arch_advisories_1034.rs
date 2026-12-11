@@ -75,7 +75,7 @@ jobs:
           ref: ${{ matrix.line }}
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: stable
@@ -211,7 +211,7 @@ const ADVISORIES_JOB: &str = r##"  advisories:
         with:
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: stable

@@ -187,7 +187,7 @@ const STEP_HEADS: &[&str] = &[
     "      - uses: actions/checkout@PINNED_COMMIT",
     "      - name: Plan whether the change is docs only",
     "      - name: Keep build output in runner scratch",
-    "      - name: Install the Rust version supported by the pinned semver tool",
+    "      - name: Install the Rust version supported by the pinned semver tool # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests",
     "      - name: Cache the pinned semver tool",
     "      - name: Install cargo-semver-checks 0.51.0",
     "      - name: Check the public API against the base line's baseline",

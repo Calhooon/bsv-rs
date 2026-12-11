@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -147,7 +147,7 @@ jobs:
   ci:
     name: CI
     needs: version
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     secrets:
       DEPENDENTS_READ_TOKEN: ${{ secrets.DEPENDENTS_READ_TOKEN }}
     # ci.yml's Test Suite asks pull-requests: read for its label read (#667); a called job asking
@@ -167,28 +167,28 @@ jobs:
   docs:
     name: Docs
     needs: version
-    uses: ./.github/workflows/docs.yml
+    uses: ./.github/workflows/docs.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     permissions:
       contents: read
 
   msrv:
     name: MSRV
     needs: version
-    uses: ./.github/workflows/msrv.yml
+    uses: ./.github/workflows/msrv.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     permissions:
       contents: read
 
   features:
     name: Features
     needs: version
-    uses: ./.github/workflows/features.yml
+    uses: ./.github/workflows/features.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     permissions:
       contents: read
 
   machete:
     name: Unused dependencies
     needs: version
-    uses: ./.github/workflows/machete.yml
+    uses: ./.github/workflows/machete.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     permissions:
       contents: read
 
@@ -215,7 +215,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -239,7 +239,7 @@ jobs:
   bench:
     name: Bench
     needs: version
-    uses: ./.github/workflows/bench.yml
+    uses: ./.github/workflows/bench.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     secrets:
       BSV_SCRIPT_CORPUS_TOKEN: ${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}
     permissions:
@@ -254,7 +254,7 @@ jobs:
   checks:
     name: Release checks
     needs: version
-    uses: ./.github/workflows/release-checks.yml
+    uses: ./.github/workflows/release-checks.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     with:
       tag: ${{ github.ref_name }}
     permissions:
@@ -338,7 +338,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ needs.checks.outputs.toolchain }}
