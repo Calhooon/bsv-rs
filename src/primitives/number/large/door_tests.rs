@@ -9,6 +9,7 @@
 #![cfg(test)]
 use super::*;
 use crate::primitives::number::large::with_engine_ceiling;
+use num_bigint::BigInt;
 
 /// A limb's share of a 64-bit draw: the whole draw on 64-bit pointers, its
 /// low half on 32-bit ones.
@@ -117,10 +118,12 @@ fn an_input_names_a_square_and_its_form_514() {
     // a product is no square
     let case = decode(&input(0x00, 2, 7, 0x00, 9, &[])).unwrap();
     assert_eq!(case.y.mag.len(), 7);
-    // the forms: bit 7 is read for the transforms alone
+    // the forms: bit 7 takes the divide for 0 and 1, the 32-bit transform
+    // for 2 and 3
     let form = |op| decode(&input(op, 1, 1, 0, 0, &[])).unwrap().form;
-    assert_eq!(form(0x80), Form::Ladder);
-    assert_eq!(form(0x81), Form::Ladder);
+    assert_eq!(form(0x80), Form::Divide);
+    assert_eq!(form(0x81), Form::DivideFull);
+    assert_eq!(form(0x8d), Form::DivideFull);
     assert_eq!(
         form(0x02),
         Form::Transform(super::super::transform::NTT_MAX_LOG)
@@ -135,6 +138,85 @@ fn an_input_names_a_square_and_its_form_514() {
     assert_eq!(form(0x73), Form::Transform(11));
     assert_eq!(form(0xd3), Form::Transform32(9));
     assert_eq!(form(0xf3), Form::Transform32(11));
+}
+
+#[test]
+fn a_divide_names_its_two_operands_and_the_full_dividend_is_written_514() {
+    // bit 7 on a square's code: the right operand its own, not the left's copy
+    let case = decode(&input(0x81, 2, 7, 0x00, 9, &[])).unwrap();
+    assert_eq!((case.x.mag.len(), case.y.mag.len()), (2, 7));
+    // 3 * 5 + 4 = 19; of the left's sign, -19, whose remainder by 5 is -4
+    let full = |x: i8, y: u8| {
+        let v = |n: i8| Large::from_parts(n < 0, vec![Limb::from(n.unsigned_abs())]);
+        full_dividend(&v(x), &v(y as i8)).unwrap()
+    };
+    assert_eq!(full(3, 5), Large::from_parts(false, vec![19]));
+    assert_eq!(full(-3, 5), Large::from_parts(true, vec![19]));
+    // a zero divisor: the product alone, and the door answers no case
+    assert_eq!(full(3, 0).mag, Vec::<Limb>::new());
+    assert_eq!(
+        number_engine_mul_agree_for_test(&input(0x80, 3, 0, 0x00, 9, &[])),
+        Ok(())
+    );
+}
+
+#[test]
+fn each_part_of_the_divides_judgment_refuses_a_wrong_answer_514() {
+    let n = |v: i64| BigInt::from(v);
+    // 17 by 5 and by -5, -17 by 5: the answers truncated toward zero
+    assert_eq!(judge_divide(&n(17), &n(5), &n(3), &n(2)), Ok(()));
+    assert_eq!(judge_divide(&n(17), &n(-5), &n(-3), &n(2)), Ok(()));
+    assert_eq!(judge_divide(&n(-17), &n(5), &n(-3), &n(-2)), Ok(()));
+    assert_eq!(judge_divide(&n(15), &n(5), &n(3), &n(0)), Ok(()));
+    // each wrong answer meets the first part it breaks
+    assert_eq!(
+        judge_divide(&n(17), &n(5), &n(3), &n(3)),
+        Err("x is not q y + r")
+    );
+    assert_eq!(
+        judge_divide(&n(15), &n(5), &n(2), &n(5)),
+        Err("the remainder is not below the divisor")
+    );
+    assert_eq!(
+        judge_divide(&n(17), &n(5), &n(4), &n(-3)),
+        Err("the remainder is not of the dividend's sign")
+    );
+    assert_eq!(
+        judge_divide(&n(-17), &n(5), &n(-4), &n(3)),
+        Err("the remainder is not of the dividend's sign")
+    );
+    // a refusal of the engine's divide is reported
+    let x = Large::from_parts(false, vec![Limb::MAX; 120]);
+    let y = Large::from_parts(false, vec![Limb::MAX; 60]);
+    let refused = with_engine_ceiling(0, || divide_agrees(0x80, 120, 60, &x, &y));
+    assert!(refused.is_err());
+    assert_eq!(divide_agrees(0x80, 120, 60, &x, &y), Ok(()));
+}
+
+#[test]
+fn the_divide_forms_agree_at_the_divides_thresholds_514() {
+    let t = super::super::div::DIV_DC_THRESHOLD as u16;
+    for (op, la, lb, kinds) in [
+        // the recursion's threshold and a block past it, every sign pair
+        (0x80, 2 * t, t, 0x11),
+        (0x84, 2 * t + 1, t + 1, 0x22),
+        (0x88, 3 * t, t - 1, 0x01),
+        (0x8c, 5 * t, 2 * t, 0x10),
+        // the full dividend: the largest remainder, each quotient limb given
+        (0x81, t, t, 0x11),
+        (0x85, 2 * t, t + 1, 0x12),
+        // on 64-bit limbs Newton's threshold (2,048 limbs): the quotient one
+        // limb short of it, then at it, where the bridge answers; on 32-bit
+        // limbs both below it
+        (0x80, 4094, 2048, 0x11),
+        (0x80, 4095, 2048, 0x11),
+    ] {
+        assert_eq!(
+            number_engine_mul_agree_for_test(&input(op, la, lb, kinds, 9, &[])),
+            Ok(()),
+            "op {op:#x}: {la} by {lb}"
+        );
+    }
 }
 
 #[test]

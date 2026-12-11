@@ -31,10 +31,10 @@ use std::collections::TryReserveError;
 
 /// Two limbs' width: a limb times a limb plus two limbs fits it.
 #[cfg(target_pointer_width = "64")]
-type Wide = u128;
+pub(super) type Wide = u128;
 /// Two limbs' width: a limb times a limb plus two limbs fits it.
 #[cfg(target_pointer_width = "32")]
-type Wide = u64;
+pub(super) type Wide = u64;
 
 /// The shorter operand's limbs from which a product takes Karatsuba's
 /// split rather than the basecase. Set by the sweep of section 3.5
@@ -172,7 +172,7 @@ pub(super) fn mag_sqr(a: &[Limb]) -> Result<Vec<Limb>, TryReserveError> {
 }
 
 /// `len` zero limbs, reserved before they are written.
-fn zeroed(len: usize) -> Result<Vec<Limb>, TryReserveError> {
+pub(super) fn zeroed(len: usize) -> Result<Vec<Limb>, TryReserveError> {
     let mut v = with_room(len)?;
     v.resize(len, 0);
     Ok(v)
@@ -180,7 +180,10 @@ fn zeroed(len: usize) -> Result<Vec<Limb>, TryReserveError> {
 
 /// A split of `s` at `at`, or the engine's refusal where `s` is shorter
 /// (a scratch length that did not follow the recursion: never a panic).
-fn split(s: &mut [Limb], at: usize) -> Result<(&mut [Limb], &mut [Limb]), TryReserveError> {
+pub(super) fn split(
+    s: &mut [Limb],
+    at: usize,
+) -> Result<(&mut [Limb], &mut [Limb]), TryReserveError> {
     s.split_at_mut_checked(at).ok_or_else(too_large)
 }
 
@@ -239,7 +242,7 @@ pub(super) fn sqr_scratch(n: usize, depth: u32) -> Option<usize> {
 
 /// `out = a * b`, `out` exactly `a.len() + b.len()` limbs, its old limbs
 /// overwritten; `scratch` at least [`mul_scratch`]'s length.
-fn mul_slices(
+pub(super) fn mul_slices(
     out: &mut [Limb],
     a: &[Limb],
     b: &[Limb],
@@ -288,12 +291,12 @@ fn mul_add_row(row: &mut [Limb], a: &[Limb], m: Limb) -> Limb {
 }
 
 /// The low limb of a double limb.
-fn low(t: Wide) -> Limb {
+pub(super) fn low(t: Wide) -> Limb {
     Limb::try_from(t & Wide::from(Limb::MAX)).unwrap_or(0)
 }
 
 /// The high limb of a double limb.
-fn high(t: Wide) -> Limb {
+pub(super) fn high(t: Wide) -> Limb {
     Limb::try_from(t >> Limb::BITS).unwrap_or(0)
 }
 
@@ -322,7 +325,7 @@ pub(super) fn add_at(dst: &mut [Limb], src: &[Limb]) -> bool {
 }
 
 /// `dst -= src`, the borrow run up `dst`.
-fn sub_at(dst: &mut [Limb], src: &[Limb]) -> bool {
+pub(super) fn sub_at(dst: &mut [Limb], src: &[Limb]) -> bool {
     run_at(dst, src, sub_borrow)
 }
 

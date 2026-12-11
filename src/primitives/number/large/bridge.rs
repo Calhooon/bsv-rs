@@ -2,8 +2,7 @@
 //! value converted to `BigInt` and back, the engine's side of each
 //! conversion reserved first (`num-bigint`'s own buffers, here and in the
 //! operation, are allocated as it allocates them), so an operation whose
-//! rung is not yet built here (divide, until the design's
-//! later steps) is today's
+//! rung is not yet built here (a divide past Newton's threshold) is today's
 //! engine's answer and holds what today's engine holds.
 //! Each operand is converted and dropped before the next, so a bridged step
 //! holds no more than one operand twice beside today's peak. `BigNumber`'s

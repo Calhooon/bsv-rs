@@ -1,0 +1,235 @@
+//! #514, the design's step L5 (`docs/a8/design-514-large-form.md`, sections
+//! 2.3 and 5): the peak a divide holds past its operands' own bytes,
+//! measured by `dhat` at each length class of the divide and read as a
+//! multiple of the operands' bytes beside `STEP_PEAK_DIV` (12).
+//!
+//! Two readings. An `OP_DIV` and an `OP_MOD` step of the interpreter, at the
+//! classes whose step stays under the interpreter's reservation floor (64
+//! KiB of peak), so the step's own reservation probe does not run and the
+//! reading is the arithmetic's alone: the decode into limbs, the quotient,
+//! the scratch and the result's encoding. And, at every class past it, the
+//! same work through `BigNumber`'s public operations, whose copies of its
+//! borrowed operands stand for the step's decode and whose `to_bytes_le_min`
+//! stands for its encoding.
+//!
+//! Under the unstable `a8-numbers` feature both run this crate's own engine
+//! (the whole suite with the feature on, the features workflow's job, reads
+//! them there), and, where the quotient and the divisor both reach 16 KiB,
+//! the bridge to `num-bigint`; without it, `num-bigint`, for which the same
+//! figure was measured. Under the flag each reading below Newton's threshold
+//! is also held to `ENGINE_PEAK_DIV` (3), which `num-bigint`'s divide passes
+//! at these classes: the witness that the divide there is the engine's.
+#![cfg(feature = "script")]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test assertions
+
+use bsv_rs::primitives::BigNumber;
+use bsv_rs::script::op::{OP_DIV, OP_MOD};
+use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
+
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
+/// One profiler a process: the tests of this file run one at a time.
+static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The guard every test here holds for its whole body.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The flag's `STEP_PEAK_DIV` (`src/script/spend/arithmetic_room.rs`).
+const STEP_PEAK_DIV: u64 = 12;
+
+/// The interpreter's reservation floor, in bytes of a step's peak.
+const RESERVATION_FLOOR: u64 = 1 << 16;
+
+/// The readings taken of each step, the least of them kept: the step's own
+/// allocations are the same every time, and the profiler also counts what the
+/// test harness's thread allocates meanwhile (some 600 bytes as it records
+/// another test's end, many times a short step's operands), which only adds.
+const READINGS: usize = 5;
+
+/// A limb's bytes on this target.
+const LIMB: usize = std::mem::size_of::<usize>();
+
+/// The recursive divide's threshold, in limbs of this target.
+const RECURSIVE: usize = 40 * 8 / LIMB;
+
+/// Under the flag, the bound a divide below Newton's threshold holds: the
+/// engine's rungs read at most 2.31 times the operands (2.01 in a step under
+/// the floor); routed to `num-bigint`, the same divide reads 4.71 under the
+/// floor and 4.87 past it at the first class each test reaches past this
+/// bound, so a reading held to it is the engine's.
+#[cfg(feature = "a8-numbers")]
+const ENGINE_PEAK_DIV: f64 = 3.0;
+
+/// The limbs where the quotient and the divisor both take the bridge: 16
+/// KiB, the engine's `DIV_NEWTON_THRESHOLD`.
+#[cfg(feature = "a8-numbers")]
+const NEWTON: usize = 16 * 1024 / LIMB;
+
+/// A positive script number of exactly `len` bytes: its top byte `0x40` or,
+/// of all ones, `0x7f` (no sign bit, minimal), the rest from `seed`.
+fn number(len: usize, seed: u64, all_ones: bool) -> Vec<u8> {
+    let mut x = seed | 1;
+    let mut v: Vec<u8> = (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            if all_ones {
+                0xff
+            } else {
+                x as u8
+            }
+        })
+        .collect();
+    if let Some(top) = v.last_mut() {
+        *top = if all_ones { 0x7f } else { 0x40 };
+    }
+    v
+}
+
+/// The bytes the step of `opcode` on `a` and `b` holds past them at its peak.
+fn step_peak(opcode: u8, a: &[u8], b: &[u8]) -> u64 {
+    let mut lock = Script::new();
+    lock.write_bin(a).write_bin(b).write_opcode(opcode);
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_script(lock),
+        transaction_version: 2,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::new(),
+        input_sequence: u32::MAX,
+        lock_time: 0,
+        memory_limit: None,
+        work_limit: None,
+    });
+    spend.step().unwrap();
+    spend.step().unwrap();
+    let _profiler = dhat::Profiler::builder().testing().build();
+    spend.step().unwrap();
+    dhat::HeapStats::get().max_bytes as u64
+}
+
+/// The bytes `BigNumber`'s quotient (or remainder) of `a` and `b` and its
+/// encoding hold past the operands at their peak.
+fn number_peak(remainder: bool, a: &[u8], b: &[u8]) -> u64 {
+    let (a, b) = (BigNumber::from_bytes_le(a), BigNumber::from_bytes_le(b));
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let answer = if remainder {
+        a.mod_floor(&b)
+    } else {
+        a.div(&b)
+    };
+    let encoded = answer.to_bytes_le_min();
+    let peak = dhat::HeapStats::get().max_bytes as u64;
+    drop(encoded);
+    peak
+}
+
+/// Every reading at most `STEP_PEAK_DIV` times the operands, each printed.
+fn judge(
+    classes: &[(usize, usize)],
+    under_the_floor: bool,
+    peak: impl Fn(bool, &[u8], &[u8]) -> u64,
+) {
+    let mut worst = (0f64, 0, 0);
+    for (i, &(quotient, divisor)) in classes.iter().enumerate() {
+        let a = number((quotient + divisor) * LIMB, i as u64 + 1, i % 4 == 0);
+        let b = number(divisor * LIMB, i as u64 + 1000, i % 3 == 0);
+        let operands = (a.len() + b.len()) as u64;
+        assert_eq!(
+            STEP_PEAK_DIV * operands < RESERVATION_FLOOR,
+            under_the_floor,
+            "a quotient of {quotient} limbs by {divisor} is of the other reading"
+        );
+        let held = [false, true].map(|remainder| {
+            (0..READINGS)
+                .map(|_| peak(remainder, &a, &b))
+                .min()
+                .unwrap()
+        });
+        let multiple = held.map(|held| held as f64 / operands as f64);
+        eprintln!(
+            "quotient {quotient:6}, divisor {divisor:6} limbs: div {} bytes, {:.2}; mod {} bytes, {:.2}",
+            held[0], multiple[0], held[1], multiple[1]
+        );
+        let most = multiple[0].max(multiple[1]);
+        // the dividend is `quotient + divisor` limbs: the engine's quotient
+        // is one limb longer, and the bridge is taken where it and the
+        // divisor both reach Newton's threshold (`div.rs`'s `waits_for_newton`)
+        #[cfg(feature = "a8-numbers")]
+        assert!(
+            (quotient + 1 >= NEWTON && divisor >= NEWTON) || most <= ENGINE_PEAK_DIV,
+            "a quotient of {quotient} limbs by {divisor} held {most:.2} times its operands: not the engine's divide"
+        );
+        if most > worst.0 {
+            worst = (most, quotient, divisor);
+        }
+    }
+    eprintln!("the worst: {worst:.2?}");
+    assert!(
+        worst.0 <= STEP_PEAK_DIV as f64,
+        "a divide held {worst:.2?} times its operands, past STEP_PEAK_DIV"
+    );
+}
+
+#[test]
+fn a_divide_step_under_the_floor_holds_at_most_step_peak_div_514() {
+    let _serial = serial();
+    let t = RECURSIVE;
+    let mut classes = vec![(4, 1), (40, 1), (2, 3), (8, 8), (40, 2), (1, 60)];
+    for n in [t - 1, t, t + 1] {
+        for m in [1, t - 1, t, t + 1, 2 * t] {
+            classes.push((m, n));
+        }
+    }
+    // past the threshold: the recursion by the divisor's top alone, a block
+    // of the divisor's length, one limb either side of it
+    for (m, n) in [(t, 2 * t), (t, 6 * t), (2 * t - 1, 2 * t), (2 * t, 2 * t)] {
+        classes.push((m, n));
+    }
+    classes.push((2 * t + 1, 2 * t));
+    judge(&classes, true, |remainder, a, b| {
+        step_peak(if remainder { OP_MOD } else { OP_DIV }, a, b)
+    });
+}
+
+#[test]
+fn a_divide_past_the_floor_holds_at_most_step_peak_div_514() {
+    let _serial = serial();
+    let kib = 1024 / LIMB;
+    let newton = 16 * kib;
+    judge(
+        &[
+            // the recursion's classes: a short quotient, balanced, blocks
+            (RECURSIVE, 8 * kib),
+            (8 * kib, 8 * kib),
+            (8 * kib + 1, 8 * kib),
+            (12 * kib, 8 * kib),
+            (64 * kib, 8 * kib),
+            (3 * kib, 64 * kib),
+            // a short divisor: the basecase
+            (64 * kib, 2),
+            (32 * kib, RECURSIVE - 1),
+            // #374's worst shape for `num-bigint`: a dividend just past a
+            // power of two of digits over a divisor just past 64 of them
+            ((256 * kib) + 108, 512 / LIMB + 1),
+            // one limb below the bridge, at it and past it, and the same
+            // worst shape with the bridge's least divisor
+            (newton - 2, newton),
+            (newton + 1, newton - 1),
+            (newton, newton),
+            (newton + 2, newton + 1),
+            (128 * kib - newton + 16, newton + 1),
+            (256 * kib - newton + 16, newton + 1),
+        ],
+        false,
+        number_peak,
+    );
+}

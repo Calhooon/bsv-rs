@@ -4850,10 +4850,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # before and after (the set's listing under its word unmoved). The engine's three
         # parts under `number/large/` joined it (5 files to 8), then its multiply below the
         # transform, `number/large/mul.rs` (8 to 9),
-        # then its door and its two transforms, each with its field, and their plan type (9 to 15).
+        # then its door and its two transforms, each with its field, and their plan type (9 to 15),
+        # then its divide below Newton's threshold, `number/large/div.rs` (15 to 16).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 28, "numbers": 15})
+                          "substrates": 25, "identity": 28, "numbers": 16})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
@@ -4864,10 +4865,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # when the engine's own representation and its three parts under `number/large/`
         # joined it, and once more when its multiply below the transform,
         # `number/large/mul.rs`, joined it,
-        # and once more when its two transforms joined it.
+        # and once more when its two transforms joined it,
+        # and once more when its divide below Newton's threshold joined it.
         self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1511, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
-                                               "numbers": 1693})
+                                               "numbers": 1804})
 
     def test_705_the_gate_paths_are_the_three_surfaces_files(self):
         measured = nightly.measured_files()
@@ -5170,16 +5172,17 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
                          "reserved, 1511 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
-        # number surface's three shards are its listing's (1,693 since the engine's two
-        # transforms joined it; one shard at its 705 since the engine's multiply below
-        # the transform, `number/large/mul.rs`, joined it; 178.8 minutes at its 554 before,
+        # number surface's three shards are its listing's (1,804 since the engine's divide
+        # joined it; 181.6 minutes at its 1,693 before, since the engine's two transforms
+        # joined it; one shard at its 705 since the engine's multiply below the transform,
+        # `number/large/mul.rs`, joined it; 178.8 minutes at its 554 before,
         # since the engine's own representation and its parts under `number/large/` joined
         # it; 118.5 at its 313 before that, since `BigNumber`'s engine on the number type
         # joined it; 97.8 at its 230 before that).
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
                          {"script": (24, 237.9), "beef": (11, 239.7), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
-                          "numbers": (3, 181.6)})
+                          "numbers": (3, 190.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
         # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
         self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],
@@ -5353,6 +5356,7 @@ class NumberSurface514(unittest.TestCase):
                           "src/primitives/number/large.rs",
                           "src/primitives/number/large/bridge.rs",
                           "src/primitives/number/large/bytes.rs",
+                          "src/primitives/number/large/div.rs",
                           "src/primitives/number/large/door.rs",
                           "src/primitives/number/large/mul.rs",
                           "src/primitives/number/large/ntt.rs",
