@@ -80,7 +80,7 @@ fn run(steps: &[Step<'_>], word: Option<ScriptFlags>) -> Result<bool, String> {
     if let Some(word) = word {
         spend.set_flags(word);
     }
-    spend.validate().map_err(|error| error.message.clone())
+    spend.validate().map_err(|error| error.message)
 }
 
 /// `operands`, then `opcode`, leave exactly `result` on the stack, in every

@@ -93,10 +93,8 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
     let certificate = certificate(full);
     match call {
         CreateAction => {
-            let mut input = json!({"description": "fixture action"});
-            let mut result = json!({});
             if full {
-                input = json!({"description": "fixture action", "inputBEEF": beef,
+                let input = json!({"description": "fixture action", "inputBEEF": beef,
                     "inputs": [{"outpoint": outpoint, "inputDescription": "fixture input", "unlockingScript": "51",
                         "unlockingScriptLength": 1, "sequenceNumber": 4294967294u32}],
                     "outputs": [{"lockingScript": "51", "satoshis": 1234, "outputDescription": "fixture output",
@@ -105,13 +103,15 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
                     "options": {"signAndProcess": false, "acceptDelayedBroadcast": false, "trustSelf": "known",
                         "knownTxids": [txid_hex], "returnTXIDOnly": false, "noSend": true,
                         "noSendChange": [outpoint], "sendWith": ["32".repeat(32)], "randomizeOutputs": false}});
-                result = json!({"txid": txid_hex, "tx": beef, "noSendChange": [outpoint],
+                let result = json!({"txid": txid_hex, "tx": beef, "noSendChange": [outpoint],
                     "sendWithResults": [{"txid": "32".repeat(32), "status": "unproven"}],
                     "signableTransaction": {"tx": beef, "reference": "Zml4dHVyZQ=="},
                     "inputType": "P2PKH", "inputs": input["inputs"], "referenceNumber": "fixture",
                     "beef": "0100beef0000"});
+                (input, result)
+            } else {
+                (json!({"description": "fixture action"}), json!({}))
             }
-            (input, result)
         }
         SignAction => (
             if full {

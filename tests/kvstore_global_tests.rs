@@ -968,7 +968,7 @@ fn test_interpreter_is_kvstore_token_invalid_too_few_fields() {
     let pubkey = privkey.public_key();
 
     // PushDrop with only 2 fields - not a valid KVStore token.
-    let small_pushdrop = PushDrop::new(pubkey.clone(), vec![b"only".to_vec(), b"two".to_vec()]);
+    let small_pushdrop = PushDrop::new(pubkey, vec![b"only".to_vec(), b"two".to_vec()]);
     assert!(!KVStoreInterpreter::is_kvstore_token(
         &small_pushdrop.lock()
     ));
@@ -1022,7 +1022,7 @@ fn test_verify_signature_missing_returns_false() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: None,
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     assert!(!KVStoreInterpreter::verify_signature(&fields, "kvstore"));
@@ -1044,7 +1044,7 @@ fn test_verify_signature_empty_returns_false() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: Some(vec![]),
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     assert!(!KVStoreInterpreter::verify_signature(&fields, "kvstore"));
@@ -1066,7 +1066,7 @@ fn test_verify_signature_invalid_der_returns_false() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: Some(vec![1, 2, 3, 4, 5]),
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     assert!(!KVStoreInterpreter::verify_signature(&fields, "kvstore"));
@@ -1493,6 +1493,13 @@ fn test_kvstore_config_clone() {
     let cloned = config.clone();
     assert_eq!(cloned.protocol_id, "cloneable");
     assert_eq!(cloned.originator, Some("origin".to_string()));
+    // The original is still whole beside its clone.
+    assert_eq!(config.protocol_id, cloned.protocol_id);
+    assert_eq!(config.service_name, cloned.service_name);
+    assert_eq!(config.token_amount, cloned.token_amount);
+    assert_eq!(config.topics, cloned.topics);
+    assert_eq!(config.originator, cloned.originator);
+    assert_eq!(config.encrypt, cloned.encrypt);
 }
 
 // =============================================================================

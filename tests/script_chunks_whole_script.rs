@@ -205,7 +205,7 @@ fn a_bounded_first_read_fills_what_the_accessor_parses_843d1() {
             );
             assert_eq!(s.chunks(), &want[..], "the cache it filled");
             assert_eq!(s.to_binary(), bytes, "the bytes given");
-            let (mut edited, mut twin) = (s.clone(), Script::from_binary(&bytes).unwrap());
+            let (mut edited, mut twin) = (s, Script::from_binary(&bytes).unwrap());
             edited.write_opcode(OP_1);
             twin.write_opcode(OP_1);
             assert_eq!(edited.to_binary(), twin.to_binary(), "an edit after it");

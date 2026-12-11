@@ -64,9 +64,8 @@ async fn basket_resolve_found_1390(
 ) -> bool {
     use crate::overlay::{LookupResolver, LookupResolverConfig, OverlayLookupFacilitator};
     let service = DefinitionType::Basket.lookup_service().to_string();
-    let overrides = [(service, vec!["https://reg-1390-host:8080".to_string()])]
-        .into_iter()
-        .collect();
+    let overrides =
+        std::iter::once((service, vec!["https://reg-1390-host:8080".to_string()])).collect();
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
             .with_facilitator(Some(
@@ -533,11 +532,10 @@ mod broadcast_843 {
         let sent_under = |budget: BeefParseBudget| {
             let answer = answer.clone();
             async move {
-                let overrides = [(
+                let overrides = std::iter::once((
                     "ls_ship".to_string(),
                     vec!["https://reg-ship-lookup-1390.example".to_string()],
-                )]
-                .into_iter()
+                ))
                 .collect();
                 let resolver = LookupResolver::new(
                     LookupResolverConfig::default()
@@ -637,9 +635,8 @@ fn client_answering_1390(
 ) -> RegistryClient<ProtoWallet> {
     use crate::overlay::{LookupResolver, LookupResolverConfig, OverlayLookupFacilitator};
     let service = definition_type.lookup_service().to_string();
-    let overrides = [(service, vec!["https://reg-1390-host:8080".to_string()])]
-        .into_iter()
-        .collect();
+    let overrides =
+        std::iter::once((service, vec!["https://reg-1390-host:8080".to_string()])).collect();
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
             .with_facilitator(Some(

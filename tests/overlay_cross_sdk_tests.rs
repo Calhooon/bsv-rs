@@ -366,8 +366,7 @@ fn test_lookup_answer_output_list_json() {
     let vectors = load_overlay_types_vectors();
 
     // Parse output-list answer from vector
-    let answer: LookupAnswer =
-        serde_json::from_value(vectors.lookup_answers.output_list.clone()).unwrap();
+    let answer: LookupAnswer = serde_json::from_value(vectors.lookup_answers.output_list).unwrap();
 
     if let LookupAnswer::OutputList { outputs } = answer {
         assert_eq!(outputs.len(), 2);
@@ -383,8 +382,7 @@ fn test_lookup_answer_output_list_json() {
 fn test_lookup_answer_freeform_json() {
     let vectors = load_overlay_types_vectors();
 
-    let answer: LookupAnswer =
-        serde_json::from_value(vectors.lookup_answers.freeform.clone()).unwrap();
+    let answer: LookupAnswer = serde_json::from_value(vectors.lookup_answers.freeform).unwrap();
 
     if let LookupAnswer::Freeform { result } = answer {
         assert_eq!(result["status"], "ok");
@@ -397,8 +395,7 @@ fn test_lookup_answer_freeform_json() {
 fn test_lookup_answer_formula_json() {
     let vectors = load_overlay_types_vectors();
 
-    let answer: LookupAnswer =
-        serde_json::from_value(vectors.lookup_answers.formula.clone()).unwrap();
+    let answer: LookupAnswer = serde_json::from_value(vectors.lookup_answers.formula).unwrap();
 
     if let LookupAnswer::Formula { formulas } = answer {
         assert_eq!(formulas.len(), 1);

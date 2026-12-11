@@ -214,7 +214,7 @@ fn the_batch_door_answers_as_the_per_call_door_on_every_vector_beef_817() {
             }
 
             // The batch door: one preparation, every txid.
-            let mut batched = state.clone();
+            let mut batched = state;
             match batched.atomic_batch() {
                 Ok(batch) => {
                     for (txid, want) in txids.iter().zip(&expected) {

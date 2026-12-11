@@ -114,7 +114,7 @@ fn test_create_verify_hmac() {
     // Verify should pass
     let verified = wallet
         .verify_hmac(VerifyHmacArgs {
-            data: data.clone(),
+            data,
             hmac: created.hmac,
             protocol_id: protocol.clone(),
             key_id: "hmac-1".to_string(),
@@ -156,7 +156,7 @@ fn test_create_verify_signature() {
     // Verify should pass (note: for_self must be true to verify our own signature)
     let verified = wallet
         .verify_signature(VerifySignatureArgs {
-            data: Some(data.clone()),
+            data: Some(data),
             hash_to_directly_verify: None,
             signature: signed.signature.clone(),
             protocol_id: protocol.clone(),
@@ -224,7 +224,7 @@ fn test_reveal_specific_key_linkage() {
         .reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs::new(
             Counterparty::Self_,
             verifier.clone(),
-            protocol.clone(),
+            protocol,
             "linkage-1",
         ))
         .unwrap();
@@ -242,7 +242,7 @@ fn test_reveal_specific_key_linkage() {
 #[test]
 fn test_reveal_counterparty_key_linkage() {
     let prover_key = PrivateKey::random();
-    let wallet = ProtoWallet::new(Some(prover_key.clone()));
+    let wallet = ProtoWallet::new(Some(prover_key));
     let counterparty = PrivateKey::random().public_key();
     let verifier_key = PrivateKey::random();
     let verifier = verifier_key.public_key();

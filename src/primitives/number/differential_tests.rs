@@ -580,11 +580,11 @@ mod cases {
             vec![0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
             vec![0, 0, 0, 0, 0, 0, 0, 0x80, 0x80],
             vec![0, 0, 0, 0, 0, 0, 0, 0x80, 0x00],
-            max127.clone(),
-            min127.clone(),
+            max127,
+            min127,
             two127.clone(),
             {
-                let mut v = two127.clone();
+                let mut v = two127;
                 if let Some(top) = v.last_mut() {
                     *top = 0x80;
                 }

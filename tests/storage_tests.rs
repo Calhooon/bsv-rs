@@ -782,12 +782,12 @@ fn test_similar_data_different_urls() {
 #[test]
 fn test_special_characters_in_data() {
     // Test with various special characters and unicode
-    let test_data = [
-        "Hello\nWorld".as_bytes(),
-        "Tab\tSeparated".as_bytes(),
-        "Carriage\rReturn".as_bytes(),
-        "Null\0Byte".as_bytes(),
-        "Unicode: ".as_bytes(),
+    let test_data: [&[u8]; 5] = [
+        b"Hello\nWorld",
+        b"Tab\tSeparated",
+        b"Carriage\rReturn",
+        b"Null\0Byte",
+        b"Unicode: ",
     ];
 
     for data in test_data {

@@ -129,7 +129,7 @@ fn each_setter_of_the_two_overlay_configs_sets_its_field_alone_843d8b() {
         ),
         (
             default().with_resolver(Some(resolver.clone())),
-            format!("{:?}", address(&Some(resolver.clone()))),
+            format!("{:?}", address(&Some(resolver))),
         ),
         (
             default().with_require_ack_from_all_hosts(RequireAck::Any),
@@ -167,11 +167,11 @@ fn the_migration_lines_build_what_assignment_builds_843d8b() {
         .with_host_overrides(Some(overrides.clone()));
     let mut assigned = LookupResolverConfig::default();
     assigned.facilitator = Some(facilitator.clone());
-    assigned.host_overrides = Some(overrides.clone().into_iter().collect());
+    assigned.host_overrides = Some(overrides.into_iter().collect());
     assert_eq!(lookup_fields(&built), lookup_fields(&assigned));
 
     // (b) `LookupResolverConfig { limits, ..base }`
-    let base = built.clone();
+    let base = built;
     let built = base.clone().with_limits(limits());
     let mut assigned = base;
     assigned.limits = limits();
@@ -429,7 +429,7 @@ fn a_set_over_a_held_value_replaces_it_815() {
     let held = TopicBroadcasterConfig::default()
         .with_network_preset(NetworkPreset::Testnet)
         .with_facilitator(Some(one.clone()))
-        .with_resolver(Some(resolver_one.clone()))
+        .with_resolver(Some(resolver_one))
         .with_require_ack_from_all_hosts(RequireAck::Any)
         .with_require_ack_from_any_host(RequireAck::Some(vec!["tm_a".to_string()]))
         .with_require_ack_from_specific_hosts(HashMap::from([(
@@ -454,10 +454,7 @@ fn a_set_over_a_held_value_replaces_it_815() {
     assert_ne!(set[0], base[0]);
     assert_eq!(set[1], format!("{:?}", address(&Some(two.clone()))));
     assert_ne!(set[1], base[1]);
-    assert_eq!(
-        set[2],
-        format!("{:?}", address(&Some(resolver_two.clone())))
-    );
+    assert_eq!(set[2], format!("{:?}", address(&Some(resolver_two))));
     assert_ne!(set[2], base[2]);
     assert_eq!(set[3], "All");
     assert_eq!(set[4], r#"Some(["tm_b"])"#);

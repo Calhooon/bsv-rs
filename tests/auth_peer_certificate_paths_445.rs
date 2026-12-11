@@ -185,7 +185,7 @@ async fn wrongly_signed() -> VerifiableCertificate {
     let other = shown(42, 42, 1, "name", 3).await;
     certificate
         .certificate
-        .set_signature(other.certificate.signature.clone());
+        .set_signature(other.certificate.signature);
     certificate
 }
 
@@ -522,13 +522,8 @@ async fn certificate_rejections_follow_the_reference_await_stages_on_both_paths(
                 ),
                 _ => {
                     let mut bad = shown(42, 42, 1, "name", 4).await;
-                    bad.certificate.set_signature(
-                        shown(42, 42, 1, "name", 9)
-                            .await
-                            .certificate
-                            .signature
-                            .clone(),
-                    );
+                    bad.certificate
+                        .set_signature(shown(42, 42, 1, "name", 9).await.certificate.signature);
                     (wrongly_signed().await, bad)
                 }
             };

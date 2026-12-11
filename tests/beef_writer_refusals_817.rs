@@ -964,10 +964,7 @@ fn an_entry_edited_through_edit_tx_is_written_from_its_fields_by_to_writer_843b(
     assert_ne!(edited, f.parent_raw, "the edit moves the bytes");
 
     let mut beef = Beef::new();
-    let held = beef
-        .merge_raw_tx(f.parent_raw.clone(), None)
-        .unwrap()
-        .txid();
+    let held = beef.merge_raw_tx(f.parent_raw, None).unwrap().txid();
     let renamed = stale.txid();
     beef.edit_tx(held, |tx| *tx = stale).unwrap();
     assert!(beef.find_txid(held).is_none(), "re-keyed at once");

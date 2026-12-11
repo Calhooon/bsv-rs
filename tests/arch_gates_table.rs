@@ -146,7 +146,7 @@ fn strings(text: &str) -> Vec<String> {
 /// `[[not-local]]` header (an array's items may run over several lines).
 fn rows(table: &str) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
-    let mut lines = table.lines().peekable();
+    let mut lines = table.lines();
     while let Some(line) = lines.next() {
         let line = line.trim();
         if line.starts_with('#') || line.is_empty() {

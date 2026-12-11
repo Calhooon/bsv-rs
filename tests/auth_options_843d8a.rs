@@ -84,9 +84,7 @@ fn auth_fetch_options_default_is_unchanged_843d8a() {
 #[test]
 fn every_auth_fetch_options_setter_sets_its_field_843d8a() {
     let headers: IndexMap<String, String> =
-        [("content-type".to_string(), "application/json".to_string())]
-            .into_iter()
-            .collect();
+        std::iter::once(("content-type".to_string(), "application/json".to_string())).collect();
     let options = AuthFetchOptions::default()
         .with_method(Some("POST".into()))
         .with_headers(headers.clone())

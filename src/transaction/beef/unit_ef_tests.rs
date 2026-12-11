@@ -345,7 +345,7 @@ mod tests {
         let mut beef = Beef::new();
 
         let parent_raw = make_raw_tx(None, 10_000, None);
-        let parent_txid = add_proven_tx(&mut beef, parent_raw.clone(), 100);
+        let parent_txid = add_proven_tx(&mut beef, parent_raw, 100);
 
         let new_raw = make_raw_tx(Some(&parent_txid), 9000, None);
         let _new_txid = add_raw_tx(&mut beef, new_raw.clone(), None);

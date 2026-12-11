@@ -147,7 +147,7 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
         chain(&base.clone().with_genesis_height(8)),
         6,
     );
-    tally.one(before, chain(&base.clone().with_chronicle_height(9)), 7);
+    tally.one(before, chain(&base.with_chronicle_height(9)), 7);
     // A setter is the assignment.
     let mut assigned = ChainParams::main();
     assigned.daa_height = 7;
@@ -209,7 +209,7 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
         1,
     );
     let budget = LookupByteBudget::new(64);
-    let with = base.clone().with_budget(Some(Arc::clone(&budget)));
+    let with = base.with_budget(Some(Arc::clone(&budget)));
     assert!(with
         .budget
         .as_ref()
@@ -233,7 +233,7 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
         host(&base.clone().with_steak(Some(steak))),
         2,
     );
-    tally.one(before, host(&base.clone().with_error(None)), 3);
+    tally.one(before, host(&base.with_error(None)), 3);
 
     // Certificate: one. The prefix is used only while it reads back to the
     // certificate's values, so a prefix that is no certificate changes no

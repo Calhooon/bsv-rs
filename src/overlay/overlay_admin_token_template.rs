@@ -423,7 +423,7 @@ mod tests {
             b"https://overlay.example.com".to_vec(),
             b"tm_uhrp".to_vec(),
         ];
-        let unsigned = PushDrop::new(identity_key.clone(), fields).lock();
+        let unsigned = PushDrop::new(identity_key, fields).lock();
         assert_ne!(
             signed.to_hex(),
             unsigned.to_hex(),

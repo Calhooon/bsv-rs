@@ -310,8 +310,8 @@ async fn resolve_by_attributes_refuses_a_map_the_wallet_door_refuses_before_any_
                 differ.push(format!("{} (contacts {contacts}): {why}", case["name"]));
             } else if let (Some(question), true) = (asked.first(), attributes.len() > 1) {
                 // Several attributes sent as given (a lone one as `any`, #394)
-                let sent: Vec<_> = question["attributes"].as_object().unwrap().keys().collect();
-                if sent.len() != attributes.len() {
+                let sent = question["attributes"].as_object().unwrap().len();
+                if sent != attributes.len() {
                     differ.push(format!("{}: sent {}", case["name"], question));
                 }
             }

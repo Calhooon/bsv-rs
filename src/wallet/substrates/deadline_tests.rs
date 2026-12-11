@@ -40,6 +40,8 @@ fn stalling_stub() -> (String, Arc<AtomicUsize>) {
             counter.fetch_add(1, Ordering::SeqCst);
             held.push(stream);
         }
+        // The connections close when the listener ends, not before.
+        drop(held);
     });
     (format!("http://{addr}"), requests)
 }

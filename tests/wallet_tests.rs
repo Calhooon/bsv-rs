@@ -934,7 +934,7 @@ mod cross_sdk_tests {
     #[test]
     fn test_brc3_signature_compliance() {
         let wallet = ProtoWallet::anyone();
-        let data = "BRC-3 Compliance Validated!".as_bytes().to_vec();
+        let data = b"BRC-3 Compliance Validated!".to_vec();
         let signature = vec![
             48, 68, 2, 32, 43, 34, 58, 156, 219, 32, 50, 70, 29, 240, 155, 137, 88, 60, 200, 95,
             243, 198, 201, 21, 56, 82, 141, 112, 69, 196, 170, 73, 156, 6, 44, 48, 2, 32, 118, 125,
@@ -967,7 +967,7 @@ mod cross_sdk_tests {
         let root_key = PrivateKey::from_hex(root_key_hex).unwrap();
         let wallet = ProtoWallet::new(Some(root_key));
 
-        let data = "BRC-2 HMAC Compliance Validated!".as_bytes().to_vec();
+        let data = b"BRC-2 HMAC Compliance Validated!".to_vec();
         let hmac: [u8; 32] = [
             81, 240, 18, 153, 163, 45, 174, 85, 9, 246, 142, 125, 209, 133, 82, 76, 254, 103, 46,
             182, 86, 59, 219, 61, 126, 30, 176, 232, 233, 100, 234, 14,

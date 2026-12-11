@@ -32,8 +32,7 @@ mod tests {
         let pubkey = privkey.public_key();
 
         let fields = vec![b"data".to_vec()];
-        let pushdrop =
-            PushDrop::new(pubkey.clone(), fields.clone()).with_position(LockPosition::After);
+        let pushdrop = PushDrop::new(pubkey.clone(), fields).with_position(LockPosition::After);
         let script = pushdrop.lock();
 
         let decoded = PushDrop::decode(&script).unwrap();
@@ -58,7 +57,7 @@ mod tests {
             vec![17],   // Regular push (not a special opcode)
         ];
 
-        let pushdrop = PushDrop::new(pubkey, fields.clone());
+        let pushdrop = PushDrop::new(pubkey, fields);
         let script = pushdrop.lock();
 
         let decoded = PushDrop::decode(&script).unwrap();
@@ -77,7 +76,7 @@ mod tests {
         let privkey = PrivateKey::random();
         let pubkey = privkey.public_key();
 
-        let pushdrop = PushDrop::new(pubkey.clone(), vec![]);
+        let pushdrop = PushDrop::new(pubkey, vec![]);
         let script = pushdrop.lock();
 
         // Should be simple <pubkey> OP_CHECKSIG (like P2PK)

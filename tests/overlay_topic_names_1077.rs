@@ -208,6 +208,6 @@ async fn a_ship_discovery_admits_a_per_asset_advertisement_1077() {
     let hosts = broadcaster.find_interested_hosts().await.unwrap();
     let mut expected: bsv_rs::SeededHashMap<String, bsv_rs::SeededHashSet<String>> =
         bsv_rs::SeededHashMap::default();
-    expected.insert(domain.to_string(), [topic].into_iter().collect());
+    expected.insert(domain.to_string(), std::iter::once(topic).collect());
     assert_eq!(hosts, expected);
 }

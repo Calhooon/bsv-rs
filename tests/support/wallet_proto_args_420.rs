@@ -216,8 +216,8 @@ fn specific_result(
             RevealSpecificKeyLinkageArgs {
                 counterparty,
                 verifier,
-                protocol_id: protocol.clone(),
-                key_id: key_id.clone(),
+                protocol_id: protocol,
+                key_id,
                 privileged: r.privileged,
                 privileged_reason: r.privileged_reason.clone(),
             },

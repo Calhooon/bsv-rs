@@ -513,7 +513,7 @@ fn a_beef_spending_one_parent_twice_links_every_input_and_still_verifies_848() {
     // and the refusal moves no verdict on a BEEF the readers accept.
     let p = middle(root("11", 1000, 1), 900);
     let mut p2 = Transaction::new();
-    p2.add_input(link(p.clone(), None, 0)).unwrap();
+    p2.add_input(link(p, None, 0)).unwrap();
     p2.add_output(one(400)).unwrap();
     p2.add_output(one(400)).unwrap();
     let t = child(vec![link(p2.clone(), None, 0), link(p2, None, 1)]);

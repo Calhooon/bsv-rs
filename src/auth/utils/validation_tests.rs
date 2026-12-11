@@ -82,12 +82,8 @@ mod tests {
         let certifier = PrivateKey::random();
         let subject = PrivateKey::random().public_key();
 
-        let mut cert_inner = Certificate::new(
-            [1u8; 32],
-            [2u8; 32],
-            subject.clone(),
-            certifier.public_key(),
-        );
+        let mut cert_inner =
+            Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
         cert_inner.sign(&certifier).unwrap();
 
         let mut keyring = IndexMap::new();

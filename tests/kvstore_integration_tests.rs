@@ -611,6 +611,13 @@ fn test_kvstore_config_clone() {
     let cloned = config.clone();
     assert_eq!(cloned.protocol_id, "cloneable");
     assert_eq!(cloned.originator, Some("origin".to_string()));
+    // The original is still whole beside its clone.
+    assert_eq!(config.protocol_id, cloned.protocol_id);
+    assert_eq!(config.service_name, cloned.service_name);
+    assert_eq!(config.token_amount, cloned.token_amount);
+    assert_eq!(config.topics, cloned.topics);
+    assert_eq!(config.originator, cloned.originator);
+    assert_eq!(config.encrypt, cloned.encrypt);
 }
 
 // =============================================================================
@@ -920,6 +927,10 @@ fn test_kvstore_context_clone() {
     let cloned = ctx.clone();
     assert_eq!(cloned.key, "key");
     assert_eq!(cloned.protocol_id, "proto");
+    // The original is still whole beside its clone.
+    assert_eq!(ctx.key, cloned.key);
+    assert_eq!(ctx.protocol_id, cloned.protocol_id);
+    assert_eq!(ctx.controller, cloned.controller);
 }
 
 // =============================================================================
@@ -1023,7 +1034,7 @@ fn test_interpreter_is_kvstore_token() {
     assert!(KVStoreInterpreter::is_kvstore_token(&valid_script));
 
     // Invalid: too few fields
-    let small_pushdrop = PushDrop::new(pubkey.clone(), vec![b"only".to_vec(), b"two".to_vec()]);
+    let small_pushdrop = PushDrop::new(pubkey, vec![b"only".to_vec(), b"two".to_vec()]);
     assert!(!KVStoreInterpreter::is_kvstore_token(
         &small_pushdrop.lock()
     ));
@@ -1075,7 +1086,7 @@ fn an_empty_tag_field_is_refused_instead_of_being_read_as_untagged() {
         vec![0u8; 64], // Signature at index 5 for new format
     ];
 
-    let pushdrop = PushDrop::new(pubkey.clone(), fields);
+    let pushdrop = PushDrop::new(pubkey, fields);
     let script = pushdrop.lock();
 
     let extracted = KVStoreInterpreter::extract_fields(&script);
@@ -1097,7 +1108,7 @@ fn a_zero_byte_tag_field_is_refused_instead_of_being_read_as_untagged() {
         vec![0u8; 64], // Signature at index 5 for new format
     ];
 
-    let pushdrop = PushDrop::new(pubkey.clone(), fields);
+    let pushdrop = PushDrop::new(pubkey, fields);
     let script = pushdrop.lock();
 
     let extracted = KVStoreInterpreter::extract_fields(&script);
@@ -1120,7 +1131,7 @@ fn test_verify_signature_missing() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: None,
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     // Should return false when signature is missing
@@ -1139,7 +1150,7 @@ fn test_verify_signature_empty() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: Some(vec![]),
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     // Should return false when signature is empty
@@ -1158,7 +1169,7 @@ fn test_verify_signature_invalid_bytes() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: Some(vec![1, 2, 3, 4, 5]), // Invalid DER signature
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     // Should return false for invalid signature

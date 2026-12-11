@@ -411,11 +411,10 @@ async fn the_resolver_memo_reads_an_output_under_its_configured_budget_1390() {
         let answer = LookupAnswer::OutputList {
             outputs: vec![OutputListItem::new(tx_beef(1, 4000), 0)],
         };
-        let overrides: std::collections::HashMap<String, Vec<String>> = [(
+        let overrides: std::collections::HashMap<String, Vec<String>> = std::iter::once((
             "ls_memo1390".to_string(),
             vec!["https://memo-1390-host:8080".to_string()],
-        )]
-        .into_iter()
+        ))
         .collect();
         LookupResolver::new(
             LookupResolverConfig::default()
@@ -492,9 +491,7 @@ async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_139
     let host = format!("https://arm-q-{suffix}.example:8080");
     let service = "ls_arm_query_1390";
     let overrides: std::collections::HashMap<String, Vec<String>> =
-        [(service.to_string(), vec![host.clone()])]
-            .into_iter()
-            .collect();
+        std::iter::once((service.to_string(), vec![host.clone()])).collect();
     let query_resolver = LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(NetworkPreset::Mainnet)

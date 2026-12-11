@@ -77,7 +77,7 @@ fn the_small_range_is_symmetric_and_its_bounds_promote_514() {
     assert_eq!(below.neg(), past);
     assert_eq!(min.clone().neg(), max);
     assert_eq!(min.abs(), max);
-    assert_eq!(max.clone().div(Int::from_i64(-1)), Int::small(-i128::MAX));
+    assert_eq!(max.div(Int::from_i64(-1)), Int::small(-i128::MAX));
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn every_operation_answers_as_todays_engine_on_generated_values_514() {
         agree(&today(&xa, &xb, |p, q| p * q), &ya.clone().mul(yb.clone()));
         if !xb.is_zero() {
             agree(&today(&xa, &xb, |p, q| p / q), &ya.clone().div(yb.clone()));
-            agree(&today(&xa, &xb, |p, q| p % q), &ya.clone().rem(yb.clone()));
+            agree(&today(&xa, &xb, |p, q| p % q), &ya.clone().rem(yb));
         }
         agree(&today(&xa, &xa, |p, _| -p), &ya.clone().neg());
         agree(
@@ -162,17 +162,11 @@ fn a_large_result_demoted_to_the_small_form_answers_as_todays_engine_514() {
             let product = &base * BigInt::from(k * sign);
             let yp = int(&script_bytes_of_big(&product));
             if k != 0 {
-                agree(&(&product / &base), &yp.clone().div(yb.clone()));
+                agree(&(&product / &base), &yp.div(yb.clone()));
                 let d = (&base + BigInt::from(k)) * BigInt::from(sign);
-                agree(
-                    &(&d % &base),
-                    &int(&script_bytes_of_big(&d)).rem(yb.clone()),
-                );
+                agree(&(&d % &base), &int(&script_bytes_of_big(&d)).rem(yb));
             }
-            agree(
-                &(&a + -&base),
-                &ya.clone().add(int(&script_bytes_of_big(&-&base))),
-            );
+            agree(&(&a + -&base), &ya.add(int(&script_bytes_of_big(&-&base))));
         }
     }
 }

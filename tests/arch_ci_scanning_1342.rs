@@ -680,7 +680,7 @@ fn the_one_pin_rule_is_held_within_each_of_the_two_sets_1342() {
     assert_ne!(judge_moved, files, "the judge's move changed nothing");
     assert_eq!(pin_errors(&judge_moved), Vec::<String>::new());
     // Two ids inside the workflows the updates reach: refused.
-    let mut inside = outside.clone();
+    let mut inside = outside;
     let (_, text) = inside
         .iter_mut()
         .find(|(n, t)| !judge.contains(n) && t.contains(&new))
@@ -720,7 +720,7 @@ fn the_one_pin_rule_is_held_within_each_of_the_two_sets_1342() {
         &pin_errors(&new_file(&new)),
         "`actions/checkout` is named by 2 pins within the workflows the updates reach",
     );
-    let mut new_and_judge = judge_moved.clone();
+    let mut new_and_judge = judge_moved;
     new_and_judge.push((
         "a-new-workflow.yml".to_string(),
         format!("jobs:\n  a:\n    steps:\n      - uses: {new}\n"),

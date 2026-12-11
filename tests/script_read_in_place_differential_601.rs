@@ -67,7 +67,7 @@ const OP_EQUAL: u8 = 0x87;
 #[test]
 fn every_push_form_agrees() {
     // OP_0 and the small integers.
-    for op in [OP_0].into_iter().chain(OP_1..=OP_16) {
+    for op in std::iter::once(OP_0).chain(OP_1..=OP_16) {
         agree(
             &format!("op {op:#x}"),
             &[op],
@@ -82,7 +82,7 @@ fn every_push_form_agrees() {
     // data carried through.
     for len in 1usize..=75 {
         let data: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_add(1)).collect();
-        let unlocking = written(vec![ScriptChunk::new_push(data.clone())]);
+        let unlocking = written(vec![ScriptChunk::new_push(data)]);
         agree(
             &format!("direct push {len}"),
             &unlocking,

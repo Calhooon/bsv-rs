@@ -161,15 +161,14 @@ impl OverlayBroadcastFacilitator for Ship {
         if self.fail.load(Ordering::SeqCst) {
             return Err(Error::OverlayError("synchronization refused".into()));
         }
-        Ok([(
+        Ok(std::iter::once((
             "tm_kvstore".into(),
             AdmittanceInstructions {
                 outputs_to_admit: vec![],
                 coins_to_retain: vec![],
                 coins_removed: Some(vec![0]),
             },
-        )]
-        .into_iter()
+        ))
         .collect())
     }
 }

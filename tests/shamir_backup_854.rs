@@ -287,7 +287,7 @@ fn the_writer_refuses_what_the_reader_refuses_in_the_references_words_854() {
     let k = &v["key_shares"];
     let recovered = |ks: KeyShares| answer_of(&ks.recover_private_key());
     assert_eq!(
-        recovered(KeyShares::new(read().points, 3, integrity.clone())),
+        recovered(KeyShares::new(read().points, 3, integrity)),
         k["threshold_above_points"]
     );
     assert_eq!(

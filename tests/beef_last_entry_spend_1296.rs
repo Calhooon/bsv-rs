@@ -268,8 +268,8 @@ fn a_reversed_beef_reports_the_last_entry_spent_by_the_earlier_child_1296() {
 /// the sink; nothing spends it, so both readers answer `NoUnprovenSpender`.
 #[test]
 fn a_dependency_order_beef_reports_the_last_entry_unspent_1296() {
-    let (parent, child) = parent_and_child();
-    let bytes = written(&[parent, child]);
+    let family: [_; 2] = parent_and_child().into();
+    let bytes = written(&family);
 
     let (verdict, stream) = stream_answer(&bytes);
     assert_valid(&verdict);
@@ -303,9 +303,9 @@ fn a_txid_only_only_bundle_has_no_last_transaction_1296() {
 /// spends, so both readers answer `NoUnprovenSpender`.
 #[test]
 fn a_trailing_txid_only_entry_does_not_change_the_answer_1296() {
-    let (parent, child) = parent_and_child();
+    let family: [_; 2] = parent_and_child().into();
     let funding_txid = txid_of(&beef_chain::funding());
-    let bytes = written_with_trailing_stub(&[parent, child], funding_txid);
+    let bytes = written_with_trailing_stub(&family, funding_txid);
 
     let (verdict, stream) = stream_answer(&bytes);
     assert_valid(&verdict);
@@ -326,7 +326,7 @@ fn two_spenders_report_the_earliest_in_wire_order_1296() {
     let funding_root = sha256d(&funding);
     let child0 = spend_vout(&funding_root, 0, 1); // spends funding:0
     let child1 = spend_vout(&funding_root, 1, 1); // spends funding:1
-    let bytes = written(&[child0.clone(), child1.clone(), funding]);
+    let bytes = written(&[child0.clone(), child1, funding]);
     let first = txid_of(&child0);
 
     let (verdict, stream) = stream_answer(&bytes);
@@ -655,7 +655,7 @@ fn the_two_readers_agree_on_every_shape_1296() {
         written(&[child.clone(), parent.clone()]), // reversed pair
         written(&[parent.clone(), child.clone()]), // ordered pair
         written(&[c.clone(), b.clone(), a.clone()]), // reversed chain
-        written(&[a.clone(), b.clone(), c.clone()]), // ordered chain
+        written(&[a, b, c]),                       // ordered chain
         written_with_trailing_stub(&[parent, child], funding_txid), // txid-only last
         written(&[funding, t.clone(), e, t]),      // repeated last entry
     ];

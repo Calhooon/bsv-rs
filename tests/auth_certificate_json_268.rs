@@ -438,7 +438,7 @@ fn an_absent_revocation_outpoint_reads_from_null_from_no_key_and_from_the_sentin
         let read: Certificate = serde_json::from_value(j).unwrap();
         assert_eq!(read.revocation_outpoint, None);
     }
-    let mut j = json.clone();
+    let mut j = json;
     j.as_object_mut().unwrap().remove("revocationOutpoint");
     let read: Certificate = serde_json::from_value(j).unwrap();
     assert_eq!(read.revocation_outpoint, None);

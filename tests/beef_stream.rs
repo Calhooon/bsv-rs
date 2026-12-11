@@ -1231,10 +1231,7 @@ fn an_output_is_kept_until_it_is_spent_and_spent_once() {
         V1,
         None,
         std::slice::from_ref(&bump),
-        &[
-            Entry::Raw(funding.clone(), Some(0)),
-            Entry::Raw(first, None),
-        ],
+        &[Entry::Raw(funding, Some(0)), Entry::Raw(first, None)],
     );
     assert_eq!(
         cursor_at(&bytes, &headers, 2, true)
@@ -2817,8 +2814,10 @@ async fn the_mock_tracker_s_tip_lets_a_proven_spend_through_the_door() {
 #[tokio::test]
 async fn the_mock_tracker_s_tip_is_judged_at_its_height() {
     let (bytes, offsets, roots) = mining_coinbase_spend();
-    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 800_098)).await;
-    for answer in [sync, asynchronous] {
+    let both: [_; 2] = mock_both_paths(&bytes, &mock_with(&roots, 800_098))
+        .await
+        .into();
+    for answer in both {
         mining_spend(
             answer,
             offsets[1] + 5,
@@ -2826,8 +2825,10 @@ async fn the_mock_tracker_s_tip_is_judged_at_its_height() {
         );
     }
     let (bytes, offsets, roots) = mining_lock_time_spend();
-    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 800_000)).await;
-    for answer in [sync, asynchronous] {
+    let both: [_; 2] = mock_both_paths(&bytes, &mock_with(&roots, 800_000))
+        .await
+        .into();
+    for answer in both {
         mining_spend(answer, offsets[1], "NonFinal { lock_time: 800001 }");
     }
 }
@@ -2835,8 +2836,8 @@ async fn the_mock_tracker_s_tip_is_judged_at_its_height() {
 async fn the_mock_tracker_set_to_no_tip_holds_at_the_door() {
     let (bytes, offsets, roots) = mining_lock_time_spend();
     let tracker = mock_with(&roots, 800_001).with_mining_tip(None);
-    let (sync, asynchronous) = mock_both_paths(&bytes, &tracker).await;
-    for answer in [sync, asynchronous] {
+    let both: [_; 2] = mock_both_paths(&bytes, &tracker).await.into();
+    for answer in both {
         mining_spend(answer, offsets[1], "Unverifiable { check: Finality }");
     }
 }
@@ -2856,13 +2857,15 @@ async fn the_mock_tracker_below_genesis_is_a_pre_genesis_tip() {
     let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 620_536)).await;
     assert!(sync.is_valid(), "{sync:?}");
     assert!(asynchronous.is_valid(), "{asynchronous:?}");
-    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 620_537)).await;
-    for answer in [sync, asynchronous] {
+    let both: [_; 2] = mock_both_paths(&bytes, &mock_with(&roots, 620_537))
+        .await
+        .into();
+    for answer in both {
         mining_spend(answer, offsets[1] + 47, "P2shOutput { vout: 0 }");
     }
     let tracker = mock_with(&roots, 1_000).with_mining_tip(None);
-    let (sync, asynchronous) = mock_both_paths(&bytes, &tracker).await;
-    for answer in [sync, asynchronous] {
+    let both: [_; 2] = mock_both_paths(&bytes, &tracker).await.into();
+    for answer in both {
         mining_spend(answer, offsets[1] + 47, "P2shOutput { vout: 0 }");
     }
 }

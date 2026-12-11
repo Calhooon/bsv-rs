@@ -4,6 +4,9 @@
 use super::read;
 use crate::Error;
 
+/// The placeholder the recorded messages hold where the request's URL goes.
+const URL_PLACEHOLDER: &str = "{url}";
+
 #[tokio::test]
 async fn issue_416_declared_lengths_use_recorded_words_before_reading_the_body(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -29,7 +32,7 @@ async fn issue_416_declared_lengths_use_recorded_words_before_reading_the_body(
         let error = case["error"]["message"]
             .as_str()
             .ok_or("recorded error")?
-            .replace("{url}", "https://transport-416.invalid");
+            .replace(URL_PLACEHOLDER, "https://transport-416.invalid");
         assert_eq!(
             read(url, response.into(), 1024 * 1024, "unused").await,
             Err(Error::AuthError(error)),

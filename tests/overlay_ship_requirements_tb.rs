@@ -677,9 +677,8 @@ async fn a_specific_host_with_no_requirement_is_passed_over_815() {
         let facilitator =
             behaving(&serde_json::json!({ "behaviours": { "a": "ack", "b": "idle" } }));
         let mut cfg = config(&serde_json::json!({ "any": [] }), facilitator);
-        cfg.require_ack_from_specific_hosts = [(b_host.clone(), requirement.clone())]
-            .into_iter()
-            .collect();
+        cfg.require_ack_from_specific_hosts =
+            std::iter::once((b_host.clone(), requirement.clone())).collect();
         let b = TopicBroadcaster::new(topics(), cfg).unwrap();
         let verdict = b.broadcast_tx(&subject).await;
         assert_eq!(verdict.is_ok(), passes, "{requirement:?}: {verdict:?}");

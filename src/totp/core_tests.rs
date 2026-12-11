@@ -553,6 +553,7 @@ fn test_totp_options_clone() {
     assert_eq!(cloned.algorithm, Algorithm::Sha512);
     assert_eq!(cloned.period, 60);
     assert_eq!(cloned.timestamp, Some(12345));
+    assert_eq!(format!("{options:?}"), format!("{cloned:?}"));
 }
 
 // Unusual digit count tests

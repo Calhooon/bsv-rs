@@ -186,11 +186,11 @@ fn a_changed_member_of_an_existing_certificate_does_not_verify_843() {
         // under its own type's key.
         let other = certificate_of(&vectors[(index + 1) % vectors.len()]);
         let mut changed = certificate.clone();
-        changed.set_signature(other.signature.clone());
+        changed.set_signature(other.signature);
         assert_eq!(changed.verify(), Ok(false), "{length}: signature");
 
         // The serial number changed.
-        let mut changed = certificate.clone();
+        let mut changed = certificate;
         changed.serial_number[31] ^= 1;
         assert_eq!(changed.verify(), Ok(false), "{length}: serial number");
     }

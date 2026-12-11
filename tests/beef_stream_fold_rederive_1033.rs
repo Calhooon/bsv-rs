@@ -154,7 +154,7 @@ fn levels_that_climb_to_no_root_are_refused_as_the_decoder_refuses_them_1033() {
     let before = index.clone();
     // The leaf at offset 0 removed: the one at offset 1 needs it as its
     // sibling.
-    let mut changed = bump.clone();
+    let mut changed = bump;
     changed.levels[0].remove(0);
     let at = changed.levels[0][0].at;
     let folded = index.fold_bump(&changed, true);
@@ -210,7 +210,7 @@ fn fold_refuses_a_transaction_whose_txid_is_not_its_bytes_hash_1033() {
     };
     // The child's bytes under the parent's txid and the BUMP's index: the
     // index would take the child's bytes as the transaction the BUMP proves.
-    let Element::Tx { offset, body, .. } = child.clone() else {
+    let Element::Tx { offset, body, .. } = child else {
         panic!("the child is a transaction")
     };
     let renamed = Element::Tx {
@@ -225,7 +225,7 @@ fn fold_refuses_a_transaction_whose_txid_is_not_its_bytes_hash_1033() {
         (offset, "ElementDisagrees".into())
     );
     // The parent under a txid of the caller's.
-    let mut renamed = parent.clone();
+    let mut renamed = parent;
     if let Element::Tx { txid, .. } = &mut renamed {
         *txid = [1; 32];
     }
@@ -426,7 +426,7 @@ fn a_bump_whose_wire_len_is_set_by_hand_to_the_largest_count_folds_1033() {
     let (bump, ..) = decoded();
     let changed = Bump {
         wire_len: u64::MAX,
-        ..bump.clone()
+        ..bump
     };
     let mut index = BeefIndex::structure_only();
     index.fold_bump(&changed, true).unwrap();

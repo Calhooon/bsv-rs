@@ -250,7 +250,7 @@ fn each_door_sets_the_marks_it_owes_843b() {
     assert!(beef.txs()[at].tx().unwrap().merkle_path.is_some());
     let mut stub = Beef::new();
     stub.merge_txid_only(x.txid());
-    assert!(stub.swap_parse(0, x.clone()).is_some(), "a txid alone");
+    assert!(stub.swap_parse(0, x).is_some(), "a txid alone");
     assert!(stub.txs()[0].is_txid_only());
 }
 

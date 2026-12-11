@@ -221,7 +221,7 @@ fn node_op_names(dir: &Path) -> HashMap<String, u8> {
             }
             if let Some(ret) = line.strip_prefix("return ") {
                 let name = ret.trim().trim_matches('"').to_string();
-                for v in pending.drain(..) {
+                for v in std::mem::take(&mut pending) {
                     if (0x4c..first_undefined).contains(&v) && name != "OP_UNKNOWN" {
                         names.insert(name.clone(), v as u8);
                         names.insert(name.replacen("OP_", "", 1), v as u8);

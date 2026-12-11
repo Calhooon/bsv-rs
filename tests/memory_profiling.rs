@@ -1249,7 +1249,7 @@ fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
         let lens = lens.clone();
         std::thread::spawn(move || read(&lens)).join().unwrap();
     }
-    let in_turn = shapes.clone();
+    let in_turn = shapes;
     std::thread::spawn(move || {
         for lens in &in_turn {
             read(lens);

@@ -888,7 +888,7 @@ fn atomic_door_order_holds(name: &str, tx: &Transaction) -> bool {
         .into_iter()
         .filter(|t| t != &id)
         .collect();
-    expected.push(id.clone());
+    expected.push(id);
     assert_eq!(
         written, expected,
         "{name}: the atomic door writes the sorted closure, the subject moved last"

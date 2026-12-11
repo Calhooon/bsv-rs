@@ -226,7 +226,7 @@ fn twenty_thousand_honest_texts_answer_as_before() {
             transcript.push_str(&DisplayableIdentity::from_key(&text).abbreviated_key);
             transcript.push('|');
             transcript.push_str(
-                &Contact::new("n", text.clone())
+                &Contact::new("n", text)
                     .to_displayable_identity()
                     .abbreviated_key,
             );

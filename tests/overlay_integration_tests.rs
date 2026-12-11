@@ -131,9 +131,7 @@ fn test_lookup_question_from_string() {
 fn test_lookup_answer_output_list() {
     let outputs = vec![OutputListItem::new(vec![1, 2, 3, 4], 0).with_context(vec![0xAB])];
 
-    let answer = LookupAnswer::OutputList {
-        outputs: outputs.clone(),
-    };
+    let answer = LookupAnswer::OutputList { outputs };
 
     assert_eq!(
         answer.answer_type(),
@@ -157,9 +155,7 @@ fn test_lookup_answer_freeform() {
         "nested": {"a": 1}
     });
 
-    let answer = LookupAnswer::Freeform {
-        result: result.clone(),
-    };
+    let answer = LookupAnswer::Freeform { result };
 
     assert_eq!(
         answer.answer_type(),

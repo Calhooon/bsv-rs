@@ -650,7 +650,7 @@ mod tests {
         assert_eq!(entry.controller, ours.public_key().to_hex());
         assert_eq!(build_entry_history(&tx, &entry), ["old", "new"]);
         // Under the other controller's context the same chain reads its own.
-        let mut other = entry.clone();
+        let mut other = entry;
         other.controller = theirs.public_key().to_hex().to_uppercase();
         assert_eq!(build_entry_history(&tx, &other), ["theirs"]);
     }

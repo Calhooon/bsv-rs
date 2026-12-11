@@ -10,7 +10,7 @@ mod tests {
     #[test]
     fn test_sha256_utf8_one_byte() {
         // ASCII characters (1 byte per char)
-        let hash = sha256("hello".as_bytes());
+        let hash = sha256(b"hello");
         assert_eq!(
             hex::encode(hash),
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"

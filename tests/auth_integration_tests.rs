@@ -68,7 +68,7 @@ fn test_session_manager_identity_lookup() {
 
     // Create session for key2
     let mut session3 = PeerSession::with_nonce("session-3".to_string());
-    session3.peer_identity_key = Some(key2.clone());
+    session3.peer_identity_key = Some(key2);
     session3.is_authenticated = true;
 
     mgr.add_session(session1).unwrap();
@@ -146,7 +146,7 @@ fn test_auth_message_validation() {
     );
 
     // General message needs signature
-    let mut msg = AuthMessage::new(MessageType::General, key.clone());
+    let mut msg = AuthMessage::new(MessageType::General, key);
     assert!(msg.validate().is_err());
 
     msg.signature = Some(vec![0x30, 0x44]);
@@ -166,7 +166,7 @@ fn test_auth_message_signing_data() {
     assert_eq!(signing_data, vec![1, 2, 3, 4, 5, 6, 7, 8]);
 
     // General message signing data is the payload
-    let mut msg = AuthMessage::new(MessageType::General, key.clone());
+    let mut msg = AuthMessage::new(MessageType::General, key);
     msg.payload = Some(b"hello world".to_vec());
 
     let signing_data = msg.signing_data();
@@ -185,7 +185,7 @@ fn test_auth_message_key_id() {
     assert_eq!(key_id, "my-nonce peer-nonce");
 
     // InitialResponse key ID is "{yourNonce} {initialNonce}" = "{initiator} {responder}"
-    let mut msg = AuthMessage::new(MessageType::InitialResponse, key.clone());
+    let mut msg = AuthMessage::new(MessageType::InitialResponse, key);
     msg.your_nonce = Some("initiator-nonce".to_string());
     msg.initial_nonce = Some("responder-nonce".to_string());
 
@@ -339,7 +339,7 @@ fn test_certificate_creation_and_signing() {
     let mut cert = Certificate::new(
         [1u8; 32], // cert_type
         [2u8; 32], // serial_number
-        subject_key.clone(),
+        subject_key,
         certifier_key.public_key(),
     );
 
@@ -587,7 +587,7 @@ fn test_http_request_unicode_values() {
         path: "/api/users/test".to_string(), // URL
         search: String::new(),
         headers: vec![("x-custom".to_string(), "unicode-value".to_string())], // Header value
-        body: "hello".as_bytes().to_vec(),                                    // Body
+        body: b"hello".to_vec(),                                              // Body
     };
 
     let payload = request.to_payload();
@@ -595,7 +595,7 @@ fn test_http_request_unicode_values() {
 
     assert_eq!(decoded.url_postfix(), "/api/users/test");
     assert_eq!(decoded.headers[0].1, "unicode-value");
-    assert_eq!(decoded.body, "hello".as_bytes());
+    assert_eq!(decoded.body, b"hello");
 }
 
 #[test]
@@ -1609,7 +1609,7 @@ fn test_wallet_certificate_conversion_roundtrip() {
     let mut cert = Certificate::new(
         [0xAA; 32],
         [0xBB; 32],
-        subject_key.clone(),
+        subject_key,
         certifier_key.public_key(),
     );
     cert.fields

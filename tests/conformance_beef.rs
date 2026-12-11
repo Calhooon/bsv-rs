@@ -1020,7 +1020,7 @@ fn conformance_atomic_beef() {
             // divergence (docs/DIVERGENCES.md).
             Err(_) => true,
         };
-        let got = (full, structure, whole.clone().map(|_| ()), valid, subject);
+        let got = (full, structure, whole.map(|_| ()), valid, subject);
         suite.check(
             id,
             got == (want, want, want, want.is_ok(), true) && roots_carried && names_as_pinned,

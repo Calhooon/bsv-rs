@@ -311,7 +311,7 @@ mod tests {
         let s = [2u8; 32];
         let ecdsa_sig = Signature::new(r, s);
 
-        let tx_sig = TransactionSignature::new(ecdsa_sig.clone(), SIGHASH_ALL | SIGHASH_FORKID);
+        let tx_sig = TransactionSignature::new(ecdsa_sig, SIGHASH_ALL | SIGHASH_FORKID);
 
         assert_eq!(tx_sig.signature().r(), &r);
         assert_eq!(tx_sig.signature().s(), &s);

@@ -108,10 +108,7 @@ pub(crate) fn binary_beef_spending(source: &str) -> BinaryBeef {
     let txid = tx.id();
     let path = MerklePath::new(
         900,
-        vec![vec![MerklePathLeaf::new_txid(
-            0,
-            txid.clone().parse().unwrap(),
-        )]],
+        vec![vec![MerklePathLeaf::new_txid(0, txid.parse().unwrap())]],
     )
     .unwrap();
     let mut beef = Beef::new();

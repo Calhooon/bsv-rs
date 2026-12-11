@@ -534,7 +534,7 @@ fn a_seed_edited_missing_or_unlisted_is_refused_naming_it(generated: &Tree) {
     );
 
     // The default-mode target's copy edited apart from its source.
-    let mut apart = held.clone();
+    let mut apart = held;
     apart
         .get_mut("fuzz_script_spend_default/script_valid-0")
         .unwrap()

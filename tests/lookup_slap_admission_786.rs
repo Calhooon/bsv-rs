@@ -91,10 +91,7 @@ fn advertisement(host: &str, satoshis: u64) -> (String, OutputListItem) {
     let index = beef.merge_bump(
         MerklePath::new(
             900,
-            vec![vec![MerklePathLeaf::new_txid(
-                0,
-                txid.clone().parse().unwrap(),
-            )]],
+            vec![vec![MerklePathLeaf::new_txid(0, txid.parse().unwrap())]],
         )
         .unwrap(),
     );

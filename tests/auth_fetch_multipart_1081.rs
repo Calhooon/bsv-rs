@@ -21,11 +21,10 @@ async fn a_multipart_request_is_signed_and_sent_with_its_boundary_1081() {
     let options = AuthFetchOptions::default()
         .with_method(Some("POST".into()))
         .with_headers(
-            [(
+            std::iter::once((
                 "Content-Type".to_string(),
                 "multipart/form-data; boundary=b".to_string(),
-            )]
-            .into_iter()
+            ))
             .collect::<Vec<(String, String)>>(),
         )
         .with_body(Some(body.clone()));
@@ -59,9 +58,11 @@ fn post(content_type: &str, body: Vec<u8>) -> AuthFetchOptions {
     AuthFetchOptions::default()
         .with_method(Some("POST".into()))
         .with_headers(
-            [("Content-Type".to_string(), content_type.to_string())]
-                .into_iter()
-                .collect::<Vec<(String, String)>>(),
+            std::iter::once(("Content-Type".to_string(), content_type.to_string())).collect::<Vec<(
+                String,
+                String,
+            )>>(
+            ),
         )
         .with_body(Some(body))
 }

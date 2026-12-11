@@ -159,7 +159,7 @@ fn readers(shape: &Shape) -> Result<BTreeMap<String, String>, String> {
     let mut held = Beef::new();
     held.merge_bump(MerklePath {
         block_height: shape.block_height,
-        path: path.clone(),
+        path,
     });
     let held = held.verify_structure();
 
@@ -242,7 +242,7 @@ fn built_in_memory(shape: &Shape) {
         ),
         (
             "new_unchecked",
-            MerklePath::new_unchecked(shape.block_height, path.clone()),
+            MerklePath::new_unchecked(shape.block_height, path),
             &shape.unchecked,
         ),
     ] {

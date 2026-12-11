@@ -183,9 +183,7 @@ async fn frame(field: Field, value: Option<i64>) -> Result<Vec<u8>, Error> {
         }
         DiscoverByAttributesLimit | DiscoverByAttributesOffset => {
             let args = DiscoverByAttributesArgs {
-                attributes: [("name".to_string(), "Alice".to_string())]
-                    .into_iter()
-                    .collect(),
+                attributes: std::iter::once(("name".to_string(), "Alice".to_string())).collect(),
                 limit: only(DiscoverByAttributesLimit),
                 offset: only(DiscoverByAttributesOffset),
                 seek_permission: None,

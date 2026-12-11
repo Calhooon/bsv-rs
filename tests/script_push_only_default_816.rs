@@ -178,7 +178,7 @@ fn the_recording_is_the_grid_816() {
         expected.push((v, "op1-drop-then-push".to_string()));
         expected.push((v, "push-dup-drop".to_string()));
     }
-    let mut ran_sorted = ran.clone();
+    let mut ran_sorted = ran;
     ran_sorted.sort();
     expected.sort();
     assert_eq!(ran_sorted, expected);
