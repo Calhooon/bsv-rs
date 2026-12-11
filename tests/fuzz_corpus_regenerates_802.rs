@@ -179,7 +179,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_overlay_admin_token", 14, 0),
     ("fuzz_p256_public_key", 22, 0),
     ("fuzz_pushdrop_lock_with_wallet", 19, 0),
-    ("fuzz_pushdrop_unlock_owned_wallet", 22, 0),
+    ("fuzz_pushdrop_unlock_owned_wallet", 26, 0),
     ("fuzz_registry_record", 37, 0),
     ("fuzz_script_asm", 28, 0),
     ("fuzz_script_cursor", 10, 0),

@@ -2,10 +2,11 @@
 //! (byte 0 the mode: bits 0 and 1 the outputs signed, bit 2 `anyone_can_pay`,
 //! bit 3 the wallet's own signature, bit 4 the second input; then the bytes
 //! the wallet answers as its signature) over the answers the door reads (a
-//! DER signature with a low S, with a high S, of one-byte integers) and
-//! refuses (no byte, bytes that are no DER, a signature cut short, a byte
-//! after the sequence, an R past 32 bytes), each under two modes, and the
-//! wallet's own signature under six.
+//! DER signature with a low S, with a high S, with an S at or past the order,
+//! with a high S beside an R with its top bit set, of one-byte integers) and
+//! refuses (no byte, bytes that are no DER, a
+//! signature cut short, a byte after the sequence, an R past 32 bytes), each
+//! under two modes, and the wallet's own signature under six.
 use super::Corpus;
 use std::path::Path;
 
@@ -45,6 +46,17 @@ pub(crate) fn pushdrop_unlock_owned_wallet_corpus(base: &Path) {
     let mut high_s = vec![0x00];
     high_s.extend_from_slice(&[0xee; 32]);
     let high = der(&[0x11; 32], &high_s);
+    // An S at or past the order, not a field scalar: the low-S writer leaves it,
+    // so both integers keep a sign byte and the pushed script is a byte past the
+    // door's estimate.
+    let mut out_of_range_s = vec![0x00];
+    out_of_range_s.extend_from_slice(&[0xff; 32]);
+    let out_of_range = der(&[0xff; 32], &out_of_range_s);
+    // A high S beside an R with its top bit set: written low, inside the
+    // estimate; pushed as answered it would be a byte past it.
+    let mut high_r = vec![0x00];
+    high_r.extend_from_slice(&[0x91; 32]);
+    let high_r_high_s = der(&high_r, &high_s);
     let short = der(&[0x01], &[0x01]);
     let mut trailing = low.clone();
     trailing.push(0x00);
@@ -53,6 +65,8 @@ pub(crate) fn pushdrop_unlock_owned_wallet_corpus(base: &Path) {
     for (name, answer) in [
         ("answer-low-s", low.as_slice()),
         ("answer-high-s", high.as_slice()),
+        ("answer-out-of-range-s", out_of_range.as_slice()),
+        ("answer-high-r-high-s", high_r_high_s.as_slice()),
         ("answer-one-byte-integers", short.as_slice()),
         ("answer-empty", &[][..]),
         ("answer-not-der", b"zz".as_slice()),
