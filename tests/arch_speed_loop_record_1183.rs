@@ -25,6 +25,8 @@
 //!   a release and never reads a narrowed run as level for a row it did not
 //!   count, says what the counts cannot see, reads a change that claims no
 //!   speed, and says a timing on the quiet host is no gate (#1348);
+//! - the rule counts a revert before it lands, and a kept entry whose figures
+//!   name a row `SLOWER` names the revert's counts that acquit it (#1349);
 //! - a timing, when one is taken, judges each side by the least of its three
 //!   link layouts, naming `tools/bench-compare --layouts 3 --ab`, and the tool
 //!   parses `--layouts` (#1346);
@@ -124,6 +126,14 @@ const CASES: [(&str, &str); 9] = [
         "the rule reads a narrowed run as level for a row it did not count",
     ),
 ];
+
+/// The rule's paragraph on a revert's counts, and the sentence that acquits a row (#1349).
+const REVERT_COUNTED: [&str; 2] = [
+    "**A revert is counted.**",
+    "Where the change's own\nrun read a row it does not claim `SLOWER`, the revert's run must read that\nrow `FASTER`.",
+];
+/// How a kept entry names the revert's counts that acquit a row read `SLOWER` (#1349).
+const REVERT_RUN: &str = "the revert's counts, run ";
 
 /// How the table's section says the day the record holds entries from.
 const OPENS: &str = "The record opens on ";
@@ -294,6 +304,9 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
             if !rule.contains("**A change that claims no speed.**") {
                 out.push("the rule does not read a change that claims no speed".to_string());
             }
+            if !REVERT_COUNTED.iter().all(|phrase| rule.contains(phrase)) {
+                out.push("the rule does not count a revert before it lands".to_string());
+            }
             if !rule.contains("rule 13") {
                 out.push("the rule does not send a trade of safety to rule 13".to_string());
             }
@@ -384,6 +397,12 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
                 ));
             }
         }
+        // A kept entry may name a row `SLOWER` only beside the revert's counts that acquit it.
+        if word == "KEEP" && figures.contains("`SLOWER`") && !names_a_revert_run(figures) {
+            out.push(format!(
+                "entry {n} is `KEEP`, names a row `SLOWER` and gives no revert's counts"
+            ));
+        }
         if word == "DECLINE" && !figures.contains('%') && !figures.starts_with(NOT_SPEED) {
             out.push(format!(
                 "entry {n} is `DECLINE` with neither figures nor `{NOT_SPEED}`"
@@ -400,6 +419,16 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a cell names the revert's counts by a run's number.
+fn names_a_revert_run(cell: &str) -> bool {
+    cell.match_indices(REVERT_RUN).any(|(at, _)| {
+        cell[at + REVERT_RUN.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    })
 }
 
 fn tool() -> String {
@@ -437,7 +466,9 @@ fn a_record_out_of_form_is_refused_1183() {
     let control = refusals(&with(entry), &tool);
     assert!(control.is_empty(), "{control:?}");
 
-    let cases: [(String, &str); 23] = [
+    // A kept entry naming a row it does not claim `SLOWER` (#1349).
+    let slower = "-8.0% (2.00 to 1.84 ms); `other/row` +2.0% `SLOWER`";
+    let cases: [(String, &str); 25] = [
         (
             with(&entry.replace(" | a folder |", " |")),
             "has 7 cells, not 8",
@@ -545,6 +576,17 @@ fn a_record_out_of_form_is_refused_1183() {
             with(&entry.replace("`KEEP`", "`OPEN` | `OPEN`")),
             "has 9 cells, not 8",
         ),
+        (
+            with(&entry.replace("-8.0% (2.00 to 1.84 ms), then -7.5%", slower)),
+            "names a row `SLOWER` and gives no revert's counts",
+        ),
+        (
+            with(&entry.replace(
+                "-8.0% (2.00 to 1.84 ms), then -7.5%",
+                &format!("{slower}; {REVERT_RUN}none"),
+            )),
+            "names a row `SLOWER` and gives no revert's counts",
+        ),
     ];
     for (plant, words) in &cases {
         let found = refusals(plant, &tool);
@@ -563,9 +605,26 @@ fn a_record_out_of_form_is_refused_1183() {
     // A declined change with its figures is in form too.
     let measured = refusals(&with(&entry.replace("`KEEP`", "`DECLINE`")), &tool);
     assert!(measured.is_empty(), "{measured:?}");
+    // A kept entry whose `SLOWER` row the revert's counts acquit is in form (#1349).
+    let acquitted = refusals(
+        &with(&entry.replace(
+            "-8.0% (2.00 to 1.84 ms), then -7.5%",
+            &format!("{slower}; {REVERT_RUN}123: `other/row` +1.5% `SLOWER`"),
+        )),
+        &tool,
+    );
+    assert!(acquitted.is_empty(), "{acquitted:?}");
 
     // The rule itself, and the entries the loop opens with.
-    let rule: [(String, &str); 15] = [
+    let rule: [(String, &str); 17] = [
+        (
+            planted(&doc, REVERT_COUNTED[0], "**A revert.**"),
+            "the rule does not count a revert before it lands",
+        ),
+        (
+            planted(&doc, REVERT_COUNTED[1], "A revert is read."),
+            "the rule does not count a revert before it lands",
+        ),
         // One build a side, the rule before the layouts (#1346).
         (
             planted(&doc, LAYOUTS_AB, "`tools/bench-compare --ab`"),
