@@ -44,6 +44,10 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Gets a public key from the wallet.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn get_public_key(
         &self,
         args: GetPublicKeyArgs,
@@ -67,6 +71,10 @@ impl HttpWalletJson {
     }
 
     /// Encrypts data using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn encrypt(
         &self,
         args: EncryptArgs,
@@ -86,6 +94,10 @@ impl HttpWalletJson {
     }
 
     /// Decrypts data using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn decrypt(
         &self,
         args: DecryptArgs,
@@ -105,6 +117,11 @@ impl HttpWalletJson {
     }
 
     /// Creates an HMAC using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type;
+    /// and [`Error::WalletError`] for an answer whose `hmac` is not 32 bytes.
     pub async fn create_hmac(
         &self,
         args: CreateHmacArgs,
@@ -126,6 +143,10 @@ impl HttpWalletJson {
     }
 
     /// Verifies an HMAC using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn verify_hmac(
         &self,
         args: VerifyHmacArgs,
@@ -147,6 +168,10 @@ impl HttpWalletJson {
     }
 
     /// Creates a signature using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn create_signature(
         &self,
         args: CreateSignatureArgs,
@@ -169,6 +194,10 @@ impl HttpWalletJson {
     }
 
     /// Verifies a signature using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn verify_signature(
         &self,
         args: VerifySignatureArgs,
@@ -193,6 +222,10 @@ impl HttpWalletJson {
     }
 
     /// Checks if the wallet is authenticated.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn is_authenticated(&self, originator: Option<&str>) -> Result<bool, Error> {
         #[derive(Serialize)]
         struct EmptyRequest {}
@@ -210,6 +243,10 @@ impl HttpWalletJson {
     }
 
     /// Gets the current block height.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn get_height(&self, originator: Option<&str>) -> Result<u64, Error> {
         #[derive(Serialize)]
         struct EmptyRequest {}
@@ -227,6 +264,12 @@ impl HttpWalletJson {
     }
 
     /// Gets the network the wallet is connected to.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type;
+    /// and [`Error::WalletError`] for a network other than `mainnet` or
+    /// `testnet`.
     pub async fn get_network(&self, originator: Option<&str>) -> Result<Network, Error> {
         #[derive(Serialize)]
         struct EmptyRequest {}
@@ -251,6 +294,10 @@ impl HttpWalletJson {
     }
 
     /// Gets the wallet version.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error> {
         #[derive(Serialize)]
         struct EmptyRequest {}
@@ -272,6 +319,13 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Creates a new transaction action.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type;
+    /// and, for a 400 answer of code 5 that carries review results,
+    /// [`Error::WalletReviewActions`] with them, each member read against this
+    /// request in the reference's words.
     pub async fn create_action(
         &self,
         args: CreateActionArgs,
@@ -282,6 +336,13 @@ impl HttpWalletJson {
     }
 
     /// Signs a previously created action.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type;
+    /// and, for a 400 answer of code 5 that carries review results,
+    /// [`Error::WalletReviewActions`] with them, each member read against this
+    /// request in the reference's words.
     pub async fn sign_action(
         &self,
         args: SignActionArgs,
@@ -292,6 +353,10 @@ impl HttpWalletJson {
     }
 
     /// Aborts an in-progress action.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn abort_action(
         &self,
         args: AbortActionArgs,
@@ -301,6 +366,10 @@ impl HttpWalletJson {
     }
 
     /// Lists wallet actions (transactions).
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn list_actions(
         &self,
         args: ListActionsArgs,
@@ -310,6 +379,15 @@ impl HttpWalletJson {
     }
 
     /// Internalizes an external transaction.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of
+    /// [`validate_internalize_action_args`](crate::wallet::validation::validate_internalize_action_args),
+    /// before a request is made; then the errors every call of
+    /// [`HttpWalletJson`] shares, listed on the type; and, for a 400 answer of
+    /// code 5 that carries review results, [`Error::WalletReviewActions`] with
+    /// them, each member read against this request in the reference's words.
     pub async fn internalize_action(
         &self,
         args: InternalizeActionArgs,
@@ -326,6 +404,10 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Lists wallet outputs.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn list_outputs(
         &self,
         args: ListOutputsArgs,
@@ -335,6 +417,10 @@ impl HttpWalletJson {
     }
 
     /// Relinquishes an output from a basket.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn relinquish_output(
         &self,
         args: RelinquishOutputArgs,
@@ -348,6 +434,10 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Acquires a certificate.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn acquire_certificate(
         &self,
         args: AcquireCertificateArgs,
@@ -357,6 +447,10 @@ impl HttpWalletJson {
     }
 
     /// Lists certificates.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn list_certificates(
         &self,
         args: ListCertificatesArgs,
@@ -366,6 +460,10 @@ impl HttpWalletJson {
     }
 
     /// Proves a certificate.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn prove_certificate(
         &self,
         args: ProveCertificateArgs,
@@ -375,6 +473,10 @@ impl HttpWalletJson {
     }
 
     /// Relinquishes a certificate.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn relinquish_certificate(
         &self,
         args: RelinquishCertificateArgs,
@@ -389,6 +491,10 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Discovers certificates by identity key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn discover_by_identity_key(
         &self,
         args: DiscoverByIdentityKeyArgs,
@@ -399,6 +505,10 @@ impl HttpWalletJson {
     }
 
     /// Discovers certificates by attributes.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn discover_by_attributes(
         &self,
         args: DiscoverByAttributesArgs,
@@ -413,6 +523,10 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Gets a block header for a given height.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn get_header(
         &self,
         args: GetHeaderArgs,
@@ -422,6 +536,10 @@ impl HttpWalletJson {
     }
 
     /// Waits for authentication.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error> {
         #[derive(Serialize)]
         struct EmptyRequest {}
@@ -443,6 +561,10 @@ impl HttpWalletJson {
     // =========================================================================
 
     /// Reveals counterparty key linkage.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn reveal_counterparty_key_linkage(
         &self,
         args: RevealCounterpartyKeyLinkageArgs,
@@ -460,6 +582,10 @@ impl HttpWalletJson {
     }
 
     /// Reveals specific key linkage.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`HttpWalletJson`] shares, listed on the type.
     pub async fn reveal_specific_key_linkage(
         &self,
         args: RevealSpecificKeyLinkageArgs,

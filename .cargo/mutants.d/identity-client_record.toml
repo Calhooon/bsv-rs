@@ -7,7 +7,7 @@ exclude_re = [
   # a byte that is none (the operator's text is replaced and `&&` binds before `||`, so the guard
   # reads `a || (b && c) || d` and a third part or a bad index still refuses there); both are
   # judged again below, by `revocation_outpoint_from_str` through
-  # `Outpoint::from_string` (wallet/types.rs:242-267: two parts, 64 bytes, `from_hex`, then
+  # `Outpoint::from_string` (wallet/types.rs:242-275: two parts, 64 bytes, `from_hex`, then
   # `Txid::from_hex`, transaction/txid.rs:63-78), and `.ok()` drops the words, so the answer is
   # `None` either way; the text handed on holds a `.`, so the txid-alone arm of
   # certificate_json.rs:141-147 is not taken. The reference judges the txid by one expression

@@ -123,6 +123,14 @@ pub struct ValidCreateActionArgs {
 }
 
 /// Validates a create action output.
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a `lockingScript` that is not hex (as
+/// [`validate_hex_string`] refuses it), satoshis above
+/// [`MAX_SATOSHIS`](crate::wallet::types::MAX_SATOSHIS), an `outputDescription`
+/// outside 5 to 2000 bytes, and a basket or a tag that is empty or longer than
+/// 300 bytes, trimmed and lower-cased.
 pub fn validate_create_action_output(
     output: &CreateActionOutputRaw,
 ) -> Result<ValidCreateActionOutput> {
@@ -148,6 +156,13 @@ pub fn validate_create_action_output(
 }
 
 /// Validates create action options.
+///
+/// # Errors
+///
+/// [`Error::WalletRefusal`] of class `InvalidParameter` for a `trustSelf` other
+/// than `known`; [`Error::WalletError`] for a `knownTxids` or `sendWith` entry
+/// that is not 64 hex digits, and for a `noSendChange` entry
+/// [`parse_wallet_outpoint`] refuses. `None` refuses nothing.
 pub fn validate_create_action_options(
     options: Option<&CreateActionOptionsRaw>,
 ) -> Result<ValidCreateActionOptions> {
@@ -189,6 +204,15 @@ pub fn validate_create_action_options(
 }
 
 /// Validates create action arguments.
+///
+/// # Errors
+///
+/// The earliest refusal met, in this order: a `description` outside 5 to 2000
+/// bytes ([`Error::WalletError`]), each input as
+/// [`validate_create_action_input`] refuses it, each output as
+/// [`validate_create_action_output`] refuses it, a label that is empty or
+/// longer than 300 bytes ([`Error::WalletError`]), and the options as
+/// [`validate_create_action_options`] refuses them.
 pub fn validate_create_action_args(args: &CreateActionArgsRaw) -> Result<ValidCreateActionArgs> {
     let description = validate_description_5_2000(&args.description, "description")?;
 
@@ -250,6 +274,11 @@ pub struct ValidSignActionSpend {
 }
 
 /// Validates a sign action spend.
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for an `unlockingScript` that is not hex, as
+/// [`validate_hex_string`] refuses it.
 pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSignActionSpend> {
     let hex = validate_hex_string(&spend.unlocking_script, "unlockingScript", None, None)?;
     let bytes = crate::primitives::from_hex(&hex)
@@ -264,6 +293,10 @@ pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSig
 /// Validates a query mode string: absent or `"any"` is [`QueryMode::Any`],
 /// `"all"` is [`QueryMode::All`], any other text (another case included) is
 /// refused.
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a mode other than `any` or `all`.
 pub fn validate_query_mode(mode: Option<&str>, name: &str) -> Result<QueryMode> {
     match mode {
         None | Some("any") => Ok(QueryMode::Any),
@@ -335,6 +368,11 @@ pub struct ValidListActionsArgs {
 // =============================================================================
 
 /// Validates certificate field names (1-50 bytes each) in the order given (`Object.keys`, #385).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for the earliest field name, in the map's order,
+/// that is empty or longer than 50 bytes.
 #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
 pub fn validate_certificate_fields(
     fields: &indexmap::IndexMap<String, String>,
@@ -348,6 +386,11 @@ pub fn validate_certificate_fields(
 }
 
 /// Validates a keyring revealer (either "certifier" or a public key hex).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a text other than `certifier` that is not 66 hex
+/// digits, trimmed and lower-cased, as [`validate_hex_string`] refuses it.
 pub fn validate_keyring_revealer(kr: &str, name: &str) -> Result<String> {
     if kr == "certifier" {
         return Ok(kr.to_string());
@@ -360,6 +403,13 @@ pub fn validate_keyring_revealer(kr: &str, name: &str) -> Result<String> {
 // =============================================================================
 
 /// Validates and creates a Protocol from a tuple (`security_level`, `protocol_name`).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a security level other than 0, 1 or 2;
+/// [`Error::ProtocolValidationError`] for a name
+/// [`validate_protocol_name`](crate::wallet::types::validate_protocol_name)
+/// refuses.
 pub fn validate_protocol_tuple(tuple: (u8, &str)) -> Result<Protocol> {
     let security_level = SecurityLevel::from_u8(tuple.0).ok_or_else(|| {
         Error::WalletError(format!(

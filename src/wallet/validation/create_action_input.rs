@@ -27,6 +27,16 @@ use crate::error::{Error, Result};
 /// of 0, though its `ValidCreateActionInput` types the field `PositiveInteger`
 /// at `:574`; bsv-rs#282).
 ///
+/// # Errors
+///
+/// [`Error::WalletError`] when neither `unlockingScript` nor
+/// `unlockingScriptLength` is given, for an `unlockingScript` that is not hex,
+/// for an `unlockingScriptLength` other than the script's length when both are
+/// given, for an outpoint [`parse_wallet_outpoint`] refuses and for an
+/// `inputDescription` outside 5 to 2000 bytes; [`Error::WalletRefusal`] of
+/// class [`WalletRefusalClass::InvalidParameter`] for the empty script and the
+/// length 0, as said above.
+///
 /// [`WalletRefusalClass::InvalidParameter`]: crate::error::WalletRefusalClass::InvalidParameter
 #[allow(
     clippy::cast_possible_truncation,

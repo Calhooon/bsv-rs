@@ -184,6 +184,14 @@ pub enum Counterparty {
 
 impl Counterparty {
     /// Parses compressed key hex, checking the encoding before the point (#420).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `InvalidParameter`, in the reference's words, for a text
+    /// [`validate_public_key`](crate::wallet::validate_public_key) refuses:
+    /// after JavaScript's trim, an odd length, a character that is not a hex
+    /// digit, a length other than 66, or no compressed point.
     pub fn from_hex(hex: &str) -> crate::Result<Self> {
         let pubkey = super::validation::validate_public_key(hex, "counterparty")?;
         Ok(Counterparty::Other(pubkey))

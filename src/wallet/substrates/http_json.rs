@@ -53,6 +53,26 @@ use review_actions::ReviewRequest;
 /// builds follows no redirect (`redirect: 'error'`), a client given to
 /// `with_client` is used as given.
 ///
+/// # The errors every call shares
+///
+/// - Before a request is made, [`Error::WalletError`] for a substrate with
+///   no originator and for a request body over 256 MiB.
+/// - [`Error::WalletTransport`] when the way to the wallet fails with no
+///   word of the wallet: a connection refused or reset, a name that does
+///   not resolve, a timeout (`status` `None`), or a 502, 503 or 504 whose
+///   body carries no wallet code (`status` set); a failure of the request
+///   that is not the way's is [`Error::WalletError`].
+/// - [`Error::WalletBusy`] for an error answer whose body says the wallet
+///   is busy, at any status; [`Error::TransportFault`] for any other 429,
+///   with its wait; [`Error::WalletRefusal`] for an error body that names a
+///   refusal class by name or code; [`Error::WalletError`] with the
+///   answer's text for every other error status.
+/// - [`Error::WalletError`] for a redirect, and for a success answer that
+///   is not the call's result: one the reference's result checks refuse,
+///   in their words, or one this substrate cannot read.
+/// - [`Error::WalletDeadlineExceeded`] when a deadline set with
+///   [`HttpWalletJson::with_deadline`] passes before the answer.
+///
 /// # Example
 ///
 /// ```rust,ignore

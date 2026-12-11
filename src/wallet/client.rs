@@ -79,6 +79,19 @@ pub enum SubstrateType {
 /// | `Cicada` | Binary | 3301 | High performance |
 /// | `SecureJsonApi` | JSON/TLS | 2121 | Secure local communication |
 ///
+/// # The errors every call shares
+///
+/// Until a substrate is connected, a call answers [`Error::WalletError`]
+/// when none can be: no wallet answers the probe of
+/// [`SubstrateType::Auto`], or the build has no `http` feature and no wallet
+/// was given to [`WalletClient::with_substrate`]; and
+/// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+/// words, for an originator an HTTP substrate refuses as it is built: the
+/// named substrate, or, for [`SubstrateType::Auto`], each HTTP substrate it
+/// builds before it probes that one.
+/// The next call probes again. Once connected, a call answers what the
+/// substrate answers, as it gives it.
+///
 /// # Example
 ///
 /// ```rust,ignore
@@ -264,6 +277,10 @@ impl WalletClient {
     // =========================================================================
 
     /// Gets a public key from the wallet.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn get_public_key(
         &self,
         args: GetPublicKeyArgs,
@@ -272,26 +289,46 @@ impl WalletClient {
     }
 
     /// Encrypts data using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn encrypt(&self, args: EncryptArgs) -> Result<EncryptResult, Error> {
         forward!(self.encrypt(args))
     }
 
     /// Decrypts data using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn decrypt(&self, args: DecryptArgs) -> Result<DecryptResult, Error> {
         forward!(self.decrypt(args))
     }
 
     /// Creates an HMAC using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn create_hmac(&self, args: CreateHmacArgs) -> Result<CreateHmacResult, Error> {
         forward!(self.create_hmac(args))
     }
 
     /// Verifies an HMAC using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn verify_hmac(&self, args: VerifyHmacArgs) -> Result<VerifyHmacResult, Error> {
         forward!(self.verify_hmac(args))
     }
 
     /// Creates a signature using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn create_signature(
         &self,
         args: CreateSignatureArgs,
@@ -300,6 +337,10 @@ impl WalletClient {
     }
 
     /// Verifies a signature using the wallet's derived key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn verify_signature(
         &self,
         args: VerifySignatureArgs,
@@ -308,26 +349,46 @@ impl WalletClient {
     }
 
     /// Checks if the wallet is authenticated.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn is_authenticated(&self) -> Result<bool, Error> {
         forward!(self.is_authenticated())
     }
 
     /// Gets the current block height.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn get_height(&self) -> Result<u64, Error> {
         forward!(self.get_height())
     }
 
     /// Gets the network the wallet is connected to.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn get_network(&self) -> Result<Network, Error> {
         forward!(self.get_network())
     }
 
     /// Gets the wallet version.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn get_version(&self) -> Result<String, Error> {
         forward!(self.get_version())
     }
 
     /// Reveals the key linkage with a counterparty to a verifier.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn reveal_counterparty_key_linkage(
         &self,
         args: RevealCounterpartyKeyLinkageArgs,
@@ -336,6 +397,10 @@ impl WalletClient {
     }
 
     /// Reveals the linkage of one derived key to a verifier.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn reveal_specific_key_linkage(
         &self,
         args: RevealSpecificKeyLinkageArgs,
@@ -348,26 +413,49 @@ impl WalletClient {
     // =========================================================================
 
     /// Creates a new transaction action.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn create_action(&self, args: CreateActionArgs) -> Result<CreateActionResult, Error> {
         forward!(self.create_action(args))
     }
 
     /// Signs a previously created transaction.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn sign_action(&self, args: SignActionArgs) -> Result<SignActionResult, Error> {
         forward!(self.sign_action(args))
     }
 
     /// Aborts an in-progress action.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn abort_action(&self, args: AbortActionArgs) -> Result<AbortActionResult, Error> {
         forward!(self.abort_action(args))
     }
 
     /// Lists wallet actions (transactions).
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn list_actions(&self, args: ListActionsArgs) -> Result<ListActionsResult, Error> {
         forward!(self.list_actions(args))
     }
 
     /// Internalizes an external transaction.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of
+    /// [`validate_internalize_action_args`](crate::wallet::validation::validate_internalize_action_args),
+    /// before a substrate is reached; then the errors every call of
+    /// [`WalletClient`] shares, listed on the type.
     pub async fn internalize_action(
         &self,
         args: InternalizeActionArgs,
@@ -380,11 +468,19 @@ impl WalletClient {
     // =========================================================================
 
     /// Lists wallet outputs.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn list_outputs(&self, args: ListOutputsArgs) -> Result<ListOutputsResult, Error> {
         forward!(self.list_outputs(args))
     }
 
     /// Relinquishes an output from a basket.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn relinquish_output(
         &self,
         args: RelinquishOutputArgs,
@@ -397,6 +493,10 @@ impl WalletClient {
     // =========================================================================
 
     /// Acquires a certificate.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn acquire_certificate(
         &self,
         args: AcquireCertificateArgs,
@@ -405,6 +505,10 @@ impl WalletClient {
     }
 
     /// Lists certificates.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn list_certificates(
         &self,
         args: ListCertificatesArgs,
@@ -413,6 +517,10 @@ impl WalletClient {
     }
 
     /// Proves a certificate.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn prove_certificate(
         &self,
         args: ProveCertificateArgs,
@@ -421,6 +529,10 @@ impl WalletClient {
     }
 
     /// Relinquishes a certificate.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn relinquish_certificate(
         &self,
         args: RelinquishCertificateArgs,
@@ -433,6 +545,10 @@ impl WalletClient {
     // =========================================================================
 
     /// Discovers certificates by identity key.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn discover_by_identity_key(
         &self,
         args: DiscoverByIdentityKeyArgs,
@@ -441,6 +557,10 @@ impl WalletClient {
     }
 
     /// Discovers certificates by attributes.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn discover_by_attributes(
         &self,
         args: DiscoverByAttributesArgs,
@@ -453,11 +573,19 @@ impl WalletClient {
     // =========================================================================
 
     /// Gets a block header for a given height.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn get_header(&self, args: GetHeaderArgs) -> Result<GetHeaderResult, Error> {
         forward!(self.get_header(args))
     }
 
     /// Waits for authentication.
+    ///
+    /// # Errors
+    ///
+    /// The errors every call of [`WalletClient`] shares, listed on the type.
     pub async fn wait_for_authentication(&self) -> Result<bool, Error> {
         forward!(self.wait_for_authentication())
     }

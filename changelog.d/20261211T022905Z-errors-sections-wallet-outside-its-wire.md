@@ -1,0 +1,5 @@
+### Docs: an Errors section on each public function of the wallet outside its wire that returns a `Result` (#1362)
+
+- **What changed.** Every public function of the `wallet` module outside its binary wire that returns a `Result` (the validators, the key deriver, `ProtoWallet`, `WalletClient`, the HTTP JSON substrate and the wallet types' readers) now says under `# Errors` which errors it returns and when, read from its body and the functions it calls, so a caller finds a function's refusals where the docs put them. The errors every call of `WalletClient` and of `HttpWalletJson` shares are stated once on the type, and each call names what it adds; `WalletInterface` says once what its methods return. The module's pedantic count in the ratchet record falls with it, and `clippy::missing_errors_doc` reports nothing in the wallet outside its wire. No line of code moves: the change is doc comments alone.
+- **Pinned by.** The ratchet record (`docs/ratchets/modules/wallet.json`), which `tools/ratchet/run --check` holds: a count above it fails.
+- **Migration.** None: no public item, behaviour, wire form or error text changes.

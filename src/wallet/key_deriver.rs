@@ -139,6 +139,14 @@ impl KeyDeriver {
     ///
     /// The derived public key, or an error if derivation fails.
     ///
+    /// # Errors
+    ///
+    /// [`Error::ProtocolValidationError`] for a key ID that is empty or longer
+    /// than 800 bytes, or a protocol name [`validate_protocol_name`] refuses;
+    /// and, at a chance no caller can choose, [`Error::CryptoError`] or
+    /// [`Error::PointAtInfinity`] for a derived key of zero or the point at
+    /// infinity.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -188,6 +196,14 @@ impl KeyDeriver {
     ///
     /// The derived private key, or an error if derivation fails.
     ///
+    /// # Errors
+    ///
+    /// [`Error::ProtocolValidationError`] for a key ID that is empty or longer
+    /// than 800 bytes, or a protocol name [`validate_protocol_name`] refuses;
+    /// and, at a chance no caller can choose, [`Error::CryptoError`] or
+    /// [`Error::PointAtInfinity`] for a derived key of zero or the point at
+    /// infinity.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -225,6 +241,12 @@ impl KeyDeriver {
     /// # Returns
     ///
     /// The derived private key, or an error if derivation fails.
+    ///
+    /// # Errors
+    ///
+    /// The invoice number is not checked; at a chance no caller can choose,
+    /// [`Error::CryptoError`] or [`Error::PointAtInfinity`] for a derived key
+    /// of zero or the point at infinity.
     pub fn derive_private_key_raw(
         &self,
         invoice_number: &str,
@@ -252,6 +274,10 @@ impl KeyDeriver {
     /// # Returns
     ///
     /// The derived symmetric key, or an error if derivation fails.
+    ///
+    /// # Errors
+    ///
+    /// As [`KeyDeriver::derive_public_key`].
     pub fn derive_symmetric_key(
         &self,
         protocol: &Protocol,
@@ -293,6 +319,13 @@ impl KeyDeriver {
     /// # Returns
     ///
     /// The HMAC proving the specific key linkage (32 bytes).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ProtocolValidationError`] for a key ID that is empty or longer
+    /// than 800 bytes, or a protocol name [`validate_protocol_name`] refuses;
+    /// and, at a chance no caller can choose, [`Error::PointAtInfinity`] for a
+    /// shared secret at the point at infinity.
     pub fn reveal_specific_secret(
         &self,
         counterparty: &Counterparty,
@@ -404,6 +437,12 @@ pub trait KeyDeriverApi {
     }
 
     /// Derives a public key.
+    ///
+    /// # Errors
+    ///
+    /// This crate's implementors, [`KeyDeriver`] and
+    /// [`CachedKeyDeriver`](super::CachedKeyDeriver), return the refusals of
+    /// [`KeyDeriver::derive_public_key`]; another implementor returns its own.
     fn derive_public_key(
         &self,
         protocol: &Protocol,
@@ -413,6 +452,12 @@ pub trait KeyDeriverApi {
     ) -> Result<PublicKey>;
 
     /// Derives a private key.
+    ///
+    /// # Errors
+    ///
+    /// This crate's implementors, [`KeyDeriver`] and
+    /// [`CachedKeyDeriver`](super::CachedKeyDeriver), return the refusals of
+    /// [`KeyDeriver::derive_private_key`]; another implementor returns its own.
     fn derive_private_key(
         &self,
         protocol: &Protocol,
@@ -421,6 +466,13 @@ pub trait KeyDeriverApi {
     ) -> Result<PrivateKey>;
 
     /// Derives a private key using a raw invoice number (no protocol validation).
+    ///
+    /// # Errors
+    ///
+    /// This crate's implementors, [`KeyDeriver`] and
+    /// [`CachedKeyDeriver`](super::CachedKeyDeriver), return the refusals of
+    /// [`KeyDeriver::derive_private_key_raw`]; another implementor returns its
+    /// own.
     fn derive_private_key_raw(
         &self,
         invoice_number: &str,
@@ -428,6 +480,13 @@ pub trait KeyDeriverApi {
     ) -> Result<PrivateKey>;
 
     /// Derives a symmetric key.
+    ///
+    /// # Errors
+    ///
+    /// This crate's implementors, [`KeyDeriver`] and
+    /// [`CachedKeyDeriver`](super::CachedKeyDeriver), return the refusals of
+    /// [`KeyDeriver::derive_symmetric_key`]; another implementor returns its
+    /// own.
     fn derive_symmetric_key(
         &self,
         protocol: &Protocol,
@@ -436,6 +495,13 @@ pub trait KeyDeriverApi {
     ) -> Result<SymmetricKey>;
 
     /// Reveals the specific secret for a protocol/key combination.
+    ///
+    /// # Errors
+    ///
+    /// This crate's implementors, [`KeyDeriver`] and
+    /// [`CachedKeyDeriver`](super::CachedKeyDeriver), return the refusals of
+    /// [`KeyDeriver::reveal_specific_secret`]; another implementor returns its
+    /// own.
     fn reveal_specific_secret(
         &self,
         counterparty: &Counterparty,
@@ -446,6 +512,13 @@ pub trait KeyDeriverApi {
     /// Reveals the counterparty secret (the ECDH point, a [`SharedSecret`]
     /// whose `Debug` prints no secret). An implementor returns what
     /// `derive_shared_secret` gave it: no public constructor exists.
+    ///
+    /// # Errors
+    ///
+    /// This crate's implementors, [`KeyDeriver`] and
+    /// [`CachedKeyDeriver`](super::CachedKeyDeriver), return the refusals of
+    /// [`KeyDeriver::reveal_counterparty_secret`]; another implementor returns
+    /// its own.
     fn reveal_counterparty_secret(&self, counterparty: &Counterparty) -> Result<SharedSecret>;
 }
 

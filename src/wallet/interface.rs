@@ -179,6 +179,17 @@ impl RevealSpecificKeyLinkageArgs {
 /// that frame as `Error::WalletError`: the class is read in process, or from
 /// an HTTP JSON body naming it, never across the binary wire. `Error::WalletError`
 /// stays the answer for a failure that has no class.
+///
+/// # Errors
+///
+/// Each method returns its implementor's own refusals, and a call the
+/// implementor does not serve answers
+/// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+/// `NotImplemented`, as said above. This crate's implementors,
+/// [`ProtoWallet`](crate::wallet::ProtoWallet),
+/// [`WalletClient`](crate::wallet::WalletClient), the HTTP JSON substrate
+/// and [`WalletWireTransceiver`](crate::wallet::wire::WalletWireTransceiver),
+/// return what their own docs state for the call.
 #[async_trait]
 pub trait WalletInterface: Send + Sync {
     // =========================================================================

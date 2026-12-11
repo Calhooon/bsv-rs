@@ -64,6 +64,11 @@ pub use {create_action_input::validate_create_action_input, crypto::validate_pub
 /// # Returns
 ///
 /// The validated value, or an error if invalid.
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a value above [`MAX_SATOSHIS`], or below `min`
+/// when one is given.
 pub fn validate_satoshis(value: u64, name: &str, min: Option<u64>) -> Result<u64> {
     if value > MAX_SATOSHIS {
         return Err(Error::WalletError(format!(
@@ -89,6 +94,11 @@ pub fn validate_satoshis(value: u64, name: &str, min: Option<u64>) -> Result<u64
 /// * `default` - Default value if None
 /// * `min` - Optional minimum value
 /// * `max` - Optional maximum value
+///
+/// # Errors
+///
+/// [`Error::WalletError`] when `value` is `None` and no `default` is given, and
+/// for a value below `min` or above `max` when either is given.
 pub fn validate_integer(
     value: Option<i64>,
     name: &str,
@@ -121,6 +131,11 @@ pub fn validate_integer(
 }
 
 /// Validates an optional integer (u32 version).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] when `value` is `None` and no `default` is given, and
+/// for a value below `min` or above `max` when either is given.
 pub fn validate_integer_u32(
     value: Option<u32>,
     name: &str,
@@ -153,6 +168,10 @@ pub fn validate_integer_u32(
 }
 
 /// Validates a non-negative integer (zero allowed).
+///
+/// # Errors
+///
+/// None: every `u64` is zero or more, so every value is returned as given.
 pub fn validate_positive_integer_or_zero(value: u64, _name: &str) -> Result<u64> {
     // u64 is always >= 0, so this is a no-op but matches the TS API
     Ok(value)
@@ -166,6 +185,11 @@ pub fn validate_positive_integer_or_zero(value: u64, _name: &str) -> Result<u64>
 /// * `name` - The parameter name for error messages
 /// * `min` - Optional minimum byte length
 /// * `max` - Optional maximum byte length
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a string shorter than `min` or longer than `max`
+/// bytes, when either is given.
 pub fn validate_string_length<'a>(
     s: &'a str,
     name: &str,
@@ -192,6 +216,11 @@ pub fn validate_string_length<'a>(
 }
 
 /// Validates an optional string length.
+///
+/// # Errors
+///
+/// As [`validate_string_length`] for a string that is given; `None` refuses
+/// nothing.
 pub fn validate_optional_string_length(
     s: Option<&str>,
     name: &str,
@@ -218,6 +247,12 @@ pub fn validate_optional_string_length(
 /// * `name` - The parameter name for error messages
 /// * `min_chars` - Optional minimum character length
 /// * `max_chars` - Optional maximum character length
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a text that, trimmed and lower-cased, has an odd
+/// length or a character that is not a hex digit, or is shorter than
+/// `min_chars` or longer than `max_chars` characters when either is given.
 #[allow(unknown_lints, clippy::manual_is_multiple_of)]
 pub fn validate_hex_string(
     s: &str,
@@ -266,6 +301,10 @@ pub fn validate_hex_string(
 }
 
 /// Validates an optional hex string.
+///
+/// # Errors
+///
+/// As [`validate_hex_string`] for a text that is given; `None` refuses nothing.
 pub fn validate_optional_hex_string(
     s: Option<&str>,
     name: &str,
@@ -297,6 +336,14 @@ pub fn is_hex_string(s: &str) -> bool {
 /// * `name` - The parameter name for error messages
 /// * `min_decoded_bytes` - Optional minimum decoded byte length
 /// * `max_decoded_bytes` - Optional maximum decoded byte length
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a text that, trimmed, is empty or holds a
+/// character outside the standard base64 alphabet, that has `=` before its last
+/// two characters or more than two of them, or whose decoded length, reckoned
+/// from its length, is below `min_decoded_bytes` or above `max_decoded_bytes`
+/// when either is given.
 pub fn validate_base64_string(
     s: &str,
     name: &str,
@@ -361,6 +408,11 @@ pub fn validate_base64_string(
 }
 
 /// Validates an optional Base64 string.
+///
+/// # Errors
+///
+/// As [`validate_base64_string`] for a text that is given; `None` refuses
+/// nothing.
 pub fn validate_optional_base64_string(
     s: Option<&str>,
     name: &str,
@@ -391,6 +443,12 @@ pub fn validate_optional_base64_string(
 /// # Returns
 ///
 /// A parsed Outpoint struct.
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a text that is not two parts joined by one `.`,
+/// for a txid that is not 64 hex digits (as [`validate_hex_string`] refuses
+/// it), and for a vout that is not a decimal `u32`.
 pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint> {
     let parts: Vec<&str> = outpoint.split('.').collect();
     let [txid, vout] = parts[..] else {
@@ -416,12 +474,21 @@ pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint> {
 /// Validates an outpoint string.
 ///
 /// Returns the normalized outpoint string.
+///
+/// # Errors
+///
+/// As [`parse_wallet_outpoint`].
 pub fn validate_outpoint_string(outpoint: &str, _name: &str) -> Result<String> {
     let parsed = parse_wallet_outpoint(outpoint)?;
     Ok(parsed.to_string())
 }
 
 /// Validates an optional outpoint string.
+///
+/// # Errors
+///
+/// As [`parse_wallet_outpoint`] for a text that is given; `None` refuses
+/// nothing.
 pub fn validate_optional_outpoint_string(
     outpoint: Option<&str>,
     name: &str,
@@ -466,11 +533,20 @@ fn validate_identifier(
 }
 
 /// Validates a basket identifier (1-300 bytes, lowercase, trimmed).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a name that, trimmed and lower-cased, is empty or
+/// longer than 300 bytes.
 pub fn validate_basket(s: &str) -> Result<String> {
     validate_identifier(s, "basket", Some(1), Some(300))
 }
 
 /// Validates an optional basket identifier.
+///
+/// # Errors
+///
+/// As [`validate_basket`] for a name that is given; `None` refuses nothing.
 pub fn validate_optional_basket(s: Option<&str>) -> Result<Option<String>> {
     match s {
         Some(s) => Ok(Some(validate_basket(s)?)),
@@ -479,11 +555,21 @@ pub fn validate_optional_basket(s: Option<&str>) -> Result<Option<String>> {
 }
 
 /// Validates a label identifier (1-300 bytes, lowercase, trimmed).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a name that, trimmed and lower-cased, is empty or
+/// longer than 300 bytes.
 pub fn validate_label(s: &str) -> Result<String> {
     validate_identifier(s, "label", Some(1), Some(300))
 }
 
 /// Validates a tag identifier (1-300 bytes, lowercase, trimmed).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a name that, trimmed and lower-cased, is empty or
+/// longer than 300 bytes.
 pub fn validate_tag(s: &str) -> Result<String> {
     validate_identifier(s, "tag", Some(1), Some(300))
 }
@@ -493,12 +579,20 @@ pub fn validate_tag(s: &str) -> Result<String> {
 // =============================================================================
 
 /// Validates a description string (5-2000 bytes).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a text shorter than 5 or longer than 2000 bytes.
 pub fn validate_description_5_2000(desc: &str, name: &str) -> Result<String> {
     validate_string_length(desc, name, Some(5), Some(2000))?;
     Ok(desc.to_string())
 }
 
 /// Validates a description string (5-50 bytes).
+///
+/// # Errors
+///
+/// [`Error::WalletError`] for a text shorter than 5 or longer than 50 bytes.
 pub fn validate_description_5_50(desc: &str, name: &str) -> Result<String> {
     validate_string_length(desc, name, Some(5), Some(50))?;
     Ok(desc.to_string())

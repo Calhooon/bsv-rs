@@ -71,6 +71,13 @@ const MAXIMUM_DISCOVERY_ATTRIBUTES: usize = 32;
 /// `Error::WalletRefusal` of class `InvalidParameter` (code 6) in the
 /// reference's words, `The <parameter> parameter must be ...`.
 ///
+/// # Errors
+///
+/// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+/// `InvalidParameter`, in the reference's words, for an `identityKey`
+/// [`validate_public_key`](crate::wallet::validate_public_key) refuses, then
+/// for a `limit` of 0 or above 10000.
+///
 /// ```
 /// use bsv_rs::wallet::{validate_discover_by_identity_key_args, DiscoverByIdentityKeyArgs};
 ///
@@ -110,6 +117,12 @@ pub fn validate_discover_by_identity_key_args(
 ///
 /// A refusal is `Error::WalletRefusal` of class `InvalidParameter` (code 6)
 /// in the reference's words.
+///
+/// # Errors
+///
+/// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+/// `InvalidParameter`, in the reference's words, for the earliest of the
+/// refusals above that the arguments meet, in the order given there.
 ///
 /// ```
 /// use bsv_rs::wallet::{validate_discover_by_attributes_args, DiscoverByAttributesArgs};

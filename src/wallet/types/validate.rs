@@ -9,11 +9,21 @@ use super::validation;
 
 /// Validates a satoshi value: [`super::validation::validate_satoshis`] with
 /// no minimum, the same verdicts and words.
+///
+/// # Errors
+///
+/// [`Error::WalletError`](crate::Error::WalletError) for a value above
+/// [`MAX_SATOSHIS`](super::MAX_SATOSHIS).
 pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64> {
     validation::validate_satoshis(value, name, None)
 }
 
 /// Validates a description string (5-50 characters).
+///
+/// # Errors
+///
+/// [`Error::WalletError`](crate::Error::WalletError) for a text shorter than 5
+/// or longer than 50 bytes.
 pub fn validate_description(desc: &str, name: &str) -> crate::Result<()> {
     if desc.len() < 5 {
         return Err(crate::Error::WalletError(format!(
@@ -33,6 +43,11 @@ pub fn validate_description(desc: &str, name: &str) -> crate::Result<()> {
 }
 
 /// Validates a key ID (1-800 characters).
+///
+/// # Errors
+///
+/// [`Error::ProtocolValidationError`](crate::Error::ProtocolValidationError)
+/// for a key ID that is empty or longer than 800 bytes.
 pub fn validate_key_id(key_id: &str) -> crate::Result<()> {
     if key_id.is_empty() {
         return Err(crate::Error::ProtocolValidationError(
@@ -48,6 +63,14 @@ pub fn validate_key_id(key_id: &str) -> crate::Result<()> {
 }
 
 /// Validates a protocol name (5-400 characters, special handling for specific linkage revelation).
+///
+/// # Errors
+///
+/// [`Error::ProtocolValidationError`](crate::Error::ProtocolValidationError)
+/// for a name that, trimmed and lower-cased, is longer than 400 bytes (430 for
+/// one that opens with `specific linkage revelation `) or shorter than 5, holds
+/// two spaces in a row or a character other than a lower-case ASCII letter, a
+/// digit or a space, or ends with ` protocol`.
 pub fn validate_protocol_name(name: &str) -> crate::Result<String> {
     let protocol_name = name.trim().to_lowercase();
 
