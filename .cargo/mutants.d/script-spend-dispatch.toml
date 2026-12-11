@@ -7,7 +7,7 @@ exclude_re = [
   # src/script/spend/push.rs each replaced by `Ok(())` (their two entries are that source's,
   # in `script-spend-push.toml`, which names their lines) (#705, the complete run
   # 46886154726 at 6d0e5577). The rule: `execute_opcode` is never entered with an opcode at or
-  # below OP_PUSHDATA4 (0x4e). `Spend::step` (spend/step.rs:164-177), its one caller, pushes an
+  # below OP_PUSHDATA4 (0x4e). `Spend::step` (its `run_instruction`, spend/step.rs:180-193), its one caller, pushes an
   # executed opcode at or below OP_PUSHDATA4 itself and calls `execute_opcode` only for an
   # executed opcode above it or, in a branch not executed, for OP_IF to OP_ENDIF (0x63 to 0x68);
   # the node's loop pushes in the same place, ahead of its switch (bitcoin-sv v1.2.3

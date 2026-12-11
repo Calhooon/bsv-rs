@@ -62,65 +62,85 @@ impl Spend {
             }
         }
 
-        // Are we done with the script in force? (The chunk index past the list,
-        // or the byte cursor at the end: `program.rs`.)
-        if self.at_script_end() {
-            return Ok(false);
+        // One read of the program's kind a step (#601): each arm asks whether
+        // the script in force is done, charges the step, fetches its
+        // instruction and runs it. The handle is an `Arc` clone, so `data`
+        // borrows it, not `self`, for the `&mut self` calls of the run (as the
+        // chunk path has cloned its `Arc` per step since #331).
+        match self.active_handle() {
+            // The chunk at `program_counter`; none left, the script is done.
+            ActiveHandle::Chunks(chunks, truncated) => {
+                let Some(operation) = chunks.get(self.program_counter) else {
+                    return Ok(false);
+                };
+                self.charge_step()?;
+                let is_truncated = truncated == Some(self.program_counter);
+                self.run_instruction(operation.op, operation.data.as_deref(), is_truncated)?;
+            }
+            // The cursor's read at `byte_pos` (design row 4), which answers
+            // `None` at the script's end and nowhere else: the one bounds read
+            // of the step.
+            ActiveHandle::Bytes(bytes) => {
+                let mut depth = self.lex_depth;
+                let Some(op) = crate::script::cursor::next_op(&bytes, self.byte_pos, &mut depth)
+                else {
+                    return Ok(false);
+                };
+                self.charge_step()?;
+                self.bytes_jumped = false;
+                let data = match op.data {
+                    Some(range) => match bytes.get(range) {
+                        Some(slice) => Some(slice),
+                        // The cursor names a range inside the script, so a miss
+                        // is unreachable; it fails closed as an invalid script
+                        // (an error with no resource limit), never a pass and
+                        // never a panic.
+                        None => {
+                            return Err(self.error(&format!(
+                                "The script cannot be read at byte {} (pc={}).",
+                                self.byte_pos, self.program_counter
+                            )))
+                        }
+                    },
+                    None => None,
+                };
+                self.run_instruction(op.op, data, op.truncated)?;
+                // Commit the byte position and the lexical depth of a
+                // successful step (design row 25), unless a top-level
+                // `OP_RETURN` already moved the byte position to the script's
+                // end (`bytes_jumped`, design row 14).
+                if !self.bytes_jumped {
+                    self.byte_pos = op.next;
+                    self.lex_depth = depth;
+                }
+            }
         }
+        Ok(true)
+    }
 
+    /// The charge of one step, made once the script in force is known to hold
+    /// an instruction and before that instruction is judged.
+    #[inline]
+    fn charge_step(&mut self) -> Result<(), ScriptEvaluationError> {
         self.charge_work(1)?;
         #[cfg(feature = "internal-test-doors")]
         {
             self.step_marker += 1;
         }
-        {
-            self.bytes_jumped = false;
-        }
+        Ok(())
+    }
 
-        // Fetch the instruction from the program in force: the chunk at
-        // `program_counter` (the `Chunks` program), or the cursor's read at
-        // `byte_pos` (the `Bytes` program; design row 4). The handle is an `Arc`
-        // clone so `data` borrows it, not `self`, for the `&mut self` calls
-        // below (as the chunk path has cloned its `Arc` per step since #331).
-        let handle = self.active_handle();
-        let mut next_bytes: Option<(usize, i32)> = None;
-        let (current_opcode, data, is_truncated): (u8, Option<&[u8]>, bool) = match &handle {
-            ActiveHandle::Chunks(chunks, truncated) => {
-                let operation = &chunks[self.program_counter];
-                (
-                    operation.op,
-                    operation.data.as_deref(),
-                    *truncated == Some(self.program_counter),
-                )
-            }
-            ActiveHandle::Bytes(bytes) => {
-                let mut depth = self.lex_depth;
-                // `at_script_end` already confirmed an instruction remains
-                // (`byte_pos < bytes.len()`), so a miss is unreachable; it fails
-                // closed as an invalid script (an error with no resource limit),
-                // never a pass and never a panic.
-                let unreadable = || {
-                    format!(
-                        "The script cannot be read at byte {} (pc={}).",
-                        self.byte_pos, self.program_counter
-                    )
-                };
-                let Some(op) = crate::script::cursor::next_op(bytes, self.byte_pos, &mut depth)
-                else {
-                    return Err(self.error(&unreadable()));
-                };
-                let data = match op.data {
-                    Some(range) => match bytes.get(range) {
-                        Some(slice) => Some(slice),
-                        None => return Err(self.error(&unreadable())),
-                    },
-                    None => None,
-                };
-                next_bytes = Some((op.next, depth));
-                (op.op, data, op.truncated)
-            }
-        };
-
+    /// Runs one fetched instruction, the same for both programs: the checks
+    /// made whether it executes or not, then the push or the opcode, then the
+    /// instruction counter. Inlined into each arm of [`Spend::step`], so the
+    /// program's kind is read once a step and not again here.
+    #[inline(always)]
+    fn run_instruction(
+        &mut self,
+        current_opcode: u8,
+        data: Option<&[u8]>,
+        is_truncated: bool,
+    ) -> Result<(), ScriptEvaluationError> {
         // A push that declares more bytes than the script holds: the reference's
         // GetOp fails and the script is SCRIPT_ERR_BAD_OPCODE when the walk
         // reaches it, executed or not (script.h:190-191, interpreter.cpp:450-451).
@@ -174,17 +194,6 @@ impl Spend {
 
         self.pre_genesis_after()?;
         self.program_counter += 1;
-        // Commit the byte position and the lexical depth of a successful step
-        // (design row 25), unless a top-level `OP_RETURN` already moved the byte
-        // position to the script's end (`bytes_jumped`, design row 14).
-        if let ActiveHandle::Bytes(_) = handle {
-            if let Some((next, depth)) = next_bytes {
-                if !self.bytes_jumped {
-                    self.byte_pos = next;
-                    self.lex_depth = depth;
-                }
-            }
-        }
-        Ok(true)
+        Ok(())
     }
 }

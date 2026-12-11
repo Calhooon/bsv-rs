@@ -3,19 +3,19 @@
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
   # src/script/spend/pre_genesis.rs, three mutants of `Spend::pre_genesis_lock_time` (#705, the
-  # complete run 46886154726 at 6d0e5577). 184:24, the `-` of `unwrap_or(-1)` deleted: the
+  # complete run 46886154726 at 6d0e5577). 200:24, the `-` of `unwrap_or(-1)` deleted: the
   # operand is read under a length of 5 bytes (`read_number_within(.., Some(LOCK_TIME_NUMBER))`,
   # two lines above; bitcoin-sv v1.2.3 interpreter.cpp:546,577), a magnitude below 2^39, so
   # `to_i64` answers `Some` for every operand that reaches it and the default is never taken.
   # The 5-byte bound is pinned by tests/pre_genesis_coin_rules.rs' cell `OP_CHECKLOCKTIMEVERIFY of
   # a 6-byte operand`, refused before Genesis.
-  # 207:42 and 207:77, `|` to `^` in `TYPE_FLAG | MASK`: the two constants are bit 22 and bits 0
+  # 223:42 and 223:77, `|` to `^` in `TYPE_FLAG | MASK`: the two constants are bit 22 and bits 0
   # to 15 (`SEQUENCE_LOCKTIME_TYPE_FLAG`, `SEQUENCE_LOCKTIME_MASK`, primitives/transaction.h),
-  # no bit in common, so both spellings are the one word 0x40ffff (`|` to `&` at 207:42, which
+  # no bit in common, so both spellings are the one word 0x40ffff (`|` to `&` at 223:42, which
   # gives 0, is killed by tests/pre_genesis_coin_rules.rs'
   # `a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705`). Three independent
   # reads accept it as equivalent.
-  '^src/script/spend/pre_genesis\.rs:184:24: delete - in Spend::pre_genesis_lock_time$',
-  '^src/script/spend/pre_genesis\.rs:207:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
-  '^src/script/spend/pre_genesis\.rs:207:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:200:24: delete - in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:223:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:223:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
 ]

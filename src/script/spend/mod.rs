@@ -588,6 +588,11 @@ impl Spend {
 #[cfg(test)]
 mod tests;
 
+/// The step of #601's default: the arithmetic loop on both programs and the
+/// form of the step, one read of the program's kind an instruction.
+#[cfg(test)]
+mod step_tests;
+
 /// The flag words on the interpreter: every gate `set_flags` derives, exercised
 /// on the smallest script that reaches it, against the TypeScript default
 /// mode. The reference sites are cited in `flags.rs`.

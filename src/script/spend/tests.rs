@@ -653,7 +653,7 @@ fn run_601(spend: &mut Spend) -> (Result<bool, String>, usize, usize, u64) {
 /// A spend of two scripts given as bytes, run to its answer, reset and run
 /// again, gives the opening run's answer, position and work count: `reset`
 /// puts the in-place program's byte position back, so the second run reads
-/// the unlocking script from its first byte and not from where the locking
+/// the unlocking script from its opening byte and not from where the locking
 /// script ended.
 #[test]
 fn a_spend_read_in_place_runs_the_same_again_after_reset_601() {
