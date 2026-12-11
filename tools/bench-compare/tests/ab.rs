@@ -78,57 +78,219 @@ fn both_sides_slowed_by_one_factor_pass_and_the_head_alone_slowed_fails_1107() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL (A/B, two attempts)"), "{text}");
     // A 2.2 us row slowed by +20% (443 ns) fails; the 70 ns `sha256` slowed by +20% (14 ns) is
-    // under the floor of absolute change and is named unresolved beside the regressions.
+    // under the floor of absolute change and, a row the counts hold, is named as read by its
+    // counts beside the regressions (#1346; unresolved before the counts' rule).
     assert!(text.contains("REGRESSION Hashing/sha512 (1KB):"), "{text}");
     assert!(
-        text.contains("UNRESOLVED sha256: +20.00% (+14.0 ns) then +20.00% (+14.0 ns)"),
+        text.contains("READ BY ITS COUNTS sha256: +20.00% (+14.0 ns) then +20.00% (+14.0 ns)"),
         "{text}"
     );
+    assert!(!text.contains("UNRESOLVED sha256"), "{text}");
 }
 
-/// The red run of 2026-11-30 (run 46375297132): its two tables, from the job's log by
-/// `tests/fixtures/ab_tables_from_log.py`, written as saved runs on the recorded entry's
-/// shape, answer exit 5 with the one row over in both named and its numbers, never `FAIL`
-/// (exit 1, the run's answer before the floor) and never `PASS`.
-#[test]
-fn the_red_run_answers_unresolved_with_its_row_named_1107() {
+/// The two tables of a saved run (`tests/fixtures/ab_tables_from_log.py`'s output), each
+/// attempt's (base, head) written as saved runs on the recorded entry's shape, holding the
+/// table's rows alone.
+fn tables(name: &str) -> Vec<(Value, Value)> {
     let tables: Value = serde_json::from_slice(
         &std::fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/run_46375297132_ab.json"),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(name),
         )
         .unwrap(),
     )
     .unwrap();
     let side = |table: &Value| {
         let mut run = recorded();
-        let rows = run["benchmarks"].as_object_mut().unwrap();
-        assert_eq!(rows.len(), table.as_object().unwrap().len());
-        for (id, m) in rows {
-            let p50 = table[id.as_str()].as_f64().unwrap();
-            m["p50_ns"] = json!(p50);
-            m["p99_ns"] = json!(p50);
-        }
+        let sample = run["benchmarks"]["sha256"].clone();
+        let rows: serde_json::Map<String, Value> = table
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, p50)| {
+                let mut m = sample.clone();
+                m["p50_ns"] = p50.clone();
+                m["p99_ns"] = p50.clone();
+                (id.clone(), m)
+            })
+            .collect();
+        run["benchmarks"] = Value::Object(rows);
         run
     };
-    let attempts: Vec<(Value, Value)> = tables["attempts"]
+    tables["attempts"]
         .as_array()
         .unwrap()
         .iter()
         .map(|a| (side(&a["base"]), side(&a["head"])))
-        .collect();
+        .collect()
+}
+
+/// The red run of 2026-11-30 (run 46375297132): its two tables, from the job's log by
+/// `tests/fixtures/ab_tables_from_log.py`, written as saved runs on the recorded entry's
+/// shape, never answer `FAIL` (exit 1, the run's answer before the floor): the one row over in
+/// both is under the floor of change, and, a row of 550 ns that the counts hold, it is named
+/// with its numbers as read by its counts and the run passes (#1346; exit 5 with the row
+/// named unresolved before the counts' rule).
+#[test]
+fn the_red_run_is_read_by_its_counts_with_its_row_named_1107() {
+    let attempts = tables("run_46375297132_ab.json");
+    assert_eq!(attempts[0].0["benchmarks"].as_object().unwrap().len(), 212);
     let (code, text) = ab("red-run", &attempts);
-    assert_eq!(code, Some(5), "{text}");
+    assert_eq!(code, Some(0), "{text}");
     assert!(
         text.contains(
-            "UNRESOLVED wire_codec/proveCertificate/request_decode: +5.32% (+29.2 ns) then +6.50% (+35.4 ns)"
+            "READ BY ITS COUNTS wire_codec/proveCertificate/request_decode: +5.32% (+29.2 ns) then +6.50% (+35.4 ns)"
         ),
         "{text}"
     );
     assert!(
-        text.contains("UNRESOLVED (A/B, two attempts): median threshold is +5% and +50 ns; 0 rows over in both; 1 rows unresolved"),
+        text.contains("PASS (A/B, two attempts): median threshold is +5% and +50 ns; 0 rows over in both; 0 rows unresolved; 1 rows read by their counts; 0 rows not comparable (the input differs)"),
         "{text}"
     );
     assert!(!text.contains("FAIL ("), "{text}");
+    assert!(!text.contains("UNRESOLVED"), "{text}");
+}
+
+/// The A against A run of 2026-12-11 (run 48725985010, `main` at `d33a4033` against a base of
+/// the same measured sources, each side at the least of three layouts, an AMD EPYC 9V74): its
+/// two tables, from the artifact's `ab2.out` by `tests/fixtures/ab_tables_from_log.py`. The
+/// run ended `UNRESOLVED` on two `wire_codec` rows of 123 to 224 ns, each over +5% in both
+/// attempts by 8 to 13 ns. Both are rows the counts hold: each is named as read by its
+/// counts, the verdict's line counts them apart, and the run passes, exit 0. RED before:
+/// exit 5, `2 rows unresolved`.
+#[test]
+fn the_a_against_a_run_of_two_short_rows_is_read_by_its_counts_1346() {
+    let attempts = tables("run_48725985010_ab.json");
+    assert_eq!(attempts[0].0["benchmarks"].as_object().unwrap().len(), 257);
+    let (code, text) = ab("aa-run", &attempts);
+    assert_eq!(code, Some(0), "{text}");
+    for row in [
+        "READ BY ITS COUNTS wire_codec/encrypt/request_encode: +6.07% (+12.7 ns) then +6.02% (+12.7 ns); ",
+        "READ BY ITS COUNTS wire_codec/revealCounterpartyKeyLinkage/request_encode: +7.38% (+9.1 ns) then +6.66% (+8.2 ns); ",
+    ] {
+        assert!(text.contains(row), "{row}\n{text}");
+    }
+    assert!(
+        text.contains("PASS (A/B, two attempts): median threshold is +5% and +50 ns; 0 rows over in both; 0 rows unresolved; 2 rows read by their counts; 0 rows not comparable (the input differs)"),
+        "{text}"
+    );
+    assert!(!text.contains("UNRESOLVED"), "{text}");
+}
+
+/// The recorded entry with the rows of the large number bench, the one bench the counts read
+/// no row of, as the quiet host's entry holds them.
+fn with_large(run: &Value) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/baseline.json");
+    let baseline: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut out = run.clone();
+    let mut added = 0;
+    for entry in baseline["platforms"].as_object().unwrap().values() {
+        for (id, m) in entry["benchmarks"].as_object().unwrap() {
+            if id.starts_with("numbers_large/") && out["benchmarks"].get(id).is_none() {
+                out["benchmarks"][id.as_str()] = m.clone();
+                added += 1;
+            }
+        }
+    }
+    assert_eq!(added, 17);
+    out
+}
+
+/// `run` with the median and p99 of `id` set to `ns`.
+fn with_row(run: &Value, id: &str, ns: f64) -> Value {
+    let mut out = run.clone();
+    assert!(out["benchmarks"].get(id).is_some(), "{id}");
+    out["benchmarks"][id]["p50_ns"] = json!(ns);
+    out["benchmarks"][id]["p99_ns"] = json!(ns);
+    out
+}
+
+/// One run's medians judged by each of the rule's arms (#1346), two attempts alike: a short
+/// row the counts hold (+6%, +12 ns), a short row they do not hold at the same medians, a
+/// row over 1000 ns whose two bars disagree (+5.05%, +50 ns) and a short row over both bars
+/// (+24%, +50.7 ns). The row the counts hold is read by them; the second and third stay
+/// unresolved; the fourth is a regression whatever its counts, and the verdict's line counts
+/// each class. RED before: the line held no count of rows read by their counts, and the row
+/// the counts hold was unresolved.
+#[test]
+fn each_arm_of_the_counts_rule_is_named_and_counted_in_the_verdicts_line_1346() {
+    const HELD: &str = "wire_codec/encrypt/request_encode";
+    const NOT_HELD: &str = "numbers_large/op_mul_step/16777216";
+    const LONG: &str = "sha256";
+    const BOTH_BARS: &str = "wire_codec/revealCounterpartyKeyLinkage/request_encode";
+    let run = with_large(&recorded());
+    let pair = |rows: &[(&str, f64, f64)]| {
+        let (mut base, mut head) = (run.clone(), run.clone());
+        for (id, b, h) in rows {
+            base = with_row(&base, id, *b);
+            head = with_row(&head, id, *h);
+        }
+        (base, head)
+    };
+    let line = |over: usize, unresolved: usize, by_counts: usize| {
+        format!(
+            "(A/B, two attempts): median threshold is +5% and +50 ns; {over} rows over in both; {unresolved} rows unresolved; {by_counts} rows read by their counts; 0 rows not comparable (the input differs)"
+        )
+    };
+
+    // The row the counts hold alone: a pass that names it.
+    let held = pair(&[(HELD, 209.32, 222.02)]);
+    let (code, text) = ab("arm-held", &[held.clone(), held]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains(&format!(
+            "READ BY ITS COUNTS {HELD}: +6.07% (+12.7 ns) then +6.07% (+12.7 ns); "
+        )),
+        "{text}"
+    );
+    assert!(text.contains(&format!("PASS {}", line(0, 0, 1))), "{text}");
+
+    // Beside a short row the counts do not hold and a row over 1000 ns: those two unresolved.
+    let mixed = pair(&[
+        (HELD, 209.32, 222.02),
+        (NOT_HELD, 209.32, 222.02),
+        (LONG, 990.0, 1040.0),
+    ]);
+    let (code, text) = ab("arm-mixed", &[mixed.clone(), mixed]);
+    assert_eq!(code, Some(5), "{text}");
+    assert!(
+        text.contains(&format!("READ BY ITS COUNTS {HELD}: ")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "UNRESOLVED {NOT_HELD}: +6.07% (+12.7 ns) then +6.07% (+12.7 ns); "
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "UNRESOLVED {LONG}: +5.05% (+50.0 ns) then +5.05% (+50.0 ns); "
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("UNRESOLVED {}", line(0, 2, 1))),
+        "{text}"
+    );
+
+    // The guard: a short row the counts hold, over +5% and over 50 ns in both attempts, is
+    // named a regression, never read by its counts.
+    let guard = pair(&[(HELD, 209.32, 222.02), (BOTH_BARS, 209.32, 260.0)]);
+    let (code, text) = ab("arm-guard", &[guard.clone(), guard]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains(&format!(
+            "REGRESSION {BOTH_BARS}: +24.21% (+50.7 ns) then +24.21% (+50.7 ns)"
+        )),
+        "{text}"
+    );
+    assert!(
+        !text.contains(&format!("READ BY ITS COUNTS {BOTH_BARS}")),
+        "{text}"
+    );
+    assert!(text.contains(&format!("FAIL {}", line(1, 0, 1))), "{text}");
 }
 
 #[test]
@@ -183,7 +345,7 @@ fn a_corpus_that_differs_names_its_rows_and_judges_the_rest_1247() {
     assert!(text.contains("REGRESSION Hashing/sha512 (1KB):"), "{text}");
     assert!(
         text.contains(
-            "1 rows over in both; 0 rows unresolved; 1 rows not comparable (the input differs)"
+            "1 rows over in both; 0 rows unresolved; 0 rows read by their counts; 1 rows not comparable (the input differs)"
         ),
         "{text}"
     );
@@ -238,7 +400,7 @@ fn a_row_set_apart_in_one_attempt_alone_is_judged_in_neither_1247() {
         assert_eq!(code, Some(0), "{text}");
         assert!(
             text.contains(
-                "0 rows over in both; 0 rows unresolved; 1 rows not comparable (the input differs)"
+                "0 rows over in both; 0 rows unresolved; 0 rows read by their counts; 1 rows not comparable (the input differs)"
             ),
             "{text}"
         );

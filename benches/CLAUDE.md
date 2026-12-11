@@ -209,7 +209,7 @@ pass): on the check's run 46375297132 two builds of one source moved
 a 550 ns row by +29.2 then +35.4 ns while each build repeated itself to 1%, and
 counted as independent the rows expect 0.69 such false reds a run at +5% alone,
 0 at the floor (the largest unchanged change under a microsecond was 42.3 ns in
-one attempt, 29.2 ns in both). An unresolved row is printed with its two
+one attempt, 29.2 ns in both). A row of that class under 1000 ns on both sides of both attempts that the counts hold is `READ BY ITS COUNTS`, named with its figures, counted in the verdict's line and no part of the verdict (#1346: a shared runner does not resolve a row that short, and `speed-stage1.yml`'s counts judge it; a row over both bars in both attempts stays a regression whatever its counts). An unresolved row is printed with its two
 changes in percent and nanoseconds, the job warns with the count and lists the
 rows in the run's summary, and the `A/B every row resolved` job is skipped,
 never green (it runs only where the gate succeeded), and the comparison's dispatcher

@@ -231,6 +231,30 @@ so a timing of it shows nothing. A row flagged in one attempt alone is noise,
 as the tool reads it; there is no appeal to a third attempt, nor to a fourth
 layout chosen after the three are read.
 
+**A row read by its counts.** A row over +5% in both attempts whose change is
+not over 50 ns in both is one the rule's two bars disagree on, and the tool
+names it `UNRESOLVED`. That can happen only to a short row: 5% of a row of
+1000 ns or more is over 50 ns already. Where such a row is under 1000 ns on
+both sides of both attempts (the floor of change over the share, 50 ns over
+5%, computed from the two and written nowhere as a number) and the counts hold
+a row of it, the tool names it `READ BY ITS COUNTS` with its figures, counts it
+apart in the verdict's line and leaves it out of the verdict: a timing on a
+shared runner does not resolve a row that short whatever its layout ("The
+timing record, A against A", below), and its instructions and its heap blocks
+and bytes, which are exact on every runner, judge it by "The rule" above. Two
+limits hold. A row over +5% and over 50 ns in both attempts is a regression
+whatever its time and whatever its counts say: equal counts never clear a
+timing that two attempts agree on between two trees, since a cache or a layout
+effect moves no count. And a row of a bench the counts read no row of
+(`numbers_large`, the one bench of the tool's inventory that
+`speed_stage1.py` excludes) has nothing else to judge it, so it stays
+`UNRESOLVED`, as does a row with a median of 1000 ns or more on any side.
+What the rule leaves: a short row slower by a real amount whose counts are
+equal (180 to 200 ns in every attempt, +11.1% and +20 ns, by a cache, a branch
+or a layout effect) is named with its figures, passes this comparison, and no
+gate of the tree catches it. A timing is a confirmation and never a gate ("A
+timing, when one is taken", above).
+
 **The measurement the layouts rest on.** On 2026-12-07 the quiet host timed
 the commit `156d4aa0` in five layouts (as built, and seeds 1 to 4 of
 `tools/layouts/mkorder.py`), every function's instructions the same in each,
@@ -398,8 +422,8 @@ three link layouts by `tools/layouts/measure.py` (lld's ordering file on the
 x86_64 Linux runner), and a row's median for that side is the least of its
 three, as item (b) of "A timing, when one is taken" reads the quiet host
 (`the_hosted_ab_reads_each_side_at_the_least_of_three_layouts_1346`); until
-then the A/B built each side once. The five runs below ran before that change,
-each side built once.
+then the A/B built each side once. The five runs of 2026-12-10 below ran
+before that change, each side built once; the run of 2026-12-11 after it.
 
 Whether two builds of one source still time apart on a hosted runner is read
 by five A against A dispatches on the tip, each with a base whose measured
@@ -412,6 +436,9 @@ gh workflow run bench.yml --ref main -f bench_base=<base>
 ```
 
 The record is held when the five runs name no row as `FAIL` or `UNRESOLVED`.
+A row the tool names `READ BY ITS COUNTS` is neither ("A row read by its
+counts", above): the record is the timing's, and that row is the counts' to
+judge.
 Each run is a row of the table below, with its run id and every row the run
 named over +5% in either attempt (none: `none`).
 
@@ -422,8 +449,9 @@ named over +5% in either attempt (none: `none`).
 | 2026-12-10 | 48537154500 | `e4f48808` | `644824c8` | 9 rows: `Memory/Shamir/split_3_of_5` +22.19%; `Memory/Shamir/split_5_of_10` +16.18%; `Symmetric Encryption/encrypt/4096 bytes` +12.95%; `wire_codec/acquireCertificate/request_encode` +10.92%; `wire_codec/listCertificates/request_encode` +7.21%; `wire_codec/listCertificates/result_encode` +16.64%; `wire_codec/proveCertificate/request_decode` +12.78%; `wire_codec/relinquishCertificate/request_encode` +7.64%; `wire_codec/revealSpecificKeyLinkage/request_encode` +8.53% | 4 rows: `Memory/Signing/ecdsa_sign` +14.46%; `Script Serialization/to_binary (PushDrop 10 fields)` +5.44%; `Template Lock/P2PKH::lock` +5.10%; `wire_codec/listOutputs/request_decode` +5.18% | `A/B: PASS (0 rows over in both attempts; 0 unresolved); memory line PASS: 0 rows not flat; 1 rows known not flat` |
 | 2026-12-10 | 48551907776 | `e4f48808` | `644824c8` | 10 rows: `wire_codec/acquireCertificate/request_decode` +6.10%; `wire_codec/decrypt/request_encode` +6.15%; `wire_codec/discoverByAttributes/request_decode` +6.70%; `wire_codec/discoverByAttributes/result_encode` +8.02%; `wire_codec/internalizeAction/request_decode` +5.54%; `wire_codec/listCertificates/request_encode` +7.43%; `wire_codec/listCertificates/result_encode` +12.10%; `wire_codec/proveCertificate/request_decode` +7.85%; `wire_codec/relinquishOutput/request_encode` +13.09%; `wire_codec/verifyHmac/request_encode` +5.45% | 11 rows: `Key Derivation/PrivateKey::derive_child` +14.49%; `Memory/KeyDerivation/brc42_derive_child` +17.75%; `Script Serialization/to_hex (PushDrop 10 fields)` +42.30%; `wire_codec/discoverByIdentityKey/result_encode` +11.57%; `wire_codec/listCertificates/request_encode` +9.00%; `wire_codec/listCertificates/result_decode` +7.72%; `wire_codec/listCertificates/result_encode` +10.70%; `wire_codec/proveCertificate/request_decode` +7.39%; `wire_codec/relinquishCertificate/result_decode` +10.31%; `wire_codec/relinquishOutput/request_encode` +17.67%; `wire_codec/revealCounterpartyKeyLinkage/request_encode` +9.81% | `A/B: UNRESOLVED (0 rows over in both attempts; 4 unresolved); memory line PASS: 0 rows not flat; 1 rows known not flat` |
 | 2026-12-10 | 48567737871 | `e4f48808` | `644824c8` | 5 rows: `Script Serialization/to_binary (PushDrop 10 fields)` +52.31%; `wire_codec/acquireCertificate/result_decode` +7.06%; `wire_codec/listCertificates/request_encode` +6.00%; `wire_codec/listOutputs/request_encode` +22.56%; `wire_codec/relinquishOutput/request_encode` +8.20% | 8 rows: `numbers/small/add/9` +7.51%; `Script Serialization/to_binary (PushDrop 10 fields)` +50.12%; `wire_codec/acquireCertificate/result_encode` +5.32%; `wire_codec/listActions/result_encode` +23.40%; `wire_codec/listCertificates/request_encode` +5.99%; `wire_codec/listCertificates/result_encode` +7.05%; `wire_codec/relinquishOutput/request_encode` +20.84%; `wire_codec/revealSpecificKeyLinkage/result_encode` +15.11% | `A/B: UNRESOLVED (0 rows over in both attempts; 3 unresolved); memory line PASS: 0 rows not flat; 1 rows known not flat` |
+| 2026-12-11 | 48725985010 | `d33a4033` | `cfcbfadb` | 4 rows: `Key Generation/PrivateKey::random` +17.59%; `wire_codec/acquireCertificate/result_decode` +8.30%; `wire_codec/encrypt/request_encode` +6.07%; `wire_codec/revealCounterpartyKeyLinkage/request_encode` +7.38% | 4 rows: `wire_codec/encrypt/request_encode` +6.02%; `wire_codec/listActions/request_decode` +8.58%; `wire_codec/revealCounterpartyKeyLinkage/request_encode` +6.66%; `wire_codec/verifySignature/request_encode` +6.20% | `A/B: UNRESOLVED (0 rows over in both attempts; 2 unresolved); memory line PASS: 0 rows not flat; 1 rows known not flat` |
 
-The five rows above are the runs after the recipe, and they do not hold the
+The five rows of 2026-12-10 are the runs after the recipe, and they do not hold the
 record. Each was dispatched on 2026-12-10 on a branch at `e4f48808`, a commit
 of `main`, against the base `644824c8`, whose measured sources are
 `e4f48808`'s, and each ran the workflow `main` held when they were recorded
@@ -437,3 +465,39 @@ runs end `UNRESOLVED` and two `PASS`; none ends `FAIL`. The three that end
 EPYC 7763 runners. Every row they leave unresolved times under 1 us, is over
 +5% in both attempts and is over 50 ns in at most one; the run's log names
 each with its two figures.
+
+The row of 2026-12-11 is the one run since the three layouts, dispatched on
+`main` at `d33a4033` against `cfcbfadb`, whose measured sources are
+`d33a4033`'s; the run's `builds:` line reads the two trees as one code (33
+bench binaries in 3 layouts, each `.text` equal on both sides). It ran on an
+AMD EPYC 9V74 runner and ended `UNRESOLVED` on two rows:
+`wire_codec/encrypt/request_encode`, 209.32 to 222.02 ns then 210.89 to
+223.58 ns (+6.07% and +6.02%, +12.7 ns each), and
+`wire_codec/revealCounterpartyKeyLinkage/request_encode`, 123.29 to 132.39 ns
+then 123.92 to 132.17 ns (+7.38% and +6.66%, +9.1 and +8.3 ns). So the least
+of three layouts does not resolve such a row either, on a third processor
+model.
+
+**What the six runs say of a short row.** Read together from their saved
+`run.json` files (257 rows a run), the six runs left 13 rows over +5% in both
+attempts, nine distinct rows, in four runs on three processor models, and none
+over 50 ns in both. The greatest median any of the 13 held, on either side of
+either attempt, is 676.09 ns (`wire_codec/proveCertificate/request_decode` in
+run 48507668136, 641.77 to 676.09 ns then 598.48 to 665.14 ns), and that row's
+greatest median in any of the six runs is 994.80 ns: no row with a median over
+676.09 ns was named over in both attempts by any of the six. The time floor of
+"A row read by its counts" is not taken from those figures; it is the rule's
+own, 50 ns over 5%, 1000 ns, the time from which 5% of a row is over 50 ns, so
+no row at or over it can be of the class at all, and the six runs' rows stand
+under it by a third (676.09 against 1000). Under it today are 151 of the 257
+rows by run 48725985010's medians (149 to 157 by the other five's, the
+runners' speeds differing), and every one of the 257 is a row of the counts
+under the same id: run 48744332669 of `speed-stage1.yml`, every bench target,
+holds 259 rows, the 257 and the two of `beef_payment`, none of them not exact.
+Judged again on the six runs' saved medians by the rule above, each of the six
+ends `PASS` with no row unresolved and 4, 0, 0, 4, 3 and 2 rows read by their
+counts; run 48122190705 (`c3d5c13c` against `0ba6557e`, two different trees,
+an AMD EPYC 7763) keeps its `FAIL` and each of its nine regressions by name,
+seven of them rows over 1000 ns and two short rows over 50 ns in both
+attempts, its twelve unresolved rows read by their counts. The record's five
+runs on the tip are still to come.

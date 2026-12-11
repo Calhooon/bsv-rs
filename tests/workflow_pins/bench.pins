@@ -62,4 +62,4 @@ EXPRESSIONS "jobs/scoreboard/steps/[2]/env/SCOREBOARD_RUN" "${{ github.run_id }}
 EXPRESSIONS "jobs/scoreboard/steps/[3]/if" "${{ inputs.bench_build_only == true && needs.benchmarks-build.result == 'success' }}"
 EXPRESSIONS "jobs/resolution/if" "${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}"
 SECRETS "jobs/benchmarks/steps/[3]/env/GH_TOKEN" "${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}"
-HOLDERS "jobs/benchmarks" "224df6a697244fc6"
+HOLDERS "jobs/benchmarks" "fcc9e2bcdd78e579"

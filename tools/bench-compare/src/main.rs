@@ -50,7 +50,8 @@ const MARGIN: f64 = 0.05;
 /// `+MARGIN` and over this many nanoseconds in both attempts. Two builds of one source moved a
 /// row under a microsecond by up to 42 ns in one attempt and 29 ns in both on a hosted runner
 /// (run 46375297132), more than 5% of it; a row over `+MARGIN` in both and not over the floor
-/// in both is [`Outcome::Unresolved`], named with its numbers, never a pass.
+/// in both is [`Outcome::Unresolved`], named with its numbers, never a pass, but where its
+/// counts judge it ([`counts::judges`], #1346).
 const FLOOR_NS: f64 = 50.0;
 const SAMPLES: usize = 100;
 /// The one bench whose rows read the script corpus (`BSV_SCRIPT_CORPUS`); its ids carry its
@@ -461,7 +462,9 @@ fn options(repo: &Path) -> Result<Options> {
                     --measure runs the benches of DIR (default this checkout) and writes run.json; it compares nothing.\n\
                     --ab compares the head's medians with the base's, measured on one runner: a row over +5% in the\n\
                     one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% and\n\
-                    over +50 ns in both; over +5% in both and not over 50 ns in both, it is unresolved (exit 5).\n\
+                    over +50 ns in both; over +5% in both and not over 50 ns in both, it is unresolved (exit 5),\n\
+                    but a row under 1000 ns on both sides of both attempts that the counts hold: READ BY ITS COUNTS,\n\
+                    named with its figures and counted in the verdict's line, no part of the verdict (speed-stage1.yml).\n\
                     A script_spend row both runs measured over other script corpora is NOT COMPARABLE: named, not judged;\n\
                     the other rows are judged, and an A/B with no row left to compare is a setup error (exit 2).\n\
                     --record replaces only this platform's baseline; use in a PR explicitly requesting a baseline update.\n\
@@ -1064,6 +1067,7 @@ enum Outcome {
     /// Two A/B attempts with no regression and a row over `+MARGIN` in both whose change is
     /// not over [`FLOOR_NS`] in both: exit 5. The runner cannot tell such a row's change from
     /// two builds' layout, so it is named with its numbers and never shown as a pass (#1107).
+    /// A row its counts judge is none of these ([`counts::judges`], #1346).
     Unresolved,
 }
 
@@ -1164,6 +1168,7 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
         let change = Change {
             relative: actual.p50_ns / expected.p50_ns - 1.0,
             ns: actual.p50_ns - expected.p50_ns,
+            greatest: actual.p50_ns.max(expected.p50_ns),
         };
         let ok = actual.p50_ns <= expected.p50_ns * (1.0 + MARGIN);
         let status = if ok {
@@ -1203,6 +1208,8 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
 struct Change {
     relative: f64,
     ns: f64,
+    /// The greater of the two medians, in nanoseconds.
+    greatest: f64,
 }
 
 impl Change {
@@ -1240,8 +1247,9 @@ fn narrowed_lines(head: &Run) {
 /// The A/B verdict over one or two attempts: no row over in attempt 1 is a pass; attempt 1
 /// alone with rows over asks for a second ([`Outcome::Again`]); with two, a row fails
 /// only when it is over `+MARGIN` and over [`FLOOR_NS`] in both, a row over `+MARGIN` in both
-/// and not over the floor in both is [`Outcome::Unresolved`], and a row over in one alone is
-/// named as noise. The rows whose input differs in either attempt are judged in neither and
+/// and not over the floor in both is [`Outcome::Unresolved`], but one its counts judge
+/// ([`counts::judges`]: named `READ BY ITS COUNTS` and counted in the verdict's line, no part
+/// of the verdict, #1346), and a row over in one alone is named as noise. The rows whose input differs in either attempt are judged in neither and
 /// named after the verdict, with their count in its line (#1247).
 fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
     let (Some(one), two) = (attempts.first(), attempts.get(1)) else {
@@ -1295,9 +1303,12 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
             println!("NOISE {id}: over the threshold in one attempt alone");
         }
     }
-    let (failed, unresolved): (Vec<&String>, Vec<&String>) = both
+    let (failed, rest): (Vec<&String>, Vec<&String>) = both
         .iter()
         .partition(|id| over_one[**id].over_floor() && over_two[**id].over_floor());
+    let (by_counts, unresolved): (Vec<&String>, Vec<&String>) = rest
+        .into_iter()
+        .partition(|id| counts::judges(id, &over_one[*id], &over_two[*id]));
     let line = |id: &String| {
         let (one, two) = (over_one[id], over_two[id]);
         format!(
@@ -1320,6 +1331,9 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
             MARGIN * 100.0
         );
     }
+    for id in &by_counts {
+        println!("{}", counts::line(id, &line(id)));
+    }
     let verdict = if !failed.is_empty() {
         Outcome::Regression
     } else if !unresolved.is_empty() {
@@ -1328,7 +1342,7 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
         Outcome::Pass
     };
     println!(
-        "{} (A/B, two attempts): median threshold is +{:.0}% and +{FLOOR_NS:.0} ns; {} rows over in both; {} rows unresolved; {} rows not comparable (the input differs)",
+        "{} (A/B, two attempts): median threshold is +{:.0}% and +{FLOOR_NS:.0} ns; {} rows over in both; {} rows unresolved; {} rows read by their counts; {} rows not comparable (the input differs)",
         match verdict {
             Outcome::Regression => "FAIL",
             Outcome::Unresolved => "UNRESOLVED",
@@ -1337,6 +1351,7 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
         MARGIN * 100.0,
         failed.len(),
         unresolved.len(),
+        by_counts.len(),
         apart.len()
     );
     apart_lines(&apart);
@@ -1524,6 +1539,9 @@ fn main() {
     }
 }
 
+mod counts;
+#[cfg(test)]
+mod counts_tests;
 mod layouts;
 #[cfg(test)]
 mod layouts_tests;

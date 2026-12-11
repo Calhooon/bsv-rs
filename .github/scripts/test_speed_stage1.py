@@ -1500,6 +1500,21 @@ class BenchMap(unittest.TestCase):
             speed_stage1.bench_map(README.replace(speed_stage1.MAP_HEADING, "## The map"))
 
 
+class TimingToolNotCounted(unittest.TestCase):
+    """#1346: the benches `tools/bench-compare` holds as read by no count (`counts::NOT_COUNTED`,
+    its `HOSTED_SKIP`) are the benches of its inventory that `EXCLUDED` names, read from the
+    mapping itself, whatever its text."""
+
+    def test_the_timing_tools_benches_not_counted_are_the_excluded_ones_of_its_inventory_1346(self) -> None:
+        tool = (ROOT / "tools/bench-compare/src/main.rs").read_text(encoding="utf-8")
+        inventory = re.search(r"const BENCHES: \[&str; \d+\] = \[(.*?)\];", tool, re.S)
+        skip = re.search(r'const HOSTED_SKIP: &str = "([^"]+)";', tool)
+        assert inventory is not None and skip is not None
+        benches = re.findall(r'"([^"]+)"', inventory[1])
+        self.assertEqual(len(benches), 11)
+        self.assertEqual([b for b in benches if b in speed_stage1.EXCLUDED], [skip[1]])
+
+
 class BenchReads(unittest.TestCase):
     """The pin of the map's third column: every path of the tree a bench target's sources name in
     a string literal is listed for that target, so a new run-time read cannot be added unseen."""

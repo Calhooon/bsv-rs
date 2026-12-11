@@ -71,6 +71,14 @@ fn scaled(run: &Value, factor: f64, only: Option<&str>) -> Value {
     out
 }
 
+/// `run` with the median and p99 of `id` set to `ns`.
+fn with_median(run: &Value, id: &str, ns: f64) -> Value {
+    let mut out = run.clone();
+    out["benchmarks"][id]["p50_ns"] = json!(ns);
+    out["benchmarks"][id]["p99_ns"] = json!(ns);
+    out
+}
+
 /// The `run:` block of the step named `name`, as a runner hands it to its shell.
 fn step_script(workflow: &str, name: &str) -> String {
     let start = workflow
@@ -285,7 +293,7 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
     assert!(!red, "{summary}");
     assert!(
         said(&summary).starts_with(
-            "A/B: PASS (0 rows over in both attempts; 0 unresolved); memory line PASS: "
+            "A/B: PASS (0 rows over in both attempts; 0 unresolved; 0 read by their counts); memory line PASS: "
         ),
         "{summary}"
     );
@@ -326,23 +334,46 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
         said(&summary).ends_with("; memory line FAIL: 4 rows not flat; 0 rows known not flat"),
         "{summary}"
     );
-    // Over +5% in both and not over 50 ns in both: unresolved (exit 5, the step's success).
-    let small = scaled(&recorded(), 1.2, Some("sha256"));
-    let small_flat = with_rows(small.clone(), fixture("memory_line_180673878.json"));
+    // Over +5% in both and not over 50 ns in both, a row of 70 ns that the counts hold: read
+    // by its counts (#1346), a pass that says its count and carries the row's line.
+    let short = scaled(&recorded(), 1.2, Some("sha256"));
+    let short_flat = with_rows(short.clone(), fixture("memory_line_180673878.json"));
     let (red, summary) = ab_job(
-        "two-unresolved",
-        &[(recorded(), small.clone()), (recorded(), small_flat)],
+        "two-by-counts",
+        &[(recorded(), short), (recorded(), short_flat)],
     );
     assert!(!red, "{summary}");
     assert!(
-        said(&summary).starts_with("A/B: UNRESOLVED (0 rows over in both attempts; 1 unresolved)"),
+        said(&summary).starts_with(
+            "A/B: PASS (0 rows over in both attempts; 0 unresolved; 1 read by their counts); memory line PASS: "
+        ),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("READ BY ITS COUNTS sha256: +20.00% (+14.0 ns) then +20.00% (+14.0 ns); "),
+        "{summary}"
+    );
+    // The same disagreement on a row whose head is over 1000 ns (+5.05%, +50 ns): unresolved
+    // (exit 5, the step's success).
+    let base = with_median(&recorded(), "sha256", 990.0);
+    let small = with_median(&recorded(), "sha256", 1040.0);
+    let small_flat = with_rows(small.clone(), fixture("memory_line_180673878.json"));
+    let (red, summary) = ab_job(
+        "two-unresolved",
+        &[(base.clone(), small.clone()), (base.clone(), small_flat)],
+    );
+    assert!(!red, "{summary}");
+    assert!(
+        said(&summary).starts_with(
+            "A/B: UNRESOLVED (0 rows over in both attempts; 1 unresolved; 0 read by their counts)"
+        ),
         "{summary}"
     );
     // Unresolved medians and a failed memory line: exit 1, a failure.
-    let small_hold = scaled(&not_flat(), 1.2, Some("sha256"));
+    let small_hold = with_median(&not_flat(), "sha256", 1040.0);
     let (red, summary) = ab_job(
         "two-unresolved-memory",
-        &[(recorded(), small), (recorded(), small_hold)],
+        &[(base.clone(), small), (base, small_hold)],
     );
     assert!(red, "{summary}");
     assert_eq!(
