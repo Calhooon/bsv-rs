@@ -397,7 +397,12 @@ every workflow as written, the whole value of each `if` and each `${{ ... }}`
 of every other value; `HOLDERS`, each job holding a grant, or one of the
 rows of `EXPRESSIONS` chosen by hand as handing it a secret, by a digest of
 its pairs), a row added, removed or changed failing by the set's name
-(`tests/arch_workflow_pinned_sets_1034.rs`, the fifth and sixth folds).
+(`tests/arch_workflow_pinned_sets_1034.rs`, the fifth and sixth folds). The
+rows are written one file a workflow, `tests/workflow_pins/<stem>.pins` for
+`.github/workflows/<stem>.yml`, with no count of rows anywhere, so two
+changes of two workflows edit two pin files and each change's rows stand in
+its own diff; a workflow with no pin file and a pin file with no workflow
+are refused by name.
 Nothing about what an expression names is read from its spelling: the set
 of expressions is pinned, and a change of it is deliberate and seen; what a
 pinned expression may reach at run time (a secret's own rights, the

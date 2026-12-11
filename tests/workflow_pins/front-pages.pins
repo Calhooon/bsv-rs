@@ -1,0 +1,12 @@
+# The pins of `.github/workflows/front-pages.yml`, read by `tests/arch_workflow_pinned_sets_1034.rs` (#1034):
+# one row a line, its set, the key's path and its value, the two texts JSON strings. A change of
+# the workflow that moves a row edits this file in the same commit, where a reviewer reads it.
+GROUPS "concurrency/cancel-in-progress" "false"
+GROUPS "concurrency/group" "front-pages-${{ github.ref }}"
+TRIGGERS "on" "workflow_dispatch"
+TRIGGERS "on/workflow_dispatch/inputs/wait/default" "0"
+TRIGGERS "on/workflow_dispatch/inputs/wait/required" "false"
+PERMISSIONS "permissions/contents" "read"
+EXPRESSIONS "concurrency/group" "${{ github.ref }}"
+EXPRESSIONS "jobs/check/steps/[2]/env/GH_TOKEN" "${{ github.token }}"
+EXPRESSIONS "jobs/check/steps/[2]/env/WAIT" "${{ inputs.wait }}"

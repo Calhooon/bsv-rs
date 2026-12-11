@@ -1,0 +1,10 @@
+# The pins of `.github/workflows/msrv.yml`, read by `tests/arch_workflow_pinned_sets_1034.rs` (#1034):
+# one row a line, its set, the key's path and its value, the two texts JSON strings. A change of
+# the workflow that moves a row edits this file in the same commit, where a reviewer reads it.
+GROUPS "concurrency/cancel-in-progress" "false"
+GROUPS "concurrency/group" "msrv-${{ github.event_name }}-${{ github.ref }}"
+TRIGGERS "on" "workflow_call"
+TRIGGERS "on" "workflow_dispatch"
+PERMISSIONS "permissions/contents" "read"
+EXPRESSIONS "concurrency/group" "${{ github.event_name }}"
+EXPRESSIONS "concurrency/group" "${{ github.ref }}"
