@@ -94,6 +94,7 @@ const cases = [
   ['certificate', 'sixty-five fields', certificate({ fields: fieldsOf(manyFields) })],
   ['certificate', 'descriptor not an object', certificate({ fields: '{"name":"text"}' })],
   ['certificate', 'descriptor without its icon', certificate({ fields: '{"name":{"friendlyName":"Name","description":"d","type":"text"}}' })],
+  ['certificate', 'descriptor with a member written twice', certificate({ fields: '{"name":{"friendlyName":"Earlier","friendlyName":"Name","description":"d","type":"text","fieldIcon":""}}' })],
   ['certificate', 'descriptor with another key', certificate({ fields: fieldsOf({ name: descriptor({ extra: 'x' }) }) })],
   ['certificate', 'descriptor of another type', certificate({ fields: fieldsOf({ name: descriptor({ type: 'number' }) }) })],
   ['certificate', 'empty friendly name', certificate({ fields: fieldsOf({ name: descriptor({ friendlyName: '' }) }) })],

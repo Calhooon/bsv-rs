@@ -689,6 +689,23 @@
     },
     {
       "type": "certificate",
+      "label": "descriptor with a member written twice",
+      "fields": [
+        "dHlwZQ==",
+        "Identity",
+        "https://icon.example/i.png",
+        "An identity certificate",
+        "https://docs.example/d",
+        "{\"name\":{\"friendlyName\":\"Earlier\",\"friendlyName\":\"Name\",\"description\":\"d\",\"type\":\"text\",\"fieldIcon\":\"\"}}"
+      ],
+      "returned": true,
+      "returned_urls": [
+        "https://icon.example/i.png",
+        "https://docs.example/d"
+      ]
+    },
+    {
+      "type": "certificate",
       "label": "descriptor with another key",
       "fields": [
         "dHlwZQ==",

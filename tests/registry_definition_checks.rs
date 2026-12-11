@@ -182,7 +182,7 @@ async fn each_resolve_answers_each_recorded_definition_as_the_reference_client_d
     let recorded = vector();
     assert_eq!(recorded["operator"].as_str(), Some(operator_hex().as_str()));
     let cases = recorded["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 57, "the recorded census moved");
+    assert_eq!(cases.len(), 58, "the recorded census moved");
     let mut tally = HashMap::new();
     for case in cases {
         let definition_type = type_of(case["type"].as_str().unwrap());
@@ -207,7 +207,7 @@ async fn each_resolve_answers_each_recorded_definition_as_the_reference_client_d
         }
         *tally.entry(want).or_insert(0) += 1;
     }
-    assert_eq!((tally[&true], tally[&false]), (20, 37));
+    assert_eq!((tally[&true], tally[&false]), (21, 37));
 }
 
 #[tokio::test]
@@ -568,4 +568,36 @@ async fn the_token_decoder_keeps_the_reference_functions_verdict() {
     let fields = decode_and_verify_registry_token(DefinitionType::Basket, &script).unwrap();
     assert_eq!(fields[2], "ftp://icon.example/i.png");
     assert_eq!(resolved(DefinitionType::Basket, &script).await, None);
+}
+
+#[tokio::test]
+async fn a_certificate_whose_fields_write_a_member_twice_resolves_with_its_last_value_1600() {
+    // The checks read the fields JSON as a JSON value, a member name written
+    // twice its last value, and admit this token; the reader reads what they
+    // admit.
+    let fields = r#"{"name":{"friendlyName":"Earlier","friendlyName":"Later","description":"","type":"text","fieldIcon":""}}"#;
+    let script = written(
+        DefinitionType::Certificate,
+        &[
+            "dGVzdA==",
+            "Test Certificate",
+            "https://icon.example/i.png",
+            "A test certificate type",
+            "https://docs.example/d",
+            fields,
+        ],
+    )
+    .await;
+    let resolved = client(DefinitionType::Certificate, &[script])
+        .resolve_certificate(CertificateQuery::new())
+        .await
+        .unwrap();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(
+        resolved[0]
+            .fields
+            .get("name")
+            .map(|d| d.friendly_name.as_str()),
+        Some("Later")
+    );
 }

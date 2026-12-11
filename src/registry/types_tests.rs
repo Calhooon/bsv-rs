@@ -587,12 +587,15 @@ fn the_protocol_identifier_is_judged_before_the_fields_after_it() {
 }
 
 #[test]
-fn a_certificate_fields_map_that_is_not_json_reads_as_empty() {
+fn a_certificate_fields_map_that_is_not_json_is_refused_1600() {
     let mut fields = sample_certificate().to_pushdrop_fields("02abc123").unwrap();
     fields[5] = b"{not json".to_vec();
-    let read = CertificateDefinitionData::from_pushdrop_fields(&fields).unwrap();
-    assert!(read.fields.is_empty());
-    assert_eq!(read.cert_type, "Y2VydA==");
+    match CertificateDefinitionData::from_pushdrop_fields(&fields).unwrap_err() {
+        crate::Error::InvalidDefinitionData(words) => {
+            assert!(words.starts_with("Invalid fields JSON:"), "{words}");
+        }
+        other => panic!("expected InvalidDefinitionData, got {other:?}"),
+    }
 }
 
 #[test]
