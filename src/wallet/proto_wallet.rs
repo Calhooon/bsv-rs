@@ -155,6 +155,17 @@ impl ProtoWallet {
     ///
     /// If `identity_key` is true, returns the root identity public key.
     /// Otherwise, derives a public key using the protocol, key ID, and counterparty.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+    /// words, for an argument its validator refuses (a protocol name outside 5
+    /// to 400 bytes, a key ID outside 1 to 800, a privileged reason outside 5
+    /// to 50 or missing when `privileged` is true, a protocol or key ID missing
+    /// when `identity_key` is false); then the key deriver's refusals, as
+    /// [`KeyDeriver::derive_public_key`] gives them,
+    /// [`Error::ProtocolValidationError`] for a protocol name outside BRC-43's
+    /// form among them.
     pub fn get_public_key(&self, args: GetPublicKeyArgs) -> Result<GetPublicKeyResult> {
         let Some((protocol_id, key_id)) = crypto::get_public_key_args(&args)? else {
             return Ok(GetPublicKeyResult {
@@ -178,6 +189,17 @@ impl ProtoWallet {
     ///
     /// The symmetric key is derived using the protocol, key ID, and counterparty.
     /// Uses AES-256-GCM encryption.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+    /// words, for an argument its validator refuses (a protocol name outside 5
+    /// to 400 bytes, a key ID outside 1 to 800, a privileged reason outside 5
+    /// to 50 or missing when `privileged` is true, a plaintext over 256 MiB);
+    /// then the key deriver's refusals, as [`KeyDeriver::derive_symmetric_key`]
+    /// gives them, [`Error::ProtocolValidationError`] for a protocol name
+    /// outside BRC-43's form among them; and, at a chance no caller can choose,
+    /// [`Error::CryptoError`] from the cipher.
     pub fn encrypt(&self, args: EncryptArgs) -> Result<EncryptResult> {
         crypto::validate_wallet_encrypt_args(&args)?;
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
@@ -195,6 +217,18 @@ impl ProtoWallet {
     /// Decrypts ciphertext using a derived symmetric key.
     ///
     /// The symmetric key is derived using the protocol, key ID, and counterparty.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+    /// words, for an argument its validator refuses (a protocol name outside 5
+    /// to 400 bytes, a key ID outside 1 to 800, a privileged reason outside 5
+    /// to 50 or missing when `privileged` is true, a ciphertext over 256 MiB);
+    /// then the key deriver's refusals, as [`KeyDeriver::derive_symmetric_key`]
+    /// gives them, [`Error::ProtocolValidationError`] for a protocol name
+    /// outside BRC-43's form among them; then [`Error::InvalidDataLength`] for
+    /// a ciphertext shorter than 48 bytes and [`Error::DecryptionFailed`] for
+    /// one this key did not make or that was altered.
     pub fn decrypt(&self, args: DecryptArgs) -> Result<DecryptResult> {
         crypto::validate_wallet_decrypt_args(&args)?;
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
@@ -214,6 +248,16 @@ impl ProtoWallet {
     /// Uses HMAC-SHA256 with the derived child-key ECDH X coordinate in
     /// minimal-length unsigned big-endian form (amended BRC-56, #379).
     /// Encryption and keyring keys retain BRC-2's fixed 32-byte form.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+    /// words, for an argument its validator refuses (a protocol name outside 5
+    /// to 400 bytes, a key ID outside 1 to 800, a privileged reason outside 5
+    /// to 50 or missing when `privileged` is true, data over 256 MiB); then the
+    /// key deriver's refusals, as [`KeyDeriver::derive_symmetric_key`] gives
+    /// them, [`Error::ProtocolValidationError`] for a protocol name outside
+    /// BRC-43's form among them.
     pub fn create_hmac(&self, args: CreateHmacArgs) -> Result<CreateHmacResult> {
         crypto::validate_create_hmac_args(&args)?;
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
@@ -240,6 +284,14 @@ impl ProtoWallet {
     /// [`HmacVerifyPolicy::MinimalLengthOnly`](super::HmacVerifyPolicy::MinimalLengthOnly)
     /// refuses legacy tags as [`Error::HmacLegacyKey`]. Other tags are
     /// `WalletError("HMAC is not valid")`.
+    ///
+    /// # Errors
+    ///
+    /// As [`ProtoWallet::verify_hmac_encoding`]: the argument and key
+    /// derivation refusals, [`Error::HmacLegacyKey`] for a legacy tag under the
+    /// strict policy, and [`Error::WalletError`] `HMAC is not valid` for a tag
+    /// that matches neither key. A tag that does not match is this error, never
+    /// `valid: false`.
     pub fn verify_hmac(&self, args: VerifyHmacArgs) -> Result<VerifyHmacResult> {
         self.verify_hmac_encoding(args)?;
         Ok(VerifyHmacResult { valid: true })
@@ -250,6 +302,18 @@ impl ProtoWallet {
     /// If `data` is provided, it will be SHA-256 hashed before signing.
     /// If `hash_to_directly_sign` is provided, it will be signed directly.
     /// Exactly one must be provided. Arguments are validated before hashing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+    /// words, for an argument its validator refuses (a protocol name outside 5
+    /// to 400 bytes, a key ID outside 1 to 800, a privileged reason outside 5
+    /// to 50 or missing when `privileged` is true, both or neither of `data`
+    /// and `hash_to_directly_sign`, data over 256 MiB); then the key deriver's
+    /// refusals, as [`KeyDeriver::derive_private_key`] gives them,
+    /// [`Error::ProtocolValidationError`] for a protocol name outside BRC-43's
+    /// form among them; and, at a chance no caller can choose,
+    /// [`Error::CryptoError`] from the signer.
     pub fn create_signature(&self, args: CreateSignatureArgs) -> Result<CreateSignatureResult> {
         crypto::validate_create_signature_args(&args)?;
         let hash = args
@@ -275,6 +339,19 @@ impl ProtoWallet {
     /// If `hash_to_directly_verify` is provided, it will be verified directly.
     /// Exactly one must be provided. Arguments are validated before hashing,
     /// key derivation or DER parsing, as the reference's `ProtoWallet` does.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`] of class `InvalidParameter`, in the reference's
+    /// words, for an argument its validator refuses (a protocol name outside 5
+    /// to 400 bytes, a key ID outside 1 to 800, a privileged reason outside 5
+    /// to 50 or missing when `privileged` is true, both or neither of `data`
+    /// and `hash_to_directly_verify`, a signature that is not canonical DER);
+    /// then the key deriver's refusals, as [`KeyDeriver::derive_public_key`]
+    /// gives them, [`Error::ProtocolValidationError`] for a protocol name
+    /// outside BRC-43's form among them; then [`Error::WalletError`] `Signature
+    /// is not valid` for a signature that does not verify. Such a signature is
+    /// this error, never `valid: false`.
     pub fn verify_signature(&self, args: VerifySignatureArgs) -> Result<VerifySignatureResult> {
         crypto::validate_verify_signature_args(&args)?;
         let hash = args

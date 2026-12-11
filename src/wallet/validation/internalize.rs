@@ -42,6 +42,11 @@ const MAX_INSERTION_CUSTOM_INSTRUCTIONS_BYTES: usize = 1000;
 /// name no output index. BRC-100's scoped exception for a supported module
 /// (such as BRC-207) is not modelled: no such module is.
 ///
+/// # Errors
+///
+/// The three refusals above, for the earliest output that meets one, in the
+/// order given there.
+///
 /// [`Error::WalletRefusal`]: crate::error::Error::WalletRefusal
 /// [`WalletRefusalClass::InvalidParameter`]: crate::error::WalletRefusalClass::InvalidParameter
 pub fn validate_internalize_action_args(args: &InternalizeActionArgs) -> Result<()> {

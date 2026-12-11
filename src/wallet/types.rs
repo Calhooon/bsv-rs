@@ -241,6 +241,14 @@ impl Outpoint {
     }
 
     /// Parses an outpoint from the string format "txid.vout".
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletError`](crate::Error::WalletError) for a text that is not
+    /// two parts joined by one `.`, for a txid part that is not 64 bytes long,
+    /// and for a vout that is not a decimal `u32`;
+    /// [`Error::InvalidHex`](crate::Error::InvalidHex) for a txid part of 64
+    /// bytes that are not all hex digits.
     pub fn from_string(s: &str) -> crate::Result<Self> {
         let parts: Vec<&str> = s.split('.').collect();
         let [txid_hex, vout] = parts[..] else {
