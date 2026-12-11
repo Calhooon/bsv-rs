@@ -1,0 +1,5 @@
+### Docs: an Errors section on each public function of auth, identity and overlay that returns a `Result` (#1362)
+
+- **What changed.** Every public function and public trait method of the `auth`, `identity` and `overlay` modules that returns a `Result` now says under `# Errors` which errors it returns and when, read from its body and the functions it calls, so a caller finds a function's refusals where the docs put them; a trait method says what an implementor's `Err` means to its caller in this crate and what this crate's own implementations return. The modules' pedantic counts in the ratchet record fall with it, and `clippy::missing_errors_doc` reports nothing in these three modules. No line of code moves: the change is doc comments alone.
+- **Pinned by.** The ratchet record (`docs/ratchets/modules/auth.json`, `identity.json`, `overlay.json`), which `tools/ratchet/run --check` holds: a count above it fails.
+- **Migration.** None: no public item, behaviour, wire form or error text changes.

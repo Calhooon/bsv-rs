@@ -24,6 +24,8 @@ impl<W: WalletInterface> IdentityClient<W> {
     /// `discoverByAttributes` answer is parsed as it came (#843; this
     /// module's own record until then).
     ///
+    /// # Errors
+    ///
     /// Refuses the record the reference's `parseIdentity` refuses, in its
     /// words (`ts-stack@edf6e03` `IdentityClient.ts:1044-1232`, byte-identical
     /// at the head `11faa7d16`): a `type` or `subject` over 256 UTF-8 bytes,
@@ -32,7 +34,8 @@ impl<W: WalletInterface> IdentityClient<W> {
     /// certifier icon or any shown resource (avatar, badge icon, badge click)
     /// whose scheme is not `http`/`https`, that does not parse as a URL or
     /// that carries credentials, and any shown text or read field over its
-    /// byte bound or carrying an unsafe control character.
+    /// byte bound or carrying an unsafe control character. Each refusal is
+    /// `Error::IdentityError`.
     pub fn parse_identity(cert: &IdentityCertificate) -> Result<DisplayableIdentity> {
         Self::displayable(
             &cert.certificate.certificate_type,

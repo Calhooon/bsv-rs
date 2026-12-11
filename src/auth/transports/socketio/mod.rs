@@ -121,6 +121,12 @@ use codec::{EngineIoPacket, SocketIoPacket};
 pub trait SocketIoSink: Send + Sync {
     /// Encode `pkt` (wrapped in an Engine.IO `Message(4)`) and write it
     /// to the wire. Returns `Err` if the underlying transport is closed.
+    ///
+    /// # Errors
+    ///
+    /// An implementor's `Err` says the frame was not written whole; `SocketIoTransport::send`
+    /// reaching it through `send_socketio_text` gives it back as `Error::TransportFault` of
+    /// fault `TransportFault::MayHaveBeenReceived`, its text in the detail.
     fn send_socketio(&self, pkt: &SocketIoPacket) -> std::result::Result<(), String>;
 
     /// Encode and send a raw [`EngineIoPacket`]. Used by [`run_dispatch`]
@@ -128,6 +134,12 @@ pub trait SocketIoSink: Send + Sync {
     /// implementation only supports wrapping Socket.IO packets via
     /// [`SocketIoSink::send_socketio`]; override to support bare
     /// Engine.IO control frames (most substrates expose a `send_text`).
+    ///
+    /// # Errors
+    ///
+    /// The default gives the `Err` of `send_socketio` as it came, an `Err` naming the codec's
+    /// refusal when a `Message` payload is no Socket.IO packet, and an `Err` for any other
+    /// frame; `run_dispatch` drops the `Err` of a `Pong` reply.
     fn send_engineio(&self, pkt: &EngineIoPacket) -> std::result::Result<(), String> {
         // Conservative default: only Message frames can be expressed via
         // `send_socketio`. Control frames (Ping/Pong) require an override.
@@ -154,6 +166,11 @@ pub trait SocketIoSink: Send + Sync {
     /// `serde_json::Value` arguments sort object keys: override it to
     /// write the text (`EngineIoPacket::Message(packet.to_string())`) and
     /// keep a multi-key certificate's signature valid on the wire.
+    ///
+    /// # Errors
+    ///
+    /// The default gives the `Err` of `send_socketio` as it came, or an `Err` naming the
+    /// codec's refusal when `packet` is no Socket.IO packet `SocketIoPacket::decode` reads.
     fn send_socketio_text(&self, packet: &str) -> std::result::Result<(), String> {
         match SocketIoPacket::decode(packet) {
             Ok(sio) => self.send_socketio(&sio),
@@ -169,9 +186,13 @@ pub trait SocketIoSink: Send + Sync {
 /// repeatedly until it returns `Err` (connection closed).
 #[async_trait]
 pub trait SocketIoFrameSource: Send {
-    /// Await and decode the next inbound Engine.IO frame. Returns `Err`
-    /// when the underlying transport has closed; [`run_dispatch`] treats
-    /// any `Err` as end-of-stream and exits cleanly.
+    /// Await and decode the next inbound Engine.IO frame.
+    ///
+    /// # Errors
+    ///
+    /// An implementor returns `Err` when the underlying transport has closed;
+    /// [`run_dispatch`] reads any `Err` as the end of the stream and returns,
+    /// whatever its text. This crate implements the trait for no type.
     async fn recv_engineio(&mut self) -> std::result::Result<EngineIoPacket, String>;
 }
 

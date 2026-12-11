@@ -6,6 +6,10 @@ impl<W: WalletInterface> ContactsManager<W> {
     ///
     /// # Returns
     /// A list of all stored contacts.
+    ///
+    /// # Errors
+    ///
+    /// None: the cache is read alone, so the answer is always `Ok`.
     pub async fn list_contacts(&self) -> Result<Vec<Contact>> {
         let cache = self.cache.read().await;
         Ok(cache.ordered())
@@ -15,6 +19,13 @@ impl<W: WalletInterface> ContactsManager<W> {
     ///
     /// # Arguments
     /// * `force_refresh` - If true, reload from blockchain even if cache exists
+    ///
+    /// # Errors
+    ///
+    /// When the basket is listed (a cold cache or `force_refresh`), a wallet
+    /// error from `list_outputs` is returned as it came, and a listing of
+    /// more than 1000 outputs is `Error::IdentityError`; a forced refresh
+    /// that fails leaves the cache empty and cold.
     pub async fn list_contacts_with_refresh(&self, force_refresh: bool) -> Result<Vec<Contact>> {
         // Return cached contacts if available and not forcing refresh
         if !force_refresh {
@@ -130,6 +141,10 @@ impl<W: WalletInterface> ContactsManager<W> {
     ///
     /// # Returns
     /// A list of contacts matching the query.
+    ///
+    /// # Errors
+    ///
+    /// None: the cache is read alone, so the answer is always `Ok`.
     pub async fn search_contacts(&self, query: &str) -> Result<Vec<Contact>> {
         let query_lower = query.to_lowercase();
         let cache = self.cache.read().await;
@@ -159,6 +174,10 @@ impl<W: WalletInterface> ContactsManager<W> {
     ///
     /// # Returns
     /// A list of contacts with the specified tag.
+    ///
+    /// # Errors
+    ///
+    /// None: the cache is read alone, so the answer is always `Ok`.
     pub async fn get_contacts_by_tag(&self, tag: &str) -> Result<Vec<Contact>> {
         let tag_lower = tag.to_lowercase();
         let cache = self.cache.read().await;

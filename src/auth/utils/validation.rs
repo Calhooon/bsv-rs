@@ -103,6 +103,15 @@ pub async fn validate_certificates<W: WalletInterface>(
 /// * `sender_key` - Expected subject public key
 /// * `certificates_requested` - Optional certificate requirements
 /// * `originator` - Application originator
+///
+/// # Errors
+///
+/// `Error::AuthError` for a subject other than `sender_key`, a signature `verify`
+/// does not accept, and under `certificates_requested` an unrequested certifier or
+/// type or disclosed fields that are empty or not a subset of the requested ones;
+/// `Error::CertificateValidationError` from `decrypt_fields` for an empty keyring,
+/// one of more than 100 entries, or a field that does not decrypt (a wallet error from
+/// `decrypt` included).
 pub async fn validate_certificate<W: WalletInterface>(
     verifier_wallet: &W,
     cert: &VerifiableCertificate,
@@ -246,6 +255,12 @@ pub fn certificates_match_request(
 /// `Ok(())` if the certificate encoding is valid, or an error describing
 /// the first validation failure found.
 ///
+/// # Errors
+///
+/// `Error::CertificateValidationError` for a type that is not 32 bytes, a field name
+/// that is empty or over 50 bytes, a signature that is empty or not DER, and a
+/// revocation outpoint that is the null sentinel.
+///
 /// # Example
 ///
 /// ```rust,ignore
@@ -358,6 +373,12 @@ fn check_party_keys(cert: &crate::auth::certificates::Certificate) -> Result<()>
 ///
 /// `Ok(())` if the request set is valid, or an error describing the first
 /// validation failure found.
+///
+/// # Errors
+///
+/// `Error::CertificateValidationError` for a set with no type, a certifier that is
+/// empty, not 66 characters, not hex or no public key, a type ID that is empty, not
+/// base64 or not 32 bytes, and a field name that is empty or over 50 bytes.
 ///
 /// # Example
 ///

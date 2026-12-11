@@ -97,6 +97,14 @@ impl LookupResolver {
     /// # Returns
     ///
     /// The aggregated lookup answer.
+    ///
+    /// # Errors
+    ///
+    /// `Error::OverlayError` when every SLAP tracker is backing off and the
+    /// service has no additional host configured, when no competent host is
+    /// found for the service, or when every host found is backing off, each in
+    /// its own words. A host's own failure leaves its outputs out, never the
+    /// call's error.
     pub async fn query(
         &self,
         question: &LookupQuestion,
@@ -122,8 +130,8 @@ impl LookupResolver {
     ///
     /// # Errors
     ///
-    /// The errors of [`query`](Self::query): no competent host found, or
-    /// every host backing off.
+    /// The errors of [`query`](Self::query): every SLAP tracker backing off with
+    /// no additional host, no competent host found, or every host backing off.
     pub async fn query_with_options(
         &self,
         question: &LookupQuestion,

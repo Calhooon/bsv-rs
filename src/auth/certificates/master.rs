@@ -51,6 +51,11 @@ impl MasterCertificate {
     /// oversized, or non-canonical`). `Result` since bsv-rs#297; go-sdk's
     /// `NewMasterCertificate` refuses an empty keyring and a missing entry
     /// alone (`go-sdk@2ca481c` `auth/certificates/master.go:39-60`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for each refusal above, in the reference's
+    /// words.
     pub fn new(
         certificate: Certificate,
         master_keyring: impl IntoIterator<Item = (String, String)>,
@@ -93,6 +98,12 @@ impl MasterCertificate {
     ///
     /// A failed draw of a field's key from the platform's random source is
     /// `CryptoError` (`the platform random source failed: ...`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for each refusal above; `Error::CryptoError`
+    /// for a failed draw of a field's key or IV or a failed encryption; a wallet error
+    /// from `encrypt` is returned as it came.
     ///
     /// # Returns
     /// Tuple of (`encrypted_fields`, `master_keyring`)
@@ -190,6 +201,12 @@ impl MasterCertificate {
     /// `:621-623`); the wallet's ciphertext for the verifier outside 1 to
     /// 2048 bytes (`Verifier keyring field <name> must be a non-empty byte
     /// array of at most 2048 bytes`, `:405-411`; bsv-rs#297).
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for each refusal above, a revealed field the
+    /// subject cannot decrypt among them; a wallet error from the `encrypt` to the
+    /// verifier is returned as it came.
     ///
     /// # Returns
     /// Keyring for the verifier: `field_name` -> the base64 text of the
@@ -363,6 +380,13 @@ impl MasterCertificate {
     /// * `cert_type` - Certificate type identifier
     /// * `serial_number` - Optional serial number (random if not provided)
     /// * `originator` - Application originator
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` for a failed draw of the serial number, and the errors of
+    /// `create_certificate_fields`, `new` and `Certificate::sign`, returned as they came
+    /// (`Error::CertificateValidationError`, `Error::CryptoError`, or the wallet's own
+    /// error from `encrypt`).
     pub async fn issue_for_subject<W: WalletInterface>(
         certifier_wallet: &W,
         certifier_key: &crate::primitives::PrivateKey,
@@ -423,6 +447,11 @@ impl MasterCertificate {
     ///   (`MasterCertificate.ts:564-597`)
     /// * `privileged_reason` - The reference's `privilegedReason`, likewise
     /// * `originator` - Application originator
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` with `Failed to decrypt certificate field!`
+    /// for every failure, a wallet error from `decrypt` included.
     pub async fn decrypt_field<W: WalletInterface>(
         &self,
         subject_wallet: &W,
@@ -456,6 +485,12 @@ impl MasterCertificate {
     /// before the first decrypt, and every failure from there on one
     /// refusal, `Failed to decrypt all master certificate fields.`
     /// (`:525-561`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for every refusal above: the snapshot's and
+    /// the empty keyring's in their own words, every later failure (a wallet error from
+    /// `decrypt` included) as `Failed to decrypt all master certificate fields.`.
     pub async fn decrypt_fields<W: WalletInterface>(
         &self,
         subject_wallet: &W,
@@ -500,6 +535,10 @@ impl MasterCertificate {
     }
 
     /// Verifies the certificate signature.
+    ///
+    /// # Errors
+    ///
+    /// None today: every failure is `Ok(false)`, as `Certificate::verify` answers.
     pub fn verify(&self) -> Result<bool> {
         self.certificate.verify()
     }

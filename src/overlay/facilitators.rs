@@ -41,6 +41,15 @@ pub trait OverlayLookupFacilitator: Send + Sync {
     /// # Returns
     ///
     /// The lookup answer from the service.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` says the host gave no answer. `LookupResolver` never returns it: it
+    /// leaves that host's outputs out of the query's answer and records the `Err`
+    /// against the host, save `Error::OverlayResourceLimit`,
+    /// `Error::OverlayLookupRejected` and `Error::BeefResourceLimit`, which it records
+    /// for neither. `HttpsOverlayLookupFacilitator` answers as its
+    /// [`lookup_bounded`](Self::lookup_bounded) does under the default options.
     async fn lookup(
         &self,
         url: &str,
@@ -54,6 +63,12 @@ pub trait OverlayLookupFacilitator: Send + Sync {
     /// the text and calls `lookup`, so a facilitator that keeps it, or a wrapper
     /// that delegates to another facilitator's `lookup`, sends the attributes
     /// sorted; an implementation overrides this method to send `query_text`.
+    ///
+    /// # Errors
+    ///
+    /// The default returns the `Err` of `lookup` as it came; an `Err` is read as
+    /// `lookup`'s is. `HttpsOverlayLookupFacilitator` answers as its
+    /// [`lookup_bounded`](Self::lookup_bounded) does under the default options.
     async fn lookup_ordered(
         &self,
         url: &str,
@@ -76,6 +91,19 @@ pub trait OverlayLookupFacilitator: Send + Sync {
     /// `options.max_response_bytes` and an output list above
     /// `options.max_outputs` as [`Error::OverlayResourceLimit`], and charges
     /// the bytes it reads with `options.consume`.
+    ///
+    /// # Errors
+    ///
+    /// The default returns the `Err` of `lookup_ordered` as it came; an `Err` is read
+    /// as `lookup`'s is. `HttpsOverlayLookupFacilitator` returns
+    /// `Error::OverlayError` for a plain `http` URL or a non-public address without
+    /// `allow_http`, a status its host refuses with, an answer it cannot read or a
+    /// send or read that fails otherwise (and, without the `http` feature, always);
+    /// `Error::TransportFault` for a send or read that fails on the way (a connection
+    /// error, a timeout, a body cut) and for a 429, 502, 503 or 504;
+    /// `Error::OverlayResourceLimit` for a body, an output list or a BEEF past
+    /// `options`' or its parse budget's bounds; and `Error::OverlayLookupRejected` for
+    /// a binary answer to a whole-BEEF request.
     async fn lookup_bounded(
         &self,
         url: &str,
@@ -106,6 +134,18 @@ pub trait OverlayBroadcastFacilitator: Send + Sync {
     /// # Returns
     ///
     /// The STEAK response indicating which topics admitted the transaction.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` says the host did not take the submission: `TopicBroadcaster` records it
+    /// against the host, counts the host as acknowledging no topic, and answers
+    /// `ERR_ALL_HOSTS_REJECTED` when no host takes the transaction.
+    /// `HttpsOverlayBroadcastFacilitator` returns `Error::OverlayError` for a plain
+    /// `http` URL or a non-public address without `allow_http`, a status its host
+    /// refuses with, an answer that is no STEAK for the topics sent or a send or read
+    /// that fails otherwise (and, without the `http` feature, always), and
+    /// `Error::TransportFault` for a send or read that fails on the way (a connection
+    /// error, a timeout, a body cut) and for a 429, 502, 503 or 504.
     async fn send(&self, url: &str, tagged_beef: &TaggedBEEF) -> Result<Steak>;
 }
 

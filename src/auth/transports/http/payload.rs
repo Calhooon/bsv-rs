@@ -52,6 +52,12 @@ impl HttpRequest {
     /// Deserializes an HTTP request from payload bytes.
     ///
     /// Format: `[request_id: 32][method: varint+str][path: varint+str][search: varint+str][headers: varint+pairs][body: varint+bytes]`
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` when the payload is over its limit or short, a length is not a
+    /// canonical varint, a field passes its byte cap or is not UTF-8, a header name repeats,
+    /// or bytes follow the body.
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
         // The reference's `deserializeRequestPayload` reads the whole request
         // through canonical CompactSize lengths with a cap on each field and
@@ -215,6 +221,11 @@ impl HttpResponse {
     }
 
     /// Deserializes an HTTP response from payload bytes.
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` when the payload is short for a field, a varint is incomplete, the
+    /// status is outside `u16`, a header is not UTF-8, or bytes follow the body.
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
         let mut cursor = 0;
 

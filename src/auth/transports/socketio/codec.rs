@@ -138,6 +138,12 @@ impl EngineIoPacket {
 
     /// Decode a single Engine.IO packet from a string. Returns an error
     /// for empty input or unknown leading digit.
+    ///
+    /// # Errors
+    ///
+    /// `CodecError::EmptyPacket` for an empty string, `CodecError::UnknownType` for a leading
+    /// character other than `0` to `6`, and `CodecError::Malformed` for an upgrade (`5`) or
+    /// noop (`6`) packet that carries a payload.
     pub fn decode(raw: &str) -> Result<Self, CodecError> {
         let mut chars = raw.chars();
         let head = chars.next().ok_or(CodecError::EmptyPacket)?;
@@ -187,6 +193,11 @@ pub fn encode_polling_batch(packets: &[EngineIoPacket]) -> String {
 /// Engine.IO packets. Empty input yields an empty `Vec`, which represents
 /// an empty body (treated as "client poll with no inbound data" by
 /// callers).
+///
+/// # Errors
+///
+/// The `CodecError` of `EngineIoPacket::decode` for the earliest record that it refuses, an
+/// empty record between two separators included (`CodecError::EmptyPacket`).
 pub fn decode_polling_batch(raw: &str) -> Result<Vec<EngineIoPacket>, CodecError> {
     if raw.is_empty() {
         return Ok(Vec::new());
@@ -331,6 +342,13 @@ impl SocketIoPacket {
     /// packet (i.e. without the leading `4`), as the reference's
     /// `decodeString` reads it (bsv-rs#110): the namespace, the id on every
     /// type, the payload judged by `isPayloadValid` (`invalid payload`).
+    ///
+    /// # Errors
+    ///
+    /// `CodecError::EmptyPacket` for an empty string, `CodecError::UnknownType` for a type
+    /// other than `0` to `4`, and `CodecError::Malformed` for an ack id that is not a number or
+    /// passes `u64::MAX`, a payload that is not JSON or fails `isPayloadValid`, an EVENT or ACK
+    /// with no payload, or an ACK with no ack id.
     pub fn decode(raw: &str) -> Result<Self, CodecError> {
         let mut chars = raw.chars();
         let type_ch = chars.next().ok_or(CodecError::EmptyPacket)?;
@@ -395,6 +413,11 @@ fn carried_array(data: Option<Value>, kind: &str) -> Result<Vec<Value>, CodecErr
 /// whose objects sort their keys; a BRC-103 certificateRequest or
 /// certificateResponse is signed over the text as transmitted (#280), so
 /// the transport reads an `authMessage` argument from its text here.
+///
+/// # Errors
+///
+/// `CodecError::EmptyPacket` for an empty string, and `CodecError::Malformed` when the type
+/// is not EVENT (`2`) or ACK (`3`) or the text after the namespace and id is not a JSON array.
 pub fn decode_event_args_text(raw: &str) -> Result<Vec<Box<RawValue>>, CodecError> {
     match raw.as_bytes().first() {
         None => return Err(CodecError::EmptyPacket),

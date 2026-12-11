@@ -13,6 +13,14 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     /// * `requested` - Certificate requirements
     /// * `identity_key` - Peer's identity key or session nonce
     /// * `max_wait_time` - Maximum time to wait (milliseconds)
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` for a malformed `requested`, refused before any session or
+    /// signature; the errors of `get_authenticated_session` when no session is ready;
+    /// `Error::CryptoError` for a failed draw of the message nonce; a wallet error from
+    /// `get_public_key` or `create_signature` is returned as it came; `Error::AuthError`
+    /// when the peer has been dropped; the transport's own error from `send` as it came.
     pub async fn request_certificates(
         &self,
         requested: RequestedCertificateSet,
@@ -43,6 +51,14 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     /// # Arguments
     /// * `verifier_identity_key` - Verifier's identity key (hex)
     /// * `certificates` - Certificates to send
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` for more than 100 certificates, refused before any session
+    /// or wallet work, for no session with `verifier_identity_key`, and when the peer
+    /// has been dropped; `Error::CryptoError` for a failed draw of the message nonce; a
+    /// wallet error from `get_public_key` or `create_signature` is returned as it came;
+    /// the transport's own error from `send` as it came.
     pub async fn send_certificate_response(
         &self,
         verifier_identity_key: &str,

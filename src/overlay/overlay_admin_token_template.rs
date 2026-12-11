@@ -78,6 +78,13 @@ impl OverlayAdminTokenData {
 /// The decoded token data, or `Error::OverlayError` in the reference's
 /// words if the script is not a canonical advertisement.
 ///
+/// # Errors
+///
+/// `Error::OverlayError` in the reference's words when the script is not a
+/// canonical five-field advertisement or a field fails its check;
+/// `Error::ScriptResourceLimit` when reading its chunks passes the PushDrop
+/// decoder's chunk ceiling.
+///
 /// # Example
 ///
 /// ```rust,ignore
@@ -106,7 +113,12 @@ pub fn decode_overlay_admin_token(script: &LockingScript) -> Result<OverlayAdmin
 ///
 /// # Errors
 ///
-/// `Error::OverlayError` in the reference's words.
+/// `Error::OverlayError` in the reference's words when the script is not a
+/// canonical five-field advertisement, a field fails its check, the protocol is
+/// not `expected`, the signature does not verify or the locking key is not the
+/// identity key's child; `Error::ScriptResourceLimit` when reading its chunks
+/// passes the PushDrop decoder's chunk ceiling; the key derivation's error as it
+/// came.
 pub fn decode_and_verify_overlay_admin_token(
     script: &LockingScript,
     expected: Option<Protocol>,
