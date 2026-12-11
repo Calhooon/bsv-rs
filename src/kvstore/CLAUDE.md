@@ -19,7 +19,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `options.rs` | `KVStoreGetOptions`, `KVStoreSetOptions`, `KVStoreRemoveOptions`, moved from `types.rs` by #843d8c for its line ceiling and re-exported there; each `#[non_exhaustive]`, built by `new()`/`default()` and the setters it had |
 | `local.rs` | LocalKVStore with single-attempt mutations; tests in local_tests.rs |
 | `global.rs` | GlobalKVStore implementation with SyncHistorian history building; `set` refuses an empty value (`KvStoreInvalidValue`), and a key, value or tags its reader would refuse (`token_validation::writable`), before the wallet is asked; the broadcaster it builds for itself is handed the store's resolver (#815) |
-| `global_query.rs` | The store's overlay read, moved whole from `global.rs` for its line ceiling: `query_overlay` (the `ls_kvstore` lookup, each output's subject read under the configured parse budget, its signature verified, interpreted and filtered) and `build_entry_history` (the `SyncHistorian` walk of an entry's ancestry); each `pub(super)`, the one change the move makes; the walk over a lookup's outputs is the private `push_entries`, with `entry_context` and `entry_token` beside it (#1326) |
+| `global_query.rs` | The store's overlay read, moved whole from `global.rs` for its line ceiling: `query_overlay` (the `ls_kvstore` lookup, each output's subject read under the configured parse budget, its signature verified, interpreted and filtered) and `build_entry_history` (the `SyncHistorian` walk of an entry's ancestry, each ancestor read through the full token check `interpret_script` so its value is held to the read rule); each `pub(super)`, the one change the move makes; the walk over a lookup's outputs is the private `push_entries`, with `entry_context` and `entry_token` beside it (#1326) |
 | `bound.rs`, `bound/action.rs`, `bound/checks.rs` | Shared owned create/sign boundary: request and signer binding, result validation, carried options and abort (#341/#342) |
 | `global_actions.rs` | #343: exact authenticated namespace, merged token BEEF, reference writer; #340: one replacement script and fresh selection on each shared-rule retry; #816: the token locked through `PushDrop::lock_with_wallet`, the key asked and read before the signature (`GlobalKVStore.ts:298-304`) |
 | `local_actions.rs` | #343: replace/remove every listed token; #340: one attempt per removal batch; #478: reference descriptions and unique-token result; #479: refuse an empty page under a positive total; #483: cap at two rounds (at most three listings and two spends for any wallet), with the shrinking guard beneath (one current token per key plus one written during the first round); #479 and #483 both stated reference divergences |
@@ -38,7 +38,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `local_outpoint_tests.rs` | Recorded one-satoshi search: nonzero index, no match and two matches (#478) |
 | `bound/checks_held_output_1180_tests.rs` | An input holding its spent output aside is valued by it at the bound action's input value (#1180) |
 | `token_spends_held_output_1180_tests.rs` | A token spend over an input holding its spent output aside signs as the input linked to its source (#1180) |
-| `local_list.rs` | Existing convenience listing, separated to keep functions below the size limit |
+| `local_list.rs` | Convenience listing, separated to keep functions below the size limit; it reads the store's own two-field token (the value then the signature, the key the output's one tag, the shape `create_locking_script` writes and the single-key read reads), taking the token's script from the listed output when the wallet sends one and otherwise from the one aggregated entire-transactions BEEF (`lookup::source_output`), as the single-key read reads it, so a wallet answering entire transactions is listed; and holds each listed value to the same validity rule the single-key read holds (`lookup::validated_value`: strict UTF-8 text of 1 byte to 1 MiB, one leading byte-order mark dropped, the reference's `validateKVStoreValue(toUTF8Strict(..))`), skipping an output whose value it refuses as it already skips one whose script, fields or key it cannot read. A parse-budget decline reading that aggregated BEEF is the listing's error (`Error::is_decline`), as the single-key read answers it; the BEEF is read once, only when a listed output carries no script of its own, so a decline there would leave every script-less output out, and answering with them missing would read the decline as absent. The global store's listing reads a separate BEEF per output and skips one output on its own decline (`global_query.rs`, the per-output form of `Error::read_or_skip`) |
 
 ## Key Exports
 
@@ -271,8 +271,8 @@ leading `null` in `KVStore tag has an invalid length`, the head's reading).
 Since #454 the local store writes the reference's two-field layout: value
 and its signature, in a canonical PushDrop under `Protocol(Counterparty, name)`
 with key ID equal to the key and counterparty self. Wallet metadata carries
-`[key]` for lookup. The convenience `list` still uses the public token
-interpreter and does not list these local tokens, a pre-existing behavior.
+`[key]` for lookup. The convenience `list` reads these local tokens, the key
+the output's one tag, each value held to the single-key read's rule (#1601).
 Payload tags belong to the public five/six-field token, not wallet metadata.
 
 ## Configuration
