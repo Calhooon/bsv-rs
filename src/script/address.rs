@@ -64,6 +64,15 @@ impl Address {
     ///
     /// The parsed Address, or an error if the string is invalid.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` or `Error::InvalidChecksum` when the text is not
+    /// Base58Check, as [`from_base58_check`] refuses it;
+    /// `Error::InvalidAddress` for a version prefix that is not one byte;
+    /// `Error::UnsupportedAddress` for a prefix other than mainnet `0x00` or
+    /// testnet `0x6f`; and `Error::InvalidAddressLength` for a payload that is
+    /// not 20 bytes.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -113,6 +122,10 @@ impl Address {
     ///
     /// The Address, or an error if the hash is not 20 bytes.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidDataLength` when `hash` is not 20 bytes.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -157,6 +170,13 @@ impl Address {
     /// # Returns
     ///
     /// The Address.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: the hash of a public key is always 20 bytes, so the
+    /// `Error::InvalidDataLength` of
+    /// [`new_from_public_key_hash`](Self::new_from_public_key_hash) is not
+    /// reached.
     ///
     /// # Example
     ///

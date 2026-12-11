@@ -328,6 +328,11 @@ impl Transaction {
     ///
     /// Returns an error if any input is missing its source transaction, since
     /// the satoshi value cannot be determined without it.
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` for an input whose amount is not known and
+    /// when the total does not fit a `u64`.
     pub fn total_input_satoshis(&self) -> Result<u64> {
         let mut total: u64 = 0;
         for (i, input) in self.inputs().iter().enumerate() {

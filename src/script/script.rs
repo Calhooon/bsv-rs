@@ -60,6 +60,11 @@ impl Script {
 
     /// Constructs a Script instance from a hexadecimal string.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for text of odd length or with a character that is
+    /// not hexadecimal; the empty text is the empty script.
+    ///
     /// # Example
     ///
     /// ```
@@ -81,6 +86,10 @@ impl Script {
     }
 
     /// Constructs a Script instance from binary data.
+    ///
+    /// # Errors
+    ///
+    /// None: any bytes are taken as the script's source.
     ///
     /// # Example
     ///

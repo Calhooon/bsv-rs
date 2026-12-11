@@ -270,6 +270,13 @@ pub trait ScriptTemplate {
     /// # Returns
     ///
     /// The locking script, or an error if parameters are invalid.
+    ///
+    /// # Errors
+    ///
+    /// What an implementor refuses; the crate's templates return
+    /// `Error::InvalidDataLength`, `Error::InvalidPublicKey` or
+    /// `Error::CryptoError` for `params` that are not the length or the keys
+    /// the template locks to.
     fn lock(&self, params: &[u8]) -> Result<LockingScript>;
 }
 
@@ -426,6 +433,10 @@ impl std::fmt::Debug for ScriptTemplateUnlock {
 /// Helper function to create a transaction signature.
 ///
 /// Signs the sighash with the private key and returns a `TransactionSignature`.
+///
+/// # Errors
+///
+/// What [`PrivateKey::sign`] refuses.
 pub fn create_transaction_signature(
     private_key: &PrivateKey,
     sighash: &[u8; 32],

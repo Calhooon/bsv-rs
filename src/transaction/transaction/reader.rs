@@ -29,6 +29,12 @@ impl Transaction {
     /// assert!(Transaction::from_binary(&bytes).is_err());
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
+    /// other refusals of the [`Reader`]; `Error::TransactionError` for a byte
+    /// after the lock time or an output amount of 2^53 or more, as above.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Self::read_exact(bin.to_vec(), None)
     }
@@ -63,6 +69,11 @@ impl Transaction {
     /// Parses a transaction from a hex string: the text is exactly one
     /// transaction, refused as [`from_binary`](Self::from_binary) refuses
     /// bytes after it (#840).
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for text that is not hexadecimal; then what
+    /// [`from_binary`](Self::from_binary) refuses.
     pub fn from_hex(hex: &str) -> Result<Self> {
         Self::read_exact(from_hex(hex)?, Some(hex.to_lowercase()))
     }
@@ -85,6 +96,13 @@ impl Transaction {
     /// input ([`TransactionInput::source_output`]) rather than building a
     /// stand-in `source_transaction`, as the Go SDK keeps the spent output on
     /// the input.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
+    /// other refusals of the [`Reader`]; `Error::TransactionError` for a
+    /// version not followed by the EF marker, a source or output amount of 2^53
+    /// or more, or a byte after the lock time.
     pub fn from_ef(ef: &[u8]) -> Result<Self> {
         Self::read_ef(ef)
     }
@@ -98,6 +116,11 @@ impl Transaction {
     /// # Returns
     ///
     /// The parsed transaction, as [`from_ef`](Self::from_ef) reads its bytes.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for text that is not hexadecimal; then what
+    /// [`from_ef`](Self::from_ef) refuses.
     pub fn from_hex_ef(hex: &str) -> Result<Self> {
         let bin = from_hex(hex)?;
         Self::from_ef(&bin)
@@ -126,6 +149,12 @@ impl Transaction {
     /// assert_eq!(reader.remaining(), 4);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
+    /// other refusals of the [`Reader`]; `Error::TransactionError` for an
+    /// output amount of 2^53 or more.
     pub fn from_reader(reader: &mut Reader) -> Result<Self> {
         Self::read_one(reader, &mut AmountRule::Reference)
     }
@@ -203,6 +232,12 @@ impl Transaction {
     /// The script offsets for inputs and outputs. The bytes are exactly one
     /// transaction: a missing lock time or a byte after it is refused, as the
     /// reference's `parseScriptOffsets` refuses them (#840).
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
+    /// other refusals of the [`Reader`]; `Error::TransactionError` for a byte
+    /// after the lock time.
     pub fn parse_script_offsets(bin: &[u8]) -> Result<ScriptOffsets> {
         let mut reader = Reader::new(bin);
         let mut input_offsets = Vec::new();

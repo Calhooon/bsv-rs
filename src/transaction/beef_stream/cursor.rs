@@ -140,6 +140,13 @@ impl Cursor {
     /// this crate's writer never writes is refused before any use, as `BeefError("not a cursor:
     /// ...")`; past the bytes left, a retained output's script length is [`crate::Error::ReaderUnderflow`]
     /// and a held transaction's is `BeefError("not a cursor: bytes cut short")`, on every target.
+    ///
+    /// # Errors
+    ///
+    /// `Error::BeefError` (`not a cursor: ...`) for bytes this crate's writer
+    /// never writes, as above (an unknown magic, a field out of range, a held
+    /// transaction cut short, bytes after the end); `Error::ReaderUnderflow`
+    /// when the bytes end inside any other field.
     pub fn from_binary(bin: &[u8]) -> crate::Result<Self> {
         let mut r = Reader::new(bin);
         let (bsc3, bsc4, metered, bsc6) = Self::read_magic(&mut r)?;

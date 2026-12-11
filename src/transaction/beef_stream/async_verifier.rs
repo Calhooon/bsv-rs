@@ -149,6 +149,12 @@ impl AsyncStreamVerifier {
     /// the same verifier: the element it was folding and the chunk's read
     /// offset are held before the fold is awaited, so a re-drive re-folds that
     /// element and reads on, never skipping it (bsv-rs#1547).
+    ///
+    /// # Errors
+    ///
+    /// `AsyncVerifyError::Source` when the source fails and
+    /// `AsyncVerifyError::Headers` when the header lookup fails; both are
+    /// retryable, as above. Invalid bytes are a [`Verdict`], not an `Err`.
     pub async fn run<S: AsyncByteSource>(
         &mut self,
         source: &mut S,
@@ -415,6 +421,11 @@ enum Next {
 /// [`verify_stream`](super::verify_stream) over an asynchronous source and the crate's
 /// [`ChainTracker`]. A tracker that answers `false` is a root not carried; a
 /// tracker that fails is an `Err`, never an acceptance.
+///
+/// # Errors
+///
+/// As [`AsyncStreamVerifier::run`]: `AsyncVerifyError::Source` when the source
+/// fails, `AsyncVerifyError::Headers` when the tracker fails.
 pub async fn verify_stream_async<S: AsyncByteSource>(
     source: &mut S,
     tracker: &dyn ChainTracker,

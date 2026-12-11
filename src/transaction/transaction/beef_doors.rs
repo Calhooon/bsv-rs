@@ -50,6 +50,13 @@ impl Transaction {
     /// # Returns
     ///
     /// The parsed transaction.
+    ///
+    /// # Errors
+    ///
+    /// What [`Beef::from_binary`] refuses; `Error::BeefResourceLimit` when
+    /// linking the target's ancestry passes the default bound;
+    /// `Error::TransactionError` when the BEEF holds no entry or holds no
+    /// transaction of the target's txid (a txid-only entry among them).
     pub fn from_beef(beef: &[u8], txid: Option<Txid>) -> Result<Self> {
         Self::from_beef_with_limits(beef, txid, &BeefLinkLimits::default())
     }
@@ -67,7 +74,10 @@ impl Transaction {
     /// #843b, as [`from_beef`](Self::from_beef)'s is; with no txid the last
     /// entry of a non-Atomic BEEF is not guaranteed to be the dependency sink
     /// (bsv-rs#240, see [`from_beef`](Self::from_beef)).
-    #[allow(clippy::missing_errors_doc)] // as `from_beef`, its sibling
+    ///
+    /// # Errors
+    ///
+    /// As [`from_beef`](Self::from_beef), the bound being `limits`.
     pub fn from_beef_with_limits(
         beef: &[u8],
         txid: Option<Txid>,
@@ -119,6 +129,14 @@ impl Transaction {
     /// It does not judge BRC-95's atomic rule on the subject's graph (an entry
     /// the subject does not reach is not refused here): that rule is the
     /// readers', [`Beef::verify_valid`] and the streaming reader's.
+    ///
+    /// # Errors
+    ///
+    /// What [`Beef::from_binary`] refuses; `Error::TransactionError` for a BEEF
+    /// with no atomic prefix (`Not an Atomic BEEF format`) or whose subject is
+    /// not held as a transaction (`Atomic transaction not found`);
+    /// `Error::BeefResourceLimit` when linking the subject's ancestry passes
+    /// the default bound.
     pub fn from_atomic_beef(beef: &[u8]) -> Result<Self> {
         Self::from_atomic_beef_with_limits(beef, &BeefLinkLimits::default())
     }
@@ -126,7 +144,11 @@ impl Transaction {
     /// As [`from_atomic_beef`](Self::from_atomic_beef), but with an explicit
     /// [`BeefLinkLimits`]; see
     /// [`from_beef_with_limits`](Self::from_beef_with_limits) for the #749 bound.
-    #[allow(clippy::missing_errors_doc)] // as `from_atomic_beef`, its sibling
+    ///
+    /// # Errors
+    ///
+    /// As [`from_atomic_beef`](Self::from_atomic_beef), the bound being
+    /// `limits`.
     pub fn from_atomic_beef_with_limits(beef: &[u8], limits: &BeefLinkLimits) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;
 
@@ -154,7 +176,10 @@ impl Transaction {
     /// caveat: the last entry of a non-Atomic BEEF is not guaranteed to be the
     /// dependency sink (bsv-rs#240); name the txid or use Atomic BEEF, and see
     /// [`Beef::last_entry_spend`](crate::transaction::Beef::last_entry_spend).
-    #[allow(clippy::missing_errors_doc)] // as `from_beef`, its sibling
+    ///
+    /// # Errors
+    ///
+    /// As [`from_beef`](Self::from_beef), but no bound: nothing is linked.
     pub fn from_beef_subject(beef: &[u8], txid: Option<Txid>) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;
         let target = match txid {

@@ -48,6 +48,13 @@ impl Beef {
     ///
     /// The subject is a [`Txid`] since #843b (`beef.to_binary_atomic(tx.txid())`),
     /// its 32 wire bytes the prefix written; a text until then.
+    ///
+    /// # Errors
+    ///
+    /// `Error::BeefError` (`<txid> does not exist in this Beef`) when no entry
+    /// holds `txid`; and what [`to_binary`](Self::to_binary) refuses, judged on
+    /// the closure written, but the refusal of an output of 2^53 or more, which
+    /// is judged over every held transaction before the subject is looked for.
     pub fn to_binary_atomic(&mut self, txid: Txid) -> Result<Vec<u8>> {
         self.atomic_bytes(txid, false)
     }

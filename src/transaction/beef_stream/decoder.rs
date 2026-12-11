@@ -93,20 +93,19 @@ impl BeefDecoder {
         self.frame.phase != Phase::Head
     }
 
-    /// Reads from `input` until one element is complete, the frame is
-    /// complete or the input is used up, and advances `input` past what it
-    /// read.
+    /// Reads from `input` until one element is complete, the frame is complete or the input is
+    /// used up, and advances `input` past what it read.
     ///
-    /// Terminal once it refuses: after a call returns [`Err`], every later
-    /// `next` or [`finish`](Self::finish) answers that same refusal and reads
-    /// no more of `input`.
-    ///
-    /// A [`Element::Tx`] of the length that collides with a merkle inner node
-    /// (CVE-2017-12842) answers `bump_index: None`, as an entry with no proof
-    /// does: the ambiguous-length rule is applied at the element, so a caller
-    /// that reads the decoded element to decide "proven" is right with no
-    /// change of its own. The crate's own verifiers fold the as-written index
+    /// A [`Element::Tx`] of the length that collides with a merkle inner node (CVE-2017-12842)
+    /// answers `bump_index: None`, as an entry with no proof does: the ambiguous-length rule is
+    /// applied at the element, so a caller that reads the decoded element to decide "proven" is
+    /// right with no change of its own. The crate's own verifiers fold the as-written index
     /// through `next_raw`.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] at the earliest invalid byte. Terminal once it refuses: every later `next` or
+    /// [`finish`](Self::finish) answers that same refusal and reads no more of `input`.
     pub fn next(&mut self, input: &mut &[u8]) -> Result<Step, Refusal> {
         match self.next_raw(input)? {
             Step::Element(element) => Ok(Step::Element(element_through_rule(element))),
@@ -131,11 +130,12 @@ impl BeefDecoder {
         Ok(step)
     }
 
-    /// The stream has ended: the frame is complete, or the refusal names the
-    /// field the bytes ran out in. A refusal is kept, this call's own
-    /// included: once a call has refused, this and every later `next` answer
-    /// that same refusal. Call `finish` once the source has ended: a `finish`
-    /// before then that refuses ends the decoder too.
+    /// The stream has ended: `Ok` when the frame is complete. Call it once the source has ended.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] naming the field the bytes ran out in, or an earlier call's. Kept, this call's
+    /// own included, a `finish` before the source's end among them: every later call answers it.
     pub fn finish(&mut self) -> Result<(), Refusal> {
         self.if_refused()?;
         loop {

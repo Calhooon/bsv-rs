@@ -240,6 +240,11 @@ impl TransactionInput {
     ///
     /// Used for transaction serialization where the TXID is stored in
     /// internal byte order (reversed from display order).
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` when the input holds neither a source txid nor
+    /// a source transaction.
     pub fn get_source_txid_bytes(&self) -> crate::Result<[u8; 32]> {
         if let Some(txid) = self.source_txid {
             return Ok(*txid.as_wire_bytes());

@@ -417,6 +417,11 @@ impl Beef {
     ///
     /// A byte after the frame (NL-8 W3) is refused by [`from_binary`](Self::from_binary)
     /// before this runs.
+    ///
+    /// # Errors
+    ///
+    /// The [`Kind`] of the rule the BEEF breaks, as the list above gives each;
+    /// the atomic rule is answered after every other passes.
     #[allow(
         clippy::disallowed_types,
         reason = "a public shape released on the standard hasher"
@@ -606,11 +611,22 @@ impl Beef {
     /// refuses it: the error names its offset and `TrailingBytes`
     /// (bsv-stack-lean NL-8 W3). [`from_reader`](Self::from_reader) reads a
     /// BEEF out of a longer stream and leaves what follows to its caller.
+    ///
+    /// # Errors
+    ///
+    /// `Error::BeefError`, in the stream's words (`invalid BEEF at byte N:
+    /// Reason`), for bytes the streaming reader refuses, a byte after the frame
+    /// (`TrailingBytes`) among them.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Ok(Self::collect(bin, AfterFrame::Refuse)?.0)
     }
 
     /// Parses a BEEF from a hex string.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for text that is not hexadecimal; then what
+    /// [`from_binary`](Self::from_binary) refuses.
     pub fn from_hex(hex: &str) -> Result<Self> {
         Self::from_binary(&from_hex(hex)?)
     }
@@ -618,6 +634,12 @@ impl Beef {
     /// Parses a BEEF from a Reader: [`from_binary`](Self::from_binary) on
     /// the frame at the reader's position, the reader left after it. A
     /// refusal's offset counts from the frame's leading byte.
+    ///
+    /// # Errors
+    ///
+    /// `Error::BeefError`, as [`from_binary`](Self::from_binary) refuses the
+    /// frame, but for bytes after it, which are left unread; the reader does
+    /// not move.
     pub fn from_reader(reader: &mut Reader) -> Result<Self> {
         let (beef, used) = Self::collect(reader.clone().read_remaining(), AfterFrame::Leave)?;
         reader.read_bytes(used)?;

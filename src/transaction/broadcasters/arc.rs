@@ -497,6 +497,10 @@ impl ArcBroadcaster {
     /// it is buffered. Zero, and a value above JavaScript's maximum safe
     /// integer (2^53 - 1), are refused as [`crate::Error::TransactionError`], as
     /// the reference's http client throws `RangeError`.
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` for zero or a value above 2^53 - 1.
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self> {
         self.max_response_bytes =

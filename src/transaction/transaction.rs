@@ -295,6 +295,19 @@ impl Transaction {
     /// sets its own policy value; `None` keeps the reference's behavior.
     /// This counter cannot interrupt one arithmetic opcode; an elapsed-time
     /// bound must be external (#378).
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` for each refusal listed above, for a merkle
+    /// path the tracker does not accept (`Invalid merkle path for transaction
+    /// <txid>`), for a fee below the fee model's (`Fee is too low`) and for an
+    /// invalid script; a fee model's error as it returns it; a tracker's error
+    /// as `From<ChainTrackerError>` carries it; `Error::MerklePathError` for a
+    /// merkle path [`MerklePath::compute_root`](super::MerklePath::compute_root)
+    /// refuses for its transaction's txid (one that does not hold it, does not
+    /// climb to a root, or has a step that reads as a transaction);
+    /// `Error::ScriptEvaluationDeclined` for a script stopped at the memory
+    /// budget or by the allocator.
     pub async fn verify(
         &self,
         chain_tracker: &dyn super::ChainTracker,

@@ -93,6 +93,10 @@ impl P2PK {
     }
 
     /// Signs with a precomputed sighash.
+    ///
+    /// # Errors
+    ///
+    /// What [`PrivateKey::sign`] refuses.
     pub fn sign_with_sighash(
         private_key: &PrivateKey,
         sighash: &[u8; 32],

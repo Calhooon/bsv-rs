@@ -226,6 +226,14 @@ impl PushDrop {
     /// pushes (`OP_RESERVED` `00`), until the *next* chunk is a DROP or
     /// 2DROP, so a trailing DROP alone is one empty field.
     ///
+    /// # Errors
+    ///
+    /// `Error::ScriptResourceLimit` when the script's chunks pass the default
+    /// chunk ceiling; `Error::ScriptParseError` for a script that is not a
+    /// PushDrop in either lock position (too short, no key where one is
+    /// expected, or no `OP_CHECKSIG` beside the key); and
+    /// `Error::InvalidPublicKey` when the key's bytes are not a public key.
+    ///
     /// # Example
     ///
     /// ```rust,ignore
@@ -438,6 +446,10 @@ impl PushDrop {
     /// # Returns
     ///
     /// The unlocking script, or an error if signing fails.
+    ///
+    /// # Errors
+    ///
+    /// What [`PrivateKey::sign`] refuses.
     ///
     /// # Example
     ///

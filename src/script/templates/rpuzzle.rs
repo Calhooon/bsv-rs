@@ -178,6 +178,10 @@ impl RPuzzle {
     /// # Returns
     ///
     /// The R value as 32 bytes (big-endian)
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` when `k` is zero or not below the curve's order.
     pub fn compute_r_from_k(k: &BigNumber) -> Result<[u8; 32]> {
         // k's bytes are the nonce, wiped when dropped (#912).
         let k_bytes = Zeroizing::new(k.to_bytes_be(32));
@@ -276,6 +280,11 @@ impl RPuzzle {
     /// # Returns
     ///
     /// The unlocking script.
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` when `k` is zero or not below the curve's order, or
+    /// when no signature can be formed with it (a zero `r` or `s`).
     pub fn sign_with_sighash(
         k: &BigNumber,
         private_key: &PrivateKey,

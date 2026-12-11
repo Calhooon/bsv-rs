@@ -11,6 +11,14 @@ use crate::Result;
 impl Script {
     /// Constructs a Script instance from an ASM (Assembly) formatted string.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for a data token, or the data of an `OP_PUSHDATA1`,
+    /// `OP_PUSHDATA2` or `OP_PUSHDATA4`, that is not hexadecimal;
+    /// `Error::ScriptParseError` for a `0x` token that is not the last token or
+    /// does not follow a bare `OP_RETURN`, and `Error::InvalidHex` when its
+    /// bytes are not hexadecimal.
+    ///
     /// # Example
     ///
     /// ```

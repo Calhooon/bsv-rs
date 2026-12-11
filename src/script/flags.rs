@@ -436,6 +436,11 @@ impl ScriptFlags {
 
     /// A word from the reference's `uint32_t`; a bit this crate does not know
     /// (11, 12, 17, 22 and above) is refused rather than ignored.
+    ///
+    /// # Errors
+    ///
+    /// `ScriptFlagsError::UnknownBits`, carrying the unknown bits, when `bits`
+    /// sets a bit this crate does not know.
     pub fn from_bits(bits: u32) -> Result<Self, ScriptFlagsError> {
         let unknown = bits & !Self::KNOWN;
         if unknown != 0 {
@@ -452,6 +457,11 @@ impl ScriptFlags {
     /// `UTXO_AFTER_CHRONICLE`; `NONE` adds nothing), the vocabulary of the
     /// node's RPC and of the TypeScript SDK's `verifyFlags`. Whitespace around
     /// a name is ignored; an unknown name is refused.
+    ///
+    /// # Errors
+    ///
+    /// `ScriptFlagsError::UnknownName` for a name, after trimming, that is not
+    /// one of the names above; an empty name and `NONE` are skipped.
     pub fn from_names<'a>(
         names: impl IntoIterator<Item = &'a str>,
     ) -> Result<Self, ScriptFlagsError> {
@@ -514,6 +524,11 @@ impl ScriptFlags {
     ///
     /// [`Spend::validate`](super::Spend::validate) runs this check first and
     /// reports a failure as a script evaluation error, as the reference does.
+    ///
+    /// # Errors
+    ///
+    /// `ScriptFlagsError::NotApplicable`, with the reason as its text, for each
+    /// case listed above.
     pub fn check(self) -> Result<(), ScriptFlagsError> {
         if !self.contains(Self::SIGHASH_FORKID) {
             return Err(ScriptFlagsError::NotApplicable(
