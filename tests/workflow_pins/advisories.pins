@@ -1,0 +1,15 @@
+# The pins of `.github/workflows/advisories.yml`, read by `tests/arch_workflow_pinned_sets_1034.rs` (#1034):
+# one row a line, its set, the key's path and its value, the two texts JSON strings. A change of
+# the workflow that moves a row edits this file in the same commit, where a reviewer reads it.
+GROUPS "concurrency/cancel-in-progress" "false"
+GROUPS "concurrency/group" "advisories"
+TRIGGERS "on" "schedule"
+TRIGGERS "on" "workflow_dispatch"
+PERMISSIONS "jobs/advisories/permissions/contents" "read"
+PERMISSIONS "jobs/advisories/permissions/issues" "write"
+PERMISSIONS "permissions" "{}"
+EXPRESSIONS "jobs/advisories/name" "${{ matrix.line }}"
+EXPRESSIONS "jobs/advisories/steps/[0]/with/ref" "${{ matrix.line }}"
+EXPRESSIONS "jobs/advisories/steps/[5]/env/GH_TOKEN" "${{ github.token }}"
+EXPRESSIONS "jobs/advisories/steps/[5]/env/LINE" "${{ matrix.line }}"
+HOLDERS "jobs/advisories" "831604e9c38f9a15"

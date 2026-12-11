@@ -1,0 +1,13 @@
+# The pins of `.github/workflows/codeql-rust.yml`, read by `tests/arch_workflow_pinned_sets_1034.rs` (#1034):
+# one row a line, its set, the key's path and its value, the two texts JSON strings. A change of
+# the workflow that moves a row edits this file in the same commit, where a reviewer reads it.
+GROUPS "concurrency/cancel-in-progress" "false"
+GROUPS "concurrency/group" "codeql-rust-${{ github.ref }}"
+TRIGGERS "on" "schedule"
+TRIGGERS "on" "workflow_dispatch"
+PERMISSIONS "jobs/analyze/permissions/contents" "read"
+PERMISSIONS "jobs/analyze/permissions/security-events" "write"
+PERMISSIONS "permissions/contents" "read"
+EXPRESSIONS "concurrency/group" "${{ github.ref }}"
+EXPRESSIONS "jobs/analyze/steps/[2]/with/output" "${{ runner.temp }}"
+EXPRESSIONS "jobs/analyze/steps/[3]/with/path" "${{ runner.temp }}"
