@@ -5,6 +5,7 @@ use super::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::bsv::TransactionSignature;
     use crate::primitives::ec::PrivateKey;
 
     #[test]

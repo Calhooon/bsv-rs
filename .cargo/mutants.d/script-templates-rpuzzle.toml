@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/templates/rpuzzle.rs:371:34, `<` to `<=` (#603, PR #615). The comparison bounds a
+  # src/script/templates/rpuzzle.rs:363:34, `<` to `<=` (#603, PR #615). The comparison bounds a
   # direct push against OP_PUSHDATA1 (76 bytes): at the one length where the two branches differ,
   # 76, both write the opcode byte 0x4c (bitcoin-sv v1.2.3 script.h:106-113 and
   # interpreter.cpp:344-351; bsv-script-lean lean/BsvScript/Sighash.lean:277-281 and
@@ -10,5 +10,5 @@ exclude_re = [
   # tests/vectors/rpuzzle_lock_and_spend_603.json). Three reads: the cold read (0.86), the
   # adversarial read with every length 0 to 80 and the PUSHDATA edges probed (0.98), the rule
   # read (0.97).
-  '^src/script/templates/rpuzzle\.rs:371:34: replace < with <= in <impl ScriptTemplate for RPuzzle>::lock$',
+  '^src/script/templates/rpuzzle\.rs:363:34: replace < with <= in <impl ScriptTemplate for RPuzzle>::lock$',
 ]

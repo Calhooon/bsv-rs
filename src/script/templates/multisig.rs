@@ -175,18 +175,7 @@ impl Multisig {
         ScriptTemplateUnlock::new(
             move |context: &SigningContext| {
                 let sighash = context.compute_sighash(scope)?;
-
-                let mut script = Script::new();
-                // OP_0 dummy element (required by OP_CHECKMULTISIG off-by-one bug)
-                script.write_opcode(OP_0);
-
-                for key in &keys {
-                    let signature = key.sign(&sighash)?;
-                    let tx_sig = TransactionSignature::new(signature, scope);
-                    script.write_bin(&tx_sig.to_checksig_format());
-                }
-
-                Ok(UnlockingScript::from_script(script))
+                sign_sighash_each(&keys, &sighash, scope)
             },
             move || {
                 // OP_0 (1 byte) + M signatures (1 push + 72 DER max + 1 sighash each)
@@ -214,19 +203,29 @@ impl Multisig {
         anyone_can_pay: bool,
     ) -> Result<UnlockingScript> {
         let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        let mut script = Script::new();
-        // OP_0 dummy element
-        script.write_opcode(OP_0);
-
-        for key in signers {
-            let signature = key.sign(sighash)?;
-            let tx_sig = TransactionSignature::new(signature, scope);
-            script.write_bin(&tx_sig.to_checksig_format());
-        }
-
-        Ok(UnlockingScript::from_script(script))
+        sign_sighash_each(signers, sighash, scope)
     }
+}
+
+/// Signs `sighash` with each of `signers` in order under `scope` and writes
+/// the `OP_0` dummy element, then the signatures: the one signing step of the
+/// template's two doors.
+fn sign_sighash_each(
+    signers: &[PrivateKey],
+    sighash: &[u8; 32],
+    scope: u32,
+) -> Result<UnlockingScript> {
+    let mut script = Script::new();
+    // OP_0 dummy element (required by OP_CHECKMULTISIG off-by-one bug)
+    script.write_opcode(OP_0);
+
+    for key in signers {
+        let signature = key.sign(sighash)?;
+        let tx_sig = TransactionSignature::new(signature, scope);
+        script.write_bin(&tx_sig.to_checksig_format());
+    }
+
+    Ok(UnlockingScript::from_script(script))
 }
 
 impl ScriptTemplate for Multisig {

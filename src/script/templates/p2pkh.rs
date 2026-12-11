@@ -37,14 +37,13 @@
 //! ```
 
 use crate::error::Error;
-use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::PrivateKey;
 use crate::primitives::encoding::from_base58_check;
 use crate::script::op::*;
 use crate::script::template::{
-    compute_sighash_scope, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext,
+    build_p2pkh_unlocking_script, ScriptTemplate, ScriptTemplateUnlock, SignOutputs,
 };
-use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
+use crate::script::{LockingScript, ScriptChunk, UnlockingScript};
 use crate::Result;
 
 /// P2PKH (Pay-to-Public-Key-Hash) script template.
@@ -162,32 +161,14 @@ impl P2PKH {
         sign_outputs: SignOutputs,
         anyone_can_pay: bool,
     ) -> ScriptTemplateUnlock {
-        let key = private_key.clone();
-        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        ScriptTemplateUnlock::new(
-            move |context: &SigningContext| {
-                // Compute the sighash
-                let sighash = context.compute_sighash(scope)?;
-
-                // Sign the sighash
-                let signature = key.sign(&sighash)?;
-                let tx_sig = TransactionSignature::new(signature, scope);
-
-                // Build the unlocking script
-                let sig_bytes = tx_sig.to_checksig_format();
-                let pubkey_bytes = key.public_key().to_compressed();
-
-                let mut script = Script::new();
-                script.write_bin(&sig_bytes).write_bin(&pubkey_bytes);
-
-                Ok(UnlockingScript::from_script(script))
-            },
-            || {
-                // Estimate length: signature (1 push + 73 bytes max) + pubkey (1 push + 33 bytes)
-                // = 1 + 73 + 1 + 33 = 108 bytes
-                108
-            },
+        // Estimate length: signature (1 push + 73 bytes max) + pubkey (1 push + 33 bytes)
+        // = 1 + 73 + 1 + 33 = 108 bytes
+        super::key_unlock(
+            private_key,
+            sign_outputs,
+            anyone_can_pay,
+            build_p2pkh_unlocking_script,
+            || 108,
         )
     }
 
@@ -216,20 +197,13 @@ impl P2PKH {
         sign_outputs: SignOutputs,
         anyone_can_pay: bool,
     ) -> Result<UnlockingScript> {
-        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        // Sign the sighash
-        let signature = private_key.sign(sighash)?;
-        let tx_sig = TransactionSignature::new(signature, scope);
-
-        // Build the unlocking script
-        let sig_bytes = tx_sig.to_checksig_format();
-        let pubkey_bytes = private_key.public_key().to_compressed();
-
-        let mut script = Script::new();
-        script.write_bin(&sig_bytes).write_bin(&pubkey_bytes);
-
-        Ok(UnlockingScript::from_script(script))
+        super::key_sign_with_sighash(
+            private_key,
+            sighash,
+            sign_outputs,
+            anyone_can_pay,
+            build_p2pkh_unlocking_script,
+        )
     }
 }
 
@@ -282,6 +256,7 @@ impl ScriptTemplate for P2PKH {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::bsv::TransactionSignature;
 
     #[test]
     fn test_p2pkh_lock_from_pubkey_hash() {
