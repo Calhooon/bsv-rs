@@ -636,7 +636,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 100] = [
+const TRIGGERS: [(&str, &str, &str); 103] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -693,6 +693,21 @@ const TRIGGERS: [(&str, &str, &str); 100] = [
     ("docs.yml", "on", "workflow_dispatch"),
     ("features.yml", "on", "workflow_call"),
     ("features.yml", "on", "workflow_dispatch"),
+    (
+        "features.yml",
+        "on/workflow_dispatch/inputs/jobs/default",
+        "",
+    ),
+    (
+        "features.yml",
+        "on/workflow_dispatch/inputs/jobs/required",
+        "false",
+    ),
+    (
+        "features.yml",
+        "on/workflow_dispatch/inputs/jobs/type",
+        "string",
+    ),
     ("front-pages.yml", "on", "workflow_dispatch"),
     (
         "front-pages.yml",
@@ -1200,7 +1215,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 641] = [
+static EXPRESSIONS: [(&str, &str, &str); 656] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1430,13 +1445,28 @@ static EXPRESSIONS: [(&str, &str, &str); 641] = [
     ("docs.yml", "jobs/doc-error-numbers/steps/[1]/with/toolchain", "${{ env.DOC_TOOLCHAIN }}"),
     ("features.yml", "concurrency/group", "${{ github.event_name }}"),
     ("features.yml", "concurrency/group", "${{ github.ref }}"),
+    ("features.yml", "jobs/features/if", "contains(fromJSON(needs.select.outputs.jobs), 'features')"),
+    ("features.yml", "jobs/features/steps/[4]/with/save-if", "${{ github.ref == 'refs/heads/main' }}"),
+    ("features.yml", "jobs/select/outputs/jobs", "${{ steps.select.outputs.jobs }}"),
+    ("features.yml", "jobs/select/steps/[0]/env/REQUESTED", "${{ github.event_name == 'workflow_dispatch' && inputs.jobs || '' }}"),
+    ("features.yml", "jobs/tests-32-bit/if", "contains(fromJSON(needs.select.outputs.jobs), 'tests-32-bit')"),
+    ("features.yml", "jobs/tests-32-bit/steps/[5]/with/save-if", "${{ github.ref == 'refs/heads/main' }}"),
     ("features.yml", "jobs/tests-a8-numbers/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/tests-a8-numbers/env/BSV_NODE_DIR", "${{ github.workspace }}"),
+    ("features.yml", "jobs/tests-a8-numbers/if", "contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-numbers')"),
+    ("features.yml", "jobs/tests-a8-numbers/steps/[6]/with/save-if", "${{ github.ref == 'refs/heads/main' }}"),
     ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_NODE_DIR", "${{ github.workspace }}"),
+    ("features.yml", "jobs/tests-a8-read-in-place/if", "contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-read-in-place')"),
+    ("features.yml", "jobs/tests-a8-read-in-place/steps/[6]/with/save-if", "${{ github.ref == 'refs/heads/main' }}"),
+    ("features.yml", "jobs/wasm32-combined-sizes/if", "contains(fromJSON(needs.select.outputs.jobs), 'wasm32-combined-sizes')"),
+    ("features.yml", "jobs/wasm32-combined-sizes/steps/[4]/with/save-if", "${{ github.ref == 'refs/heads/main' }}"),
     ("features.yml", "jobs/wasm32-slices/env/SLICE_NAME", "${{ matrix.consumer }}"),
+    ("features.yml", "jobs/wasm32-slices/if", "contains(fromJSON(needs.select.outputs.jobs), 'wasm32-slices')"),
     ("features.yml", "jobs/wasm32-slices/name", "${{ matrix.consumer }}"),
-    ("features.yml", "jobs/wasm32-slices/steps/[7]/with/name", "${{ matrix.consumer }}"),
+    ("features.yml", "jobs/wasm32-slices/steps/[5]/with/save-if", "${{ github.ref == 'refs/heads/main' }}"),
+    ("features.yml", "jobs/wasm32-slices/steps/[5]/with/shared-key", "${{ matrix.consumer }}"),
+    ("features.yml", "jobs/wasm32-slices/steps/[9]/with/name", "${{ matrix.consumer }}"),
     ("front-pages.yml", "concurrency/group", "${{ github.ref }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/WAIT", "${{ inputs.wait }}"),

@@ -7,9 +7,16 @@ name: Features
 # integration tests run on a 32-bit target (#96), and the same tests run with the unstable
 # `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
-# --ref <line>`) and called by release.yml on every version tag before it publishes.
+# --ref <line>`, every job; `-f jobs=tests-32-bit,tests-a8-numbers` runs the jobs it names
+# alone) and called by release.yml on every version tag before it publishes, every job.
 on:
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: "The jobs to run, by id, separated by commas or spaces (empty: every job)"
+        required: false
+        default: ""
+        type: string
   workflow_call:
 
 permissions:
@@ -25,22 +32,84 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The jobs this run runs: a dispatch's `jobs` input, read only on a dispatch of this file
+  # (a tag's call passes no input and its event is the tag's push), names job ids; empty, every
+  # job. A name that is no job of this file fails the run here, before any job starts, so a
+  # misspelt dispatch never runs nothing and reads green. `KNOWN` is every job below but this
+  # one (tests/arch_features_jobs_input.rs holds the two equal), and every job below runs only
+  # when its id is in the list this job gives
+  select:
+    name: select
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+    steps:
+      - name: Read the jobs input
+        id: select
+        env:
+          REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs || '' }}
+          KNOWN: features wasm32-slices wasm32-combined-sizes tests-32-bit tests-a8-read-in-place tests-a8-numbers
+        run: |
+          set -euo pipefail
+          words=$(printf '%s' "$REQUESTED" | tr ',\r\n\t' '    ')
+          read -r -a known <<< "$KNOWN"
+          read -r -a asked <<< "$words"
+          if [ "${#asked[@]}" -eq 0 ]; then
+            asked=("${known[@]}")
+          fi
+          for name in "${asked[@]}"; do
+            case " $KNOWN " in
+              *" $name "*) ;;
+              *)
+                echo "::error::\`$name\` is no job of features.yml; the jobs are: $KNOWN"
+                exit 1
+                ;;
+            esac
+          done
+          jobs=""
+          for job in "${known[@]}"; do
+            for name in "${asked[@]}"; do
+              if [ "$name" = "$job" ]; then
+                jobs="$jobs${jobs:+,}\"$job\""
+                break
+              fi
+            done
+          done
+          echo "jobs=[$jobs]" >> "$GITHUB_OUTPUT"
+          echo "the jobs this run runs: [$jobs]"
+
   # Each feature must build without dev-dependency feature unification (#80).
   features:
     name: features
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.jobs), 'features')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-features" >> "$GITHUB_ENV"
+      - name: Put build output where the cache keeps it
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
+
+      # The dependencies' build, in the form of ci.yml's Test Suite: the lockfile resolved first
+      # (none is tracked) so the key holds it, a key of this job's own, restored on every run
+      # and saved from `main` alone (the weekly run's dispatch and one by hand), so a dispatch on
+      # a branch and a tag's call read `main`'s cache and write none
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Cache the dependencies' build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: features-features
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build cargo-hack 0.6.45 from source
         env:
@@ -96,6 +165,8 @@ jobs:
   # features
   wasm32-slices:
     name: wasm32 (${{ matrix.consumer }})
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.jobs), 'wasm32-slices')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -113,14 +184,25 @@ jobs:
           features=$(python3 -B .github/scripts/wasm_sizes.py features "$SLICE_NAME")
           echo "SLICE_FEATURES=$features" >> "$GITHUB_ENV"
 
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-wasm32" >> "$GITHUB_ENV"
+      - name: Put build output where the cache keeps it
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
+
+      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Cache the dependencies' build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: features-wasm32-${{ matrix.consumer }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build the library slice
         run: cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
@@ -151,14 +233,16 @@ jobs:
   # door it exports is reached and none panics on its input.
   wasm32-combined-sizes:
     name: wasm32 (combined) sizes
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.jobs), 'wasm32-combined-sizes')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-wasm32" >> "$GITHUB_ENV"
+      - name: Put build output where the cache keeps it
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -166,6 +250,17 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
+
+      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Cache the dependencies' build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: features-wasm32-combined-sizes
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: The probe's build test
         run: |
@@ -206,6 +301,8 @@ jobs:
   # line `<test name>  # <reason>`; tests/arch_ci_32_bit_96.rs refuses a line without a reason
   tests-32-bit:
     name: tests (32-bit)
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-32-bit')
     runs-on: ubuntu-latest
     # The job took about seventeen minutes on a hosted runner: a test that hangs ends it
     # long before a tag's run would wait the default six hours on it
@@ -219,8 +316,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-32-bit" >> "$GITHUB_ENV"
+      - name: Put build output where the cache keeps it
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
       - name: Install the 32-bit C library and linker
         run: |
@@ -232,6 +329,17 @@ jobs:
         with:
           toolchain: stable
           targets: i686-unknown-linux-gnu
+
+      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Cache the dependencies' build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: features-tests-32-bit
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: The target's pointers are 32 bits wide
         run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
@@ -281,6 +389,8 @@ jobs:
   # combined wasm32 slice with the feature). No test is excluded
   tests-a8-read-in-place:
     name: tests (a8-read-in-place)
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-read-in-place')
     runs-on: ubuntu-latest
     # A test that hangs ends the job long before a tag's run would wait six hours on it
     timeout-minutes: 90
@@ -323,14 +433,25 @@ jobs:
             /src/policy/policy.h
             /src/verify_script_flags.cpp
 
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-a8" >> "$GITHUB_ENV"
+      - name: Put build output where the cache keeps it
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
+
+      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Cache the dependencies' build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: features-tests-a8-read-in-place
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: The corpus and the node's fixtures are present
         run: |
@@ -361,6 +482,8 @@ jobs:
   # combined wasm32 slice with the feature). No test is excluded
   tests-a8-numbers:
     name: tests (a8-numbers)
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-numbers')
     runs-on: ubuntu-latest
     # A test that hangs ends the job long before a tag's run would wait six hours on it
     timeout-minutes: 90
@@ -403,14 +526,25 @@ jobs:
             /src/policy/policy.h
             /src/verify_script_flags.cpp
 
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-a8-numbers" >> "$GITHUB_ENV"
+      - name: Put build output where the cache keeps it
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
+
+      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Cache the dependencies' build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: features-tests-a8-numbers
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: The corpus and the node's fixtures are present
         run: |

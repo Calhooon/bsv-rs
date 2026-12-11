@@ -210,7 +210,18 @@ fn the_flag_stays_off_by_default_and_the_whole_suite_is_no_required_check_601() 
     // ci.yml is the required set: the whole with-flag suite is features.yml's alone.
     let ci = ci();
     assert!(!ci.contains(JOB) && !ci.contains("A8_FEATURES"));
-    assert!(features().contains("\non:\n  workflow_dispatch:\n  workflow_call:\n"));
+    // features.yml runs on a dispatch and when a tag's run calls it, nothing else.
+    let features = features();
+    let on = features
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .expect("features.yml has an `on:` block");
+    let events: Vec<&str> = on
+        .lines()
+        .filter(|l| l.starts_with("  ") && !l.starts_with("   "))
+        .collect();
+    assert_eq!(events, ["  workflow_dispatch:", "  workflow_call:"]);
 }
 
 #[test]

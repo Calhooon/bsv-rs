@@ -29,7 +29,8 @@ build and the scoreboard on tags; regression comparisons on branch dispatches),
 [msrv.yml](../.github/workflows/msrv.yml),
 [features.yml](../.github/workflows/features.yml) (each feature alone, the
 other wasm32 slices, the tests on a 32-bit target and the tests with each of the
-unstable `a8-read-in-place` and `a8-numbers` on), [machete.yml](../.github/workflows/machete.yml) (unused
+unstable `a8-read-in-place` and `a8-numbers` on; a dispatch's `jobs` input,
+`-f jobs=tests-32-bit,tests-a8-numbers`, runs the jobs it names alone), [machete.yml](../.github/workflows/machete.yml) (unused
 dependencies) and [docs.yml](../.github/workflows/docs.yml) (workflow lint).
 The `checks` job's Documentation step runs `cargo doc --no-deps --all-features`
 with warnings denied (#515), then every item, private ones too, under
