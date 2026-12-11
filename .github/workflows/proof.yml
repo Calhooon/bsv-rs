@@ -97,7 +97,34 @@ jobs:
           mkdir -p "$CARGO_TARGET_DIR"
           tools/ratchet/run --revision "$BASE" --details "$RUNNER_TEMP/p2-base" > /dev/null
           tools/ratchet/run --details "$RUNNER_TEMP/p2-head" > /dev/null
-          python3 -B .github/scripts/proof_lint_cells.py "$RUNNER_TEMP/p2-base" "$RUNNER_TEMP/p2-head" --declare "$LINTS"
+          # a declared lint the ratchet does not count (a restriction lint) is read from a Clippy
+          # run of each tree, with the lint warned and the source's allowances honoured; each tree
+          # resolves the ratchet's library lock, so its dependencies are the ratchet's builds, in
+          # the ratchet's own target folder (cargo sets the lock's root version, as the ratchet does);
+          # the two trees' crates share one unit hash, so the crate's own artifacts are cleaned before
+          # each run, or the second tree, older than the first one's build, replays its diagnostics
+          outside=$(python3 -B .github/scripts/proof_lint_cells.py "$RUNNER_TEMP/p2-base" "$RUNNER_TEMP/p2-head" --declare "$LINTS" --outside)
+          runs=()
+          if [ -n "$outside" ]; then
+            read -ra lints <<< "$outside"
+            warn=()
+            for lint in "${lints[@]}"; do warn+=(-W "$lint"); done
+            # the ratchet builds the library under this folder of its target, with no incremental
+            # build (tools/ratchet/src/compiler.rs): the two runs build there too, this crate alone
+            export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/ratchet-library" CARGO_INCREMENTAL=0
+            git worktree add --detach "$RUNNER_TEMP/p2-base-tree" "$BASE"
+            cp tools/ratchet/library.Cargo.lock "$RUNNER_TEMP/p2-base-tree/Cargo.lock"
+            cp tools/ratchet/library.Cargo.lock Cargo.lock
+            (cd "$RUNNER_TEMP/p2-base-tree" && cargo +1.95.0 clean -p bsv-rs && cargo +1.95.0 clippy --lib --all-features --message-format=json -- --cap-lints warn "${warn[@]}") > "$RUNNER_TEMP/p2-clippy-base.json"
+            cargo +1.95.0 clean -p bsv-rs
+            cargo +1.95.0 clippy --lib --all-features --message-format=json -- --cap-lints warn "${warn[@]}" > "$RUNNER_TEMP/p2-clippy-head.json"
+            rm Cargo.lock
+            runs=(--clippy "$RUNNER_TEMP/p2-clippy-base.json" "$RUNNER_TEMP/p2-clippy-head.json")
+            echo "read from a Clippy run of each tree: ${lints[*]}"
+          fi
+          # a declared lint reaches zero in the files the change touches and may not rise elsewhere
+          mapfile -t files < <(git diff --name-only "$BASE" HEAD)
+          python3 -B .github/scripts/proof_lint_cells.py "$RUNNER_TEMP/p2-base" "$RUNNER_TEMP/p2-head" --declare "$LINTS" "${runs[@]}" --files "${files[@]}"
 
       - name: P3, the mutant listing check
         if: steps.plan.outputs.lint == 'true' || steps.plan.outputs.cut == 'true'

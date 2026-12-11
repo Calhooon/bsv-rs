@@ -221,14 +221,32 @@ must exist on the repository before the job is used. By hand:
 
 ```sh
 tools/ratchet/run --revision BASE --details "$D/base"; tools/ratchet/run --details "$D/head"
-python3 -B .github/scripts/proof_lint_cells.py "$D/base" "$D/head" --declare LINT,LINT     # P2
+python3 -B .github/scripts/proof_lint_cells.py "$D/base" "$D/head" --declare LINT,LINT --files $(git diff --name-only BASE)  # P2
+# a declared lint outside the pedantic group (`--outside` names it): one Clippy run a tree, each with
+# tools/ratchet/library.Cargo.lock copied in as its Cargo.lock and the crate's own artifacts cleaned
+# first (the two trees share one unit hash: without it the second run replays the first one's sites);
+# in the folder the ratchet built the library in (set for these two lines alone), each run compiles
+# this crate alone
+( export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/ratchet-library" CARGO_INCREMENTAL=0
+(cd BASE_WORKTREE && cargo +1.95.0 clean -p bsv-rs && cargo +1.95.0 clippy --lib --all-features --message-format=json -- --cap-lints warn -W clippy::LINT) > "$D/c-base"
+cargo +1.95.0 clean -p bsv-rs; cargo +1.95.0 clippy --lib --all-features --message-format=json -- --cap-lints warn -W clippy::LINT > "$D/c-head" )
+python3 -B .github/scripts/proof_lint_cells.py "$D/base" "$D/head" --declare LINT --clippy "$D/c-base" "$D/c-head" --files $(git diff --name-only BASE)  # P2
 (cd BASE_WORKTREE && cargo mutants --list) > "$D/m-base"; cargo mutants --list > "$D/m-head"
 python3 -B .github/scripts/proof_mutant_listing.py "$D/m-base" "$D/m-head" --declare KIND --files $(git diff --name-only BASE)  # P3
 cargo run --locked --manifest-path tools/extract-check/Cargo.toml -- --base BASE --head HEAD   # the extraction check
 ```
 
-What each does not prove is in its header: P2 no behaviour and no site's
-line; P3 no expression's meaning (two rewrites with one listing) and no kill,
+P2 holds one rule for every declared lint: in the files the change touches
+(`--files`, the list P3 takes) its sites reach zero, in every other file they
+may not rise, and what stands there is reported, not refused, so a slice that
+rewrites one module group passes while the other groups still carry the lint.
+P2 counts a lint outside the pedantic group and the complexity bound (a
+restriction lint such as `indexing_slicing`) only from such runs: without them
+a declaration of it is refused as a lint with no site at the base. A run warns
+the lint and honours the source's allowances, so a site kept with its reasoned
+`#[allow]` is no site, and `--cap-lints warn` keeps a file that denies the lint
+from stopping the run. What each does not prove is in its header: P2 no
+behaviour and no site's line; P3 no expression's meaning (two rewrites with one listing) and no kill,
 and it has no kind for a function moved to another file. P3 reads a mutant's
 text with its position, its lifetime names and a number literal's `_`
 separators dropped, so `0xffff_ffff` and `0xffffffff` are one listing line,
@@ -401,7 +419,8 @@ mutation testing and benchmarks are not rows. The checks of a mutation run's
 inputs (`mutants_entries.py`, `proof_mutant_listing.py`) are mutation
 testing's and are not rows; the per-lint cell check (`proof_lint_cells.py`)
 compares two of the ratchet's measurements, and its step is the ratchet's
-row. `stable` is the toolchain a hosted runner installs on the day of the run.
+row, with a Clippy row for the run of each tree it makes when a declared
+lint is one the ratchet does not count. `stable` is the toolchain a hosted runner installs on the day of the run.
 
 `cargo test --test arch_analyzer_table` holds the table to
 `.github/workflows/`: every step that runs an analyzer it reads by its
@@ -450,5 +469,6 @@ lands with its line in `ANALYZERS` too.
 | rustfmt | `features.yml` `wasm32-combined-sizes` `The probe's build test` | `cargo fmt --manifest-path tools/wasm-probe/Cargo.toml -- --check` | `stable` | a tag, the weekly run and a dispatch | the tag's publish | the format of anything but the wasm32 size probe's own crate |
 | Clippy | `features.yml` `wasm32-combined-sizes` `The probe's build test` | `cargo clippy --manifest-path tools/wasm-probe/Cargo.toml --all-targets --features "block,transaction,wallet,auth,overlay,socketio" -- -D warnings` | `stable` | a tag, the weekly run and a dispatch | the tag's publish | the lints of anything but the probe's own crate, natively; its wasm32 build under each slice is the size step's, whose `-Dwarnings` holds its warnings |
 | ratchet | `proof.yml` `proof` `P2, the per-lint cell check` | `tools/ratchet/run --revision "$BASE" --details "$RUNNER_TEMP/p2-base"` | `1.95.0` | a pull request labelled `lint` | no | a behaviour, and a site's line (the P2 header) |
+| Clippy | `proof.yml` `proof` `P2, the per-lint cell check` | `cargo +1.95.0 clippy --lib --all-features --message-format=json -- --cap-lints warn "${warn[@]}"`, on the base's tree and then the head's, when a declared lint is one the ratchet does not count | `1.95.0` | a pull request labelled `lint` whose `Proof-lints:` line names a lint outside the pedantic group and the complexity bound | no | a site the source allows (the run honours `#[allow]`, as the Clippy step does); an undeclared lint of the run, which P2 does not read |
 | rustfmt | `bench.yml` `benchmarks` `Test the comparison gate` | `cargo fmt --manifest-path tools/bench-compare/Cargo.toml -- --check` | `stable` | a dispatch that compares | no | the format of anything but the comparison tool |
 | Clippy | `bench.yml` `benchmarks` `Test the comparison gate` | `cargo clippy --locked --all-targets --manifest-path tools/bench-compare/Cargo.toml -- -D warnings` | `stable` | a dispatch that compares | no | the lints of anything but the comparison tool |
