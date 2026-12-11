@@ -181,6 +181,16 @@ impl<W: WalletInterface> ContactsManager<W> {
     /// # Arguments
     /// * `contact` - The contact to add
     ///
+    /// # Errors
+    ///
+    /// `Error::IdentityError` for a record the reference's `validateContact`
+    /// refuses, before any wallet call, or a listed output that does not
+    /// authenticate (`Error::BeefResourceLimit` where its read passes the
+    /// configured parse budget); `Error::CryptoError` when the platform's
+    /// random source fails for a new key ID; every wallet failure (the cold
+    /// listing, the tag's HMAC, the tagged listing, the encryption and lock,
+    /// the create or the update) as it came.
+    ///
     /// # Example
     /// ```rust,ignore
     /// manager.add_contact(

@@ -216,6 +216,11 @@ impl LookupByteBudget {
 
     /// Charge `bytes`: `Err` naming `maxTotalBytes` when they pass what is
     /// left, nothing charged.
+    ///
+    /// # Errors
+    ///
+    /// `Error::OverlayResourceLimit` naming `maxTotalBytes` when `bytes` pass
+    /// what is left of this budget or of the shared budget it meters.
     pub fn consume(&self, bytes: usize) -> Result<()> {
         if let Some(parent) = &self.parent {
             parent.consume(bytes)?;
@@ -384,6 +389,11 @@ impl LookupRequestOptions {
     }
 
     /// Charge `bytes` to the budget, when there is one.
+    ///
+    /// # Errors
+    ///
+    /// `Error::OverlayResourceLimit` naming `maxTotalBytes` when `bytes` pass
+    /// what is left of the budget; with no budget, never.
     pub fn consume(&self, bytes: usize) -> Result<()> {
         match &self.budget {
             Some(budget) => budget.consume(bytes),

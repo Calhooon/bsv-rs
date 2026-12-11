@@ -52,6 +52,12 @@ impl LookupResolver {
     /// A list of host URLs that advertise the given service, empty when the
     /// trackers asked named none (or no tracker is configured).
     ///
+    /// # Errors
+    ///
+    /// `Error::OverlayError` in the reference's words when every SLAP tracker
+    /// is backing off. A tracker's own failure names no host, never the
+    /// call's error.
+    ///
     /// # Example
     ///
     /// ```rust,ignore

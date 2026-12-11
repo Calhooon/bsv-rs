@@ -35,6 +35,11 @@ fn is_double_spend_error(error: &Error) -> bool {
 ///
 /// The result of the first successful attempt, or the last error if all retries fail.
 ///
+/// # Errors
+///
+/// The operation's error is returned as it came: at once when its text names
+/// no double-spend conflict, else after the last retry.
+///
 /// # Example
 ///
 /// ```rust,ignore

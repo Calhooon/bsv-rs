@@ -29,6 +29,11 @@ use crate::{Error, Result};
 /// `field` is `subject` or `certifier`, as the reference names it in its
 /// words; any other name is written into the words as given.
 ///
+/// # Errors
+///
+/// `Error::CertificateValidationError` for a text that is not `02` or `03` and 64 hex
+/// digits, and for one whose bytes are not a compressed secp256k1 key.
+///
 /// ```
 /// use bsv_rs::auth::certificates::certificate_key_bytes;
 ///

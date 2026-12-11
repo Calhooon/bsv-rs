@@ -276,9 +276,9 @@ impl TopicBroadcaster {
     ///   else refused in the reference's words.
     /// * `config` - Configuration options
     ///
-    /// # Returns
+    /// # Errors
     ///
-    /// A new `TopicBroadcaster`, or an error if topics are invalid or the
+    /// `Error::OverlayError` in the reference's words if topics are invalid or the
     /// specific-host requirements are refused as the reference's
     /// constructor refuses them (`SHIPBroadcaster.ts:195-219`, #804): more
     /// than 32 hosts, a host that is no endpoint origin, two hosts of one
@@ -350,17 +350,24 @@ impl TopicBroadcaster {
 
     /// Broadcast a transaction to all interested hosts.
     ///
-    /// The transaction's `metadata["OffChainValues"]`, when present, is an
-    /// array of integers from 0 to 255 and travels with the BEEF; any other
-    /// value fails the broadcast before the BEEF is written and before any
-    /// host is asked, code `ERR_OFF_CHAIN_VALUES`, in the reference's words
-    /// (`Transaction off-chain values must be a dense byte array.`,
-    /// `SHIPBroadcaster.ts:456-463` at `ts-stack@edf6e03`, where it is a
-    /// thrown `TypeError`; #815: such a value was dropped and the
-    /// transaction sent without it until then). A transaction no BEEF writer
-    /// writes fails as `ERR_BEEF_SERIALIZATION`, its description the
-    /// reference's sentence less its full stop, then `: ` and the writer's
-    /// error (stated: the reference's sentence ends at `format.`, `:467-469`).
+    /// The transaction's `metadata["OffChainValues"]`, when present, is an array of integers from 0
+    /// to 255 and travels with the BEEF; any other value fails the broadcast before the BEEF is
+    /// written and before any host is asked, code `ERR_OFF_CHAIN_VALUES`, in the reference's words
+    /// (`Transaction off-chain values must be a dense byte array.`, `SHIPBroadcaster.ts:456-463` at
+    /// `ts-stack@edf6e03`, where it is a thrown `TypeError`; #815: such a value was dropped and the
+    /// transaction sent without it until then). A transaction no BEEF writer writes fails as
+    /// `ERR_BEEF_SERIALIZATION`, its description the reference's sentence less its full stop, then
+    /// `: ` and the writer's error (stated: the reference's sentence ends at `format.`,
+    /// `:467-469`).
+    ///
+    /// # Errors
+    ///
+    /// A `BroadcastFailure` whose `code` names the step: `ERR_OFF_CHAIN_VALUES` or
+    /// `ERR_BEEF_SERIALIZATION` before any host is asked, `ERR_HOST_DISCOVERY` when the SHIP
+    /// discovery fails, `ERR_NO_HOSTS_INTERESTED` when it finds no host, `ERR_ALL_HOSTS_REJECTED`
+    /// when no host takes the transaction, and `ERR_REQUIRE_ACK_FROM_ALL_HOSTS_FAILED`,
+    /// `ERR_REQUIRE_ACK_FROM_ANY_HOST_FAILED` or `ERR_REQUIRE_ACK_FROM_SPECIFIC_HOSTS_FAILED` when
+    /// the acknowledgment requirement it names is not met.
     pub async fn broadcast_tx(&self, tx: &Transaction) -> BroadcastResult {
         let tagged = self.tagged_submission(tx)?;
 
@@ -555,22 +562,24 @@ impl TopicBroadcaster {
     ///
     /// Returns a map of host URL to the set of topics that host is interested in.
     ///
-    /// The `ls_ship` answer is read as the reference's `#fetchInterestedHosts`
-    /// reads it (`ts-stack@edf6e03` `SHIPBroadcaster.ts:725-789`, #804): an
-    /// answer that is no output list, or carries more than 256 outputs, is
-    /// refused (`SHIP answer is not a bounded output list.`); an output is
-    /// skipped when its BEEF is empty or over 16 MiB, its `txid` hint is not
-    /// 64 hex digits or, lower-cased, not its BEEF's subject, the answer's
-    /// BEEF passes 64 MiB at or before it, its selected output does not carry
-    /// exactly 1 satoshi, its advertisement does not authenticate as SHIP for
-    /// one of our topics, or the advertised domain is no `https:` origin; a
-    /// host is keyed by that origin, and at most 32 are admitted.
+    /// The `ls_ship` answer is read as the reference's `#fetchInterestedHosts` reads it
+    /// (`ts-stack@edf6e03` `SHIPBroadcaster.ts:725-789`, #804): an answer that is no output list,
+    /// or carries more than 256 outputs, is refused (`SHIP answer is not a bounded output list.`);
+    /// an output is skipped when its BEEF is empty or over 16 MiB, its `txid` hint is not 64 hex
+    /// digits or, lower-cased, not its BEEF's subject, the answer's BEEF passes 64 MiB at or before
+    /// it, its selected output does not carry exactly 1 satoshi, its advertisement does not
+    /// authenticate as SHIP for one of our topics, or the advertised domain is no `https:` origin;
+    /// a host is keyed by that origin, and at most 32 are admitted.
     ///
-    /// The answer is kept five minutes and one discovery runs at a time, as
-    /// the reference's `findInterestedHosts` keeps it (`:700-718`, #815): a
-    /// broadcaster reused within five minutes of a discovery does not see a
-    /// host advertised since. A failed discovery is not kept; a caller
-    /// waiting on it then asks for itself.
+    /// The answer is kept five minutes and one discovery runs at a time, as the reference's
+    /// `findInterestedHosts` keeps it (`:700-718`, #815): a broadcaster reused within five minutes
+    /// of a discovery does not see a host advertised since. A failed discovery is not kept; a
+    /// caller waiting on it then asks for itself.
+    ///
+    /// # Errors
+    ///
+    /// The lookup's errors as they came; `Error::OverlayError` (`SHIP answer is not a bounded
+    /// output list.`) for an answer that is no output list or holds more than 256.
     pub async fn find_interested_hosts(
         &self,
     ) -> Result<SeededHashMap<String, SeededHashSet<String>>> {

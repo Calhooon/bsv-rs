@@ -111,6 +111,12 @@ impl VerifiableCertificate {
     ///   (`:154`, `:197`)
     /// * `privileged_reason` - The reference's `privilegedReason`, likewise
     /// * `originator` - Application originator
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` for a field with no keyring entry; every other failure,
+    /// a wallet error from `decrypt` included, is `Error::CertificateValidationError`
+    /// in `decryptFields`' wrapper.
     pub async fn decrypt_field<W: WalletInterface>(
         &self,
         verifier_wallet: &W,
@@ -212,6 +218,12 @@ impl VerifiableCertificate {
     /// the keyring's order, the reference's `Reflect.ownKeys` (`:160`; #394).
     ///
     /// Results are cached for subsequent calls.
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for an empty keyring, one of more than 100
+    /// entries, and every failure decrypting an entry (a wallet error from `decrypt`
+    /// included), the last in the wrapper's words.
     pub async fn decrypt_fields<W: WalletInterface>(
         &mut self,
         verifier_wallet: &W,
@@ -268,6 +280,10 @@ impl VerifiableCertificate {
     }
 
     /// Verifies the underlying certificate signature.
+    ///
+    /// # Errors
+    ///
+    /// None today: every failure is `Ok(false)`, as `Certificate::verify` answers.
     pub fn verify(&self) -> Result<bool> {
         self.certificate.verify()
     }

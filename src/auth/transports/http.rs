@@ -51,6 +51,27 @@ pub use signed_headers::{signed_request_headers, signed_response_headers};
 #[async_trait]
 pub trait Transport: Send + Sync {
     /// Sends an authentication message.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` says `send` did not complete; it does not say the far side did not receive
+    /// the message. An `Error::TransportFault`'s class says what may be assumed of the far
+    /// side; a host's refused or malformed answer, and an `Err` of the registered callback
+    /// on that answer, come after the far side has the message. `Peer` returns the `Err`
+    /// to its caller as it came. This crate's implementations: `SimplifiedFetchTransport`
+    /// returns `Error::TransportFault` for a connection error, a timeout or an unsigned
+    /// 429, 502, 503 or 504 answer, `Error::AuthError` for a message it cannot send (a
+    /// general message without a payload, or a payload that does not read) and for any
+    /// other refused or malformed answer, and the `Err` of the registered callback (a
+    /// `Peer`'s handling of the answer) as it came (without the `http` feature it always
+    /// returns `Error::AuthError`);
+    /// `SocketIoTransport` returns `Error::AuthError` when the message does not serialize
+    /// and `Error::TransportFault` when its sink refuses the frame; `WebSocketTransport`
+    /// returns `Error::TransportError` when no handler is registered, the URL cannot be
+    /// requested, the message does not serialize or the upgrade is refused with any status
+    /// but 429, 502, 503 or 504, and `Error::TransportFault` for any other failed connect
+    /// or a frame not written; `MockTransport` returns the `Err` of the registered
+    /// callback as it came.
     async fn send(&self, message: &AuthMessage) -> Result<()>;
 
     /// Registers a callback for incoming messages.
@@ -210,6 +231,11 @@ impl SimplifiedFetchTransport {
     /// Parses HTTP headers into `AuthMessage` fields: the nonces as given, the
     /// signature read as nonempty, even-length hex of at most 2048 characters and
     /// refused otherwise (`signature must be bounded even-length hexadecimal`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` with that text when a signature header is empty, longer than 2048
+    /// characters, of odd length or holds a character that is not a hex digit.
     pub fn headers_to_message_fields(
         &self,
         header_map: &[(String, String)],
@@ -348,6 +374,10 @@ impl MockTransport {
     }
 
     /// Simulates receiving a message from the remote peer.
+    ///
+    /// # Errors
+    ///
+    /// The `Err` of the registered callback, as it came; with no callback set, none.
     pub async fn receive_message(&self, message: AuthMessage) -> Result<()> {
         let callback = self.callback.read().await;
         if let Some(ref cb) = *callback {

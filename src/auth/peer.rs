@@ -340,6 +340,14 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     /// * `message` - Message payload to send
     /// * `identity_key` - Peer's identity key (hex string) or session nonce
     /// * `max_wait_time` - Maximum time to wait for handshake (milliseconds)
+    ///
+    /// # Errors
+    ///
+    /// The errors of `get_authenticated_session` when no session is ready;
+    /// `Error::CryptoError` for a failed draw of the message nonce; a wallet error
+    /// from `get_public_key` or `create_signature` is returned as it came;
+    /// `Error::AuthError` when the peer has been dropped; the transport's own error
+    /// from `send` (`Error::TransportFault`, `Error::TransportError` or another) as it came.
     pub async fn to_peer(
         &self,
         message: &[u8],
@@ -376,6 +384,18 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     /// # Arguments
     /// * `identity_key` - Peer's identity key (hex) or session nonce
     /// * `max_wait_time` - Maximum time to wait for handshake (milliseconds)
+    ///
+    /// # Errors
+    ///
+    /// Without an authenticated session a handshake is run, and:
+    /// `Error::AuthError` for this peer's own malformed requested set, an
+    /// `identity_key` that is not a canonical compressed key, a dropped peer, a
+    /// handshake that times out or is cancelled; `Error::CryptoError` for a failed
+    /// draw of the session nonce; a wallet error from `get_public_key` or
+    /// `create_hmac` and the transport's error from `send` are returned as they came.
+    /// The peer's answer can fail too: an error met judging its initial response
+    /// (its nonces, its signature, its certificates, mostly `Error::AuthError`) is
+    /// returned as it came.
     pub async fn get_authenticated_session(
         &self,
         identity_key: Option<&str>,
@@ -405,6 +425,11 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     }
 
     /// Returns this peer's identity key.
+    ///
+    /// # Errors
+    ///
+    /// A wallet error from `get_public_key` is returned as it came; `Error::AuthError`
+    /// when the wallet's key text is not a canonical compressed public key.
     pub async fn get_identity_key(&self) -> Result<PublicKey> {
         {
             let cached = self.identity_key.read().await;
@@ -437,6 +462,17 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     }
 
     /// Handles an incoming message from the transport.
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` for a version other than `AUTH_VERSION`, a malformed
+    /// `requestedCertificates`, this peer's own malformed requested set on an initial
+    /// request, too many certificates or a missing or malformed nonce,
+    /// and, by message type, a nonce this wallet did not make, a session or identity
+    /// that does not match, an invalid signature, a replayed nonce or a refused
+    /// certificate; `Error::CertificateValidationError` for a certificate whose fields
+    /// do not decrypt; a wallet error, the transport's error from sending a reply and
+    /// a listener's error are returned as they came.
     pub async fn handle_incoming_message(&self, message: AuthMessage) -> Result<()> {
         // Validate message structure
         if message.version != AUTH_VERSION {

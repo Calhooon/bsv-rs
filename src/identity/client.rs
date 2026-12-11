@@ -124,6 +124,10 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     }
 
     /// Get the wallet's identity key.
+    ///
+    /// # Errors
+    ///
+    /// A wallet error from `get_public_key` is returned as it came.
     pub async fn get_identity_key(&self) -> Result<String> {
         let originator = self.originator();
         let result = self
@@ -315,6 +319,12 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// # Returns
     /// The broadcast transaction's id on success (a [`Txid`](crate::transaction::Txid)
     /// since #843, its text until then), or error on failure
+    ///
+    /// # Errors
+    ///
+    /// Every error of `publicly_reveal_attributes` is returned as it came; a
+    /// broadcast the overlay refuses is `Error::IdentityError`, `Broadcast
+    /// failed: <description>`, the failure's description.
     pub async fn publicly_reveal_attributes_simple(
         &self,
         certificate: WalletCertificate,
@@ -348,6 +358,20 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// ([`Error::WalletReviewActions`]) after the competing transactions are
     /// broadcast, at most five attempts.
     ///
+    /// # Errors
+    ///
+    /// `Error::WalletRefusal` of class `InvalidParameter` when `serial_number`
+    /// is not base64 of 32 bytes, before any wallet call. The lookup's own
+    /// errors (`Error::OverlayError` when no host can be asked) and the
+    /// wallet's `get_public_key`, `create_action`, `create_signature` and
+    /// `sign_action` errors are returned as they came, a double-spend failure
+    /// after the last attempt among them; a transaction the wallet answers that
+    /// does not read as Atomic BEEF fails with the BEEF reader's error.
+    /// `Error::IdentityError` in the reference's words for no
+    /// output list or one past its bounds, no authenticated output, a signed
+    /// transaction that does not match the signable one, or a refused
+    /// broadcast.
+    ///
     /// # Example
     /// ```rust,ignore
     /// client.revoke_certificate_revelation("abc123...").await?;
@@ -372,6 +396,12 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     ///
     /// # Arguments
     /// * `force_refresh` - Whether to bypass cache and reload from storage
+    ///
+    /// # Errors
+    ///
+    /// When the basket is listed (a cold cache or `force_refresh`), a wallet
+    /// error from `list_outputs` is returned as it came, and a listing of
+    /// more than 1000 outputs is `Error::IdentityError`.
     pub async fn get_contacts(&self, force_refresh: bool) -> Result<Vec<Contact>> {
         self.contacts_manager
             .list_contacts_with_refresh(force_refresh)
@@ -394,6 +424,17 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// # Arguments
     /// * `identity` - The displayable identity to save
     /// * `metadata` - Optional metadata to store with the contact
+    ///
+    /// # Errors
+    ///
+    /// The errors of `ContactsManager::add_contact`: `Error::IdentityError`
+    /// for a record the reference's `validateContact` refuses, before any
+    /// wallet call, or a listed output that does not authenticate
+    /// (`Error::BeefResourceLimit` where its read passes the configured parse
+    /// budget); `Error::CryptoError` when the random source fails for a new
+    /// key ID; every wallet failure (the cold listing, the tag's HMAC, the
+    /// tagged listing, the encryption and lock, the create or the update) as
+    /// it came.
     pub async fn save_contact(
         &self,
         identity: DisplayableIdentity,
@@ -405,6 +446,15 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     }
 
     /// Remove a contact.
+    ///
+    /// # Errors
+    ///
+    /// The errors of `ContactsManager::remove_contact`: `Error::IdentityError`
+    /// for a key that is no canonical compressed key, or `Unable to
+    /// authenticate or remove a contact output` when a listed output does not
+    /// authenticate or its spend fails (`Error::BeefResourceLimit` where its
+    /// read passes the configured parse budget); the wallet's HMAC or listing
+    /// error as it came.
     pub async fn remove_contact(&self, identity_key: &str) -> Result<()> {
         self.contacts_manager.remove_contact(identity_key).await
     }

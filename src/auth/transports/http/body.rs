@@ -28,6 +28,11 @@ impl SimplifiedFetchTransport {
     /// The default is 16 MiB, matching the reference's `maxResponseBytes`.
     /// The limit includes error responses and applies with a supplied client.
     /// Zero and values above JavaScript's maximum safe integer are refused.
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` (`maxResponseBytes must be a positive safe integer`) when
+    /// `bytes` is zero or above 2^53 - 1.
     pub fn with_max_response_bytes(mut self, bytes: usize) -> Result<Self> {
         positive_limit(bytes, "maxResponseBytes")?;
         self.limits.application = bytes;
@@ -39,6 +44,11 @@ impl SimplifiedFetchTransport {
     /// The default is 1 MiB, matching `maxHandshakeResponseBytes` in the
     /// reference. The limit is checked before JSON or HTTP-status handling.
     /// Zero and values above JavaScript's maximum safe integer are refused.
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` (`maxHandshakeResponseBytes must be a positive safe integer`) when
+    /// `bytes` is zero or above 2^53 - 1.
     pub fn with_max_handshake_response_bytes(mut self, bytes: usize) -> Result<Self> {
         positive_limit(bytes, "maxHandshakeResponseBytes")?;
         self.limits.handshake = bytes;

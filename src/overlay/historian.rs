@@ -220,6 +220,11 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
     /// # Returns
     ///
     /// A vector of values in chronological order (oldest first).
+    ///
+    /// # Errors
+    ///
+    /// None: the walk reads linked sources alone, so the answer is always
+    /// `Ok`; an input without a source transaction is passed over.
     pub async fn build_history(
         &self,
         start_transaction: &Transaction,

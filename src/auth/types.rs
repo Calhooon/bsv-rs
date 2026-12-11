@@ -289,6 +289,14 @@ impl AuthMessage {
     }
 
     /// Validates the message structure.
+    ///
+    /// # Errors
+    ///
+    /// `Error::AuthError` for a version other than `AUTH_VERSION`, and for a member
+    /// the message type requires that is absent: `initial_nonce` on an initial
+    /// request; `nonce` or `initial_nonce`, `your_nonce` and `signature` on an initial
+    /// response; `requested_certificates` on a certificate request; `certificates` on a
+    /// certificate response; `signature` on a general message.
     pub fn validate(&self) -> crate::Result<()> {
         // Check version
         if self.version != AUTH_VERSION {

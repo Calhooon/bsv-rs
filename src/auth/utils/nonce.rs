@@ -293,6 +293,12 @@ fn is_clean_hmac_miss(error: &Error) -> bool {
 ///
 /// # Returns
 /// `true` if the nonce is valid, `false` otherwise
+///
+/// # Errors
+///
+/// `Error::InvalidBase64` for a text that is not base64; `Error::InvalidNonce` for one
+/// that is not the canonical spelling or does not decode to 48 bytes; a wallet error
+/// from `create_hmac` is returned as it came.
 pub async fn verify_nonce<W: WalletInterface>(
     nonce: &str,
     wallet: &W,
@@ -330,17 +336,15 @@ pub async fn verify_nonce<W: WalletInterface>(
 /// * `options` - The verification options
 ///
 /// # Errors
-/// `Error::InvalidNonce` for a non-canonical or wrong-length nonce; a wallet
-/// error from HMAC computation or verification is returned as it came. With the
-/// opt-in on, a wallet's HMAC miss is read as `false` only when it reaches this
-/// crate as an in-process `ProtoWallet`'s `HMAC is not valid`, as
-/// `HmacLegacyKey` under the strict policy, or as a `WalletRefusal` of the
-/// `InvalidHmac` class (an HTTP JSON substrate's framing of the reference's
-/// rejected HMAC); a wallet whose miss reaches the caller as any other plain
-/// failure (a wire processor frames the reference wallet's `HMAC is not valid`
-/// as `wallet error (code 1): Wallet operation failed`) returns that error with
-/// the opt-in on, where the default answers `false`: read any `Err` from this
-/// door as a refusal.
+/// `Error::InvalidBase64` for a text that is not base64; `Error::InvalidNonce` for a non-canonical
+/// or wrong-length nonce; a wallet error from HMAC computation or verification is returned as it
+/// came. With the opt-in on, a wallet's HMAC miss is read as `false` only when it reaches this
+/// crate as an in-process `ProtoWallet`'s `HMAC is not valid`, as `HmacLegacyKey` under the strict
+/// policy, or as a `WalletRefusal` of the `InvalidHmac` class (an HTTP JSON substrate's framing of
+/// the reference's rejected HMAC); a wallet whose miss reaches the caller as any other plain
+/// failure (a wire processor frames the reference wallet's `HMAC is not valid` as `wallet error
+/// (code 1): Wallet operation failed`) returns that error with the opt-in on, where the default
+/// answers `false`: read any `Err` from this door as a refusal.
 ///
 /// # Returns
 /// `true` if the nonce is valid, `false` otherwise
@@ -411,6 +415,11 @@ pub async fn verify_nonce_with_options<W: WalletInterface>(
 /// Validates that a nonce has the correct format.
 ///
 /// This is a quick check without cryptographic verification.
+///
+/// # Errors
+///
+/// `Error::InvalidBase64` for a text that is not base64; `Error::InvalidNonce` for one
+/// that is not the canonical spelling or decodes to fewer than 48 bytes.
 pub fn validate_nonce_format(nonce: &str) -> Result<()> {
     let bytes = decode_canonical_nonce(nonce)?;
 
@@ -430,6 +439,11 @@ pub fn validate_nonce_format(nonce: &str) -> Result<()> {
 /// Extracts the random portion of a nonce.
 ///
 /// Useful for using the nonce as an identifier.
+///
+/// # Errors
+///
+/// `Error::InvalidBase64` for a text that is not base64; `Error::InvalidNonce` for one
+/// that is not the canonical spelling or decodes to fewer than 16 bytes.
 pub fn get_nonce_random(nonce: &str) -> Result<Vec<u8>> {
     let bytes = decode_canonical_nonce(nonce)?;
 

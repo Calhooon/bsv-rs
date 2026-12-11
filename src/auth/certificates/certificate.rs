@@ -257,6 +257,13 @@ impl Certificate {
     ///
     /// # Arguments
     /// * `include_signature` - Whether to include signature in output
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for a type that is not 32 bytes, more than
+    /// 100,000 fields, a field name outside 1 to 50 bytes or unsafe, a field value over
+    /// 1 MiB, a written signature over 72 bytes or one `Signature.fromDER` refuses, and a
+    /// frame over 16 MiB.
     pub fn to_binary(&self, include_signature: bool) -> Result<Vec<u8>> {
         let mut buf = self.unsigned_prefix()?;
 
@@ -430,6 +437,16 @@ impl Certificate {
     /// `toDER` writes it (`:395-397`; bsv-rs#305): a zero byte DER asks for
     /// before a high bit restored, an empty integer `02 01 00`; the unsigned
     /// prefix is kept as received, the signature is not.
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for a frame over 16 MiB, a length that is not
+    /// canonical or past `2^53 - 1`, a revocation index above `u32::MAX`, a bad field
+    /// count, a name length outside 1 to 50, an unsafe or repeated name, a value length
+    /// over 1 MiB, and a signature over 72 bytes or one `Signature.fromDER` refuses;
+    /// `Error::ReaderUnderflow` for bytes that end early; `Error::InvalidPublicKey` for a
+    /// subject or certifier that is no key; `Error::InvalidUtf8` for a name or value that
+    /// is not UTF-8.
     pub fn from_binary(data: &[u8]) -> Result<Self> {
         bounds::require_read_frame(data.len())?;
         let mut reader = BinaryReader::new(data);
@@ -460,6 +477,12 @@ impl Certificate {
     /// value over the bound refused as [`to_binary`](Self::to_binary)
     /// refuses it (bsv-rs#275), and a type that is not 32 bytes with it: no
     /// such certificate is signed (#843).
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` when the unsigned prefix cannot be written, for
+    /// the reasons `to_binary` gives (a type that is not 32 bytes, a field count, name or
+    /// value past its bound, a frame over 16 MiB).
     pub fn signing_hash(&self) -> Result<[u8; 32]> {
         Ok(sha256(&self.unsigned_bytes()?))
     }
@@ -488,6 +511,13 @@ impl Certificate {
     /// refuses it through `toBinary` (`ts-stack@11faa7d1`
     /// `Certificate.ts:464-473`, `:239-242`): new signing requires 32 bytes
     /// (#843).
+    ///
+    /// # Errors
+    ///
+    /// `Error::CertificateValidationError` for a certificate already signed and for an
+    /// unsigned prefix `to_binary` would refuse; `Error::CryptoError` when
+    /// `certifier_key` is not the certificate's certifier, or when the child key would be
+    /// zero or the signing fails.
     pub fn sign(&mut self, certifier_key: &PrivateKey) -> Result<()> {
         if let Some(present) = self.signature.as_ref().filter(|s| !s.is_empty()) {
             return Err(Error::CertificateValidationError(format!(
@@ -545,6 +575,10 @@ impl Certificate {
     /// vectors (`specs/wallet/fixtures/legacy-certificates.json`, seven
     /// certificates of 1 to 128 bytes signed by `@bsv/sdk` 2.7.1, each
     /// preimage byte for byte): `tests/auth_certificate_type_843.rs`.
+    ///
+    /// # Errors
+    ///
+    /// None today: every failure is `Ok(false)`.
     pub fn verify(&self) -> Result<bool> {
         let Some(sig_bytes) = self.signature.as_ref() else {
             return Ok(false);

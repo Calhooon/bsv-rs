@@ -40,8 +40,17 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// }
     /// ```
     ///
+    /// # Errors
+    ///
     /// Fails with `Error::IdentityError("Transaction evidence: limit")` when any lookup output's evidence exceeds the reference's limits (#730), before or after an admitted one (#737); an output whose evidence the check refuses as invalid is skipped.
     /// Refuses, before any host is asked, a key the wallet's `validateDiscoverByIdentityKeyArgs` refuses (`validationHelpers.ts:1535-1546` at `ts-stack@edf6e03`; `Error::WalletRefusal`, class `InvalidParameter`, in its words); with `override_with_contacts`, ahead of that a key the contacts manager's `validateIdentityKey` refuses (`ContactsManager.ts:83-94`, `Error::IdentityError` in its words), as `getContacts` judges it ahead of the wallet (`IdentityClient.ts:575`). The question carries the text as given; the subject is compared with the key it names, so a space-padded key keeps its subject's certificates (`Wallet.ts:1004`, `:1012`; #818b).
+    ///
+    /// The lookup's own errors (`Error::OverlayError` when no competent host
+    /// is found or every host is backing off) and a failed cold contacts
+    /// listing are returned as they came; a host's failure is recorded
+    /// against it, its outputs left out. An output whose evidence passes the
+    /// configured parse budget is `Error::BeefResourceLimit`, and an admitted
+    /// record `parse_identity` refuses is `Error::IdentityError`.
     pub async fn resolve_by_identity_key(
         &self,
         identity_key: &str,
@@ -106,8 +115,17 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// a lone attribute is sent and judged as `any`, the overlay's
     /// all-fields search; an empty map keeps nothing.
     ///
+    /// # Errors
+    ///
     /// Fails with `Error::IdentityError("Transaction evidence: limit")` when a lookup output's evidence exceeds the reference's limits (#730); an output whose evidence the check refuses as invalid is skipped.
     /// Refuses, before the contacts load and any host is asked, a map the wallet's `validateDiscoverByAttributesArgs` refuses (`validationHelpers.ts:1555-1587` at `ts-stack@edf6e03`: at most 100000 names, none unsafe, 1 to 32, each name 1 to 50 bytes and value 1 to 500 in `Object.keys` order; `Error::WalletRefusal`, class `InvalidParameter`, in its words; #818b).
+    ///
+    /// The lookup's own errors (`Error::OverlayError` when no competent host
+    /// is found or every host is backing off) are returned as they came; a
+    /// host's failure is recorded against it, its outputs left out. An output
+    /// whose evidence passes the configured parse budget is
+    /// `Error::BeefResourceLimit`, and a kept record `parse_identity` refuses
+    /// is `Error::IdentityError`.
     pub async fn resolve_by_attributes(
         &self,
         attributes: impl IntoIterator<Item = (String, String)>,
@@ -209,8 +227,16 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// # Arguments
     /// * `identity_key` - The hex-encoded public key to look up
     ///
+    /// # Errors
+    ///
     /// Fails with `Error::IdentityError("Transaction evidence: limit")` when a lookup output's evidence exceeds the reference's limits (#730); an output whose evidence the check refuses as invalid is skipped.
     /// Refuses, before any host is asked, a key the wallet's `validateDiscoverByIdentityKeyArgs` refuses (`validationHelpers.ts:1535-1546` at `ts-stack@edf6e03`; `Error::WalletRefusal`, class `InvalidParameter`, in its words); the question carries the text as given, the subject compared with the key it names (`Wallet.ts:1004`, `:1012`; #818b).
+    ///
+    /// The lookup's own errors (`Error::OverlayError` when no competent host
+    /// is found or every host is backing off) are returned as they came; a
+    /// host's failure is recorded against it, its outputs left out. An output
+    /// whose evidence passes the configured parse budget is
+    /// `Error::BeefResourceLimit`.
     pub async fn discover_certificates(
         &self,
         identity_key: &str,
@@ -240,8 +266,16 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// * `identity_key` - The hex-encoded public key to look up
     /// * `cert_type` - The certificate type ID (base64 of 32 bytes, canonical)
     ///
+    /// # Errors
+    ///
     /// Fails with `Error::IdentityError("Transaction evidence: limit")` when a lookup output's evidence exceeds the reference's limits (#730); an output whose evidence the check refuses as invalid is skipped.
     /// Refuses, before any host is asked, a key the wallet's `validateDiscoverByIdentityKeyArgs` refuses (`validationHelpers.ts:1535-1546`; `Error::WalletRefusal`, class `InvalidParameter`, its words) and then a type `query` refuses (`certificateTypes[0]`, the overlay's words, this crate's own rule) (#818b).
+    ///
+    /// The type's refusal is `Error::IdentityError`. The lookup's own errors
+    /// (`Error::OverlayError` when no competent host is found or every host
+    /// is backing off) are returned as they came; a host's failure is
+    /// recorded against it, its outputs left out. An output whose evidence
+    /// passes the configured parse budget is `Error::BeefResourceLimit`.
     pub async fn discover_certificates_by_type(
         &self,
         identity_key: &str,
@@ -316,6 +350,8 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// # Arguments
     /// * `query` - The query parameters
     ///
+    /// # Errors
+    ///
     /// Fails with `Error::IdentityError("Invalid lookup query: ...")`, nothing
     /// sent, for a question the reference overlay refuses whole (#756): a
     /// `limit` outside 1 to 100, an `offset` above 100000, an `identity_key`
@@ -326,6 +362,13 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// `constructor`, `prototype`, a value over 500 bytes.
     ///
     /// Fails with `Error::IdentityError("Transaction evidence: limit")` when a lookup output's evidence exceeds the reference's limits (#730); an output whose evidence the check refuses as invalid is skipped.
+    ///
+    /// The lookup's own errors (`Error::OverlayError` when no competent host
+    /// is found or every host is backing off) are returned as they came; a
+    /// host's failure is recorded against it, its outputs left out. An output
+    /// whose evidence passes the configured parse budget is
+    /// `Error::BeefResourceLimit`, and a kept record `parse_identity` refuses
+    /// is `Error::IdentityError`.
     pub async fn query(&self, query: IdentityQuery) -> Result<Vec<IdentityResolutionResult>> {
         // The question's members in the order a `Value` writes them (sorted),
         // the attributes in insertion order, as `resolve_by_attributes` sends
