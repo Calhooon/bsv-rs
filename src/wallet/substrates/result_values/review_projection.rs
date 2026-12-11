@@ -1,6 +1,7 @@
 //! Materialize only the finite-depth code-5 schema, skipping extensions on raw
 //! JSON at every record. Scalar type errors stay errors without walking a
 //! malformed field's arbitrary descendants into serde Value.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Object;
 use crate::wallet::substrates::byte_fields;

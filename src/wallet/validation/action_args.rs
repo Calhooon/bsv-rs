@@ -1,4 +1,5 @@
 //! The validated argument records of createAction, signAction, listOutputs and listActions with their validators, and the certificate field, keyring revealer and protocol validators.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::raw::{
     self, CreateActionArgsRaw, CreateActionOptionsRaw, CreateActionOutputRaw, SignActionSpendRaw,

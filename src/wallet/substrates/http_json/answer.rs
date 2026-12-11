@@ -4,6 +4,7 @@
 //! that order; a success body's value checks (`result_values`, #408),
 //! then its type, a form it refuses read again from the checked
 //! snapshot's normalized text (#365, #1305).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::result_values;
 use super::review_actions::{self, ReviewRequest};

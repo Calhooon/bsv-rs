@@ -32,6 +32,7 @@
 //! opens a connection: an absent entry costs a connection, never a wait. A
 //! call with no running runtime current builds a client of its own, kept
 //! nowhere.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::wallet::validation::trim_js;
 use crate::Error;
@@ -310,7 +311,11 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
         cap: usize,
     ) -> Option<(V, bool)> {
         if let Some(at) = self.0.iter().position(|(kept, _, _, _)| *kept == key) {
-            if self.0[at].1.upgrade().is_some() {
+            if self
+                .0
+                .get(at)
+                .is_some_and(|kept| kept.1.upgrade().is_some())
+            {
                 let entry = self.0.remove(at);
                 let value = entry.2.clone();
                 self.0.push(entry);

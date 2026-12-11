@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "toolchain": "1.95.0",
-  "duplicate_windows_40_across_modules": 584,
+  "duplicate_windows_40_across_modules": 565,
   "mutation_floors": {
     "src/identity/client_attributes.rs": {
       "percent": 93,

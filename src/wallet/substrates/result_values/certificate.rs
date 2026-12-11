@@ -1,5 +1,6 @@
 //! `validateCertificate` (`WalletResultValidation.ts:1477-1537`). This is
 //! structural validation, not verification of the certificate's signature.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{invalid, member, record, Object, Result};
 use crate::primitives::PublicKey;

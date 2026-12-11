@@ -1,4 +1,5 @@
 //! The transceiver's action and output calls, createAction to relinquishOutput.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::{WireReader, WireWriter};
 use super::result_validation::Binding;

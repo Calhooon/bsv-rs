@@ -5,6 +5,7 @@
 //! rules before a byte is sent and the result by its `validateWalletResult`
 //! rules bound to the request (`validation.rs`), as the reference's
 //! transceiver judges both.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::{WireReader, WireWriter};
 use super::requests::{RevealCounterpartyRequest, RevealSpecificRequest};

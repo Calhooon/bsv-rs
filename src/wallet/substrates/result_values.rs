@@ -1,6 +1,7 @@
 //! `validateWalletResult` at ts-stack@edf6e03 (#408, #432).
 //! Borrow JSON fields so a present null never becomes an absent optional field.
 //! Checks run in reference order before the public types decode the result.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededIndexMap;
 use crate::Error;
@@ -78,6 +79,17 @@ fn request_keys<'a>(request: &'a serde_json::Value, field: &str) -> Vec<&'a str>
         .as_object()
         .map(|fields| fields.keys().map(String::as_str).collect())
         .unwrap_or_default()
+}
+
+/// The request's `options.<field>`, `Null` when the request or its
+/// `options` is no object or names no such member: what
+/// `request["options"][field]` reads, through `get`.
+fn requested_option<'a>(request: &'a serde_json::Value, field: &str) -> &'a serde_json::Value {
+    static NULL: serde_json::Value = serde_json::Value::Null;
+    request
+        .get("options")
+        .and_then(|options| options.get(field))
+        .unwrap_or(&NULL)
 }
 
 fn array<'a>(raw: Option<&'a RawValue>, call: &str, field: &str) -> Result<Vec<&'a RawValue>> {
@@ -202,10 +214,23 @@ pub(super) fn review(
     tx: Option<&[u8]>,
 ) -> Result<()> {
     let mut request = request.clone();
-    if !request["options"].is_object() {
-        request["options"] = serde_json::json!({});
+    // As `request["options"]["returnTXIDOnly"] = true` writes it, a `Null`
+    // request made an object first; a request of another shape is left as
+    // it is.
+    if request.is_null() {
+        request = serde_json::json!({});
     }
-    request["options"]["returnTXIDOnly"] = serde_json::Value::Bool(true);
+    if let Some(object) = request.as_object_mut() {
+        let options = object
+            .entry("options")
+            .or_insert_with(|| serde_json::json!({}));
+        if !options.is_object() {
+            *options = serde_json::json!({});
+        }
+        if let Some(options) = options.as_object_mut() {
+            options.insert("returnTXIDOnly".to_string(), serde_json::Value::Bool(true));
+        }
+    }
     let action: serde_json::Map<_, _> = ["txid", "tx", "noSendChange", "sendWithResults"]
         .iter()
         .filter_map(|name| {

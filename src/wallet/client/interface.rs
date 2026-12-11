@@ -1,5 +1,6 @@
 //! `WalletInterface` for a client: the same dispatch and configured originator
 //! as the inherent API. The trait's status records wrap the inherent values.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::*;
 use crate::wallet::{AuthenticatedResult, GetHeightResult, GetNetworkResult, GetVersionResult};

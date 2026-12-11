@@ -35,6 +35,7 @@
 //! let key1 = deriver.derive_public_key(&protocol, "key-1", &Counterparty::Self_, true).unwrap();
 //! let key2 = deriver.derive_public_key(&protocol, "key-1", &Counterparty::Self_, true).unwrap(); // Cached!
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{SeededHashMap, SeededState};
 // a cache lock poisoned by a panic elsewhere still holds whole entries (#134): read on, never panic again

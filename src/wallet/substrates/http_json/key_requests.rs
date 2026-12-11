@@ -4,6 +4,7 @@
 //! two direct hashes as arrays of byte numbers (BRC-100 at `5119a9b`
 //! `wallet/0100.md:981-982`, `:1037-1038`, `:1182-1184`, `:1213-1216`;
 //! `ts-stack@edf6e03` `Wallet.interfaces.ts:665-667`, `:798`, `:813`; #105).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde::{Deserialize, Serialize};
 

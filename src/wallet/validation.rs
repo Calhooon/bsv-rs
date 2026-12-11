@@ -26,6 +26,7 @@
 //! // Validate basket identifier
 //! let basket = validate_basket("my-basket").unwrap();
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::transaction::Txid;
@@ -392,17 +393,16 @@ pub fn validate_optional_base64_string(
 /// A parsed Outpoint struct.
 pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint> {
     let parts: Vec<&str> = outpoint.split('.').collect();
-    if parts.len() != 2 {
+    let [txid, vout] = parts[..] else {
         return Err(Error::WalletError(format!(
             "Invalid outpoint: expected format 'txid.vout', got '{outpoint}'"
         )));
-    }
+    };
 
-    let txid = validate_hex_string(parts[0], "outpoint txid", Some(64), Some(64))?;
-    let vout: u32 = parts[1].parse().map_err(|_| {
+    let txid = validate_hex_string(txid, "outpoint txid", Some(64), Some(64))?;
+    let vout: u32 = vout.parse().map_err(|_| {
         Error::WalletError(format!(
-            "Invalid outpoint vout: '{}' is not a valid integer",
-            parts[1]
+            "Invalid outpoint vout: '{vout}' is not a valid integer"
         ))
     })?;
 

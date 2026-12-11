@@ -1,5 +1,6 @@
 //! Discovery response validation at WalletWireTransceiver.ts:1796,1842 (#495).
 //! Decode once, then apply the shared certificate and request-binding rows.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::result_validation::Binding;
 use super::{WalletCall, WalletWire, WalletWireTransceiver, WireReader, WireWriter};

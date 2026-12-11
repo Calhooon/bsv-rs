@@ -3,6 +3,7 @@
 //! the certifier's URL through `crate::util::debug_redact::OptionUrl` (user
 //! info, a query and a fragment `<redacted>`), since a caller's certifier
 //! endpoint can carry a credential there. `tests/secret_debug.rs` pins it.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt::{Debug, Formatter, Result};
 

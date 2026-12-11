@@ -1,4 +1,5 @@
 //! Named HTTP substrates and discovery; the client core needs none of these.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{ConnectedSubstrate, SubstrateType};
 use crate::wallet::substrates::{HttpWalletJson, HttpWalletWire, SECURE_JSON_URL};

@@ -3,6 +3,7 @@
 //! `WalletWireTransceiver.ts:395-399,1855-1858,1915-1916,1971-1977` for a
 //! result. Each refusal is the reference's sentence, pinned against its
 //! recorded frames by `tests/wallet_wire_flags_1002.rs`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{refused, status_codes, WireReader};
 use crate::transaction::Txid;

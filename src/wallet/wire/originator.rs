@@ -1,6 +1,7 @@
 //! The wire header's originator (#338), as read and written by
 //! `ts-stack@edf6e03` `WalletWireProcessor.ts:286-294` and
 //! `WalletWireTransceiver.ts:95-100`. An empty header keeps #329's `None`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::WireReader;
 use super::validation::Refusal;

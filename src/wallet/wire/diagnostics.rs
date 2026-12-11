@@ -1,4 +1,5 @@
 //! Optional tracing events for wallet errors at the processor's framing boundary.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::WalletCall;
 use crate::error::WalletRefusalClass;

@@ -1,5 +1,6 @@
 //! The processor's writers of a call's result, one per call, where a call's
 //! frame needs more than the handler's few lines.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::encoding::WireWriter;
 use super::validation::Refusal;

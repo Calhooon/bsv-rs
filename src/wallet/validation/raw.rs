@@ -11,6 +11,7 @@
 //! readable and assignable, and a pattern over one ends in `..`. Declared
 //! here since #843 (`validation.rs` stands at its ratchet line);
 //! `wallet::validation::<Name>` as before.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::wallet::types::TrustSelf;

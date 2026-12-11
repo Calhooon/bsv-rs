@@ -1,4 +1,5 @@
 //! `WalletInterface` for `HttpWalletJson`: each method hands its call to the inherent one.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::HttpWalletJson;
 use crate::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};

@@ -1,4 +1,5 @@
 //! Scalar predicates and linkage order, WalletResultValidation.ts:909-1010,2165-2306.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{array, bytes, invalid, member, record, Object, Result};
 use serde_json::{value::RawValue, Value};

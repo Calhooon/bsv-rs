@@ -1,6 +1,7 @@
 //! A flat index of a syntactically checked JSON body. Descendants are scanned
 //! once, never reparsed through each ancestor. Arrays keep only container
 //! children and byte statistics, not an allocation for every scalar byte.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{
     boundary::{unsafe_key, MAX_BYTES},
@@ -210,6 +211,10 @@ fn byte_value(text: &str) -> Option<u8> {
 
 /// The decimal text `"0"` to `"255"` of a byte, a static so an unrolled byte
 /// member needs no allocation and reads as any scalar byte token does.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "a byte indexes an array of 256 below its length"
+)]
 fn byte_text(byte: u8) -> &'static str {
     static BYTE_STRINGS: std::sync::LazyLock<[String; 256]> =
         std::sync::LazyLock::new(|| std::array::from_fn(|i| i.to_string()));
@@ -287,11 +292,22 @@ impl<'a> Snapshot<'a> {
         Ok(snapshot)
     }
 
+    /// The node at `index`. Every index this tree holds (the root, a
+    /// container member, an array's child) is the position `read` pushed
+    /// that node at, and no node is removed.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "an index this tree handed out when it pushed the node"
+    )]
+    fn node(&self, index: usize) -> &Node<'a> {
+        &self.nodes[index]
+    }
+
     fn bytes(&self, index: usize, historical: bool) -> Option<usize> {
-        if !self.nodes[index].keys_valid {
+        if !self.node(index).keys_valid {
             return None;
         }
-        match &self.nodes[index].kind {
+        match &self.node(index).kind {
             Kind::Array {
                 length,
                 bytes: true,
@@ -316,10 +332,10 @@ impl<'a> Snapshot<'a> {
         let mut walk = Walk::default();
         self.visit(root, false, call, &mut walk)?;
         while let Some(index) = walk.pending.pop() {
-            if !self.nodes[index].keys_valid {
+            if !self.node(index).keys_valid {
                 return Err(invalid(call, "value", "an object"));
             }
-            match &self.nodes[index].kind {
+            match &self.node(index).kind {
                 Kind::ByteObject(bytes) => {
                     // A non-historical in-order byte object: a node per byte, as
                     // the map had, its index keys never unsafe and no child.
@@ -369,8 +385,7 @@ impl<'a> Snapshot<'a> {
                 ));
             }
         } else {
-            if matches!(&self.nodes[index].kind, Kind::Array { length, .. } if *length > MAX_NODES)
-            {
+            if matches!(&self.node(index).kind, Kind::Array { length, .. } if *length > MAX_NODES) {
                 return Err(invalid(call, "array length", "at most 1000000 entries"));
             }
             walk.pending.push(index);
@@ -410,7 +425,7 @@ impl<'a> Snapshot<'a> {
         pending: &mut Vec<Part<'b>>,
         output: &mut String,
     ) {
-        let node = &self.nodes[index];
+        let node = self.node(index);
         match &node.kind {
             Kind::ByteObject(bytes) if historical && !bytes.is_empty() => {
                 output.push_str(&format!("{bytes:?}"));
@@ -448,7 +463,7 @@ impl<'a> Snapshot<'a> {
                 pending.push(Part::Text("]"));
                 let mut end = node.range.end - 1;
                 for child in children.iter().rev() {
-                    let child_node = &self.nodes[*child];
+                    let child_node = self.node(*child);
                     pending.push(Part::Raw(&self.text[child_node.range.end..end]));
                     pending.push(Part::Node(*child, false));
                     end = child_node.range.start;
@@ -529,7 +544,7 @@ impl<'a> Snapshot<'a> {
         let Some(Member::Container(index)) = root.get("signableTransaction") else {
             return;
         };
-        let Kind::Object(fields) = &self.nodes[*index].kind else {
+        let Kind::Object(fields) = &self.node(*index).kind else {
             return;
         };
         let Some(Member::Scalar(raw)) = fields.get("reference") else {

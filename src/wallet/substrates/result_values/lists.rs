@@ -1,4 +1,5 @@
 //! List totals, fields and request echoes, WalletResultValidation.ts:1919-2162.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{array, beef, bytes, invalid, member, record, scalars as s, Object, Result};
 use crate::primitives::SeededHashSet;

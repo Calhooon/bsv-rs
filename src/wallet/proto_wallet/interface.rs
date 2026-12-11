@@ -1,6 +1,7 @@
 //! `WalletInterface` forwarding and unsupported operations for `ProtoWallet`: the
 //! fourteen calls it does not serve answer `Error::WalletRefusal` of class
 //! `WalletRefusalClass::NotImplemented` (#843).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::*;
 

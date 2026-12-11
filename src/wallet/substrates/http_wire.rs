@@ -2,6 +2,7 @@
 //!
 //! This module provides an HTTP-based implementation of the [`WalletWire`] trait,
 //! enabling wallet communication over HTTP using the efficient binary wire protocol.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::origin::CallClient;
 use crate::transaction::broadcasters::transport_fault as fault;
@@ -145,9 +146,6 @@ impl HttpWalletWire {
 impl WalletWire for HttpWalletWire {
     async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         // Parse the message header to extract call code and originator
-        if message.is_empty() {
-            return Err(Error::WalletError("empty message".to_string()));
-        }
         if message.len() > MAX_WALLET_WIRE_FRAME_BYTES {
             return Err(Error::WalletError(
                 "HTTPWalletWire request exceeds the maximum permitted size".to_string(),
@@ -155,32 +153,32 @@ impl WalletWire for HttpWalletWire {
         }
 
         // First byte is the call code
-        let call_code = message[0];
+        let Some((&call_code, rest)) = message.split_first() else {
+            return Err(Error::WalletError("empty message".to_string()));
+        };
         let call = WalletCall::try_from(call_code)?;
         let call_name = call.method_name();
 
         // Second byte is originator length
-        if message.len() < 2 {
+        let Some((&originator_len, rest)) = rest.split_first() else {
             return Err(Error::WalletError(
                 "message too short for originator length".to_string(),
             ));
-        }
-        let originator_len = message[1] as usize;
+        };
+        let originator_len = usize::from(originator_len);
 
         if originator_len > 250 {
             return Err(Error::WalletError(format!(
                 "Invalid originator length: expected at most 250 bytes, received {originator_len}"
             )));
         }
-        if message.len() < 2 + originator_len {
+        // The originator, then the remaining bytes, the payload
+        let Some((originator, payload)) = rest.split_at_checked(originator_len) else {
             return Err(Error::WalletError(
                 "message too short for originator".to_string(),
             ));
-        }
-        let originator = self.frame_originator(&message[2..2 + originator_len])?;
-
-        // Remaining bytes are the payload
-        let payload = &message[2 + originator_len..];
+        };
+        let originator = self.frame_originator(originator)?;
 
         // Build URL
         let url = format!("{}/{}", self.base_url, call_name);
@@ -309,5 +307,37 @@ mod tests {
 
         let wire = HttpWalletWire::new(None, None).unwrap();
         assert_eq!(wire.originator(), None);
+    }
+
+    /// A frame too short for its header is refused before any request is
+    /// built, each refusal in its words and in the header's order: the call
+    /// code, then the originator's length, then the originator itself.
+    #[test]
+    fn a_short_frame_is_refused_in_its_words_in_order() {
+        // No request leaves: every refusal below comes before the client is
+        // asked for one, so the address is never dialled.
+        let wire = HttpWalletWire::new(None, Some("https://wallet.invalid".into())).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let cases: [(&[u8], &str); 6] = [
+            (&[], "empty message"),
+            (&[0], "Invalid call code: 0"),
+            (&[0, 3, b'a'], "Invalid call code: 0"),
+            (&[8], "message too short for originator length"),
+            (
+                &[8, 251],
+                "Invalid originator length: expected at most 250 bytes, received 251",
+            ),
+            (&[8, 3, b'a'], "message too short for originator"),
+        ];
+        for (frame, words) in cases {
+            let answer = runtime.block_on(wire.transmit_to_wallet(frame));
+            assert_eq!(
+                answer,
+                Err(Error::WalletError(words.to_string())),
+                "frame {frame:?}"
+            );
+        }
     }
 }

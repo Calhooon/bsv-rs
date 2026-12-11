@@ -79,6 +79,7 @@
 //! change or vanish in any release, a patch included. They stay reachable at this path
 //! so that this repository's tests, benches and `fuzz_wire_protocol` keep compiling; at
 //! this writing one dependent's test reaches the writer here too, on no promise.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod bounds;
 mod calls;
@@ -126,12 +127,11 @@ impl WireReader<'_> {
     /// Reads an unsigned varint carrying a `u32` field: an output or input
     /// index, a sequence number, a version, a lock time, a height, a total.
     ///
-    /// Each is a `u32` by the transaction format or by BRC-100's
-    /// `PositiveIntegerOrZero` (at most `2^32 - 1`). The reference's strict
-    /// number read checks precision before that bound at every caller
-    /// (bsv-rs#458). Values within that precision but above `u32::MAX` are
-    /// refused in `#requireInteger`'s words with the reference's name for
-    /// the field (bsv-rs#255), never truncated.
+    /// Each is a `u32` by the transaction format or by BRC-100's `PositiveIntegerOrZero` (at most
+    /// `2^32 - 1`). The reference's strict number read checks precision before that bound at every
+    /// caller (bsv-rs#458). Values within that precision but above `u32::MAX` are refused in
+    /// `#requireInteger`'s words with the reference's name for the field (bsv-rs#255), never
+    /// truncated.
     pub(crate) fn read_var_int_u32(&mut self, field: &str) -> Result<u32, Error> {
         let value = self.read_var_int_num_strict_u64()?;
         var_int_u32(field, value)
@@ -397,7 +397,7 @@ impl WireReader<'_> {
 /// `Certificate.ts:136-142`).
 pub(crate) fn require_compressed_key(bytes: &[u8], what: &str) -> Result<(), Error> {
     if bytes.len() != 33
-        || !matches!(bytes[0], 0x02 | 0x03)
+        || !matches!(bytes.first(), Some(0x02 | 0x03))
         || PublicKey::from_bytes(bytes).is_err()
     {
         return Err(refused(format!(

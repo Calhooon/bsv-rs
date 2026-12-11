@@ -7,6 +7,7 @@
 //! Rust's types already enforce records, byte elements, security levels,
 //! counterparties, booleans and the 32-byte hashes/HMACs. The wire processor
 //! shares these checks; its decoder additionally enforces those types.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::originator::invalid_parameter;
 use crate::error::Result;
@@ -612,10 +613,13 @@ pub fn validate_verify_signature_args(args: &VerifySignatureArgs) -> Result<()> 
 /// `isCanonicalDERSignature` (`Secp256k1Validation.ts:33-53`): strict,
 /// minimally encoded DER with each scalar in 1..n, without requiring low-S.
 pub(crate) fn is_canonical_der_signature(bytes: &[u8]) -> bool {
-    if bytes.len() < 8 || bytes.len() > MAX_SIGNATURE_BYTES || bytes[0] != 0x30 {
+    if bytes.len() < 8 || bytes.len() > MAX_SIGNATURE_BYTES {
         return false;
     }
-    if usize::from(bytes[1]) != bytes.len() - 2 {
+    let [0x30, declared, ..] = *bytes else {
+        return false;
+    };
+    if usize::from(declared) != bytes.len() - 2 {
         return false;
     }
     let mut offset = 2;
@@ -631,9 +635,14 @@ pub(crate) fn is_canonical_der_signature(bytes: &[u8]) -> bool {
         if !(1..=33).contains(&length) || offset + length > bytes.len() {
             return false;
         }
-        let scalar = &bytes[offset..offset + length];
-        if scalar[0] & 0x80 != 0 || (length > 1 && scalar[0] == 0 && scalar[1] & 0x80 == 0) {
+        let Some(scalar) = bytes.get(offset..offset + length) else {
             return false;
+        };
+        // A negative scalar, or one padded by a zero byte it does not need.
+        match *scalar {
+            [first, ..] if first & 0x80 != 0 => return false,
+            [0, second, ..] if second & 0x80 == 0 => return false,
+            _ => {}
         }
         if !scalar_in_range(scalar) {
             return false;
@@ -647,11 +656,20 @@ fn scalar_in_range(scalar: &[u8]) -> bool {
     let Some(leading) = scalar.iter().position(|&b| b != 0) else {
         return false;
     };
-    let digits = &scalar[leading..];
-    if digits.len() > 32 {
+    let Some(digits) = scalar.get(leading..) else {
         return false;
-    }
+    };
     let mut padded = [0u8; 32];
-    padded[32 - digits.len()..].copy_from_slice(digits);
+    let Some(tail) = 32_usize
+        .checked_sub(digits.len())
+        .and_then(|start| padded.get_mut(start..))
+    else {
+        return false;
+    };
+    tail.copy_from_slice(digits);
     padded < GROUP_ORDER
 }
+
+#[cfg(test)]
+#[path = "crypto_der_tests.rs"]
+mod der_tests;

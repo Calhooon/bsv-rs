@@ -22,6 +22,7 @@
 //! // Process incoming message
 //! let response = processor.process_message(&request_bytes).await?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 #[cfg(feature = "tracing")]
 use super::diagnostics;
@@ -182,7 +183,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
                 // cut at 4096 bytes; the stack an empty string.
                 writer.write_u8(e.code);
                 let bytes = e.words.as_bytes();
-                let bytes = &bytes[..bytes.len().min(MAX_WIRE_ERROR_MESSAGE_BYTES)];
+                let bytes = bytes.get(..MAX_WIRE_ERROR_MESSAGE_BYTES).unwrap_or(bytes);
                 writer.write_var_int(bytes.len() as u64);
                 writer.write_bytes(bytes);
                 writer.write_var_int(0);

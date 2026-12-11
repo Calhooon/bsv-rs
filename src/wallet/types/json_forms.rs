@@ -5,6 +5,7 @@
 //! BRC-100 has them (`wallet/0100.md` at `5119a9b`, `:709`, `:716-719`,
 //! `:1255`) and the reference's `HTTPWalletJSON` sends them
 //! (`ts-stack@edf6e03` `Wallet.interfaces.ts:233`, `:340-356`, `:439`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::KeyringRevealer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

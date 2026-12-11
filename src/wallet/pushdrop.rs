@@ -1,4 +1,5 @@
 //! Wallet requests made by PushDrop unlockers (TS PushDrop.ts:234-258).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::{Counterparty, CreateSignatureArgs, Protocol, WalletInterface};
 use crate::primitives::bsv::sighash::{build_sighash_preimage, SighashParams};
 use crate::primitives::{bsv::TransactionSignature, sha256, Signature};

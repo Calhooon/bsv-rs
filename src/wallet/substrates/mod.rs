@@ -37,6 +37,7 @@
 //! // Use wallet methods
 //! let version = wallet.get_version("myapp.example.com").await?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 pub(crate) mod byte_fields;
 pub(crate) mod result_values;

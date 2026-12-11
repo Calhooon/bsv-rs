@@ -165,6 +165,7 @@
 //! [dependencies]
 //! bsv-rs = { version = "0.3", features = ["wallet"] }
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod balance_query;
 mod cached_key_deriver;
