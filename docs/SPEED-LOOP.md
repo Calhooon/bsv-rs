@@ -153,9 +153,11 @@ counted has no verdict.
    every test file either commit's `vectors` step runs, the node oracle's
    pin and column), naming them: a speed change moves no pin,
    and a pair that must move one is measured after the pin has landed on its
-   own. The probe's guard is green on complete evidence alone: a missed
-   mutant is listed in the probe's run, linked from `guards.json`, and read
-   before the `KEEP`. The differential is the change's own test.
+   own. The probe's guard is green where the probe's run is: its evidence
+   complete, every mutant of the diff judged and none left alive by its
+   confirmations (a probe of a diff is red on a missed mutant,
+   `docs/NIGHTLY.md`); the run is linked from `guards.json` and read before
+   the `KEEP`. The differential is the change's own test.
 
 | Verdict | When |
 |---|---|

@@ -34,8 +34,9 @@ The plan reads the fuzz targets, the nightly's settings and the manifest from B'
 scripts that judge are always the dispatched commit's.
 
 The probe's guard reads that the nightly's probe ran to its end with its evidence whole (the
-run's conclusion `success`); it never says that a mutation pass is clean: a missed mutant is
-listed in the probe's run, linked from `guards.json`, and read before the `KEEP`.
+run's conclusion `success`); a probe of a diff is red on a mutant its confirmations left alive,
+so the guard is too; it is no clean mutation pass of the tree: it judges the mutants on the
+diff's lines alone, and its run, linked from `guards.json`, is read before the `KEEP`.
 
     python3 -B .github/scripts/speed_guards.py plan --base <sha> --head <sha> --output <dir>
         [--root <B's tree>] --base-tree <A's tree>
@@ -85,8 +86,9 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 
 # What the probe's guard reads, written into its entry of `guards.json`: never a clean pass.
 PROBE_READS = (
-    "the nightly's probe of A to B ran to its end with its evidence whole (its run concluded success); "
-    "this is no clean mutation pass: a missed mutant is listed in the probe's run, read before the KEEP"
+    "the nightly's probe of A to B ran to its end with its evidence whole and no mutant of the diff left alive "
+    "(its run concluded success); this is no clean mutation pass of the tree: it judges the diff's lines alone, "
+    "and its run is read before the KEEP"
 )
 
 
