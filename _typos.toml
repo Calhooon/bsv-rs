@@ -3,7 +3,9 @@
 # which reads this file. Every entry below carries its reason.
 
 [files]
-# The workflows and scripts under `.github/` are read too.
+# The workflows and scripts under `.github/` are read too, the node oracle judge's among them:
+# a word a newer version of the tool finds in one of the judge's files is mended in a pull
+# request of the judge's own, before the pull request that moves the version.
 ignore-hidden = false
 extend-exclude = [
   # A released section is not edited (the changelog is fragments under `changelog.d/`).
@@ -18,12 +20,6 @@ extend-exclude = [
   # Two dated records: a record keeps its words as they were written.
   "/docs/CHECKPOINT-2026-11-04.md",
   "/docs/design/843-identity-and-framing.md",
-  # The node oracle judge's files change in a pull request of their own.
-  "/tests/sibling/",
-  "/.github/workflows/sibling-run.yml",
-  "/.github/workflows/sibling-judge.yml",
-  "/tests/arch_ci_sibling_judge_97.rs",
-  "/.github/scripts/**/*sibling_*",
   # The BIP-39 word lists: the standard's own words, in nine languages.
   "/src/compat/bip39/wordlists/*.txt",
   # A collation table written by a script: a code point and its weights a row.

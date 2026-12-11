@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import sibling_judge
+
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "_typos.toml"
 
@@ -25,6 +27,21 @@ def typos_binary():
 
 
 BINARY = typos_binary()
+
+
+def judge_files():
+    """The tracked files of the node oracle judge, by the judge's own rule of a path's class
+    (`sibling_judge.class_of`): its pin, its column, every file of its class, and the other
+    files of the pin's folder."""
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+    folder = sibling_judge.PIN_PATH.rsplit("/", 1)[0] + "/"
+    return sorted(
+        path
+        for path in tracked
+        if path and (sibling_judge.class_of(path) in ("P", "W", "J") or path.startswith(folder))
+    )
 
 # The planted misspellings, written in two parts so this file reads as spelt.
 PRECEDING = "prece" + "eding"
@@ -100,6 +117,34 @@ class SpellingTest(unittest.TestCase):
                 result = self.planted(relative, text)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"{relative}:{line}:", result.stdout)
+
+    def test_a_misspelling_in_a_file_of_the_node_oracle_judge_is_refused(self):
+        """The node oracle judge's files are read as every other file is. The files are the
+        tree's own, found by the judge's rule of its classes and never named here, so one of
+        them left out again, by a pattern or by its exact path, is refused by that file's own
+        plant. Its recorded answers are JSON, left out as every `*.json` is; a file of another
+        kind in a folder that holds only such answers is read too, which no file of the tree
+        shows."""
+        judges = judge_files()
+        read = [path for path in judges if not path.endswith(".json")]
+        # The list is the judge's whole: its workflows and its test of them, its pin, and a
+        # script; a walk that found nothing would plant nothing.
+        for path in (*sibling_judge.JUDGE_FILES, sibling_judge.PIN_PATH):
+            self.assertIn(path, read)
+        self.assertTrue(any(path.startswith(".github/scripts/") for path in read), read)
+        folders = {path.rsplit("/", 1)[0] for path in judges}
+        beside = [
+            f"{folder}/planted.txt"
+            for folder in sorted(folders - {path.rsplit("/", 1)[0] for path in read})
+        ]
+        self.assertTrue(beside, judges)
+        for relative in beside:
+            self.assertEqual(sibling_judge.class_of(relative), "J", relative)
+        for relative in (*read, *beside):
+            with self.subTest(relative=relative):
+                result = self.planted(relative, f"the {PRECEDING} entry\n")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"{relative}:1:", result.stdout)
 
     def test_a_new_name_beside_a_listed_old_name_is_refused(self):
         """A renamed test's old name is listed as written; a new name of its shape is read."""
