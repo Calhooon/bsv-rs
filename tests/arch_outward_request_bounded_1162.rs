@@ -215,9 +215,8 @@ const KNOWN_SEND_FILES: &[&str] = &[
     // builder, every exchange under the idle gap.
     "auth/transports/fetch_client.rs",
     // transaction (already bounded: per-request .timeout(..)).
-    "transaction/broadcasters/arc.rs",
-    "transaction/broadcasters/teranode.rs",
-    "transaction/broadcasters/whatsonchain.rs",
+    // the broadcasters' one request (the three broadcasters send through it).
+    "transaction/broadcasters/request.rs",
     // the chain trackers' one request (both trackers send through it).
     "transaction/chain_trackers/request.rs",
     "transaction/fee_models/live_policy.rs",
@@ -480,9 +479,7 @@ fn the_auth_fallback_is_bounded_by_its_connect_and_idle_gap_1162() {
 #[test]
 fn every_door_bounded_before_1162_keeps_its_timeout_1162() {
     for f in [
-        "transaction/broadcasters/arc.rs",
-        "transaction/broadcasters/teranode.rs",
-        "transaction/broadcasters/whatsonchain.rs",
+        "transaction/broadcasters/request.rs",
         "transaction/chain_trackers/request.rs",
         "transaction/fee_models/live_policy.rs",
     ] {
@@ -722,18 +719,8 @@ const FAULT_CLASS: &[(&str, &[&str], &str)] = &[
         "",
     ),
     (
-        "transaction/broadcasters/arc.rs",
-        &["fault::send_failure"],
-        "",
-    ),
-    (
-        "transaction/broadcasters/teranode.rs",
-        &["fault::send_failure"],
-        "",
-    ),
-    (
-        "transaction/broadcasters/whatsonchain.rs",
-        &["fault::send_failure"],
+        "transaction/broadcasters/request.rs",
+        &["fault::send_failure", "fault::answered"],
         "",
     ),
     (

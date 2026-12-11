@@ -31,12 +31,10 @@ use async_trait::async_trait;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::acknowledged::acknowledged_txid;
 #[cfg(feature = "http")]
-use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::broadcasters::request;
 #[cfg(feature = "http")]
-use crate::transaction::BroadcastResponse;
-use crate::transaction::{
-    BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
-};
+use crate::transaction::{BroadcastFailure, BroadcastResponse, BroadcastStatus};
+use crate::transaction::{BroadcastResult, Broadcaster, Transaction};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::broadcasters::WocBroadcastNetwork;
@@ -176,12 +174,11 @@ impl WocBroadcastConfig {
 /// ```
 pub struct WhatsOnChainBroadcaster {
     config: WocBroadcastConfig,
+    /// The client and the cap on the service's response body before it is
+    /// buffered (default 8 MiB); the cap changed with
+    /// [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
-    client: reqwest::Client,
-    /// The cap on a configured host's response body before it is buffered
-    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
-    #[cfg(feature = "http")]
-    max_response_bytes: usize,
+    http: request::Outward,
 }
 
 impl Default for WhatsOnChainBroadcaster {
@@ -230,10 +227,7 @@ impl WhatsOnChainBroadcaster {
         Self {
             config,
             #[cfg(feature = "http")]
-            client: crate::outward_client::outward_client(),
-            #[cfg(feature = "http")]
-            max_response_bytes:
-                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
+            http: request::Outward::new(),
         }
     }
 
@@ -287,9 +281,7 @@ impl WhatsOnChainBroadcaster {
     /// `Error::TransactionError` for zero or a value above 2^53 - 1.
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self> {
-        self.max_response_bytes =
-            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
-                .map_err(|m| crate::Error::TransactionError(m.to_string()))?;
+        self.http.set_cap(max_response_bytes)?;
         Ok(self)
     }
 }
@@ -310,7 +302,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
         let txid = tx.txid();
 
         let mut request = self
-            .client
+            .http
             .post(&url)
             .header("Content-Type", "application/json")
             .body(raw_tx.clone());
@@ -319,38 +311,23 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             request = request.header("Authorization", api_key);
         }
 
-        let response = request
-            .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::send_failure(&e, txid))?;
-
-        // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, txid, self.max_response_bytes).await?;
-        let status_code = response.status();
-        // Bound the body before buffering it (the configured-party response
-        // reader): an over-bound answer is refused before the allocation.
-        let body = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
-            self.max_response_bytes,
-            || fault::broadcast_body_too_large(txid, self.max_response_bytes),
-            |e| fault::body_failure(&e, txid, "Failed to read response"),
-        )
-        .await
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
+        let (status_code, bytes) = self
+            .http
+            .submit(
+                request,
+                self.config.timeout_ms,
+                txid,
+                "Failed to read response",
+            )
+            .await?;
+        let body = String::from_utf8_lossy(&bytes).into_owned();
 
         whatsonchain_verdict(body, status_code, txid)
     }
 
     #[cfg(not(feature = "http"))]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
-        Err(BroadcastFailure {
-            status: BroadcastStatus::Error,
-            code: "NO_HTTP".to_string(),
-            txid: Some(tx.txid()),
-            description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-            more: None,
-        })
+        Err(super::http_not_enabled(tx))
     }
 }
 

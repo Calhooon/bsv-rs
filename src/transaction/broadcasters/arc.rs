@@ -86,14 +86,11 @@
 use async_trait::async_trait;
 
 #[cfg(feature = "http")]
+use crate::transaction::broadcasters::request;
+#[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::transaction::endpoint_text::{bounded_endpoint_text, bounded_key_text};
 use crate::transaction::{BroadcastResult, Broadcaster, Transaction};
-// The `http` broadcast path builds its failure through
-// `verdict::arc_failure_response`; these two are named only by the no-`http`
-// stub broadcast (the unit tests name `BroadcastStatus` for themselves).
-#[cfg(not(feature = "http"))]
-use crate::transaction::{BroadcastFailure, BroadcastStatus};
 
 /// The refusal of an ARC URL that is empty, longer than 2048 UTF-8 bytes or
 /// holds a control character, the reference constructor's words
@@ -416,12 +413,11 @@ impl Default for ArcConfig {
 )]
 pub struct ArcBroadcaster {
     config: ArcConfig,
+    /// The client and the cap on the service's response body before it is
+    /// buffered (default 8 MiB); the cap changed with
+    /// [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
-    client: reqwest::Client,
-    /// The cap on the configured service's response body before it is buffered
-    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
-    #[cfg(feature = "http")]
-    max_response_bytes: usize,
+    http: request::Outward,
 }
 
 impl Default for ArcBroadcaster {
@@ -482,10 +478,7 @@ impl ArcBroadcaster {
         Self {
             config,
             #[cfg(feature = "http")]
-            client: crate::outward_client::outward_client(),
-            #[cfg(feature = "http")]
-            max_response_bytes:
-                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
+            http: request::Outward::new(),
         }
     }
 
@@ -503,9 +496,7 @@ impl ArcBroadcaster {
     /// `Error::TransactionError` for zero or a value above 2^53 - 1.
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self> {
-        self.max_response_bytes =
-            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
-                .map_err(|m| crate::Error::TransactionError(m.to_string()))?;
+        self.http.set_cap(max_response_bytes)?;
         Ok(self)
     }
 
@@ -538,33 +529,22 @@ impl Broadcaster for ArcBroadcaster {
         let raw_tx = tx.to_hex();
         let txid = tx.txid();
 
-        let mut request = self
-            .client
+        let request = self
+            .http
             .post(&url)
             .header("Content-Type", "application/json")
             .json(&ArcRequest { raw_tx });
+        let request = request::with_bearer(request, self.config.api_key.as_deref());
 
-        if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", format!("Bearer {api_key}"));
-        }
-
-        let response = request
-            .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::send_failure(&e, txid))?;
-
-        // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, txid, self.max_response_bytes).await?;
-        let status_code = response.status();
-        // Bound the body before buffering it: an over-bound answer is refused.
-        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
-            self.max_response_bytes,
-            || fault::broadcast_body_too_large(txid, self.max_response_bytes),
-            |e| fault::body_failure(&e, txid, "Failed to parse response"),
-        )
-        .await?;
+        let (status_code, bytes) = self
+            .http
+            .submit(
+                request,
+                self.config.timeout_ms,
+                txid,
+                "Failed to parse response",
+            )
+            .await?;
         let parsed = serde_json::from_slice::<verdict::ArcTxResponse>(&bytes);
         if status_code.is_success() {
             let body = parsed.map_err(|e| {
@@ -583,13 +563,7 @@ impl Broadcaster for ArcBroadcaster {
 
     #[cfg(not(feature = "http"))]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
-        Err(BroadcastFailure {
-            status: BroadcastStatus::Error,
-            code: "NO_HTTP".to_string(),
-            txid: Some(tx.txid()),
-            description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-            more: None,
-        })
+        Err(super::http_not_enabled(tx))
     }
 }
 

@@ -19,7 +19,9 @@ These implementations require the `http` feature flag to enable actual network r
 
 | File | Purpose |
 |------|---------|
-| `mod.rs` | Module root; re-exports all broadcasters |
+| `mod.rs` | Module root; re-exports all broadcasters; `http_not_enabled`, the broadcasters' one answer to a broadcast asked in a build without `http` (`NO_HTTP`), held by `without_http_tests.rs` |
+| `request.rs` | The broadcasters' one request (`http` only, #1328): `Outward`, the client each broadcaster holds (built by the shared no-redirect builder) with the cap on its service's response body, whose `submit` sends the request a broadcaster hands it under the broadcaster's timeout (a send failure through `transport_fault.rs`'s `send_failure`), asks the status for a fault before the body (`answered`), and reads the body under the cap (`bounded_body`), a body that could not be read described in the broadcaster's own words; `set_cap` judges a caller's cap for each `with_max_response_bytes`. Beside it, shared with the fee policy (`../fee_models/live_policy.rs`): `with_bearer`, the `Authorization: Bearer <key>` header when a key is configured (ARC, Teranode and the fee policy; WhatsOnChain sends its key alone), and `response_cap`, the judgment of a cap in the caller's error. The verdict on the status and the bytes stays each broadcaster's |
+| `without_http_tests.rs` | The broadcasters' unit tests in a build without `http` (#1328): a broadcast at each answers `NO_HTTP` in `http_not_enabled`'s words; built by the 32-bit job's `--lib` run under `full` |
 | `arc.rs` | ARC broadcaster implementation (deprecated, #350; its default the reference's host since #1506) |
 | `arc_tests.rs` | The unit tests of `arc.rs` (its `#[cfg(test)]` child `unit_tests`): the configuration's defaults, the constructors, and the 2xx verdict, the recorded ARC bodies of `tests/vectors/arc_tx_status_verdicts.json` replayed through it |
 | `teranode.rs` | Teranode broadcaster using Extended Format binary data |
@@ -88,7 +90,7 @@ The ARC service broadcaster (its default the reference's host since #1506):
 ```rust
 pub struct ArcBroadcaster {
     config: ArcConfig,
-    client: reqwest::Client,  // Only with "http" feature
+    http: request::Outward,  // Only with "http" feature: the client and the response cap
 }
 
 impl ArcBroadcaster {
@@ -126,7 +128,7 @@ binary data rather than JSON hex. No default URL — must be provided.
 ```rust
 pub struct TeranodeBroadcaster {
     config: TeranodeConfig,
-    client: reqwest::Client,  // Only with "http" feature
+    http: request::Outward,  // Only with "http" feature: the client and the response cap
 }
 
 impl TeranodeBroadcaster {
@@ -182,7 +184,7 @@ WhatsOnChain API broadcaster:
 ```rust
 pub struct WhatsOnChainBroadcaster {
     config: WocBroadcastConfig,
-    client: reqwest::Client,  // Only with "http" feature
+    http: request::Outward,  // Only with "http" feature: the client and the response cap
 }
 
 impl WhatsOnChainBroadcaster {

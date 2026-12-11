@@ -24,11 +24,17 @@
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
 mod acknowledged;
 mod arc;
+// The one request a broadcaster makes, and the bearer header and response
+// cap the fee policy shares with them (#1328).
+#[cfg(feature = "http")]
+pub(crate) mod request;
 // The status word of an ARC-style success body, ARC's and Teranode's (#1065).
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
 mod status_word;
 mod teranode;
 mod whatsonchain;
+#[cfg(test)]
+mod without_http_tests;
 
 // The one transport-fault classifier of every HTTP transport (#87): here
 // because a network client lives in a transport home and `transaction` is
@@ -50,3 +56,16 @@ pub(crate) mod http_response;
 pub use arc::{ArcBroadcaster, ArcConfig};
 pub use teranode::{TeranodeBroadcaster, TeranodeConfig};
 pub use whatsonchain::{WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork};
+
+/// A broadcaster's answer to a broadcast asked in a build without the `http`
+/// feature: it has no way to reach its service.
+#[cfg(not(feature = "http"))]
+fn http_not_enabled(tx: &crate::transaction::Transaction) -> crate::transaction::BroadcastFailure {
+    crate::transaction::BroadcastFailure {
+        status: crate::transaction::BroadcastStatus::Error,
+        code: "NO_HTTP".to_string(),
+        txid: Some(tx.txid()),
+        description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
+        more: None,
+    }
+}

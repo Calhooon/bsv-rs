@@ -26,9 +26,9 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 #[cfg(feature = "http")]
-use crate::transaction::broadcasters::status_word;
+use crate::transaction::broadcasters::request;
 #[cfg(feature = "http")]
-use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::broadcasters::status_word;
 use crate::transaction::endpoint_text::bounded_endpoint_text;
 #[cfg(feature = "http")]
 use crate::transaction::BroadcastResponse;
@@ -237,12 +237,11 @@ impl TeranodeConfig {
 /// ```
 pub struct TeranodeBroadcaster {
     config: TeranodeConfig,
+    /// The client and the cap on the service's response body before it is
+    /// buffered (default 8 MiB); the cap changed with
+    /// [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
-    client: reqwest::Client,
-    /// The cap on the configured service's response body before it is buffered
-    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
-    #[cfg(feature = "http")]
-    max_response_bytes: usize,
+    http: request::Outward,
 }
 
 impl TeranodeBroadcaster {
@@ -276,10 +275,7 @@ impl TeranodeBroadcaster {
         Ok(Self {
             config,
             #[cfg(feature = "http")]
-            client: crate::outward_client::outward_client(),
-            #[cfg(feature = "http")]
-            max_response_bytes:
-                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
+            http: request::Outward::new(),
         })
     }
 
@@ -297,9 +293,7 @@ impl TeranodeBroadcaster {
     /// `Error::TransactionError` for zero or a value above 2^53 - 1.
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self> {
-        self.max_response_bytes =
-            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
-                .map_err(|m| crate::Error::TransactionError(m.to_string()))?;
+        self.http.set_cap(max_response_bytes)?;
         Ok(self)
     }
 
@@ -333,48 +327,30 @@ impl Broadcaster for TeranodeBroadcaster {
 
         let url = format!("{}/v1/tx", self.config.url);
 
-        let mut request = self
-            .client
+        let request = self
+            .http
             .post(&url)
             .header("Content-Type", "application/octet-stream")
             .body(ef_bytes);
+        let request = request::with_bearer(request, self.config.api_key.as_deref());
 
-        if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", format!("Bearer {api_key}"));
-        }
-
-        let response = request
-            .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
-            .send()
-            .await
-            .map_err(|e| fault::send_failure(&e, txid))?;
-
-        // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, txid, self.max_response_bytes).await?;
-        let status_code = response.status();
-        // Bound the body before buffering it (the configured-party response
-        // reader): an over-bound answer is refused before the allocation.
-        let body = crate::transaction::broadcasters::http_response::bounded_body(
-            response,
-            self.max_response_bytes,
-            || fault::broadcast_body_too_large(txid, self.max_response_bytes),
-            |e| fault::body_failure(&e, txid, "Failed to read response"),
-        )
-        .await
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
+        let (status_code, bytes) = self
+            .http
+            .submit(
+                request,
+                self.config.timeout_ms,
+                txid,
+                "Failed to read response",
+            )
+            .await?;
+        let body = String::from_utf8_lossy(&bytes).into_owned();
 
         teranode_verdict(body, status_code, txid)
     }
 
     #[cfg(not(feature = "http"))]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
-        Err(BroadcastFailure {
-            status: BroadcastStatus::Error,
-            code: "NO_HTTP".to_string(),
-            txid: Some(tx.txid()),
-            description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
-            more: None,
-        })
+        Err(super::http_not_enabled(tx))
     }
 }
 

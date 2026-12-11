@@ -27,6 +27,13 @@
 # list too, its reason naming the test, the memory it needs and the date and host of the run that
 # saw it RED: the nightly's run runs no ignored test, so without its entry it would count the
 # mutant missed.
+# A mutant of a body that only a build the run does not make compiles (a body under
+# `#[cfg(not(feature = "http"))]`, where the run builds `full,http,websocket`) enters the list
+# too: cargo-mutants lists a mutant from the source text whatever its `cfg`, the run's build
+# leaves the mutated body out, nothing it compiles changes, and it reports the mutant missed.
+# Its reason names the build that compiles the body and that build's command, what the mutant
+# gives there (the compile error, or the test that fails), and the date and host of the run
+# that saw it RED.
 # Every entry is checked against the mutant list in CI's `checks` job and the nightly's pin job
 # (`.github/scripts/mutants_entries.py`, #663), which also refuses an entry in this file, an
 # entry in another source's file and a file holding no entry; `mutants_entries.py --fix`
