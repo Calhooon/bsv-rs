@@ -4,10 +4,15 @@
 //! key-value store, overlay, registry or storage modules that reads outside
 //! bytes by position carries the attribute. The compiler holds each file that
 //! carries it; this test holds that the attribute stays: every file of
-//! `DENYING` carries it as one line of its own, no file of the five modules
-//! carries it without a row here, and no file under them lowers the lint by
-//! an `allow(..)` or an `expect(..)` naming it. The list only grows until the
-//! crate root denies the lint for the whole library. Read at the string level.
+//! `DENYING` carries it as one line of its own, and no file of the five modules
+//! carries it without a row here. The list only grows until the crate root
+//! denies the lint for the whole library. Read at the string level.
+//!
+//! An allowance of the lint in a denying file is not read here: no reading of
+//! Rust as text finds every spelling of one. The Clippy step finds each site
+//! that indexes under an allowance by runs with the lint forced and at `warn`, and
+//! `.github/scripts/indexing_allowed.py` holds those sites to the entries of
+//! `tests/indexing_allowed/`, each with its reason.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 use std::collections::BTreeSet;
@@ -107,21 +112,6 @@ fn every_file_of_the_services_that_denies_the_lint_is_listed_1335() {
             assert!(
                 listed.contains(relative.as_str()),
                 "src/{relative} denies clippy::indexing_slicing and is no row of DENYING"
-            );
-        }
-    }
-}
-
-#[test]
-fn no_file_of_the_services_lowers_the_denial_1335() {
-    for (relative, path) in module_files() {
-        for (number, line) in read(&path).lines().enumerate() {
-            let lowers = (line.contains("allow(") || line.contains("expect("))
-                && line.contains("indexing_slicing");
-            assert!(
-                !lowers,
-                "src/{relative}:{}: lowers clippy::indexing_slicing: {line}",
-                number + 1
             );
         }
     }

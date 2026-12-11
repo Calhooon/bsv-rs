@@ -1,0 +1,11 @@
+# The sites of src/wallet/ that index or slice under an allowance of
+# clippy::indexing_slicing (#1335). Written by
+# `python3 -B .github/scripts/indexing_allowed.py --write` and held to the
+# compiler's own list of them by its `--check`: file | item | sites | reason
+src/wallet/collation.rs | code_point | 1 | run only in `TABLE`'s initializer: an index out of range is a compile error on the data file
+src/wallet/collation.rs | elements | 4 | run only in `TABLE`'s initializer: an index out of range is a compile error on the data file
+src/wallet/collation.rs | next_line | 2 | run only in `TABLE`'s initializer: an index out of range is a compile error on the data file
+src/wallet/collation.rs | parse | 10 | run only in `TABLE`'s initializer: an index out of range is a compile error on the data file
+src/wallet/collation.rs | weight | 2 | run only in `TABLE`'s initializer: an index out of range is a compile error on the data file
+src/wallet/substrates/result_values/raw_tree.rs | byte_text | 1 | a byte indexes an array of 256 below its length
+src/wallet/substrates/result_values/raw_tree.rs | node | 1 | an index this tree handed out when it pushed the node

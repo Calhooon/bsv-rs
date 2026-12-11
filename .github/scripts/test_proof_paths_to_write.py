@@ -85,6 +85,7 @@ OUTSIDE = {
     ".github/scripts/cli_paths.py": "the rule itself, a module no command line runs",
     ".github/scripts/duplicate_versions.py": "reads its root and writes nothing",
     ".github/scripts/guides_check.py": "reads its root and writes nothing",
+    ".github/scripts/indexing_allowed.py": "writes tests/indexing_allowed at the repository's root, no path given",
     ".github/scripts/landing_commit.py": "reads an event file and writes nothing",
     ".github/scripts/line_summary.py": "writes CHANGELOG.md at the repository's root, no path given",
     ".github/scripts/links_check.py": "reads the tree and writes nothing",

@@ -599,6 +599,9 @@ jobs:
           # only, before that exit
           python3 -B .github/scripts/links_check.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          # the check of the allowances of clippy::indexing_slicing (#1335), which the lint
+          # job's Clippy step runs, on a planted tree and planted runs; cargo is not run
+          python3 -B -m unittest discover -s .github/scripts -p 'test_indexing_allowed.py'
           # the local gates' tool (tools/gates/run, which runs this workflow's required steps on
           # a contributor's machine) on a stub workflow, table and plan; nothing built
           python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
@@ -907,6 +910,27 @@ jobs:
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS Clippy"; else echo "FAIL Clippy"; fi' EXIT
           cargo clippy --all-targets --all-features -- -D warnings
+          # The sites of the library that index or slice under an allowance of
+          # clippy::indexing_slicing are the entries of tests/indexing_allowed/, each with its
+          # reason, and no others (#1335): the script runs Clippy on the library with the lint
+          # forced, which names a site whatever lowers the lint there and however that is
+          # spelt, and with the lint at warn, which names the sites nothing lowers, under
+          # every feature and under `full`; the sites the forced run alone names are the
+          # allowed ones, each expansion of a macro of this crate a site of its own. It also
+          # refuses, by a search of the sources' text, a cfg that names clippy: code under
+          # one is built and never linted. Four checks of the library, none shared with
+          # another command of this step: the two under every feature check again the
+          # dependencies that the tests' dependencies widen (tokio, serde and what stands
+          # on them), which --lib builds with fewer features than the command above; the
+          # two under `full` make the dependencies' builds the `full` slice below then
+          # finds made.
+          # Not seen: code neither feature set compiles on the runner (another target's cfg,
+          # a profile's, as not(debug_assertions), a module feature turned off, an opt-in
+          # feature on while another is off, the unit tests), a site in another crate's
+          # macro and an index on an ident fragment of a macro of this crate (Clippy
+          # reports neither), the indexes of a repetition in a macro's body beyond one, and
+          # a site that takes the place of another under the same item name of a file.
+          python3 -B .github/scripts/indexing_allowed.py --check
           for slice in primitives block compat totp script transaction wallet full \
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
