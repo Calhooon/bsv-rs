@@ -30,14 +30,12 @@
 //! ```
 
 use super::pushdrop_reference_read::reference_fields;
+use super::signature_alone;
 use crate::error::Error;
-use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::{PrivateKey, PublicKey};
 use crate::script::op::*;
-use crate::script::template::{
-    compute_sighash_scope, ScriptTemplateUnlock, SignOutputs, SigningContext,
-};
-use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
+use crate::script::template::{ScriptTemplateUnlock, SignOutputs};
+use crate::script::{LockingScript, ScriptChunk, UnlockingScript};
 use crate::Result;
 
 /// Lock position for PushDrop template.
@@ -403,31 +401,15 @@ impl PushDrop {
         sign_outputs: SignOutputs,
         anyone_can_pay: bool,
     ) -> ScriptTemplateUnlock {
-        let key = private_key.clone();
-        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        ScriptTemplateUnlock::new(
-            move |context: &SigningContext| {
-                // Compute the sighash
-                let sighash = context.compute_sighash(scope)?;
-
-                // Sign the sighash
-                let signature = key.sign(&sighash)?;
-                let tx_sig = TransactionSignature::new(signature, scope);
-
-                // Build the unlocking script (signature only, no pubkey for P2PK)
-                let sig_bytes = tx_sig.to_checksig_format();
-
-                let mut script = Script::new();
-                script.write_bin(&sig_bytes);
-
-                Ok(UnlockingScript::from_script(script))
-            },
-            || {
-                // Estimate length: 1 (push opcode) + 72 (max DER signature + sighash byte)
-                // = 73 bytes (matches TypeScript SDK)
-                73
-            },
+        // The unlocking script is the signature alone, no pubkey for P2PK.
+        // Estimate length: 1 (push opcode) + 72 (max DER signature + sighash byte)
+        // = 73 bytes (matches TypeScript SDK)
+        super::key_unlock(
+            private_key,
+            sign_outputs,
+            anyone_can_pay,
+            signature_alone,
+            || 73,
         )
     }
 
@@ -474,19 +456,14 @@ impl PushDrop {
         sign_outputs: SignOutputs,
         anyone_can_pay: bool,
     ) -> Result<UnlockingScript> {
-        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        // Sign the sighash
-        let signature = private_key.sign(sighash)?;
-        let tx_sig = TransactionSignature::new(signature, scope);
-
-        // Build the unlocking script (signature only for P2PK)
-        let sig_bytes = tx_sig.to_checksig_format();
-
-        let mut script = Script::new();
-        script.write_bin(&sig_bytes);
-
-        Ok(UnlockingScript::from_script(script))
+        // The unlocking script is the signature alone for P2PK.
+        super::key_sign_with_sighash(
+            private_key,
+            sighash,
+            sign_outputs,
+            anyone_can_pay,
+            signature_alone,
+        )
     }
 
     /// Estimates the unlocking script length.

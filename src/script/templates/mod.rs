@@ -116,3 +116,79 @@ pub use pushdrop::{LockPosition, PushDrop};
 #[cfg(feature = "wallet")]
 pub use pushdrop_wallet_unlock::PushDropWalletUnlock;
 pub use rpuzzle::{RPuzzle, RPuzzleType};
+
+use crate::primitives::bsv::TransactionSignature;
+use crate::primitives::ec::PrivateKey;
+use crate::script::template::{
+    compute_sighash_scope, create_transaction_signature, ScriptTemplateUnlock, SignOutputs,
+    SigningContext,
+};
+use crate::script::{Script, UnlockingScript};
+
+/// The unlocking script of a lock that holds its key: the signature in
+/// checksig form, pushed alone.
+fn signature_alone(tx_sig: &TransactionSignature, _key: &PrivateKey) -> UnlockingScript {
+    let mut script = Script::new();
+    script.write_bin(&tx_sig.to_checksig_format());
+    UnlockingScript::from_script(script)
+}
+
+/// Signs `sighash` with `key` under `scope` and writes the unlocking script
+/// by `write`: the one signing step of the key templates' two doors.
+///
+/// `write` is how a key template's unlocking script is written from its
+/// signature: [`signature_alone`] where the lock holds the key (P2PK,
+/// PushDrop), or the signature and the compressed public key (P2PKH). A
+/// template names it as a function item, which has no size: a closure that
+/// holds it is no larger for it, where a function pointer is a word more.
+fn sign_sighash(
+    key: &PrivateKey,
+    sighash: &[u8; 32],
+    scope: u32,
+    write: impl Fn(&TransactionSignature, &PrivateKey) -> UnlockingScript,
+) -> crate::Result<UnlockingScript> {
+    let tx_sig = create_transaction_signature(key, sighash, scope)?;
+    Ok(write(&tx_sig, key))
+}
+
+/// A key template's `unlock`: the input's sighash computed from the context
+/// under the scope `sign_outputs` and `anyone_can_pay` give, signed with
+/// `key` and written by `write`, with `estimate` as the length estimate.
+///
+/// A template names its writer as a function item and its estimate as a
+/// closure that captures nothing, neither of which has a size: the estimate
+/// boxed is no block, and the signing closure holds the key and the scope
+/// alone. So the template built is one block on the heap, as each template's
+/// own closures were (`tests/script_template_unlock_heap_1328.rs`).
+fn key_unlock(
+    private_key: &PrivateKey,
+    sign_outputs: SignOutputs,
+    anyone_can_pay: bool,
+    write: impl Fn(&TransactionSignature, &PrivateKey) -> UnlockingScript + Send + Sync + 'static,
+    estimate: impl Fn() -> usize + Send + Sync + 'static,
+) -> ScriptTemplateUnlock {
+    let key = private_key.clone();
+    let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
+
+    ScriptTemplateUnlock::new(
+        move |context: &SigningContext| {
+            let sighash = context.compute_sighash(scope)?;
+            sign_sighash(&key, &sighash, scope, &write)
+        },
+        estimate,
+    )
+}
+
+/// A key template's `sign_with_sighash`: `sighash` signed with `private_key`
+/// under the scope `sign_outputs` and `anyone_can_pay` give, written by
+/// `write`.
+fn key_sign_with_sighash(
+    private_key: &PrivateKey,
+    sighash: &[u8; 32],
+    sign_outputs: SignOutputs,
+    anyone_can_pay: bool,
+    write: impl Fn(&TransactionSignature, &PrivateKey) -> UnlockingScript,
+) -> crate::Result<UnlockingScript> {
+    let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
+    sign_sighash(private_key, sighash, scope, write)
+}

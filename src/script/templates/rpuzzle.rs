@@ -63,9 +63,10 @@ use crate::primitives::hash::{hash160, ripemd160, sha1, sha256, sha256d};
 use crate::primitives::BigNumber;
 use crate::script::op::*;
 use crate::script::template::{
-    compute_sighash_scope, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext,
+    build_p2pkh_unlocking_script, compute_sighash_scope, ScriptTemplate, ScriptTemplateUnlock,
+    SignOutputs, SigningContext,
 };
-use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
+use crate::script::{LockingScript, ScriptChunk, UnlockingScript};
 use crate::Result;
 
 use k256::elliptic_curve::ops::Reduce;
@@ -247,18 +248,7 @@ impl RPuzzle {
                 // Compute the sighash
                 let sighash = context.compute_sighash(scope)?;
 
-                // Sign with the specific K value
-                let signature = sign_with_k(&key, &sighash, &k_value)?;
-                let tx_sig = TransactionSignature::new(signature, scope);
-
-                // Build the unlocking script
-                let sig_bytes = tx_sig.to_checksig_format();
-                let pubkey_bytes = key.public_key().to_compressed();
-
-                let mut script = Script::new();
-                script.write_bin(&sig_bytes).write_bin(&pubkey_bytes);
-
-                Ok(UnlockingScript::from_script(script))
+                sign_sighash_with_k(&k_value, &key, &sighash, scope)
             },
             || {
                 // Estimate length: signature (1 push + 73 bytes max) + pubkey (1 push + 33 bytes)
@@ -293,20 +283,22 @@ impl RPuzzle {
         anyone_can_pay: bool,
     ) -> Result<UnlockingScript> {
         let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        // Sign with the specific K value
-        let signature = sign_with_k(private_key, sighash, k)?;
-        let tx_sig = TransactionSignature::new(signature, scope);
-
-        // Build the unlocking script
-        let sig_bytes = tx_sig.to_checksig_format();
-        let pubkey_bytes = private_key.public_key().to_compressed();
-
-        let mut script = Script::new();
-        script.write_bin(&sig_bytes).write_bin(&pubkey_bytes);
-
-        Ok(UnlockingScript::from_script(script))
+        sign_sighash_with_k(k, private_key, sighash, scope)
     }
+}
+
+/// Signs `sighash` with `private_key` and the nonce `k` under `scope`, then
+/// writes the signature and the compressed public key: the one signing step
+/// of the template's two doors.
+fn sign_sighash_with_k(
+    k: &BigNumber,
+    private_key: &PrivateKey,
+    sighash: &[u8; 32],
+    scope: u32,
+) -> Result<UnlockingScript> {
+    let signature = sign_with_k(private_key, sighash, k)?;
+    let tx_sig = TransactionSignature::new(signature, scope);
+    Ok(build_p2pkh_unlocking_script(&tx_sig, private_key))
 }
 
 impl ScriptTemplate for RPuzzle {

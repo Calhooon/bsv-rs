@@ -11,7 +11,7 @@ The implementation maintains cross-SDK compatibility with the TypeScript and Go 
 
 | File | Purpose |
 |------|---------|
-| `mod.rs` | Module root; submodule declarations and public re-exports |
+| `mod.rs` | Module root; submodule declarations and public re-exports, and the key templates' one signing step (#1328): `key_unlock` and `key_sign_with_sighash`, the two doors of `P2PK`, `P2PKH` and `PushDrop`, compute the scope, sign through `sign_sighash` and write the unlocking script by the template's writer (`signature_alone`, or `build_p2pkh_unlocking_script` of `../template.rs`), the writer a function item and the estimate a closure that captures nothing, so a template built holds neither on the heap (`tests/script_template_unlock_heap_1328.rs`); `RPuzzle` and `Multisig` each sign through one private function of their own file, `sign_sighash_with_k` and `sign_sighash_each` |
 | `p2pkh.rs` | P2PKH template for the most common Bitcoin transaction type |
 | `p2pk.rs` | P2PK template for direct public key locking (simpler than P2PKH); `lock` refuses a hybrid `06`/`07` key, whose spend the node refuses under STRICTENC (#625, `tests/p2pk_hybrid_625.rs`) |
 | `multisig.rs` | Multisig (M-of-N) template using OP_CHECKMULTISIG; `lock` refuses a 33-byte key not tagged `02`/`03` only where every spend reaches it: with `j` the highest bad index, when `n - 1 - j < m`, the walk going from the last pushed key down (#625, `tests/p2pk_hybrid_625.rs`) |

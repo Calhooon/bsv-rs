@@ -36,14 +36,12 @@
 //! let unlocking = unlock.sign(&signing_context)?;
 //! ```
 
+use super::signature_alone;
 use crate::error::Error;
-use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::PrivateKey;
 use crate::script::op::*;
-use crate::script::template::{
-    compute_sighash_scope, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext,
-};
-use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
+use crate::script::template::{ScriptTemplate, ScriptTemplateUnlock, SignOutputs};
+use crate::script::{LockingScript, ScriptChunk, UnlockingScript};
 use crate::Result;
 
 /// P2PK (Pay-to-Public-Key) script template.
@@ -70,25 +68,13 @@ impl P2PK {
         sign_outputs: SignOutputs,
         anyone_can_pay: bool,
     ) -> ScriptTemplateUnlock {
-        let key = private_key.clone();
-        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-
-        ScriptTemplateUnlock::new(
-            move |context: &SigningContext| {
-                let sighash = context.compute_sighash(scope)?;
-                let signature = key.sign(&sighash)?;
-                let tx_sig = TransactionSignature::new(signature, scope);
-                let sig_bytes = tx_sig.to_checksig_format();
-
-                let mut script = Script::new();
-                script.write_bin(&sig_bytes);
-
-                Ok(UnlockingScript::from_script(script))
-            },
-            || {
-                // Estimate length: signature only (1 push + 72 DER max + 1 sighash byte)
-                74
-            },
+        // Estimate length: signature only (1 push + 72 DER max + 1 sighash byte)
+        super::key_unlock(
+            private_key,
+            sign_outputs,
+            anyone_can_pay,
+            signature_alone,
+            || 74,
         )
     }
 
@@ -103,15 +89,13 @@ impl P2PK {
         sign_outputs: SignOutputs,
         anyone_can_pay: bool,
     ) -> Result<UnlockingScript> {
-        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
-        let signature = private_key.sign(sighash)?;
-        let tx_sig = TransactionSignature::new(signature, scope);
-        let sig_bytes = tx_sig.to_checksig_format();
-
-        let mut script = Script::new();
-        script.write_bin(&sig_bytes);
-
-        Ok(UnlockingScript::from_script(script))
+        super::key_sign_with_sighash(
+            private_key,
+            sighash,
+            sign_outputs,
+            anyone_can_pay,
+            signature_alone,
+        )
     }
 }
 
@@ -165,6 +149,7 @@ impl ScriptTemplate for P2PK {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::bsv::TransactionSignature;
 
     #[test]
     fn test_p2pk_lock_compressed() {
