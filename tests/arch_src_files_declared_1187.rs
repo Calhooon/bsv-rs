@@ -277,7 +277,6 @@ fn declarations(path: &str, text: &str, mod_rs: bool, exists: &dyn Fn(&str) -> b
 const TEST_CFGS: &[&str] = &[
     "all(test,feature=\"http\")",
     "all(test,feature=\"websocket\")",
-    "all(test,feature=\"a8-read-in-place\")",
 ];
 
 fn is_test_cfg(cfg: &str) -> bool {

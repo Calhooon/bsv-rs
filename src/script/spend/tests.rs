@@ -551,7 +551,7 @@ fn a_small_integer_pushed_as_data_by_any_push_opcode_is_not_minimal_705() {
 
 /// The instruction count the differential compares is one per instruction
 /// reached, in both scripts.
-#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[cfg(feature = "internal-test-doors")]
 #[test]
 fn the_instruction_count_is_one_per_instruction_reached_705() {
     let mut spend = spend_with_705(
@@ -563,4 +563,54 @@ fn the_instruction_count_is_one_per_instruction_reached_705() {
     assert_eq!(spend.executed_steps(), 0);
     assert_eq!(spend.validate().map_err(|e| e.message), Ok(true));
     assert_eq!(spend.executed_steps(), 5);
+}
+
+/// Which program each script of a `Spend` runs, as `(unlocking, locking)`,
+/// `true` for the in-place `Bytes` program.
+fn programs_601(spend: &Spend) -> (bool, bool) {
+    (
+        matches!(spend.unlocking_program, Program::Bytes { .. }),
+        matches!(spend.locking_program, Program::Bytes { .. }),
+    )
+}
+
+/// A script given as bytes and never parsed is read in place (the `Bytes`
+/// program) in every build, with no feature named; a script whose chunks were
+/// parsed before the spend, and one built from chunks, run the `Chunks`
+/// program. All three give the same verdict.
+#[test]
+fn a_script_given_as_bytes_is_read_in_place_by_default_601() {
+    let unlocking = [OP_1, OP_2];
+    let locking = [OP_ADD, OP_3, OP_EQUAL];
+
+    let mut read_in_place = spend_with_705(
+        UnlockingScript::from_binary(&unlocking).unwrap(),
+        LockingScript::from_binary(&locking).unwrap(),
+        1,
+        None,
+    );
+    assert_eq!(programs_601(&read_in_place), (true, true));
+    assert_eq!(read_in_place.validate().map_err(|e| e.message), Ok(true));
+
+    let parsed_unlocking = UnlockingScript::from_binary(&unlocking).unwrap();
+    let parsed_locking = LockingScript::from_binary(&locking).unwrap();
+    assert_eq!(parsed_unlocking.as_script().chunks().len(), 2);
+    assert_eq!(parsed_locking.as_script().chunks().len(), 3);
+    let mut parsed = spend_with_705(parsed_unlocking, parsed_locking, 1, None);
+    assert_eq!(programs_601(&parsed), (false, false));
+    assert_eq!(parsed.validate().map_err(|e| e.message), Ok(true));
+
+    let opcodes = |ops: &[u8]| {
+        ops.iter()
+            .map(|&op| crate::script::ScriptChunk::new_opcode(op))
+            .collect()
+    };
+    let mut built = spend_with_705(
+        UnlockingScript::from_chunks(opcodes(&unlocking)),
+        LockingScript::from_chunks(opcodes(&locking)),
+        1,
+        None,
+    );
+    assert_eq!(programs_601(&built), (false, false));
+    assert_eq!(built.validate().map_err(|e| e.message), Ok(true));
 }

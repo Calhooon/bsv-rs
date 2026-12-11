@@ -2226,9 +2226,9 @@ script/chunk.rs	impl ScriptChunk		pub fn new_push(data: Vec<u8>) -> Self
 script/chunk.rs	impl ScriptChunk		pub fn to_asm(&self) -> String
 script/chunk.rs	struct ScriptChunk		pub data: Option<Vec<u8>>
 script/chunk.rs	struct ScriptChunk		pub op: u8
-script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))] #[cfg_attr(test, allow(unreachable_pub))]	pub fn push_only_for_test(bytes: &[u8]) -> bool
-script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))] #[cfg_attr(test, allow(unreachable_pub))]	pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest>
-script/cursor.rs		#[cfg(any(test, all(feature = "a8-read-in-place", feature = "internal-test-doors")))] #[cfg_attr(test, allow(unreachable_pub))]	pub type StepForTest = (u8, Option<Range<usize>>, bool, usize)
+script/cursor.rs		#[cfg(any(test, feature = "internal-test-doors"))] #[cfg_attr(test, allow(unreachable_pub))]	pub fn push_only_for_test(bytes: &[u8]) -> bool
+script/cursor.rs		#[cfg(any(test, feature = "internal-test-doors"))] #[cfg_attr(test, allow(unreachable_pub))]	pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest>
+script/cursor.rs		#[cfg(any(test, feature = "internal-test-doors"))] #[cfg_attr(test, allow(unreachable_pub))]	pub type StepForTest = (u8, Option<Range<usize>>, bool, usize)
 script/evaluation_error.rs			impl fmt::Display for ExecutionContext
 script/evaluation_error.rs			impl fmt::Display for ScriptEvaluationError
 script/evaluation_error.rs			impl fmt::Display for ScriptResource
@@ -2376,11 +2376,11 @@ script/mod.rs			pub use spend::{Spend, SpendParams, TxSpendParams, LEGACY_DEFAUL
 script/mod.rs			pub use template::{ chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext}
 script/mod.rs			pub use unlocking_script::UnlockingScript
 script/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use spend::number_engine_agree_for_test
-script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use cursor::{ push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test, StepForTest as CursorStepForTest}
-script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use script::source_bytes_of_binary_for_test
-script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/mod.rs		#[cfg(feature = "block")]	pub use input_flags::{input_script_flags, Word}
 script/mod.rs		#[cfg(feature = "block")]	pub use not_judged::NotJudgedCause
+script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use cursor::{ push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test, StepForTest as CursorStepForTest}
+script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use script::source_bytes_of_binary_for_test
+script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/not_judged.rs			impl fmt::Display for NotJudgedCause
 script/not_judged.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive]	pub enum NotJudgedCause
 script/not_judged.rs	enum NotJudgedCause		PreGenesisCoin { height: u32, genesis_height: u32}
@@ -2659,7 +2659,7 @@ script/push_bounds.rs		#[cfg(test)]	impl PushIndex for u32
 script/script.rs			impl Default for Script
 script/script.rs			impl Eq for Script
 script/script.rs			impl PartialEq for Script
-script/script.rs		#[cfg(all(feature = "a8-read-in-place", any(test, feature = "internal-test-doors")))]	pub fn source_bytes_of_binary_for_test(bytes: &[u8]) -> Option<Vec<u8>>
+script/script.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn source_bytes_of_binary_for_test(bytes: &[u8]) -> Option<Vec<u8>>
 script/script.rs		#[derive(Debug, Clone)]	pub struct Script
 script/script.rs	impl Script		pub fn chunks(&self) -> &[ScriptChunk]
 script/script.rs	impl Script		pub fn chunks_bounded(&self, limit: Option<usize>) -> Result<Vec<ScriptChunk>>
@@ -2714,7 +2714,7 @@ script/spend/mod.rs			pub struct SpendParams
 script/spend/mod.rs			pub struct TxSpendParams
 script/spend/mod.rs			pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT
 script/spend/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use num_int::number_engine_agree_for_test
-script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test}
+script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
 script/spend/mod.rs	impl Spend		pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError>
@@ -2745,8 +2745,8 @@ script/spend/num.rs	impl Spend		pub fn set_script_num_length_policy(&mut self, b
 script/spend/num_int.rs			impl Number for Int
 script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::number_engine_agree_for_test
 script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_agree_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> Result<Result<Vec<u8>, String>, String>
-script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
-script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool
+script/spend/program.rs		#[cfg(feature = "internal-test-doors")]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
+script/spend/program.rs		#[cfg(feature = "internal-test-doors")]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool
 script/spend/step.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>
 script/spend/word.rs	impl Spend		pub fn flags(&self) -> Option<ScriptFlags>
 script/spend/word.rs	impl Spend		pub fn set_flags(&mut self, flags: ScriptFlags)

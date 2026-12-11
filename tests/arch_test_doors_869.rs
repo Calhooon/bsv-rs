@@ -86,7 +86,7 @@ fn the_doors_that_read_an_http_module_are_built_under_http_1166() {
 /// an item that is no function (a type, a re-export) is named by its line as
 /// `doors` reads it. The cursor's walk of #601 (`fuzz_script_cursor`'s door)
 /// is four rows: its type, its two functions and their re-export from
-/// `src/script/mod.rs`, built beside the `a8-read-in-place` flag; the selector
+/// `src/script/mod.rs`; the selector
 /// primitive's door of #601 step 2 (`fuzz_script_into_source_bytes`'s) is two
 /// more, its function in `src/script/script.rs` and its re-export; the
 /// interpreter's Bytes/Chunks differential of #601 step 3

@@ -3,13 +3,13 @@
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
   # Killed by an ignored test (#705, the form `.cargo/mutants.toml` states):
-  # src/script/spend/step.rs:141:28 (`>` to `==` and to `>=` in `Spend::step`, the push's
+  # src/script/spend/step.rs:137:28 (`>` to `==` and to `>=` in `Spend::step`, the push's
   # element bound) by `a_push_of_exactly_the_element_bound_in_a_branch_not_taken_is_valid_705`
   # (src/script/spend/limits_tests.rs: a push of exactly 2^30 bytes, the default mode's bound,
   # in a branch not taken, valid uncapped), about 3.2 GB resident, 0.3 s. Run on 2026-12-03 on
   # a macOS host of 36 GiB (`cargo test --lib --features full <name> -- --ignored`, debug):
   # green without the mutant, RED with each of the two (`Data push > 1073741824 bytes (pc=2)`
   # under both forms of the bound).
-  '^src/script/spend/step\.rs:141:28: replace > with == in Spend::step$',
-  '^src/script/spend/step\.rs:141:28: replace > with >= in Spend::step$',
+  '^src/script/spend/step\.rs:137:28: replace > with == in Spend::step$',
+  '^src/script/spend/step\.rs:137:28: replace > with >= in Spend::step$',
 ]

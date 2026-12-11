@@ -1,6 +1,6 @@
 #![no_main]
 //! The interpreter's in-place `Bytes` program against the `Chunks` program
-//! (#601 step 3, behind the unstable `a8-read-in-place` feature) on any bytes:
+//! (#601 step 3) on any bytes:
 //! the input is split into an unlocking and a locking script, both run through
 //! BOTH programs in fourteen evaluation modes under two memory budgets (the
 //! node's stack memory policy figure, so one input cannot grow an element past
@@ -8,8 +8,8 @@
 //! error, `pc`, work, instruction count and the scriptCode bytes a signature
 //! check signs are compared. Built under the fuzz crate's `a8` feature alone.
 //! No uncapped run here: one input can take it past 2 GB. The `Chunks` program
-//! is the oracle the flag-off verify path keeps; a disagreement is a defect of
-//! the new path. Never panics, save on a real disagreement.
+//! (the program a script built from chunks runs) is the oracle; a disagreement
+//! is a defect of the in-place path. Never panics, save on a real disagreement.
 //!
 //! Input format: the first byte is the unlocking script's length (capped at the
 //! bytes available), the rest is the unlocking script then the locking script.

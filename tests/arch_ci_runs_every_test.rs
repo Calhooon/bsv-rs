@@ -44,12 +44,12 @@ const RUN_APART: &[(&str, &str, &str)] = &[
     ),
     (
         "script_read_in_place_peak_601",
-        "gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it",
+        "gated on `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it",
         "script_read_in_place_peak_601",
     ),
     (
         "script_read_in_place_differential_601",
-        "gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; the all-features tracing step runs it",
+        "gated on `internal-test-doors`, outside the house features; the all-features tracing step runs it",
         "script_read_in_place_differential_601",
     ),
 ];

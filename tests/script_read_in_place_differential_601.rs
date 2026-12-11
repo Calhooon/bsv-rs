@@ -1,6 +1,6 @@
 //! #601 step 3: the interpreter's in-place `Bytes` program must give the SAME
-//! verdict, error, `pc`, resource limit and work as the `Chunks` program it
-//! replaces on the verify path, for every input. The crate's door
+//! verdict, error, `pc`, resource limit and work as the `Chunks` program, its
+//! oracle, for every input. The crate's door
 //! `read_in_place_agree_for_test` runs one input through BOTH programs, forced,
 //! in fourteen evaluation modes under three memory budgets (none, the node's
 //! stack memory policy figure and one byte), and reports
@@ -11,9 +11,9 @@
 //! conformance corpus is present, a sample of its real locking/unlocking
 //! scripts. A disagreement is a defect of the new path.
 //!
-//! The door is built only beside the unstable feature and the test doors, so
-//! this file is gated the same way; with either feature off it is empty.
-#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+//! The door is built only beside the test doors, so this file is gated the
+//! same way; without them it is empty.
+#![cfg(feature = "internal-test-doors")]
 
 use bsv_rs::primitives::bsv::sighash::TxOutput;
 use bsv_rs::script::{

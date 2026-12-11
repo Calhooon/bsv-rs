@@ -264,8 +264,8 @@ an OS) is a finding, never a pass. The guard refuses, naming the file:
 | --- | --- | --- |
 | `tests/memory_profiling.rs` | `--test memory_profiling --all-features` (nextest, `RUST_TEST_THREADS=1` on the step) | `dhat-profiling` installs a global allocator; its step runs it alone, nextest giving each test a process of its own and `RUST_TEST_THREADS=1` keeping libtest single-threaded |
 | `tests/wire_tracing_sink.rs` | `--all-features --test wire_tracing_sink` (since speed loop three, #672: the memory and doc steps' feature set, one library build) | the `tracing` feature is a diagnostics sink outside `full` (#212); its step adds it |
-| `tests/script_read_in_place_peak_601.rs` | `--test memory_profiling --test script_read_in_place_peak_601 --all-features` (the memory step) | gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it |
-| `tests/script_read_in_place_differential_601.rs` | `--all-features --test wire_tracing_sink ... --test script_read_in_place_differential_601` (the all-features step) | gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; the all-features step runs it |
+| `tests/script_read_in_place_peak_601.rs` | `--test memory_profiling --test script_read_in_place_peak_601 --all-features` (the memory step) | gated on `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it |
+| `tests/script_read_in_place_differential_601.rs` | `--all-features --test wire_tracing_sink ... --test script_read_in_place_differential_601` (the all-features step) | gated on `internal-test-doors`, outside the house features; the all-features step runs it |
 
 To add a test file: nothing. The `cargo nextest run --features
 "full,http,websocket" --test '*'` step runs every file that feature set compiles, this guard included.
@@ -486,9 +486,9 @@ tests do not run) or when a unit-test file (`*_tests.rs`, `tests.rs`,
 under no `cfg(test)` (on itself, an inline module around it, a declaration
 above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
 (`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
-with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the three
-forms `all(test, feature = "http")`, `all(test, feature = "websocket")` and
-`all(test, feature = "a8-read-in-place")` the tree uses today, held to
+with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the two
+forms `all(test, feature = "http")` and `all(test, feature = "websocket")` the
+tree uses today, held to
 `TEST_CFGS`, in order, by the test. It replaces the one-file
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.
@@ -560,8 +560,8 @@ that removes its line. **Allowlist:** `ALLOWED`, each `(file, code, times,
 reason)`: the unit tests' oracle of `BigNumber`, which builds `bignum.rs` a
 second time in a private module whose items are the public type's and stay
 `pub`, and the cursor's three fuzz doors, `pub` for the re-export beside
-`a8-read-in-place` and `internal-test-doors` and built by the unit tests
-without those features too, each door allowed in the unit-test build alone.
+`internal-test-doors` and built by the unit tests without that feature too,
+each door allowed in the unit-test build alone.
 A listed allowance gone from its file, or written there another number of
 times than its row says, fails.
 

@@ -158,7 +158,6 @@ impl Spend {
         // (design row 16). The chunk path derives this offset from
         // `last_code_separator`; the Bytes path keeps the byte offset directly,
         // read only by `script_code`'s Bytes arm.
-        #[cfg(feature = "a8-read-in-place")]
         {
             self.codesep_byte = self.byte_pos + 1;
         }

@@ -188,8 +188,8 @@ fn the_guards_tests_hold_on_a_fuzz_job_that_gained_a_second_run_909() {
                 every_fuzz_target_has_a_seed_corpus,
             ),
             (
-                "the_shipped_targets_fuzz_without_the_unstable_feature_601",
-                the_shipped_targets_fuzz_without_the_unstable_feature_601,
+                "the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601",
+                the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601,
             ),
         ]);
     });
@@ -214,11 +214,11 @@ fn a8_targets() -> Vec<String> {
 }
 
 #[test]
-fn the_shipped_targets_fuzz_without_the_unstable_feature_601() {
+fn the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601() {
     // The fuzz crate turns `a8-read-in-place` on only through its `a8`
-    // feature, so every interpreter target fuzzes the chunk path a consumer
-    // ships (#601 step 3: with the flag on, a source-bytes script runs the
-    // Bytes program).
+    // feature, so every interpreter target fuzzes the crate a consumer builds
+    // (#601: a script given as bytes runs the Bytes program in every build,
+    // and the feature turns nothing on beyond `script`).
     let manifest = read("fuzz/Cargo.toml");
     let dependency = manifest
         .split("[dependencies.bsv-rs]")
@@ -291,8 +291,9 @@ fn a_second_run_without_the_matrix_features_is_refused_601() {
         format!("{}\n\n{step}\n", job.trim_end())
     });
     grown::growing(vec![("nightly.yml", nightly)], || {
-        let refused =
-            std::panic::catch_unwind(the_shipped_targets_fuzz_without_the_unstable_feature_601);
+        let refused = std::panic::catch_unwind(
+            the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601,
+        );
         assert!(
             refused.is_err(),
             "a `cargo fuzz` line without `--features \"$FUZZ_FEATURES\"` is refused"

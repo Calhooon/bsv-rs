@@ -55,7 +55,6 @@ impl Spend {
             self.context = ExecutionContext::LockingScript;
             self.program_counter = 0;
             // The locking script is walked fresh from its own start.
-            #[cfg(feature = "a8-read-in-place")]
             {
                 self.byte_pos = 0;
                 self.lex_depth = 0;
@@ -70,11 +69,10 @@ impl Spend {
         }
 
         self.charge_work(1)?;
-        #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+        #[cfg(feature = "internal-test-doors")]
         {
             self.step_marker += 1;
         }
-        #[cfg(feature = "a8-read-in-place")]
         {
             self.bytes_jumped = false;
         }
@@ -85,7 +83,6 @@ impl Spend {
         // clone so `data` borrows it, not `self`, for the `&mut self` calls
         // below (as the chunk path has cloned its `Arc` per step since #331).
         let handle = self.active_handle();
-        #[cfg(feature = "a8-read-in-place")]
         let mut next_bytes: Option<(usize, i32)> = None;
         let (current_opcode, data, is_truncated): (u8, Option<&[u8]>, bool) = match &handle {
             ActiveHandle::Chunks(chunks, truncated) => {
@@ -96,7 +93,6 @@ impl Spend {
                     *truncated == Some(self.program_counter),
                 )
             }
-            #[cfg(feature = "a8-read-in-place")]
             ActiveHandle::Bytes(bytes) => {
                 let mut depth = self.lex_depth;
                 // `at_script_end` already confirmed an instruction remains
@@ -181,7 +177,6 @@ impl Spend {
         // Commit the byte position and the lexical depth of a successful step
         // (design row 25), unless a top-level `OP_RETURN` already moved the byte
         // position to the script's end (`bytes_jumped`, design row 14).
-        #[cfg(feature = "a8-read-in-place")]
         if let ActiveHandle::Bytes(_) = handle {
             if let Some((next, depth)) = next_bytes {
                 if !self.bytes_jumped {
