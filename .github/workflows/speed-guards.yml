@@ -23,7 +23,8 @@ run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 # the files under tests/vectors/ and tests/conformance_* and every test file either commit's
 # vectors step runs; the node oracle's PIN and column), so B
 # is never judged against a pin it moves. The probe's guard reads that the probe ran to its end
-# with its evidence whole, never that a mutation pass is clean.
+# with its evidence whole and no mutant of the diff left alive (a probe of a diff is red on
+# one), never that a mutation pass of the tree is clean.
 #
 # A guard's verdict is B's (A's outcome is written beside it). The record is the artifact
 # `guards`, one file, guards.json, with every guard and its verdict; the run is red when a

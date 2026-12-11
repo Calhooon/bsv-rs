@@ -9,7 +9,9 @@ less those (`fixed_minutes`).
 charges a shard, against the probe's runner bound, its surface's mean of the fixed minutes
 plus its mean minutes a mutant times the shard's mutants, times 3/2
 (`probe_budget_minutes`). A surface with no row here is charged its job's 60 minutes a
-shard. A run's rows of a surface count only where every one of them ended `complete`, with
+shard, and a bound that must cut keeps every shard of the six funded groups
+(`PROBE_MONEY_SURFACES`, the money groups) before any other group's, so an unmeasured money
+group can refuse a plan the measured one would hold. A run's rows of a surface count only where every one of them ended `complete`, with
 its fixed minutes and a mutant at least. A `*.json` here that is not of that schema stops
 the plan: it is no measure.
 

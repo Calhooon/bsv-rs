@@ -409,7 +409,10 @@ class TheVerdict(unittest.TestCase):
         _, result, out = run_verdict(plan([]), green_cells([]))
         reads = result["guards"][3]["reads"]
         self.assertIn("evidence whole", reads)
-        self.assertIn("no clean mutation pass", reads)
+        # A probe of a diff is red on a mutant its confirmations left alive, so a green
+        # guard reads that none was; it is still no clean pass of the tree.
+        self.assertIn("no mutant of the diff left alive", reads)
+        self.assertIn("no clean mutation pass of the tree", reads)
         self.assertIn("mutation-probe: pass; it reads: " + reads, out)
 
     def test_a_pair_whose_b_moves_a_pin_is_red_naming_it(self) -> None:

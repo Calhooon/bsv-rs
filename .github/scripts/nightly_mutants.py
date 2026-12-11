@@ -382,8 +382,9 @@ PROBE_MODE = "probe"
 # base of the base and the pinned commit to the commit beside `plan.json`, and each shard
 # lists its candidates through cargo-mutants' own `--in-diff` of it (27.1.0 filters before
 # it shards, `main.rs:596-611`), so only a mutant on a line the commit adds or changes (or
-# beside a line it removes, `in_diff.rs`'s `affected_lines`) runs. Its floors are not judged:
-# a missed mutant is listed for a reader, and the floors judge complete runs alone.
+# beside a line it removes, `in_diff.rs`'s `affected_lines`) runs. Its floors are not judged
+# (the floors judge complete runs alone): a mutant its confirmations left alive is listed
+# and the probe is red on it (`report`).
 PROBE_DIFF = "probe.diff"
 STAGE_METHOD = ("stage one: --lib and the file's reaching rows, in place, one pass per "
                 "set of files sharing them; stage two: the shard's whole set on stage "
@@ -679,9 +680,10 @@ PROBE_TIMEOUT_SHARE = (2, 18)
 # The shard's own listings and plan read before any pass.
 PROBE_LISTING_SECONDS = 60
 # A probe's whole cost said by its plan and bounded: by default at most PROBE_RUNNER_MINUTES
-# of its shards' budgeted minutes (`probe_budget_minutes`). A probe past it is cut: it keeps a
-# share of each surface's round-robin shards (each a uniform sample of the surface's mutants)
-# and names every mutant it left out, in its plan and its score. The dispatch's
+# of its shards' budgeted minutes (`probe_budget_minutes`). A probe past it is cut: it keeps
+# every shard of the six funded groups (PROBE_MONEY_SURFACES) and a share of each other
+# surface's round-robin shards (each a uniform sample of the surface's mutants) and names
+# every mutant it left out, in its plan and its score. The dispatch's
 # `probe_runner_hours` raises the bound for one run, to at most PROBE_RUNNER_HOURS_MOST
 # (`probe_runner_bound`). Of the three recorded diffs (their plans take 7, 27 and 44 shards)
 # the default cuts the second and the third.
@@ -717,6 +719,26 @@ PROBE_BUDGET_MARGIN = (3, 2)
 # A probe's shard jobs run at most this many at once, whatever the window or the dispatch's
 # `heavy_max_parallel` gives (#1183).
 PROBE_MAX_PARALLEL = 12
+# The six measured groups a cut never touches: the interpreter, the BEEF and Merkle readers,
+# the wallet's wire and substrates, the numbers. A bound that must cut funds every shard of
+# theirs before any other group's (`probe_cut`), and a bound that cannot hold them refuses the
+# plan with the hours that do: a probe never ends with a mutant of these left out by its
+# budget, whether its plan is whole or the part a dispatch names. Runs 48729042673 and
+# 48742885680 (2026-12-11, two heads of one change to the readers that decide whether a
+# payment's proof is valid) shared the cut among every group and left 16 and 24 of the BEEF
+# surface's mutants out. The six are not all the code a payment rests on: the identity
+# surface and `rest` (the keys and signatures, the hashes, the sighash, the transaction's own
+# reader, writer and fees, the key deriver and the proto wallet, `auth`, `overlay`, `kvstore`
+# and `registry` among its files) can be cut, and a cut of them is red and names each mutant.
+PROBE_MONEY_SURFACES = ("script", "beef", "merkle", "wire", "substrates", "numbers")
+# What a probe's score calls a mutant its bound left out, in its error and on its scoreboard.
+LEFT_OUT_WORDS = "NOT JUDGED: left out by the bound"
+# What it calls the mutants of a plan that lists some and holds no shard: nothing ran, so
+# nothing is judged, and such a score is red whatever emptied its plan.
+NO_SHARD_WORDS = "NOT JUDGED: the plan holds no shard"
+# What it calls a probe of a file whose plan names a part of the file's shards.
+FILE_PART_WORDS = ("a probe of a file in a part of its shards judges no floor: probe_shards is "
+                   "a diff's input, and a file runs whole")
 
 
 # The one configuration the tool is given. The entries live one file a measured source
@@ -1574,11 +1596,14 @@ def command_signature(command):
 
 
 def collect(root, expected_shards, floors, planned=None, floor_files=True, floors_judged=True,
-            probe=False):
+            probe=False, part_surfaces=()):
     """The shards' evidence judged; `floors_judged` False for a probe of a diff (#705): its
     files hold only the diff's mutants, so no row is held to a floor, every missed mutant is
     listed (`survivors`), and the evidence's own faults are its errors. A probe of a file
-    (`probe`) lists its missed mutants too (#1183)."""
+    (`probe`) lists its missed mutants too (#1183). `part_surfaces` the surfaces whose plan
+    holds a part of their shards (a probe's bound left the rest out, or its dispatch named
+    these alone): such a surface is not complete and its missing shards are no error here,
+    its shards held to the plan's by `planned`."""
     errors, rows, seen_runs, seen_mutants, commits = [], {}, set(), set(), set()
     file_surfaces, complete_surfaces = {}, set()
     invalid_surfaces = set()
@@ -1790,7 +1815,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
         if (surface not in invalid_surfaces and len(denominators) == 1
                 and shards == {(i, n) for n in denominators for i in range(n)}):
             complete_surfaces.add(surface)
-        else:
+        elif surface not in part_surfaces or len(denominators) != 1:
             errors.append(f"{surface}: incomplete or inconsistent shards {sorted(shards)}")
     if expected_shards:
         wanted = {(s, f"{i}/{expected_shards}")
@@ -1928,6 +1953,8 @@ def stage_outcome(directory, stage, label, errors):
 # A probe's survivor of stage one that stage two did not confirm (#1183): its stage in the
 # judge's results and its fate on the scoreboard, SURVIVED STAGE ONE, NOT CONFIRMED.
 NOT_CONFIRMED = "unconfirmed"
+# A probe of a diff's error for the mutants its confirmations left alive.
+MISSED_WORDS = "MISSED (confirmed)"
 
 
 def staged_results(directory, metadata, candidates, label, errors, own_missed=None):
@@ -3572,24 +3599,46 @@ def shard_budget(row):
     return row.get("budget_minutes", PROBE_JOB_TIMEOUT_MINUTES)
 
 
-def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES):
+def shard_label(surface, shard):
+    """A shard's label, its name in a plan, a score and a dispatch of `probe_shards`:
+    `<surface>-<index>-<count>` (the artifact's name less `mutants-`, which carries no
+    slash)."""
+    return f"{surface}-{shard.replace('/', '-')}"
+
+
+def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES, in_parts=True):
     """A probe's matrix within its runner bound, and what it leaves out: the shards whose
-    budgeted minutes (`shard_budget`) fit inside `bound`, shared among the surfaces by their
-    budgeted minutes (one shard each to begin with, then each surface's share of the minutes
-    left, then the largest remainders, a shard more wherever one still fits), each surface
-    keeping its round-robin shards from 0 so what it keeps is a uniform sample of its
-    mutants. A matrix whose every shard fits is kept whole. The shares are exact fractions,
-    so two surfaces with equal remainders are taken in the matrix's order; the cut before
-    the budget compared floats, and such a tie could fall to either. `names` each surface's
-    listing in the tool's order, None at a dropped duplicate; a left-out mutant is named by
-    it (round-robin: the i-th listed is shard i mod n's)."""
+    budgeted minutes (`shard_budget`) fit inside `bound`. The money groups
+    (PROBE_MONEY_SURFACES) are funded whole before any other, every shard of theirs kept; the
+    minutes left are shared among the other surfaces by their budgeted minutes (one shard
+    each to begin with, then each surface's share of the minutes left, then the largest
+    remainders, a shard more wherever one still fits), each of those keeping its shards in
+    the matrix's order (a whole plan's round-robin shards from 0, so what it keeps is a
+    uniform sample of its mutants; a named part's from its lowest index). A shard is kept and
+    cut by its label, never by its index: a dispatch of `probe_shards` hands a part of a
+    surface's shards, which begins at any index. A matrix whose every shard fits is kept
+    whole. The shares are exact fractions, so two surfaces with equal remainders are taken in
+    the matrix's order; the cut before the budget compared floats, and such a tie could fall
+    to either. `names` each surface's listing in the tool's order, None at a dropped
+    duplicate; a left-out mutant is named by it (round-robin: the i-th listed is shard
+    i mod n's). `in_parts` whether the plan's shards can be dispatched in parts by
+    `probe_shards` (a diff's can, a file's cannot), for the refusal's words.
+
+    Refuses (`SystemExit`, `money_refusal`'s words) a matrix whose money groups' shards alone
+    are budgeted past `bound`: no shard of theirs is cut, and the refusal says the hours
+    that hold them. Refuses (`no_shard_refusal`'s words) a bound that holds no shard at all:
+    a plan with mutants left out and no shard would judge nothing."""
     if sum(shard_budget(row) for row in matrix) <= bound:
         return matrix, {}
     order = list(dict.fromkeys(row["surface"] for row in matrix))
     costs = {s: [shard_budget(row) for row in matrix if row["surface"] == s] for s in order}
-    kept, left = {s: 0 for s in order}, bound
+    funded = [s for s in order if s in PROBE_MONEY_SURFACES]
+    if sum(sum(costs[s]) for s in funded) > bound:
+        raise SystemExit(money_refusal(costs, funded, bound, in_parts))
+    kept = {s: len(costs[s]) if s in funded else 0 for s in order}
+    left = bound - sum(sum(costs[s]) for s in funded)
     for s in order:
-        if costs[s][0] <= left:
+        if s not in funded and costs[s][0] <= left:
             kept[s], left = 1, left - costs[s][0]
     rest = {s: sum(costs[s][kept[s]:]) for s in order}
     total = sum(rest.values())
@@ -3610,12 +3659,21 @@ def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES):
         for s in by_remainder:
             if kept[s] < len(costs[s]) and costs[s][kept[s]] <= left:
                 kept[s], left, added = kept[s] + 1, left - costs[s][kept[s]], True
+    if not any(kept.values()):
+        raise SystemExit(no_shard_refusal(matrix, bound))
+    # The labels kept: each surface's leading shards as the matrix holds them.
+    seen: Counter = Counter()
+    held = set()
+    for row in matrix:
+        seen[row["surface"]] += 1
+        if seen[row["surface"]] <= kept[row["surface"]]:
+            held.add(shard_label(row["surface"], row["shard"]))
     within, left_out = [], {}
     for row in matrix:
-        index, count = (int(x) for x in row["shard"].split("/"))
-        if index < kept[row["surface"]]:
+        if shard_label(row["surface"], row["shard"]) in held:
             within.append(row)
             continue
+        index, count = (int(x) for x in row["shard"].split("/"))
         out = left_out.setdefault(row["surface"], {"shards": [], "mutants": 0, "names": []})
         out["shards"].append(row["shard"])
         out["mutants"] += row.get("mutants", 0)
@@ -3626,6 +3684,75 @@ def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES):
     for out in left_out.values():
         out["names"].sort()
     return within, left_out
+
+
+def money_refusal(costs, funded, bound, in_parts=True):
+    """The plan's refusal of a probe whose money groups do not fit its bound (`probe_cut`):
+    `costs` each surface's shards' budgeted minutes, `funded` the money groups among them.
+    It names the groups, their shards and minutes, and the dispatch that runs them: the
+    hours `probe_runner_hours` needs for them and for every shard planned, or, past the most
+    that input allows (PROBE_RUNNER_HOURS_MOST), the shards in parts by `probe_shards`.
+    A probe of a file runs whole (`in_parts` False): its refusal names the hours alone, and
+    past the most the input allows it says no dispatch holds the file."""
+    money = sum(sum(costs[s]) for s in funded)
+    need, every = math.ceil(money / 60), math.ceil(sum(map(sum, costs.values())) / 60)
+    groups = ", ".join(f"{s} {plural(len(costs[s]), 'shard')}" for s in funded)
+    if need > PROBE_RUNNER_HOURS_MOST:
+        how = (f"probe_runner_hours allows {PROBE_RUNNER_HOURS_MOST} at most: "
+               + ("dispatch the plan's shards in parts with probe_shards" if in_parts
+                  else "a probe of a file runs whole, so no dispatch holds this one"))
+    else:
+        how = (f"dispatch it with probe_runner_hours={need}"
+               + ("" if every == need or every > PROBE_RUNNER_HOURS_MOST
+                  else f" ({every} holds every shard planned)")
+               + (", or its shards in parts with probe_shards" if in_parts else ""))
+    return (f"a probe funds its money groups whole and cuts none of their shards: {groups} "
+            f"are budgeted {money} minutes, past the bound of {bound} ({need} runner-hours "
+            f"hold them); {how}")
+
+
+def no_shard_refusal(matrix, bound):
+    """The plan's refusal of a probe whose bound holds no shard (`probe_cut`): every shard
+    would be left out, so the run would judge nothing. It names the shard a bound reaches
+    before any other (a surface's shards are kept from its leading one, so the least
+    budgeted of the surfaces' leading shards, the matrix's order between equals), the
+    minutes that hold it and the `probe_runner_hours` that give them."""
+    leading: dict[str, dict] = {}
+    for row in matrix:
+        leading.setdefault(row["surface"], row)
+    row = min(leading.values(), key=shard_budget)
+    cost = shard_budget(row)
+    hours = max(math.ceil(cost / 60), PROBE_RUNNER_MINUTES // 60)
+    return (f"a probe's bound of {bound} minutes holds no shard of this plan, so the run would "
+            f"judge nothing: the shard a bound reaches before any other, "
+            f"{shard_label(row['surface'], row['shard'])}, is budgeted {cost} minutes; a bound "
+            f"of {cost} minutes holds it (probe_runner_hours={hours})")
+
+
+def named_shards(matrix, text):
+    """A probe's matrix cut to the shards its dispatch names (`probe_shards`): `text` their
+    labels as the plan and the score print them (`<surface>-<index>-<count>`, the artifact's
+    name less `mutants-`), apart by commas or spaces. Returns the rows named, in the matrix's
+    order, and the rows not named by surface (their shards and their mutants): those are
+    another dispatch's, which this run neither runs nor judges.
+
+    Refuses (`SystemExit`) a text that names no shard, and a label that is no shard of the
+    plan, each named beside the plan's shards a surface."""
+    labels = [label for label in re.split(r"[,\s]+", text.strip()) if label]
+    by_label = {row["label"]: row for row in matrix}
+    unknown = sorted(set(labels) - set(by_label))
+    if not labels or unknown:
+        planned = Counter(row["surface"] for row in matrix)
+        held = ", ".join(f"{s}-0-{n} to {s}-{n - 1}-{n}" for s, n in planned.items()) or "none"
+        raise SystemExit("probe_shards names " + (", ".join(unknown) if unknown else "no shard")
+                         + f": no shard of this plan, whose shards are {held}")
+    others = {}
+    for row in matrix:
+        if row["label"] not in labels:
+            out = others.setdefault(row["surface"], {"shards": [], "mutants": 0})
+            out["shards"].append(row["shard"])
+            out["mutants"] += row.get("mutants", 0)
+    return [row for row in matrix if row["label"] in labels], others
 
 
 def shard_sizes(mutants, count):
@@ -3793,10 +3920,72 @@ def probe_shard_line(the_plan):
     cost = the_plan.get("probe_runner_minutes")
     if cost:
         line += " " + runner_minutes_text(cost, stop=False)
+    only = the_plan.get("probe_only_shards")
+    if only:
+        line += (f" Only the shards the dispatch names run (probe_shards): "
+                 f"{', '.join(only['named'])}.")
+        for surface, out in only["not_named"].items():
+            line += (f" Not named, another dispatch's: {plural(out['mutants'], 'mutant')} of "
+                     f"{surface} (shards {', '.join(out['shards'])}).")
     for surface, out in (the_plan.get("probe_left_out") or {}).items():
-        line += (f" Left out by the bound: {plural(out['mutants'], 'mutant')} of {surface} "
-                 f"(shards {', '.join(out['shards'])}).")
+        line += (f" Left out by the bound, not judged: {plural(out['mutants'], 'mutant')} of "
+                 f"{surface} (shards {', '.join(out['shards'])}).")
+    if the_plan.get("probe_left_out") and the_plan.get("probe_base"):
+        hours = whole_plan_hours(cost)
+        line += (f" The dispatch that runs them alone: `{left_out_dispatch(the_plan)}`"
+                 + (f" (or the whole plan in one run: probe_runner_hours={hours})" if hours
+                    else "") + ".")
+    elif the_plan.get("probe_left_out"):
+        line += " " + whole_file_words(the_plan)
     return line
+
+
+def whole_plan_hours(cost):
+    """The `probe_runner_hours` that hold every shard a probe planned, from its plan's runner
+    minutes (`planned_budget`); None for a plan that says no budget, and where the hours pass
+    the most the input allows (PROBE_RUNNER_HOURS_MOST)."""
+    budget = (cost or {}).get("planned_budget")
+    if budget is None:
+        return None
+    hours = max(math.ceil(budget / 60), PROBE_RUNNER_MINUTES // 60)
+    return hours if hours <= PROBE_RUNNER_HOURS_MOST else None
+
+
+def probe_dispatch(held, line=None):
+    """A probe's own dispatch again, less the input that says how much of it runs: the same
+    head and the same diff by their commits (the head measured and the diff's merge base, so
+    neither moves with a branch), or the same file at its commit. `held` a plan or a score
+    (its `commit`, its `probe_base` or `probe`); `line` the ref the workflow is dispatched
+    on, the run's own (`GITHUB_REF_NAME`) when not given, `main` outside a run."""
+    line = line or os.environ.get("GITHUB_REF_NAME") or "main"
+    diff = held.get("probe_base")
+    which = (f"-f probe_base={diff['merge_base']} -f probe_head={held['commit']}" if diff
+             else f"-f commit={held['commit']} -f probe_file={held['probe']}")
+    return f"gh workflow run nightly.yml --ref {line} -f mode=incremental {which}"
+
+
+def left_out_dispatch(held, line=None):
+    """The dispatch that runs alone the shards a diff probe's bound left out, for its plan's
+    line and its score's: the probe's own dispatch (`probe_dispatch`) and `probe_shards`
+    naming each shard left out (`held`'s `probe_left_out`)."""
+    labels = [shard_label(surface, shard)
+              for surface, out in (held.get("probe_left_out") or {}).items()
+              for shard in out["shards"]]
+    return f"{probe_dispatch(held, line)} -f probe_shards={','.join(labels)}"
+
+
+def whole_file_words(held):
+    """What a probe of a file says where its bound left shards out, in its plan's line and
+    its score's: the dispatch that runs the file whole, under the `probe_runner_hours` that
+    hold every shard planned (`whole_plan_hours`), or that no hours the input allows do. A
+    file is judged by its floor, a figure of all its mutants, so its shards are never run in
+    parts: `probe_shards` is a diff's input."""
+    hours = whole_plan_hours(held.get("probe_runner_minutes"))
+    if hours is None:
+        return (f"A probe of a file runs whole, and no probe_runner_hours the input allows "
+                f"({PROBE_RUNNER_HOURS_MOST} at most) holds this one.")
+    return (f"A probe of a file runs whole: the dispatch that holds it is "
+            f"`{probe_dispatch(held)} -f probe_runner_hours={hours}`.")
 
 
 def probe_diff_step(args):
@@ -3824,7 +4013,15 @@ def probe_diff_step(args):
 
 
 def plan(args):
-    """The night's plan: the files to mutate, their shards, the base it carries from."""
+    """The night's plan: the files to mutate, their shards, the base it carries from.
+
+    Refuses (`SystemExit`) a dispatch whose inputs do not go together (a probe of a file
+    with a probe of a diff, a probe or one surface under the wrong mode, `probe_runner_hours`
+    without a probe, `probe_shards` without a probe of a diff), a probe's file that is no
+    measured file, a diff's base that names no commit, a `rest` file no test reaches
+    (`no_test_set`), a bound that is no figure the input allows (`probe_runner_bound`), a
+    `probe_shards` that names no shard of the plan (`named_shards`), and a probe whose money
+    groups do not fit its bound or whose bound holds no shard (`probe_cut`)."""
     repo, commit = args.repo, args.commit
     probe = getattr(args, "probe", None) or None
     probe_base = getattr(args, "probe_base", None) or None
@@ -3835,6 +4032,16 @@ def plan(args):
     if hours and probe is None and probe_base is None:
         raise SystemExit("probe_runner_hours bounds a probe alone: dispatch it with "
                          "probe_file or probe_base")
+    only = (getattr(args, "probe_shards", None) or "").strip()
+    if only and probe_base is None:
+        # A diff's rule is a mutant's (red on each one missed), so its shards add up across
+        # runs. A file's is its floor, a figure of all its mutants, which no part of its
+        # shards can judge: a probe of a file runs whole.
+        raise SystemExit("probe_shards names the shards of a probe of a diff: dispatch it "
+                         "with probe_base"
+                         + ("" if probe is None else " (a probe of a file is judged by the "
+                            "file's floor, which a part of its shards cannot judge: it runs "
+                            "whole, under probe_runner_hours where its bound cuts it)"))
     # One surface of the complete run alone (the dispatch's `surface` input): its files,
     # its derived shards, judged by the score job against their floors and recorded
     # nowhere, since a record holds every measured file and a night carries from it.
@@ -3980,16 +4187,23 @@ def plan(args):
                                     probe_measured)
     if probe_mutants is not None:
         # #1183: the probe's cost said before any shard starts, and bounded: past
-        # PROBE_RUNNER_MINUTES of budgeted minutes its matrix keeps a share of each surface's
-        # shards and names every mutant it leaves out, by the tool's own listing (a dropped
-        # duplicate none).
+        # PROBE_RUNNER_MINUTES of budgeted minutes its matrix keeps every shard of the money
+        # groups and a share of each other surface's, and names every mutant it leaves out,
+        # by the tool's own listing (a dropped duplicate none).
         planned = len(result["matrix"])
         planned_budget = sum(shard_budget(row) for row in result["matrix"])
         surfaces = list(dict.fromkeys(row["surface"] for row in result["matrix"]))
         names = {s: [None if probe_slots_by[s][i] is None else m["name"]
                      for i, m in enumerate(e)] for s, e in entries.items()}
         bound, bound_reason = probe_runner_bound(hours)
-        result["matrix"], result["probe_left_out"] = probe_cut(result["matrix"], names, bound)
+        if only:
+            # The shards this dispatch names and no other (the ones an earlier run's bound
+            # left out): the plan is the same diff's, so a shard's name is that run's.
+            result["matrix"], others = named_shards(result["matrix"], only)
+            result["probe_only_shards"] = {"named": [row["label"] for row in result["matrix"]],
+                                           "not_named": others}
+        result["matrix"], result["probe_left_out"] = probe_cut(
+            result["matrix"], names, bound, in_parts=probe_base is not None)
         result["probe_runner_minutes"] = {
             "job_minutes": PROBE_JOB_TIMEOUT_MINUTES,
             "deadline_minutes": PROBE_SHARD_DEADLINE_MINUTES,
@@ -4272,14 +4486,19 @@ def report(args):
             # The probe (#705): its shards judged as a night's are (#1183), nothing carried and no
             # record written, so no night carries from a probe. A probe of a diff judges no
             # floor: its job is red on missing or broken evidence and while a mutant is
-            # SURVIVED STAGE ONE, NOT CONFIRMED or TIMEOUT, NOT RE-RUN; a MISSED mutant is
-            # listed for a reader and fails nothing.
+            # MISSED, SURVIVED STAGE ONE, NOT CONFIRMED, TIMEOUT, NOT RE-RUN or left out by
+            # the bound, each named.
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
             diff = the_plan.get("probe_base")
             listed = planned_mutants(the_plan) is not None
+            # The surfaces whose plan holds a part of their shards (the bound left the rest
+            # out, or the dispatch named these alone): a part is no fault of the evidence.
+            only = the_plan.get("probe_only_shards") or {}
+            part = {*(the_plan.get("probe_left_out") or {}), *(only.get("not_named") or {})}
             if expected or not (diff or listed):
                 result = collect(args.input, None, floors, planned=expected, floor_files=False,
-                                 floors_judged=diff is None and judged, probe=True)
+                                 floors_judged=diff is None and judged, probe=True,
+                                 part_surfaces=part)
                 # #1183: a shard of any probe that did not run to its end is named, and the
                 # probe is red: what it did not judge is never read as nothing missed.
                 result["unfinished"] = unfinished_shards(args.input, the_plan["matrix"],
@@ -4288,11 +4507,18 @@ def report(args):
                     result["errors"].append(
                         f"{row['surface']} {row['shard']}: did not finish ({row['why']}); "
                         + unjudged_words(row))
-                # Two of the three fates a probe's confirmations leave are red and named:
-                # what a confirmation did not reach is unfinished evidence. A MISSED mutant
-                # (stage one and stage two left it alive) is listed for a reader and fails
-                # nothing, as before #1183.
-                for count, words in ((len(result.get("not_confirmed") or ()),
+                # The fates a probe's confirmations leave are red and named: what a
+                # confirmation did not reach is unfinished evidence, and a probe of a diff is
+                # red on a MISSED mutant too (stage one and stage two left it alive, or a
+                # timeout's lone re-run did). Until run 48743024809 (2026-12-11, a pull
+                # request's diff: one confirmed missed mutant, the conclusion success) a
+                # missed mutant was listed for a reader and failed nothing. A probe of a file
+                # judges its missed mutants by the file's floor, as a night does: its plan is
+                # the file whole (`plan` refuses `probe_shards` with it), and one its bound
+                # cut judges no floor and is red on what the bound left out.
+                for count, words in ((len(result.get("survivors") or ()) if diff else 0,
+                                      MISSED_WORDS),
+                                     (len(result.get("not_confirmed") or ()),
                                       "SURVIVED STAGE ONE, NOT CONFIRMED"),
                                      (len(result.get("reruns_not_run") or ()),
                                       "TIMEOUT, NOT RE-RUN")):
@@ -4303,8 +4529,12 @@ def report(args):
                 left_out = sum(out["mutants"]
                                for out in (the_plan.get("probe_left_out") or {}).values())
                 if left_out:
-                    result["errors"].append(
-                        f"{plural(left_out, 'mutant')} LEFT OUT by the bound")
+                    result["errors"].append(f"{plural(left_out, 'mutant')} {LEFT_OUT_WORDS}")
+                # A file's floor is a figure of all its mutants: `plan` refuses
+                # `probe_shards` with a probe of a file, and a plan that names a part of a
+                # file's shards all the same judged no floor and is red here.
+                if diff is None and only.get("not_named"):
+                    result["errors"].append(FILE_PART_WORDS)
                 result["probe_totals"] = probe_totals(result, the_plan)
                 if result["errors"]:
                     result["complete"] = result["passed"] = False
@@ -4320,9 +4550,31 @@ def report(args):
                 result = {"schema_version": 1, "cargo_mutants_version": "27.1.0",
                           "commits": [the_plan["commit"]], "complete": True, "files": [],
                           "errors": [], "passed": True, "survivors": []}
-            result.update(mode=PROBE_MODE, probe=the_plan.get("probe"))
+                # No shard to judge is green only where the plan lists no mutant. A plan
+                # that lists some and holds no shard judged nothing: it is red on every
+                # mutant it lists, as left out by its bound where the plan says so
+                # (`probe_cut` refuses such a plan, so no plan this script writes is one).
+                unjudged = sum(count or 0 for count in (planned_mutants(the_plan) or {}).values())
+                left_out = sum(out["mutants"]
+                               for out in (the_plan.get("probe_left_out") or {}).values())
+                if left_out:
+                    result["errors"].append(f"{plural(left_out, 'mutant')} {LEFT_OUT_WORDS}")
+                elif unjudged:
+                    result["errors"].append(f"{plural(unjudged, 'mutant')} {NO_SHARD_WORDS}")
+                if result["errors"]:
+                    result["probe_totals"] = {**probe_totals(result, the_plan),
+                                              "not_judged": left_out or unjudged}
+                    result["complete"] = result["passed"] = False
+            result.update(mode=PROBE_MODE, probe=the_plan.get("probe"),
+                          commit=the_plan["commit"],
+                          run_id=getattr(args, "run_id", None)
+                          or os.environ.get("GITHUB_RUN_ID", "local"))
             result["probe_surfaces"] = probe_surfaces(the_plan)
-            for key in ("probe_runner_minutes", "probe_left_out"):
+            # The shards this run was to judge, each with its mutants: what `join` reads.
+            result["probe_shards"] = [{"surface": row["surface"], "shard": row["shard"],
+                                       "mutants": row.get("mutants")}
+                                      for row in the_plan["matrix"]]
+            for key in ("probe_runner_minutes", "probe_left_out", "probe_only_shards"):
                 if the_plan.get(key):
                     result[key] = the_plan[key]
             if diff:
@@ -4613,9 +4865,28 @@ def not_judged_lines(result):
     if cost:
         lines.append(f"- {runner_minutes_text(cost, tick='`')}")
     for surface, out in (result.get("probe_left_out") or {}).items():
-        lines.append(f"- LEFT OUT by the bound: {plural(out['mutants'], 'mutant')} of `{surface}` "
+        lines.append(f"- {LEFT_OUT_WORDS}: {plural(out['mutants'], 'mutant')} of `{surface}` "
                      f"(round-robin shards {', '.join(out['shards'])}), not run:"
                      + "".join(f"\n  - `{name}`" for name in out.get("names") or ()))
+    if result.get("probe_left_out") and result.get("commit") and result.get("probe_base"):
+        hours = whole_plan_hours(cost)
+        lines.append(f"- The dispatch that runs them alone (`probe_shards`): "
+                     f"`{left_out_dispatch(result)}`; its score and this one are read as one "
+                     f"by `nightly_mutants.py join`."
+                     + (f" The whole plan in one run takes `probe_runner_hours={hours}`."
+                        if hours else ""))
+    elif result.get("probe_left_out") and result.get("commit"):
+        lines.append(f"- {whole_file_words(result)} What the bound left out is not judged "
+                     f"and neither is the file's floor: the probe is red.")
+    only = result.get("probe_only_shards")
+    if only:
+        others = "; ".join(f"{plural(out['mutants'], 'mutant')} of `{surface}` (shards "
+                           f"{', '.join(out['shards'])})"
+                           for surface, out in only["not_named"].items())
+        lines.append(f"- ONLY THE SHARDS NAMED (`probe_shards`): {', '.join(only['named'])}. "
+                     f"The plan's other shards are another dispatch's, neither run nor judged "
+                     f"here" + (f": {others}" if others else "") + ". This score and that "
+                     "run's are read as one by `nightly_mutants.py join`.")
     return lines
 
 
@@ -4627,9 +4898,12 @@ def file_probe_lines(result):
     for surface, held in (result.get("probe_surfaces") or {}).items():
         if held["mutants"] is None:
             continue
-        if not held["shards"]:
+        if not held["shards"] and not held["mutants"]:
             lines.append(f"- `{surface}`: the file has no mutant, no shard; nothing is judged "
                          f"and the probe is green.")
+        elif not held["shards"]:
+            lines.append(f"- `{surface}`: {plural(held['mutants'], 'mutant')} of the file and "
+                         f"no shard; nothing is judged and the probe is red.")
         else:
             lines.append(f"- `{surface}`: {plural(held['mutants'], 'mutant')} of the file in "
                          f"{plural(held['shards'], 'shard')}"
@@ -4720,15 +4994,20 @@ def probe_lines(result):
              f"`{diff['merge_base']}` (#705): only the mutants on the lines the commit adds or "
              f"changes (a moved or renamed line counts as added); nothing carried, no record "
              f"written, no floor judged. Every mutant is judged in stage one first; stage two "
-             f"and the lone re-runs run in the time left (#1183). A MISSED mutant informs a reader "
-             f"and fails nothing; the probe is red while a mutant is SURVIVED STAGE ONE, NOT "
-             f"CONFIRMED or TIMEOUT, NOT RE-RUN, each named, and on missing or broken "
-             f"evidence.", ""]
+             f"and the lone re-runs run in the time left (#1183). The probe is red while a "
+             f"mutant is MISSED (stage one and stage two left it alive: a test that catches it "
+             f"or an entry of `.cargo/mutants.d/` that states it equivalent ends that), "
+             f"SURVIVED STAGE ONE, NOT CONFIRMED, TIMEOUT, NOT RE-RUN or not judged, each "
+             f"named, and on missing or broken evidence.", ""]
     lines += missed_lines(result)
     lines += not_judged_lines(result)
-    if surfaces and not any(s["shards"] for s in surfaces.values()):
+    no_shard = surfaces and not any(s["shards"] for s in surfaces.values())
+    if no_shard and not on_diff:
         lines += ["- The diff's lines meet no mutant: no shard ran and nothing is judged; "
                   "the probe is green."]
+    elif no_shard:
+        lines += [f"- No shard ran: none of the diff's {plural(on_diff, 'mutant')} is judged, "
+                  f"and the probe is red."]
     elif not result.get("survivors") and unfinished:
         lines += ["- No mutant missed in the shards that finished; the shards named above "
                   "did not, so this is no clean pass."]
@@ -4736,15 +5015,24 @@ def probe_lines(result):
                                           or result.get("reruns_not_run")):
         lines += ["- No mutant missed in the confirmations that ran; the survivors and "
                   "timeouts named above were not confirmed, so this is no clean pass."]
+    elif not result.get("survivors") and (result.get("probe_left_out")
+                                          or result.get("probe_only_shards")):
+        lines += ["- No mutant missed in the shards this run judged; the plan's other shards "
+                  "named above were not judged here, so this alone is no clean pass of the "
+                  "diff."]
     elif not result.get("survivors"):
         # Every timeout here was re-run alone: one not re-run is named in the branch above.
         lines += ["- No mutant missed." if not counts["timeout"] else
-                  f"- No mutant missed; {counts['timeout']} timed out twice and are not "
-                  f"judged (see the timeout table)."]
+                  f"- No mutant missed; {counts['timeout']} timed out twice and are neither "
+                  f"missed nor caught (see the timeout table)."]
     by_file = {row["file"]: row for row in rows}
     for surface, held in surfaces.items():
         if not held["shards"]:
-            lines.append(f"- `{surface}`: no mutant on the diff, no shard.")
+            # No shard of it here: the diff gives it no mutant, or its shards are not this
+            # run's (the bound left them out, or the dispatch named others).
+            lines.append(f"- `{surface}`: no mutant on the diff, no shard." if not held["mutants"]
+                         else f"- `{surface}`: {plural(held['mutants'], 'mutant')} on the diff, "
+                              f"no shard of it in this run.")
             continue
         summed = {kind: sum(by_file[f][kind] for f in held["files"] if f in by_file)
                   for kind in OUTCOMES.values()}
@@ -4760,6 +5048,126 @@ def probe_lines(result):
               f"stage two's `missed.txt` (`stage/2/<n>/`, a second pass for the mutants the tool "
               f"lists twice) is the survivors, stage one's lists what stage two re-ran.", ""]
     return lines
+
+
+def joined_scores(scores):
+    """Two or more scores of one probe of a diff as one (`join`): the earliest the run whose
+    plan held every shard it could (its bound left the rest out), the others the dispatches
+    of `probe_shards` that ran what was left. The totals are the scores' summed, a mutant
+    not judged the one of a shard no run was given or that did not finish; the errors are
+    each run's own but the one for what its bound left out, which another run answers or the
+    join names again.
+
+    Raises `ValueError`, in words, for scores that are not one probe's: a score that is no
+    probe's or holds no shards (written before `probe_shards`), a probe of a file's (it runs
+    whole and is judged by its floor, so it has no part to join), another commit, diff or
+    listing, a surface in shards of two counts, or a shard two of the runs judged."""
+    first = scores[0]
+
+    def plan_of(score):
+        return (score.get("commit"), score["probe_base"].get("diff_sha256"),
+                {surface: held.get("mutants")
+                 for surface, held in score["probe_surfaces"].items()})
+
+    for score in scores:
+        if (not isinstance(score, dict) or score.get("mode") != PROBE_MODE
+                or score.get("probe_shards") is None
+                or not isinstance(score.get("probe_surfaces"), dict)):
+            raise ValueError(f"run {score.get('run_id') if isinstance(score, dict) else '?'}: "
+                             f"no probe's score with its shards")
+        if not isinstance(score.get("probe_base"), dict):
+            raise ValueError(f"run {score.get('run_id')}: a probe of a file, which runs whole "
+                             f"and is judged by its floor: it has no part to join")
+    for score in scores:
+        if plan_of(score) != plan_of(first):
+            raise ValueError(f"run {score.get('run_id')} measured another commit, diff or "
+                             f"listing than run {first.get('run_id')}")
+    ran = Counter((row["surface"], row["shard"]) for score in scores
+                  for row in score["probe_shards"])
+    twice = sorted(f"{s} {shard}" for (s, shard), count in ran.items() if count > 1)
+    if twice:
+        raise ValueError(f"judged by two of the runs: {', '.join(twice)}")
+
+    def not_run_by(score):
+        """The shards a run's plan held and it was not given: its bound's and its dispatch's."""
+        apart = (score.get("probe_only_shards") or {}).get("not_named") or {}
+        return [*(score.get("probe_left_out") or {}).items(), *apart.items()]
+
+    named = set(ran) | {(surface, shard) for score in scores
+                        for surface, out in not_run_by(score) for shard in out["shards"]}
+    counts: dict[str, set[int]] = {}
+    for surface, shard in named:
+        counts.setdefault(surface, set()).add(int(shard.split("/")[1]))
+    if any(len(found) != 1 for found in counts.values()):
+        raise ValueError("a surface in shards of two counts: the runs planned it apart")
+    in_no_run: dict[str, dict] = {}
+    for surface, (count,) in ((s, tuple(found)) for s, found in sorted(counts.items())):
+        for index in range(count):
+            if (surface, f"{index}/{count}") not in ran:
+                in_no_run.setdefault(surface, {"shards": []})["shards"].append(f"{index}/{count}")
+    listed = sum(held.get("mutants") or 0 for held in first["probe_surfaces"].values())
+    not_run = listed - sum(row.get("mutants") or 0 for score in scores
+                           for row in score["probe_shards"])
+    totals: Counter = Counter()
+    for score in scores:
+        held = score.get("probe_totals") or {}
+        for key in ("stage_one", "missed", "not_confirmed", "not_rerun"):
+            totals[key] += held.get(key, 0)
+        totals["not_judged"] += held.get("not_judged", 0) - sum(
+            out["mutants"] for out in (score.get("probe_left_out") or {}).values())
+    totals["not_judged"] += not_run
+    left_out = re.compile(rf"\d+ mutants? {re.escape(LEFT_OUT_WORDS)}")
+    errors = [f"run {score.get('run_id')}: {error}" for score in scores
+              for error in score.get("errors") or () if not left_out.fullmatch(error)]
+    if in_no_run:
+        errors.append(f"{plural(not_run, 'mutant')} NOT JUDGED: in no run's shards")
+
+    def every(key):
+        return [row for score in scores for row in score.get(key) or ()]
+
+    return {"mode": PROBE_MODE, "joined": [str(score.get("run_id")) for score in scores],
+            "commit": first.get("commit"), "probe_base": first["probe_base"],
+            "probe_surfaces": first["probe_surfaces"], "probe_totals": dict(totals),
+            "survivors": every("survivors"), "not_confirmed": every("not_confirmed"),
+            "reruns_not_run": every("reruns_not_run"), "unfinished": every("unfinished"),
+            "in_no_run": in_no_run, "errors": errors, "passed": not errors}
+
+
+def join(args):
+    """A diff probe's scores read as one (`joined_scores`): the `mutation-summary.json` of the
+    run whose bound left shards out and of each dispatch of `probe_shards` that ran them, as
+    `gh run download <run id> --name mutation-summary` writes them. It prints the joined
+    score in the scoreboard's own lines (each missed mutant, each shard that did not finish,
+    each survivor not confirmed and timeout not re-run, the shards no run was given with the
+    dispatch that runs them, the totals) and exits 0 only where every mutant of the plan was
+    judged and none of the runs is red for another reason. A probe's own jobs hold no token,
+    so no run reads another's score: the join is made where both are downloaded.
+
+    Refuses (`SystemExit`) a score it cannot read (no such file, no JSON) and scores that
+    are not one probe's, in `joined_scores`' words."""
+    try:
+        joined = joined_scores([json.loads(Path(path).read_text()) for path in args.summary])
+    except (OSError, ValueError) as fault:
+        raise SystemExit(f"these scores are not one probe's: {fault}")
+    runs = joined["joined"]
+    lines = ["## Mutation probe, joined", "",
+             f"Mode: a probe of the diff against {joined['probe_base']['ref']} (from the merge "
+             f"base `{joined['probe_base']['merge_base']}`) at `{joined['commit']}`, read as "
+             f"one from {plural(len(runs), 'run')}: {', '.join(runs)}.", "",
+             *missed_lines(joined), *not_judged_lines(joined)]
+    dispatch = left_out_dispatch({**joined, "probe_left_out": joined["in_no_run"]})
+    for surface, out in joined["in_no_run"].items():
+        lines.append(f"- NOT JUDGED: `{surface}` shards {', '.join(out['shards'])} are in no "
+                     f"run; the dispatch that runs them alone: `{dispatch}`.")
+    lines += ["", totals_line(joined), "", *(f"- {error}" for error in joined["errors"])]
+    if joined["passed"]:
+        lines.append("- Every mutant of the plan is judged across the runs and none is red.")
+    markdown = "\n".join(lines) + "\n"
+    if getattr(args, "output", None) is not None:
+        write_json(args.output, joined)
+        args.output.with_suffix(".md").write_text(markdown)
+    print(markdown, end="")
+    return 0 if joined["passed"] else 1
 
 
 def main():
@@ -4829,11 +5237,26 @@ def main():
     planner.add_argument("--probe-runner-hours", default=None,
                          help="the dispatch's probe_runner_hours input: a probe's bound in "
                               "runner-hours for one run (empty: PROBE_RUNNER_MINUTES, #1183)")
+    planner.add_argument("--probe-shards", default=None,
+                         help="the dispatch's probe_shards input: the probe's shards to run "
+                              "and no other, by their labels `<surface>-<index>-<count>` apart "
+                              "by commas or spaces (the ones an earlier run's bound left "
+                              "out; a probe of a diff's alone; empty: every shard the bound "
+                              "holds)")
     planner.add_argument("--max-parallel", default=None,
                          help="the dispatch's heavy_max_parallel input, 1 to 40 (empty: the window, #791)")
     planner.add_argument("--at", type=lambda text: datetime.fromisoformat(text).astimezone(timezone.utc),
                          default=None, help="the time to read the windows at, ISO 8601 (default: now, UTC, the plan step's clock; the workflow passes none)")
     planner.set_defaults(func=plan)
+    joiner = subs.add_parser("join", help="read the scores of a probe's runs as one: the "
+                                          "run whose bound left shards out and the "
+                                          "dispatches of probe_shards that ran them")
+    joiner.add_argument("summary", type=Path, nargs="+",
+                        help="each run's mutation-summary.json, the earliest run's before "
+                             "the others")
+    joiner.add_argument("--output", type=cli_paths.output_path, default=None,
+                        help="where the joined score is written (its scoreboard beside it, .md)")
+    joiner.set_defaults(func=join)
     finder = subs.add_parser("latest-record", help="download the record the night carries from")
     finder.add_argument("--line", required=True)
     finder.add_argument("--commit", required=True)
