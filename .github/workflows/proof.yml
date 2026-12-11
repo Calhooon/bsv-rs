@@ -14,6 +14,11 @@ name: proof
 # requires it: it judges what a label asks, and a pull request without the label is not judged
 # by it. How each is run by hand:
 # docs/RATCHETS.md, "The proofs for a lint slice or a function cut".
+#
+# A label added or removed is an event a proof serves only when that label is `lint` or `cut`:
+# the job's condition skips every other one (the label `full-suite` and every label of the
+# landing among them), so no runner starts for it, and its run takes a concurrency group of its
+# own, so it never cancels a proof in progress. The trigger cannot filter by a label's name.
 on:
   pull_request:
     branches: [main]
@@ -27,12 +32,13 @@ env:
   RUSTFLAGS: -Dwarnings
 
 concurrency:
-  group: proof-${{ github.event.pull_request.number }}
+  group: proof-${{ ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'lint' || github.event.label.name == 'cut') && github.event.pull_request.number || format('label-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
   proof:
     name: proof
+    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'lint' || github.event.label.name == 'cut'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

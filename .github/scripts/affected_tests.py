@@ -12,7 +12,15 @@ the night asks which mutants a change can create, this which tests can fail.
 A pull request runs the reached targets; the whole suite runs on a push to a
 line, on the scheduled run, on a dispatch and a tag's call, when the plan says everything, and on the
 landing run, which the sequencer marks with the `full-suite` label
-(docs/lanes/ci-speed-4.md).
+(docs/lanes/ci-speed-4.md). A group of the merge queue (`--group BASE HEAD`) is read by the
+same rule over the group's own diff, every pull request queued in it: a docs-only group gets
+the plan a docs-only pull request gets, and any other group, or one whose diff cannot be read,
+the whole suite (`group_plan`). Both read a change one way (`read_change`): each path whole, and
+a symbolic link, a submodule, a document a tracked link points at, or a document a compilation
+reads the whole suite. Which documents a compilation reads is not guessed from the sources: the
+compiler says it, in the dep-info of a build, and the build script in what it tells cargo; and
+`documents` (the third operation) keeps the record of them, `docs/compiled-documents.txt`, equal
+to that over every build the Test Suite makes.
 """
 
 import argparse
@@ -22,6 +30,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
 # The modules beside this file are found in its own folder, searched ahead of every other,
 # also under `python3 -I`, which leaves a script's folder off the import path. That folder is
@@ -481,9 +490,137 @@ def docs_only(result, runs=()):
             and not set(result["reached"]) & set(runs))
 
 
-def changed_files(repo, revisions):
-    return subprocess.check_output(["git", "diff", "--name-only", "--no-renames", revisions],
-                                   cwd=repo, text=True).split()
+# The modes of a diff's entry that are no file: a symbolic link and a submodule.
+LINK, SUBMODULE = "120000", "160000"
+DIFF_LINK = "the change holds a symbolic link: the whole suite"
+DIFF_SUBMODULE = "the change holds a submodule: the whole suite"
+DIFF_LINKED = "a changed document is what a tracked symbolic link points at: the whole suite"
+DIFF_LINK_UNFOLLOWED = "a tracked symbolic link leaves the tree or never ends: the whole suite"
+HOPS = 40
+# The record of the documents a compilation reads, one path a line, written and held by
+# `documents` from the dep-info of a build.
+RECORD = "docs/compiled-documents.txt"
+DIFF_COMPILED = f"a changed document is one a compilation reads ({RECORD}): the whole suite"
+DIFF_RECORD_UNREAD = f"{RECORD} could not be read: the whole suite"
+
+
+def git_bytes(repo, *command):
+    return subprocess.check_output(["git", *command], cwd=repo, stderr=subprocess.DEVNULL)
+
+
+def diff_entries(repo, *revisions):
+    """The entries of a diff, each `(old mode, new mode, path)`, read with `-z`: a path is
+    taken whole, whatever whitespace it holds, so a name that ends in a space after `.md` is
+    not read as the document before the space. Both sides of a move are entries
+    (`--no-renames`). An answer that is not in git's raw form raises `ValueError`."""
+    fields = git_bytes(repo, "diff", "--raw", "-z", "--no-abbrev", "--no-renames",
+                       *revisions).split(b"\0")
+    if fields.pop() != b"" or len(fields) % 2:
+        raise ValueError("the diff is not in git's raw form")
+    entries = []
+    for meta, path in zip(fields[::2], fields[1::2]):
+        parts = meta.decode("ascii", "replace").split(" ")
+        if len(parts) != 5 or not parts[0].startswith(":") or meta.startswith(b"::") or not path:
+            raise ValueError("the diff is not in git's raw form")
+        entries.append((parts[0][1:], parts[1], path.decode("utf-8", "backslashreplace")))
+    return entries
+
+
+def followed(path, links):
+    """`path` with every tracked link on its way followed (`links`, each link's path to its
+    target's text): the path of the tree it comes to, `""` the root, and `None` when it leaves
+    the tree, is absolute or does not end within `HOPS` links."""
+    waiting, done, hops = path.split("/"), [], HOPS
+    while waiting:
+        part = waiting.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not done:
+                return None
+            done.pop()
+            continue
+        done.append(part)
+        target = links.get("/".join(done))
+        if target is not None:
+            hops -= 1
+            if hops < 0 or target.startswith("/"):
+                return None
+            done.pop()
+            waiting = target.split("/") + waiting
+    return "/".join(done)
+
+
+def linked_reason(repo, head, documents):
+    """Why `documents`, the documents a change touches, are no docs-only change by the tracked
+    symbolic links of `head`'s tree (of the index when `head` is `None`, a change read in the
+    working tree), or `None`: a link may be what a build or a test reads, whatever its own
+    name, so a document it points at (itself, or a folder holding it, through any link on the
+    way) is read as the link is; one that cannot be followed inside the tree is not read as
+    pointing at nothing."""
+    if not documents:
+        return None
+    links = {}
+    listing = (("ls-tree", "-r", "-z", "--full-tree", head) if head else
+               ("ls-files", "-s", "-z", "--full-name", ":/"))
+    for row in git_bytes(repo, *listing).split(b"\0"):
+        meta, _, path = row.partition(b"\t")
+        fields = meta.decode("ascii", "replace").split(" ")
+        # `ls-tree`: mode, type, object; `ls-files -s`: mode, object, stage
+        mode, blob = fields[0], fields[2 if head else 1] if len(fields) == 3 else ""
+        if mode == LINK:
+            links[path.decode("utf-8", "backslashreplace")] = git_bytes(
+                repo, "cat-file", "blob", blob).decode("utf-8", "backslashreplace")
+    for link in sorted(links):
+        target = followed(link, links)
+        if target is None:
+            return DIFF_LINK_UNFOLLOWED
+        if any(target in ("", d) or d.startswith(target + "/") for d in documents):
+            return DIFF_LINKED
+    return None
+
+
+def record_lines(text):
+    """The paths of the record's text: every line but an empty one and a `#` comment."""
+    return [line for line in text.split("\n") if line and not line.startswith("#")]
+
+
+def compiled_reason(root, changed):
+    """Why `changed`, a change whose every path is a document, is no docs-only change by the
+    record of the tree at `root` (`RECORD`), or `None`: a document a compilation reads is part
+    of what is built, and a record that cannot be read is not read as an empty one. A change
+    that holds another path is no docs-only change already and is planned by what it reaches,
+    and the record itself is no document, so no docs-only change moves a line of it."""
+    if not changed or not all(is_documentation(p) for p in changed):
+        return None
+    try:
+        recorded = set(record_lines((root / RECORD).read_text(encoding="utf-8")))
+    except (OSError, UnicodeError):
+        return DIFF_RECORD_UNREAD
+    return DIFF_COMPILED if recorded & set(changed) else None
+
+
+def read_change(root, repo, head, *revisions):
+    """A change as both doors read it, a pull request's and a group's: its paths, and the
+    reason it is the whole suite whatever those paths are named, or `None`. An entry that is a
+    symbolic link on either side, an entry that is a submodule on either side, a document a
+    tracked symbolic link points at (`linked_reason`) and a document a compilation reads
+    (`compiled_reason`, by the record of the tree at `root`) each mean the whole suite: none
+    is a document's words alone, though its name may end in `.md`."""
+    entries = diff_entries(repo, *revisions)
+    changed = [path for _, _, path in entries]
+    modes = {mode for old, new, _ in entries for mode in (old, new)}
+    reason = (DIFF_SUBMODULE if SUBMODULE in modes else DIFF_LINK if LINK in modes
+              else linked_reason(repo, head, [p for p in changed if is_documentation(p)])
+              or compiled_reason(root, changed))
+    return changed, reason
+
+
+def changed_files(root, repo, revisions):
+    """A pull request's change (`read_change`), `revisions` the range `A..B` or `A...B`, read
+    to `B`'s tree, or one revision, the working tree's change against it."""
+    head = (revisions.split("..")[-1].lstrip(".") or "HEAD") if ".." in revisions else None
+    return read_change(root, repo, head, revisions)
 
 
 def base_of(repo, revisions):
@@ -501,14 +638,56 @@ def show(repo, revision, path):
     return shown.stdout if shown.returncode == 0 else None
 
 
+# A commit id as the merge queue's event gives it (SHA-1 or SHA-256), nothing else.
+COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+GROUP_WHOLE = "a group of the merge queue that is not docs only: the whole suite"
+GROUP_UNREAD = "a group of the merge queue whose diff could not be read: the whole suite"
+
+
+def whole_plan(root, reason, changed=()):
+    return finish({"everything": None, "lib": True, "doc": True, "binaries": {}, "reasons": {},
+                   "all_binaries": binaries(root)}, list(changed), reason)
+
+
+def group_plan(root, history, base, head, runs=()):
+    """A group of the merge queue, from its base commit to its head (the tree checked out at
+    `root`): the plan of its diff when that diff is docs only (`docs_only`, the rule a pull
+    request is read by), and the whole suite otherwise. A read that fails never narrows the
+    run: a base or a head that is no commit id, a head that is not the checkout, a diff git
+    cannot give, and an empty diff (no change is no docs-only change) each plan everything.
+    So does a change that is no document's words alone whatever its paths are named
+    (`read_change`: a symbolic link, a submodule, a document a tracked link points at, a
+    document a compilation reads)."""
+    try:
+        if not (COMMIT.fullmatch(base or "") and COMMIT.fullmatch(head or "")):
+            raise ValueError("the group's base or head is no commit id")
+        checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=history,
+                                              text=True, stderr=subprocess.DEVNULL).strip()
+        if checked_out != head:
+            raise ValueError("the group's head is not the tree checked out")
+        changed, reason = read_change(root, history, head, base, head)
+        result = (whole_plan(root, reason, changed) if reason else
+                  finish(reach(changed, root, nightly.base_rows_text(history, base)), changed))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"the group's diff was not read ({error})")
+        return whole_plan(root, GROUP_UNREAD)
+    return result if reason or docs_only(result, runs) else whole_plan(root, GROUP_WHOLE)
+
+
 def plan_command(args):
     root, history = args.repo, args.git or args.repo
-    changed = [] if args.whole else changed_files(history, args.range)
-    base_rows = None if args.whole else nightly.base_rows_text(history,
-                                                               base_of(history, args.range))
-    result = finish(reach(changed, root, base_rows) if not args.whole else
-                    {"everything": None, "lib": True, "doc": True, "binaries": {},
-                     "reasons": {}, "all_binaries": binaries(root)}, changed, args.whole)
+    runs = [r for r in (args.runs or "").split(",") if r]
+    if getattr(args, "group", None):
+        result = group_plan(root, history, *args.group, runs=runs)
+        return write_plan(args, result, result["changed"], runs)
+    changed, whole = ([], args.whole) if args.whole else changed_files(root, history, args.range)
+    if whole:
+        return write_plan(args, whole_plan(root, whole, changed), changed, runs)
+    base_rows = nightly.base_rows_text(history, base_of(history, args.range))
+    return write_plan(args, finish(reach(changed, root, base_rows), changed), changed, runs)
+
+
+def write_plan(args, result, changed, runs):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"changed files: {len(changed)}; everything: {result['everything']}"
@@ -517,7 +696,6 @@ def plan_command(args):
           f"tracing: {result['tracing']}")
     print(f"integration binaries reached: {len(result['integration'])} of "
           f"{result['total'] - len(APART)}")
-    runs = [r for r in (args.runs or "").split(",") if r]
     print(f"build: {result['build']}; docs only: {docs_only(result, runs)}")
     for path, why in result["reasons"].items():
         print(f"  {path}: {why['why']}")
@@ -564,6 +742,262 @@ def check_command(args):
     return 1 if errors else 0
 
 
+RECORD_HEADER = """\
+# The documents a compilation reads, one path a line: every tracked file that is a document by
+# the plan's rule (`is_documentation`, .github/scripts/affected_tests.py) that the dep-info of
+# a build names, that the build script names as a file it reads (`cargo:rerun-if-changed`), or
+# that an `include` form under src/ names where a doc test can stand. A change of one of them is
+# no docs-only change. Written by
+# `python3 -B .github/scripts/affected_tests.py documents --dep-info <target dir> --write`
+# after the builds its `SUITE_BUILDS` names (the Test Suite's two feature sets of every target,
+# and the library of the two wasm32 slices), and held equal to them by the same command without
+# `--write`, the last line of `lint`'s Clippy step. Never edited by hand.
+"""
+# A site that takes a file into a compilation, and the forms its path is read in: one literal,
+# from the source's folder, or one literal joined to the manifest's folder or to the build's
+# own (`OUT_DIR`, outside the tree).
+SITE = re.compile(r"\binclude(?:_str|_bytes)?!\s*[(\[{]")
+STRING = r'"((?:[^"\\]|\\.)*)"'
+CLOSED = re.compile(rf'\s*(?:{STRING}|concat!\s*\(\s*env!\s*\(\s*"(CARGO_MANIFEST_DIR|OUT_DIR)"\s*,?\s*\)\s*,'
+                    rf'\s*{STRING}\s*,?\s*\))\s*,?\s*[)\]}}]')
+
+
+def dep_info_names(text):
+    """The files a dep-info file names: rustc writes each as a rule of its own with nothing
+    after the colon (`src/../docs/notes.md:`), a space in a name escaped."""
+    return [line[:-1].replace("\\ ", " ") for line in text.split("\n")
+            if line.endswith(":") and not line.startswith("#")]
+
+
+def within(root, path):
+    """`path` as a path of the tree at `root`, or `None` when it is outside it."""
+    relative = os.path.relpath(path, root)
+    return None if relative == ".." or relative.startswith("../") else relative
+
+
+def tree_paths(root, name, folder=""):
+    """The paths of the tree at `root` that a compilation's name of a file stands for: the
+    name as written (from `folder`; a compilation of the crate runs in the manifest's folder)
+    and the file every symbolic link on its way comes to. The compiler names a file as its
+    source does, so a document read through a link is named by the link."""
+    written = os.path.normpath(os.path.join(root, folder, name))
+    real = within(os.path.realpath(root), os.path.realpath(written))
+    return {p for p in (within(root, written), real) if p}
+
+
+def target_files(target, pattern):
+    """The files under the target folder `target` that `pattern` matches, in order: a folder so
+    named (a crate's `changelog.d`, under a checkout cargo keeps there) is no file of a build."""
+    return sorted(p for p in Path(target).rglob(pattern) if p.is_file())
+
+
+def dep_info_documents(root, target, tracked):
+    """The tracked documents the dep-info files under `target` name, each to the files that
+    name it. A file that names a file that is not there is left out whole: it is a build's
+    of another tree (a state of this one that is gone, or a crate built in a folder of its
+    own, whose names are from that folder)."""
+    found = {}
+    for file in target_files(target, "*.d"):
+        names = dep_info_names(file.read_text(errors="replace"))
+        if not all(os.path.exists(os.path.join(root, name)) for name in names):
+            continue
+        for name in names:
+            for path in tree_paths(root, name):
+                if path in tracked and is_documentation(path):
+                    found.setdefault(path, set()).add(str(file))
+    return found
+
+
+# The builds whose compilations the record covers, each a command of `lint`'s Clippy step (a
+# unit test holds them to it): the Test Suite's tests under its two feature sets (every feature;
+# `full,http,websocket`, where a `cfg(not(feature = ..))` of a feature only the first turns on
+# still stands), the examples and the benches, and the library of the two wasm32 slices of rule
+# 6. Each is (its command, the target triple or None for the host, the feature arguments, the
+# kind of target whose dep-info shows the build was made). A target folder that holds no build
+# of one fails, by name: what that build compiles is unseen.
+SUITE_BUILDS = (
+    ("cargo clippy --all-targets --all-features -- -D warnings",
+     None, ("--all-features",), "test-integration-test-"),
+    ('cargo clippy --all-targets --features "full,http,websocket" -- -D warnings',
+     None, ("--features", "full,http,websocket"), "test-integration-test-"),
+    ("cargo check --lib --target wasm32-unknown-unknown --no-default-features --features "
+     '"auth,wallet,transaction,overlay,socketio,wasm"',
+     "wasm32-unknown-unknown", ("--no-default-features", "--features",
+                                "auth,wallet,transaction,overlay,socketio,wasm"), "lib-"),
+    ('cargo check --lib --target wasm32-unknown-unknown --no-default-features --features '
+     '"full,wasm"',
+     "wasm32-unknown-unknown", ("--no-default-features", "--features", "full,wasm"), "lib-"),
+)
+# The package whose build script's saved output is read (cargo's folder of a unit's build).
+PACKAGE = "bsv-rs"
+RERUN = ("cargo:rerun-if-changed=", "cargo::rerun-if-changed=")
+
+
+def feature_set(root, arguments):
+    """The features a build of the manifest at `root` turns on under cargo's feature
+    `arguments`: the named ones, `default` unless refused, and every feature they name in
+    turn (a `dep:` or `crate/feature` entry turns on no feature of this package)."""
+    with open(root / "Cargo.toml", "rb") as manifest:
+        table = tomllib.load(manifest).get("features", {})
+    if "--all-features" in arguments:
+        return set(table)
+    named = [] if "--no-default-features" in arguments else ["default"]
+    if "--features" in arguments:
+        named += arguments[arguments.index("--features") + 1].split(",")
+    found = set()
+    while named:
+        feature = named.pop()
+        if feature in table and feature not in found:
+            found.add(feature)
+            named += [entry for entry in table[feature] if "/" not in entry and ":" not in entry]
+    return found
+
+
+def unit_builds(target):
+    """Each build of the package's units the target folder holds, as (the triple, or None for
+    the host; the kind of the unit, its fingerprint's name; its features), read from the
+    fingerprint cargo keeps beside each unit's dep-info (`build/<package>/<unit>/fingerprint`)."""
+    found = set()
+    for fingerprint in target_files(target, f"build/{PACKAGE}/*/fingerprint/*.json"):
+        try:
+            features = frozenset(json.loads(json.loads(fingerprint.read_text())["features"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        parts = fingerprint.relative_to(target).parts
+        triple = next((t for _, t, _, _ in SUITE_BUILDS if t in parts), None)
+        found.add((triple, fingerprint.name, features))
+    return found
+
+
+def unseen_builds(root, target):
+    """The commands of `SUITE_BUILDS` the target folder holds no build of."""
+    made = unit_builds(target)
+    return [command for command, triple, arguments, kind in SUITE_BUILDS
+            if not any(t == triple and name.startswith(kind) and features == feature_set(
+                root, arguments) for t, name, features in made)]
+
+
+def build_script_documents(root, target, tracked):
+    """The tracked documents the package's build script tells cargo it reads, each to the saved
+    outputs that name them, and the refusals. A build script's inputs are in no dep-info: they
+    are what it prints as `cargo:rerun-if-changed` (`build/<package>/<unit>/run/stdout`), a
+    folder standing for every file under it, and a build script that prints none is run again
+    on a change of any file of the package, so it may read any document: refused. An output that
+    names a file that is not there is a build of another tree, left out as a dep-info file is."""
+    found, refusals = {}, []
+    outputs = target_files(target, f"build/{PACKAGE}/*/run/stdout")
+    if (root / "build.rs").exists() and not outputs:
+        refusals.append(f"no saved output of the build script under {target} "
+                        f"(build/{PACKAGE}/<unit>/run/stdout): the files it reads are unseen")
+    for output in outputs:
+        lines = output.read_text(errors="replace").splitlines()
+        named = [line.split("=", 1)[1] for line in lines if line.startswith(RERUN)]
+        if not named:
+            refusals.append(f"{output}: the build script names no file it reads "
+                            "(`cargo:rerun-if-changed`), so cargo runs it again on a change of "
+                            "any file of the package and it may read any document")
+            continue
+        if not all(os.path.exists(os.path.join(root, name)) for name in named):
+            continue
+        for name in named:
+            for path in tree_paths(root, name):
+                under = "" if path == "." else path.rstrip("/") + "/"
+                for document in (p for p in tracked if p == path or p.startswith(under)):
+                    if is_documentation(document):
+                        found.setdefault(document, set()).add(str(output))
+    return found, refusals
+
+
+def site_documents(root, tracked, compiled):
+    """The tracked documents an `include` form names where a doc test can stand, each to its
+    sites, and the refusals. rustdoc compiles the doc tests and writes no dep-info on a stable
+    toolchain, so this one build is read by its text, and closed: every `include` form in a
+    tracked Rust source under `src/` (a doc comment's and an item's alike, so one under
+    `cfg(doctest)` too) and in a Markdown file a compilation reads (`compiled`, whose code
+    blocks are doc tests) names its file by one literal, alone or joined to the manifest's
+    folder or the build's own, and a form that reads another way is refused, never passed
+    over."""
+    found, refusals = {}, []
+    sources = [p for p in sorted(tracked) if p.startswith("src/") and p.endswith(".rs")]
+    for source in sources + sorted(p for p in compiled if p.endswith(".md")):
+        try:
+            text = (root / source).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for site in SITE.finditer(text):
+            where = f"{source}:{text.count(chr(10), 0, site.start()) + 1}"
+            closed = CLOSED.match(text, site.end())
+            plain, base, joined = closed.groups() if closed else (None, None, None)
+            if not closed or (plain is not None and source.endswith(".md")):
+                refusals.append(f"{where}: an `include` form whose file is not one literal, alone "
+                                "or joined to `env!(\"CARGO_MANIFEST_DIR\")` (in Markdown, the "
+                                "joined form): a doc test could take a document in unseen")
+                continue
+            if base == "OUT_DIR":
+                continue
+            paths = (tree_paths(root, plain, os.path.dirname(source)) if joined is None
+                     else tree_paths(root, joined.lstrip("/")))
+            named = sorted(p for p in paths if is_documentation(p))
+            for path in named:
+                if path in tracked:
+                    found.setdefault(path, set()).add(where)
+            if named and not tracked & set(named):
+                refusals.append(f"{where}: names {named[0]}, a document that is not tracked")
+    return found, refusals
+
+
+def documents_command(args):
+    """`documents`: the record against the builds (`--dep-info`, the target folder of the
+    builds `SUITE_BUILDS` names). It prints each document a compilation or the build script
+    reads with what names it; `--write` writes the record, and without it a document read with
+    no line, a line no compilation reads, a build not made and a refusal each fail."""
+    root = args.repo
+    tracked = {p.decode("utf-8", "backslashreplace") for p in git_bytes(
+        root, "ls-files", "-z").split(b"\0") if p}
+    names = [n for file in target_files(args.dep_info, "*.d")
+             for n in dep_info_names(file.read_text(errors="replace"))]
+    if not any(within(root, os.path.join(root, n)) == "src/lib.rs" for n in names):
+        print(f"::error::no dep-info under {args.dep_info} names src/lib.rs: no build to read")
+        return 1
+    found = dep_info_documents(root, args.dep_info, tracked)
+    refusals = [f"no build under {args.dep_info} of `{command}`: the documents it compiles "
+                "are unseen" for command in unseen_builds(root, args.dep_info)]
+    scripted, refused = build_script_documents(root, args.dep_info, tracked)
+    compiled = {p for n in names for p in tree_paths(root, n) if p in tracked} | set(scripted)
+    sites, refused_sites = site_documents(root, tracked, compiled)
+    refusals += refused + refused_sites
+    for path, where in [*scripted.items(), *sites.items()]:
+        found.setdefault(path, set()).update(where)
+    for path in sorted(found):
+        print(f"{path}: read by {', '.join(sorted(found[path]))}")
+    if args.write:
+        (root / RECORD).write_text(RECORD_HEADER + "".join(f"{p}\n" for p in sorted(found)),
+                                   encoding="utf-8")
+        print(f"{RECORD}: {len(found)} documents written")
+    else:
+        try:
+            text = (root / RECORD).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            text = None
+            refusals.append(f"{RECORD} could not be read")
+        if text is not None and text != RECORD_HEADER + "".join(
+                f"{p}\n" for p in sorted(found)):
+            recorded = set(record_lines(text))
+            refusals += [f"{p}: a compilation reads it and {RECORD} has no line for it"
+                         for p in sorted(set(found) - recorded)]
+            refusals += [f"{p}: a line of {RECORD} that no compilation reads"
+                         for p in sorted(recorded - set(found))]
+            if recorded == set(found):
+                refusals.append(f"{RECORD} is not as `documents --write` writes it")
+    for refusal in refusals:
+        print(f"::error::{refusal}")
+    if refusals:
+        print(f"mend: python3 -B .github/scripts/affected_tests.py documents --dep-info "
+              f"{args.dep_info} --write (after each of: "
+              + "; ".join(f"`{command}`" for command, _, _, _ in SUITE_BUILDS) + ")")
+    return 1 if refusals else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="operation", required=True)
@@ -571,6 +1005,9 @@ def main():
     planner.add_argument("--range", default="HEAD^1..HEAD",
                          help="the git diff revisions (on a pull request's merge ref, HEAD^1..HEAD)")
     planner.add_argument("--whole", help="run everything, for this reason (a push, a label)")
+    planner.add_argument("--group", nargs=2, metavar=("BASE", "HEAD"),
+                         help="a group of the merge queue: its base and head commits; a docs-only "
+                              "diff gets its plan, any other group the whole suite")
     planner.add_argument("--repo", type=Path, default=Path("."), help="the tree the plan reads")
     planner.add_argument("--git", type=Path,
                          help="the repository the diff is read from (default: --repo)")
@@ -581,8 +1018,15 @@ def main():
     checker.add_argument("--plan", type=Path, required=True)
     checker.add_argument("--metadata", type=Path, required=True,
                          help="`cargo metadata --no-deps --format-version 1`'s output")
+    recorder = subs.add_parser("documents", help="the record of the documents a compilation "
+                                                 "reads, against the dep-info of a build")
+    recorder.add_argument("--dep-info", type=Path, required=True,
+                          help="the target folder of the builds `SUITE_BUILDS` names")
+    recorder.add_argument("--repo", type=Path, default=Path("."), help="the tree the record is of")
+    recorder.add_argument("--write", action="store_true", help="write the record")
     args = parser.parse_args()
-    return plan_command(args) if args.operation == "plan" else check_command(args)
+    return {"plan": plan_command, "check": check_command,
+            "documents": documents_command}[args.operation](args)
 
 
 if __name__ == "__main__":
