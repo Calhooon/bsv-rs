@@ -176,11 +176,9 @@ impl Spend {
         if self.conditionals.is_empty() {
             // On the Bytes program the rest is counted with the cursor from the
             // OP_RETURN and the byte position set to the script's end (design
-            // row 14); on the Chunks program (and every feature-off build) the
-            // chunk count is the end. Either way `program_counter` lands on the
+            // row 14); on the Chunks program the chunk count is the end. Either way `program_counter` lands on the
             // instruction count after the step's final increment, so a later
             // error's `pc` is identical.
-            #[cfg(feature = "a8-read-in-place")]
             if let Some(bytes) = self.active_source_bytes() {
                 let total = self
                     .program_counter

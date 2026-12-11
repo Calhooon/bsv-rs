@@ -2,15 +2,15 @@
 //! `Bytes` program (the cursor read in place) and the `Chunks` program (the
 //! parsed list), in a fixed set of evaluation modes, their verdicts, errors,
 //! `pc`, resource limits and work compared. The `Chunks` program is the oracle
-//! the flag-off verify path keeps; the `Bytes` program must match it bit for
-//! bit, and a mismatch here is a defect of the new path. Built only beside the
-//! `a8-read-in-place` feature and the `internal-test-doors` feature: no part of
-//! the API.
+//! (the program a script built from chunks runs); the `Bytes` program, which
+//! a script given as bytes runs, must match it bit for bit, and a mismatch
+//! here is a defect of the in-place path. Built only with the
+//! `internal-test-doors` feature: no part of the API.
 //!
 //! The reader is `program::read_in_place_agree_for_test`, called by
 //! `tests/script_read_in_place_differential_601.rs` and the fuzz target
 //! `fuzz_script_read_in_place`.
-#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#![cfg(feature = "internal-test-doors")]
 
 use std::sync::Arc;
 

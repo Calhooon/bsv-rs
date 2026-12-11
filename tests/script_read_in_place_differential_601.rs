@@ -1,6 +1,6 @@
 //! #601 step 3: the interpreter's in-place `Bytes` program must give the SAME
-//! verdict, error, `pc`, resource limit and work as the `Chunks` program it
-//! replaces on the verify path, for every input. The crate's door
+//! verdict, error, `pc`, resource limit and work as the `Chunks` program, its
+//! oracle, for every input. The crate's door
 //! `read_in_place_agree_for_test` runs one input through BOTH programs, forced,
 //! in fourteen evaluation modes under three memory budgets (none, the node's
 //! stack memory policy figure and one byte), and reports
@@ -9,16 +9,18 @@
 //! the last position, conditionals, `OP_RETURN` folds, a script too long for
 //! the chunk-header budget (the #1151 decline, design row 23), and, when the
 //! conformance corpus is present, a sample of its real locking/unlocking
-//! scripts. A disagreement is a defect of the new path.
+//! scripts. A disagreement is a defect of the new path. One test more reads
+//! the selector's door, `source_bytes_of_binary_for_test`: a script given as
+//! bytes hands those bytes whole to the `Bytes` program.
 //!
-//! The door is built only beside the unstable feature and the test doors, so
-//! this file is gated the same way; with either feature off it is empty.
-#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+//! The door is built only beside the test doors, so this file is gated the
+//! same way; without them it is empty.
+#![cfg(feature = "internal-test-doors")]
 
 use bsv_rs::primitives::bsv::sighash::TxOutput;
 use bsv_rs::script::{
-    read_in_place_agree_for_test, LockingScript, Script, ScriptChunk, ScriptResource, Spend,
-    SpendParams, UnlockingScript,
+    read_in_place_agree_for_test, source_bytes_of_binary_for_test, LockingScript, Script,
+    ScriptChunk, ScriptResource, Spend, SpendParams, UnlockingScript,
 };
 
 /// The runs of one input: fourteen modes under three budgets (none, the node's
@@ -63,6 +65,26 @@ const OP_ENDIF: u8 = 0x68;
 const OP_DROP: u8 = 0x75;
 const OP_DUP: u8 = 0x76;
 const OP_EQUAL: u8 = 0x87;
+
+/// The selector's own door is built with the test doors and no other feature
+/// named: a script given as bytes and never parsed hands those bytes whole to
+/// the in-place program, an empty script and one ending in a push cut short
+/// among them.
+#[test]
+fn a_script_given_as_bytes_hands_its_bytes_to_the_in_place_program() {
+    let scripts: [&[u8]; 4] = [
+        &[],
+        &[OP_1, OP_DUP, OP_EQUAL],
+        &[OP_PUSHDATA1, 2, 0xaa, 0xbb, OP_DROP],
+        &[OP_1, OP_PUSHDATA1, 5, 0xaa],
+    ];
+    for bytes in scripts {
+        assert_eq!(
+            source_bytes_of_binary_for_test(bytes).as_deref(),
+            Some(bytes)
+        );
+    }
+}
 
 #[test]
 fn every_push_form_agrees() {

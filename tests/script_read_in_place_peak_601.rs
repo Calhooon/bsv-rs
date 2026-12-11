@@ -9,8 +9,8 @@
 //! is the step-3 witness for the design's peak-heap goal; the flip's exact dhat
 //! bounds (proof item 8) are a later step's.
 //!
-//! Built only beside the unstable feature and the test doors; empty otherwise.
-#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+//! Built only beside the test doors; empty otherwise.
+#![cfg(feature = "internal-test-doors")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
 use bsv_rs::script::read_in_place_run_for_test;

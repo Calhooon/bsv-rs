@@ -10,13 +10,12 @@ module features (`block`, `transaction`, `wallet`, `messages`, `compat`,
 `websocket` (neither in `full`), `wasm`, `tracing` (not in `full`: one `warn`
 event at the wallet wire processor carrying a wallet's error words that the
 frame replaces with `Wallet operation failed`, and one naming a wallet refusal's class (#137)), and `dhat-profiling` for the
-heap profiling tests. `a8-read-in-place` (not in `full`) is UNSTABLE and off by
-default, with no semver guarantee: with it on, the interpreter reads a
-source-bytes script in place through its cursor instead of a parsed chunk list,
-bit-for-bit the same verdict, error and work as with it off; with it off the
-interpreter runs the parsed chunk list and the verify path is unchanged. It is built one step at a
-time and may change or be removed until the interpreter's default changes
-(#601). `a8-numbers` (not in `full`) is UNSTABLE and off by default, with no
+heap profiling tests. `a8-read-in-place` (not in `full`) is UNSTABLE, with no
+semver guarantee, and turns nothing on beyond `script`: the interpreter reads a
+script given as bytes in place through its cursor in every build, and runs a
+script built from chunks as its chunk list, bit for bit the same verdict, error
+and work. The feature stays so that a manifest naming it still builds, and may be
+removed (#601). `a8-numbers` (not in `full`) is UNSTABLE and off by default, with no
 semver guarantee: with it on, the interpreter holds a script number of up to 16
 bytes inline and `BigNumber` holds its value on the same type, every verdict,
 error, byte and answer the same as with it off; with it off nothing it adds is

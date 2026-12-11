@@ -61,13 +61,12 @@ pub mod bip276;
 pub mod chunk;
 mod chunk_budget;
 // The in-place instruction cursor (#601): the one walk over a script's bytes.
-// The chunk parse stands on it since step 6, so it is compiled in every build;
-// the interpreter's `Bytes` program reads it behind the unstable
-// `a8-read-in-place` feature. `push_bounds`' tests hold this line.
+// The chunk parse stands on it since step 6, and the interpreter's `Bytes`
+// program reads it. `push_bounds`' tests hold this line.
 pub(crate) mod cursor;
 // The cursor's walk for this repository's fuzz crate alone (`fuzz_script_cursor`):
-// no part of the API, built only with `internal-test-doors` beside the flag.
-#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+// no part of the API, built only with `internal-test-doors`.
+#[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use cursor::{
     push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test,
@@ -75,13 +74,13 @@ pub use cursor::{
 };
 // The selector primitive's door for this repository's fuzz crate alone
 // (`fuzz_script_into_source_bytes`, #601 step 2): no part of the API, built only
-// with `internal-test-doors` beside the flag.
-#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+// with `internal-test-doors`.
+#[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use script::source_bytes_of_binary_for_test;
 // The interpreter's Bytes/Chunks differential door (#601 step 3): no part of
-// the API, built only with `internal-test-doors` beside the flag.
-#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+// the API, built only with `internal-test-doors`.
+#[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test};
 // The differential door of the two number engines (#514): no part of the

@@ -269,14 +269,12 @@ websocket = ["auth", "dep:tokio-tungstenite", "dep:futures-util"]
 # all already required by `auth`), so enabling it cannot break a wasm32
 # `auth` build.
 socketio = ["auth"]
-# UNSTABLE, off by default and NOT in `full` (#601): the interpreter's in-place
-# script cursor, built one step at a time behind its own flag. With the feature
-# off the interpreter runs the parsed chunk list, as before #601; the chunk
-# parse itself reads through the cursor in every build (step 6), chunk for
-# chunk and decline for decline what it read before. With it on the
-# interpreter reads a source-bytes script in place through the cursor. It carries no
-# semver guarantee and may change or be removed until the interpreter's default
-# changes, which is a separate, measured decision.
+# UNSTABLE, off by default and NOT in `full` (#601): the flag the interpreter's
+# in-place script cursor was built behind. The interpreter reads a script given
+# as bytes in place in every build now (a script built from chunks runs its
+# chunk list, the oracle of the differential), so the feature turns nothing on
+# beyond `script`; it stays so that a manifest naming it still builds. It
+# carries no semver guarantee and may be removed.
 a8-read-in-place = ["script"]
 # UNSTABLE, off by default and NOT in `full` (#514): the interpreter's script
 # numbers on one crate-private integer type with a small inline form (an i128,

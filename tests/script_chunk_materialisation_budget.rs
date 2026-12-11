@@ -213,7 +213,7 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     // built: a parsed script runs the chunk program whatever the interpreter
     // reads by default (a never-parsed one may be read in place from its
     // bytes, which builds no chunk list and leaves this pin nothing to hold),
-    // so the pin reaches the chunk program with `a8-read-in-place` on or off.
+    // so the pin reaches the chunk program in every build.
     const N: usize = 100_000;
     let unlocking = many_opcode_script(N);
     let locking = many_opcode_script(2_000_000);

@@ -1,16 +1,14 @@
 //! A crate-private cursor that reads a script's instructions in place: the
 //! crate's one walk over a script's bytes.
 //!
-//! #601 (`docs/a8/design-601-read-in-place.md`). Built at step 1 behind the
-//! unstable `a8-read-in-place` feature and read by the interpreter's `Bytes`
-//! program since step 3; since step 6 the chunk parse stands on it too
-//! (`chunk_budget::parse_chunks_within`, and through it `Script::parse_chunks`,
-//! and `Script::truncated_push`), so the module is compiled in every build and
-//! no second loop decides where an instruction begins or ends. With the feature
-//! off only the instruction read ([`next_op`], [`next_op_unfolded`]) is
-//! compiled; `count_from` and `push_only` are the interpreter's `Bytes`
-//! program's and are built with the feature (and for the unit tests and the
-//! test doors).
+//! #601 (`docs/a8/design-601-read-in-place.md`). Built at step 1 and read by
+//! the interpreter's `Bytes` program since step 3, the program every build
+//! runs for a script given as bytes; since step 6 the chunk parse stands on it
+//! too (`chunk_budget::parse_chunks_within`, and through it
+//! `Script::parse_chunks`, and `Script::truncated_push`), so no second loop
+//! decides where an instruction begins or ends. Beside the instruction read
+//! ([`next_op`], [`next_op_unfolded`]), `count_from` and `push_only` are the
+//! interpreter's `Bytes` program's.
 //!
 //! `next_op` is the node's `GetOp` (bitcoin-sv v1.2.3 `6504a3aff`,
 //! `src/script/script.h:140-198`) for the instruction boundaries, with this
@@ -50,7 +48,6 @@
 
 use core::ops::Range;
 
-#[cfg(any(test, feature = "a8-read-in-place"))]
 use super::op::OP_16;
 use super::op::{
     OP_ENDIF, OP_IF, OP_NOTIF, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4, OP_RETURN, OP_VERIF,
@@ -302,7 +299,6 @@ fn cut_pushdata(bytes: &[u8], op: u8, body: usize) -> Op {
 /// it cannot drift from the fetch. Its only Bytes-path purpose (step 3) is
 /// advancing the instruction counter past a top-level `OP_RETURN` so a later
 /// error's `pc` is identical (design row 14).
-#[cfg(any(test, feature = "a8-read-in-place"))]
 pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i32) -> usize {
     let mut pos = pos;
     let mut depth = depth;
@@ -318,7 +314,6 @@ pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i32) -> usize {
 /// `Script::is_push_only` rule read in place: a push cut short by the end counts
 /// as a push here, as it does there, where the node's `IsPushOnly` answers false
 /// (its `GetOp` fails). Drives the one [`next_op`] walk.
-#[cfg(any(test, feature = "a8-read-in-place"))]
 pub(crate) fn push_only(bytes: &[u8]) -> bool {
     let mut pos = 0;
     let mut depth = 0i32;
@@ -335,13 +330,8 @@ pub(crate) fn push_only(bytes: &[u8]) -> bool {
 /// the opcode, the byte range of its push data, whether it is the truncated
 /// push, and `count_from`'s answer from the boundary it was read at, at the
 /// depth the walk carried there.
-// Built beside `a8-read-in-place` alone, as `mod.rs` re-exports it: with the
-// doors feature alone it would be a `pub` item no path reaches (`unreachable_pub`).
-#[cfg(any(
-    test,
-    all(feature = "a8-read-in-place", feature = "internal-test-doors")
-))]
-// The unit tests build it without those features too, where no path reaches
+#[cfg(any(test, feature = "internal-test-doors"))]
+// The unit tests build it without the doors feature too, where no path reaches
 // it, so the lint is allowed there on this item alone.
 #[cfg_attr(test, allow(unreachable_pub))]
 #[doc(hidden)]
@@ -352,13 +342,8 @@ pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
 /// part of the API, it may change or vanish in any release. Each instruction
 /// `next_op` yields from position 0 at depth 0, in order, with
 /// `count_from` asked from that instruction's position and depth.
-// Built beside `a8-read-in-place` alone, as `mod.rs` re-exports it: with the
-// doors feature alone it would be a `pub` item no path reaches (`unreachable_pub`).
-#[cfg(any(
-    test,
-    all(feature = "a8-read-in-place", feature = "internal-test-doors")
-))]
-// The unit tests build it without those features too, where no path reaches
+#[cfg(any(test, feature = "internal-test-doors"))]
+// The unit tests build it without the doors feature too, where no path reaches
 // it, so the lint is allowed there on this item alone.
 #[cfg_attr(test, allow(unreachable_pub))]
 #[doc(hidden)]
@@ -380,13 +365,8 @@ pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
 
 /// `push_only` for this repository's fuzz crate alone (`fuzz_script_cursor`,
 /// through the `internal-test-doors` feature): no part of the API.
-// Built beside `a8-read-in-place` alone, as `mod.rs` re-exports it: with the
-// doors feature alone it would be a `pub` item no path reaches (`unreachable_pub`).
-#[cfg(any(
-    test,
-    all(feature = "a8-read-in-place", feature = "internal-test-doors")
-))]
-// The unit tests build it without those features too, where no path reaches
+#[cfg(any(test, feature = "internal-test-doors"))]
+// The unit tests build it without the doors feature too, where no path reaches
 // it, so the lint is allowed there on this item alone.
 #[cfg_attr(test, allow(unreachable_pub))]
 #[doc(hidden)]

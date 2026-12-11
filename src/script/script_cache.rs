@@ -123,7 +123,6 @@ impl Cache {
     /// back whole as `Err`, no field touched. A cache is built from chunks or
     /// from bytes, so `raw` is set whenever `chunks` is not (`write` takes
     /// `raw` only after it parses); `unwrap_or_default` keeps the arm total.
-    #[cfg(feature = "a8-read-in-place")]
     pub(super) fn into_source_bytes(self) -> Result<Vec<u8>, Self> {
         if self.chunks.get().is_some() {
             return Err(self);

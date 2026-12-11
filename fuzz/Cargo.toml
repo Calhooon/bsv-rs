@@ -24,8 +24,9 @@ path = ".."
 # `internal-test-doors`: the crate's test doors, no part of its API (#869's fold).
 # The unstable `a8-read-in-place` is NOT on here: every interpreter target
 # (`fuzz_script_spend`, `fuzz_script_spend_default`, `fuzz_verify_input`, the
-# transaction and BEEF parsers) fuzzes the shipped chunk path, as a consumer
-# builds it (#601).
+# transaction and BEEF parsers) fuzzes the crate as a consumer builds it, a
+# script given as bytes read in place and one built from chunks run as its
+# chunk list (#601).
 # `websocket`: the WebSocket transport's upgrade reader `fuzz_websocket_upgrade`
 # reaches (#98).
 features = ["full", "http", "websocket", "internal-test-doors"]
@@ -35,8 +36,9 @@ features = ["full", "http", "websocket", "internal-test-doors"]
 # the three below); the nightly passes `--features shipped` when its matrix
 # names none. It turns nothing on.
 shipped = []
-# The unstable in-place cursor, selector primitive and the interpreter's Bytes
-# program (#601): `fuzz_script_cursor`, `fuzz_script_into_source_bytes` and
+# The unstable `a8-read-in-place` (#601), which turns nothing on beyond
+# `script` since the interpreter reads a script given as bytes in place in
+# every build: `fuzz_script_cursor`, `fuzz_script_into_source_bytes` and
 # `fuzz_script_read_in_place` require it, each built alone under it.
 a8 = ["bsv-rs/a8-read-in-place"]
 # The unstable small-form number engine (#514): `fuzz_script_numbers`,

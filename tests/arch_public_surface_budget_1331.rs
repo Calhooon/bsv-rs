@@ -54,8 +54,8 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
         "src/script/cursor.rs",
         "#[cfg_attr(test, allow(unreachable_pub))]",
         3,
-        "the cursor's three fuzz doors are `pub` for the re-export beside `a8-read-in-place` \
-         and `internal-test-doors`; the unit tests build them without those features too, so \
+        "the cursor's three fuzz doors are `pub` for the re-export beside \
+         `internal-test-doors`; the unit tests build them without that feature too, so \
          each of the three carries the allowance, and the library's builds hold the lint \
          over the module",
     ),

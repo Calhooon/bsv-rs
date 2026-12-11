@@ -85,6 +85,11 @@ impl Spend {
 
     /// The checks before an operation runs, executed or not: its push's
     /// size, the opcode count, the opcodes that are refused in every branch.
+    /// One test, inlined into the step, so a step of a coin not judged by
+    /// these rules pays the test and no call; the rules are a function of
+    /// their own, never inlined, so this stays the test alone and the step's
+    /// body does not carry them.
+    #[inline]
     pub(super) fn pre_genesis_before(
         &mut self,
         opcode: u8,
@@ -93,6 +98,17 @@ impl Spend {
         if !self.pre_genesis() {
             return Ok(());
         }
+        self.pre_genesis_rules_before(opcode, data)
+    }
+
+    /// [`Spend::pre_genesis_before`]'s rules, for a coin judged as one from
+    /// before Genesis.
+    #[inline(never)]
+    fn pre_genesis_rules_before(
+        &mut self,
+        opcode: u8,
+        data: Option<&[u8]>,
+    ) -> Result<(), ScriptEvaluationError> {
         if self.program_counter == 0 {
             self.pre_genesis_next_script();
         }

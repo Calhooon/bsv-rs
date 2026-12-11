@@ -213,9 +213,7 @@ impl Script {
     /// been parsed or edited) keeps the chunk path, since a held chunk list
     /// need not be its bytes' parse (#661, the `00 07` case); it is handed back
     /// whole as `Err`, unchanged. The selector of step 3 routes the `Ok` arm to
-    /// the Bytes program and the `Err` arm to the Chunks program; until then
-    /// nothing reads it.
-    #[cfg(feature = "a8-read-in-place")]
+    /// the Bytes program and the `Err` arm to the Chunks program.
     pub(crate) fn into_source_bytes(self) -> std::result::Result<Vec<u8>, Script> {
         self.cache
             .into_source_bytes()
@@ -597,10 +595,7 @@ impl Default for Script {
 /// through `internal-test-doors`): no part of the API. `Some` with the bytes
 /// moved out (always, for a never-parsed `from_binary` script), or `None` if
 /// the selector ever routes such a script to the chunk path.
-#[cfg(all(
-    feature = "a8-read-in-place",
-    any(test, feature = "internal-test-doors")
-))]
+#[cfg(any(test, feature = "internal-test-doors"))]
 #[doc(hidden)]
 #[must_use]
 pub fn source_bytes_of_binary_for_test(bytes: &[u8]) -> Option<Vec<u8>> {
@@ -616,9 +611,8 @@ impl PartialEq for Script {
 impl Eq for Script {}
 
 // The selector primitive's agreement, no-copy and hand-back tests (step 2 of
-// #601), behind the unstable `a8-read-in-place` feature: test-only, so the
-// `into_source_bytes` doors they exercise are compiled only where they are read.
-#[cfg(all(test, feature = "a8-read-in-place"))]
+// #601), test-only.
+#[cfg(test)]
 #[path = "into_source_bytes_tests.rs"]
 mod into_source_bytes_tests;
 
