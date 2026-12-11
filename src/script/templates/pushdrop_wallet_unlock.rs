@@ -379,8 +379,13 @@ impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
 
     /// The reference's `estimateLength`, 73 bytes (`PushDrop.ts:260`): the
     /// push opcode, a DER signature of at most 71 bytes and the scope byte.
-    /// No script [`sign`](Self::sign) writes is longer: a wallet's high-S
+    /// An estimate, not a ceiling. No script [`sign`](Self::sign) writes for
+    /// an answer whose S is below the curve's order is longer: a high-S
     /// answer is written in its low-S form (the residue stated on `sign`).
+    /// An answer whose S is at or past the order is no signature (it
+    /// verifies under no key) and is written as given, `Signature::to_low_s`
+    /// folding a canonical S alone: beside an R of 32 bytes with its top bit
+    /// set the script is 74 bytes, one past the estimate.
     #[must_use]
     pub fn estimate_length(&self) -> usize {
         ESTIMATED_LENGTH

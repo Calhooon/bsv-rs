@@ -34,6 +34,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// The amount of each spent output.
 const SOURCE_SATOSHIS: u64 = 1000;
 
+/// secp256k1's order, big-endian: an S at or past it is no field scalar.
+const ORDER: [u8; 32] = [
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
+];
+
 /// A fixed test key from a constant, never a real key: the wallet's root.
 fn root() -> &'static PrivateKey {
     static ROOT: OnceLock<PrivateKey> = OnceLock::new();
@@ -185,7 +191,23 @@ fuzz_target!(|data: &[u8]| {
         panic!("a script of {} bytes", script.len());
     };
     assert_eq!(usize::from(*length), pushed.len() + 1, "one push");
-    assert!(script.len() <= 73, "a script of {} bytes", script.len());
+    // The door's estimate (`estimate_length`) is 73 bytes and holds every
+    // answer whose S is below the curve's order: a high S is written in its
+    // low form, at most 32 bytes, so the DER is at most 71. An S at or past
+    // the order is written as given, with its sign byte; beside an R that
+    // takes one too the DER is 72 bytes, the checksig 73 and the push 74,
+    // the door's maximum.
+    let past_the_estimate = wallet.signature.as_deref().is_some_and(|answer| {
+        let read = Signature::from_der(answer).expect("the answer reads");
+        read.r()[0] & 0x80 != 0 && *read.s() >= ORDER
+    });
+    assert!(script.len() <= 74, "a script of {} bytes", script.len());
+    assert_eq!(
+        script.len() == 74,
+        past_the_estimate,
+        "a script of {} bytes",
+        script.len()
+    );
     assert_eq!(*last, scope, "the scope byte");
     let borrowed = futures::executor::block_on(
         PushDrop::unlock_with_wallet(
