@@ -636,6 +636,19 @@ holds the two lists named here equal to `LARGER` and `NO_GUIDE`, in order.
 
 ## Feature and wasm builds
 
+A dispatch of `features.yml` takes the input `jobs`: empty, every job runs; a list of job
+ids (`-f jobs=tests-32-bit,tests-a8-numbers`), exactly those; a name that is no job fails
+the run at its `select` job before any other starts. A tag's call and the weekly run pass no
+input and run every job. Each job restores a build cache of its own key with the action and
+pin of `ci.yml`'s Test Suite, saved from `main` alone. `tests/arch_features_jobs_input.rs`
+runs the `select` job's script as the file holds it and reads each job's condition against
+the list it writes (a named job runs and no other, an empty or blank input runs all, an
+unknown name fails with an error line), and holds the text: the input read on a dispatch of
+the file alone, `KNOWN` equal to the file's jobs, each job's one condition its selection by
+its own id, release.yml's call and weekly.yml's dispatch passing no input, and each job's
+cache step after the lockfile is resolved and before its build; each rule is refused on a
+planted copy.
+
 The `features` job (`features.yml`, on dispatch, before every tag and on the weekly run) builds cargo-hack **0.6.45** from source using its release
 lockfile into `$RUNNER_TEMP/tools`, then runs:
 
@@ -763,7 +776,7 @@ and a method called on a value are read by the probe's build alone, at the
 next dispatch, weekly or tag run of `features.yml`). `tests/arch_wasm32_size_steps_96.rs`
 holds the workflow: every cell of `wasm32-slices` and the combined job measure,
 probe, upload both files and check the slice's ceiling, in that order, with no
-condition, and the matrix does not fail fast: a raise takes every slice's
+condition but the job's selection by its own id, and the matrix does not fail fast: a raise takes every slice's
 figure from one run, so a red cell cancels no other. On a pull request the
 combined slice's probe is built and checked in `checks` (#1354), held by two
 tests: `tests/arch_ci_lines.rs` (the probe line under `PROBE_TOOLCHAIN` after

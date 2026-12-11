@@ -280,5 +280,21 @@ fn the_32_bit_run_is_no_required_check_96() {
     assert!(!ci.contains("i686") && !ci.contains("tests-32-bit"));
     // It runs where features.yml runs: on a dispatch and when a tag's run calls it.
     let features = features();
-    assert!(features.contains("\non:\n  workflow_dispatch:\n  workflow_call:\n"));
+    assert_eq!(triggers(&features), ["workflow_dispatch", "workflow_call"]);
+}
+
+/// The events of a workflow's `on:` block, in order: its keys at two spaces.
+fn triggers(workflow: &str) -> Vec<&str> {
+    let block = workflow
+        .split("\non:\n")
+        .nth(1)
+        .expect("an `on:` block")
+        .split("\n\n")
+        .next()
+        .unwrap_or_default();
+    block
+        .lines()
+        .filter(|l| l.starts_with("  ") && !l.starts_with("   "))
+        .map(|l| l.trim().trim_end_matches(':'))
+        .collect()
 }

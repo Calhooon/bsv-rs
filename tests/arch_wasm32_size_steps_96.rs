@@ -82,7 +82,9 @@ fn budget_names(budgets: &str) -> Vec<String> {
 }
 
 /// What one job must hold: a step running each command, in order, then an upload of both files
-/// under `artifact`, then the check of the ceiling, none of them conditional.
+/// under `artifact`, then the check of the ceiling, none of them conditional. The one condition
+/// the job itself may carry is the dispatch's selection of it by its own id
+/// (`arch_features_jobs_input.rs`), which a tag's call and the weekly run always meet.
 fn job_errors(
     job_name: &str,
     job: &str,
@@ -96,6 +98,7 @@ fn job_errors(
         if line.starts_with("    ")
             && !line.starts_with("     ")
             && (t.starts_with("if:") || t.starts_with("continue-on-error:"))
+            && t != format!("if: contains(fromJSON(needs.select.outputs.jobs), '{job_name}')")
         {
             errors.push(format!("{job_name}: the job carries `{t}`"));
         }
