@@ -103,7 +103,7 @@ jobs:
             /corpus/tx/
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the toolchain the harness names is installed by the one pinned action every workflow here installs Rust with
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
           toolchain: 1.95.0

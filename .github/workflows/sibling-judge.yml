@@ -15,7 +15,7 @@ run-name: sibling-judge ${{ github.event.workflow_run.head_sha || format('of run
 # sweep and one re-judge dispatch for each open pull request.
 on:
   workflow_run:
-    workflows: [sibling-run]
+    workflows: [sibling-run] # zizmor: ignore[dangerous-triggers] each job runs the judge checked out from main, never the head's code, and reads stage R's artifact in memory as data
     types: [completed]
   # the re-judge of one stage R run: gh workflow run sibling-judge.yml --ref main -f run_id=<run>
   workflow_dispatch:
@@ -47,9 +47,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read
-      contents: read
-      pull-requests: read
+      actions: read # stage R's run, its jobs and its artifact
+      contents: read # the checkout of the judge's line
+      pull-requests: read # the pull request of the judged head
     outputs:
       post: ${{ steps.judge.outputs.post }}
       conclusion: ${{ steps.judge.outputs.conclusion }}
@@ -92,9 +92,9 @@ jobs:
     timeout-minutes: 10
     environment: sibling-judge
     permissions:
-      actions: read
-      contents: read
-      pull-requests: read
+      actions: read # stage R's run, asked whether a check is owed
+      contents: read # the checkout of the judge's line
+      pull-requests: read # the pull request of the judged head, asked whether a check is owed
     steps:
       # the judge's line (#97, #1357): main
       - name: Check out the judge's line

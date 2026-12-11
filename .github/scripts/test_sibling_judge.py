@@ -852,7 +852,7 @@ class ColumnRules(Base):
         check, _, _ = self.judged(head=head, files=w.raw_files(kind=2, head=head))
         self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), check.text)
 
-    def test_a_pin_move_that_changes_an_entrys_line_may_reword_it(self):
+    def test_a_pin_move_that_changes_an_entry_line_may_reword_it(self):
         w = self.world
         words = w.words(2, {("flow", "flow-1"): ["valid", "new words"]})
         head = self.pin_head(w.column(2, words=words))

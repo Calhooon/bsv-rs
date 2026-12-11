@@ -759,7 +759,7 @@ jobs:
             /corpus/tx/
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the toolchain the harness names is installed by the one pinned action every workflow here installs Rust with
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
           toolchain: 1.95.0
@@ -832,7 +832,7 @@ run-name: sibling-judge ${{ github.event.workflow_run.head_sha || format('of run
 # sweep and one re-judge dispatch for each open pull request.
 on:
   workflow_run:
-    workflows: [sibling-run]
+    workflows: [sibling-run] # zizmor: ignore[dangerous-triggers] each job runs the judge checked out from main, never the head's code, and reads stage R's artifact in memory as data
     types: [completed]
   # the re-judge of one stage R run: gh workflow run sibling-judge.yml --ref main -f run_id=<run>
   workflow_dispatch:
@@ -864,9 +864,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read
-      contents: read
-      pull-requests: read
+      actions: read # stage R's run, its jobs and its artifact
+      contents: read # the checkout of the judge's line
+      pull-requests: read # the pull request of the judged head
     outputs:
       post: ${{ steps.judge.outputs.post }}
       conclusion: ${{ steps.judge.outputs.conclusion }}
@@ -909,9 +909,9 @@ jobs:
     timeout-minutes: 10
     environment: sibling-judge
     permissions:
-      actions: read
-      contents: read
-      pull-requests: read
+      actions: read # stage R's run, asked whether a check is owed
+      contents: read # the checkout of the judge's line
+      pull-requests: read # the pull request of the judged head, asked whether a check is owed
     steps:
       # the judge's line (#97, #1357): main
       - name: Check out the judge's line
@@ -1792,7 +1792,7 @@ fn stage_j_holds_its_named_rules_97() {
     let plants: &[(&str, &str, String, &str)] = &[
         ("a pull_request trigger", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n".into(), "its triggers are not"),
         ("every conclusion's event", "    types: [completed]\n", "    types: [requested, completed]\n".into(), "its triggers are not"),
-        ("another workflow's run", "    workflows: [sibling-run]\n", "    workflows: [CI]\n".into(), "its triggers are not"),
+        ("another workflow's run", "    workflows: [sibling-run]", "    workflows: [CI]".into(), "its triggers are not"),
         ("the judge off main", "    if: github.ref == 'refs/heads/main'\n", "    if: true\n".into(), "job `judge` does not test the ref"),
         ("the report off main", "    if: always() && github.ref == 'refs/heads/main'\n", "    if: always()\n".into(), "job `report` does not test the ref"),
         ("the environment on judge", "    timeout-minutes: 10\n    permissions:\n", "    timeout-minutes: 10\n    environment: sibling-judge\n    permissions:\n".into(), "job `judge` has the environment"),
@@ -1814,7 +1814,7 @@ fn stage_j_holds_its_named_rules_97() {
         ("the head checked out", "          ref: refs/heads/main\n", "          ref: ${{ github.event.workflow_run.head_sha }}\n".into(), "checkout `ref` is not `refs/heads/main`"),
         ("a job id sibling-judge", "  report:\n", "  sibling-judge:\n".into(), "its jobs are not `judge` and `report`"),
         ("no timeout", "    timeout-minutes: 10\n", "".into(), "has no `timeout-minutes`"),
-        ("a write permission", "      pull-requests: read\n", "      pull-requests: write\n".into(), "is not the three reads"),
+        ("a write permission", "      pull-requests: read", "      pull-requests: write".into(), "is not the three reads"),
         ("no needs", "    needs: judge\n", "".into(), "`report` does not need `judge`"),
         ("the mint unasked", &format!("        id: token\n        if: {OWED_IF}\n"), "        id: token\n".into(), "the mint and the post alone carry"),
         ("the post unasked", &format!("      - name: Report\n        if: {OWED_IF}\n"), "      - name: Report\n".into(), "the mint and the post alone carry"),
@@ -2036,7 +2036,7 @@ fn the_key_the_environment_and_workflow_run_belong_to_the_trampoline_alone_97() 
     assert!(tree_refusals(&workflows, &twice)
         .iter()
         .any(|e| e.contains("named 2 times")));
-    let mut other = workflows.clone();
+    let mut other = workflows;
     other.push((
         "x.yml".to_string(),
         "on:\n  workflow_run:\n    workflows: [CI]\njobs:\n  a:\n    environment: sibling-judge\n    runs-on: ubuntu-latest\n  b:\n    environment:\n      name: sibling-judge\n".to_string(),
