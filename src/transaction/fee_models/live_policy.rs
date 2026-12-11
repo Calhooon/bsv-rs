@@ -42,6 +42,8 @@ use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "http")]
+use crate::transaction::broadcasters::request;
+#[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::transaction::endpoint_text::is_http_url;
 use crate::transaction::fee_model::FeeModel;
@@ -284,8 +286,7 @@ impl LivePolicy {
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self> {
         self.max_response_bytes =
-            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
-                .map_err(|m| crate::Error::FeeModelError(m.to_string()))?;
+            request::response_cap(max_response_bytes, crate::Error::FeeModelError)?;
         Ok(self)
     }
 
@@ -347,11 +348,10 @@ impl LivePolicy {
     pub async fn refresh(&self) -> Result<u64> {
         self.require_policy_url()?;
 
-        let mut request = self.client.get(&self.config.policy_url);
-
-        if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", format!("Bearer {api_key}"));
-        }
+        let request = request::with_bearer(
+            self.client.get(&self.config.policy_url),
+            self.config.api_key.as_deref(),
+        );
 
         // A fault of the way is the one classifier's class (#98), in the
         // words of before; a host's own status, a body that is not the

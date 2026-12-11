@@ -1,0 +1,18 @@
+# The equivalence entries of src/transaction/broadcasters/arc.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/transaction/broadcasters/arc.rs:566:9, `<impl Broadcaster for ArcBroadcaster>::broadcast`
+  # to `Default::default()`, the answer to a broadcast without `http` (the probe run 48727719704 of
+  # the diff cfcbfadb67..920a90c97e). Its body is compiled only under `#[cfg(not(feature =
+  # "http"))]` (`.cargo/mutants.toml`'s form for a body the run's build leaves out): the run builds
+  # `full,http,websocket`, which leaves it out, so the mutant changes nothing that build compiles.
+  # The build that compiles it is the library's tests without `http` (the 32-bit job of
+  # `features.yml`; `cargo test --lib --no-default-features --features transaction` by hand), where
+  # `src/transaction/broadcasters/without_http_tests.rs` holds every field of the answer. There the
+  # mutant does not compile: `BroadcastResult` is a `Result`, which has no `Default` (E0277), so no
+  # build that compiles the body runs it. Planted by hand on 2026-12-11 on a macOS host under that
+  # command at 920a90c97e: RED, error[E0277] on the trait bound `Result<BroadcastResponse,
+  # BroadcastFailure>: Default`; green without it.
+  '^src/transaction/broadcasters/arc\.rs:566:9: replace <impl Broadcaster for ArcBroadcaster>::broadcast -> BroadcastResult with Default::default\(\)$',
+]
