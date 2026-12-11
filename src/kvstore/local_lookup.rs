@@ -14,6 +14,10 @@ use crate::{Error, Result};
 
 pub(super) const MAX_LOCAL_OUTPUTS: u32 = 10_000;
 pub(super) const MAX_LOCAL_TOKEN_BYTES: usize = 2 * 1024 * 1024;
+/// The reference's `MAX_VALUE_BYTES` (`ts-stack@edf6e03`
+/// `kvStoreTokenValidation.ts:11`): a stored value is UTF-8 text of 1 byte to
+/// 1 MiB.
+pub(super) const MAX_LOCAL_VALUE_BYTES: usize = 1024 * 1024;
 const MAX_LOCAL_BEEF_BYTES: usize = 256 * 1024 * 1024;
 
 /// Private lookup state, including the wallet's total for removal batches.
@@ -73,6 +77,32 @@ pub(super) fn count_of(length: usize) -> u64 {
 
 pub(super) fn refused(message: impl Into<String>) -> Error {
     Error::KvStoreLocalError(message.into())
+}
+
+/// The value a key-value store token carries, held to the rule the reference
+/// enforces on its only read door (`validateKVStoreValue(toUTF8Strict(..))`,
+/// `ts-stack@edf6e03` `LocalKVStore.ts:366,368`, `kvStoreTokenValidation.ts:49-54`):
+/// for an encrypting store the decrypted plaintext is bounded first, then the
+/// bytes are strict UTF-8 text of 1 byte to [`MAX_LOCAL_VALUE_BYTES`], one
+/// leading byte-order mark dropped as the decoder does. The single-key read
+/// returns the error; the convenience listing skips the entry on it. One place
+/// for the rule, so the two reads cannot drift.
+pub(super) fn validated_value(value: Vec<u8>, encrypt: bool) -> Result<String> {
+    if encrypt && (value.is_empty() || value.len() > MAX_LOCAL_TOKEN_BYTES) {
+        return Err(refused("Wallet KVStore plaintext is invalid"));
+    }
+    let text = String::from_utf8(value)
+        .map_err(|_| refused("The encoded data was not valid for encoding utf-8"))?;
+    // `toUTF8Strict`'s fatal `TextDecoder` drops one leading byte-order mark
+    // before `validateKVStoreValue` measures the value (`ts-stack@edf6e03`
+    // `primitives/utils.ts:224-228`, `LocalKVStore.ts:366,368`), as the token
+    // reader already does (`token_validation.rs`). The length bound is the
+    // value's after the mark is dropped.
+    let value = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    if value.is_empty() || value.len() > MAX_LOCAL_VALUE_BYTES {
+        return Err(refused("KVStore value has an invalid length"));
+    }
+    Ok(value.to_owned())
 }
 
 impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
@@ -155,14 +185,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         } else {
             field.clone()
         };
-        if self.config.encrypt && (value.is_empty() || value.len() > MAX_LOCAL_TOKEN_BYTES) {
-            return Err(refused("Wallet KVStore plaintext is invalid"));
-        }
-        let value = String::from_utf8(value)
-            .map_err(|_| refused("The encoded data was not valid for encoding utf-8"))?;
-        if value.is_empty() || value.len() > 1024 * 1024 {
-            return Err(refused("KVStore value has an invalid length"));
-        }
+        let value = validated_value(value, self.config.encrypt)?;
         let outpoints = outputs.iter().map(|o| o.outpoint.clone()).collect();
         let mut result = LookupValueResult::found(value, outpoints, listed.beef, outputs);
         result.total_outputs = listed.total_outputs;
@@ -248,7 +271,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     }
 }
 
-fn beef_bytes(result: &ListOutputsResult) -> Result<&[u8]> {
+pub(super) fn beef_bytes(result: &ListOutputsResult) -> Result<&[u8]> {
     result
         .beef
         .as_deref()
@@ -256,7 +279,7 @@ fn beef_bytes(result: &ListOutputsResult) -> Result<&[u8]> {
         .ok_or_else(|| refused("Wallet KVStore BEEF is invalid"))
 }
 
-fn source_output<'a>(
+pub(super) fn source_output<'a>(
     beef: &'a Beef,
     output: &crate::wallet::WalletOutput,
 ) -> Result<&'a TransactionOutput> {
@@ -322,5 +345,101 @@ pub(super) fn original_error_message(error: &Error) -> String {
         | Error::TransactionError(text) => text.clone(),
         Error::WalletFault(fault) => fault.message.clone(),
         _ => error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod value_validity_tests {
+    use super::{validated_value, MAX_LOCAL_TOKEN_BYTES, MAX_LOCAL_VALUE_BYTES};
+
+    /// An independent restatement of the reference's read-door rule
+    /// (`validateKVStoreValue(toUTF8Strict(..))`), sharing no code with
+    /// [`validated_value`]: the error text the given bytes should earn, or the
+    /// text they decode to when valid.
+    fn oracle(bytes: &[u8], encrypt: bool) -> Result<String, &'static str> {
+        if encrypt && (bytes.is_empty() || bytes.len() > MAX_LOCAL_TOKEN_BYTES) {
+            return Err("Wallet KVStore plaintext is invalid");
+        }
+        match std::str::from_utf8(bytes) {
+            Err(_) => Err("The encoded data was not valid for encoding utf-8"),
+            Ok(text) => {
+                // One leading byte-order mark is dropped before the length is
+                // measured, as the reference's decoder drops it.
+                let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+                if text.is_empty() || text.len() > MAX_LOCAL_VALUE_BYTES {
+                    Err("KVStore value has an invalid length")
+                } else {
+                    Ok(text.to_owned())
+                }
+            }
+        }
+    }
+
+    /// The shared check and the independent oracle reach the same verdict, and
+    /// the same text when it is valid, for these bytes under this store mode.
+    fn agrees(bytes: Vec<u8>, encrypt: bool) {
+        let got = validated_value(bytes.clone(), encrypt);
+        match oracle(&bytes, encrypt) {
+            Ok(text) => assert_eq!(
+                got.as_deref().ok(),
+                Some(text.as_str()),
+                "{} bytes, encrypt={encrypt}",
+                bytes.len()
+            ),
+            Err(message) => assert_eq!(
+                got.expect_err("refused").to_string(),
+                message,
+                "{} bytes, encrypt={encrypt}",
+                bytes.len()
+            ),
+        }
+    }
+
+    #[test]
+    fn the_shared_value_check_matches_the_reference_rule_on_known_shapes_1601() {
+        let shapes: Vec<Vec<u8>> = vec![
+            Vec::new(),
+            b"a".to_vec(),
+            b"hello world".to_vec(),
+            "\u{00e9}\u{6c49}\u{1f600}".to_string().into_bytes(),
+            vec![0xff],
+            vec![0xc3, 0x28],
+            vec![0xe0, 0x80, 0x80],
+            vec![0xed, 0xa0, 0x80],
+            // A leading byte-order mark alone (dropped, then refused as empty),
+            // one before a byte (read without it) and two before a byte (one
+            // dropped, the other read).
+            b"\xef\xbb\xbf".to_vec(),
+            b"\xef\xbb\xbfa".to_vec(),
+            b"\xef\xbb\xbf\xef\xbb\xbfa".to_vec(),
+            vec![b'a'; MAX_LOCAL_VALUE_BYTES],
+            vec![b'a'; MAX_LOCAL_VALUE_BYTES + 1],
+            vec![b'a'; MAX_LOCAL_TOKEN_BYTES],
+            vec![b'a'; MAX_LOCAL_TOKEN_BYTES + 1],
+        ];
+        for bytes in shapes {
+            agrees(bytes.clone(), false);
+            agrees(bytes, true);
+        }
+    }
+
+    #[test]
+    fn the_shared_value_check_matches_the_reference_rule_on_a_deterministic_sweep_1601() {
+        // A reproducible xorshift sweep of short byte strings (valid and
+        // invalid UTF-8 both reached): the one rule the two reads share, held
+        // against the independent oracle for each.
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..4096 {
+            let len = usize::try_from(next() % 24).unwrap_or(0);
+            let bytes: Vec<u8> = (0..len).map(|_| (next() & 0xff) as u8).collect();
+            let encrypt = next() & 1 == 0;
+            agrees(bytes, encrypt);
+        }
     }
 }

@@ -160,31 +160,20 @@ fn entry_token(
 /// A vector of historical values in chronological order (oldest first).
 pub(super) fn build_entry_history(tx: &Transaction, entry: &KVStoreEntry) -> Vec<String> {
     let ctx = KVStoreContext::new(&entry.key, &entry.protocol_id, &entry.controller);
-    let protocol_id_owned = entry.protocol_id.clone();
 
     let historian = SyncHistorian::<String, KVStoreContext>::new(
-        move |tx: &Transaction, output_idx: u32, ctx: Option<&KVStoreContext>| {
+        |tx: &Transaction, output_idx: u32, ctx: Option<&KVStoreContext>| {
             ctx.and_then(|c| {
                 let output = tx.outputs().get(output_idx as usize)?;
-                let fields = KVStoreInterpreter::extract_fields(&output.locking_script)?;
-                let field_protocol_id = fields.protocol_id_string()?;
-
-                // Match key, protocol_id and controller
-                let field_key = fields.key_string()?;
-                if field_key != c.key
-                    || field_protocol_id != c.protocol_id
-                    || !fields.controller_hex().eq_ignore_ascii_case(&c.controller)
-                {
-                    return None;
-                }
-
-                // Verify signature
-                if !KVStoreInterpreter::verify_signature(&fields, &protocol_id_owned) {
-                    return None;
-                }
-
-                // Return the value
-                fields.value_string()
+                // Each ancestor is read through the full token check the
+                // reference's historian uses (`decodeAndVerifyKVStoreToken`,
+                // `kvStoreInterpreter.ts:36`), so its value is held to the
+                // reference's value rule (non-empty strict UTF-8 of at most
+                // 1 MiB, one leading byte-order mark dropped), as the store's
+                // main read already holds it; the context match (key, protocol
+                // and controller) and the signature check are the interpreter's.
+                KVStoreInterpreter::interpret_script(&output.locking_script, Some(c))
+                    .map(|entry| entry.value)
             })
         },
     );

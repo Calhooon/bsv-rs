@@ -371,8 +371,13 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Errors
     ///
     /// The wallet's error when it cannot list the store's outputs or give its
-    /// identity key. An output that does not read as a token of the store, or
-    /// whose value does not decrypt, is left out, never an error.
+    /// identity key, and a parse-budget decline (`Error::BeefResourceLimit` or
+    /// `Error::BeefElementResourceLimit`) when the aggregated BEEF, read for an
+    /// output that carries no locking script, exceeds the store's parse budget,
+    /// as the single-key read answers that decline. An output that does not read
+    /// as a token of the store, whose value does not decrypt, or whose value is
+    /// not UTF-8 text of 1 byte to 1 MiB (the rule the single-key read holds), is
+    /// left out, never an error.
     pub async fn list(&self, query: Option<KVStoreQuery>) -> Result<Vec<KVStoreEntry>> {
         self.list_entries(query.unwrap_or_default()).await
     }

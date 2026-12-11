@@ -655,6 +655,36 @@ mod tests {
         assert_eq!(build_entry_history(&tx, &other), ["theirs"]);
     }
 
+    /// The history reads each ancestor through the full token check, as the
+    /// reference's historian does (`decodeAndVerifyKVStoreToken`,
+    /// `kvStoreInterpreter.ts:36`): an ancestor whose value the read rule
+    /// refuses is no part of the history. A value that is one byte-order mark
+    /// alone is empty once the mark is dropped, so the rule refuses it
+    /// (non-empty strict UTF-8 of at most 1 MiB). The code before this change
+    /// read each value leniently (`fields.value_string()`) and kept it as the
+    /// mark.
+    #[test]
+    fn an_ancestor_whose_value_the_read_rule_refuses_is_left_out_of_the_history_1601() {
+        use crate::kvstore::interpreter::tests::create_test_token;
+        use crate::transaction::{TransactionInput, TransactionOutput};
+        let ours = crate::primitives::PrivateKey::from_bytes(&[7; 32]).unwrap();
+        let holding = |source: Option<Transaction>, value: &str| {
+            let mut tx = Transaction::new();
+            if let Some(source) = source {
+                tx.add_input(TransactionInput::with_source_transaction(source, 0))
+                    .unwrap();
+            }
+            let script = create_test_token("kvstore", "k1", value, &ours, None);
+            tx.add_output(TransactionOutput::new(1, script)).unwrap();
+            tx
+        };
+        let oldest = holding(None, "\u{feff}");
+        let older = holding(Some(oldest), "old");
+        let tx = holding(Some(older), "new");
+        let entry = KVStoreInterpreter::interpret(&tx, 0, None).unwrap();
+        assert_eq!(build_entry_history(&tx, &entry), ["old", "new"]);
+    }
+
     /// The history walk keeps to the entry's key: an ancestor's token of the
     /// same protocol and controller under another key is no part of it.
     #[test]
