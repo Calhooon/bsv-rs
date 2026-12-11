@@ -439,11 +439,10 @@ fn an_unrelated_entry_is_refused_by_both_readers_in_every_order() {
             };
             entries.insert(position, stranger);
             let bytes = write(&graph.subject(), &bumps, &entries);
-            let [structure, full, whole, valid] = verdicts(&bytes, &roots);
             let refused = Err(Kind::UnrelatedTransaction);
             assert_eq!(
-                (structure, full, whole, valid),
-                (refused, refused, refused, refused),
+                verdicts(&bytes, &roots),
+                [refused; 4],
                 "order {}, a stranger at {position}",
                 names(order)
             );

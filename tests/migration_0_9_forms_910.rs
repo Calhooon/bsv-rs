@@ -94,7 +94,7 @@ fn a_beef_is_read_through_its_rows_and_edited_by_edit_tx_910() {
     let mut beef = Beef::new();
     let tx = one_input_tx();
     let id = tx.txid();
-    beef.merge_transaction(tx.clone());
+    beef.merge_transaction(tx);
     assert_eq!((beef.txs().len(), beef.bumps().len()), (1, 0));
     let new_id = beef
         .edit_tx(id, |t| {
@@ -308,7 +308,7 @@ fn rank_changes_are_read_from_the_crates_receiver_910() {
 #[test]
 fn a_kvstore_context_names_its_controller_910() {
     let controller = key(3).public_key().to_hex();
-    let context = bsv_rs::kvstore::KVStoreContext::new("k", "p", controller.clone());
+    let context = bsv_rs::kvstore::KVStoreContext::new("k", "p", controller);
     assert_eq!(context.key, "k");
 }
 
@@ -858,7 +858,7 @@ fn an_id_read_after_an_edit_names_its_source_first_910() {
     let mut child = Transaction::new();
     child
         .inputs_mut()
-        .push(TransactionInput::with_source_transaction(parent.clone(), 0));
+        .push(TransactionInput::with_source_transaction(parent, 0));
     child
         .add_output(bsv_rs::transaction::TransactionOutput::new(
             1,

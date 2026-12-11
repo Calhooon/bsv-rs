@@ -1477,7 +1477,7 @@ fn an_edited_linked_parent_changes_the_child_id_843() {
     let parent_after = child.inputs()[0].source_transaction.as_ref().unwrap().id();
     assert_ne!(parent_after, parent_before, "the parent's id moved");
     assert_ne!(child.id(), child_before, "the child's id moved with it");
-    let mut wire = parent_after.clone();
+    let mut wire = parent_after;
     wire = {
         let mut b = from_hex(&wire).unwrap();
         b.reverse();

@@ -298,7 +298,7 @@ fn every_entry_shape_carrying_such_an_output_is_refused_by_both_readers_844() {
     // V1 and V2 raw entries, with and without a BUMP index, and a child of
     // it: each built by this crate's writer from bytes at a safe amount,
     // then the eight bytes set to 2^53, so no door is asked to hold it.
-    let mut safe = raw.clone();
+    let mut safe = raw;
     safe[at..at + 8].copy_from_slice(&1u64.to_le_bytes());
     let parent = Transaction::from_binary(&safe).unwrap();
     for version in [BEEF_V1, BEEF_V2] {

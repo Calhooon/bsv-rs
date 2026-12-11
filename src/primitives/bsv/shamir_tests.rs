@@ -129,7 +129,7 @@ fn test_integrity_check_fails_on_corruption() {
 
     // Create shares with wrong integrity
     let corrupted = KeyShares::new(
-        shares.points.clone(),
+        shares.points,
         2,
         "00000000".to_string(), // Wrong integrity
     );

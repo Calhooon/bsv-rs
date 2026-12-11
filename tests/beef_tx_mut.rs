@@ -89,7 +89,7 @@ fn repointed() -> (Beef, Transaction, Transaction, Transaction, Transaction) {
 
 #[test]
 fn an_input_repointed_through_edit_tx_is_what_every_reader_reads() {
-    let (beef, p, q, c, mutated) = repointed();
+    let (mut beef, p, q, c, mutated) = repointed();
     assert_ne!(mutated.id(), c.id());
 
     // The entry is named by the mutated transaction's hash and spends `Q`.
@@ -129,7 +129,7 @@ fn an_input_repointed_through_edit_tx_is_what_every_reader_reads() {
 
     // The written bytes carry the mutated transaction, and read back they
     // are the BEEF the readers judged.
-    let bytes = beef.clone().to_binary().expect("the BEEF is writable");
+    let bytes = beef.to_binary().expect("the BEEF is writable");
     let hex = to_hex(&bytes);
     assert!(
         hex.contains(&mutated.to_hex()),

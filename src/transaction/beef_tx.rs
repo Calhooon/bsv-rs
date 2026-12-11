@@ -750,7 +750,7 @@ mod tests {
 
         let built = BeefTx::from_tx(Transaction::from_hex(TEST_TX_HEX).unwrap(), None);
         assert_eq!(built.raw_tx(), None);
-        assert_eq!(built.raw_tx_or_compute(), Some(raw.clone()));
+        assert_eq!(built.raw_tx_or_compute(), Some(raw));
         assert_eq!(built.raw_tx(), None, "nothing kept");
         assert!(!built.held_raw());
 

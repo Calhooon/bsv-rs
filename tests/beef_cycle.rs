@@ -396,7 +396,7 @@ fn a_ring_closed_through_an_edit_renames_the_entry_and_is_a_chain() {
         // The writer emits the mutated bytes: read back, the entry is the
         // renamed one and the whole path refuses the same.
         let (reread, _) = bounded(&format!("renamed chain of {n}: round trip"), {
-            let (mut beef, renamed) = (beef.clone(), renamed.clone());
+            let (mut beef, renamed) = (beef.clone(), renamed);
             move || {
                 let mut back =
                     Beef::from_binary(&beef.to_binary().expect("the BEEF is writable")).unwrap();

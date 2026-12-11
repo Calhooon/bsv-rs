@@ -151,7 +151,7 @@ fn a_released_child_keeps_its_lock_time_817() {
 fn a_held_entry_carries_its_spends_exactly_when_the_index_checks_them_817() {
     let (parent, child) = family(2);
     let plain = holding(&parent, &child, false);
-    let checked = holding(&parent, &child, true);
+    let mut checked = holding(&parent, &child, true);
     for cursor in [&plain, &checked] {
         assert_eq!(&reread(cursor).unwrap(), cursor);
     }
@@ -159,8 +159,8 @@ fn a_held_entry_carries_its_spends_exactly_when_the_index_checks_them_817() {
     let mut stripped = checked.clone();
     held_entry(&mut stripped).spends = None;
     assert_eq!(reread(&stripped).unwrap_err(), refused);
-    let mut given = plain.clone();
-    held_entry(&mut given).spends = held_entry(&mut checked.clone()).spends.clone();
+    let mut given = plain;
+    held_entry(&mut given).spends = held_entry(&mut checked).spends.clone();
     assert_eq!(reread(&given).unwrap_err(), refused);
 }
 
@@ -231,7 +231,7 @@ fn a_held_entry_output_values_hold_under_money_range_817() {
 fn a_pause_naming_a_ready_offset_under_another_txid_is_refused_817() {
     let (paused, child, _, _) = paused_in_the_child();
     assert!(reread(&paused).is_ok());
-    let mut changed = paused.clone();
+    let mut changed = paused;
     let pending = changed.pending.as_mut().unwrap();
     assert_eq!(pending.txid, child.hash());
     pending.txid = [0x5a; 32];
@@ -254,7 +254,7 @@ fn a_pause_naming_a_ready_offset_under_another_txid_is_refused_817() {
 fn a_pause_is_resumed_in_the_held_transaction_it_names_and_no_other_817() {
     let (paused, child, rest, headers) = paused_in_the_child();
     let pending = paused.pending.unwrap();
-    let mut changed = paused.clone();
+    let mut changed = paused;
     let earlier = held_entry(&mut changed);
     let mut later = earlier.clone();
     earlier.spends.as_mut().unwrap().unlocking[0] = vec![0x52].into();

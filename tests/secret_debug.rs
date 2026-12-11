@@ -503,7 +503,7 @@ fn no_door_that_parses_secret_material_echoes_its_input_in_an_error() {
         secret.push(y);
         secret.extend(texts_of_key.clone());
         for (case, m) in text_mutants(&backup[0], Some('.')) {
-            let all = [m.clone(), backup[1].clone()];
+            let all = [m, backup[1].clone()];
             rows.push((
                 "KeyShares::from_backup_format".into(),
                 case,
@@ -725,8 +725,8 @@ fn the_http_shapes_holding_headers_print_no_header_value_but_the_public_ones() {
     let options = AuthFetchOptions::default().with_headers(list.clone());
     let answer = Response::new(200, list.clone(), vec![]);
     let redacted = SECRET_HEADERS.len() * 3;
-    let mut secrets = values.clone();
-    secrets.push(query.clone());
+    let mut secrets = values;
+    secrets.push(query);
     for (what, outs) in [
         ("HttpRequest", both(&request)),
         ("HttpResponse", both(&response)),

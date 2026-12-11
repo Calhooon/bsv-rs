@@ -472,10 +472,10 @@ fn to_beef_flags_an_unproven_block_siblings_leaf_as_the_recursive_walk_does() {
     let mut s = Transaction::new();
     let mut ia = TransactionInput::new(a.id().parse().unwrap(), 0);
     ia.unlocking_script = Some(UnlockingScript::from_hex("51").unwrap());
-    ia.source_transaction = Some(Box::new(a.clone()));
+    ia.source_transaction = Some(Box::new(a));
     let mut ib = TransactionInput::new(b.id().parse().unwrap(), 0);
     ib.unlocking_script = Some(UnlockingScript::from_hex("51").unwrap());
-    ib.source_transaction = Some(Box::new(b.clone()));
+    ib.source_transaction = Some(Box::new(b));
     s.inputs_mut().push(ia);
     s.inputs_mut().push(ib);
     s.outputs_mut().push(TransactionOutput::new(

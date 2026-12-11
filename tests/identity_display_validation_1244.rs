@@ -257,10 +257,9 @@ fn an_oversized_certifier_name_is_refused() {
 /// More than 100 decrypted fields refuses in the reference's words.
 #[test]
 fn too_many_decrypted_fields_is_refused() {
-    let many: Vec<(String, String)> = (0..101)
+    let decrypted: SeededIndexMap<String, String> = (0..101)
         .map(|i| (format!("f{i}"), "v".to_string()))
         .collect();
-    let decrypted: SeededIndexMap<String, String> = many.into_iter().collect();
     let cert = x_cert(
         decrypted,
         certifier("SocialCert", "https://socialcert.net/favicon.ico"),
@@ -368,10 +367,9 @@ fn a_field_at_the_byte_bound_is_built() {
 /// (`IdentityClient.ts:1052`).
 #[test]
 fn exactly_one_hundred_decrypted_fields_are_built() {
-    let many: Vec<(String, String)> = (0..100)
+    let decrypted: SeededIndexMap<String, String> = (0..100)
         .map(|i| (format!("f{i}"), "v".to_string()))
         .collect();
-    let decrypted: SeededIndexMap<String, String> = many.into_iter().collect();
     let cert = x_cert(
         decrypted,
         certifier("SocialCert", "https://socialcert.net/favicon.ico"),

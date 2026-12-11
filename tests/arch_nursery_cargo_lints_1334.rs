@@ -38,7 +38,18 @@ const CARGO_DENIED: &[&str] = &[
 
 /// The nursery lints adopted so far, each denied in the table: a lint is added here in the
 /// change that leaves it no site in any target.
-const ADOPTED: &[&str] = &[];
+const ADOPTED: &[&str] = &[
+    "collection_is_never_read",
+    "derive_partial_eq_without_eq",
+    "iter_on_single_items",
+    "iter_with_drain",
+    "literal_string_with_formatting_args",
+    "needless_collect",
+    "string_lit_as_bytes",
+    "tuple_array_conversions",
+    "unused_peekable",
+    "useless_let_if_seq",
+];
 
 /// The allowances of a lint the table denies that a source keeps, each a file and the lint its
 /// allowance names, the reason written beside it.

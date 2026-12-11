@@ -146,7 +146,7 @@ pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String> {
     let want =
         to_bigint(&x).map_err(|e| format!("{e}"))? * to_bigint(&y).map_err(|e| format!("{e}"))?;
     let got = match form {
-        Form::Ladder => mul(x.clone(), y.clone()),
+        Form::Ladder => mul(x, y),
         Form::Transform(max_log) => transform(&x, &y, max_log),
         Form::Transform32(max_log) => transform_32(&x, &y, max_log),
     }

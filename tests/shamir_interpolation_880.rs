@@ -563,7 +563,7 @@ fn value_at_answers_as_the_pairwise_one_on_hand_built_points_880() {
     // Thresholds 0 and 1, and no points at all.
     assert_eq!(Polynomial::new(line.clone(), 0).value_at(&zero), zero);
     assert_eq!(Polynomial::new(vec![], 3).value_at(&zero), zero);
-    assert_eq!(Polynomial::new(line.clone(), 1).value_at(&n(9)), n(8));
+    assert_eq!(Polynomial::new(line, 1).value_at(&n(9)), n(8));
     let unreduced = vec![point(n(1), p.add(&n(4))), point(n(2), n(11))];
     assert_eq!(Polynomial::new(unreduced, 1).value_at(&zero), n(4));
     let negative = vec![point(n(1), BigNumber::from_i64(-4))];

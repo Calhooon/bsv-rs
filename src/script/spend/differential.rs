@@ -360,10 +360,7 @@ mod tests {
             }
             _ => crate::script::evaluation_error::ExecutionContext::UnlockingScript,
         };
-        assert!(
-            !same_result(&Err(base.clone()), &Err(other)),
-            "context not seen"
-        );
+        assert!(!same_result(&Err(base), &Err(other)), "context not seen");
         assert!(shown(&err("a")).contains("\"a\""));
     }
 

@@ -777,6 +777,9 @@ fn a_planted_semver_step_is_refused_886() {
     );
 }
 
+/// The semver step's line that prints the labels read, as a shell line of the workflow.
+const ECHO_LABELS: &str = "            echo \"labels: ${labels:-none}\"\n";
+
 /// The lines the three reads of #898 inserted, each of which passed the named rules: every
 /// pinned line stood, in its order. Each is refused by the pin, which names the line found.
 #[test]
@@ -785,7 +788,7 @@ fn a_line_inserted_in_the_semver_step_is_refused_by_the_pin_886() {
     let read = format!("            {LABEL_READ}\n");
     let baseline = format!("            {BASELINE}\n");
     let check = format!("            {CHECK}\n");
-    let echo = "            echo \"labels: ${labels:-none}\"\n";
+    let echo = ECHO_LABELS;
     let open = format!("          {BETA_BRANCH}\n");
     let last = format!("          {TAG_WASM_CHECK}\n");
     let inserts: Vec<(&str, &str, String, &str)> = vec![

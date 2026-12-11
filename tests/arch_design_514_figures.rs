@@ -446,7 +446,7 @@ fn figures(text: &str) -> Vec<(String, &'static str)> {
                 && !chars.get(end).is_some_and(|c| c.is_ascii_alphanumeric())
                 && !(unit == "x" && k != j)
             {
-                found.push((number.clone(), unit));
+                found.push((number, unit));
                 break;
             }
         }

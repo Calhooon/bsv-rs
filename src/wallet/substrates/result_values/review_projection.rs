@@ -177,7 +177,7 @@ mod tests {
                     .map(|(i, b)| format!("\"{i}\":{b}"))
                     .collect();
                 agree(&format!("{{{}}}", pairs.join(",")));
-                let mut reversed = pairs.clone();
+                let mut reversed = pairs;
                 reversed.reverse();
                 agree(&format!("{{{}}}", reversed.join(",")));
             }

@@ -127,7 +127,7 @@ mod tests {
         ];
         let tx_a_id = {
             let btx = beef
-                .merge_raw_tx(tx_a_raw.clone(), None)
+                .merge_raw_tx(tx_a_raw, None)
                 .expect("the bytes are one transaction");
             btx.txid()
         };
@@ -141,7 +141,7 @@ mod tests {
         let tx_a_id_bytes = from_hex(&tx_a_id.to_string()).unwrap();
         let mut tx_b_raw = vec![0x01, 0x00, 0x00, 0x00, 0x01]; // version + 1 input
                                                                // prev txid (reversed tx_a_id)
-        let mut prev_txid = tx_a_id_bytes.clone();
+        let mut prev_txid = tx_a_id_bytes;
         prev_txid.reverse();
         tx_b_raw.extend_from_slice(&prev_txid);
         tx_b_raw.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // vout
@@ -161,7 +161,7 @@ mod tests {
         // TX_C: spends TX_B (tip, unproven)
         let tx_b_id_bytes = from_hex(&tx_b_id.to_string()).unwrap();
         let mut tx_c_raw = vec![0x01, 0x00, 0x00, 0x00, 0x01];
-        let mut prev_txid_b = tx_b_id_bytes.clone();
+        let mut prev_txid_b = tx_b_id_bytes;
         prev_txid_b.reverse();
         tx_c_raw.extend_from_slice(&prev_txid_b);
         tx_c_raw.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);

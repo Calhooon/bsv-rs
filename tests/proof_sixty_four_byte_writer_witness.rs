@@ -335,11 +335,11 @@ fn trim_known_proven_keeps_the_source_of_a_carrying_sixty_four_byte_entry() {
 fn merge_transaction_keeps_the_source_of_a_carrying_sixty_four_byte_entry() {
     let mut parent = tx_from_hex(PARENT_TX);
     let (pp, _proot) = proof_of(&parent.id(), 700_000);
-    parent.merkle_path = Some(pp.clone());
+    parent.merkle_path = Some(pp);
     let parent_txid = parent.id();
 
     let mut f = child_64(&parent); // 64 bytes, names parent's prevout
-    f.inputs_mut()[0].source_transaction = Some(Box::new(parent.clone()));
+    f.inputs_mut()[0].source_transaction = Some(Box::new(parent));
     let (fp, _froot) = proof_of(&f.id(), 800_000);
     f.merkle_path = Some(fp); // F carries a path that gets merged as a bump
     let f_txid = f.id();
@@ -486,7 +486,7 @@ fn honest_bundles_round_trip_and_print_door_hashes() {
     // (3) merge_transaction of a non-64 proven tx
     let mut parent = tx_from_hex(PARENT_TX);
     let (pp, _r) = proof_of(&parent.id(), 700_000);
-    parent.merkle_path = Some(pp.clone());
+    parent.merkle_path = Some(pp);
     let mut s = spender(&parent, "5152535455"); // 65 bytes
     s.inputs_mut()[0].source_transaction = Some(Box::new(parent));
     let mut mbeef = Beef::new();
@@ -521,7 +521,7 @@ fn hand_attached_subject() -> (Transaction, String, String, MockChainTracker) {
     parent.merkle_path = Some(pp);
     let parent_txid = parent.id();
     let mut f = child_64(&parent);
-    f.inputs_mut()[0].source_transaction = Some(Box::new(parent.clone()));
+    f.inputs_mut()[0].source_transaction = Some(Box::new(parent));
     let (fp, froot) = proof_of(&f.id(), 800_000);
     f.merkle_path = Some(fp);
     let f_txid = f.id();
@@ -587,7 +587,7 @@ fn transaction_writers_descend_a_hand_attached_sixty_four_byte_ancestor() {
     // child (65) <- F (64, hand-attached path, linked) <- P (proven, linked).
     let (f, parent_txid, f_txid, tracker) = hand_attached_subject();
     let mut child = spender(&f, "5152535455"); // 65 bytes, spends F's output 0
-    child.inputs_mut()[0].source_transaction = Some(Box::new(f.clone()));
+    child.inputs_mut()[0].source_transaction = Some(Box::new(f));
     let child_txid = child.id();
 
     for written in [

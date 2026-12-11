@@ -135,7 +135,7 @@ fn an_http_response_refuses_an_over_claimed_body_843() {
 
     // Over-claim with NO suffix at all (the body is simply shorter than claimed):
     // still refused (the reference's StrictResponseReader throws truncated).
-    let mut short = payload.clone();
+    let mut short = payload;
     short[body_len_idx] = 9; // claim 9, only 2 present
     assert!(
         HttpResponse::from_payload(&short).is_err(),

@@ -417,6 +417,13 @@ fn test_script_valid_vectors_execution() {
         total, passed, skipped, failed
     );
 
+    if !failures.is_empty() {
+        println!("\nFirst 20 failures:");
+        for (i, failure) in failures.iter().take(20).enumerate() {
+            println!("  {}. {}", i + 1, failure);
+        }
+    }
+
     // These vectors include BTC-specific tests, so we don't require 100% pass rate.
     // However, we enforce a minimum pass rate to catch regressions.
     println!(

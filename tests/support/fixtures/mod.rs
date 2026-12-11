@@ -120,7 +120,7 @@ fn difference(field: &str, expected: &Value, actual: &Value) -> Option<String> {
     }
     match (expected, actual) {
         (Value::Object(a), Value::Object(b)) => {
-            for key in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
+            for key in a.keys().chain(b.keys()) {
                 if let Some(diff) = difference(
                     &format!("{field}/{key}"),
                     a.get(key).unwrap_or(&Value::Null),

@@ -360,6 +360,7 @@ fn a_clone_keeps_the_held_spent_output_1180() {
     let copy = read.clone();
     assert_eq!(copy.inputs()[0].source_satoshis(), Some(123_456));
     assert_eq!(copy.to_ef().unwrap(), ef);
+    assert_eq!(read.to_ef().unwrap(), ef, "the original is untouched");
 }
 
 /// `Debug` of an input prints its held spent output.
@@ -380,7 +381,7 @@ fn debug_prints_the_held_spent_output_1180() {
 #[test]
 fn a_linked_copy_of_a_beef_entry_holds_no_held_spent_output_1180() {
     let parent = Transaction::from_ef(&tx_with(held(0, &p2pkh(), 1_000)).to_ef().unwrap()).unwrap();
-    let mut parent_two = parent.clone();
+    let mut parent_two = parent;
     parent_two
         .outputs_mut()
         .push(TransactionOutput::new(50, p2pkh()));

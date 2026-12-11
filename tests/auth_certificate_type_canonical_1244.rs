@@ -167,10 +167,7 @@ fn a_peer_message_with_a_non_canonical_type_or_serial_is_refused_1244() {
     // The message as written reads back whole.
     assert!(serde_json::from_value::<VerifiableCertificate>(verifiable_json.clone()).is_ok());
 
-    let mut message = AuthMessage::new(
-        MessageType::CertificateResponse,
-        certificate.subject.clone(),
-    );
+    let mut message = AuthMessage::new(MessageType::CertificateResponse, certificate.subject);
     message.nonce = Some(to_base64(&[1u8; 32]));
     message.initial_nonce = Some(to_base64(&[3u8; 48]));
     message.your_nonce = Some(to_base64(&[2u8; 48]));

@@ -207,6 +207,17 @@ cargo_common_metadata = "deny"
 negative_feature_names = "deny"
 redundant_feature_names = "deny"
 wildcard_dependencies = "deny"
+# The nursery lints adopted.
+collection_is_never_read = "deny"
+derive_partial_eq_without_eq = "deny"
+iter_on_single_items = "deny"
+iter_with_drain = "deny"
+literal_string_with_formatting_args = "deny"
+needless_collect = "deny"
+string_lit_as_bytes = "deny"
+tuple_array_conversions = "deny"
+unused_peekable = "deny"
+useless_let_if_seq = "deny"
 
 [dev-dependencies]
 rand = "0.10"

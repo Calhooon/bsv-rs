@@ -643,7 +643,7 @@ fn a_bsc3_cursor_with_flags_its_writer_never_writes_is_refused_wire_beef_023() {
             "BSC6 flags {flags} read as a cursor"
         );
     }
-    let mut set_aside = stored.clone();
+    let mut set_aside = stored;
     set_aside[at] = 3;
     assert!(
         Cursor::from_binary(&set_aside).is_ok(),
@@ -699,7 +699,7 @@ fn a_cursor_edge_of_a_transaction_not_held_raw_is_refused_wire_atomic_beef_023()
     entry.extend_from_slice(&child_at.to_le_bytes());
     entry.push(2);
     let flags_at = after_the_one(&stored, &entry) - 1;
-    let mut not_raw = stored.clone();
+    let mut not_raw = stored;
     not_raw[flags_at] = 0;
     assert!(Cursor::from_binary(&not_raw).is_err());
 

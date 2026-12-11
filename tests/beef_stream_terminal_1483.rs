@@ -537,7 +537,7 @@ fn every_refusing_input_leaves_both_readers_terminal_1483() {
         // A corrupt version word is refused on the first field, before any
         // element: a refusal from `next` itself, so re-driving must answer the
         // same refusal and not read the bytes that follow.
-        let mut bad = whole.clone();
+        let mut bad = whole;
         bad[0] ^= 0xFF;
         let (dc, dr, dterm) = decoder_run(&bad);
         let (sc, sr, sfused) = stream_run(&bad);

@@ -154,15 +154,14 @@ impl Walk<'_> {
         }
         self.u32();
         let raw = self.bytes[start..self.pos].to_vec();
-        let mut bump_index = bump_index;
-        if v1 && self.fixed(1)[0] == 1 {
-            bump_index = Some(self.varint());
-        }
+        let read = if v1 && self.fixed(1)[0] == 1 {
+            Some(self.varint())
+        } else {
+            bump_index
+        };
         // A transaction of 64 bytes, the length of a merkle inner node
         // (CVE-2017-12842), answers no proof, as `BeefDecoder::next` states.
-        if raw.len() == 64 {
-            bump_index = None;
-        }
+        let bump_index = if raw.len() == 64 { None } else { read };
         let element = Plain::Tx {
             offset: start as u64,
             raw,

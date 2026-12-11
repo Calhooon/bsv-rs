@@ -359,7 +359,7 @@ fn a_lock_time_at_the_threshold_is_a_time_finality_threshold_500000000() {
 
     let (verdict, _) = read(StreamVerifier::new(
         &bytes[..],
-        Tipped(headers.clone(), tip(499_999_999, 500_000_000)),
+        Tipped(headers, tip(499_999_999, 500_000_000)),
         None,
     ));
     match verdict {

@@ -234,12 +234,12 @@ fn the_migration_lines_compile_and_answer_843() {
     fn one<T>(_: &T, _: &T) {}
     let (wallet, counterparty, verifier) = parties();
     let by_module: bsv_rs::wallet::interface::RevealCounterpartyKeyLinkageArgs =
-        RevealCounterpartyKeyLinkageArgs::new(counterparty.clone(), verifier.clone());
+        RevealCounterpartyKeyLinkageArgs::new(counterparty, verifier.clone());
     let by_alias: bsv_rs::wallet::WalletRevealCounterpartyArgs = by_module.clone();
     one(&by_module, &by_alias);
     let specific: bsv_rs::wallet::WalletRevealSpecificArgs = RevealSpecificKeyLinkageArgs::new(
         Counterparty::Anyone,
-        verifier.clone(),
+        verifier,
         Protocol::new(SecurityLevel::App, "linkage test"),
         String::from("k"),
     );

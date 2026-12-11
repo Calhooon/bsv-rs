@@ -38,9 +38,7 @@ fn client() -> (WalletWireTransceiver<CountingWire>, Arc<AtomicUsize>) {
 }
 
 fn fields() -> bsv_rs::SeededIndexMap<String, String> {
-    [("name".to_string(), "Fixture".to_string())]
-        .into_iter()
-        .collect()
+    std::iter::once(("name".to_string(), "Fixture".to_string())).collect()
 }
 
 fn acquire(reason: &str) -> AcquireCertificateArgs {

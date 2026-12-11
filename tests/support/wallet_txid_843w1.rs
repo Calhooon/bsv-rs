@@ -287,7 +287,7 @@ pub(crate) fn json_forms(text: &str, n: u32) -> Value {
         "WalletActionInput.sourceOutpoint": read::<WalletActionInput>(json!({ "sourceOutpoint": outpoint, "sourceSatoshis": 5, "inputDescription": "an input", "sequenceNumber": 7 })),
         "WalletOutput.outpoint": read::<WalletOutput>(output_json(text, n)),
         "RelinquishOutputArgs.output": read::<RelinquishOutputArgs>(json!({ "basket": "a basket", "output": outpoint })),
-        "auth Certificate.revocationOutpoint": read::<AuthCertificate>(auth_certificate_json(outpoint.clone().into())),
+        "auth Certificate.revocationOutpoint": read::<AuthCertificate>(auth_certificate_json(outpoint.into())),
         "auth Certificate.revocationOutpoint (txid alone)": read::<AuthCertificate>(auth_certificate_json(text.into())),
         "auth Certificate.revocationOutpoint (object)": read::<AuthCertificate>(auth_certificate_json(json!({ "txid": text, "vout": n }))),
     })
@@ -344,7 +344,7 @@ pub(crate) fn json_cells(text: &str) -> Value {
         "Outpoint (string)": read::<Outpoint>(outpoint.clone().into()),
         "Outpoint (object)": read::<Outpoint>(json!({ "txid": text, "vout": 3 })),
         "Outpoint in a holder (WalletOutput)": read::<WalletOutput>(output_json(text, 3)),
-        "auth Certificate.revocationOutpoint": read::<AuthCertificate>(auth_certificate_json(outpoint.clone().into())),
+        "auth Certificate.revocationOutpoint": read::<AuthCertificate>(auth_certificate_json(outpoint.into())),
         "auth Certificate.revocationOutpoint (txid alone)": read::<AuthCertificate>(auth_certificate_json(text.into())),
         "auth Certificate.revocationOutpoint (object)": read::<AuthCertificate>(auth_certificate_json(json!({ "txid": text, "vout": 3 }))),
     })

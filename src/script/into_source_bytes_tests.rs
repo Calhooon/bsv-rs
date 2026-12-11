@@ -236,7 +236,7 @@ fn a_hand_built_script_is_handed_back_unchanged() {
             data: None,
         },
     ];
-    let script = Script::from_chunks(chunks.clone());
+    let script = Script::from_chunks(chunks);
     let before = chunks_of(&script);
     match script.into_source_bytes() {
         Ok(moved) => panic!("a hand-built script yielded source bytes {moved:02x?}"),

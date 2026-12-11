@@ -633,9 +633,7 @@ async fn a_list_certificates_keyring_key_out_of_bounds_or_repeated_is_refused() 
         .await
         .unwrap();
     let expected: bsv_rs::SeededIndexMap<String, String> =
-        [("name".to_string(), to_base64(b"key"))]
-            .into_iter()
-            .collect();
+        std::iter::once(("name".to_string(), to_base64(b"key"))).collect();
     assert_eq!(read.certificates[0].keyring.as_ref(), Some(&expected));
 }
 
@@ -1070,7 +1068,7 @@ fn a_certificate_signature_that_is_not_der_is_refused_by_the_writer() {
 #[test]
 fn a_certificate_with_more_than_100000_fields_is_refused_by_the_writer() {
     let valid = read_certificate(&Parts::valid().bytes()).unwrap();
-    let mut cert = valid.clone();
+    let mut cert = valid;
     cert.fields = (0..100_000)
         .map(|i| (format!("f{i}"), String::new()))
         .collect();
@@ -1090,7 +1088,7 @@ fn a_certificate_with_more_than_100000_fields_is_refused_by_the_writer() {
 #[test]
 fn a_certificate_field_value_past_a_mebibyte_is_refused_by_the_writer() {
     let valid = read_certificate(&Parts::valid().bytes()).unwrap();
-    let mut cert = valid.clone();
+    let mut cert = valid;
     cert.fields.insert("big".into(), "v".repeat(1024 * 1024));
     let mut w = WireWriter::new();
     w.write_wallet_certificate(&cert).unwrap();
@@ -1275,9 +1273,7 @@ async fn every_page_reader(
     let by_attributes = client(discovery_frame)
         .discover_by_attributes(
             DiscoverByAttributesArgs {
-                attributes: [("name".to_string(), "x".to_string())]
-                    .into_iter()
-                    .collect(),
+                attributes: std::iter::once(("name".to_string(), "x".to_string())).collect(),
                 limit,
                 offset: None,
                 seek_permission: None,

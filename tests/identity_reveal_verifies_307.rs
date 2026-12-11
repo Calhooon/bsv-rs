@@ -415,11 +415,7 @@ async fn a_keyring_value_padded_out_of_place_is_no_base64_705() {
         ("AAAAAAAA", false),
     ] {
         let mut wallet = Counting::new();
-        wallet.keyring = Some(
-            [("email".to_string(), value.to_string())]
-                .into_iter()
-                .collect(),
-        );
+        wallet.keyring = Some(std::iter::once(("email".to_string(), value.to_string())).collect());
         let result = reveal(&wallet, w.certificate.clone(), w.fields_to_reveal.clone()).await;
         if refused {
             match result {

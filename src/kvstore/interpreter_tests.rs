@@ -166,7 +166,7 @@ fn test_is_kvstore_token() {
     assert!(KVStoreInterpreter::is_kvstore_token(&script));
 
     // Non-KVStore PushDrop (too few fields)
-    let small_pushdrop = PushDrop::new(pubkey.clone(), vec![b"only".to_vec(), b"two".to_vec()]);
+    let small_pushdrop = PushDrop::new(pubkey, vec![b"only".to_vec(), b"two".to_vec()]);
     assert!(!KVStoreInterpreter::is_kvstore_token(
         &small_pushdrop.lock()
     ));
@@ -235,7 +235,7 @@ fn test_verify_signature_missing() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: None,
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     // Should return false when signature is missing
@@ -255,7 +255,7 @@ fn test_verify_signature_empty() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: Some(vec![]),
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     // Should return false when signature is empty
@@ -275,7 +275,7 @@ fn test_verify_signature_invalid() {
         controller: pubkey.to_compressed().to_vec(),
         tags: None,
         signature: Some(vec![1, 2, 3, 4, 5]), // Invalid DER signature
-        locking_public_key: pubkey.clone(),
+        locking_public_key: pubkey,
     };
 
     // Should return false for invalid signature

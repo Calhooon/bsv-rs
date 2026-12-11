@@ -702,7 +702,6 @@ fn auth_corpus(base: &Path) {
     let mut auth = Corpus::new(base, "fuzz_auth_messages");
     let key = PrivateKey::from_bytes(&[3; 32]).unwrap();
     let certs: Value = serde_json::from_str(&read("tests/vectors/auth_certificate.json")).unwrap();
-    let mut certificates = Vec::new();
     for (i, v) in certs.as_array().unwrap().iter().enumerate() {
         let mut v = v.clone();
         v.as_object_mut().unwrap().remove("description");
@@ -715,7 +714,6 @@ fn auth_corpus(base: &Path) {
                 &format!("certificate-{i}-json"),
                 serde_json::to_string(&cert).unwrap().as_bytes(),
             );
-            certificates.push(cert);
         }
     }
     let mut requested = RequestedCertificateSet::new();

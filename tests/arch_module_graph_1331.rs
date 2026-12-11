@@ -513,7 +513,7 @@ fn shadow_errors(sources: &[Source], shadows: &[(&str, &str, &str)]) -> Vec<Stri
                 continue;
             }
             if shadows.iter().any(|(t, n, _)| *t == top && *n == name) {
-                found.insert((top.clone(), name.clone()));
+                found.insert((top.clone(), name));
                 continue;
             }
             errors.push(format!(

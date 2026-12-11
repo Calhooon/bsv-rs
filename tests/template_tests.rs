@@ -443,7 +443,7 @@ fn test_multisig_2_of_3_end_to_end() {
     // Sign with keys 1 and 2
     let mock_sighash = [1u8; 32];
     let unlocking = Multisig::sign_with_sighash(
-        &[key1.clone(), key2.clone()],
+        &[key1, key2],
         &mock_sighash,
         bsv_rs::script::SignOutputs::All,
         false,
@@ -578,7 +578,7 @@ fn test_multisig_estimate_length_scaling() {
 
     // 3-of-N: 1 + 3*74 = 223
     let unlock3 = Multisig::unlock(
-        &[key.clone(), key.clone(), key.clone()],
+        &[key.clone(), key.clone(), key],
         bsv_rs::script::SignOutputs::All,
         false,
     );

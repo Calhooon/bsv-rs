@@ -517,7 +517,7 @@ fn verif_opens_a_conditional_cpp_sighash_00018() {
         ],
         "cpp-sighash-00018: five instructions"
     );
-    let mut stripped = script.clone();
+    let mut stripped = script;
     stripped.remove_codeseparators();
     assert_eq!(to_hex(&stripped.to_binary()), "656a6a00");
 

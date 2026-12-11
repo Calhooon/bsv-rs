@@ -394,7 +394,7 @@ fn a_sixty_four_byte_tip_answers_no_proof_vouches_at_every_point() {
     let f = cursor_tip_fixtures::child_64(&p);
     let bump_p = MerklePath::from_coinbase_txid(p.txid(), 700_000);
     let bump_f = MerklePath::from_coinbase_txid(f.txid(), 700_050);
-    let bumps = [bump_p.clone(), bump_f.clone()];
+    let bumps = [bump_p, bump_f];
     let headers = cursor_tip_fixtures::roots(&bumps);
     // [P proven (bump 0), F 64-byte claims bump 1]: P first, F last (the tip).
     let bytes = cursor_tip_fixtures::beef(&bumps, &[(&p, Some(0)), (&f, Some(1))]);
@@ -792,7 +792,7 @@ fn a_subject_entry_for_another_txid_is_refused() {
     // names a BUMP, so only the txid refuses it.
     let unproven = with_proof(&stored, subject, 0, 0);
     assert!(Cursor::from_binary(&unproven).is_ok());
-    let mut other = unproven.clone();
+    let mut other = unproven;
     other[subject + 1] ^= 1;
     assert_eq!(refusal(&other), "BEEF error: not a cursor: a subject entry");
 }

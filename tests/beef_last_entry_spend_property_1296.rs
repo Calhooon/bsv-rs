@@ -288,9 +288,9 @@ fn oracle(case: &Case) -> LastEntrySpend {
 
 /// The whole-buffer reader's answer, when it accepts the bundle.
 fn whole(bytes: &[u8]) -> Option<LastEntrySpend> {
-    let beef = Beef::from_binary(bytes).ok()?;
+    let mut beef = Beef::from_binary(bytes).ok()?;
     let answer = beef.last_entry_spend();
-    beef.clone().verify_valid(false).valid.then_some(answer)
+    beef.verify_valid(false).valid.then_some(answer)
 }
 
 /// The synchronous streaming reader's answer, when its verdict is valid.

@@ -331,9 +331,7 @@ async fn the_resolver_reads_a_host_fault_as_a_failed_host_98() {
                 HttpsOverlayLookupFacilitator::new(true),
             )))
             .with_host_overrides(Some(
-                [("ls_demo".to_string(), vec![server.uri()])]
-                    .into_iter()
-                    .collect(),
+                std::iter::once(("ls_demo".to_string(), vec![server.uri()])).collect(),
             )),
     )
     .unwrap();

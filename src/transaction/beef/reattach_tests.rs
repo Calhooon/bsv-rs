@@ -30,10 +30,7 @@ mod merkle_path_reattach_tests {
         let mp = crate::transaction::MerklePath {
             block_height: 800_000,
             path: vec![vec![
-                crate::transaction::merkle_path::MerklePathLeaf::new_txid(
-                    0,
-                    txid.clone().parse().unwrap(),
-                ),
+                crate::transaction::merkle_path::MerklePathLeaf::new_txid(0, txid.parse().unwrap()),
             ]],
         };
         tx.merkle_path = Some(mp);

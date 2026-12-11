@@ -762,7 +762,7 @@ mod transaction_tests {
 
             // Add same transaction twice
             beef.merge_transaction(tx.clone());
-            beef.merge_transaction(tx.clone());
+            beef.merge_transaction(tx);
 
             // Should only have one copy
             let count = beef.txs().iter().filter(|t| t.txid() == txid).count();
@@ -972,16 +972,10 @@ mod transaction_tests {
             // Create tx spending from both
             let mut child = Transaction::new();
             child
-                .add_input(TransactionInput::with_source_transaction(
-                    ancestor1.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(ancestor1, 0))
                 .unwrap();
             child
-                .add_input(TransactionInput::with_source_transaction(
-                    ancestor2.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(ancestor2, 0))
                 .unwrap();
             child
                 .add_output(TransactionOutput::new(500, LockingScript::new()))
@@ -1074,9 +1068,9 @@ mod transaction_tests {
 
             // D spends from both B and C
             let mut d = Transaction::new();
-            d.add_input(TransactionInput::with_source_transaction(b.clone(), 0))
+            d.add_input(TransactionInput::with_source_transaction(b, 0))
                 .unwrap();
-            d.add_input(TransactionInput::with_source_transaction(c.clone(), 0))
+            d.add_input(TransactionInput::with_source_transaction(c, 0))
                 .unwrap();
             d.add_output(TransactionOutput::new(200, LockingScript::new()))
                 .unwrap();
@@ -1190,16 +1184,10 @@ mod transaction_tests {
             // Merge transaction spends from both chains
             let mut merge_tx = Transaction::new();
             merge_tx
-                .add_input(TransactionInput::with_source_transaction(
-                    chain1_child.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(chain1_child, 0))
                 .unwrap();
             merge_tx
-                .add_input(TransactionInput::with_source_transaction(
-                    chain2_child.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(chain2_child, 0))
                 .unwrap();
             merge_tx
                 .add_output(TransactionOutput::new(500, LockingScript::new()))
@@ -1240,22 +1228,13 @@ mod transaction_tests {
             // Consolidation TX spends from all three chains using with_source_transaction
             let mut consolidation_tx = Transaction::new();
             consolidation_tx
-                .add_input(TransactionInput::with_source_transaction(
-                    chain1_child.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(chain1_child, 0))
                 .unwrap();
             consolidation_tx
-                .add_input(TransactionInput::with_source_transaction(
-                    chain2_child.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(chain2_child, 0))
                 .unwrap();
             consolidation_tx
-                .add_input(TransactionInput::with_source_transaction(
-                    chain3_child.clone(),
-                    0,
-                ))
+                .add_input(TransactionInput::with_source_transaction(chain3_child, 0))
                 .unwrap();
             consolidation_tx
                 .add_output(TransactionOutput::new(1500, LockingScript::new()))
@@ -1326,7 +1305,7 @@ mod transaction_tests {
                 .unwrap();
             consolidation_tx
                 .add_input(TransactionInput::with_source_transaction(
-                    chain2_terminal.clone(),
+                    chain2_terminal,
                     0,
                 ))
                 .unwrap();

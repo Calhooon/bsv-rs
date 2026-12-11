@@ -136,7 +136,7 @@ mod tests {
                 .unwrap(),
                 vout: 2,
                 satoshis: 300_000,
-                locking_script: locking_script.clone(),
+                locking_script,
             },
         ];
 

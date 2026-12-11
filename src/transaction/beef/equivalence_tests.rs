@@ -389,7 +389,7 @@ pub(super) mod iterative_equivalence_tests {
             let n = rng.random_range(1..40);
             let beef = random_beef(&mut rng, n);
             let mut new = beef.clone();
-            let mut old = beef.clone();
+            let mut old = beef;
             let a = new.sort_txs();
             let b = legacy_sort_txs(&mut old);
             assert_eq!(txids(&new), txids(&old), "round {round}: the order");

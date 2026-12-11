@@ -70,7 +70,7 @@ fn create_two_party_loopback() -> (
     let alice_key = PrivateKey::random();
     let bob_key = PrivateKey::random();
     let alice_wallet = ProtoWallet::new(Some(alice_key));
-    let bob_wallet = ProtoWallet::new(Some(bob_key.clone()));
+    let bob_wallet = ProtoWallet::new(Some(bob_key));
     let processor = Arc::new(WalletWireProcessor::new(alice_wallet.clone()));
     let wire = LoopbackWire { processor };
     let transceiver = WalletWireTransceiver::new(wire);

@@ -119,7 +119,7 @@ fn the_script_records_are_built_by_their_doors_843() {
         6,
     );
     assert!(!error.is_resource_limit());
-    let declined = error.clone().with_resource_limit(limit);
+    let declined = error.with_resource_limit(limit);
     assert_eq!(declined.resource_limit, Some(limit));
     assert_eq!(
         (
@@ -230,9 +230,7 @@ fn the_overlay_and_auth_records_are_built_by_their_doors_843() {
     );
 
     let headers: bsv_rs::SeededIndexMap<String, String> =
-        [("content-type".to_string(), "text/plain".to_string())]
-            .into_iter()
-            .collect();
+        std::iter::once(("content-type".to_string(), "text/plain".to_string())).collect();
     let response = Response::new(200, headers.clone(), b"ok".to_vec());
     assert_eq!(
         (response.status, &response.headers, response.body.as_slice()),

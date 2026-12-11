@@ -96,13 +96,10 @@ mod tests {
     }
 
     fn hosts(name: &str) -> InterestedHosts {
-        [(
+        std::iter::once((
             name.to_string(),
-            ["tm_a".to_string()]
-                .into_iter()
-                .collect::<SeededHashSet<String>>(),
-        )]
-        .into_iter()
+            std::iter::once("tm_a".to_string()).collect::<SeededHashSet<String>>(),
+        ))
         .collect()
     }
 

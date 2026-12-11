@@ -615,13 +615,11 @@ async fn a_cold_read_by_key_and_a_cold_update_find_a_contact_the_basket_holds_95
     assert_eq!(read["answer"].as_array().unwrap().len(), 1);
     let update = cold_step("cold_save_959", 6, "update");
     assert_eq!(update["calls"][0], "listOutputs");
-    let update_calls: Vec<&str> = update["calls"]
+    assert!(update["calls"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| c.as_str().unwrap())
-        .collect();
-    assert!(update_calls.contains(&"signAction"));
+        .any(|c| c.as_str().unwrap() == "signAction"));
 
     let (wallet, keys) = (Basket::new(), keys());
     cold(&wallet)

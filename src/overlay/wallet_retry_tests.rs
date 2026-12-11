@@ -97,7 +97,7 @@ async fn malformed_competing_beef_keeps_the_callers_error_category() {
         || {
             // No host or tracker exists even if malformed evidence reached discovery.
             let resolver = LookupResolver::new(LookupResolverConfig {
-                host_overrides: Some([("ls_ship".into(), vec![])].into_iter().collect()),
+                host_overrides: Some(std::iter::once(("ls_ship".into(), vec![])).collect()),
                 slap_trackers: Some(vec![]),
                 ..Default::default()
             })?;
@@ -194,7 +194,7 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
             // refused first (the pre-fold path), where its failure is a different
             // error than the form refusal's.
             let resolver = LookupResolver::new(LookupResolverConfig {
-                host_overrides: Some([("ls_ship".into(), vec![])].into_iter().collect()),
+                host_overrides: Some(std::iter::once(("ls_ship".into(), vec![])).collect()),
                 slap_trackers: Some(vec![]),
                 ..Default::default()
             })?;
@@ -241,7 +241,7 @@ async fn an_upper_case_competing_txid_is_malformed_evidence_843b() {
     // A broadcaster with no host: a broadcast, if one were asked, fails in
     // other words than the two this test tells apart.
     let resolver = LookupResolver::new(LookupResolverConfig {
-        host_overrides: Some([("ls_ship".into(), vec![])].into_iter().collect()),
+        host_overrides: Some(std::iter::once(("ls_ship".into(), vec![])).collect()),
         slap_trackers: Some(vec![]),
         ..Default::default()
     })
@@ -328,7 +328,7 @@ async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadca
     };
     let broadcaster = || {
         let resolver = LookupResolver::new(LookupResolverConfig {
-            host_overrides: Some([("ls_ship".into(), vec![])].into_iter().collect()),
+            host_overrides: Some(std::iter::once(("ls_ship".into(), vec![])).collect()),
             slap_trackers: Some(vec![]),
             ..Default::default()
         })?;

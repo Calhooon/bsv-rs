@@ -214,7 +214,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
             .await?;
 
         // public_key is already a hex string
-        let controller = pubkey_result.public_key.clone();
+        let controller = pubkey_result.public_key;
 
         let mut entry = KVStoreEntry::new(&value, &value, &controller, protocol_id);
 

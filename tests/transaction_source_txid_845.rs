@@ -254,7 +254,7 @@ fn the_json_written_reads_back_to_the_same_transaction_845() {
     for (tx, txid) in [(named, "ab".repeat(32)), (unnamed, source().id())] {
         let json: Value = serde_json::from_str(&tx.to_json().unwrap()).unwrap();
         assert_eq!(json["inputs"][0]["txid"], txid);
-        let mut fields = json.clone();
+        let mut fields = json;
         fields.as_object_mut().unwrap().remove("hex");
         let back = Transaction::from_json(&fields.to_string()).unwrap();
         assert_eq!(back.to_binary(), tx.to_binary());

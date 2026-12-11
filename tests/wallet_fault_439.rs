@@ -16,7 +16,7 @@ fn assert_fault(family: WalletFaultFamily, message: &str, displayed: &str) {
             .as_bytes()
     );
     assert_eq!(error, error.clone());
-    assert_eq!(error, Error::WalletFault(fault.clone()));
+    assert_eq!(error, Error::WalletFault(fault));
     match &error {
         Error::WalletFault(actual) => {
             assert_eq!(actual.family, family);

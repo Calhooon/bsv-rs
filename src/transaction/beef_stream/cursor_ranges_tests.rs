@@ -139,7 +139,7 @@ fn last_with_proofs() -> (Cursor, Hash32) {
 fn a_cursor_whose_proven_position_names_no_bump_is_refused() {
     let (cursor, txid) = last_with_proofs();
     assert!(reread(&cursor).is_ok());
-    let mut changed = cursor.clone();
+    let mut changed = cursor;
     changed.index.proven.insert(txid, 2);
     assert_eq!(
         reread(&changed).unwrap_err(),
@@ -199,7 +199,7 @@ fn a_cursor_whose_txid_only_entry_is_not_proven_is_refused() {
     let (seen, _, child) = held_cursors();
     round_trips(&seen);
     let last = seen.last().unwrap().clone();
-    let mut changed = last.clone();
+    let mut changed = last;
     changed.index.txs.get_mut(&child.hash()).unwrap().raw = false;
     assert_eq!(
         reread(&changed).unwrap_err(),
@@ -298,7 +298,7 @@ fn a_cursor_whose_coinbase_height_no_bump_carries_is_refused() {
 fn a_cursor_whose_unproven_entry_carries_a_coinbase_height_is_refused() {
     let (seen, _, child) = held_cursors();
     let last = seen.last().unwrap().clone();
-    let mut changed = last.clone();
+    let mut changed = last;
     changed
         .index
         .txs
@@ -467,7 +467,7 @@ fn a_cursor_whose_txid_only_entry_carries_a_coinbase_height_is_refused() {
     round_trips(&seen);
     let last = seen.last().unwrap().clone();
     assert!(!last.index.txs[&parent.hash()].raw);
-    let mut changed = last.clone();
+    let mut changed = last;
     // The height of the BUMP that carries it, so the coinbase check holds and
     // the txid-only clause alone refuses.
     changed
