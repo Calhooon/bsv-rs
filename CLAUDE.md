@@ -7,7 +7,7 @@ The working rules for this crate. `README.md` is the guide for users (what it is
 For whoever is new to the crate, in this order. A module's guide comes after the guides of the modules it may use (the order `tests/arch_module_graph_1331.rs` holds), and a guide below a module's names the guides under its folder. `tests/arch_guides_1331.rs` holds this list: it opens the guide, its numbers run from 1, every module guide stands in it, and every other guide is named by the guide above it.
 
 1. `README.md`: what the crate is for its users, the quick start and the examples (the contracts in full are `docs/CONTRACTS.md`).
-2. `CLAUDE.md`: this file, the rules for whoever changes the crate and the features; the layout of the tree is `docs/LAYOUT.md`, the contracts in short are `docs/CONTRACTS.md`, "The contracts in short", and the divergence list is `docs/DIVERGENCES.md`, each read for the matter at hand.
+2. `CLAUDE.md`: this file, the rules for whoever changes the crate and the features, read with `docs/RULES.md`, the rules of a change beside the numbered ones below; the layout of the tree is `docs/LAYOUT.md`, the contracts in short are `docs/CONTRACTS.md`, "The contracts in short", and the divergence list is `docs/DIVERGENCES.md`, each read for the matter at hand.
 3. `docs/ARCHITECTURE.md`: the module map, the invariants with the test that pins each, the lines and the gates.
 4. `docs/ARCH-RULES.md`: the architecture tests, each with its rule and its list.
 5. `src/CLAUDE.md`: the crate root, the one `Error` enum and the map of the modules.
