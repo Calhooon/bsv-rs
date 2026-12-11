@@ -3,6 +3,7 @@
 //! `Debug` on that holds one, in a log line or a panic message, would write
 //! the seed. `Display` and [`Mnemonic::phrase`] are the explicit conversions
 //! to the phrase and stay; `tests/secret_debug.rs` pins both outputs.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Language, Mnemonic};
 use crate::Error;

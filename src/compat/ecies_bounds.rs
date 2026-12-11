@@ -3,6 +3,7 @@
 //! `ts-stack@edf6e03` `packages/sdk/src/compat/ECIES.ts:12,551,589-594,673,704-709`
 //! uses these figures through `CompatValidation.ts:1-15`. Rust byte slices
 //! already guarantee dense bytes; only their length needs checking here.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 

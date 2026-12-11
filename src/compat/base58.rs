@@ -16,6 +16,7 @@
 //! let decoded = base58::decode("111233QC4").unwrap();
 //! assert_eq!(decoded, vec![0x00, 0x00, 0x00, 0x28, 0x7f, 0xb4, 0xcd]);
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::Result;
 use crate::primitives::encoding::{from_base58, to_base58};

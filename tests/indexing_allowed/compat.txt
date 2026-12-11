@@ -1,0 +1,5 @@
+# The sites of src/compat/ that index or slice under an allowance of
+# clippy::indexing_slicing (#1335). Written by
+# `python3 -B .github/scripts/indexing_allowed.py --write` and held to the
+# compiler's own list of them by its `--check`: file | item | sites | reason
+src/compat/bip39/mnemonic.rs | from_entropy_with_language | 1 | an index of 11 bits is below the wordlist's 2048 words

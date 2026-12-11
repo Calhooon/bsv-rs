@@ -1,6 +1,7 @@
 //! TOTP (Time-based One-Time Password) implementation.
 //!
 //! Implements RFC 6238 for generating time-based OTPs commonly used in 2FA.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::options::{TotpOptions, TotpValidateOptions};
 use crate::error::{Error, Result};
@@ -263,18 +264,20 @@ fn generate_hotp(secret: &[u8], counter: u64, options: &TotpOptions) -> String {
         Algorithm::Sha512 => sha512_hmac(secret, &counter_bytes).to_vec(),
     };
 
-    // Dynamic truncation (RFC 4226 Section 5.4)
-    let offset = (hmac_result[hmac_result.len() - 1] & 0x0f) as usize;
+    // Dynamic truncation (RFC 4226 Section 5.4): the low four bits of the
+    // last byte name an offset of at most 15, and an HMAC is at least 20
+    // bytes, so the four bytes from it are always there.
+    let offset = hmac_result
+        .last()
+        .map_or(0, |last| usize::from(last & 0x0f));
 
-    // Extract 4 bytes starting at offset
-    let code_bytes = [
-        hmac_result[offset] & 0x7f, // Mask high bit to ensure positive
-        hmac_result[offset + 1],
-        hmac_result[offset + 2],
-        hmac_result[offset + 3],
-    ];
-
-    let code = u32::from_be_bytes(code_bytes);
+    // The four bytes starting at offset, big-endian, the high bit masked so
+    // the code is positive
+    let mut code_bytes = [0u8; 4];
+    for (slot, byte) in code_bytes.iter_mut().zip(hmac_result.iter().skip(offset)) {
+        *slot = *byte;
+    }
+    let code = u32::from_be_bytes(code_bytes) & 0x7fff_ffff;
 
     // Reduce modulo 10^digits. `digits` is at most `MAX_DIGITS` (checked by the
     // callers); the divisor is computed in u64 so the reference's maximum of

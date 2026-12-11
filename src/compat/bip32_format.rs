@@ -1,6 +1,7 @@
 //! `ExtendedKey`'s two formatters side by side (the secret Debug fold,
 //! 2026-11-10): `Debug` redacts, `Display` is the serialization, which for
 //! a private key is the secret.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::ExtendedKey;
 

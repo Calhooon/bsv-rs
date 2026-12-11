@@ -35,6 +35,7 @@
 //! ## Specification
 //!
 //! See <https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki>
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod mnemonic;
 mod redact;

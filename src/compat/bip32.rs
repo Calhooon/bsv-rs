@@ -30,6 +30,7 @@
 //! let xprv = master.to_string();
 //! assert!(xprv.starts_with("xprv"));
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 #[cfg(test)]
 use super::bip39;
@@ -262,16 +263,15 @@ impl ExtendedKey {
     pub fn from_string(s: &str) -> Result<Self> {
         let decoded = from_base58(s)?;
 
-        // Should be 78 bytes (serialized) + 4 bytes (checksum)
-        if decoded.len() != SERIALIZED_KEY_LEN + 4 {
+        // Should be 78 bytes (serialized) + 4 bytes (checksum), split below
+        let Ok(decoded) = <[u8; SERIALIZED_KEY_LEN + 4]>::try_from(decoded.as_slice()) else {
             return Err(Error::InvalidExtendedKey(format!(
                 "Invalid length: expected {}, got {}",
                 SERIALIZED_KEY_LEN + 4,
                 decoded.len()
             )));
-        }
+        };
 
-        // Split payload and checksum
         let payload = &decoded[..SERIALIZED_KEY_LEN];
         let checksum = &decoded[SERIALIZED_KEY_LEN..];
 
@@ -282,12 +282,12 @@ impl ExtendedKey {
         }
 
         // Parse fields
-        let version: [u8; 4] = fixed_bytes(&payload[0..4])?;
-        let depth = payload[4];
-        let parent_fingerprint: [u8; 4] = fixed_bytes(&payload[5..9])?;
-        let child_number = u32::from_be_bytes(fixed_bytes(&payload[9..13])?);
-        let chain_code: [u8; 32] = fixed_bytes(&payload[13..45])?;
-        let key_data: [u8; 33] = fixed_bytes(&payload[45..78])?;
+        let version: [u8; 4] = fixed_bytes(&decoded[0..4])?;
+        let depth = decoded[4];
+        let parent_fingerprint: [u8; 4] = fixed_bytes(&decoded[5..9])?;
+        let child_number = u32::from_be_bytes(fixed_bytes(&decoded[9..13])?);
+        let chain_code: [u8; 32] = fixed_bytes(&decoded[13..45])?;
+        let key_data: [u8; 33] = fixed_bytes(&decoded[45..78])?;
 
         // Determine if private or public key
         let is_private = key_data[0] == 0x00;

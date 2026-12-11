@@ -180,6 +180,8 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("compat/bip32.rs", 2),
     // a wordlist's bytes, at an LF
     ("compat/bip39/wordlists/mod.rs", 2),
+    // an ECIES envelope's bytes, at its MAC and its key
+    ("compat/ecies.rs", 3),
     // bytes, at `valid_up_to`
     ("identity/client_record_lenient.rs", 1),
     // at a `find`: an edge

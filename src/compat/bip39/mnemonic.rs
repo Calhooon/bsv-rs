@@ -1,4 +1,5 @@
 //! BIP-39 Mnemonic implementation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::hash::{pbkdf2_sha512, sha256};
 use crate::{Error, Result};
@@ -126,9 +127,48 @@ impl Language {
     /// word is its own NFKC form (`every_list_word_is_its_own_nfkc_form`), so
     /// the word's NFKC form is compared with the list's bytes.
     fn word_index(self, word: &str) -> Option<usize> {
+        self.find_word(word).map(|(index, _)| index)
+    }
+
+    /// The index of a word in the wordlist, found as `word_index` finds it,
+    /// with the list's own form of the word.
+    fn find_word(self, word: &str) -> Option<(usize, &'static str)> {
         let word: String = word.nfkc().collect();
-        let wordlist = self.wordlist();
-        wordlist.iter().position(|&w| w == word)
+        self.wordlist()
+            .iter()
+            .enumerate()
+            .find(|(_, listed)| **listed == word)
+            .map(|(index, listed)| (index, *listed))
+    }
+}
+
+/// The bits of `bytes`, each byte's most significant bit first.
+fn bits_of_bytes(bytes: &[u8]) -> impl Iterator<Item = bool> + '_ {
+    bytes
+        .iter()
+        .flat_map(|byte| (0..8).rev().map(move |bit| (byte >> bit) & 1 == 1))
+}
+
+/// The 11 bits of each word index, most significant first, one after another.
+fn bits_of_indices(indices: &[usize]) -> Vec<bool> {
+    let mut bits = vec![false; indices.len() * 11];
+    for (slots, &index) in bits.chunks_mut(11).zip(indices) {
+        for (bit, slot) in slots.iter_mut().enumerate() {
+            *slot = (index >> (10 - bit)) & 1 == 1;
+        }
+    }
+    bits
+}
+
+/// Packs `bits` into `bytes`, eight to a byte, most significant first; a byte
+/// past the bits is left as it is, and bits past the bytes are not read.
+fn pack_bits(bits: &[bool], bytes: &mut [u8]) {
+    for (byte, chunk) in bytes.iter_mut().zip(bits.chunks(8)) {
+        for (bit, &set) in chunk.iter().enumerate() {
+            if set {
+                *byte |= 1 << (7 - bit);
+            }
+        }
     }
 }
 
@@ -235,28 +275,20 @@ impl Mnemonic {
 
         // Build a bit stream from entropy + checksum
         // Each word is 11 bits, mapping to an index 0-2047
-        for i in 0..word_count {
-            let bit_offset = i * 11;
-            let mut index: u16 = 0;
-
+        let mut stream = bits_of_bytes(entropy).chain(bits_of_bytes(&hash));
+        for _ in 0..word_count {
+            let mut index: usize = 0;
             for bit in 0..11 {
-                let pos = bit_offset + bit;
-                let byte_idx = pos / 8;
-                let bit_idx = 7 - (pos % 8);
-
-                let byte = if byte_idx < entropy.len() {
-                    entropy[byte_idx]
-                } else {
-                    // This is in the checksum portion
-                    hash[byte_idx - entropy.len()]
-                };
-
-                if (byte >> bit_idx) & 1 == 1 {
+                if stream.next() == Some(true) {
                     index |= 1 << (10 - bit);
                 }
             }
-
-            words.push(wordlist[index as usize].to_string());
+            #[allow(
+                clippy::indexing_slicing,
+                reason = "an index of 11 bits is below the wordlist's 2048 words"
+            )]
+            let word = wordlist[index];
+            words.push(word.to_string());
         }
 
         Ok(Self { words, language })
@@ -328,14 +360,17 @@ impl Mnemonic {
 
         // Validate each word exists in wordlist and get indices
         let mut indices = Vec::with_capacity(word_count);
+        let mut listed = Vec::with_capacity(word_count);
         for (position, word) in words.iter().enumerate() {
-            match language.word_index(word) {
-                Some(idx) => indices.push(idx),
+            match language.find_word(word) {
+                Some((idx, listed_word)) => {
+                    indices.push(idx);
+                    listed.push(listed_word.to_string());
+                }
                 None => return Err(super::redact::unknown_word(position, word_count, language)),
             }
         }
-        let wordlist = language.wordlist();
-        let words: Vec<String> = indices.iter().map(|&i| wordlist[i].to_string()).collect();
+        let words = listed;
 
         let mnemonic = Self { words, language };
 
@@ -360,35 +395,18 @@ impl Mnemonic {
         let entropy_bytes = entropy_bits / 8;
 
         // Extract entropy and checksum from word indices
-        let mut bits = vec![false; total_bits];
-        for (i, &index) in indices.iter().enumerate() {
-            for bit in 0..11 {
-                bits[i * 11 + bit] = (index >> (10 - bit)) & 1 == 1;
-            }
-        }
+        let bits = bits_of_indices(indices);
 
         // Convert entropy bits to bytes
         let mut entropy = vec![0u8; entropy_bytes];
-        for (i, byte) in entropy.iter_mut().enumerate() {
-            for bit in 0..8 {
-                if bits[i * 8 + bit] {
-                    *byte |= 1 << (7 - bit);
-                }
-            }
-        }
+        pack_bits(&bits, &mut entropy);
 
         // Compute expected checksum
         let hash = sha256(&entropy);
-        let mut expected_checksum_bits = vec![false; checksum_bits];
-        for (i, bit) in expected_checksum_bits.iter_mut().enumerate() {
-            let byte_idx = i / 8;
-            let bit_idx = 7 - (i % 8);
-            *bit = (hash[byte_idx] >> bit_idx) & 1 == 1;
-        }
+        let expected_checksum_bits: Vec<bool> = bits_of_bytes(&hash).take(checksum_bits).collect();
 
         // Compare with actual checksum bits
-        let actual_checksum_bits = &bits[entropy_bits..];
-        Ok(actual_checksum_bits == expected_checksum_bits)
+        Ok(bits.get(entropy_bits..) == Some(expected_checksum_bits.as_slice()))
     }
 
     /// Returns the mnemonic phrase as a string.
@@ -519,20 +537,11 @@ impl Mnemonic {
         let full_byte_size = (entropy_bits + checksum_bit_count).div_ceil(8);
 
         // Extract all bits from word indices
-        let mut bits = vec![false; total_bits];
-        for (i, &index) in indices.iter().enumerate() {
-            for bit in 0..11 {
-                bits[i * 11 + bit] = (index >> (10 - bit)) & 1 == 1;
-            }
-        }
+        let bits = bits_of_indices(&indices);
 
         // Convert to bytes
         let mut result = vec![0u8; full_byte_size];
-        for (i, bit) in bits.iter().enumerate() {
-            if *bit {
-                result[i / 8] |= 1 << (7 - (i % 8));
-            }
-        }
+        pack_bits(&bits, &mut result);
 
         result
     }
@@ -554,22 +563,11 @@ impl Mnemonic {
             .collect();
 
         // Extract bits from word indices
-        let mut bits = vec![false; total_bits];
-        for (i, &index) in indices.iter().enumerate() {
-            for bit in 0..11 {
-                bits[i * 11 + bit] = (index >> (10 - bit)) & 1 == 1;
-            }
-        }
+        let bits = bits_of_indices(&indices);
 
         // Convert to bytes (excluding checksum)
         let mut entropy = vec![0u8; entropy_bytes];
-        for (i, byte) in entropy.iter_mut().enumerate() {
-            for bit in 0..8 {
-                if bits[i * 8 + bit] {
-                    *byte |= 1 << (7 - bit);
-                }
-            }
-        }
+        pack_bits(&bits, &mut entropy);
 
         (entropy, checksum_bits)
     }
