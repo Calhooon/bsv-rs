@@ -6,7 +6,9 @@
 `-h` or `--help` prints this text and writes nothing; an order file that begins with `-` is
 refused, so a flag is never taken for the file to write.
 
-The binary's own text symbols (`nm -n`, types `t` and `T`) in address order are cut into
+The binary's own text symbols (`nm -n`, types `t` and `T`, each name as `nm` prints it: with
+Mach-O's leading underscore on macOS, without one on ELF, as each linker's order file names
+them) in address order are cut into
 eight contiguous blocks at seven cut points drawn by `random.Random(k)` (Python's Mersenne
 Twister, whose `sample` and `shuffle` draw the same values in every Python from 3.2), and the
 blocks are written in an order drawn by the same generator, drawn again while it is the

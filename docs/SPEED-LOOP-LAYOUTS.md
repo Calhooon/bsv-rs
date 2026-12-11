@@ -160,8 +160,9 @@ judgement narrowed by `--only` stays seconds a row.
 
 - R1(5), R2(5) and R3(5) were not judged on an unchanged tree (that needs ten
   builds of one source), so five layouts a side is not the rule.
-- The hosted A against B (`bench.yml`) stays one build a side: whether the
-  least of three layouts on a hosted runner passes an unchanged tree is a
-  measurement not made here.
+- The hosted A against B (`bench.yml`) measured one build a side when this
+  was written; since #1346 it reads each side at the least of three layouts,
+  and whether that passes an unchanged tree on a hosted runner is read by the
+  dispatches recorded in `SPEED-LOOP.md`.
 - A real slowdown of +3 percent is not named by R2(3), by design: the rule's
   share is 5 percent.

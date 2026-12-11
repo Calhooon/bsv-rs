@@ -108,8 +108,17 @@ jobs:
     # either tree: it stays so both trees take the workflow's one flag set, and a lint a newer
     # stable adds since the base's commit stops neither build. The head's lint gate is the
     # Benchmarks Build job, which builds it under -Dwarnings uncapped.
+    # Each side of each attempt is measured in AB_LAYOUTS link layouts by tools/layouts/measure.py
+    # (layout 0 the tree as cargo builds it, the others the same objects relinked in an order
+    # drawn from seed k, by lld's ordering file), and a row's median for that side is the least
+    # of its layouts' (bench-compare --layouts): one build a side judged the layout each side drew
+    # as much as the change (#1346; benches/README.md, "Layouts"). Three layouts take about three
+    # times the measuring of one build a side, about four hours for two attempts, so the job
+    # states its limit below GitHub's six hours.
+    timeout-minutes: 345
     env:
       AB_RUSTFLAGS: -Dwarnings --cap-lints=warn
+      AB_LAYOUTS: 3
     outputs:
       machine: ${{ steps.entry.outputs.machine }}
       entry: ${{ steps.entry.outputs.entry }}
@@ -242,20 +251,46 @@ jobs:
             skip+=(--skip "$BENCH_SKIP")
           fi
           tool=(cargo run --locked --manifest-path tools/bench-compare/Cargo.toml --)
-          # Both trees by one recipe (#1346): the head's tool, run from the head's tree, the
-          # side's target dir, the job's AB_RUSTFLAGS; the base named by --repo.
+          # Both trees by one recipe (#1346): the head's layout script and tool, run from the
+          # head's tree, the side's target dir, the job's AB_RUSTFLAGS, AB_LAYOUTS layouts a
+          # side (each written to <output>/layout-<k>); the base named by --repo.
           measure() {
             local side=$1 output=$2
             shift 2
             (cd "$RUNNER_TEMP/bench-head" \
               && CARGO_TARGET_DIR="$RUNNER_TEMP/bsv-rs-bench-target-$side" RUSTFLAGS="$AB_RUSTFLAGS" \
-                cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \
-                --measure "$@" "${skip[@]}" --output "$output")
+                python3 -B tools/layouts/measure.py --layouts "$AB_LAYOUTS" \
+                "$@" "${skip[@]}" --output "$output")
+          }
+          # The --ab pairs of attempts 1 to $1, pair k of an attempt holding layout k of each side.
+          pairs() {
+            local n k
+            ab=()
+            for ((n = 1; n <= $1; n++)); do
+              for ((k = 0; k < AB_LAYOUTS; k++)); do
+                ab+=(--ab "$RESULTS/base$n/layout-$k/run.json" "$RESULTS/head$n/layout-$k/run.json")
+              done
+            done
           }
           measure base "$RESULTS/base1" --repo "$RUNNER_TEMP/bench-base"
           measure head "$RESULTS/head1"
+          # The head's layout 0 is the tree as cargo builds it (measure.py hands it no order
+          # file): with its layout mark taken off it is the run a plain --measure writes, the one
+          # the baseline entry and the baseline job read as head1/run.json.
+          python3 - "$RESULTS/head1/layout-0/run.json" "$RESULTS/head1/run.json" <<'PY'
+          import json
+          import sys
+
+          run = json.load(open(sys.argv[1], encoding="utf-8"))
+          if run.get("settings", {}).get("layout") != 0:
+              raise SystemExit(f"{sys.argv[1]} is no run of layout 0")
+          del run["settings"]["layout"]
+          with open(sys.argv[2], "w", encoding="utf-8") as out:
+              json.dump(run, out, indent=2)
+          PY
+          pairs 1
           set +e
-          "${tool[@]}" --ab "$RESULTS/base1/run.json" "$RESULTS/head1/run.json" | tee "$RESULTS/ab1.out"
+          "${tool[@]}" --layouts "$AB_LAYOUTS" "${ab[@]}" | tee "$RESULTS/ab1.out"
           status=${PIPESTATUS[0]}
           set -e
           # The summary's step reads the tool's exit beside its lines: a verdict line the exit
@@ -321,21 +356,32 @@ jobs:
             skip+=(--skip "$BENCH_SKIP")
           fi
           tool=(cargo run --locked --manifest-path tools/bench-compare/Cargo.toml --)
-          # Both trees by one recipe (#1346): the head's tool, run from the head's tree, the
-          # side's target dir, the job's AB_RUSTFLAGS; the base named by --repo.
+          # Both trees by one recipe (#1346): the head's layout script and tool, run from the
+          # head's tree, the side's target dir, the job's AB_RUSTFLAGS, AB_LAYOUTS layouts a
+          # side (each written to <output>/layout-<k>); the base named by --repo.
           measure() {
             local side=$1 output=$2
             shift 2
             (cd "$RUNNER_TEMP/bench-head" \
               && CARGO_TARGET_DIR="$RUNNER_TEMP/bsv-rs-bench-target-$side" RUSTFLAGS="$AB_RUSTFLAGS" \
-                cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \
-                --measure "$@" "${skip[@]}" --output "$output")
+                python3 -B tools/layouts/measure.py --layouts "$AB_LAYOUTS" \
+                "$@" "${skip[@]}" --output "$output")
+          }
+          # The --ab pairs of attempts 1 to $1, pair k of an attempt holding layout k of each side.
+          pairs() {
+            local n k
+            ab=()
+            for ((n = 1; n <= $1; n++)); do
+              for ((k = 0; k < AB_LAYOUTS; k++)); do
+                ab+=(--ab "$RESULTS/base$n/layout-$k/run.json" "$RESULTS/head$n/layout-$k/run.json")
+              done
+            done
           }
           measure head "$RESULTS/head2"
           measure base "$RESULTS/base2" --repo "$RUNNER_TEMP/bench-base"
+          pairs 2
           set +e
-          "${tool[@]}" --ab "$RESULTS/base1/run.json" "$RESULTS/head1/run.json" \
-            --ab "$RESULTS/base2/run.json" "$RESULTS/head2/run.json" | tee "$RESULTS/ab2.out"
+          "${tool[@]}" --layouts "$AB_LAYOUTS" "${ab[@]}" | tee "$RESULTS/ab2.out"
           status=${PIPESTATUS[0]}
           set -e
           echo "$status" > "$RESULTS/ab2.status"
@@ -358,26 +404,30 @@ jobs:
 
       - name: Say whether the two trees built the same bench code
         # The A/B's two trees are built by one recipe; whether that gives one code is read here
-        # (#1346). For each bench executable cargo names on each side, asked by the arguments the
-        # side's attempt 1 gave cargo bench, in the side's tree, target dir and flags (so the
-        # query builds nothing), the SHA-256 of its .text section; the file itself is not
-        # compared, as it holds the build id and the side's path. The digests go to builds.json
-        # beside the runs and one line to the summary, `builds: same code (...)` or
-        # `builds: <n> of <m> benches differ in their .text: ...`. It stands after attempt 2 so it
-        # cannot hold that attempt back, judges nothing and changes no step's conclusion: a digest
-        # it cannot read is `builds: NOT READ (...)` and a warning.
+        # (#1346). For each bench binary the side's attempt 1 measured, in each layout (kept by
+        # tools/layouts/measure.py as <side>1/bin/<bench>-L<k>, the executables cargo named for
+        # that layout's build), the SHA-256 of its .text section; the file itself is not
+        # compared, as it holds the build id and the side's path. Layout k of both sides is
+        # drawn by one seed from layout 0's symbols, so one code gives one .text in every layout.
+        # The digests go to builds.json beside the runs and one line to the summary,
+        # `builds: same code (...)` or `builds: <n> of <m> bench binaries differ in their .text: ...`.
+        # It stands after attempt 2 so it cannot hold that attempt back, judges nothing and
+        # changes no step's conclusion: a digest it cannot read is `builds: NOT READ (...)` and a
+        # warning.
         if: always() && steps.ab1.outcome != 'skipped'
         run: |
           python3 - <<'PY'
           import hashlib
           import json
           import os
+          import re
           import subprocess
           from pathlib import Path
 
           results = Path(os.environ["RESULTS"])
           temp = Path(os.environ["RUNNER_TEMP"])
           results.mkdir(parents=True, exist_ok=True)
+          layouts = int(os.environ["AB_LAYOUTS"])
 
 
           class NotRead(Exception):
@@ -385,47 +435,18 @@ jobs:
 
 
           def executables(side):
-              """The bench executables of the side's measured build, by bench target."""
-              record = results / f"{side}1" / "cargo.json"
-              try:
-                  args = json.loads(record.read_text(encoding="utf-8"))
-              except (OSError, ValueError) as error:
-                  raise NotRead(f"the {side}'s cargo arguments were not read: {error}") from None
-              if not isinstance(args, list) or not args or args[0] != "bench" or not all(isinstance(a, str) for a in args):
-                  raise NotRead(f"the {side}'s {record.name} holds no cargo bench arguments")
-              cut = args.index("--") if "--" in args else len(args)
-              env = dict(
-                  os.environ,
-                  CARGO_TARGET_DIR=str(temp / f"bsv-rs-bench-target-{side}"),
-                  RUSTFLAGS=os.environ["AB_RUSTFLAGS"],
-              )
-              done = subprocess.run(
-                  ["cargo", *args[:cut], "--no-run", "--message-format=json"],
-                  cwd=temp / f"bench-{side}",
-                  env=env,
-                  stdout=subprocess.PIPE,
-                  text=True,
-                  check=False,
-              )
-              if done.returncode != 0:
-                  raise NotRead(f"cargo ended with exit {done.returncode} when asked for the {side}'s benches")
-              found = {}
-              for line in done.stdout.splitlines():
-                  try:
-                      message = json.loads(line)
-                  except ValueError:
-                      continue
-                  if not isinstance(message, dict) or message.get("reason") != "compiler-artifact":
-                      continue
-                  target = message.get("target") or {}
-                  if "bench" not in (target.get("kind") or []):
-                      continue
-                  if not message.get("fresh"):
-                      raise NotRead(f"cargo built the {side}'s bench {target.get('name')} again when asked where it is")
-                  if target.get("name") and message.get("executable"):
-                      found[target["name"]] = Path(message["executable"])
+              """The bench binaries of the side's attempt 1, `<bench>-L<k>`, one a layout."""
+              kept = results / f"{side}1" / "bin"
+              found = {
+                  path.name: path
+                  for path in sorted(kept.glob("*-L*"))
+                  if re.fullmatch(r".+-L[0-9]+", path.name)
+              } if kept.is_dir() else {}
               if not found:
-                  raise NotRead(f"cargo named no bench executable of the {side}")
+                  raise NotRead(f"no bench binary of the {side}'s attempt 1 was kept in {kept}")
+              drawn = {int(name.rsplit("-L", 1)[1]) for name in found}
+              if drawn != set(range(layouts)):
+                  raise NotRead(f"the {side}'s attempt 1 kept layouts {sorted(drawn)}, not 0 to {layouts - 1}")
               return found
 
 
@@ -455,10 +476,10 @@ jobs:
               differ = [bench for bench in both if digests["base"][bench] != digests["head"][bench]]
               alone = sorted(set(digests["base"]) ^ set(digests["head"]))
               if differ:
-                  line = f"builds: {len(differ)} of {len(both)} benches differ in their .text: {', '.join(differ)}"
+                  line = f"builds: {len(differ)} of {len(both)} bench binaries differ in their .text: {', '.join(differ)}"
               else:
-                  benches = "1 bench" if len(both) == 1 else f"{len(both)} benches"
-                  line = f"builds: same code ({benches}, each .text equal on both sides)"
+                  benches = "1 bench binary" if len(both) == 1 else f"{len(both)} bench binaries"
+                  line = f"builds: same code ({benches} in {layouts} layouts, each .text equal on both sides)"
               if alone:
                   line += f"; on one side alone: {', '.join(alone)}"
           (results / "builds.json").write_text(json.dumps({"line": line, "text_sha256": digests}, indent=2) + "\n", encoding="utf-8")
@@ -472,8 +493,12 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-evidence-${{ runner.os }}
+          # The layouts' bench binaries and order files stay out: the binaries' digests are in
+          # builds.json, and an order file is drawn again from the tree, the toolchain and its seed.
           path: |
             ${{ runner.temp }}/bench-results
+            !${{ runner.temp }}/bench-results/*/bin/**
+            !${{ runner.temp }}/bench-results/*/order-*/**
             ${{ runner.temp }}/linux-baseline.json
           if-no-files-found: warn
 

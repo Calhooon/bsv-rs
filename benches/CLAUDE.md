@@ -197,9 +197,11 @@ entry's cost in the `count` family over its pin, fails the run (exit 1) in
 every mode that compares, and a known row is printed `KNOWN NOT FLAT`, never
 passed in silence. The gate (#1107) is an A/B on one runner: the
 base's tree (`--measure --repo`) and the head's (`--measure`), both worktrees
-built by one recipe in CI (#1346), the job's summary saying by a
-`builds:` line whether the two built the same bench code, measured back to
-back and their medians compared (`--ab`); a median increase greater than 5%
+built by one recipe in CI (#1346), each measured in three link layouts by
+`tools/layouts/measure.py` and a row read at the least of its three
+(`--layouts 3`), the job's summary saying by a
+`builds:` line whether the two built the same bench code in each layout,
+measured back to back and their medians compared (`--ab`); a median increase greater than 5%
 in attempt 1 exits 4, the job measures again, the head before the base, and a row
 fails only when its median is over +5% and over 50 ns in both attempts. A row
 over +5% in both and not over 50 ns in both is `UNRESOLVED` (exit 5, never a
@@ -239,7 +241,7 @@ A runner whose platform/CPU/cores key has no baseline entry exits 3 against
 the record: nothing was compared, so the `baseline` job is skipped, its name
 carrying the key, never green (#1107); the A/B gate does not depend on it.
 
-A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B by the counts of `speed-stage1.yml` on hosted runners (instructions and heap; #1348), and its verdict; the same counts judge a function cut on a measured path and a release before its tag (`RELEASING.md` step 4), and `README.md`, "Which benches reach which modules", names the targets that can reach a change. A timing on the quiet host is a confirmation, never a gate. When one is taken, each side is measured there in three link layouts, a row read at the least of its three (#1346): on the quiet host `python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/<side><attempt>` (with `--repo <A worktree>` for A, `--only <id>` as for any run) for each of the four sides in the interleaved order, then `bench-compare --layouts 3` with the six `--ab` pairs, pair k holding layout k of A and of B (README.md, "Layouts", gives the commands and the recipe of a layout; macOS alone, the order file being ld64's). Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
+A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B by the counts of `speed-stage1.yml` on hosted runners (instructions and heap; #1348), and its verdict; the same counts judge a function cut on a measured path and a release before its tag (`RELEASING.md` step 4), and `README.md`, "Which benches reach which modules", names the targets that can reach a change. A timing on the quiet host is a confirmation, never a gate. When one is taken, each side is measured there in three link layouts, a row read at the least of its three (#1346): on the quiet host `python3 -B tools/layouts/measure.py --layouts 3 --output <dir>/<side><attempt>` (with `--repo <A worktree>` for A, `--only <id>` as for any run) for each of the four sides in the interleaved order, then `bench-compare --layouts 3` with the six `--ab` pairs, pair k holding layout k of A and of B (README.md, "Layouts", gives the commands and the recipe of a layout; macOS with ld64's order file, x86_64 Linux with lld's). Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
 
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is

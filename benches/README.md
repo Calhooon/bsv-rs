@@ -318,15 +318,24 @@ neither build), and both through the head's tool
 run from the head's tree; until #1346 the base was built in another
 directory and target dir with `RUSTFLAGS=''` and the head in the checkout
 under `-Dwarnings`. The head's lint gate is the Benchmarks Build job, which
-builds every bench of the head under `-Dwarnings` uncapped. After the
+builds every bench of the head under `-Dwarnings` uncapped. Each side of each
+attempt is measured in three link layouts (`AB_LAYOUTS`, "Layouts" below) by
+`tools/layouts/measure.py`, and a row's median for that side is the least of
+its three (`--layouts 3` over the pairs); the head's layout 0, the tree as
+cargo builds it, is also kept as `head1/run.json` with its layout mark taken
+off, the run the baseline comparison reads. Three layouts take about three
+times the measuring of one build a side, about four hours for two attempts,
+and the job states a limit of 345 minutes. After the
 attempts the job says whether the two trees built the same bench code
-(#1346): for each bench executable cargo names for each side's measured build,
-the SHA-256 of its `.text` section (`objcopy`), written to `builds.json` in the
-evidence and one line of the summary, `builds: same code (...)`,
-`builds: <n> of <m> benches differ in their .text: ...` or
+(#1346): for each bench binary of each layout of each side's attempt 1 (as
+`measure.py` keeps them, `<bench>-L<k>`), the SHA-256 of its `.text` section
+(`objcopy`), written to `builds.json` in the evidence and one line of the
+summary, `builds: same code (...)`,
+`builds: <n> of <m> bench binaries differ in their .text: ...` or
 `builds: NOT READ (...)`; the line judges nothing, and a row named over the
 same code is the runner's, not the build's (`tools/bench-compare/tests/builds.rs`
-runs the step). CI measures
+runs the step). The binaries and the order files stay out of the evidence.
+CI measures
 attempt 1 the base before the head and attempt 2 the head before the base, and
 runs attempt 2 only when
 attempt 1 exits 4.
@@ -403,8 +412,14 @@ points drawn by `random.Random(k)` and writes the blocks in an order drawn by
 the same generator (never the identity); `measure.py` touches the bench
 sources (their modification time alone) so that cargo compiles the bench
 crates alone again, and `rustc_order.py`, set as `RUSTC_WRAPPER`, hands each
-bench crate its order file as one linker argument
-(`-C link-arg=-Wl,-order_file,<file>`, ld64's, so the recipe runs on macOS).
+bench crate its order file as one linker argument: ld64's
+`-C link-arg=-Wl,-order_file,<file>` on macOS, lld's
+`-C link-arg=-Wl,--symbol-ordering-file,<file>` on Linux, where rustc links
+x86_64 with its own lld since Rust 1.90 (a GNU ld knows no such option and
+stops the link in words). The recipe runs on macOS and on x86_64 Linux;
+`measure.py` refuses every other platform in words. The symbols are named as
+`nm -n` prints them, with Mach-O's leading underscore and ELF's names as they
+stand, as each linker's order file reads them.
 Cargo does not see that argument, so the crates' symbol names are the same in
 every layout and the order file names the symbols of every relink. A layout is
 so a function of the tree, the toolchain, the lockfile and its seed; it is
@@ -455,8 +470,9 @@ three runs a side: a whole judgement of every row takes about three times the
 minutes of one build a side, and a judgement narrowed by `--only` stays
 seconds a row. A fresh binary on the quiet host sets its malware scanner
 reading it for minutes: run each new binary once and wait for a quiet minute
-before any timed run. The hosted A against B (`bench.yml`) stays one
-build a side.
+before any timed run. The hosted A against B (`bench.yml`) measures each side
+in three layouts by the same recipe on its x86_64 Linux runner ("The A/B gate
+(#1107)" above).
 
 ## The record comparison
 
@@ -1046,6 +1062,9 @@ names no layout; a `--measure` run records its layout (the settings it
 writes, one function) and a run of a layout proposes no baseline entry; the
 count starts at two; a plain `--ab` refuses runs of other layouts; and the
 scripts parse as Python 3.9, refuse an older one and a bad argument in words,
+hand each linker its own order option (ld64's on macOS, lld's on Linux) and
+refuse every platform but macOS and x86_64 Linux in words, name the symbols as
+`nm` prints them (ELF's and Mach-O's),
 leave the bench sources newer than every binary they relinked, a run
 ended or failed, and take each bench executable and the comparison tool from
 cargo's JSON answer, under `target/release/deps` and under

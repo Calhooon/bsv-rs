@@ -1215,7 +1215,7 @@ const PERMISSIONS: [(&str, &str, &str); 87] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 654] = [
+static EXPRESSIONS: [(&str, &str, &str); 656] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1256,6 +1256,8 @@ static EXPRESSIONS: [(&str, &str, &str); 654] = [
     ("bench.yml", "jobs/benchmarks/steps/[12]/if", "always() && steps.ab1.outcome != 'skipped'"),
     ("bench.yml", "jobs/benchmarks/steps/[13]/if", "always()"),
     ("bench.yml", "jobs/benchmarks/steps/[13]/with/name", "${{ runner.os }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[13]/with/path", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[13]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks/steps/[13]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks/steps/[13]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks/steps/[14]/if", "${{ !cancelled() && inputs.bench_baseline_record != true }}"),
@@ -1921,7 +1923,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// alone, held by `arch_ci_scanning_1342.rs`).
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "831604e9c38f9a15"),
-    ("bench.yml", "jobs/benchmarks", "dd5d29cf705a078d"),
+    ("bench.yml", "jobs/benchmarks", "224df6a697244fc6"),
     ("ci.yml", "jobs/dependent-check", "b24e61be94e04414"),
     ("ci.yml", "jobs/dependents-plan", "71ecfabb7a290f99"),
     ("nightly.yml", "jobs/bench", "631262bcd6997126"),

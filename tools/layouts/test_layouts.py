@@ -3,11 +3,15 @@
     python3 -B -m unittest discover -s tools/layouts -p 'test_layouts.py'
 
 Nothing is built and no benchmark runs: `measure.py`'s commands are answered by a stand-in.
+Every test that reads the platform states it, through `on`, which patches the scripts' own
+probes (`sys.platform`, `measure.platform.machine` and the platform `rustc_order.arguments`
+takes by default), so no test's result depends on the host it runs on.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import os
 import shutil
@@ -16,7 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from unittest import mock
 
 import measure
@@ -26,6 +30,19 @@ import rustc_order
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
 SCRIPTS = ("measure.py", "mkorder.py", "rustc_order.py", "test_layouts.py")
+# The platforms whose linker takes an order file, each with that linker's option.
+LINKERS = (("darwin", "arm64", "-order_file"), ("linux", "x86_64", "--symbol-ordering-file"))
+
+
+@contextlib.contextmanager
+def on(system: str, machine: str) -> Iterator[None]:
+    """Runs the block as if on `system` (`sys.platform`) and `machine` (`platform.machine()`):
+    `measure.py` reads both, and the compiler wrapper's platform is the default argument of
+    `rustc_order.arguments`, bound to `sys.platform` when the script is imported."""
+    with mock.patch.object(sys, "platform", system), mock.patch.object(
+        measure.platform, "machine", return_value=machine
+    ), mock.patch.object(rustc_order.arguments, "__defaults__", (system,)):
+        yield
 
 
 class RunsOnTheHostsPython(unittest.TestCase):
@@ -77,7 +94,7 @@ class Arguments(unittest.TestCase):
     """A bad argument is refused in `measure.py`'s words, never a traceback."""
 
     def refused(self, argv: list[str]) -> str:
-        with mock.patch.object(sys, "platform", "darwin"):
+        with on("darwin", "arm64"):
             with self.assertRaises(SystemExit) as raised:
                 measure.main(argv)
         return str(raised.exception)
@@ -227,6 +244,7 @@ class LeavesTheTreeAsBuilt(unittest.TestCase):
         self.last_build = 0.0
         self.build_folder = False
         self.answer_benches = True
+        self.relink_unordered = False
         self.commands: list[list[str]] = []
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.tool = self.scratch / "elsewhere" / "bench-compare"
@@ -259,7 +277,8 @@ class LeavesTheTreeAsBuilt(unittest.TestCase):
                 for source in self.sources:
                     binary = self.binary(source.stem)
                     binary.parent.mkdir(parents=True, exist_ok=True)
-                    binary.write_bytes(f"layout {k}".encode())
+                    # A linker that ignored the order file gives layout 0's bytes again.
+                    binary.write_bytes(f"layout {0 if self.relink_unordered else k}".encode())
                     binary.chmod(0o755)
                     self.last_build = binary.stat().st_mtime
                 if k == fail_at:
@@ -277,9 +296,11 @@ class LeavesTheTreeAsBuilt(unittest.TestCase):
 
         return run
 
-    def measure(self, fail_at: int | None, target_text: str | None = None) -> None:
+    def measure(
+        self, fail_at: int | None, target_text: str | None = None, system: tuple[str, str] = ("darwin", "arm64")
+    ) -> None:
         argv = ["--layouts", "3", "--output", str(self.out), "--repo", str(self.tree)]
-        with mock.patch.object(sys, "platform", "darwin"), mock.patch.dict(
+        with on(*system), mock.patch.dict(
             os.environ, {"CARGO_TARGET_DIR": target_text or str(self.target)}
         ), mock.patch.object(measure.subprocess, "run", side_effect=self.stand_in(fail_at)):
             measure.main(argv)
@@ -293,6 +314,25 @@ class LeavesTheTreeAsBuilt(unittest.TestCase):
         self.measure(None)
         self.assertEqual((self.out / "bin" / "alpha-L2").read_bytes(), b"layout 2")
         self.assert_sources_newer_than_the_last_build()
+
+    def test_a_run_on_x86_64_linux_measures_every_layout_1346(self) -> None:
+        # The hosted A/B's runner: rustc links there with its own lld, which takes an order file.
+        self.measure(None, system=("linux", "x86_64"))
+        for name in ("alpha", "beta"):
+            for k in range(3):
+                self.assertEqual((self.out / "bin" / f"{name}-L{k}").read_bytes(), f"layout {k}".encode())
+        self.assert_sources_newer_than_the_last_build()
+
+    def test_a_layout_the_linker_left_unordered_is_refused_in_words_1346(self) -> None:
+        # A linker that ignores the order file relinks layout 0's bytes: the run stops in words.
+        self.relink_unordered = True
+        for system, machine, _ in LINKERS:
+            with self.subTest(system=system):
+                shutil.rmtree(self.out, ignore_errors=True)
+                with self.assertRaises(SystemExit) as raised:
+                    self.measure(None, system=(system, machine))
+                self.assertEqual(str(raised.exception), "measure.py: layout 1 of alpha is layout 0's binary")
+                self.assert_sources_newer_than_the_last_build()
 
     def test_a_failed_run_leaves_the_sources_newer_than_its_last_relink_1346(self) -> None:
         with self.assertRaises(subprocess.CalledProcessError):
@@ -366,16 +406,122 @@ class WrapperArguments(unittest.TestCase):
     """The compiler wrapper adds the order file of the crate compiled, and nothing else."""
 
     def test_the_wrapper_adds_one_order_file_1346(self) -> None:
+        # Once for each linker, the platform the wrapper reads stated.
+        for system, machine, option in LINKERS:
+            with self.subTest(system=system), on(system, machine), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "alpha.order").write_text("main\n", encoding="utf-8")
+                argv = ["rustc", "--crate-name", "alpha", "benches/alpha.rs"]
+                self.assertEqual(
+                    rustc_order.arguments(argv, folder),
+                    [*argv, "-C", f"link-arg=-Wl,{option},{os.path.join(folder, 'alpha.order')}"],
+                )
+                other = ["rustc", "--crate-name", "beta", "benches/beta.rs"]
+                self.assertEqual(rustc_order.arguments(other, folder), other)
+                self.assertEqual(rustc_order.arguments(argv, None), argv)
+
+    def test_the_wrapper_cargo_runs_execs_with_its_platforms_option_1346(self) -> None:
+        # `main`, as cargo calls it, on each linker's platform; another platform is refused.
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "alpha.order").write_text("_main\n", encoding="utf-8")
+            (Path(folder) / "alpha.order").write_text("main\n", encoding="utf-8")
+            order = os.path.join(folder, "alpha.order")
             argv = ["rustc", "--crate-name", "alpha", "benches/alpha.rs"]
+            given = mock.patch.object(sys, "argv", ["rustc_order.py", *argv])
+            env = mock.patch.dict(os.environ, {"BSV_LAYOUT_ORDER_DIR": folder})
+            for system, machine, option in LINKERS:
+                with self.subTest(system=system), on(system, machine), given, env, mock.patch.object(
+                    rustc_order.os, "execvp"
+                ) as execvp:
+                    rustc_order.main()
+                execvp.assert_called_once_with("rustc", [*argv, "-C", f"link-arg=-Wl,{option},{order}"])
+            with on("win32", "amd64"), given, env, mock.patch.object(rustc_order.os, "execvp") as execvp:
+                with self.assertRaises(SystemExit) as raised:
+                    rustc_order.main()
             self.assertEqual(
-                rustc_order.arguments(argv, folder),
-                [*argv, "-C", f"link-arg=-Wl,-order_file,{os.path.join(folder, 'alpha.order')}"],
+                str(raised.exception), "rustc_order.py: no order file is known for the linker of 'win32'"
             )
-            other = ["rustc", "--crate-name", "beta", "benches/beta.rs"]
-            self.assertEqual(rustc_order.arguments(other, folder), other)
-            self.assertEqual(rustc_order.arguments(argv, None), argv)
+            execvp.assert_not_called()
+
+    def test_the_order_file_is_each_linkers_own_option_1346(self) -> None:
+        # ld64 on macOS; on Linux rustc's own lld, whose option is `--symbol-ordering-file`.
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "alpha.order").write_text("main\n", encoding="utf-8")
+            argv = ["rustc", "--crate-name", "alpha", "benches/alpha.rs"]
+            order = os.path.join(folder, "alpha.order")
+            self.assertEqual(
+                rustc_order.arguments(argv, folder, "darwin"),
+                [*argv, "-C", f"link-arg=-Wl,-order_file,{order}"],
+            )
+            for system in ("linux", "linux2"):
+                self.assertEqual(
+                    rustc_order.arguments(argv, folder, system),
+                    [*argv, "-C", f"link-arg=-Wl,--symbol-ordering-file,{order}"],
+                )
+            with self.assertRaises(SystemExit) as raised:
+                rustc_order.arguments(argv, folder, "win32")
+            self.assertEqual(
+                str(raised.exception), "rustc_order.py: no order file is known for the linker of 'win32'"
+            )
+            # A call that is handed no order file runs on any platform as it was given.
+            self.assertEqual(rustc_order.arguments(["rustc", "-vV"], folder, "win32"), ["rustc", "-vV"])
+
+
+class Platforms(unittest.TestCase):
+    """`measure.py` runs where the linker takes an order file: macOS (ld64) and x86_64 Linux
+    (rustc's own lld); every other platform is refused in words before anything is built."""
+
+    def test_macos_and_x86_64_linux_are_admitted_1346(self) -> None:
+        for system, machine in (("darwin", "arm64"), ("darwin", "x86_64"), ("linux", "x86_64"), ("linux", "amd64")):
+            measure.refuse_another_platform(system, machine)
+
+    def test_another_platform_is_refused_in_words_1346(self) -> None:
+        for system, machine in (("linux", "aarch64"), ("win32", "amd64"), ("freebsd14", "amd64")):
+            with self.assertRaises(SystemExit) as raised:
+                measure.refuse_another_platform(system, machine)
+            self.assertEqual(
+                str(raised.exception),
+                "measure.py: the layouts are drawn with a linker's order file, ld64's on macOS or lld's "
+                f"on x86_64 Linux; this is {system} on {machine}",
+            )
+
+
+class TextSymbols(unittest.TestCase):
+    """The order file names each symbol as `nm -n` prints it: Mach-O's names with their leading
+    underscore, ELF's without one, as each linker's order file reads them."""
+
+    def symbols(self, printed: str) -> list[str]:
+        answer = subprocess.CompletedProcess(["nm"], 0, stdout=printed)
+        with mock.patch.object(mkorder.subprocess, "run", return_value=answer) as run:
+            found = mkorder.text_symbols("/t/alpha")
+        self.assertEqual(run.call_args.args[0], ["nm", "-n", "/t/alpha"])
+        return found
+
+    def test_elf_names_are_kept_as_printed_1346(self) -> None:
+        printed = (
+            "                 U memcpy@GLIBC_2.14\n"
+            "                 w __gmon_start__\n"
+            "0000000000004000 T _start\n"
+            "0000000000004030 t deregister_tm_clones\n"
+            "0000000000004100 T main\n"
+            "0000000000004200 t _ZN5alpha4main17h0123456789abcdefE\n"
+            "0000000000005000 R _ZN5alpha5TABLE17h0123456789abcdefE\n"
+            "0000000000006000 d _DYNAMIC\n"
+        )
+        self.assertEqual(
+            self.symbols(printed),
+            ["_start", "deregister_tm_clones", "main", "_ZN5alpha4main17h0123456789abcdefE"],
+        )
+
+    def test_mach_o_names_keep_their_underscore_1346(self) -> None:
+        printed = (
+            "                 U _memcpy\n"
+            "0000000100000460 T __mh_execute_header\n"
+            "0000000100001000 t __ZN5alpha4main17h0123456789abcdefE\n"
+            "0000000100001100 T _main\n"
+        )
+        self.assertEqual(
+            self.symbols(printed),
+            ["__mh_execute_header", "__ZN5alpha4main17h0123456789abcdefE", "_main"],
+        )
 
 
 if __name__ == "__main__":
