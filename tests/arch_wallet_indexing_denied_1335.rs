@@ -7,10 +7,15 @@
 //! attribute itself. Each library file under `src/wallet/` carries
 //! `#![cfg_attr(not(test), deny(clippy::indexing_slicing))]` as an inner
 //! attribute of its own (a parent module's would cover it, but a file moved to
-//! another parent would then lose it unseen), no file re-opens the lint by an
-//! inner `allow`, and every allowance of it is an outer attribute that names
-//! its reason. A file compiled for the unit tests alone is left out: its name
-//! ends in `tests.rs`, or it opens with `#![cfg(test)]`.
+//! another parent would then lose it unseen). A file compiled for the unit
+//! tests alone is left out: its name ends in `tests.rs`, or it opens with
+//! `#![cfg(test)]`.
+//!
+//! An allowance of the lint is not read here: no reading of Rust as text finds
+//! every spelling of one. The Clippy step finds each site that indexes under an
+//! allowance by runs with the lint forced and at `warn`, and
+//! `.github/scripts/indexing_allowed.py` holds those sites to the entries of
+//! `tests/indexing_allowed/wallet.txt`, each with its reason.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 use std::fs;
@@ -48,36 +53,6 @@ fn holds_the_deny(text: &str) -> bool {
         .any(|l| l == DENY)
 }
 
-/// The allowances of the lint in a file: each `allow(` attribute that names
-/// it, read whole across its lines, with whether it is inner.
-fn allowances(text: &str) -> Vec<(bool, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut found = Vec::new();
-    let mut at = 0;
-    while at < lines.len() {
-        let line = lines[at].trim_start();
-        let inner = line.starts_with("#![allow(");
-        if inner || line.starts_with("#[allow(") {
-            let mut body = String::new();
-            let mut end = at;
-            loop {
-                body.push_str(lines[end].trim());
-                body.push(' ');
-                if lines[end].trim_end().ends_with(")]") || end + 1 == lines.len() {
-                    break;
-                }
-                end += 1;
-            }
-            if body.contains("clippy::indexing_slicing") {
-                found.push((inner, body));
-            }
-            at = end;
-        }
-        at += 1;
-    }
-    found
-}
-
 fn wallet_files() -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
     rust_files(
@@ -111,24 +86,6 @@ fn every_wallet_reader_file_denies_indexing_slicing() {
 }
 
 #[test]
-fn no_wallet_file_reopens_the_lint_and_each_allowance_names_its_reason() {
-    for (path, text) in wallet_files() {
-        for (inner, body) in allowances(&text) {
-            assert!(
-                !inner,
-                "{} re-opens the lint for its whole module: {body}",
-                path.display()
-            );
-            assert!(
-                body.contains("reason ="),
-                "{} allows the lint without a reason: {body}",
-                path.display()
-            );
-        }
-    }
-}
-
-#[test]
 fn the_scanner_reads_each_shape_it_judges() {
     assert!(holds_the_deny(&format!(
         "//! A module.\n{DENY}\n\nuse x;\n"
@@ -141,12 +98,6 @@ fn the_scanner_reads_each_shape_it_judges() {
     assert!(!holds_the_deny(
         "#![cfg_attr(not(test), warn(clippy::indexing_slicing))]\n"
     ));
-    let found = allowances(
-        "#![allow(clippy::indexing_slicing)]\n#[allow(\n    clippy::indexing_slicing,\n    reason = \"r\"\n)]\nfn f() {}\n#[allow(clippy::other)]\n",
-    );
-    assert_eq!(found.len(), 2);
-    assert!(found[0].0 && !found[0].1.contains("reason ="));
-    assert!(!found[1].0 && found[1].1.contains("reason ="));
     assert!(is_test_file(Path::new("a/b_tests.rs"), ""));
     assert!(is_test_file(
         Path::new("a/b.rs"),
