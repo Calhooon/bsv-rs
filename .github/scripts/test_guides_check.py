@@ -191,6 +191,15 @@ class ASmallTree(unittest.TestCase):
                          ["docs/CONTRACTS.md:1: `lost.rs`: no such file or folder in the tree",
                           "docs/LAYOUT.md:1: `gone.rs`: no such file or folder in the tree"])
 
+    def test_a_script_tests_row_is_read_and_a_file_beside_its_folder_is_not(self):
+        """The script tests' rows (#1330) were paragraphs of the tests' guide: read as one."""
+        write(self.root, {"tests/script_rows/test_a.md": "`tests/test_a.py` names `gone.rs`.\n",
+                          "tests/script_rows/sub/test_b.md": "`lost.rs`\n",
+                          "tests/script_rows/notes.txt": "`lost.rs`\n",
+                          "tests/test_a.py": "x = 1\n"})
+        self.assertEqual(self.check("See `mod.rs`.\n"),
+                         ["tests/script_rows/test_a.md:1: `gone.rs`: no such file or folder in the tree"])
+
     def test_the_checks_own_tests_supply_no_word(self):
         write(self.root, {".github/scripts/test_guides_check.py": "PlantedOnly = 1\n",
                           ".github/scripts/other.py": "SeenElsewhere = 1\n"})

@@ -1,0 +1,1 @@
+`.github/scripts/test_duplicate_versions.py` holds no Rust binary: the unit tests of `.github/scripts/duplicate_versions.py`, the duplicate dependency versions held to their list (#104), with each way the script's process can end (a new duplicate, a list out of form, `cargo tree` failing or missing, a line that is no package line); run by the `deny` step of `lint`.

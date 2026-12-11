@@ -43,6 +43,20 @@ On a tree `--check` passes the writer is the identity, byte for byte (since
 escaped is text to the reader (`affected_tests.cell_spans`), and a row file is read and
 written as UTF-8 bytes; `test_rows_from_sources.py` holds it, run in the plan step beside
 `--check`.
+
+The tests that are no Rust binary, the Python test files (`test_*.py`, anywhere in the tree),
+have their rows too, one file a test file (#1330): `tests/script_rows/<stem>.md`, one
+paragraph on one line that opens with the test file's path, a row of several files naming
+each in its subject (the words before its first `: `, a bare name read in the opening file's
+folder). `--check` holds the test files EQUAL to the files the rows name
+(`script_row_refusals`): a test file no row names, a row naming no test file, a file named by
+two rows, two test files of one stem (a row is found by its stem), a row file not named by its
+opening file's stem, and the tests' guide naming a script test other than `NAMED_IN_GUIDE`'s
+(or no longer naming one of them) are each refused, so a test's description never grows the
+guide again. The guide's check is one of tokens: it refuses a script test's file name or stem
+as a whole word anywhere in the guide (a code span, a path, plain prose); prose that names no
+test is held by the guide's size ceiling alone (`tests/arch_guides_1331.rs`), and since the
+rows are held equal to the tests, a test loses nothing by having no paragraph there.
 """
 
 import argparse
@@ -58,6 +72,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import affected_tests as affected  # noqa: E402
 import cli_paths  # noqa: E402
+from guides_check import walk  # noqa: E402
 
 # Never named in a row: a change to `src/error*` reaches every target already
 # (`affected_tests.EVERYTHING`), and `util` is crate-private.
@@ -83,6 +98,22 @@ SENTENCE = ("a row names, in its Modules cell, at least the modules its file's s
             "by a `bsv_rs::` path or a crate-root re-export (tests/CLAUDE.md, ## Files)")
 # The rows' folder: one file a row (`nightly_mutants.ROWS_DIR`).
 ROWS = affected.nightly.ROWS_DIR
+# The rows of the tests that are no Rust binary (#1330): one file a test file, named by its
+# stem, its one line a paragraph opening with the file's path.
+SCRIPT_ROWS = "tests/script_rows"
+# A test file that is no Rust binary: a Python test module, by unittest's default pattern.
+SCRIPT_TEST = re.compile(r"test_[A-Za-z0-9_]*\.py")
+# What the tests' guide names as a script test: a file name of that pattern (a glob of one
+# too, `test_proof_*.py`), or a whole word that is a script test's stem, in a code span, a
+# path or plain prose alike.
+GUIDE_SCRIPT_NAME = re.compile(r"(?<![\w*])test_[\w*]*\.py\b")
+GUIDE_SCRIPT_STEM = re.compile(r"\btest_\w+")
+# The script tests the tests' guide names in passing, each with its reason; any other it names
+# is refused (its words belong in its row), and an entry the guide no longer names is refused.
+NAMED_IN_GUIDE = {
+    "test_rows_from_sources.py": "the writer's own tests, named in the guide's paragraph on "
+                                 "the writer (`## Files`, \"A row's modules\")",
+}
 
 
 # The Tests cell (the second): a binary's tests counted from its sources, since the rows
@@ -395,6 +426,91 @@ def form_refusals(root):
     return refusals
 
 
+def script_tests(root):
+    """The tree's script tests, each path (POSIX, relative) by its file name: the files git
+    holds or would add, or every file where `root` is no checkout (`guides_check.walk`)."""
+    return sorted(p.as_posix() for p in walk(root) if SCRIPT_TEST.fullmatch(p.name))
+
+
+def script_row_files(line):
+    """The files a script row names as its own: the code spans of its subject (the words
+    before its first `: `, the whole row when it has none) that are a script test's name, a
+    bare name read in the folder of the row's opening path. Empty when the row opens with no
+    code span."""
+    opening = re.match(r"`([^`]+)`", line)
+    if not opening:
+        return []
+    folder = opening.group(1).rsplit("/", 1)[0] if "/" in opening.group(1) else ""
+    subject = line.split(": ", 1)[0]
+    names = [n for n in re.findall(r"`([^`]+)`", subject) if SCRIPT_TEST.fullmatch(n.rsplit("/", 1)[-1])]
+    return [n if "/" in n or not folder else f"{folder}/{n}" for n in names]
+
+
+def script_row_refusals(root):
+    """The script tests' rows (`SCRIPT_ROWS`) held EQUAL to the tree's script tests: the
+    folder's form (a `<stem>.md` file of one line ending in a newline, opening with a code span
+    naming a script test of its stem), each row's files (`script_row_files`) script tests of the
+    tree, each script test named by exactly one row, no two script tests of one stem, and the
+    tests' guide naming no script test but `NAMED_IN_GUIDE`'s."""
+    refusals, named = [], {}
+    tests = script_tests(root)
+    stems = {}
+    for path in tests:
+        stems.setdefault(Path(path).stem, []).append(path)
+    for stem, paths in sorted(stems.items()):
+        if len(paths) > 1:
+            refusals.append(f"{' and '.join(paths)}: two script tests of the stem `{stem}`; a row "
+                            f"is found by its test's stem ({SCRIPT_ROWS}/{stem}.md): rename one")
+    folder = root / SCRIPT_ROWS
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        where = f"{SCRIPT_ROWS}/{path.name}"
+        if path.suffix != ".md" or not path.is_file():
+            refusals.append(f"{where}: not a row file; the folder holds `<stem>.md` files alone")
+            continue
+        text = read_rows_file(path)
+        files = script_row_files(text)
+        if len(text.splitlines()) != 1 or not text.endswith("\n") or not files:
+            refusals.append(f"{where}: a script test's row is one line, a paragraph opening with "
+                            f"the test file's path (`.github/scripts/<stem>.py` ...), ending in a "
+                            f"newline")
+            continue
+        if Path(files[0]).stem != path.stem:
+            refusals.append(f"{where}: its row opens with `{files[0]}`; a row file is named by its "
+                            f"opening test's stem ({SCRIPT_ROWS}/{Path(files[0]).stem}.md)")
+        for name in files:
+            if name not in tests:
+                refusals.append(f"{where}: its row names `{name}`, which is no script test of the "
+                                f"tree; a row with no test file is removed or renamed with it")
+            named.setdefault(name, []).append(where)
+    for path in tests:
+        rows = named.get(path, [])
+        if not rows:
+            refusals.append(f"{path}: no row in {SCRIPT_ROWS}/ (its row is the one line of "
+                            f"{SCRIPT_ROWS}/{Path(path).stem}.md, opening with `{path}`), and no "
+                            f"paragraph of tests/CLAUDE.md")
+        elif len(rows) > 1:
+            refusals.append(f"{path}: named by {len(rows)} rows, {' and '.join(rows)}; one row a "
+                            f"test file")
+    guide = root / "tests" / "CLAUDE.md"
+    lines = read_rows_file(guide).split("\n") if guide.is_file() else []
+    stems = {Path(p).stem for p in tests}
+    seen = set()
+    for i, line in enumerate(lines):
+        found = set(GUIDE_SCRIPT_NAME.findall(line)) | {
+            f"{word}.py" for word in GUIDE_SCRIPT_STEM.findall(line) if word in stems}
+        found = {name.rsplit("/", 1)[-1] for name in found}
+        seen |= found
+        refusals += [f"tests/CLAUDE.md:{i + 1}: names `{name}`, a script test; a script test's "
+                     f"words are its row ({SCRIPT_ROWS}/<stem>.md), not a paragraph of the guide"
+                     for name in sorted(found - set(NAMED_IN_GUIDE))]
+    held = {Path(p).name for p in tests}
+    if guide.is_file():
+        refusals += [f"{Path(__file__).name}: NAMED_IN_GUIDE lists `{name}`, which tests/CLAUDE.md "
+                     f"no longer names; remove the entry"
+                     for name in sorted((set(NAMED_IN_GUIDE) & held) - seen)]
+    return refusals
+
+
 HEADER = ("| File | Tests | Feature Gate | Modules | Description |\n"
           "| ------ | ------: | ------------- | ------- | ------------- |\n")
 
@@ -413,7 +529,8 @@ def check(root):
     reading = Reading(root)
     rows = reading.tree.rows
     pinned = frozen(root)
-    refusals = form_refusals(root) + doubled_rows(affected.nightly.folder_rows(root))
+    refusals = (form_refusals(root) + doubled_rows(affected.nightly.folder_rows(root))
+                + script_row_refusals(root))
     for binary in reading.tree.binaries:
         if binary not in rows:
             refusals.append(f"tests/{binary}.rs: no row in {ROWS}/ (its row is the one line of "
@@ -471,6 +588,10 @@ def main():
         print(f"{key}: {value}")
     missing = sorted(set(Reading(args.root).tree.binaries) - set(affected.Tree(args.root).rows))
     print(f"binaries without a row (a description is an author's): {len(missing)} {' '.join(missing)}")
+    tests = script_tests(args.root)
+    rowless = [t for t in tests if t not in {n for p in sorted((args.root / SCRIPT_ROWS).glob("*.md"))
+                                             for n in script_row_files(read_rows_file(p))}]
+    print(f"script tests without a row (a description is an author's): {len(rowless)} {' '.join(rowless)}")
     return 0
 
 

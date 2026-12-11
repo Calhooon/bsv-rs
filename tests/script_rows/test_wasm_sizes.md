@@ -1,0 +1,1 @@
+`.github/scripts/test_wasm_sizes.py` holds no Rust binary: the unit tests of `.github/scripts/wasm_sizes.py`, the wasm32 slices' size record (#96): the slice table read, a module measured, a record written; run in the Test Suite's plan step.
