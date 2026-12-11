@@ -3,6 +3,7 @@
 //! (`ts-stack@edf6e03` `IdentityClient.ts:123-147`) and
 //! `assertCanonicalSignedPushDrop` (`ContactsManager.ts:218-241`), the same
 //! five chunks.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::LockingScript;
 
@@ -26,13 +27,15 @@ fn push_opcode(len: usize) -> u8 {
 /// canonical opcode, `OP_2DROP`, and nothing else; `fields` are the two the
 /// decode read.
 pub(super) fn is_canonical_signed_pushdrop(script: &LockingScript, fields: &[Vec<u8>]) -> bool {
-    let chunks = script.chunks();
-    fields.len() == 2
-        && chunks.len() == 5
-        && chunks[0].op == 33
-        && chunks[0].data.as_ref().is_some_and(|d| d.len() == 33)
-        && chunks[1].op == 0xac
-        && chunks[2].op == push_opcode(fields[0].len())
-        && chunks[3].op == push_opcode(fields[1].len())
-        && chunks[4].op == 0x6d
+    let ([data, signature], [key, checksig, data_push, signature_push, drop]) =
+        (fields, script.chunks())
+    else {
+        return false;
+    };
+    key.op == 33
+        && key.data.as_ref().is_some_and(|d| d.len() == 33)
+        && checksig.op == 0xac
+        && data_push.op == push_opcode(data.len())
+        && signature_push.op == push_opcode(signature.len())
+        && drop.op == 0x6d
 }

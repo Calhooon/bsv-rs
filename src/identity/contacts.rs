@@ -2,6 +2,7 @@
 //!
 //! The [`ContactsManager`] provides encrypted storage of contacts using
 //! the wallet's basket system with PushDrop tokens.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::bsv::sighash::{
     parse_transaction, SighashParams, SIGHASH_ALL, SIGHASH_FORKID,
@@ -65,7 +66,9 @@ struct ContactsCache {
 impl ContactsCache {
     /// The first cached contact of the key.
     fn get(&self, identity_key: &str) -> Option<&Contact> {
-        self.index.get(identity_key).map(|&at| &self.contacts[at])
+        self.index
+            .get(identity_key)
+            .and_then(|&at| self.contacts.get(at))
     }
 
     /// The contacts in order.
@@ -76,8 +79,13 @@ impl ContactsCache {
     /// `saveContact`'s write (`:532-534`): the first entry of the key
     /// replaced in place, else the contact appended.
     fn save(&mut self, contact: Contact) {
-        if let Some(&at) = self.index.get(&contact.identity_key) {
-            self.contacts[at] = contact;
+        // Every position the index holds is an entry's.
+        let held = self
+            .index
+            .get(&contact.identity_key)
+            .and_then(|&at| self.contacts.get_mut(at));
+        if let Some(held) = held {
+            *held = contact;
         } else {
             self.index
                 .insert(contact.identity_key.clone(), self.contacts.len());

@@ -19,6 +19,7 @@
 //! admits it: a check here never refuses a definition the reference's client
 //! returns. A definition is returned as its token carries it; nothing here
 //! rewrites a field.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::registry::types::{
     deserialize_wallet_protocol, BasketDefinitionData, BasketQuery, CertificateDefinitionData,
@@ -130,12 +131,23 @@ pub(crate) fn fields_admitted(definition_type: DefinitionType, fields: &[Vec<u8>
     else {
         return false;
     };
-    let common = || text(f[1], 1, 300) && url(f[2]) && text(f[3], 0, MAX_TEXT_BYTES) && url(f[4]);
-    match (definition_type, f.len()) {
-        (DefinitionType::Basket, 6) => text(f[0], 1, 300) && common(),
-        (DefinitionType::Protocol, 6) => protocol_id(f[0]) && common(),
-        (DefinitionType::Certificate, 7) => {
-            text(f[0], 1, 300) && common() && certificate_fields(f[5])
+    let common = |name, icon, description, documentation| {
+        text(name, 1, 300)
+            && url(icon)
+            && text(description, 0, MAX_TEXT_BYTES)
+            && url(documentation)
+    };
+    match (definition_type, f.as_slice()) {
+        (DefinitionType::Basket, &[id, name, icon, description, documentation, _]) => {
+            text(id, 1, 300) && common(name, icon, description, documentation)
+        }
+        (DefinitionType::Protocol, &[id, name, icon, description, documentation, _]) => {
+            protocol_id(id) && common(name, icon, description, documentation)
+        }
+        (DefinitionType::Certificate, &[id, name, icon, description, documentation, fields, _]) => {
+            text(id, 1, 300)
+                && common(name, icon, description, documentation)
+                && certificate_fields(fields)
         }
         _ => false,
     }

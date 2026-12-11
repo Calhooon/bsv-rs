@@ -7,6 +7,7 @@
 //! controller's linked to `anyone`, the controller's signature over the data
 //! fields; refused otherwise in the reference's words, as
 //! `Error::KvStoreError`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::interpreter::validate_tags;
 use crate::primitives::{to_hex, PublicKey};
@@ -85,18 +86,19 @@ fn canonical(script: &LockingScript) -> Result<PushDrop> {
 fn protocol(text: &str) -> Result<Protocol> {
     let parsed: serde_json::Value =
         serde_json::from_str(text).map_err(|e| refused(e.to_string()))?;
-    let pair = parsed
-        .as_array()
-        .filter(|pair| pair.len() == 2)
-        .ok_or_else(|| refused("KVStore protocol ID must contain exactly two fields"))?;
+    let Some([level, name]) = parsed.as_array().map(Vec::as_slice) else {
+        return Err(refused(
+            "KVStore protocol ID must contain exactly two fields",
+        ));
+    };
     // `security !== 0 && security !== 1 && security !== 2` on the number
     // `JSON.parse` read (`:34` at the pin, the head's `:33`): `1.0`, `1e0`
     // and `-0` are the level there, refused after as not canonical JSON
     // (`:96-98`), not as invalid.
-    let level = pair[0]
+    let level = level
         .as_f64()
         .and_then(|level| [0.0, 1.0, 2.0].iter().position(|&l| l == level));
-    let (Some(level), Some(name)) = (level, pair[1].as_str()) else {
+    let (Some(level), Some(name)) = (level, name.as_str()) else {
         return Err(refused("KVStore protocol ID is invalid"));
     };
     if !(5..=400).contains(&name.len()) {
@@ -168,24 +170,29 @@ pub(crate) fn writable(
 /// `decodeAndVerifyKVStoreToken` (`kvStoreTokenValidation.ts:85-119`).
 pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedToken> {
     let token = canonical(script)?;
-    let (data, signature) = token.fields.split_at(token.fields.len() - 1);
-    let protocol_id_text = strict_utf8(&data[0])?;
+    let Some((signature, data)) = token.fields.split_last() else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
+    let [protocol_field, key_field, value_field, controller, ..] = data else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
+    let protocol_id_text = strict_utf8(protocol_field)?;
     let protocol = protocol(&protocol_id_text)?;
-    let key = strict_utf8(&data[1])?;
+    let key = strict_utf8(key_field)?;
     if !(1..=800).contains(&key.len()) {
         return Err(refused("KVStore key has an invalid length"));
     }
-    let value = strict_utf8(&data[2])?;
+    let value = strict_utf8(value_field)?;
     if !(1..=MAX_VALUE_BYTES).contains(&value.len()) {
         return Err(refused("KVStore value has an invalid length"));
     }
-    if data[3].len() != 33 {
+    if controller.len() != 33 {
         return Err(refused("KVStore controller is invalid"));
     }
     // `validateKVStoreController`'s `PublicKey.fromString` (`:76-81`), in
     // `Point.fromDER`'s words where it refuses (a `05` tag among them, #550).
-    let controller_key = PublicKey::from_bytes(&data[3])
-        .map_err(|error| point_message(&data[3]).map_or(error, refused))?;
+    let controller_key = PublicKey::from_bytes(controller)
+        .map_err(|error| point_message(controller).map_or(error, refused))?;
     let tags = read_tags(data)?;
     let counterparty = Counterparty::Other(controller_key);
     let expected =
@@ -198,7 +205,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedT
     let verified = ProtoWallet::anyone()
         .verify_signature(VerifySignatureArgs {
             data: Some(data.concat()),
-            signature: signature[0].clone(),
+            signature: signature.clone(),
             protocol_id: protocol,
             key_id: key.clone(),
             counterparty: Some(counterparty),
@@ -217,7 +224,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedT
         protocol_id_text,
         key,
         value,
-        controller: to_hex(&data[3]),
+        controller: to_hex(controller),
         tags,
     })
 }

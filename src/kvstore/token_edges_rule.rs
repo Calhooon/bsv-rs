@@ -211,7 +211,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "pair",
-        site: "as_array, pair.len() == 2",
+        site: "as_array, the slice pattern [level, name]",
         fields: &["protocol"],
         edges: &[
             Edge::Bound {
@@ -237,7 +237,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "name_type",
-        site: "pair[1].as_str()",
+        site: "name.as_str()",
         fields: &["name"],
         edges: &[Edge::Forms(&["number", "null", "array", "object"])],
     },
@@ -295,7 +295,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "controller_len",
-        site: "data[3].len() != 33",
+        site: "controller.len() != 33",
         fields: &["controller"],
         edges: &[Edge::Bound {
             min: 33,

@@ -1,6 +1,7 @@
 //! `LookupResolver::query`, moved here from `lookup_resolver.rs` with the
 //! ordered lookup beside it (#394): the parent file was over the ratchet's
 //! 800-line bound and could not grow.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{now_ms, LookupResolver};
 use crate::overlay::lookup_limits::{
@@ -327,7 +328,10 @@ impl LookupResolver {
                         // answer in rank order (the reference merges in
                         // completion order, `:1501-1502`).
                         Some((slot, held_disagrees)) if *held_disagrees && !disagrees => {
-                            all_outputs[*slot] = None;
+                            // The slot is a position this loop pushed.
+                            if let Some(held) = all_outputs.get_mut(*slot) {
+                                *held = None;
+                            }
                             *slot = all_outputs.len();
                             *held_disagrees = false;
                             all_outputs.push(Some(output));

@@ -1,4 +1,5 @@
 //! Contact action construction and PushDrop signing, kept separate from cache operations.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::record;
 use super::spend::{self, SpendWords};
 use super::*;
@@ -275,17 +276,18 @@ impl<W: WalletInterface> ContactsManager<W> {
         signing: Protocol,
     ) -> Result<()> {
         let (index, key_id) = found;
-        let source = Self::listed_source(
-            existing,
-            &existing.outputs[index],
-            &self.config.beef_parse_budget,
-        )?;
+        // `find_existing` answered a position of this listing.
+        let listed = existing
+            .outputs
+            .get(index)
+            .ok_or_else(|| Error::IdentityError("Invalid contact lookup result".into()))?;
+        let source = Self::listed_source(existing, listed, &self.config.beef_parse_budget)?;
         let beef = existing.beef.as_deref().unwrap_or_default();
         let instructions = serde_json::json!({ "keyID": key_id }).to_string();
         let args = edit_action(
             "Update Contact",
             "Spend previous contact output",
-            existing.outputs[index].outpoint.clone(),
+            listed.outpoint.clone(),
             beef,
             vec![self.contact_output(contact, lock, tag, &instructions, true)],
         );

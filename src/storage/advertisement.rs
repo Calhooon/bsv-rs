@@ -6,6 +6,7 @@
 //! to 80 bytes, the locking key the host's linked to `anyone`, the host's
 //! signature over the five data fields; refused otherwise in the
 //! reference's words, as `Error::OverlayError`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{PublicKey, Reader};
 use crate::script::templates::pushdrop_position::{canonical_refusal, point_message};
@@ -65,7 +66,7 @@ fn canonical(script: &LockingScript) -> Result<PushDrop> {
 
 /// The host's identity key (`:46-53`).
 fn host_key(field: &[u8]) -> Result<PublicKey> {
-    if field.len() != 33 || !matches!(field[0], 2 | 3) {
+    if field.len() != 33 || !matches!(field.first(), Some(2 | 3)) {
         return Err(refused("UHRP advertisement host identity key is invalid"));
     }
     let key = PublicKey::from_reference_der(field)
@@ -119,19 +120,22 @@ fn positive_compact_size(field: &[u8], name: &str) -> Result<u64> {
 /// `decodeAndVerifyUHRPAdvertisement` (`:37-115`).
 pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<Advertisement> {
     let token = canonical(script)?;
-    let fields = &token.fields;
-    let host = host_key(&fields[0])?;
-    if fields[1].len() != 32 {
+    let [host_field, hash, location_field, expiry, size, signature] = token.fields.as_slice()
+    else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
+    let host = host_key(host_field)?;
+    if hash.len() != 32 {
         return Err(refused("UHRP advertisement hash is invalid"));
     }
-    let hosted_file_location = location(&fields[2])?;
-    let expiry_time = positive_compact_size(&fields[3], "expiry time")?;
-    positive_compact_size(&fields[4], "file size")?;
-    if fields[5].len() < 8 || fields[5].len() > 80 {
+    let hosted_file_location = location(location_field)?;
+    let expiry_time = positive_compact_size(expiry, "expiry time")?;
+    positive_compact_size(size, "file size")?;
+    if signature.len() < 8 || signature.len() > 80 {
         return Err(refused("UHRP advertisement signature is invalid"));
     }
-    let canonical_der = crate::wallet::wire::reference_der(&fields[5]).map_err(refused)?;
-    if canonical_der != fields[5] {
+    let canonical_der = crate::wallet::wire::reference_der(signature).map_err(refused)?;
+    if canonical_der != *signature {
         return Err(refused("UHRP advertisement signature is not canonical"));
     }
     let protocol = Protocol::new(SecurityLevel::Counterparty, "uhrp advertisement");
@@ -144,8 +148,12 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<Advertisement>
     }
     let verified = ProtoWallet::anyone()
         .verify_signature(VerifySignatureArgs {
-            data: Some(fields[..5].concat()),
-            signature: fields[5].clone(),
+            data: Some(
+                [host_field, hash, location_field, expiry, size]
+                    .map(Vec::as_slice)
+                    .concat(),
+            ),
+            signature: signature.clone(),
             protocol_id: protocol,
             key_id: "1".into(),
             counterparty: Some(counterparty),
@@ -161,7 +169,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<Advertisement>
         return Err(refused("UHRP advertisement signature is invalid"));
     }
     Ok(Advertisement {
-        hash: fields[1].clone(),
+        hash: hash.clone(),
         hosted_file_location,
         expiry_time,
     })
@@ -221,5 +229,60 @@ mod tests {
             decode_and_verify(&few).unwrap_err(),
             refused("script.chunks[0].data must have value")
         );
+    }
+
+    /// The signature is read by its length before its DER, 8 to 80 bytes as
+    /// the reference bounds it: a field of 7 or 81 bytes is refused as
+    /// invalid, one of 8 or 80 bytes passes to the canonical DER read.
+    #[test]
+    fn a_signature_of_eight_or_eighty_bytes_passes_the_length_bound() {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/vectors/token_envelope_544.json"))
+                .unwrap();
+        let reference =
+            LockingScript::from_hex(v["storage"]["cases"][0]["locking_script"].as_str().unwrap())
+                .unwrap();
+        let invalid = refused("UHRP advertisement signature is invalid");
+        for (len, by_length) in [(7, true), (8, false), (80, false), (81, true)] {
+            let mut token = PushDrop::decode(&reference).unwrap();
+            token.fields[5] = vec![0; len];
+            let read = decode_and_verify(&token.lock());
+            assert!(read.is_err(), "{len}: {read:?}");
+            assert_eq!(
+                read.as_ref().err() == Some(&invalid),
+                by_length,
+                "{len}: {read:?}"
+            );
+        }
+    }
+
+    /// The host's key is refused as invalid when either half of the
+    /// reference's test fails (`:46-48`): a field of other than 33 bytes
+    /// whose prefix is 2 or 3, and a field of 33 bytes whose prefix is
+    /// neither, each in the same words, before any point is read.
+    #[test]
+    fn a_host_key_of_the_wrong_length_or_prefix_is_refused_as_invalid() {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/vectors/token_envelope_544.json"))
+                .unwrap();
+        let reference =
+            LockingScript::from_hex(v["storage"]["cases"][0]["locking_script"].as_str().unwrap())
+                .unwrap();
+        let host = PushDrop::decode(&reference).unwrap().fields[0].clone();
+        assert_eq!(host.len(), 33);
+        let longer = [host.as_slice(), &[0]].concat();
+        let shorter = host[..32].to_vec();
+        let uncompressed_prefix = [&[4], &host[1..]].concat();
+        let zero_prefix = [&[0], &host[1..]].concat();
+        for field in [longer, shorter, uncompressed_prefix, zero_prefix] {
+            let mut token = PushDrop::decode(&reference).unwrap();
+            token.fields[0] = field.clone();
+            assert_eq!(
+                decode_and_verify(&token.lock()).unwrap_err(),
+                refused("UHRP advertisement host identity key is invalid"),
+                "{}",
+                hex::encode(&field)
+            );
+        }
     }
 }

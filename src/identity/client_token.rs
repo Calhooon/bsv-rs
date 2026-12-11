@@ -8,6 +8,7 @@
 //! wallet's key for counterparty the subject, `verifySignature` as anyone
 //! with counterparty the subject). A token that fails is skipped, as the
 //! reference skips it (`IdentityClient.ts:823`, `identityUtils.ts:555-557`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::IdentityClient;
 use crate::identity::token_envelope::is_canonical_signed_pushdrop;
@@ -29,7 +30,10 @@ impl<W: WalletInterface> IdentityClient<W> {
         token: &PushDrop,
         subject: &PublicKey,
     ) -> bool {
-        if token.fields.len() != 2 || !is_canonical_signed_pushdrop(script, &token.fields) {
+        let [data, signature] = token.fields.as_slice() else {
+            return false;
+        };
+        if !is_canonical_signed_pushdrop(script, &token.fields) {
             return false;
         }
         let (level, name) = (self.config.protocol_id.0, &self.config.protocol_id.1);
@@ -48,8 +52,8 @@ impl<W: WalletInterface> IdentityClient<W> {
         }
         ProtoWallet::anyone()
             .verify_signature(VerifySignatureArgs {
-                data: Some(token.fields[0].clone()),
-                signature: token.fields[1].clone(),
+                data: Some(data.clone()),
+                signature: signature.clone(),
                 protocol_id: protocol,
                 key_id: self.config.key_id.clone(),
                 counterparty: Some(counterparty),

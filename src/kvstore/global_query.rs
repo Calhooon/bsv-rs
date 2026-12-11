@@ -1,5 +1,6 @@
 //! The store's overlay read: the lookup of entries and the history walk of
 //! each entry it answers, moved from `global.rs` for its line ceiling.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::actions;
 use super::GlobalKVStore;
 use crate::kvstore::interpreter::{KVStoreContext, KVStoreInterpreter};
@@ -61,10 +62,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
                 continue;
             };
 
-            let locking_script = match tx.outputs().get(output.output_index as usize) {
-                Some(out) => &out.locking_script,
-                None => continue,
+            let Some(source) = tx.outputs().get(output.output_index as usize) else {
+                continue;
             };
+            let locking_script = &source.locking_script;
 
             // Extract fields for signature verification
             let Some(fields) = KVStoreInterpreter::extract_fields(locking_script) else {
@@ -92,7 +93,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
                 }
                 // Add token data if requested
                 if options.include_token {
-                    let token = entry_token(&tx, &output);
+                    let token = entry_token(&tx, &output, source.satoshis);
                     entry = entry.with_token(token);
                 }
 
@@ -131,20 +132,15 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     }
 }
 
-/// The token of an entry read from an output: its outpoint, its satoshis
-/// and the answer's BEEF. Called only after the caller's
-/// `tx.outputs().get(output.output_index as usize)` answered `Some`, so the
-/// index below is in range.
-fn entry_token(tx: &Transaction, output: &crate::overlay::OutputListItem) -> KVStoreToken {
-    let token = KVStoreToken::new(
-        tx.txid(),
-        output.output_index,
-        tx.outputs()[output.output_index as usize]
-            .satoshis
-            .unwrap_or_default(),
-    )
-    .with_beef(output.beef.clone());
-    token
+/// The token of an entry read from an output: its outpoint, the satoshis
+/// of the output the caller read at that index, and the answer's BEEF.
+fn entry_token(
+    tx: &Transaction,
+    output: &crate::overlay::OutputListItem,
+    satoshis: Option<u64>,
+) -> KVStoreToken {
+    KVStoreToken::new(tx.txid(), output.output_index, satoshis.unwrap_or_default())
+        .with_beef(output.beef.clone())
 }
 
 // =============================================================================

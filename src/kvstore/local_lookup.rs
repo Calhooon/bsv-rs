@@ -1,4 +1,5 @@
 //! Local output enumeration and authentication (TS LocalKVStore.ts:173-370).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::parser_words::{decode_pushdrop, parse_public_key};
 use super::LocalKVStore;
 use crate::primitives::SeededHashSet;
@@ -145,10 +146,14 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
             .last()
             .ok_or_else(|| refused("Wallet returned an invalid KVStore output list"))?;
         let token = decode_pushdrop(&LockingScript::from_binary(&selected.locking_script)?)?;
+        // The script `authenticate_outputs` read as a two-field token.
+        let Some(field) = token.fields.first() else {
+            return Err(refused("Unexpected PushDrop token field count"));
+        };
         let value = if self.config.encrypt {
-            self.decrypt_value(key, &token.fields[0]).await?
+            self.decrypt_value(key, field).await?
         } else {
-            token.fields[0].clone()
+            field.clone()
         };
         if self.config.encrypt && (value.is_empty() || value.len() > MAX_LOCAL_TOKEN_BYTES) {
             return Err(refused("Wallet KVStore plaintext is invalid"));
@@ -215,12 +220,15 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     }
 
     async fn verify_token(&self, key: &str, token: &PushDrop) -> Result<()> {
+        let [data, signature] = token.fields.as_slice() else {
+            return Err(refused("Unexpected PushDrop token field count"));
+        };
         let verified = self
             .wallet
             .verify_signature(
                 VerifySignatureArgs {
-                    data: Some(token.fields[0].clone()),
-                    signature: token.fields[1].clone(),
+                    data: Some(data.clone()),
+                    signature: signature.clone(),
                     protocol_id: self.get_protocol(key),
                     key_id: key.into(),
                     counterparty: Some(Counterparty::Self_),

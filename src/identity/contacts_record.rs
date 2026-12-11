@@ -7,6 +7,7 @@
 //! `metadata` "ex. notes, aliases", `:519-526`); `added_at` stays out of the
 //! token, held beside it in the manager's cache; the three badge fields
 //! are `Contact`'s own, written and read as held (#552).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Contact;
 use crate::primitives::PublicKey;
@@ -242,8 +243,8 @@ pub(super) fn record_of(contact: &Contact) -> Result<ContactRecord> {
         "badgeLabel": contact.badge_label,
         "badgeClickURL": contact.badge_click_url,
     });
-    if let Some(meta) = meta {
-        record["metadata"] = Value::Object(meta);
+    if let (Some(meta), Some(fields)) = (meta, record.as_object_mut()) {
+        fields.insert("metadata".into(), Value::Object(meta));
     }
     validate(&record)
 }

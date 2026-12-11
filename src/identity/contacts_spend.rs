@@ -3,6 +3,7 @@
 //! wallet's transactions read as Atomic BEEF, the one input bound to the
 //! token's outpoint, the signed transaction held to the signable one, the
 //! requested output present once.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use crate::transaction::Transaction;
 use crate::{Error, Result};
 
@@ -116,9 +117,9 @@ pub(in crate::identity) fn template_kept(
     {
         return Err(refused(words.template));
     }
-    for index in 0..signable.inputs().len() {
+    for (index, (expected, actual)) in signable.inputs().iter().zip(signed.inputs()).enumerate() {
         if outpoint_in(signable, index, words)? != outpoint_in(signed, index, words)?
-            || signable.inputs()[index].sequence != signed.inputs()[index].sequence
+            || expected.sequence != actual.sequence
         {
             return Err(refused(words.input));
         }
@@ -193,7 +194,10 @@ pub(super) fn check_signed(
     if find_bound_input(&signed, outpoint)? != input_index {
         return Err(refused(words.moved));
     }
-    let script = signed.inputs()[input_index].unlocking_script.as_ref();
+    let script = signed
+        .inputs()
+        .get(input_index)
+        .and_then(|input| input.unlocking_script.as_ref());
     if script
         .map(crate::script::UnlockingScript::to_binary)
         .as_deref()

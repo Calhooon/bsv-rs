@@ -13,6 +13,7 @@
 //! - Prefix: `0xce00` (2 bytes)
 //! - Payload: SHA-256 hash (32 bytes)
 //! - Checksum: First 4 bytes of SHA256(SHA256(prefix || payload))
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::hash::{sha256, sha256d};
 use crate::primitives::{from_base58, to_base58};
@@ -194,37 +195,31 @@ pub fn get_hash_from_url(url: &str) -> Result<[u8; 32]> {
     let decoded = from_base58(&normalized)?;
 
     // Exact length: 2 (prefix) + 32 (hash) + 4 (checksum) = 38 bytes
-    if decoded.len() != URL_PAYLOAD_LENGTH {
+    let Ok(&[p0, p1, hash @ .., c0, c1, c2, c3]) =
+        <&[u8; URL_PAYLOAD_LENGTH]>::try_from(decoded.as_slice())
+    else {
         return Err(Error::InvalidDataLength {
             expected: URL_PAYLOAD_LENGTH,
             actual: decoded.len(),
         });
-    }
-
-    // Extract components
-    let prefix = &decoded[..2];
-    let hash = &decoded[2..34];
-    let checksum = &decoded[34..38];
+    };
 
     // Verify prefix
+    let prefix = [p0, p1];
     if prefix != UHRP_VERSION_PREFIX {
+        let [e0, e1] = UHRP_VERSION_PREFIX;
         return Err(Error::InvalidBase58(format!(
-            "Bad prefix: expected {:02x}{:02x}, got {:02x}{:02x}",
-            UHRP_VERSION_PREFIX[0], UHRP_VERSION_PREFIX[1], prefix[0], prefix[1]
+            "Bad prefix: expected {e0:02x}{e1:02x}, got {p0:02x}{p1:02x}"
         )));
     }
 
-    // Verify checksum
-    let data_for_checksum = &decoded[..34]; // prefix + hash
-    let expected_checksum = sha256d(data_for_checksum);
-    if checksum != &expected_checksum[..4] {
+    // Verify checksum over the prefix and the hash
+    let expected_checksum = sha256d(&[prefix.as_slice(), &hash].concat());
+    if expected_checksum.first_chunk() != Some(&[c0, c1, c2, c3]) {
         return Err(Error::InvalidChecksum);
     }
 
-    // Extract hash
-    let mut result = [0u8; 32];
-    result.copy_from_slice(hash);
-    Ok(result)
+    Ok(hash)
 }
 
 /// Check if a URL is a valid UHRP URL.
@@ -382,6 +377,36 @@ mod tests {
 
         let result = get_hash_from_url(&url);
         assert!(matches!(result, Err(Error::InvalidChecksum)));
+    }
+
+    /// The UHRP URL reader refuses by its length, then its prefix, then its
+    /// checksum, each refusal in its own words.
+    #[test]
+    fn a_uhrp_url_is_refused_by_length_then_prefix_then_checksum_in_exact_errors() {
+        let hash = sha256(b"test");
+        let short = format!("{}{}", UHRP_PREFIX, to_base58(&[0xce, 0x00, 1]));
+        assert_eq!(
+            get_hash_from_url(&short),
+            Err(Error::InvalidDataLength {
+                expected: 38,
+                actual: 3
+            })
+        );
+        let mut payload = vec![0x00, 0x01];
+        payload.extend_from_slice(&hash);
+        payload.extend_from_slice(&[0, 0, 0, 0]);
+        let url = format!("{}{}", UHRP_PREFIX, to_base58(&payload));
+        assert_eq!(
+            get_hash_from_url(&url),
+            Err(Error::InvalidBase58(
+                "Bad prefix: expected ce00, got 0001".into()
+            ))
+        );
+        let mut payload = UHRP_VERSION_PREFIX.to_vec();
+        payload.extend_from_slice(&hash);
+        payload.extend_from_slice(&[0, 0, 0, 0]);
+        let url = format!("{}{}", UHRP_PREFIX, to_base58(&payload));
+        assert_eq!(get_hash_from_url(&url), Err(Error::InvalidChecksum));
     }
 
     #[test]

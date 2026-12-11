@@ -3,6 +3,7 @@
 //! Extracts key-value data from transaction outputs to build
 //! the history of an entry. Supports five fields without tags and six with
 //! tags, including the final signature in either format.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{to_hex, PublicKey};
 use crate::script::templates::PushDrop;
@@ -286,7 +287,9 @@ impl KVStoreInterpreter {
             KvProtocolFields::MIN_FIELDS_NEW => true,
             _ => return None,
         };
-        let tags = has_tags.then(|| pushdrop.fields[KvProtocolFields::TAGS].clone());
+        let tags = has_tags
+            .then(|| pushdrop.fields.get(KvProtocolFields::TAGS).cloned())
+            .flatten();
         if tags
             .as_deref()
             .is_some_and(|bytes| parse_tags(bytes).is_none())
