@@ -68,6 +68,8 @@ fn release_calls(release: &str) -> Vec<String> {
     block(release, "jobs")
         .iter()
         .filter_map(|(_, lines)| field(lines, "uses"))
+        // the call's comment (a zizmor suppression with its reason, #1340) set aside, as YAML does
+        .map(|uses| uses.split_once(" #").map_or(uses, |(value, _)| value))
         .filter_map(|uses| uses.strip_prefix("./.github/workflows/"))
         .map(str::to_owned)
         .collect()
@@ -92,6 +94,8 @@ fn dispatch_calls(text: &str) -> Vec<String> {
             })
         })
         .filter_map(|(_, lines)| field(lines, "uses"))
+        // the call's comment (a zizmor suppression with its reason, #1340) set aside, as YAML does
+        .map(|uses| uses.split_once(" #").map_or(uses, |(value, _)| value))
         .filter_map(|uses| uses.strip_prefix("./.github/workflows/"))
         .map(str::to_owned)
         .collect()
@@ -502,7 +506,7 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         ("release", "  docs:\n", "  extra:\n    uses: ./.github/workflows/front-pages.yml\n  docs:\n", "where a tag's run calls"),
         // the chain's two links (#99): docs.yml no longer calls release-checks.yml on a
         // dispatch, and weekly.yml no longer dispatches docs.yml
-        ("docs", "    if: github.event_name == 'workflow_dispatch'\n    uses: ./.github/workflows/release-checks.yml\n", "    if: github.event_name == 'workflow_call'\n    uses: ./.github/workflows/release-checks.yml\n", "where a tag's run calls"),
+        ("docs", "    if: github.event_name == 'workflow_dispatch'\n    uses: ./.github/workflows/release-checks.yml", "    if: github.event_name == 'workflow_call'\n    uses: ./.github/workflows/release-checks.yml", "where a tag's run calls"),
         ("weekly", "gh workflow run docs.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "echo docs.yml", "where a tag's run calls"),
         ("releasing", "A prerelease's witness is all six", "A prerelease's witness is", "does not name `witness is all six`"),
         ("releasing", "\n\n   A prerelease's witness is all six", "\n\n15. A step between.\n\n   A prerelease's witness is all six", "does not name `weekly.yml`"),

@@ -271,6 +271,14 @@ needs = [
 ]
 
 [[gate]]
+name = "zizmor"
+job = "checks"
+step = "zizmor"
+cargo = false
+source = "ci"
+needs = ["venv zizmor .github/zizmor-requirements.txt"]
+
+[[gate]]
 name = "vectors"
 job = "checks"
 step = "vectors"

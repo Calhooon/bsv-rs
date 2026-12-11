@@ -309,12 +309,17 @@ front-pages (`.github/scripts/test_front_pages.py` and `test_changelog_breaks.py
 its harness, `.github/scripts/test_sibling_*.py`), workflows (#1340: actionlint with
 shellcheck reading every `run:` block, the same shellcheck over the repository's own
 shell scripts, every tracked shell file one of the paths it names, every action
-pinned by a full commit id, and zizmor with the five audits of `ZIZMOR_AUDITS` adopted (a
-checkout that persists its credentials, a workflow with no `concurrency:`, what a workflow
-grants to all its jobs, `write-all` and permissions left to the default, an expression
-expanded inside a `run:` block, and a permission but `contents: read` with no comment saying
-what needs it); the first and the third are also held for every workflow, the judge's two
-among them, by
+pinned by a full commit id, zizmor installed with its wheel's hash required, and the files
+zizmor names as read compared with the files git tracks under `.github/workflows` and
+`.github/actions`, one set equal to the other), zizmor (#1340: the scanner over every
+workflow, the judge's two among them, in a step whose `run:` is its one command, so a
+finding of any audit or a workflow the tool cannot read fails the step by the tool's own
+exit status; the whole text of that step and of `workflows` is held equal to a pinned text
+by `tests/arch_ci_zizmor_step_1340.rs`, with the shell the step runs under and the form of
+every tracked file of the two folders; each suppression is a row of
+`tests/arch_ci_lines.rs` with its reason, standing only on the line that reason describes;
+a checkout that persists its credentials and what a workflow grants to all its jobs are
+also held for every workflow by
 `no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340`), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, landing commit (a group of `main`'s merge
 queue held to one commit, `.github/scripts/landing_commit.py`), Documentation,
@@ -330,7 +335,11 @@ events. The guard refuses, naming the job and the gate:
   `secrets`, and in `checks` `package size`, also on a docs-only plan:
   `${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}`);
 - a gate that prints no `PASS <gate>` or `FAIL <gate>` line of its own (its
-  exit trap);
+  exit trap), but `zizmor` in `checks`, whose `run:` is the scanner's one
+  command and prints no such line: its exit status is the step's, and its
+  whole text is held equal to a pinned text by
+  `tests/arch_ci_zizmor_step_1340.rs`, so a trap there would be a text that
+  is not the pinned one;
 - a last step that is not `Every gate passed` on `!cancelled()`, does not
   judge every gate's outcome, or does not fail naming the gates that did not
   pass;

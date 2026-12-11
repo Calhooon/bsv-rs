@@ -455,7 +455,7 @@ fn owed(tree: &Tree, target: &str, scope: &str) -> Vec<Wanted> {
     out
 }
 
-const CI_GRANT: &str = "    uses: ./.github/workflows/ci.yml
+const CI_GRANT: &str = "    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     secrets:
       DEPENDENTS_READ_TOKEN: ${{ secrets.DEPENDENTS_READ_TOKEN }}
     # ci.yml's Test Suite asks pull-requests: read for its label read (#667); a called job asking

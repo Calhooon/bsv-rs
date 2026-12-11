@@ -194,7 +194,7 @@ jobs:
           token: ${{ matrix.private && secrets.DEPENDENTS_READ_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -277,7 +277,7 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/semver-target" >> "$GITHUB_ENV"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
-      - name: Install the Rust version supported by the pinned semver tool
+      - name: Install the Rust version supported by the pinned semver tool # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -455,7 +455,7 @@ jobs:
           key: semver-checks-0.51.0-rust-1.95.0-${{ runner.os }}-${{ runner.arch }}
           lookup-only: true
 
-      - name: Install the Rust version supported by the pinned semver tool
+      - name: Install the Rust version supported by the pinned semver tool # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.semver-tool.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -632,7 +632,7 @@ jobs:
             python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
           fi
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.build == 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -820,14 +820,14 @@ jobs:
 
       # ratchet's diagnostics are compiler-version dependent; it keeps the baseline's toolchain.
       # The stable toolchain is installed after it, so it is the default every other gate runs
-      - name: Install the measurement toolchain
+      - name: Install the measurement toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: "1.95.0"
           components: clippy, rustfmt
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -1113,14 +1113,14 @@ jobs:
 
       # the probe's compiler for the wasm32 (combined) step; the stable toolchain is installed
       # after it, so it is the default every other gate runs
-      - name: Install the probe's toolchain
+      - name: Install the probe's toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ env.PROBE_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -1199,19 +1199,22 @@ jobs:
       # tracked shell file is one of the two paths it names, tests/arch_ci_lines.rs); and every
       # `uses:` of every workflow pinned by a full commit id with its version beside it; and
       # zizmor 1.33.1, the workflow security scanner, the wheel .github/zizmor-requirements.txt
-      # pins by its sha256, offline, with five of its audits adopted, the five
-      # ZIZMOR_AUDITS names: excessive-permissions (what a workflow grants to all its jobs,
-      # write-all and permissions left to the default), artipacked (a checkout that persists
-      # its credentials), template-injection (an expression expanded inside a `run:` block, read
-      # instead from the step's `env:`), concurrency-limits (a workflow with no `concurrency:`)
-      # and undocumented-permissions (a permission with no comment saying what needs it). A
-      # finding of any fails the step; a suppression is a
-      # `# zizmor: ignore[<audit>]` comment on its line with its reason, and a row of the set
-      # tests/arch_ci_lines.rs pins, naming its file, its audit and its reason. The node oracle
-      # judge's two workflows (sibling-run.yml, sibling-judge.yml) are not read by zizmor: a
-      # pull request changes at most one of the judge's files, the pin and the crate
-      # (.github/scripts/sibling_judge.py), so the judge's two workflows change in a pull
-      # request of their own. A few seconds beside the build the cache holds.
+      # pins by its sha256, offline, under its pedantic persona, over every workflow, the node
+      # oracle judge's two among them. The two steps share the scanner's work. This step
+      # installs the tool and runs it once under --no-exit-codes to hold what it reads, so a
+      # finding does not fail this step. The step after this one, `zizmor`, whose `run:` is the
+      # tool's one command, is the verdict: a finding of any audit fails it, by the tool's own
+      # exit status, and so does a workflow the tool cannot read (--strict-collection: without
+      # the flag the tool warns, skips the file and exits 0). A finding that stands is
+      # suppressed by a `# zizmor: ignore[<audit>]` comment on its line with its reason, and a
+      # row of the set tests/arch_ci_lines.rs pins, naming its file, its audit and its reason.
+      # A workflow a .gitignore names is read with the others (--collect=all: without it the
+      # tool leaves the file out and exits 0). The audits that ask the network are not run.
+      # What this step holds of the reading: the files the tool names as read (the `completed
+      # <path>` lines of its log, one a file) are the files git tracks under .github/workflows
+      # and .github/actions, one set equal to the other, so a workflow the tool does not collect is a failure here and never a pass
+      # there. The whole text of both steps is pinned by tests/arch_ci_zizmor_step_1340.rs. A
+      # few seconds beside the build the cache holds.
       - name: workflows
         id: workflows
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1220,7 +1223,6 @@ jobs:
           ACTIONLINT_SHA256: 454800bd4f854592bcfe79b161f71d56e35940eb7016e48a26dd356adc9d400a
           SHELLCHECK_VERSION: 0.11.0
           SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
-          ZIZMOR_AUDITS: artipacked concurrency-limits excessive-permissions template-injection undocumented-permissions
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS workflows"; else echo "FAIL workflows"; fi' EXIT
           set -euo pipefail
@@ -1242,20 +1244,24 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/zizmor"
           "$RUNNER_TEMP/zizmor/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/zizmor-requirements.txt
-          zizmor_inputs=()
-          for workflow in .github/workflows/*.yml; do
-            case "$workflow" in
-              .github/workflows/sibling-run.yml | .github/workflows/sibling-judge.yml) ;;
-              *) zizmor_inputs+=("$workflow") ;;
-            esac
-          done
-          "$RUNNER_TEMP/zizmor/bin/zizmor" --no-config --offline --persona pedantic --no-exit-codes --format json "${zizmor_inputs[@]}" > "$RUNNER_TEMP/zizmor.json"
-          jq -r --arg audits "$ZIZMOR_AUDITS" '($audits | split(" ")) as $adopted | .[] | select(.ident | IN($adopted[])) | .ident as $audit | .locations[] | select(.symbolic.kind == "Primary") | "\(.symbolic.key.Local.verbatim_path):\(.concrete.location.start_point.row + 1): \($audit): \(.symbolic.annotation)"' "$RUNNER_TEMP/zizmor.json" > "$RUNNER_TEMP/zizmor-adopted.txt"
-          if [ -s "$RUNNER_TEMP/zizmor-adopted.txt" ]; then
-            cat "$RUNNER_TEMP/zizmor-adopted.txt"
-            echo "::error::zizmor reports the findings above under its adopted audits (${ZIZMOR_AUDITS})"
+          git ls-files .github/workflows .github/actions | LC_ALL=C sort > "$RUNNER_TEMP/workflows-tracked.txt"
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --no-exit-codes --color never --no-progress --no-config --offline --persona pedantic --strict-collection --collect=all .github/workflows 2>&1 >/dev/null | sed -n 's/^.* completed //p' | LC_ALL=C sort > "$RUNNER_TEMP/workflows-read.txt"
+          if ! diff "$RUNNER_TEMP/workflows-tracked.txt" "$RUNNER_TEMP/workflows-read.txt"; then
+            echo "::error::the files zizmor read (>) are not the files git tracks under .github/workflows and .github/actions (<)"
             exit 1
           fi
+
+      # zizmor's verdict (#1340): the step is its one command, so the command's exit status is
+      # the step's. The runner runs a `run:` block with no `shell:` as `bash -e {0}` (GitHub's
+      # workflow syntax page, `jobs.<job_id>.steps[*].shell`), and a script of one command ends
+      # with that command's status. No `defaults:` of the workflow or of this job names another
+      # shell, and no key of the job passes a failed step. The step's whole text is pinned, so
+      # a line more, a pipe, a condition, an environment or another shell is a change of the pin.
+      - name: zizmor
+        id: zizmor
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --no-config --offline --persona pedantic --strict-collection --collect=all .github/workflows
 
       # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
       # ts-stack corpus and the node's own fixtures
@@ -1429,6 +1435,7 @@ jobs:
             ${{ steps.front-pages.outcome }} front-pages
             ${{ steps.judge-tests.outcome }} judge-tests
             ${{ steps.workflows.outcome }} workflows
+            ${{ steps.zizmor.outcome }} zizmor
             ${{ steps.vectors.outcome }} vectors
             ${{ steps.fixtures.outcome }} fixtures
             ${{ steps.front-page.outcome }} front page
@@ -1534,7 +1541,7 @@ jobs:
             /corpus/tx/
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.95.0

@@ -1292,7 +1292,9 @@ fn the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push() {
             );
         }
         assert!(
-            release.contains(&format!("uses: ./.github/workflows/{file}.yml\n")),
+            release.contains(&format!(
+                "uses: ./.github/workflows/{file}.yml # zizmor: ignore[self-repository] "
+            )),
             "release.yml does not call {file}.yml"
         );
     }
@@ -1948,7 +1950,7 @@ const SIBLING_JOB: &str = r##"  sibling:
             /corpus/tx/
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: 1.95.0

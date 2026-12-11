@@ -50,7 +50,7 @@ const JOB: &str = "  doc-error-numbers:
         with:
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@PINNED_COMMIT
         with:
           toolchain: ${{ env.DOC_TOOLCHAIN }}

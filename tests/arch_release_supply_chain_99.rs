@@ -551,7 +551,10 @@ fn publish_errors(text: &str) -> Vec<String> {
         return vec!["release.yml: no `publish` job".to_owned()];
     };
     let waits = needs(job);
-    if !has(text, "uses: ./.github/workflows/release-checks.yml")
+    if !has(
+        text,
+        "uses: ./.github/workflows/release-checks.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads",
+    )
         || !has(text, "tag: ${{ github.ref_name }}")
         || !self::job(text, "checks").is_some_and(|c| needs(c) == ["version"])
     {
@@ -821,8 +824,8 @@ fn the_publish_ships_the_signed_bytes_and_reads_them_back_99() {
     for (from, to, needle) in [
         (", checks, attest]\n", "]\n", "does not wait for `attest`"),
         (
-            "    uses: ./.github/workflows/release-checks.yml\n",
-            "    uses: ./.github/workflows/docs.yml\n",
+            "    uses: ./.github/workflows/release-checks.yml #",
+            "    uses: ./.github/workflows/docs.yml #",
             "release-checks.yml is not called",
         ),
         (
