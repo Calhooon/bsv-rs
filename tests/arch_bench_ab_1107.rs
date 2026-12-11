@@ -13,13 +13,17 @@
 //!   over 50 ns in both; the tool's exit 5 (rows over +5% in both and not over 50 ns in both,
 //!   which a hosted runner cannot resolve) alone becomes the output `unresolved`, and the
 //!   `resolution` job runs, green, only where the gate succeeded and no row is unresolved;
+//! - since #1346 a row of that class that is under 1000 ns on both sides of both attempts and
+//!   that the counts hold is no unresolved row: the tool names it `READ BY ITS COUNTS`, the
+//!   run's summary carries its line and its count, and the instructions and heap counts of
+//!   `speed-stage1.yml` judge it (`counts_refusals`);
 //! - the record comparison is the `baseline` job's, run only where the runner has an entry; on
 //!   any other runner it is skipped, its name carrying the runner's key, and no line of the
 //!   workflow turns the tool's exit 3 into a success.
 //!
 //! The tool's verdicts (median, threshold, two attempts, both sides slowed alike) are pinned by
 //! `tools/bench-compare`'s own tests (`src/tests.rs`, `src/memory_tests.rs`, `src/only_tests.rs`,
-//! `src/layouts_tests.rs`, `tests/ab.rs`, `tests/from_run.rs`, `tests/layouts.rs`,
+//! `src/layouts_tests.rs`, `src/counts_tests.rs`, `tests/ab.rs`, `tests/from_run.rs`, `tests/layouts.rs`,
 //! `tests/builds.rs`, `tests/measure_cargo_args.rs`, `tests/memory_line.rs`, `tests/only.rs`,
 //! `tests/path_to_write.rs`, `tests/summary.rs`),
 //! which `bench.yml` runs
@@ -339,7 +343,8 @@ fn summary_refusals(gate: &str) -> Vec<String> {
         Some(s) => {
             for needle in [
                 "if: ${{ !cancelled() && inputs.bench_baseline_record != true }}\n",
-                "line = f\"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved)\"",
+                "counts = re.search(r\"(\\d+) rows over in both; (\\d+) rows unresolved; (\\d+) rows read by their counts\", two or \"\")",
+                "line = f\"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved; {counts[3]} read by their counts)\"",
                 "line = \"A/B: PASS (0 rows over in attempt 1; 0 unresolved)\"",
                 "line = \"A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)\"",
                 "GITHUB_STEP_SUMMARY",
@@ -1678,4 +1683,144 @@ fn aa_refusals(doc: &str) -> Vec<String> {
         }
     }
     errors
+}
+
+/// The summary's row lines of attempt 2: a regression, an unresolved row, a row read by its
+/// counts and a memory row that is not flat.
+const SUMMARY_ROWS: &str = "          awk '/^(REGRESSION|UNRESOLVED|READ BY ITS COUNTS|NOT FLAT) /' \"$RESULTS/ab2.out\" >> \"$GITHUB_STEP_SUMMARY\"\n";
+/// The time floor, derived from the rule's two bars and written nowhere as a number.
+const TIME_FLOOR: &str = "pub(crate) const TIME_FLOOR_NS: f64 = FLOOR_NS / MARGIN;\n";
+/// The benches the tool holds as read by no count.
+const NOT_COUNTED: &str = "pub(crate) const NOT_COUNTED: [&str; 1] = [HOSTED_SKIP];\n";
+/// The floor of change takes its rows before the counts take theirs.
+const FLOOR_FIRST: &str = "        .partition(|id| over_one[**id].over_floor() && over_two[**id].over_floor());\n    let (by_counts, unresolved): (Vec<&String>, Vec<&String>) = rest\n        .into_iter()\n        .partition(|id| counts::judges(id, &over_one[*id], &over_two[*id]));\n";
+
+/// The quoted names a list opens with, one a line, from the line `open` to the next line
+/// that closes it.
+fn listed<'a>(text: &'a str, open: &str) -> Vec<&'a str> {
+    text.split_once(open)
+        .map(|(_, rest)| {
+            rest.lines()
+                .take_while(|line| !matches!(line.trim(), "}" | "];"))
+                .filter_map(|line| line.trim().strip_prefix('"')?.split('"').next())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What #1346's counts rule rests on, read from the tool, the counts' script and the
+/// workflow: the time floor is the floor of change over the share; a regression is taken out
+/// before the counts read a row; the benches the tool holds as not counted are the benches of
+/// its inventory that the counts' script excludes; and the run's summary carries each row
+/// read by its counts.
+fn counts_refusals(tool: &str, counts: &str, stage1: &str, bench: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    if !counts.contains(TIME_FLOOR) || counts.matches("TIME_FLOOR_NS: f64").count() != 1 {
+        errors.push("the time floor must be the floor of change over the share".into());
+    }
+    if !tool.contains(FLOOR_FIRST) || tool.matches("counts::judges(").count() != 1 {
+        errors.push(
+            "a row over the floor of change in both attempts must be taken before the counts read one"
+                .into(),
+        );
+    }
+    let benches = listed(tool, "const BENCHES: [&str; 11] = [\n");
+    let excluded = listed(stage1, "\nEXCLUDED = {\n");
+    let skip = tool
+        .split_once("const HOSTED_SKIP: &str = \"")
+        .and_then(|(_, rest)| rest.split('"').next());
+    let uncounted: Vec<&str> = benches
+        .iter()
+        .copied()
+        .filter(|b| excluded.contains(b))
+        .collect();
+    if benches.len() != 11
+        || excluded.is_empty()
+        || !counts.contains(NOT_COUNTED)
+        || skip.is_none_or(|skip| uncounted != [skip])
+    {
+        errors.push(format!(
+            "the tool's not counted benches must be the benches of its inventory the counts exclude: {uncounted:?}"
+        ));
+    }
+    match job(bench, "benchmarks").and_then(|gate| step(gate, ATTEMPT_2)) {
+        Some(s) if s.contains(SUMMARY_ROWS) => {}
+        _ => errors.push("attempt 2 must put each row read by its counts in the summary".into()),
+    }
+    errors
+}
+
+#[test]
+fn a_short_row_is_read_by_its_counts_and_the_summary_names_it_1346() {
+    let tool = read("tools/bench-compare/src/main.rs");
+    let counts = read("tools/bench-compare/src/counts.rs");
+    let stage1 = read(".github/scripts/speed_stage1.py");
+    let bench = read(".github/workflows/bench.yml");
+    let errors = counts_refusals(&tool, &counts, &stage1, &bench);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+
+    let planted = |text: &str, from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    // The floor set by hand.
+    let by_hand = planted(
+        &counts,
+        TIME_FLOOR,
+        "pub(crate) const TIME_FLOOR_NS: f64 = 5000.0;\n",
+    );
+    // The counts reading a row before the floor of change has taken the regressions.
+    let counts_first = planted(
+        &tool,
+        ".partition(|id| over_one[**id].over_floor() && over_two[**id].over_floor());",
+        ".partition(|id| !counts::judges(id, &over_one[**id], &over_two[**id]) && over_one[**id].over_floor() && over_two[**id].over_floor());",
+    );
+    // A bench the counts' script stops reading, and one it reads again, the tool's list as it was.
+    let one_more = planted(
+        &stage1,
+        "\nEXCLUDED = {\n",
+        "\nEXCLUDED = {\n    \"wire_codec\": \"planted\",\n",
+    );
+    let one_fewer = planted(&stage1, "    \"numbers_large\": ", "    \"numbers_huge\": ");
+    // The tool's list emptied.
+    let none = planted(
+        &counts,
+        NOT_COUNTED,
+        "pub(crate) const NOT_COUNTED: [&str; 0] = [];\n",
+    );
+    // The summary without the rows read by their counts.
+    let silent = planted(
+        &bench,
+        "REGRESSION|UNRESOLVED|READ BY ITS COUNTS|NOT FLAT",
+        "REGRESSION|UNRESOLVED|NOT FLAT",
+    );
+    for (errors, needle) in [
+        (
+            counts_refusals(&tool, &by_hand, &stage1, &bench),
+            "the floor of change over the share",
+        ),
+        (
+            counts_refusals(&counts_first, &counts, &stage1, &bench),
+            "taken before the counts read one",
+        ),
+        (
+            counts_refusals(&tool, &counts, &one_more, &bench),
+            "the counts exclude",
+        ),
+        (
+            counts_refusals(&tool, &counts, &one_fewer, &bench),
+            "the counts exclude",
+        ),
+        (
+            counts_refusals(&tool, &none, &stage1, &bench),
+            "the counts exclude",
+        ),
+        (
+            counts_refusals(&tool, &counts, &stage1, &silent),
+            "in the summary",
+        ),
+    ] {
+        assert_eq!(errors.len(), 1, "{needle}: {errors:?}");
+        assert!(errors[0].contains(needle), "{needle}: {errors:?}");
+    }
 }

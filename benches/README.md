@@ -257,7 +257,12 @@ row over +5% in one alone is printed `NOISE` and passes. A row over +5% in
 both attempts and not over 50 ns in both is printed
 `UNRESOLVED <row>: +a% (+x ns) then +b% (+y ns); ...` and, with no
 regression, the tool exits 5: not a pass and not a regression. Each attempt's
-table marks such a row `OVER <50 ns`. The base and the head of every attempt must be
+table marks such a row `OVER <50 ns`. Such a row that is under 1000 ns on both
+sides of both attempts, and that the counts hold a row of, is printed
+`READ BY ITS COUNTS <row>: +a% (+x ns) then +b% (+y ns); ...` in place of
+`UNRESOLVED`, counted apart in the verdict's line (`<n> rows read by their
+counts`) and no part of the verdict or the exit (#1346; the rule and its two
+limits follow "To read an `UNRESOLVED` row" below). The base and the head of every attempt must be
 one machine, with one settings block, or exit 2.
 
 One row, or a few, can be measured alone (#1183): `--measure --only <id>`,
@@ -355,12 +360,35 @@ change of an unchanged row under a microsecond was 42.3 ns in one attempt and
 29.2 ns in both; at 50 ns no row of the run is over in both, and the expected
 count by the same reckoning is 0. So the gate fails any row of a microsecond or
 more at +5% and a smaller row once it slows by 50 ns (a 100 ns row at +50%, a
-550 ns row at +9.1%), and names, never passes, a smaller row between the two.
+550 ns row at +9.1%), and names a smaller row between the two: as
+`READ BY ITS COUNTS`, no part of the verdict, so the run may pass beside it,
+where the row is under 1000 ns on both sides of both attempts and the counts
+hold it (#1346, below), and as `UNRESOLVED`, never a pass, otherwise.
 To read an `UNRESOLVED` row: its four numbers are the two attempts' changes;
 read the two commits' counts by `speed-stage1.yml`, the judge of a speed change
 and of a release (`docs/SPEED-LOOP.md`, "The rule"; #1348), and, where a timing
 is wanted as a confirmation, time that row on the quiet host (the entry below),
 where a build's repeats agree to under 1% on most rows.
+A row read by its counts (#1346): six A against A runs of this check, two
+trees of one code, left rows over +5% in both attempts and under 50 ns in
+both in four of them, on three processor models, the last at the least of
+three link layouts (`docs/SPEED-LOOP.md`, "The timing record, A against A");
+none of those rows held a median over 676.09 ns. A shared runner does not time
+a row that short to one part in twenty, and its instructions and heap counts
+are exact on every runner, so the tool leaves such a row to them: a row of the
+unresolved class whose base and head medians are under 1000 ns in both
+attempts is `READ BY ITS COUNTS`. The 1000 ns is the floor of change over the
+share (50 ns over 5%, `counts::TIME_FLOOR_NS`), the time from which 5% of a
+row is over 50 ns and the class cannot occur, never a number set beside them.
+Two limits: a row over +5% and over 50 ns in both attempts is a `REGRESSION`
+whatever its time and its counts (a cache or a layout effect moves no count,
+so equal counts never clear a timing two attempts agree on), and a row of a
+bench the counts read no row of (`numbers_large`, `counts::NOT_COUNTED`, held
+to `speed_stage1.py`'s `EXCLUDED` by `tests/arch_bench_ab_1107.rs` on its text
+and by `test_speed_stage1.py`'s `TimingToolNotCounted` on its value) stays
+`UNRESOLVED`. The run's summary lists each such row under the verdict. What
+the rule leaves is `docs/SPEED-LOOP.md`'s, "A row read by its counts": a short
+row slower by under 50 ns with equal counts passes this comparison.
 In CI the job's warning gives the count, the run's summary lists the rows,
 and the `A/B every row resolved` job is skipped (never green); it runs, green,
 only where the gate succeeded and no row is unresolved; a pass that set rows
@@ -845,7 +873,7 @@ measuring run checks it is outside the checkout); a hosted runner sets none of `
 `CARGO_TARGET_DIR` or `TMPDIR` for that job, so until it named one the job ended
 at once, exit 2, and compared nothing. The run's summary says each comparison
 in one line, so a red run names which of its two failed:
-`A/B: PASS | FAIL | UNRESOLVED (<n> rows over in both attempts; <n> unresolved)`
+`A/B: PASS | FAIL | UNRESOLVED (<n> rows over in both attempts; <n> unresolved; <n> read by their counts)`
 (`A/B: PASS (0 rows over in attempt 1; 0 unresolved)` where attempt 1 alone ran,
 `A/B: TOOLING FAILURE` where no attempt reached a verdict, a step that failed
 before attempt 1 included) and
@@ -1013,7 +1041,7 @@ records both number benches, so its `--record` takes no `--skip`.
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has one hundred and two tests, run by `bench.yml` and, since
+`tools/bench-compare` has one hundred and twenty-one tests, run by `bench.yml` and, since
 #1247, by the `lint` job of `ci.yml` on every pull request. Four
 (`src/numbers_tests.rs`) hold the number benches (#514): their rows by name,
 a run holding every row of a bench or none, a large row's ten samples, the
@@ -1030,10 +1058,18 @@ under `--ab`. Twenty-six (`src/tests.rs`) judge a
 fixture built in the test and never open `benches/baseline.json`; three of
 them hold the 50 ns floor (#1107's reopening): the red run's two tables
 (`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
-`tests/fixtures/ab_tables_from_log.py`) answer unresolved, slowdowns planted
+`tests/fixtures/ab_tables_from_log.py`) are read by their counts and never
+failed (#1346; unresolved until then), slowdowns planted
 on those tables (a 550 ns row at +20%, a 78 ns row at +80%, rows of 1.6 us,
 37 us and over 1 ms at +6%) fail, and the floor's boundary holds on both
-sides; seven of
+sides, on a row the counts do not hold and on one they hold; seven
+(`src/counts_tests.rs`) hold the counts' rule (#1346): the time floor is the
+floor of change over the share, the counts hold every row but the large number
+bench's, run 48725985010's two rows at its medians are read by their counts,
+the same medians on a row the counts do not hold stay unresolved, a row with a
+median at or over 1000 ns on any side stays unresolved, a short row over both
+bars in both attempts is a regression whatever its counts, and the line's
+words; seven of
 them hold the A/B (#1107): both sides slowed by one factor pass, the head alone
 slowed asks for a second attempt and fails in two, a row over in one attempt
 alone is noise, the threshold is inclusive at +5% on the median, a move of the
@@ -1053,7 +1089,8 @@ and the layout scripts' own tests) hold the A/B over link layouts (#1346, "Layou
 a different one slow on each side, name no row, where one build a side names
 every row; a slowdown planted in every layout of the head is named (and one
 attempt alone asks for a second); a slowdown in one layout alone is not; a row
-over +5% and under 50 ns is unresolved as before; the least is taken row by
+over +5% and under 50 ns is unresolved as before where its head is over
+1000 ns, and read by its counts where it is short; the least is taken row by
 row; a count of pairs that is not N or 2N, a layout given twice or missing, a
 run naming no layout, a pair of other layouts, two trees (each field of one
 tree measured alike planted in turn) or other rows on one side are refused,
@@ -1074,7 +1111,7 @@ bench cargo built again, each query run in the tree with the measure's target
 folder and compiler wrapper. One more (`tests/measure_cargo_args.rs`) runs the
 binary's `--measure` with a stand-in `cargo` and holds that its `cargo.json`
 is exactly the arguments that `cargo` was given.
-Eleven (`tests/ab.rs`) run the binary: five more of #1247 (the differing corpus:
+Thirteen (`tests/ab.rs`) run the binary: five more of #1247 (the differing corpus:
 exit 0 and exit 1 with the row's `NOT COMPARABLE` lines and its count in the
 verdict's line; nothing comparable: exit 2 in the tool's words, no `PASS`; a
 row set apart in one attempt alone judged in neither, counted and named once;
@@ -1084,7 +1121,13 @@ four its `--ab`
 on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
 entry names (exit 3, never 0); a fifth holds that the new modes refuse each
 other and their misuse with exit 2; a sixth gives it the red run's two tables
-and reads exit 5 with the unresolved row's line. Eight
+and reads exit 0 with the row's line as read by its counts; a seventh gives it
+the two tables of the A against A run 48725985010
+(`tests/fixtures/run_48725985010_ab.json`, from the artifact's `ab2.out` by
+the same script) and reads a pass with its two rows named and counted; an
+eighth reads each arm of the counts' rule in one run (a short row the counts
+hold, one they do not, a row over 1000 ns, a short row over both bars) with
+the verdict's line counting each class. Eight
 (`tests/from_run.rs`) read the file; the eighth,
 `a_run_of_a_layout_enters_no_record_and_no_comparison_1346`, reads that a run
 of a link layout is refused by `--from-run --record` with no baseline written

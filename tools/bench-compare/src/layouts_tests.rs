@@ -105,20 +105,25 @@ fn a_slowdown_in_one_layout_alone_is_not_named_1346() {
 }
 
 /// A row whose change in every layout is over +5% and under 50 ns is unresolved, as with
-/// one build a side: the floor reads the least of each side.
+/// one build a side: the floor reads the least of each side. The rows are of 990 ns, whose
+/// head's least is over 1000 ns, where a timing alone judges; the same shape on rows of 90 ns,
+/// which the counts hold, is read by their counts and passes (#1346, `counts_tests.rs`).
 #[test]
 fn a_row_under_the_floor_is_unresolved_as_before_1346() {
-    let attempts = [
-        (
-            side(90.0, [1.0, 1.0, 1.2], "a"),
-            side(90.0, [1.2, 1.25, 1.2], "b"),
-        ),
-        (
-            side(90.0, [1.0, 1.1, 1.0], "a"),
-            side(90.0, [1.2, 1.2, 1.3], "b"),
-        ),
-    ];
-    assert_eq!(judged(&pairs(&attempts)), Outcome::Unresolved);
+    let attempts = |ns: f64| {
+        [
+            (
+                side(ns, [1.0, 1.0, 1.2], "a"),
+                side(ns, [1.0504, 1.25, 1.0504], "b"),
+            ),
+            (
+                side(ns, [1.0, 1.1, 1.0], "a"),
+                side(ns, [1.0504, 1.0504, 1.3], "b"),
+            ),
+        ]
+    };
+    assert_eq!(judged(&pairs(&attempts(990.0))), Outcome::Unresolved);
+    assert_eq!(judged(&pairs(&attempts(90.0))), Outcome::Pass);
 }
 
 /// The least is taken row by row: a row slow in one layout and another row slow in another

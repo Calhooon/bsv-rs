@@ -432,16 +432,17 @@ fn planted(attempts: &[(Run, Run)], id: &str, factor: f64) -> Vec<(Run, Run)> {
 
 /// The red run without a regression: its one row over +5% in both attempts
 /// (`wire_codec/proveCertificate/request_decode`, 550 ns, +29.2 then +35.4 ns) is under the
-/// floor in both, so the answer is unresolved, exit 5, never FAIL and never PASS. RED before
-/// the floor: the run answered `Regression`.
+/// floor in both, so it is no regression, never FAIL; a row under 1000 ns that the counts hold,
+/// it is read by its counts and the run passes, exit 0 (#1346). RED before the floor: the run
+/// answered `Regression`; before the counts' rule it answered `Unresolved`, exit 5.
 #[test]
-fn the_red_run_without_a_regression_answers_unresolved_not_fail_1107() {
+fn the_red_run_without_a_regression_is_read_by_its_counts_never_failed_1107() {
     let attempts = red_run();
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0].1.benchmarks.len(), 212);
     let outcome = ab_gate(&attempts).unwrap();
-    assert_eq!(outcome, Outcome::Unresolved);
-    assert_eq!(outcome.code(), 5);
+    assert_eq!(outcome, Outcome::Pass);
+    assert_eq!(outcome.code(), 0);
     let over_one = ab_compare(1, &attempts[0].0, &attempts[0].1).unwrap();
     let over_two = ab_compare(2, &attempts[1].0, &attempts[1].1).unwrap();
     assert_eq!((over_one.len(), over_two.len()), (8, 13));
@@ -513,30 +514,48 @@ fn with_row(run: &Run, id: &str, ns: f64) -> Run {
     out
 }
 
-/// Two attempts of a base whose `sha256` median is `base_ns` against a head's `heads`.
-fn sha256_ab(base_ns: f64, heads: [f64; 2]) -> Outcome {
-    let base = with_row(&fixture(), "sha256", base_ns);
-    let attempts = heads.map(|h| (base.clone(), with_row(&base, "sha256", h)));
+/// A row of the one bench the counts read no row of ([`counts::NOT_COUNTED`]), so a timing
+/// alone judges it.
+pub(super) const UNCOUNTED: &str = "numbers_large/op_mul_step/16777216";
+
+/// Two attempts of `id`, each a (base, head) pair of medians, on the fixture with both number
+/// benches' rows.
+pub(super) fn row_ab(id: &str, attempts: [(f64, f64); 2]) -> Outcome {
+    let run = numbers_tests::with_numbers(fixture(), true);
+    let attempts = attempts.map(|(b, h)| (with_row(&run, id, b), with_row(&run, id, h)));
     ab_gate(&attempts).unwrap()
+}
+
+/// Two attempts of a base whose `id` median is `base_ns` against a head's `heads`.
+fn one_base_ab(id: &str, base_ns: f64, heads: [f64; 2]) -> Outcome {
+    row_ab(id, heads.map(|h| (base_ns, h)))
 }
 
 /// The floor's boundary on both sides, on a row of 500 ns (where 50 ns, not 5%, binds) and
 /// one of 2 us (where 5% binds): over +5% by exactly 50 ns is unresolved, by 50.5 ns a
 /// regression; over the floor in one attempt alone is unresolved; the 2 us row at exactly +5%
 /// passes and just over it fails. RED before the floor: the 500 ns row at +30, +50 and the
-/// mixed attempts answered `Regression`.
+/// mixed attempts answered `Regression`. The 500 ns row is one the counts do not hold, which
+/// a timing alone judges; the same medians on a row the counts hold are read by its counts,
+/// and its regression is a regression still (#1346, `counts_tests.rs`).
 #[test]
 fn the_floor_holds_its_boundary_on_both_sides_1107() {
-    assert_eq!(sha256_ab(500.0, [530.0, 530.0]), Outcome::Unresolved);
-    assert_eq!(sha256_ab(500.0, [550.0, 550.0]), Outcome::Unresolved);
-    assert_eq!(sha256_ab(500.0, [550.5, 550.5]), Outcome::Regression);
-    assert_eq!(sha256_ab(500.0, [530.0, 600.0]), Outcome::Unresolved);
-    assert_eq!(sha256_ab(500.0, [525.0, 525.0]), Outcome::Pass);
-    assert_eq!(sha256_ab(2000.0, [2100.0, 2100.0]), Outcome::Pass);
-    assert_eq!(sha256_ab(2000.0, [2100.5, 2100.5]), Outcome::Regression);
+    for (id, under_the_floor) in [(UNCOUNTED, Outcome::Unresolved), ("sha256", Outcome::Pass)] {
+        assert_eq!(one_base_ab(id, 500.0, [530.0, 530.0]), under_the_floor);
+        assert_eq!(one_base_ab(id, 500.0, [550.0, 550.0]), under_the_floor);
+        assert_eq!(one_base_ab(id, 500.0, [550.5, 550.5]), Outcome::Regression);
+        assert_eq!(one_base_ab(id, 500.0, [530.0, 600.0]), under_the_floor);
+        assert_eq!(one_base_ab(id, 500.0, [525.0, 525.0]), Outcome::Pass);
+        assert_eq!(one_base_ab(id, 2000.0, [2100.0, 2100.0]), Outcome::Pass);
+        assert_eq!(
+            one_base_ab(id, 2000.0, [2100.5, 2100.5]),
+            Outcome::Regression
+        );
+    }
     // A regression beside an unresolved row: the run fails.
-    let base = with_row(&with_row(&fixture(), "sha256", 500.0), "sha512", 2000.0);
-    let head = with_row(&with_row(&base, "sha256", 530.0), "sha512", 2200.0);
+    let run = numbers_tests::with_numbers(fixture(), true);
+    let base = with_row(&with_row(&run, UNCOUNTED, 500.0), "sha512", 2000.0);
+    let head = with_row(&with_row(&base, UNCOUNTED, 530.0), "sha512", 2200.0);
     let attempts = [(base.clone(), head.clone()), (base, head)];
     assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Regression);
 }

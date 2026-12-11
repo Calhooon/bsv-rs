@@ -5,7 +5,8 @@
 use super::tests::fixture;
 use super::*;
 
-fn with_numbers(mut run: Run, large: bool) -> Run {
+/// `run` with the rows of `numbers`, and of the large bench too where `large`, each at 90 ns.
+pub(super) fn with_numbers(mut run: Run, large: bool) -> Run {
     let benches: &[&str] = if large { &NUMBER_BENCHES } else { &["numbers"] };
     for bench in benches {
         for id in number_ids(bench) {

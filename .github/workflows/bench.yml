@@ -94,7 +94,11 @@ jobs:
     # .github/scripts/published_base.py, #1348) and the head measured back
     # to back, medians compared, so the CPU model and the runner's load cancel. A row over +5%
     # in attempt 1 is measured again, the head before the base; it fails only over +5% and over 50 ns
-    # in both, and over +5% in both but not over 50 ns in both it is unresolved (exit 5, named).
+    # in both, and over +5% in both but not over 50 ns in both it is unresolved (exit 5, named),
+    # but a row under 1000 ns on both sides of both attempts that the counts hold (#1346): a
+    # timing on a shared runner does not resolve a row that short, so it is named READ BY ITS
+    # COUNTS with its figures, counted in the verdict's line and no part of the verdict; its
+    # instructions and heap counts judge it (speed-stage1.yml).
     # The rows judged are those both trees measured on the same input (#1247): a row on one side
     # alone is NEW or GONE, and a script_spend row whose two runs report other script corpora is
     # NOT COMPARABLE (the input differs), named in the log and the summary and never judged; an
@@ -385,7 +389,7 @@ jobs:
           status=${PIPESTATUS[0]}
           set -e
           echo "$status" > "$RESULTS/ab2.status"
-          awk '/^(REGRESSION|UNRESOLVED|NOT FLAT) /' "$RESULTS/ab2.out" >> "$GITHUB_STEP_SUMMARY"
+          awk '/^(REGRESSION|UNRESOLVED|READ BY ITS COUNTS|NOT FLAT) /' "$RESULTS/ab2.out" >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -eq 5 ]; then
             count=$(awk '/^UNRESOLVED [^(]/ { n++ } END { print n + 0 }' "$RESULTS/ab2.out")
             echo "unresolved=$count" >> "$GITHUB_OUTPUT"
@@ -504,7 +508,8 @@ jobs:
 
       # One line in the run's summary says the A/B's verdict, apart from the baseline job's line:
       # a measured regression (FAIL), rows a hosted runner cannot resolve (UNRESOLVED), or a
-      # tool or build that ended before either attempt judged (TOOLING FAILURE). It reads the
+      # tool or build that ended before either attempt judged (TOOLING FAILURE); its last count
+      # is the rows read by their counts (#1346), no part of the verdict. It reads the
       # tool's own verdict lines and its exit, and changes no step's conclusion. It runs whenever
       # the A/B was meant to run, so a step that failed before attempt 1 (the tool's own tests,
       # the choice of the base) still leaves its line. The tool's exit decides (#91): a verdict
@@ -549,10 +554,10 @@ jobs:
           two = verdict("ab2.out")
           one = verdict("ab1.out")
           last = "ab2" if (results / "ab2.out").is_file() else "ab1"
-          counts = re.search(r"(\d+) rows over in both; (\d+) rows unresolved", two or "")
+          counts = re.search(r"(\d+) rows over in both; (\d+) rows unresolved; (\d+) rows read by their counts", two or "")
           if two and counts:
               word = two.split()[0]
-              line = f"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved)"
+              line = f"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved; {counts[3]} read by their counts)"
           elif one and one.startswith("PASS ") and two is None:
               line = "A/B: PASS (0 rows over in attempt 1; 0 unresolved)"
           else:
@@ -664,10 +669,13 @@ jobs:
             echo "baseline: TOOLING FAILURE (the job ended before bench-compare judged the run; read its log)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  # Green only when the A/B compared every row and left none unresolved (#1107): with a row over
-  # +5% in both attempts but not over 50 ns in both, which a hosted runner cannot tell from two
-  # builds' layout, it is skipped, never green, and the rows are named in the gate's log and
-  # summary. Skipped as well where a pass set rows apart as not comparable (#1247). Skipped too where the A/B did not run (a tag's call, a build-only dispatch, a baseline record) or the gate failed: a
+  # Green only when the A/B compared every row and left none unresolved (#1107): with a row the
+  # tool names UNRESOLVED (over +5% in both attempts, not over 50 ns in both, and a median of
+  # 1000 ns or more on a side or a bench the counts read no row of) it is skipped, never green,
+  # and the rows are named in the gate's log and summary. A row of that class under 1000 ns on
+  # both sides of both attempts that the counts hold is READ BY ITS COUNTS (#1346), no part of
+  # the verdict: named in the log and the summary, and this job is green beside it.
+  # Skipped as well where a pass set rows apart as not comparable (#1247). Skipped too where the A/B did not run (a tag's call, a build-only dispatch, a baseline record) or the gate failed: a
   # skip says the A/B left no green verdict, read the gate's log for which. Not a required context.
   resolution:
     name: A/B every row resolved
