@@ -249,6 +249,10 @@ impl StorageDownloader {
     /// refused, as the reference's constructor throws `RangeError`
     /// (`StorageDownloader.ts:52-56`): a zero cap would refuse every non-empty
     /// download.
+    ///
+    /// # Errors
+    ///
+    /// `Error::OverlayError` for a cap of zero or above 2^53 - 1.
     #[cfg(feature = "http")]
     pub fn with_max_download_bytes(mut self, max_download_bytes: usize) -> Result<Self> {
         if max_download_bytes == 0 || max_download_bytes as u64 > MAX_SAFE_DOWNLOAD_BYTES {
@@ -271,6 +275,13 @@ impl StorageDownloader {
     /// # Returns
     ///
     /// A list of host URLs that have the file.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` when `uhrp_url` is not a valid UHRP URL, before
+    /// any host is asked; then the errors of [`LookupResolver::query`]. An
+    /// advertisement that does not read, authenticate, name the requested file
+    /// or stand unexpired is left out, never an error.
     pub async fn resolve(&self, uhrp_url: &str) -> Result<Vec<String>> {
         if !is_valid_url(uhrp_url) {
             return Err(Error::InvalidBase58("Invalid UHRP URL".to_string()));

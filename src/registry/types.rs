@@ -282,6 +282,13 @@ impl DefinitionData {
     }
 
     /// Builds PushDrop fields for this definition.
+    ///
+    /// # Errors
+    ///
+    /// None is reached: a basket's and a protocol's fields are never refused,
+    /// and a certificate's field descriptors always serialize (the
+    /// `Error::RegistryError` of
+    /// [`CertificateDefinitionData::to_pushdrop_fields`](crate::registry::CertificateDefinitionData::to_pushdrop_fields)).
     pub fn to_pushdrop_fields(&self, registry_operator: &str) -> crate::Result<Vec<Vec<u8>>> {
         match self {
             Self::Basket(d) => Ok(d.to_pushdrop_fields(registry_operator)),

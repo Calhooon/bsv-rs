@@ -175,6 +175,12 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// # Returns
     ///
     /// The entry if found, None otherwise.
+    ///
+    /// # Errors
+    ///
+    /// `Error::KvStoreError` for an empty key, before any host is asked; then
+    /// the errors of [`LookupResolver::query`]. An output a host answers that
+    /// does not read, verify or match the key is left out, never an error.
     pub async fn get(
         &self,
         key: &str,
@@ -267,6 +273,23 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     ///
     /// The transaction ID of the removal (a [`Txid`]
     /// since #843, its text until then).
+    ///
+    /// # Errors
+    ///
+    /// `Error::KvStoreError` for an empty key, before the wallet is asked
+    /// anything, and the wallet's error when it cannot give its identity key.
+    /// Each attempt then reads the current tokens (the errors of
+    /// [`LookupResolver::query`]), returns `Error::KvStoreKeyNotFound` when this
+    /// controller holds no token for `key` under the protocol, passes on the
+    /// wallet's error for an action it refuses to create or sign, and returns
+    /// `Error::OverlayBroadcastFailed` when the topic broadcast of the spend
+    /// fails, and `Error::KvStoreError` when the wallet's answer names no
+    /// transaction ID. An attempt the wallet refuses with evidence of a double spend is
+    /// tried again, at most five attempts in all, once the competing
+    /// transaction is broadcast; evidence that is malformed or whose broadcast
+    /// fails is `Error::KvStoreError`, and a decline of the BEEF parse budget is
+    /// returned as it came. Any other failure, and the last attempt's, is
+    /// returned as it came.
     pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Txid> {
         if key.is_empty() {
             return Err(Error::KvStoreError("Key cannot be empty".to_string()));
@@ -314,6 +337,11 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// # Returns
     ///
     /// A list of matching entries.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`LookupResolver::query`]. An output a host answers that
+    /// does not read, verify or match the query is left out, never an error.
     pub async fn query(&self, query: KVStoreQuery) -> Result<Vec<KVStoreEntry>> {
         self.query_overlay(
             &query,
@@ -332,6 +360,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// # Returns
     ///
     /// A list of entries controlled by the specified key.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`query`](Self::query).
     pub async fn get_by_controller(&self, controller: &str) -> Result<Vec<KVStoreEntry>> {
         let query = KVStoreQuery::new().with_controller(controller);
         self.query(query).await
@@ -413,6 +445,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// # Returns
     ///
     /// A list of entries with matching tags.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`query`](Self::query).
     pub async fn get_by_tags(
         &self,
         tags: &[String],

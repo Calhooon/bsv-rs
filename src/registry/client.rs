@@ -241,6 +241,15 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///     Err(failure) => println!("Refused: {} ({})", failure.description, failure.code),
     /// }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The wallet's error when it cannot give its identity key, lock the token
+    /// or create the action. `Error::RegistryError` when the wallet's answer
+    /// holds no transaction or no transaction ID, when its transaction does not
+    /// read as BEEF, or when the definition's fields do not serialize; and the
+    /// errors of [`TopicBroadcaster::new`] for the type's topic. A broadcast the
+    /// overlay refuses is `Ok(Err(failure))`, never an `Err`.
     pub async fn register_definition(&self, mut data: DefinitionData) -> Result<BroadcastResult> {
         // Get identity key and set as registry operator
         let registry_operator = self.get_identity_key_hex().await?;
@@ -356,6 +365,12 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// The basket definitions the lookup answered that pass the registry
     /// reader's checks and match the query.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`LookupResolver::query`]. An output that does not read,
+    /// verify, pass the registry reader's checks or match the query is left
+    /// out, never an error.
     pub async fn resolve_basket(&self, query: BasketQuery) -> Result<Vec<BasketDefinitionData>> {
         let outputs = self.lookup(DefinitionType::Basket, &query).await?;
         Ok(read_definitions(
@@ -377,6 +392,12 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// The protocol definitions the lookup answered that pass the registry
     /// reader's checks and match the query.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`LookupResolver::query`]. An output that does not read,
+    /// verify, pass the registry reader's checks or match the query is left
+    /// out, never an error.
     pub async fn resolve_protocol(
         &self,
         query: ProtocolQuery,
@@ -401,6 +422,12 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// The certificate definitions the lookup answered that pass the registry
     /// reader's checks and match the query.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`LookupResolver::query`]. An output that does not read,
+    /// verify, pass the registry reader's checks or match the query is left
+    /// out, never an error.
     pub async fn resolve_certificate(
         &self,
         query: CertificateQuery,

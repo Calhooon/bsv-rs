@@ -161,6 +161,19 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Returns
     ///
     /// The entry if found, None otherwise.
+    ///
+    /// # Errors
+    ///
+    /// `Error::KvStoreInvalidKey` for an empty key, before the wallet is asked
+    /// anything. `Error::KvStoreLocalError` when the wallet's listing for the
+    /// key fails or is inconsistent, holds more than one output for the key, or
+    /// holds an output that does not authenticate as this wallet's token for the
+    /// key (the text then asks for the output to be relinquished); a decline of
+    /// the BEEF parse budget is returned as it came. An encrypting store passes
+    /// on the wallet's error when the value does not decrypt, and every store
+    /// refuses with `Error::KvStoreLocalError` a value that is not UTF-8 text of
+    /// 1 byte to 1 MiB. Then the wallet's error when it cannot give its identity
+    /// key.
     pub async fn get_entry(
         &self,
         key: &str,
@@ -239,6 +252,20 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Returns
     ///
     /// The outpoint string of the new UTXO.
+    ///
+    /// # Errors
+    ///
+    /// `Error::KvStoreInvalidKey` for an empty key and `Error::KvStoreInvalidValue`
+    /// for an empty value, before the wallet is asked anything. The read of the
+    /// key's current outputs refuses as [`get_entry`](Self::get_entry)'s does,
+    /// but reads every output (several are collapsed into one), so a listing
+    /// that does not hold them all is `Error::KvStoreLocalError` too. The
+    /// wallet's error when it cannot encrypt the value, and the errors of
+    /// [`PushDrop::lock_with_wallet`](crate::script::templates::PushDrop::lock_with_wallet)
+    /// when the new token cannot be locked.
+    /// A failure to create or sign the action that spends the current outputs
+    /// is `Error::KvStoreLocalError`, naming how many outputs with the key's tag
+    /// cannot be unlocked.
     pub async fn set(
         &self,
         key: &str,
@@ -281,6 +308,25 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     ///
     /// The ids of the transactions that removed the outputs (each a
     /// [`Txid`] since #843, its text until then).
+    ///
+    /// # Errors
+    ///
+    /// `Error::KvStoreInvalidKey` for an empty key, before the wallet is asked
+    /// anything. Each round then passes on the wallet's error when it cannot
+    /// list the key's outputs, and refuses with `Error::KvStoreLocalError` a
+    /// listing out of bounds (a total below its page or above 10,000 outputs,
+    /// or outputs without a BEEF of 1 byte to 256 MiB) or that cannot make
+    /// progress (a total with an empty page, a total that does not fall after
+    /// a round, more rounds than the limit, an output listed again after it
+    /// was spent); a listing whose BEEF does not read fails with the BEEF
+    /// reader's error as it came, a decline of the BEEF parse budget among
+    /// them; an output that does not authenticate as this wallet's token for
+    /// the key fails with the wallet's error or `Error::KvStoreLocalError`, or
+    /// with `Error::ScriptResourceLimit` when its locking script passes the
+    /// script parser's chunk budget; and a failure to create or sign the action
+    /// that spends a page is `Error::KvStoreLocalError`, naming how many outputs
+    /// with the key's tag cannot be unlocked. Outputs spent in an earlier round
+    /// stay spent.
     pub async fn remove(
         &self,
         key: &str,
@@ -302,6 +348,10 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Returns
     ///
     /// A list of all keys in the store.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`list`](Self::list).
     pub async fn keys(&self) -> Result<Vec<String>> {
         let entries = self.list(None).await?;
         let keys: Vec<String> = entries.into_iter().map(|e| e.key).collect();
@@ -317,6 +367,12 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Returns
     ///
     /// A list of matching entries.
+    ///
+    /// # Errors
+    ///
+    /// The wallet's error when it cannot list the store's outputs or give its
+    /// identity key. An output that does not read as a token of the store, or
+    /// whose value does not decrypt, is left out, never an error.
     pub async fn list(&self, query: Option<KVStoreQuery>) -> Result<Vec<KVStoreEntry>> {
         self.list_entries(query.unwrap_or_default()).await
     }
@@ -330,6 +386,13 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Returns
     ///
     /// true if the key exists.
+    ///
+    /// # Errors
+    ///
+    /// `Error::KvStoreInvalidKey` for an empty key, before the wallet is asked
+    /// anything; then the errors of the read [`get_entry`](Self::get_entry)
+    /// makes of the key's output, `Error::KvStoreLocalError` among them when
+    /// the wallet holds more than one output for the key.
     pub async fn has(&self, key: &str) -> Result<bool> {
         if key.is_empty() {
             return Err(Error::KvStoreInvalidKey);
@@ -344,6 +407,12 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// # Returns
     ///
     /// The number of entries in the store.
+    ///
+    /// # Errors
+    ///
+    /// The wallet's error when it cannot list the store's outputs, and
+    /// `Error::KvStoreLocalError` when the wallet's total does not fit this
+    /// target's `usize`.
     pub async fn count(&self) -> Result<usize> {
         let list_result = self
             .wallet
@@ -451,6 +520,11 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// Clear all entries.
     ///
     /// Spends all UTXOs backing entries.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`keys`](Self::keys), then of [`remove`](Self::remove) for
+    /// each key in turn; the keys removed before a failure stay removed.
     pub async fn clear(&self) -> Result<()> {
         let keys = self.keys().await?;
 

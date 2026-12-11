@@ -52,6 +52,17 @@ fn refused(words: impl Into<String>) -> Error {
 /// the counterparty of the reference's `verifySignature`
 /// (`validationHelpers.ts:185-196`, `:522-534`): 66 hex characters (either
 /// case, as the reference lowercases them), a compressed key, a valid point.
+///
+/// # Errors
+///
+/// `Error::RegistryError`, in the reference's words, for a script that is
+/// not the canonical lock-before envelope of the type's field count plus a
+/// signature (each field within 16 KiB, all within 64 KiB), a locking key
+/// the reference does not read as a point, a data field that is not UTF-8,
+/// an operator text that is not a compressed public key in 66 hex
+/// characters, a locking key not linked to that operator, or a signature
+/// that is not the operator's over the data fields. A script past the
+/// interpreter's resource limits is `Error::ScriptResourceLimit`.
 pub fn decode_and_verify_registry_token(
     definition_type: DefinitionType,
     locking_script: &LockingScript,

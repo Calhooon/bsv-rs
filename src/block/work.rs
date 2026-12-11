@@ -82,6 +82,11 @@ impl ChainWork {
     /// assert!(ChainWork::from_hex("oops").is_err());
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for an empty text, more than 64 characters, or a
+    /// character that is not an ASCII hexadecimal digit.
     pub fn from_hex(s: &str) -> Result<Self> {
         U256::from_hex(s).map(Self)
     }

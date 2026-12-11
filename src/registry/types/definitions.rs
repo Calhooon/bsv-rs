@@ -117,6 +117,11 @@ impl BasketDefinitionData {
     }
 
     /// Creates from PushDrop fields.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidDefinitionData` when there are not exactly six fields, or
+    /// when a field is not UTF-8 (naming the field).
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
         let [basket_id, name, icon_url, description, documentation_url, registry_operator] = fields
         else {
@@ -240,6 +245,11 @@ impl ProtocolDefinitionData {
     }
 
     /// Builds PushDrop fields for this definition.
+    ///
+    /// # Errors
+    ///
+    /// None is reached: every text is written as given. The `Result` is the
+    /// shape the three definitions' doors share.
     pub fn to_pushdrop_fields(&self, registry_operator: &str) -> crate::Result<Vec<Vec<u8>>> {
         // JSON.stringify(data.protocolID), `[1,"name"]` (RegistryClient.ts:697; #543)
         let protocol = &self.protocol_id;
@@ -257,6 +267,12 @@ impl ProtocolDefinitionData {
     }
 
     /// Creates from PushDrop fields.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidDefinitionData` when there are not exactly six fields, or
+    /// when a field is not UTF-8 (naming the field); then the errors of
+    /// [`deserialize_wallet_protocol`] for the protocol ID field.
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
         let [protocol_id, name, icon_url, description, documentation_url, registry_operator] =
             fields
@@ -282,6 +298,12 @@ impl ProtocolDefinitionData {
 
 /// Deserializes a wallet protocol from JSON string.
 /// Format: [securityLevel, "protocolName"]
+///
+/// # Errors
+///
+/// `Error::InvalidDefinitionData` when `s` is not a JSON array of two
+/// members, its first member not a whole number from 0 to 2, or its second
+/// not a string.
 pub fn deserialize_wallet_protocol(s: &str) -> crate::Result<WalletProtocol> {
     let arr: Vec<serde_json::Value> = serde_json::from_str(s).map_err(|e| {
         crate::Error::InvalidDefinitionData(format!("Invalid wallet protocol format: {e}"))
@@ -496,6 +518,11 @@ impl CertificateDefinitionData {
     }
 
     /// Builds PushDrop fields for this definition.
+    ///
+    /// # Errors
+    ///
+    /// `Error::RegistryError` when the field descriptors do not serialize to
+    /// JSON, which a map of text to descriptors does not do.
     pub fn to_pushdrop_fields(&self, registry_operator: &str) -> crate::Result<Vec<Vec<u8>>> {
         // Serialize fields map as JSON
         let fields_json = serde_json::to_string(&self.fields)
@@ -513,6 +540,11 @@ impl CertificateDefinitionData {
     }
 
     /// Creates from PushDrop fields.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidDefinitionData` when there are not exactly seven fields,
+    /// or when a field is not UTF-8 (naming the field).
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
         let [cert_type, name, icon_url, description, documentation_url, cert_fields, registry_operator] =
             fields

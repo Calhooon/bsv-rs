@@ -1,0 +1,6 @@
+### Documentation: an Errors section on each public fallible function of the registry, key-value store, block, storage, messages and TOTP modules (#1362)
+
+- **What was wrong.** `clippy::missing_errors_doc` names a public function that returns a `Result` with no `# Errors` section in its documentation. In these six modules such functions said nothing of when they refuse, so a caller learned a refusal from the code or from the error itself.
+- **What changed.** Each public fallible function of the six modules now carries a `# Errors` section, read from its body and from the functions it calls: the `Error` variant it returns and when, the refusals judged before a wallet or a host is asked, the errors it passes on as they came, and what is left out of an answer rather than refused. Only documentation comments change; no code, signature, error text or answer moves.
+- **Pinned by.** `cargo clippy --lib --all-features -- -A clippy::all -W clippy::missing_errors_doc` names no function of these modules. The ratchet's record of `pedantic_warnings` falls for each of the six modules, and `tools/ratchet/run --check` refuses a record left above the tree.
+- **Migration.** None: documentation only. Parity: none.

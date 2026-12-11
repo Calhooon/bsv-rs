@@ -324,6 +324,11 @@ impl StorageUploader {
     /// JavaScript's maximum safe integer (2^53 - 1), are refused in the words of
     /// the reference's http client's `RangeError`. The file-download door carries its own,
     /// larger cap ([`crate::storage::StorageDownloader::with_max_download_bytes`]).
+    ///
+    /// # Errors
+    ///
+    /// `Error::OverlayError` for a cap of zero or above 2^53 - 1, in the words
+    /// `maxResponseBytes must be a positive safe integer`.
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self> {
         self.max_response_bytes =
