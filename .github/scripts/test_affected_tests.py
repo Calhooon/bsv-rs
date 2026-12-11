@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -264,6 +265,7 @@ class ReachTests(unittest.TestCase):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                             "-c", "commit.gpgsign=false", *args], cwd=self.root, check=True,
                            capture_output=True)
+        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
         git("init", "-q")
         git("add", "-A")
         git("commit", "-q", "-m", "the rows, one a file")
@@ -557,6 +559,732 @@ class PlanOutputTests(unittest.TestCase):
             json.dumps(result)
 
 
+class PlanRepository(unittest.TestCase):
+    """A git repository the test builds, and the plan command run in it by either door."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        for path, text in FILES.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
+        put_rows(self.root, ROWS)
+        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
+        self.git("init", "-q")
+        self.base = self.commit("the line's tip")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false", *args], cwd=self.root, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, message, *changes):
+        for path, text in changes:
+            (self.root / path).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def run_plan(self, runs, group=None, revisions="HEAD^1..HEAD"):
+        output = self.root.parent / f"{self.root.name}-plan.json"
+        self.addCleanup(lambda: output.unlink(missing_ok=True))
+        written = self.root.parent / f"{self.root.name}-output"
+        self.addCleanup(lambda: written.unlink(missing_ok=True))
+        written.write_text("")
+        args = argparse.Namespace(repo=self.root, git=None, whole=None, range=revisions,
+                                  group=group, output=output, runs=runs)
+        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(written)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(affected.plan_command(args), 0)
+        keys = dict(line.split("=", 1) for line in written.read_text().splitlines())
+        return json.loads(output.read_text()), keys
+
+    def assert_whole(self, plan, keys, why):
+        self.assertTrue(plan["everything"])
+        self.assertEqual(plan["why_everything"], why)
+        self.assertEqual(keys["docs_only"], "false")
+        for key in ("whole", "build", "lib", "doc", "memory", "tracing"):
+            self.assertEqual(keys[key], "true", key)
+
+    def not_documents(self, plan, keys, changed):
+        """What a door gives a change whose paths, `changed`, are not all documents."""
+        raise NotImplementedError
+
+    def link(self, path, target):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).unlink(missing_ok=True)
+        os.symlink(target, self.root / path)
+
+    def mode_of(self, path, revision="HEAD"):
+        return self.git("ls-tree", revision, "--", path).split(" ")[0]
+
+    def build(self, *names, stem="bsv_rs-0f0f", builds=affected.SUITE_BUILDS, script=None):
+        """A target folder holding one dep-info file in rustc's form, naming the crate root
+        and `names` as a build of this tree would (each form below is one cargo wrote), a
+        unit's fingerprint for each of `builds` (cargo's folder of a unit, the form 1.100.1
+        writes) and, when `script` is given, the build script's saved output holding it."""
+        target = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, target, True)
+        named = ["src/lib.rs", *names]
+        (target / f"{stem}.d").write_text(
+            f"{target}/{stem}.rmeta: {' '.join(n.replace(' ', chr(92) + ' ') for n in named)}\n\n"
+            + "".join(f"{n.replace(' ', chr(92) + ' ')}:\n" for n in named)
+            + "\n# env-dep:CARGO_MANIFEST_DIR=/a/checkout\n")
+        for number, (_, triple, arguments, kind) in enumerate(builds):
+            units = target / (triple or "") / "debug" / "build" / affected.PACKAGE
+            fingerprint = units / f"{number:016x}" / "fingerprint"
+            fingerprint.mkdir(parents=True)
+            features = sorted(affected.feature_set(self.root, arguments))
+            (fingerprint / f"{kind}{'bsv_rs' if kind == 'lib-' else 'a'}.json").write_text(
+                json.dumps({"rustc": 1, "features": json.dumps(features), "compile_kind": 0}))
+        if script is not None:
+            output = target / "debug" / "build" / affected.PACKAGE / "00000000000000ff" / "run"
+            output.mkdir(parents=True)
+            (output / "stdout").write_text(script)
+        return target
+
+    def documents(self, target, write=False):
+        """The `documents` operation over `target`: its exit status, what it printed and the
+        record's lines after it."""
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            status = affected.documents_command(
+                argparse.Namespace(repo=self.root, dep_info=target, write=write))
+        record = self.root / affected.RECORD
+        lines = affected.record_lines(record.read_text()) if record.is_file() else None
+        return status, printed.getvalue(), lines
+
+
+class NarrowedReadCases:
+    """What a change may be beside a document's words, each case read by both doors (the
+    classes below): the diff is the same form at a pull request's door and a group's, so a way
+    to narrow one is a way to narrow the other."""
+
+    def test_a_name_that_ends_in_whitespace_after_md_is_no_document(self):
+        for end in (" ", "\t", "\n"):
+            with self.subTest(end=end):
+                name = f"docs/notes.md{end}"
+                head = self.commit("a file whose name is not a document's", (name, "fn f() {}\n"))
+                plan, keys = self.read(self.git("rev-parse", "HEAD^"), head)
+                self.not_documents(plan, keys, [name])
+
+    def test_a_document_whose_name_holds_whitespace_is_one_path_and_docs_only(self):
+        head = self.commit("a document", ("docs/two words.md", "words\n"),
+                           ("docs/caf\u00e9.md", "words\n"))
+        plan, keys = self.read(self.base, head)
+        self.assertEqual(plan["changed"], ["docs/caf\u00e9.md", "docs/two words.md"])
+        self.assertEqual(keys["docs_only"], "true")
+        self.assertEqual(keys["build"], "false")
+
+    def test_a_symbolic_link_named_as_a_document_runs_the_whole_suite(self):
+        # a link is no document's words whatever its name: added, turned from a file, turned
+        # back into one (the link on the old side) and deleted
+        self.link("docs/alias.md", "../src/wallet/mod.rs")
+        added = self.commit("a link is added under a document's name")
+        self.link("docs/notes.md", "../src/script/spend.rs")
+        turned = self.commit("a document is made a link")
+        (self.root / "docs/notes.md").unlink()
+        back = self.commit("the link is made a document again", ("docs/notes.md", "words\n"))
+        (self.root / "docs/alias.md").unlink()
+        gone = self.commit("the link is deleted")
+        self.assertEqual(self.mode_of("docs/alias.md", added), "120000")
+        for base, head in ((self.base, added), (added, turned), (turned, back), (back, gone)):
+            with self.subTest(head=self.git("log", "-1", "--format=%s", head)):
+                self.git("checkout", "-q", head)
+                plan, keys = self.read(base, head)
+                self.assert_whole(plan, keys, affected.DIFF_LINK)
+
+    def test_a_document_a_tracked_link_points_at_runs_the_whole_suite(self):
+        # the diff of each case is `docs/notes.md` alone, a document; the base's tree holds the
+        # link through which a source would take that document in
+        outside = affected.DIFF_LINK_UNFOLLOWED
+        for links, why in (
+                ({"src/wallet/notes.txt": "../../docs/notes.md"}, affected.DIFF_LINKED),
+                ({"src/wallet/pages": "../../docs"}, affected.DIFF_LINKED),
+                ({"src/wallet/all": "../.."}, affected.DIFF_LINKED),
+                ({"docs/alias.md": "notes.md", "tests/data/n.txt": "../../docs/alias.md"},
+                 affected.DIFF_LINKED),
+                ({"tests/data/pages": "../../docs/", "docs/sub.md": "sub"}, affected.DIFF_LINKED),
+                # a link under a document's own name is followed as any other: a source that
+                # takes the link in reads the document it points at
+                ({"docs/alias.md": "notes.md"}, affected.DIFF_LINKED),
+                ({"docs/pages.md": "."}, affected.DIFF_LINKED),
+                ({"docs/away.md": "/etc/hosts"}, outside),
+                ({"tests/data/away": "/etc/hosts"}, outside),
+                ({"tests/data/up": "../../../elsewhere/docs/notes.md"}, outside),
+                ({"tests/data/round": "around", "tests/data/around": "round"}, outside)):
+            with self.subTest(links=links):
+                for path, target in links.items():
+                    self.link(path, target)
+                base = self.commit("a tree that holds the links")
+                head = self.commit("the document", ("docs/notes.md", f"words of {base}\n"))
+                self.assertEqual(self.git("diff", "--name-only", base, head), "docs/notes.md")
+                plan, keys = self.read(base, head)
+                self.assert_whole(plan, keys, why)
+                for path in links:
+                    (self.root / path).unlink()
+                self.commit("the links removed")
+
+    def test_a_link_that_does_not_point_at_the_changed_document_leaves_it_docs_only(self):
+        # every link of the tree points at another document than the one that changes
+        (self.root / "docs/other.md").write_text("other words\n")
+        self.link("docs/alias.md", "other.md")
+        self.link("src/wallet/other.txt", "../../docs/other.md")
+        self.link("src/wallet/notes.md.txt", "../../docs/notes.md.txt")
+        base = self.commit("a tree that holds the links")
+        head = self.commit("the document", ("docs/notes.md", "other words\n"))
+        plan, keys = self.read(base, head)
+        self.assertEqual(plan["changed"], ["docs/notes.md"])
+        self.assertEqual(keys["docs_only"], "true")
+
+    # What cargo's dep-info names a document by, one form for each way a compilation takes it
+    # in (each read off a build: `cargo clippy --all-targets --all-features` of a crate that
+    # holds the include). The plan reads no source for any of them: the record does.
+    COMPILED_IN = (
+        ("a literal `include_str!` in the library", "src/../docs/notes.md"),
+        ("a path built by `concat!` on the manifest's folder", "{root}/docs/notes.md"),
+        ("an include in `build.rs`", "docs/notes.md"),
+        ("an include in an example", "examples/../docs/notes.md"),
+        ("an include in a bench", "benches/../docs/notes.md"),
+        ("an include in a test binary", "tests/../docs/notes.md"),
+    )
+
+    def test_a_document_a_compilation_reads_runs_the_whole_suite(self):
+        for source in ("build.rs", "examples/show.rs", "benches/speed.rs"):
+            (self.root / source).parent.mkdir(exist_ok=True)
+            (self.root / source).write_text("fn main() {}\n")
+        self.commit("the targets beside the library and the tests")
+        for way, name in self.COMPILED_IN:
+            with self.subTest(way=way):
+                target = self.build(name.format(root=self.root),
+                                    script="cargo:rerun-if-changed=build.rs\n")
+                status, _, lines = self.documents(target, write=True)
+                self.assertEqual((status, lines), (0, ["docs/notes.md"]))
+                base = self.commit("the record holds the document")
+                head = self.commit("the document", ("docs/notes.md", f"words of {base}\n"))
+                self.assertEqual(self.git("diff", "--name-only", base, head), "docs/notes.md")
+                plan, keys = self.read(base, head)
+                self.assert_whole(plan, keys, affected.DIFF_COMPILED)
+                self.commit("the record emptied", (affected.RECORD, affected.RECORD_HEADER))
+
+    def test_a_document_compiled_in_through_a_link_is_recorded_under_both_names(self):
+        # the compiler names the link; the record holds the link and the file it comes to
+        (self.root / "docs/real").mkdir()
+        (self.root / "docs/real/inner.md").write_text("words\n")
+        self.link("docs/alias.md", "notes.md")
+        self.link("docs/pages", "real")
+        self.commit("a tree that holds the links")
+        target = self.build("src/../docs/alias.md", "src/../docs/pages/inner.md")
+        status, _, lines = self.documents(target, write=True)
+        self.assertEqual((status, lines),
+                         (0, ["docs/alias.md", "docs/notes.md", "docs/real/inner.md"]))
+        base = self.commit("the record holds them")
+        for path in ("docs/notes.md", "docs/real/inner.md"):
+            with self.subTest(path=path):
+                head = self.commit("the document", (path, f"words of {path}, again\n"))
+                plan, keys = self.read(self.git("rev-parse", "HEAD^"), head)
+                self.assert_whole(plan, keys, affected.DIFF_LINKED)
+        # the record alone decides it where no link of the tree stands any more
+        for path in ("docs/alias.md", "docs/pages"):
+            (self.root / path).unlink()
+        base = self.commit("the links removed")
+        head = self.commit("the document", ("docs/real/inner.md", "words, a third time\n"))
+        plan, keys = self.read(base, head)
+        self.assert_whole(plan, keys, affected.DIFF_COMPILED)
+
+    def test_a_document_no_compilation_reads_is_docs_only_beside_a_record_that_holds_another(self):
+        (self.root / "docs/other.md").write_text("other words\n")
+        self.commit("two documents")
+        self.assertEqual(self.documents(self.build("src/../docs/notes.md"), write=True)[2],
+                         ["docs/notes.md"])
+        base = self.commit("the record holds one of them")
+        head = self.commit("the other", ("docs/other.md", "other words, again\n"),
+                           ("src/script/CLAUDE.md", "more notes\n"))
+        plan, keys = self.read(base, head)
+        self.assertEqual(plan["changed"], ["docs/other.md", "src/script/CLAUDE.md"])
+        self.assertEqual((keys["docs_only"], keys["build"]), ("true", "false"))
+
+    def test_a_record_that_cannot_be_read_runs_the_whole_suite(self):
+        for how in ("absent", "not text"):
+            with self.subTest(how=how):
+                (self.root / affected.RECORD).unlink()
+                if how == "not text":
+                    (self.root / affected.RECORD).write_bytes(b"docs/\xff.md\n")
+                base = self.commit(f"the record {how}")
+                head = self.commit("the document", ("docs/notes.md", f"words, {how}\n"))
+                plan, keys = self.read(base, head)
+                self.assert_whole(plan, keys, affected.DIFF_RECORD_UNREAD)
+                self.commit("the record back", (affected.RECORD, affected.RECORD_HEADER))
+
+    def test_a_change_of_the_record_beside_a_document_is_not_docs_only(self):
+        self.assertFalse(affected.is_documentation(affected.RECORD))
+        head = self.commit("a line taken out of the record beside a document's words",
+                           (affected.RECORD, affected.RECORD_HEADER + "docs/other.md\n"),
+                           ("docs/notes.md", "other words\n"))
+        plan, keys = self.read(self.base, head)
+        self.not_documents(plan, keys, [affected.RECORD, "docs/notes.md"])
+
+    def test_a_recorded_document_beside_a_source_is_planned_by_what_the_change_reaches(self):
+        self.assertEqual(self.documents(self.build("src/../docs/notes.md"), write=True)[2],
+                         ["docs/notes.md"])
+        base = self.commit("the record holds the document")
+        head = self.commit("a source and the document", ("docs/notes.md", "other words\n"),
+                           ("src/wallet/mod.rs", "pub fn w() { }\n"))
+        plan, keys = self.read(base, head)
+        self.assertNotEqual(plan["why_everything"], affected.DIFF_COMPILED)
+        self.not_documents(plan, keys, ["docs/notes.md", "src/wallet/mod.rs"])
+
+    def test_a_submodule_named_as_a_document_runs_the_whole_suite(self):
+        # an entry of mode 160000 is another repository's commit, whatever its name
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.base},vendored.md")
+        self.git("commit", "-q", "-m", "a submodule under a document's name")
+        added = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.mode_of("vendored.md"), "160000")
+        self.assertEqual(self.git("diff", "--name-only", self.base, added), "vendored.md")
+        plan, keys = self.read(self.base, added)
+        self.assert_whole(plan, keys, affected.DIFF_SUBMODULE)
+        self.git("rm", "-q", "--cached", "vendored.md")
+        gone = self.commit("the submodule made a document", ("vendored.md", "words\n"))
+        self.assertEqual(self.mode_of("vendored.md"), "100644")
+        plan, keys = self.read(added, gone)
+        self.assert_whole(plan, keys, affected.DIFF_SUBMODULE)
+
+
+class PullRequestReadTests(NarrowedReadCases, PlanRepository):
+    """The pull request's door (`plan --range`)."""
+
+    def read(self, base, head):
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        return self.run_plan("script_a", revisions=f"{base}..{head}")
+
+    def not_documents(self, plan, keys, changed):
+        self.assertEqual(plan["changed"], changed)
+        self.assertEqual(keys["docs_only"], "false")
+
+    def test_a_range_is_read_to_its_head(self):
+        self.link("src/wallet/notes.txt", "../../docs/notes.md")
+        self.commit("a tree that holds the link")
+        self.commit("the document", ("docs/notes.md", "other words\n"))
+        for revisions in ("HEAD^1..HEAD", "HEAD^1...HEAD", "HEAD^1.."):
+            with self.subTest(revisions=revisions):
+                plan, keys = self.run_plan("script_a", revisions=revisions)
+                self.assert_whole(plan, keys, affected.DIFF_LINKED)
+        # one revision is the working tree's change against it, its links the index's: the
+        # link of the commit before is gone from the head, and one staged since stands
+        (self.root / "src/wallet/notes.txt").unlink()
+        self.commit("the link removed")
+        (self.root / "docs/notes.md").write_text("words not committed\n")
+        plan, keys = self.run_plan("script_a", revisions="HEAD")
+        self.assertEqual((plan["changed"], keys["docs_only"]), (["docs/notes.md"], "true"))
+        self.link("tests/data/pages", "../../docs")
+        self.git("add", "tests/data/pages")
+        self.git("commit", "-q", "-m", "a link to the documents' folder")
+        plan, keys = self.run_plan("script_a", revisions="HEAD")
+        self.assert_whole(plan, keys, affected.DIFF_LINKED)
+
+    def test_a_diff_git_cannot_give_fails_the_step(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_plan("script_a", revisions="HEAD^1..no-such-revision")
+
+
+class GroupPlanTests(NarrowedReadCases, PlanRepository):
+    """A group of the merge queue (`plan --group BASE HEAD`) read by the rule a pull request is
+    read by, over the group's own diff: a docs-only group gets the docs-only plan, any other
+    group the whole suite, and a read that fails never narrows the run."""
+
+    def plan(self, base, head, runs="script_a"):
+        return self.run_plan(runs, group=[base, head])
+
+    def read(self, base, head):
+        return self.plan(base, head)
+
+    def not_documents(self, plan, keys, changed):
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+    def test_a_raw_diff_in_no_form_git_writes_runs_the_whole_suite(self):
+        head = self.commit("a document", ("docs/notes.md", "other words\n"))
+        real = subprocess.check_output
+        for answer in (b"docs/notes.md\0", b":100644 100644 a b M\0docs/notes.md",
+                       b":100644 100644 a b\0docs/notes.md\0", b":100644 100644 a b M\0\0",
+                       b"::100644 100644 100644 a b c MM\0docs/notes.md\0"):
+            def check_output(command, *args, answer=answer, **kwargs):
+                return answer if command[:2] == ["git", "diff"] else real(command, *args, **kwargs)
+            with self.subTest(answer=answer), \
+                    mock.patch.object(affected.subprocess, "check_output", check_output):
+                plan, keys = self.plan(self.base, head)
+                self.assert_whole(plan, keys, affected.GROUP_UNREAD)
+
+    def test_a_tree_git_cannot_list_runs_the_whole_suite(self):
+        head = self.commit("a document", ("docs/notes.md", "other words\n"))
+        real = subprocess.check_output
+
+        def check_output(command, *args, **kwargs):
+            if command[:2] == ["git", "ls-tree"]:
+                raise subprocess.CalledProcessError(128, command)
+            return real(command, *args, **kwargs)
+        with mock.patch.object(affected.subprocess, "check_output", check_output):
+            plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.GROUP_UNREAD)
+
+    def test_a_group_of_documents_alone_takes_the_docs_only_path(self):
+        self.commit("one pull request", ("docs/notes.md", "other words\n"))
+        head = self.commit("a second pull request queued behind it",
+                           ("src/script/CLAUDE.md", "more notes\n"))
+        plan, keys = self.plan(self.base, head)
+        self.assertEqual(plan["changed"], ["docs/notes.md", "src/script/CLAUDE.md"])
+        self.assertEqual(keys["docs_only"], "true")
+        self.assertEqual(keys["whole"], "false")
+        self.assertEqual(keys["build"], "false")
+
+    def test_a_group_of_a_document_and_a_source_runs_the_whole_suite(self):
+        # the pull request queued ahead changes a document, the one behind it a source: the
+        # group's diff is both, though the head's own commit is a document alone
+        self.commit("a source", ("src/wallet/mod.rs", "pub fn w() { }\n"))
+        head = self.commit("a document", ("docs/notes.md", "other words\n"))
+        plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+    def test_a_group_whose_base_or_head_is_missing_or_unreadable_runs_the_whole_suite(self):
+        head = self.commit("a document", ("docs/notes.md", "other words\n"))
+        absent = "0123456789abcdef0123456789abcdef01234567"
+        for base_, head_ in (("", head), (self.base, ""), (None, head), ("HEAD^", head),
+                             (absent, head), (self.base, absent), (self.base, self.base)):
+            with self.subTest(base=base_, head=head_):
+                plan, keys = self.plan(base_, head_)
+                self.assert_whole(plan, keys, affected.GROUP_UNREAD)
+
+    def test_a_group_read_where_git_cannot_answer_runs_the_whole_suite(self):
+        head = self.commit("a document", ("docs/notes.md", "other words\n"))
+        failing = subprocess.CalledProcessError(128, ["git", "diff"])
+        real = subprocess.check_output
+
+        def check_output(command, *args, **kwargs):
+            if command[:2] == ["git", "diff"]:
+                raise failing
+            return real(command, *args, **kwargs)
+        with mock.patch.object(affected.subprocess, "check_output", check_output):
+            plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.GROUP_UNREAD)
+
+    # Each case below pairs a source's change with a new document, so a diff that dropped the
+    # source's entry would read the document alone and narrow the run to the docs-only path.
+
+    def test_a_group_that_moves_a_source_into_a_document_runs_the_whole_suite(self):
+        # a rename read as one path would hide the source the group removes (`--no-renames`)
+        text = (self.root / "src/wallet/mod.rs").read_text()
+        (self.root / "src/wallet/mod.rs").unlink()
+        (self.root / "docs").mkdir(exist_ok=True)
+        head = self.commit("a source moved", ("docs/moved.md", text))
+        self.assertEqual(self.git("diff", "--name-status", "-M", self.base, head),
+                         "R100\tsrc/wallet/mod.rs\tdocs/moved.md")
+        plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+    def test_a_group_that_deletes_a_source_beside_a_document_runs_the_whole_suite(self):
+        (self.root / "src/wallet/mod.rs").unlink()
+        (self.root / "docs").mkdir(exist_ok=True)
+        head = self.commit("a source deleted", ("docs/added.md", "new words\n"))
+        self.assertEqual(self.git("diff", "--name-status", "--no-renames", self.base, head),
+                         "A\tdocs/added.md\nD\tsrc/wallet/mod.rs")
+        plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+    def test_a_group_that_changes_a_sources_mode_beside_a_document_runs_the_whole_suite(self):
+        (self.root / "src/wallet/mod.rs").chmod(0o755)
+        (self.root / "docs").mkdir(exist_ok=True)
+        head = self.commit("a source's mode", ("docs/added.md", "new words\n"))
+        self.assertEqual(self.git("diff", "--name-status", "--no-renames", self.base, head),
+                         "A\tdocs/added.md\nM\tsrc/wallet/mod.rs")
+        plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+    def test_a_group_that_turns_a_source_into_a_link_beside_a_document_runs_the_whole_suite(self):
+        (self.root / "src/wallet/mod.rs").unlink()
+        os.symlink("../script/spend.rs", self.root / "src/wallet/mod.rs")
+        (self.root / "docs").mkdir(exist_ok=True)
+        head = self.commit("a source made a link", ("docs/added.md", "new words\n"))
+        self.assertEqual(self.git("diff", "--name-status", "--no-renames", self.base, head),
+                         "A\tdocs/added.md\nT\tsrc/wallet/mod.rs")
+        plan, keys = self.plan(self.base, head)
+        self.assert_whole(plan, keys, affected.DIFF_LINK)
+
+    def test_a_group_with_an_empty_diff_runs_the_whole_suite(self):
+        head = self.commit("no change")
+        plan, keys = self.plan(self.base, head)
+        self.assertEqual(self.git("diff", "--name-only", self.base, head), "")
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+    def test_a_group_of_documents_that_reach_a_binary_a_job_runs_is_not_docs_only(self):
+        # the rule's last clause, as on a pull request: a document a binary of `runs` reads
+        (self.root / "README.md").write_text("# readme\n")
+        (self.root / "tests/readme_h.rs").write_text("fn r() { let _ = \"README.md\"; }\n")
+        put_rows(self.root, ROWS)
+        base = self.commit("a binary that reads a document")
+        head = self.commit("the document", ("README.md", "# readme, again\n"))
+        plan, keys = self.plan(base, head, runs="readme_h")
+        self.assert_whole(plan, keys, affected.GROUP_WHOLE)
+
+
+class DocumentsTests(PlanRepository):
+    """The record against a build (`documents`): equal to what the dep-info names, a document
+    read with no line and a line nothing reads each a failure, and the doc tests, which no
+    dep-info covers on a stable toolchain, read by a closed rule over `src/`."""
+
+    def source(self, text, path="src/wallet/mod.rs"):
+        (self.root / path).write_text(text)
+        self.commit(f"{path} as the case has it")
+
+    def test_the_record_equals_what_the_build_names(self):
+        target = self.build("src/../docs/notes.md", "src/script/CLAUDE.md.txt", "/dev/null",
+                            "src/../CHANGELOG.md", "src/../README.md")
+        (self.root / "src/script/CLAUDE.md.txt").write_text("no document\n")
+        (self.root / "README.md").write_text("# the measured page, no document\n")
+        self.commit("the files the build names")
+        status, printed, lines = self.documents(target)
+        self.assertEqual((status, lines), (1, []))
+        for path in ("CHANGELOG.md", "docs/notes.md"):
+            self.assertIn(f"::error::{path}: a compilation reads it and {affected.RECORD} has "
+                          "no line for it", printed)
+        self.assertNotIn("README.md: a compilation", printed)
+        status, printed, lines = self.documents(target, write=True)
+        self.assertEqual((status, lines), (0, ["CHANGELOG.md", "docs/notes.md"]))
+        self.assertEqual(self.documents(target)[0], 0)
+        self.assertEqual((self.root / affected.RECORD).read_text(),
+                         affected.RECORD_HEADER + "CHANGELOG.md\ndocs/notes.md\n")
+
+    def test_a_line_no_compilation_reads_fails(self):
+        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER + "docs/notes.md\n")
+        status, printed, _ = self.documents(self.build())
+        self.assertEqual(status, 1)
+        self.assertIn(f"::error::docs/notes.md: a line of {affected.RECORD} that no "
+                      "compilation reads", printed)
+
+    def test_a_record_not_as_the_tool_writes_it_fails(self):
+        target = self.build("docs/notes.md", "src/../CHANGELOG.md")
+        for text in (affected.RECORD_HEADER + "docs/notes.md\nCHANGELOG.md\n",
+                     "CHANGELOG.md\ndocs/notes.md\n",
+                     affected.RECORD_HEADER + "CHANGELOG.md\n\ndocs/notes.md\n"):
+            with self.subTest(text=text):
+                (self.root / affected.RECORD).write_text(text)
+                status, printed, _ = self.documents(target)
+                self.assertEqual(status, 1)
+                self.assertIn("is not as `documents --write` writes it", printed)
+        (self.root / affected.RECORD).unlink()
+        status, printed, _ = self.documents(target)
+        self.assertEqual(status, 1)
+        self.assertIn(f"::error::{affected.RECORD} could not be read", printed)
+
+    def test_an_untracked_document_and_a_file_outside_the_tree_are_no_lines(self):
+        (self.root / "docs/scratch.md").write_text("not tracked\n")
+        outside = self.root.parent / f"{self.root.name}-outside.md"
+        outside.write_text("words\n")
+        self.addCleanup(outside.unlink)
+        target = self.build("docs/scratch.md", str(outside), "../" + outside.name)
+        self.assertEqual(self.documents(target), (0, "", []))
+
+    def test_a_dep_info_file_naming_a_file_that_is_gone_is_another_trees(self):
+        # a build of a state of the tree that is gone, or of a crate built in its own folder
+        target = self.build("src/../docs/notes.md", "src/removed.rs", stem="bsv_rs-0a0a")
+        self.assertEqual(self.documents(target)[0], 0)
+        (target / "dep-0b0b.d").write_text("out: src/lib.rs\n\nsrc/lib.rs:\n")
+        self.assertEqual(self.documents(target)[0], 0)
+
+    def test_a_target_folder_that_holds_no_build_of_the_crate_fails(self):
+        empty = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, empty, True)
+        (empty / "other-0c0c.d").write_text("out: /elsewhere/src/lib.rs\n\n/elsewhere/src/lib.rs:\n")
+        for target in (empty, empty / "absent"):
+            status, printed, _ = self.documents(target, write=True)
+            self.assertEqual(status, 1)
+            self.assertIn("names src/lib.rs: no build to read", printed)
+        self.assertEqual((self.root / affected.RECORD).read_text(), affected.RECORD_HEADER)
+
+    def test_a_folder_under_the_target_named_as_a_build_file_is_no_file_of_a_build(self):
+        target = self.build("src/../docs/notes.md", script="cargo:rerun-if-changed=build.rs\n")
+        for folder in ("checkouts/crate/changelog.d", "debug/build/bsv-rs/0e0e/run/stdout",
+                       "debug/build/bsv-rs/0e0e/fingerprint/lib-bsv_rs.json"):
+            (target / folder).mkdir(parents=True)
+        status, printed, lines = self.documents(target, write=True)
+        self.assertEqual((status, lines), (0, ["docs/notes.md"]), printed)
+
+    def test_a_name_with_a_space_is_read_whole(self):
+        (self.root / "docs/two words.md").write_text("words\n")
+        self.commit("a document whose name holds a space")
+        status, _, lines = self.documents(self.build("src/../docs/two words.md"), write=True)
+        self.assertEqual((status, lines), (0, ["docs/two words.md"]))
+
+    def test_a_document_a_doc_test_takes_in_is_a_line_though_no_dep_info_names_it(self):
+        manifest = 'concat!(env!("CARGO_MANIFEST_DIR"), "/docs/notes.md")'
+        for way, text in (
+                ("a doc test's own include", f"/// ```\n/// let _ = include_str!({manifest});\n"
+                                             "/// ```\npub fn w() {}\n"),
+                ("an item of `cfg(doctest)`", "#[cfg(doctest)]\n"
+                                              '#[doc = include_str!("../../docs/notes.md")]\n'
+                                              "pub struct Guide;\npub fn w() {}\n"),
+                ("a form written over lines", "pub const N: &[u8] = include_bytes!(\n    concat!(\n"
+                                              '        env!("CARGO_MANIFEST_DIR"),\n'
+                                              '        "/docs/notes.md",\n    ),\n);\n')):
+            with self.subTest(way=way):
+                self.source(text)
+                status, printed, lines = self.documents(self.build(), write=True)
+                self.assertEqual((status, lines), (0, ["docs/notes.md"]), printed)
+                self.assertIn("docs/notes.md: read by src/wallet/mod.rs:", printed)
+
+    def test_an_include_under_src_that_names_no_document_is_no_line(self):
+        self.source('include!("../../tests/support/helper.rs");\n'
+                    'include!(concat!(env!("OUT_DIR"), "/made.md"));\n'
+                    "/// `include!` it whole; an `include_str!` of each file\npub fn w() {}\n")
+        self.assertEqual(self.documents(self.build()), (0, "", []))
+
+    def test_an_include_under_src_whose_file_is_not_one_literal_is_refused(self):
+        for text in ('const N: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/", '
+                     '"notes.md"));\n',
+                     "macro_rules! take { ($p:expr) => { include_str!($p) }; }\n",
+                     '/// ```\n/// let _ = include_str!(r"../../docs/notes.md");\n/// ```\n',
+                     'const N: &str = include_str!(concat!("../../docs/", "notes.md"));\n'):
+            with self.subTest(text=text):
+                self.source(text)
+                status, printed, lines = self.documents(self.build(), write=True)
+                self.assertEqual(status, 1)
+                self.assertIn("::error::src/wallet/mod.rs:", printed)
+                self.assertIn("an `include` form whose file is not one literal", printed)
+
+    def test_a_document_named_under_src_that_is_not_tracked_is_refused(self):
+        self.source('#[cfg(doctest)]\n#[doc = include_str!("../../docs/absent.md")]\nstruct G;\n')
+        status, printed, _ = self.documents(self.build())
+        self.assertEqual(status, 1)
+        self.assertIn("::error::src/wallet/mod.rs:2: names docs/absent.md, a document that is "
+                      "not tracked", printed)
+
+    def test_a_markdown_file_compiled_in_is_read_for_its_doc_tests(self):
+        joined = 'include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md"))'
+        (self.root / "docs/notes.md").write_text(f"```\nlet _ = {joined};\n```\n")
+        self.commit("a document whose code block is a doc test")
+        target = self.build("src/../docs/notes.md")
+        status, printed, lines = self.documents(target, write=True)
+        self.assertEqual((status, lines), (0, ["CHANGELOG.md", "docs/notes.md"]), printed)
+        # from a Markdown file the plain form's folder is not the file's own: refused
+        (self.root / "docs/notes.md").write_text('```\nlet _ = include_str!("../CHANGELOG.md");\n```\n')
+        self.commit("the plain form")
+        status, printed, _ = self.documents(target)
+        self.assertEqual(status, 1)
+        self.assertIn("::error::docs/notes.md:2: an `include` form", printed)
+
+
+class BuildsTests(PlanRepository):
+    """What no dep-info names: the build script's inputs, which are what it tells cargo, and
+    the builds the record is the union of, each of which must be found."""
+
+    FEATURES = ('[features]\ndefault = ["primitives"]\nprimitives = []\nauth = ["dep:tokio"]\n'
+                'wallet = []\ntransaction = []\noverlay = []\nsocketio = ["auth"]\n'
+                'wasm = ["getrandom/wasm_js"]\nfull = ["auth", "wallet", "transaction", '
+                '"overlay", "socketio"]\nhttp = []\nwebsocket = ["auth"]\ntracing = []\n')
+
+    def test_a_document_the_build_script_names_is_a_line(self):
+        (self.root / "build.rs").write_text("fn main() {}\n")
+        (self.root / "docs/gen.md").write_text("read by the build script\n")
+        self.commit("a build script that reads a document")
+        for script, lines in (("cargo:rerun-if-changed=build.rs\ncargo:rerun-if-changed=docs/gen.md\n",
+                               ["docs/gen.md"]),
+                              ("cargo::rerun-if-changed=docs\ncargo:rustc-cfg=made\n",
+                               ["docs/gen.md", "docs/notes.md"]),
+                              ("cargo:rerun-if-changed=build.rs\n", [])):
+            with self.subTest(script=script):
+                status, printed, written = self.documents(self.build(script=script), write=True)
+                self.assertEqual((status, written), (0, lines), printed)
+        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
+        status, printed, _ = self.documents(self.build(
+            script="cargo:rerun-if-changed=docs/gen.md\n"))
+        self.assertEqual(status, 1)
+        self.assertIn(f"::error::docs/gen.md: a compilation reads it and {affected.RECORD} has "
+                      "no line for it", printed)
+
+    def test_a_build_script_that_names_no_file_it_reads_is_refused(self):
+        (self.root / "build.rs").write_text("fn main() {}\n")
+        self.commit("a build script")
+        for script in ("", "cargo:rustc-cfg=made\ncargo:rerun-if-env-changed=HOME\n"):
+            with self.subTest(script=script):
+                status, printed, _ = self.documents(self.build(script=script))
+                self.assertEqual(status, 1)
+                self.assertIn("the build script names no file it reads", printed)
+        status, printed, _ = self.documents(self.build())
+        self.assertEqual(status, 1)
+        self.assertIn("::error::no saved output of the build script under", printed)
+
+    def test_each_build_of_the_suite_not_found_fails_by_name(self):
+        self.commit("a manifest with features", ("Cargo.toml", FILES["Cargo.toml"] + self.FEATURES))
+        self.assertEqual(self.documents(self.build())[0], 0)
+        for number, (command, triple, arguments, _) in enumerate(affected.SUITE_BUILDS):
+            with self.subTest(command=command):
+                others = affected.SUITE_BUILDS[:number] + affected.SUITE_BUILDS[number + 1:]
+                status, printed, _ = self.documents(self.build(builds=others))
+                self.assertEqual(status, 1)
+                self.assertEqual(printed.count("::error::no build under"), 1, printed)
+                self.assertIn(f"of `{command}`: the documents it compiles are unseen", printed)
+        # a build under another feature set is not the one asked for
+        tracing = [(c, t, ("--features", "full,http,websocket,tracing")
+                    if a == ("--features", "full,http,websocket") else a, k)
+                   for c, t, a, k in affected.SUITE_BUILDS]
+        status, printed, _ = self.documents(self.build(builds=tracing))
+        self.assertEqual(status, 1)
+        self.assertIn('`cargo clippy --all-targets --features "full,http,websocket"', printed)
+
+    def test_the_feature_set_of_a_build_is_cargos(self):
+        self.commit("a manifest with features", ("Cargo.toml", FILES["Cargo.toml"] + self.FEATURES))
+        self.assertEqual(affected.feature_set(self.root, ("--no-default-features", "--features",
+                                                          "auth,wallet,transaction,overlay,"
+                                                          "socketio,wasm")),
+                         {"auth", "wallet", "transaction", "overlay", "socketio", "wasm"})
+        self.assertEqual(affected.feature_set(self.root, ("--features", "full,http,websocket")),
+                         {"default", "primitives", "full", "auth", "wallet", "transaction",
+                          "overlay", "socketio", "http", "websocket"})
+        self.assertEqual(len(affected.feature_set(self.root, ("--all-features",))), 12)
+
+
+class RecordOfThisTreeTests(unittest.TestCase):
+    """The record of this repository, as far as it is read without a build (the build's half
+    is `lint`'s Clippy step, which ends with the `documents` operation)."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def test_the_builds_the_record_covers_are_the_test_suites(self):
+        test = jobs(CI_YML.read_text())["test"]
+        suite = set(re.findall(r'cargo nextest run (?:--lib |)--features "([^"]+)"', test))
+        self.assertEqual(suite, {"full,http,websocket"})
+        self.assertIn("cargo nextest run --lib --all-features", test)
+        hosts = {a[-1] for _, t, a, _ in affected.SUITE_BUILDS if t is None}
+        self.assertEqual(hosts, {"--all-features"} | suite)
+        slice_features = re.search(r'^ *SLICE_FEATURES: "?([^"\s]+)"?$', CI_YML.read_text(),
+                                   re.MULTILINE).group(1)
+        wasm = {a[-1] for _, t, a, _ in affected.SUITE_BUILDS if t}
+        self.assertEqual(wasm, {slice_features, "full,wasm"})
+        self.assertIn('--no-default-features --features "full,wasm"', jobs(CI_YML.read_text())["checks"])
+
+    def test_the_record_is_in_the_tools_form_and_every_line_a_tracked_document(self):
+        text = (self.ROOT / affected.RECORD).read_text()
+        lines = affected.record_lines(text)
+        self.assertEqual(text, affected.RECORD_HEADER + "".join(f"{p}\n" for p in sorted(lines)))
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *lines],
+                                          cwd=self.ROOT).decode().split("\0")
+        for path in lines:
+            self.assertTrue(affected.is_documentation(path), path)
+            self.assertIn(path, tracked)
+            self.assertFalse((self.ROOT / path).is_symlink(), path)
+
+    def test_lints_clippy_step_ends_by_holding_the_record_to_its_own_build(self):
+        clippy = [step for step in re.split(r"^      - ", jobs(CI_YML.read_text())["lint"],
+                                            flags=re.MULTILINE) if "        id: clippy\n" in step]
+        self.assertEqual(len(clippy), 1)
+        commands = [line.strip() for line in clippy[0].split("        run: |\n", 1)[1].splitlines()
+                    if line.strip() and not line.strip().startswith("#")]
+        for command, _, _, _ in affected.SUITE_BUILDS:
+            self.assertIn(command, commands)
+        self.assertEqual(commands[-1], "python3 -B .github/scripts/affected_tests.py documents "
+                                       '--dep-info "${CARGO_TARGET_DIR:-target}"')
+        self.assertIn("steps.ready.outcome == 'success'", clippy[0])
+
+
 CI_YML = Path(__file__).resolve().parents[1] / "workflows" / "ci.yml"
 
 
@@ -578,7 +1306,8 @@ def plan_step(job):
     return None
 
 
-PUSH_PATH = re.compile(r'^ *if \[ "\$EVENT" != pull_request \]; then\n(.*?)^ *fi\n',
+PUSH_PATH = re.compile(r'^ *if \[ "\$EVENT" != pull_request \]'
+                       r'(?: && \[ "\$EVENT" != merge_group \])?; then\n(.*?)^ *fi\n',
                        re.MULTILINE | re.DOTALL)
 
 
@@ -626,6 +1355,70 @@ class WorkflowKeyTests(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertEqual(reads(job) - {"reached", "tests", "file"} - shell_keys(push),
                                  set())
+
+
+STUB_PYTHON = """#!/bin/sh
+printf '%s\\n' "python3 $*" >> "$STUB_LOG"
+if [ "$1" = -m ] && [ "$2" = venv ]; then
+  mkdir -p "$3/bin"
+  for tool in python typos taplo; do
+    printf '#!/bin/sh\\nexit 0\\n' > "$3/bin/$tool"
+    chmod +x "$3/bin/$tool"
+  done
+fi
+exit 0
+"""
+
+
+class PlanStepRoutingTests(unittest.TestCase):
+    """Each plan step's own shell, run for a group of the merge queue and for a push with the
+    tools it calls stubbed (`python3`, `gh`, a `git fetch` that fails, every other git command
+    the real one): a group reaches the plan's group door with the event's base and head and
+    writes no whole run of its own; a push writes the whole run and plans nothing."""
+
+    def run_step(self, name, event):
+        step = plan_step(jobs(CI_YML.read_text())[name])
+        # bash older than 4 (macOS's) has no `mapfile`; the step's TOML list is a stub's input
+        prelude = 'command -v mapfile > /dev/null || mapfile() { eval "$2=(Cargo.toml)"; }\n'
+        script = prelude + textwrap.dedent(step.split("        run: |\n", 1)[1])
+        temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, temp)
+        stubs = temp / "stubs"
+        stubs.mkdir()
+        real_git = shutil.which("git")
+        for tool, text in (("python3", STUB_PYTHON), ("gh", "#!/bin/sh\nexit 0\n"),
+                           ("git", f'#!/bin/sh\n[ "$1" = fetch ] && exit 1\nexec "{real_git}" "$@"\n')):
+            (stubs / tool).write_text(text)
+            (stubs / tool).chmod(0o755)
+        output, log = temp / "output", temp / "log"
+        output.write_text("")
+        log.write_text("")
+        env = {"PATH": f"{stubs}:{os.environ['PATH']}", "EVENT": event, "STUB_LOG": str(log),
+               "GITHUB_OUTPUT": str(output), "RUNNER_TEMP": str(temp),
+               "GROUP_BASE": "a" * 40 if event == "merge_group" else "",
+               "GROUP_HEAD": "b" * 40 if event == "merge_group" else "",
+               "PR": "", "REPOSITORY": "o/r", "GH_TOKEN": ""}
+        done = subprocess.run(["bash", "-c", script], cwd=CI_YML.parents[2], env=env,
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return output.read_text(), log.read_text()
+
+    def test_a_group_reaches_the_group_door_and_writes_no_whole_run_of_its_own(self):
+        door = f"affected_tests.py plan --group {'a' * 40} {'b' * 40} --runs "
+        for name in ("test", "lint", "checks", "semver"):
+            with self.subTest(job=name):
+                output, log = self.run_step(name, "merge_group")
+                self.assertIn(door, log)
+                self.assertNotIn("--range", log)
+                self.assertNotIn("docs_only=false", output)
+                self.assertNotIn("whole=true", output)
+
+    def test_a_push_writes_the_whole_run_and_plans_nothing(self):
+        for name in ("test", "lint", "checks", "semver"):
+            with self.subTest(job=name):
+                output, log = self.run_step(name, "push")
+                self.assertNotIn("affected_tests.py plan", log)
+                self.assertIn("whole=true" if name == "test" else "docs_only=false", output)
 
 
 if __name__ == "__main__":

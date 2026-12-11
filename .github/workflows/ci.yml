@@ -62,7 +62,9 @@ permissions:
 # merge queue (`merge_group`) runs the contexts of main's required set ci.yml reports
 # (sibling-judge, the App's, is not one of them):
 # the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
-# base commit, and `dependents` as on a push to main. A dispatch (the nightly's, one by hand) and a
+# base commit, and `dependents` as on a push to main; a group whose own diff (every pull request
+# queued in it) is docs only by the rule a pull request is read by takes a docs-only pull
+# request's exit in each planned job instead (`affected_tests.py plan --group`). A dispatch (the nightly's, one by hand) and a
 # tag's call from release.yml add the five other test cells and run `dependents` on
 # main. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
@@ -252,7 +254,8 @@ jobs:
           persist-credentials: false
 
       # Speed loop two (#689, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
-      # has no API to check, and this job bounded its run (4m39s of 4m43s on #690). The plan is
+      # (or group of the merge queue, read over the group's own diff) has no API to check, and
+      # this job bounded its run (4m39s of 4m43s on #690). The plan is
       # lint's own step (one second, this job's own checkout), read here rather than through
       # `needs: test`, which would start this job only after the Test Suite ends and add the
       # suite's minutes to every code change's wall clock. Every step after it carries
@@ -262,13 +265,21 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          # a group of the merge queue: the same rule over the group's own diff, every pull
+          # request queued in it; any other group, or a diff not read, is no docs-only change
+          if [ "$EVENT" = merge_group ]; then
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+            exit 0
+          fi
           if [ "$EVENT" != pull_request ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
           python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
 
       - name: Keep build output in runner scratch
@@ -507,8 +518,9 @@ jobs:
 
       # Speed round 1, cut 4 (#667, docs/lanes/ci-speed-4.md): a pull request runs the test
       # targets its changed files reach (`.github/scripts/affected_tests.py`, the #666 reach
-      # rule read the other way); the whole suite on a push to a line, the scheduled run on main,
-      # a dispatch and a tag's
+      # rule read the other way); a group of the merge queue the docs-only plan when its own diff
+      # is docs only and else the whole suite; the whole suite on a push to a line, the scheduled
+      # run on main, a dispatch and a tag's
       # call, when the plan says everything (the manifest, the crate root, this workflow, the
       # plan's script), and once per landing: the sequencer labels the PR `full-suite` before it
       # pushes the rebased head, and the label is read live here, never by a `labeled` trigger
@@ -526,11 +538,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
           PR: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             echo "a $EVENT run: the whole suite"
             printf '%s\n' whole=true build=true lib=true doc=true memory=true tracing=true >> "$GITHUB_OUTPUT"
             exit 0
@@ -626,6 +640,15 @@ jobs:
           TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
+          # a group of the merge queue: the rule of the other plan steps over the group's own
+          # diff (its base fetched beside the two commits checked out; a fetch that fails leaves
+          # a diff the plan cannot read, and that plans the whole suite)
+          if [ "$EVENT" = merge_group ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE" || echo "the group's base was not fetched"
+            runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$plan"
+            exit 0
+          fi
           # read live at the job's start; a failed read fails the job, never a narrower run
           labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
           echo "labels: ${labels:-none}"
@@ -799,9 +822,12 @@ jobs:
           persist-credentials: false
 
       # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
-      # (every changed path a *.md other than README.md, which the ratchet measures, and
+      # or group of the merge queue (every changed path a *.md other than README.md, which the
+      # ratchet measures, and
       # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
-      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no unit
+      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no
+      # symbolic link or submodule in the change, no document a tracked link points at, none a
+      # compilation reads, docs/compiled-documents.txt; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
       # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
       # which carries it; `secrets` still scans its commits. Only a checkout runs before the
@@ -812,13 +838,21 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          # a group of the merge queue: the same rule over the group's own diff, every pull
+          # request queued in it; any other group, or a diff not read, is no docs-only change
+          if [ "$EVENT" = merge_group ]; then
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+            exit 0
+          fi
           if [ "$EVENT" != pull_request ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
           python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
 
       # ratchet's diagnostics are compiler-version dependent; it keeps the baseline's toolchain.
@@ -957,6 +991,21 @@ jobs:
           cargo clippy --no-default-features --features "full,a8-read-in-place" -- -D warnings
           # The unstable `a8-numbers` without the test doors (#514), for the same reason
           cargo clippy --no-default-features --features "full,a8-numbers" -- -D warnings
+          # The tests as the Test Suite builds them: an include under `cfg(not(feature = ..))`
+          # of a feature only --all-features turns on stands in this build alone
+          cargo clippy --all-targets --features "full,http,websocket" -- -D warnings
+          # The library of rule 6's two wasm32 slices, whose code under the target's `cfg` no
+          # host build compiles (checked only: `checks` builds and lints them)
+          cargo check --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm"
+          cargo check --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm"
+          # The documents a compilation reads, by the compiler's own word: the dep-info of the
+          # builds above names every file each target read (the library under every feature and
+          # on wasm32, the tests under both of the Test Suite's sets, the examples, the
+          # benches), the build script's saved output names what it reads (one that names
+          # nothing fails), and the record the plan's docs-only rule reads,
+          # docs/compiled-documents.txt, equals it, no line missing, none stale, and a build of
+          # `SUITE_BUILDS` not found failing by name.
+          python3 -B .github/scripts/affected_tests.py documents --dep-info "${CARGO_TARGET_DIR:-target}"
 
       # all features, the Cloudflare slice and default features; every graph must pass. The three
       # checks named are functions of the tree; the fourth, the RustSec database's, follows an
@@ -1075,9 +1124,12 @@ jobs:
           persist-credentials: false
 
       # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
-      # (every changed path a *.md other than README.md, which the ratchet measures, and
+      # or group of the merge queue (every changed path a *.md other than README.md, which the
+      # ratchet measures, and
       # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
-      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no unit
+      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no
+      # symbolic link or submodule in the change, no document a tracked link points at, none a
+      # compilation reads, docs/compiled-documents.txt; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
       # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
       # which carries it; `secrets` still scans its commits and `package size` still measures
@@ -1089,13 +1141,21 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          # a group of the merge queue: the same rule over the group's own diff, every pull
+          # request queued in it; any other group, or a diff not read, is no docs-only change
+          if [ "$EVENT" = merge_group ]; then
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+            exit 0
+          fi
           if [ "$EVENT" != pull_request ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
           python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
 
       # vectors: the ts-stack corpus at the commit the pinned totals were audited against
@@ -1367,10 +1427,11 @@ jobs:
       # group's branch, its title read live) is one commit whose subject is its title and whose
       # last line is the trailer every landing writes, or the group fails, saying how to mend
       # it. On a pull request it judges nothing (its commits are rewritten into that one commit
-      # when it lands) and its tests run alone.
+      # when it lands) and its tests run alone. It builds nothing, so a docs-only group is
+      # judged by it too.
       - name: The queued pull request is one commit carrying its landing message
         id: landing-commit
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -1484,7 +1545,7 @@ jobs:
               failed+=("gate $pos (no name)")
             elif [ "$outcome" = success ]; then
               echo "PASS $gate"
-            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ] && [ "$gate" != "package size" ]; then
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ] && [ "$gate" != "package size" ] && [ "$gate" != "landing commit" ]; then
               echo "SKIP $gate (docs-only: nothing to build, #668)"
             else
               echo "FAIL $gate (gate $pos: ${outcome:-not run})"

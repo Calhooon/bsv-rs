@@ -1095,10 +1095,12 @@ fn bundle(ci: &str, id: &str, gates: &[(&str, &str)]) -> Vec<String> {
             continue;
         };
         // `secrets` also runs on a docs-only change, whose `ready` is skipped (#668), and so
-        // does `package-size`, the package holding Markdown (#1485)
+        // does `package-size`, the package holding Markdown (#1485), and `landing-commit`,
+        // which builds nothing and is the gate a docs-only group of the merge queue is judged by
         let runs_after = step
             .contains("        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n")
-            || ((*step_id == "secrets" || (id == "checks" && *step_id == "package-size"))
+            || ((*step_id == "secrets"
+                || (id == "checks" && matches!(*step_id, "package-size" | "landing-commit")))
                 && step.contains("        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}\n"));
         if !runs_after {
             errors.push(format!(

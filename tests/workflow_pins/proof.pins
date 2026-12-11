@@ -2,10 +2,11 @@
 # one row a line, its set, the key's path and its value, the two texts JSON strings. A change of
 # the workflow that moves a row edits this file in the same commit, where a reviewer reads it.
 GROUPS "concurrency/cancel-in-progress" "true"
-GROUPS "concurrency/group" "proof-${{ github.event.pull_request.number }}"
+GROUPS "concurrency/group" "proof-${{ ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'lint' || github.event.label.name == 'cut') && github.event.pull_request.number || format('label-{0}', github.run_id) }}"
 TRIGGERS "on" "pull_request"
 PERMISSIONS "permissions/contents" "read"
-EXPRESSIONS "concurrency/group" "${{ github.event.pull_request.number }}"
+EXPRESSIONS "concurrency/group" "${{ ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'lint' || github.event.label.name == 'cut') && github.event.pull_request.number || format('label-{0}', github.run_id) }}"
+EXPRESSIONS "jobs/proof/if" "(github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'lint' || github.event.label.name == 'cut'"
 EXPRESSIONS "jobs/proof/steps/[0]/with/ref" "${{ github.event.pull_request.head.sha }}"
 EXPRESSIONS "jobs/proof/steps/[1]/env/BASE_SHA" "${{ github.event.pull_request.base.sha }}"
 EXPRESSIONS "jobs/proof/steps/[1]/env/BODY" "${{ github.event.pull_request.body }}"

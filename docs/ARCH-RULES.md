@@ -332,7 +332,7 @@ events. The guard refuses, naming the job and the gate:
 - a gate whose step is gone, or a step with an `id:` that no verdict names;
 - a gate that does not run after an earlier gate failed (its `if:` is
   `${{ !cancelled() && steps.ready.outcome == 'success' }}`, the setup green;
-  `secrets`, and in `checks` `package size`, also on a docs-only plan:
+  `secrets`, and in `checks` `package size` and `landing commit`, also on a docs-only plan:
   `${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}`);
 - a gate that prints no `PASS <gate>` or `FAIL <gate>` line of its own (its
   exit trap), but `zizmor` in `checks`, whose `run:` is the scanner's one

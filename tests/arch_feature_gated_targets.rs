@@ -372,7 +372,11 @@ fn the_guard_sees_a_head_without_its_gate() {
 }
 
 /// The words of the slices a step's text builds or lints, its loop's and the
-/// `--features "<slice>"` of a line outside it.
+/// `--features "<slice>"` of a line outside it. A line that builds every target
+/// itself (`--all-targets`) or another target's library (`--target`) is no
+/// slice of the host's library whose targets another workflow must build: the
+/// Clippy step's builds of the Test Suite's own set and of the wasm32 slices,
+/// made for the record of the documents a compilation reads.
 fn slices(step: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let flat = step.replace("\\\n", " ");
@@ -384,7 +388,11 @@ fn slices(step: &str) -> BTreeSet<String> {
                 list.split_whitespace()
                     .map(|w| w.trim_matches('"').to_string()),
             );
-        } else if line.starts_with("cargo ") && !line.contains("\"$slice\"") {
+        } else if line.starts_with("cargo ")
+            && !line.contains("\"$slice\"")
+            && !line.contains("--all-targets")
+            && !line.contains("--target ")
+        {
             if let Some(rest) = line.split("--features \"").nth(1) {
                 out.insert(rest.split('"').next().unwrap_or(rest).to_string());
             }

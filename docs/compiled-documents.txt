@@ -1,0 +1,10 @@
+# The documents a compilation reads, one path a line: every tracked file that is a document by
+# the plan's rule (`is_documentation`, .github/scripts/affected_tests.py) that the dep-info of
+# a build names, that the build script names as a file it reads (`cargo:rerun-if-changed`), or
+# that an `include` form under src/ names where a doc test can stand. A change of one of them is
+# no docs-only change. Written by
+# `python3 -B .github/scripts/affected_tests.py documents --dep-info <target dir> --write`
+# after the builds its `SUITE_BUILDS` names (the Test Suite's two feature sets of every target,
+# and the library of the two wasm32 slices), and held equal to them by the same command without
+# `--write`, the last line of `lint`'s Clippy step. Never edited by hand.
+src/wallet/types/one_txid_843w1.md

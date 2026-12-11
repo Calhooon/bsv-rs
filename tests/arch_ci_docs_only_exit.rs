@@ -3,7 +3,8 @@
 //! false), and reports green from a last step; `lint` and `checks` install and build nothing
 //! when the plan reads the change as docs only (`docs_only`), their gates skipped and read
 //! as `SKIP` by the verdict step, `secrets` still scanning the commits and `checks`'
-//! `package size` still measuring the package (its Markdown is packaged); `semver` installs
+//! `package size` still measuring the package (its Markdown is packaged) and its landing
+//! commit still judging a group of the merge queue (it builds nothing); `semver` installs
 //! and checks nothing on a docs-only change and reports green from a last step (#689). Each
 //! step after the
 //! plan carries the condition or a condition that implies it: a step without one would
@@ -179,9 +180,11 @@ fn test_suite_refusals(ci: &str) -> Vec<String> {
 }
 
 /// `lint`'s and `checks`' refusals: each step after the plan under `docs_only`'s negation or
-/// waiting on `ready` (which carries it), `secrets` and `checks`' `package size` running on a
-/// docs-only change, the verdict step reading a docs-only skip as `SKIP` for every gate but
-/// those (`package size` in `checks` alone, the job it is a step of).
+/// waiting on `ready` (which carries it), `secrets` and `checks`' `package size` and landing
+/// commit running on a docs-only change, the verdict step reading a docs-only skip as `SKIP`
+/// for every gate but those (`package size` and `landing commit` in `checks` alone, the job
+/// they are steps of). A docs-only group of the merge queue takes this exit too, and the
+/// landing commit is the gate a group alone is judged by.
 fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let found = after_plan(steps(job(ci, name)), name, &mut errors);
@@ -189,7 +192,8 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
         let condition = step.condition.as_deref().unwrap_or_default();
         let verdict = step.name == "Every gate passed";
         let secrets = step.id.as_deref() == Some("secrets")
-            || (name == "checks" && step.id.as_deref() == Some("package-size"));
+            || (name == "checks"
+                && matches!(step.id.as_deref(), Some("package-size" | "landing-commit")));
         let ready = step.id.as_deref() == Some("ready");
         let ok = if verdict {
             condition == VERDICT
@@ -201,7 +205,7 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
                     .contains("[ \"$DOCS_ONLY\" = true ] && [ \"$gate\" != secrets ]")
                 && (name != "checks"
                     || step.text.contains(
-                        "[ \"$gate\" != secrets ] && [ \"$gate\" != \"package size\" ]; then",
+                        "[ \"$gate\" != secrets ] && [ \"$gate\" != \"package size\" ] && [ \"$gate\" != \"landing commit\" ]; then",
                     ))
         } else if secrets {
             condition == SECRETS
@@ -224,6 +228,13 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
             .any(|s| s.id.as_deref() == Some("package-size"))
     {
         errors.push("checks: no package size step after the plan: a docs-only pull request would not measure the package".to_owned());
+    }
+    if name == "checks"
+        && !found
+            .iter()
+            .any(|s| s.id.as_deref() == Some("landing-commit"))
+    {
+        errors.push("checks: no landing commit step after the plan: a docs-only group of the merge queue would not be judged one commit".to_owned());
     }
     errors
 }
@@ -302,6 +313,71 @@ fn the_plan_steps_read_the_runs_and_the_docs_only_flag() {
     }
 }
 
+/// A group of the merge queue is planned by the rule a pull request is, over the group's own
+/// diff: each of the four plan steps hands the event's base and head to the one `--group`
+/// door of the plan, ahead of the line that writes the whole run for any other event, so a
+/// docs-only group takes the exit above and any other group the whole run (the script's own
+/// tests hold the rule's cases).
+#[test]
+fn a_group_of_the_merge_queue_is_planned_over_its_own_diff() {
+    let ci = ci_yml();
+    for name in ["test", "lint", "checks", "semver"] {
+        let plan = steps(job(&ci, name))
+            .into_iter()
+            .find(|s| s.id.as_deref() == Some("plan"))
+            .expect("a plan step");
+        let text = &plan.text;
+        assert!(
+            text.contains("GROUP_BASE: ${{ github.event.merge_group.base_sha }}\n")
+                && text.contains("GROUP_HEAD: ${{ github.event.merge_group.head_sha }}\n"),
+            "{name}: the group's base and head not read from the event"
+        );
+        let group = text
+            .find("if [ \"$EVENT\" = merge_group ]; then\n")
+            .unwrap_or_else(|| panic!("{name}: no group branch"));
+        let door = text[group..]
+            .find("affected_tests.py plan --group \"$GROUP_BASE\" \"$GROUP_HEAD\" --runs \"$runs\" --output ")
+            .map(|at| group + at)
+            .unwrap_or_else(|| panic!("{name}: the group branch does not call the plan's group door"));
+        let end = group
+            + text[group..]
+                .find("\n          fi\n")
+                .expect("the branch's end");
+        assert!(door < end, "{name}: the group door outside its branch");
+        // the Test Suite's checkout is the group's head alone: its base is fetched before the
+        // door, and a fetch that fails leaves a diff the plan cannot read (the whole run)
+        if name == "test" {
+            let fetch = text[group..]
+                .find("git fetch --quiet --no-tags --depth=1 origin \"$GROUP_BASE\" || echo ")
+                .map(|at| group + at);
+            assert!(
+                fetch.is_some_and(|at| at < door),
+                "test: the group's base not fetched before the group door"
+            );
+        }
+        // the line that writes the whole run without a plan is never reached by a group
+        let whole_path = if name == "test" {
+            "if [ \"$EVENT\" != pull_request ] && [ \"$EVENT\" != merge_group ]; then\n"
+        } else {
+            "if [ \"$EVENT\" != pull_request ]; then\n"
+        };
+        let push = text
+            .find(whole_path)
+            .unwrap_or_else(|| panic!("{name}: no whole path keyed on the event"));
+        if name != "test" {
+            assert!(
+                group < push,
+                "{name}: the group branch after the whole path"
+            );
+        }
+        assert_eq!(
+            text.matches("docs_only=false").count() + text.matches("whole=true").count(),
+            1,
+            "{name}: a second line writes the whole run"
+        );
+    }
+}
+
 #[test]
 fn a_step_without_the_exit_is_refused_by_name() {
     let ci = ci_yml();
@@ -333,9 +409,25 @@ fn a_step_without_the_exit_is_refused_by_name() {
             "checks: `package size` runs under",
         ),
         (
-            " && [ \"$gate\" != \"package size\" ]; then",
+            " && [ \"$gate\" != \"package size\" ] && [ \"$gate\" != \"landing commit\" ]; then",
             "; then",
             "checks: `Every gate passed` runs under",
+        ),
+        // the landing commit judged on a docs-only group of the merge queue too
+        (
+            "        id: landing-commit\n        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}\n",
+            "        id: landing-commit\n        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n",
+            "checks: `The queued pull request is one commit carrying its landing message` runs under",
+        ),
+        (
+            " && [ \"$gate\" != \"landing commit\" ]; then",
+            "; then",
+            "checks: `Every gate passed` runs under",
+        ),
+        (
+            "        id: landing-commit\n",
+            "        id: landing-message\n",
+            "checks: no landing commit step after the plan",
         ),
         (
             "      - name: package size\n        id: package-size\n",
