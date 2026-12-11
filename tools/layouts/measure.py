@@ -22,7 +22,9 @@ executable, is refused in words. Each layout's binaries are checked to differ fr
 scratch build in `CARGO_TARGET_DIR` (outside the checkout, as the tool asks) is all it makes,
 and nothing of a layout is committed. Judge the two sides by
 `bench-compare --layouts N --ab <A layout-0> <B layout-0> --ab <A layout-1> <B layout-1> ...`.
-The order file is ld64's, so this runs on macOS alone. On every exit, the last layout measured
+The order file is ld64's on macOS and lld's on x86_64 Linux, where rustc links with its own
+lld (Rust 1.90 and later), so this runs on those two and refuses every other platform in
+words. On every exit, the last layout measured
 or a failure on the way, the benches' sources are touched once more, so that the next cargo
 build in that target folder (a plain `--measure` among them) compiles the bench crates again
 as cargo builds them and never times a relinked binary left in place. `-h` or `--help` prints
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -65,6 +68,19 @@ def take(rest: list[str], option: str, what: str) -> str:
     value = rest[at + 1]
     del rest[at : at + 2]
     return value
+
+
+def refuse_another_platform(system: str, machine: str) -> None:
+    """Refuses, in words, a platform whose linker is given no order file here: macOS (ld64)
+    and x86_64 Linux (rustc's own lld) are admitted."""
+    if system == "darwin":
+        return
+    if system.startswith("linux") and machine in ("x86_64", "amd64"):
+        return
+    fail(
+        f"the layouts are drawn with a linker's order file, ld64's on macOS or lld's on x86_64 "
+        f"Linux; this is {system} on {machine}"
+    )
 
 
 def leave_as_built(tree: Path) -> None:
@@ -202,8 +218,7 @@ def main(argv: list[str]) -> None:
         tree = Path(rest[at + 1]).resolve()
     else:
         tree = REPO
-    if sys.platform != "darwin":
-        fail("the layouts are drawn with ld64's order file: run on macOS")
+    refuse_another_platform(sys.platform, platform.machine().lower())
     if not os.environ.get("CARGO_TARGET_DIR"):
         fail("set CARGO_TARGET_DIR outside the checkout")
     out.mkdir(parents=True)

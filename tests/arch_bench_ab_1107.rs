@@ -85,6 +85,18 @@ const ATTEMPT_2: &str = "A/B attempt 2, the head then the base";
 const BASE_MEASURE: &str = "measure base \"$RESULTS/base";
 const HEAD_MEASURE: &str = "measure head \"$RESULTS/head";
 
+/// The `--ab` pairs an attempt judges (#1346): attempts 1 to `$1`, in order, each attempt's
+/// pairs holding layout k of the base then of the head, for every layout of `AB_LAYOUTS`.
+const PAIRS_FN: &str = "          pairs() {\n            local n k\n            ab=()\n            for ((n = 1; n <= $1; n++)); do\n              for ((k = 0; k < AB_LAYOUTS; k++)); do\n                ab+=(--ab \"$RESULTS/base$n/layout-$k/run.json\" \"$RESULTS/head$n/layout-$k/run.json\")\n              done\n            done\n          }\n";
+
+/// Attempt `n`'s judgement: the tool over the pairs, each side's median of a row the least of
+/// its `AB_LAYOUTS` layouts, its output kept as `ab<n>.out`.
+fn ab_call(n: u8) -> String {
+    format!(
+        "\"${{tool[@]}}\" --layouts \"$AB_LAYOUTS\" \"${{ab[@]}}\" | tee \"$RESULTS/ab{n}.out\"\n"
+    )
+}
+
 /// Every way the workflow's text can stop being the A/B gate of #1107, by name.
 fn refusals(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
@@ -100,8 +112,12 @@ fn refusals(text: &str) -> Vec<String> {
                 (Some(b), Some(h)) if b < h => {}
                 _ => errors.push("attempt 1 must measure the base, then the head".into()),
             }
-            if !s.contains("--ab \"$RESULTS/base1/run.json\" \"$RESULTS/head1/run.json\"") {
-                errors.push("attempt 1 must judge its own pair by --ab".into());
+            if !(s.contains(&format!(
+                "          pairs 1\n          set +e\n          {}",
+                ab_call(1)
+            )) && s.matches(PAIRS_FN).count() == 1)
+            {
+                errors.push("attempt 1 must judge its own pairs by --ab".into());
             }
             if !s.contains("id: ab1\n") {
                 errors.push("attempt 1 must carry the id ab1".into());
@@ -131,11 +147,16 @@ fn refusals(text: &str) -> Vec<String> {
                 (Some(b), Some(h)) if h < b => {}
                 _ => errors.push("attempt 2 must measure the head, then the base".into()),
             }
-            if s.matches("--ab ").count() != 2 {
-                errors.push("attempt 2 must judge both attempts by two --ab pairs".into());
+            if !s.contains(&format!(
+                "          pairs 2\n          set +e\n          {}",
+                ab_call(2)
+            )) {
+                errors.push("attempt 2 must judge both attempts' pairs by --ab".into());
             }
-            if !s.contains("--ab \"$RESULTS/base1/run.json\" \"$RESULTS/head1/run.json\" \\\n            --ab \"$RESULTS/base2/run.json\" \"$RESULTS/head2/run.json\"") {
-                errors.push("attempt 2 must judge attempt 1's pair then its own, base before head".into());
+            if s.matches(PAIRS_FN).count() != 1 {
+                errors.push(
+                    "attempt 2 must judge attempt 1's pairs then its own, base before head".into(),
+                );
             }
             // The tool's exit is the step's, save exit 5 alone (unresolved rows, named), which
             // becomes the output `unresolved` and a warning; the resolution job then never shows
@@ -471,16 +492,17 @@ fn a_planted_return_to_the_old_check_is_refused_1107() {
             "exactly when attempt 1 asks",
         ),
         (
-            planted(
-                "\"${tool[@]}\" --ab \"$RESULTS/base1/run.json\" \"$RESULTS/head1/run.json\" \\\n            --ab",
-                "\"${tool[@]}\" --ab",
-            ),
-            "two --ab pairs",
+            planted("          pairs 2\n", "          pairs 1\n"),
+            "both attempts' pairs",
+        ),
+        (
+            planted("          pairs 1\n", "          pairs 0\n"),
+            "its own pairs",
         ),
         (
             planted(
-                "--ab \"$RESULTS/base2/run.json\" \"$RESULTS/head2/run.json\"",
-                "--ab \"$RESULTS/head2/run.json\" \"$RESULTS/base2/run.json\"",
+                "ab+=(--ab \"$RESULTS/base$n/layout-$k/run.json\" \"$RESULTS/head$n/layout-$k/run.json\")\n              done\n            done\n          }\n          measure head",
+                "ab+=(--ab \"$RESULTS/head$n/layout-$k/run.json\" \"$RESULTS/base$n/layout-$k/run.json\")\n              done\n            done\n          }\n          measure head",
             ),
             "base before head",
         ),
@@ -1151,11 +1173,12 @@ fn a_build_only_dispatch_runs_what_a_tags_call_runs_and_says_what_it_did_not_jud
 
 /// The gate's one set of flags for both trees (#1346): `-Dwarnings` kept, the lints capped at
 /// warn, so a lint a newer stable adds since the base's commit stops neither build.
-const AB_ENV: &str = "\n    env:\n      AB_RUSTFLAGS: -Dwarnings --cap-lints=warn\n    outputs:\n";
+const AB_ENV: &str = "\n    env:\n      AB_RUSTFLAGS: -Dwarnings --cap-lints=warn\n      AB_LAYOUTS: 3\n    outputs:\n";
 
-/// The one recipe each attempt measures both trees by (#1346): the head's tool, run from the
-/// head's tree, the side's target dir, the gate's flags; the base named by `--repo`.
-const MEASURE_FN: &str = "          measure() {\n            local side=$1 output=$2\n            shift 2\n            (cd \"$RUNNER_TEMP/bench-head\" \\\n              && CARGO_TARGET_DIR=\"$RUNNER_TEMP/bsv-rs-bench-target-$side\" RUSTFLAGS=\"$AB_RUSTFLAGS\" \\\n                cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \\\n                --measure \"$@\" \"${skip[@]}\" --output \"$output\")\n          }\n";
+/// The one recipe each attempt measures both trees by (#1346): the head's layout script and
+/// tool, run from the head's tree, the side's target dir, the gate's flags, `AB_LAYOUTS`
+/// layouts a side; the base named by `--repo`.
+const MEASURE_FN: &str = "          measure() {\n            local side=$1 output=$2\n            shift 2\n            (cd \"$RUNNER_TEMP/bench-head\" \\\n              && CARGO_TARGET_DIR=\"$RUNNER_TEMP/bsv-rs-bench-target-$side\" RUSTFLAGS=\"$AB_RUSTFLAGS\" \\\n                python3 -B tools/layouts/measure.py --layouts \"$AB_LAYOUTS\" \\\n                \"$@\" \"${skip[@]}\" --output \"$output\")\n          }\n";
 
 /// The two worktrees the base step checks out, side by side at one depth, each given the head's
 /// lockfile.
@@ -1208,13 +1231,22 @@ fn symmetry_refusals(text: &str) -> Vec<String> {
         }
         // No measurement, flag or target dir of its own beside the recipe's.
         for (needle, what) in [
-            ("--measure", "a measurement"),
+            ("tools/layouts/measure.py", "a measurement"),
             ("RUSTFLAGS=", "a RUSTFLAGS"),
             ("CARGO_TARGET_DIR=", "a target dir"),
         ] {
             if s.matches(needle).count() != 1 {
                 errors.push(format!("`{name}` must set {what} in the recipe alone"));
             }
+        }
+        // measure.py passes --measure itself, one layout at a time; a plain --measure is one
+        // build a side.
+        if s.lines()
+            .any(|l| !l.trim_start().starts_with('#') && l.contains("--measure"))
+        {
+            errors.push(format!(
+                "`{name}` must measure through tools/layouts/measure.py alone, never a plain --measure"
+            ));
         }
     }
     for line in text.lines() {
@@ -1308,35 +1340,153 @@ fn both_trees_of_the_ab_are_built_by_one_recipe_1346() {
     }
 }
 
+/// The head's layout 0 written as the run a plain `--measure` gives, for the baseline entry
+/// and the baseline job: a run of a layout enters no p99 comparison, and layout 0 is the tree
+/// as cargo builds it.
+const LAYOUT_0_AS_PLAIN: &str = "          python3 - \"$RESULTS/head1/layout-0/run.json\" \"$RESULTS/head1/run.json\" <<'PY'\n          import json\n          import sys\n\n          run = json.load(open(sys.argv[1], encoding=\"utf-8\"))\n          if run.get(\"settings\", {}).get(\"layout\") != 0:\n              raise SystemExit(f\"{sys.argv[1]} is no run of layout 0\")\n          del run[\"settings\"][\"layout\"]\n";
+
+/// GitHub ends a job at 360 minutes; the gate states its own limit below that.
+const JOB_LIMIT_MINUTES: u32 = 360;
+
+/// The least limit the gate may state: two attempts of three layouts a side take about four
+/// hours, and a lower limit ends a real run before its verdict.
+const LEAST_LIMIT_MINUTES: u32 = 300;
+
+/// Every way the workflow's text can stop reading each side of the hosted A/B at the least of
+/// three link layouts (#1346), by name.
+fn layouts_refusals(text: &str) -> Vec<String> {
+    let Some(gate) = job(text, "benchmarks") else {
+        return vec!["bench.yml has no job `benchmarks`".into()];
+    };
+    let mut errors = Vec::new();
+    if !gate.contains("\n      AB_LAYOUTS: 3\n") {
+        errors.push("the gate must set AB_LAYOUTS to 3, three layouts a side".into());
+    }
+    let limit = gate
+        .lines()
+        .find_map(|l| l.strip_prefix("    timeout-minutes: "))
+        .and_then(|v| v.trim().parse::<u32>().ok());
+    if !limit.is_some_and(|m| (LEAST_LIMIT_MINUTES..JOB_LIMIT_MINUTES).contains(&m)) {
+        errors.push(format!(
+            "the gate must state its timeout-minutes, at least {LEAST_LIMIT_MINUTES} (two attempts of three layouts a side) and under GitHub's {JOB_LIMIT_MINUTES}"
+        ));
+    }
+    for (name, n) in [(ATTEMPT_1, 1), (ATTEMPT_2, 2)] {
+        let Some(s) = step(gate, name) else {
+            errors.push(format!("no step `{name}`"));
+            continue;
+        };
+        if s.matches(MEASURE_FN).count() != 1 {
+            errors.push(format!(
+                "`{name}` must measure each side in AB_LAYOUTS layouts through tools/layouts/measure.py"
+            ));
+        }
+        if s.matches(PAIRS_FN).count() != 1 || !s.contains(&ab_call(n)) {
+            errors.push(format!(
+                "`{name}` must judge a row at its least over each side's layouts (--layouts \"$AB_LAYOUTS\" over the pairs)"
+            ));
+        }
+    }
+    match step(gate, ATTEMPT_1) {
+        Some(s) => {
+            let head = s.find("          measure head \"$RESULTS/head1\"\n");
+            let plain = s.find(LAYOUT_0_AS_PLAIN);
+            let pairs = s.find("          pairs 1\n");
+            if !matches!((head, plain, pairs), (Some(h), Some(p), Some(q)) if h < p && p < q) {
+                errors.push("attempt 1 must write the head's layout 0, its layout mark taken off, as head1/run.json for the baseline".into());
+            }
+        }
+        None => errors.push(format!("no step `{ATTEMPT_1}`")),
+    }
+    errors
+}
+
+/// Until this change the hosted A/B built each side once, so a row was judged at the layout
+/// each side drew; on the quiet host the least of three layouts a side named none of 146 rows
+/// where one build a side named one (`docs/SPEED-LOOP.md`, "The measurement the layouts rest
+/// on"). Now each side of each attempt is measured in three layouts and a row read at its least.
+#[test]
+fn the_hosted_ab_reads_each_side_at_the_least_of_three_layouts_1346() {
+    let text = read(".github/workflows/bench.yml");
+    let errors = layouts_refusals(&text);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let planted = |from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    let one_build_a_side = text.replace(
+        "                python3 -B tools/layouts/measure.py --layouts \"$AB_LAYOUTS\" \\\n                \"$@\" \"${skip[@]}\" --output \"$output\")\n",
+        "                cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \\\n                --measure \"$@\" \"${skip[@]}\" --output \"$output\")\n",
+    );
+    assert_ne!(one_build_a_side, text, "the plant's anchor: the recipe");
+    let cases = [
+        (
+            planted("      AB_LAYOUTS: 3\n", "      AB_LAYOUTS: 1\n"),
+            "AB_LAYOUTS to 3",
+        ),
+        (planted("      AB_LAYOUTS: 3\n", ""), "AB_LAYOUTS to 3"),
+        (one_build_a_side, "through tools/layouts/measure.py"),
+        (
+            planted(
+                "\"${tool[@]}\" --layouts \"$AB_LAYOUTS\" \"${ab[@]}\" | tee \"$RESULTS/ab2.out\"",
+                "\"${tool[@]}\" \"${ab[@]}\" | tee \"$RESULTS/ab2.out\"",
+            ),
+            "at its least",
+        ),
+        (
+            planted(
+                "for ((k = 0; k < AB_LAYOUTS; k++)); do",
+                "for ((k = 0; k < 1; k++)); do",
+            ),
+            "at its least",
+        ),
+        (planted("    timeout-minutes: 345\n", ""), "timeout-minutes"),
+        (
+            planted("    timeout-minutes: 345\n", "    timeout-minutes: 400\n"),
+            "timeout-minutes",
+        ),
+        (
+            planted("    timeout-minutes: 345\n", "    timeout-minutes: 60\n"),
+            "timeout-minutes",
+        ),
+        (planted(LAYOUT_0_AS_PLAIN, ""), "head1/run.json"),
+        (
+            planted(
+                "          if run.get(\"settings\", {}).get(\"layout\") != 0:\n",
+                "          if False:\n",
+            ),
+            "head1/run.json",
+        ),
+    ];
+    for (copy, needle) in cases {
+        let errors = layouts_refusals(&copy);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
+}
+
 /// The step that says whether the A/B's two trees built the same bench code (#1346).
 const BUILDS_STEP: &str = "Say whether the two trees built the same bench code";
 const RETAIN_STEP: &str = "Retain measurements and any proposed baseline";
 
-/// What the step must hold, each with what it guards: both sides, each asked in its own tree,
-/// target dir and flags by the arguments its attempt 1 gave cargo, by a query that builds
-/// nothing; the `.text` section digested, not the file; the record and the line written.
-const BUILDS_PARTS: [(&str, &str); 11] = [
+/// What the step must hold, each with what it guards: both sides, each read by the bench
+/// binaries its attempt 1 measured in every layout (kept by `tools/layouts/measure.py`); the
+/// `.text` section digested, not the file; the record and the line written.
+const BUILDS_PARTS: [(&str, &str); 8] = [
     ("for side in (\"base\", \"head\"):", "read both sides"),
     (
-        "results / f\"{side}1\" / \"cargo.json\"",
-        "ask cargo by the arguments the side's attempt 1 gave it",
+        "kept = results / f\"{side}1\" / \"bin\"",
+        "read the bench binaries the side's attempt 1 measured",
     ),
     (
-        "CARGO_TARGET_DIR=str(temp / f\"bsv-rs-bench-target-{side}\")",
-        "ask in the side's target dir",
+        "if drawn != set(range(layouts)):",
+        "read every layout of the side",
     ),
     (
-        "RUSTFLAGS=os.environ[\"AB_RUSTFLAGS\"]",
-        "ask under the recipe's flags",
-    ),
-    ("cwd=temp / f\"bench-{side}\"", "ask in the side's tree"),
-    (
-        "\"--no-run\", \"--message-format=json\"",
-        "ask by a query that runs nothing",
-    ),
-    (
-        "if not message.get(\"fresh\"):",
-        "refuse a query that built again",
+        "layouts = int(os.environ[\"AB_LAYOUTS\"])",
+        "count the layouts the attempts measured",
     ),
     ("\"--only-section=.text\"", "digest the .text section alone"),
     (
@@ -1406,8 +1556,9 @@ fn builds_refusals(text: &str) -> Vec<String> {
 }
 
 /// The A/B's two trees are built by one recipe; whether that gives one code is read on the
-/// runner (#1346): each side's bench executables, as cargo names them for the measured build,
-/// digested by their `.text` section, one `builds:` line in the summary. What the step says on
+/// runner (#1346): each side's bench binaries of every layout its attempt 1 measured, as
+/// `tools/layouts/measure.py` kept them, digested by their `.text` section, one `builds:` line
+/// in the summary. What the step says on
 /// each answer is `tools/bench-compare/tests/builds.rs`, which runs the step itself.
 #[test]
 fn the_ab_names_whether_its_two_trees_built_the_same_bench_code_1346() {
@@ -1441,12 +1592,10 @@ fn the_ab_names_whether_its_two_trees_built_the_same_bench_code_1346() {
             "whenever attempt 1 ran",
         ),
         (planted("for side in (\"base\", \"head\"):", "for side in (\"head\",):"), "both sides"),
-        (planted("results / f\"{side}1\" / \"cargo.json\"", "results / \"head1\" / \"cargo.json\""), "attempt 1 gave"),
-        (planted("CARGO_TARGET_DIR=str(temp / f\"bsv-rs-bench-target-{side}\")", "CARGO_TARGET_DIR=str(temp / \"bsv-rs-bench-target-head\")"), "target dir"),
-        (planted("                  RUSTFLAGS=os.environ[\"AB_RUSTFLAGS\"],\n", ""), "recipe's flags"),
-        (planted("cwd=temp / f\"bench-{side}\"", "cwd=temp / \"bench-head\""), "side's tree"),
+        (planted("kept = results / f\"{side}1\" / \"bin\"", "kept = results / \"head1\" / \"bin\""), "attempt 1 measured"),
+        (planted("if drawn != set(range(layouts)):", "if not drawn:"), "every layout"),
+        (planted("layouts = int(os.environ[\"AB_LAYOUTS\"])", "layouts = 1"), "count the layouts"),
         (planted("\"--only-section=.text\", ", ""), ".text section alone"),
-        (planted("if not message.get(\"fresh\"):", "if False:"), "built again"),
         (planted("          print(line)\n          PY\n", "          print(line)\n          raise SystemExit(line.startswith(\"builds: NOT READ\"))\n          PY\n"), "judges nothing"),
         (planted("line = f\"builds: NOT READ ({error})\"", "line = \"builds: same code\""), "not read"),
     ];

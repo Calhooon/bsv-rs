@@ -393,7 +393,13 @@ toolchain and one profile, both through the head's tool run from the head's
 tree (`tests/arch_bench_ab_1107.rs`,
 `both_trees_of_the_ab_are_built_by_one_recipe_1346`). Until then the base was
 built in another directory and target dir with `RUSTFLAGS=''` and the head in
-the checkout under `-Dwarnings`.
+the checkout under `-Dwarnings`. Each side of each attempt is measured in
+three link layouts by `tools/layouts/measure.py` (lld's ordering file on the
+x86_64 Linux runner), and a row's median for that side is the least of its
+three, as item (b) of "A timing, when one is taken" reads the quiet host
+(`the_hosted_ab_reads_each_side_at_the_least_of_three_layouts_1346`); until
+then the A/B built each side once. The five runs below ran before that change,
+each side built once.
 
 Whether two builds of one source still time apart on a hosted runner is read
 by five A against A dispatches on the tip, each with a base whose measured

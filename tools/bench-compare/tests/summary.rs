@@ -1,8 +1,9 @@
 //! What `bench.yml` says in its summary for every way this tool ends (#91): the workflow's own
 //! step scripts, read from `.github/workflows/bench.yml` and run under `bash -e` as a runner
-//! runs a `run:` block, with this tool on saved runs in place of a measurement. `cargo` is a
-//! script of this test's own on the `PATH`: `--measure` copies the run planted for its output,
-//! and any other call runs this tool, so every verdict line and exit here is the tool's.
+//! runs a `run:` block, with this tool on saved runs in place of a measurement. The head's
+//! `tools/layouts/measure.py` is a script of this test's own in the head's worktree: it writes
+//! the run planted for its output as each of its layouts (#1346), and `cargo` on the `PATH`
+//! runs this tool, so every verdict line and exit here is the tool's.
 //!
 //! Every scenario holds two things: the summary says the verdict the tool's exit gives, and a
 //! run whose A/B ends red is never said to pass (`A/B: PASS`). The scenarios are the table of
@@ -91,18 +92,29 @@ fn step_script(workflow: &str, name: &str) -> String {
 }
 
 const FAKE_CARGO: &str = r#"#!/usr/bin/env bash
-# `cargo run ... -- ARGS`: a measurement copies the run planted for its output; any other call
-# is the tool's own.
+# `cargo run ... -- ARGS`: the tool's own call.
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
-case " $* " in
-  *" --measure "*)
-    while [ "$#" -gt 0 ] && [ "$1" != "--output" ]; do shift; done
-    mkdir -p "$2"
-    cp "$FAKE_RUNS/$(basename "$2").json" "$2/run.json"
-    ;;
-  *) exec "$BENCH_COMPARE" "$@" ;;
-esac
+exec "$BENCH_COMPARE" "$@"
+"#;
+
+/// `measure.py --layouts N ... --output DIR`: the run planted for DIR's name, written as
+/// `DIR/layout-K/run.json` for K = 0 to N - 1, each marked with its layout as a
+/// `--measure --layout K` run is.
+const FAKE_MEASURE: &str = r#"import json
+import os
+import sys
+
+args = sys.argv[1:]
+count = int(args[args.index("--layouts") + 1])
+output = args[args.index("--output") + 1]
+with open(os.path.join(os.environ["FAKE_RUNS"], os.path.basename(output) + ".json"), encoding="utf-8") as f:
+    run = json.load(f)
+for k in range(count):
+    run["settings"]["layout"] = k
+    os.makedirs(os.path.join(output, f"layout-{k}"))
+    with open(os.path.join(output, f"layout-{k}", "run.json"), "w", encoding="utf-8") as f:
+        json.dump(run, f)
 "#;
 
 /// A runner's folders for one scenario: the planted runs, the results, the summary.
@@ -122,6 +134,9 @@ impl Runner {
         for sub in ["bin", "runs", "results", "bench-head", "bench-base"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
+        let layouts = dir.join("bench-head/tools/layouts");
+        std::fs::create_dir_all(&layouts).unwrap();
+        std::fs::write(layouts.join("measure.py"), FAKE_MEASURE).unwrap();
         let cargo = dir.join("bin/cargo");
         std::fs::write(&cargo, FAKE_CARGO).unwrap();
         std::fs::set_permissions(&cargo, std::os::unix::fs::PermissionsExt::from_mode(0o755))
@@ -158,6 +173,7 @@ impl Runner {
             .env("BENCH_COMPARE", env!("CARGO_BIN_EXE_bench-compare"))
             .env("RESULTS", self.dir.join("results"))
             .env("RUNNER_TEMP", &self.dir)
+            .env("AB_LAYOUTS", "3")
             .env("GITHUB_OUTPUT", self.dir.join("output"))
             .env("GITHUB_STEP_SUMMARY", self.dir.join("summary"))
             .env("MACHINE", "the runner's key")
@@ -382,6 +398,38 @@ fn an_end_with_no_verdict_or_a_verdict_the_exit_denies_is_a_tooling_failure_91()
         said(&runner.summary()),
         "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
     );
+}
+
+/// Each side is measured in three layouts and judged at the least of them (#1346); the head's
+/// layout 0, its layout mark taken off, is kept as `head1/run.json`, the run the baseline entry
+/// and the baseline job read, as a plain `--measure` wrote it before.
+#[test]
+fn the_heads_layout_0_is_kept_as_the_run_the_baseline_reads_1346() {
+    let runner = Runner::new("layout-0");
+    runner.plant("base1", &flat());
+    runner.plant("head1", &flat());
+    assert_eq!(runner.step("A/B attempt 1, the base then the head"), 0);
+    let kept: Value =
+        serde_json::from_slice(&std::fs::read(runner.dir.join("results/head1/run.json")).unwrap())
+            .unwrap();
+    assert_eq!(kept, flat());
+    assert!(kept["settings"].get("layout").is_none());
+    for side in ["base1", "head1"] {
+        for k in 0..3 {
+            let run: Value = serde_json::from_slice(
+                &std::fs::read(
+                    runner
+                        .dir
+                        .join(format!("results/{side}/layout-{k}/run.json")),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(run["settings"]["layout"], k);
+        }
+    }
+    let out = std::fs::read_to_string(runner.dir.join("results/ab1.out")).unwrap();
+    assert!(out.contains("LAYOUTS 3: "), "{out}");
 }
 
 /// The baseline job's comparison of the head's saved run with this runner's entry: its line
