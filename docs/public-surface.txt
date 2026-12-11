@@ -2746,7 +2746,7 @@ script/spend/num_int.rs			impl Number for Int
 script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::number_engine_agree_for_test
 script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_agree_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> Result<Result<Vec<u8>, String>, String>
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
-script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool
+script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> Result<bool, String>
 script/spend/step.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>
 script/spend/word.rs	impl Spend		pub fn flags(&self) -> Option<ScriptFlags>
 script/spend/word.rs	impl Spend		pub fn set_flags(&mut self, flags: ScriptFlags)
