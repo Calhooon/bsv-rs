@@ -37,4 +37,47 @@ exclude_re = [
   # reaches. Planted by hand, every test of the transforms stays green.
   '^src/primitives/number/large/ntt32\.rs:485:25: replace - with \+ in add_whole$',
   '^src/primitives/number/large/ntt32\.rs:485:25: replace - with / in add_whole$',
+  # src/primitives/number/large/ntt32.rs:97:24, `-` to `+` in `lengthen` (#514, step L4). The
+  # rule, the one of 94:25 above: a table's buffer is reserved exactly for the entries it is then
+  # filled to, so a table shorter than `len` has a buffer shorter than `len`, which the line
+  # before empties; at the reservation the table holds no entry and `len + 0` is `len - 0`.
+  '^src/primitives/number/large/ntt32\.rs:97:24: replace - with \+ in lengthen$',
+  # src/primitives/number/large/ntt32.rs:162:38, `*` to `/` in `level` (#514, step L4). The
+  # rule: at `h = 1` the range is `1..2` either way; at `h` of 2 or more `2 / h` is below `h`,
+  # so `get` answers `None` and the level takes `powers`, the twiddles every level above the
+  # tables' cap takes: the same powers of the same root, in Montgomery's form, applied by
+  # Montgomery's reduction inside the butterflies' same bounds; `convolve` brings each word to
+  # `[0, p)`, so the residues and the product are the same. Only the cost moves, which no count
+  # a test reads reaches. Every test of the transforms stays green.
+  '^src/primitives/number/large/ntt32\.rs:162:38: replace \* with / in level$',
+  # src/primitives/number/large/ntt32.rs:194:12, `>` to `==` and to `>=` in `back` (#514, step
+  # L4). The rule, that of 177:13 above coming back: a block runs the same levels on the same
+  # words either way, its halves first and its own level last or each level over every block
+  # from the shortest span up; the levels touch disjoint pairs and keep their order within a
+  # block, so the order between blocks moves no word. Only the order of the work moves, which
+  # no count a test reads reaches. Every test of the transforms stays green.
+  '^src/primitives/number/large/ntt32\.rs:194:12: replace > with == in back$',
+  '^src/primitives/number/large/ntt32\.rs:194:12: replace > with >= in back$',
+  # src/primitives/number/large/ntt32.rs:299:21, the guard `over == 0` to `false` in
+  # `add_shifted` (#514, step L4). The rule: once the three words are added and the carry is
+  # zero, each later slot gets `0 + slot`, written back as it was, and the carry stays zero; the
+  # mutant runs that to `out`'s end where the code returns. The sum is the same; only the cost
+  # moves (a walk to the end of the product for each coefficient), which no count a test reads
+  # reaches.
+  '^src/primitives/number/large/ntt32\.rs:299:21: replace match guard over == 0 with false in add_shifted$',
+  # src/primitives/number/large/ntt32.rs:328:48, `-` to `+` in `Plan::work` (#514, step L4). The
+  # rule: the two differ only for a square, whose candidates are whole plans alone (`plan`
+  # lists no block form for a square); the mutant counts four transforms for each where the
+  # code counts two, so every candidate's work is doubled, their order is kept, and ties
+  # (broken by the buffer, unchanged) stay ties. The plan chosen is the same.
+  '^src/primitives/number/large/ntt32\.rs:328:48: replace - with \+ in Plan::work$',
+  # src/primitives/number/large/ntt32.rs:424:29, `<` to `<=` in `add_product` (#514, step L4).
+  # The rule: the two differ only on operands of equal length, which the mutant hands on in the
+  # other order. Every form adds the exact product into `out` (each held to `num-bigint` by
+  # `every_product_to_48_limbs_by_the_32_bit_transform_is_num_bigints_514`,
+  # `the_32_bit_peel_at_every_excess_is_num_bigints_514`, `the_32_bit_blocks_are_num_bigints_514`
+  # and `the_32_bit_split_above_the_longest_length_is_num_bigints_514`), the plan and the square
+  # test read the two lengths and the equality alone, and `a * b` is `b * a`; so `out` is the
+  # same.
+  '^src/primitives/number/large/ntt32\.rs:424:29: replace < with <= in add_product$',
 ]

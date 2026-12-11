@@ -1,0 +1,16 @@
+# The equivalence entries of src/primitives/number/large/door.rs: each with its rule above it,
+# as `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/primitives/number/large/door.rs:40:25 and :53:21, `|` to `^` in `operand` (#514, step
+  # L4). The rule: the fold builds a limb a byte at a time from the lowest, so at byte `k` the
+  # accumulator has no bit at or above `8 * k` and the byte shifted by `8 * k` has bits only
+  # from `8 * k` to `8 * k + 7`. The two operands share no set bit, and on such operands `|`
+  # and `^` give the same value, so every limb is the same either way.
+  '^src/primitives/number/large/door\.rs:40:25: replace \| with \^ in operand$',
+  '^src/primitives/number/large/door\.rs:53:21: replace \| with \^ in operand$',
+  # src/primitives/number/large/door.rs:203:53, `|` to `^` in `transform_32` (#514, step L4).
+  # The rule: `acc << 8` has its low eight bits zero and a byte has no bit above them, so the
+  # two operands share no set bit and `|` and `^` give the same value.
+  '^src/primitives/number/large/door\.rs:203:53: replace \| with \^ in transform_32$',
+]
