@@ -102,6 +102,12 @@ impl WorkBudget {
     /// );
     /// assert_eq!(total, 74);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `NotJudgedCause::TransactionWorkBudgetExceeded`, naming `input`, the
+    /// limit and the total, when a per-transaction limit is set and the total
+    /// passes it or overflows.
     pub fn charge(self, total: &mut u64, input: u32, work: u64) -> Result<(), NotJudgedCause> {
         let next = total.checked_add(work);
         *total = next.unwrap_or(u64::MAX);

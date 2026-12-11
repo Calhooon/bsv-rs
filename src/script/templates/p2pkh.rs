@@ -88,6 +88,13 @@ impl P2PKH {
     ///
     /// The locking script, or an error if the address is invalid.
     ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` or `Error::InvalidChecksum` when `address` is not
+    /// Base58Check text; `Error::CryptoError` for a version prefix other than
+    /// one byte `0x00` or `0x6f`; `Error::InvalidDataLength` for a payload that
+    /// is not 20 bytes.
+    ///
     /// # Example
     ///
     /// ```rust,ignore
@@ -199,6 +206,10 @@ impl P2PKH {
     /// # Returns
     ///
     /// The unlocking script.
+    ///
+    /// # Errors
+    ///
+    /// What [`PrivateKey::sign`] refuses.
     pub fn sign_with_sighash(
         private_key: &PrivateKey,
         sighash: &[u8; 32],

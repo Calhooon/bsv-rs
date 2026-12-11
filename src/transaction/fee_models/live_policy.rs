@@ -277,6 +277,10 @@ impl LivePolicy {
     /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
     /// refused as [`crate::Error::FeeModelError`], as the reference's http
     /// client throws `RangeError`.
+    ///
+    /// # Errors
+    ///
+    /// `Error::FeeModelError` for zero or a value above 2^53 - 1.
     #[cfg(feature = "http")]
     pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self> {
         self.max_response_bytes =
@@ -463,6 +467,11 @@ impl LivePolicy {
     }
 
     /// Refresh the cached fee rate (no-op without HTTP feature).
+    ///
+    /// # Errors
+    ///
+    /// Always `Error::FeeModelError`: a build without the `http` feature has no
+    /// client to ask.
     #[cfg(not(feature = "http"))]
     pub async fn refresh(&self) -> Result<u64> {
         Err(crate::Error::FeeModelError(

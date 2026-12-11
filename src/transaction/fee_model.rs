@@ -47,6 +47,13 @@ pub trait FeeModel: Send + Sync {
     /// # Returns
     ///
     /// The fee in satoshis for the transaction.
+    ///
+    /// # Errors
+    ///
+    /// What an implementor refuses. `FixedFee` returns no error;
+    /// `SatoshisPerKilobyte` and `LivePolicy` return `Error::FeeModelError` for
+    /// an input with neither an unlocking script nor a template to estimate
+    /// one, and for a fee that does not fit a `u64`.
     fn compute_fee(&self, tx: &Transaction) -> Result<u64>;
 }
 

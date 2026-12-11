@@ -76,6 +76,13 @@ impl MerklePath {
     /// [`MerkleNode::Duplicate`]: super::MerkleNode::Duplicate
     /// [`MerkleNode::Hash`]: super::MerkleNode::Hash
     /// [`MerkleNode::Txid`]: super::MerkleNode::Txid
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError`, in the reference's words, for a height or an
+    /// index above `0x7fffffff`, for no node or more than 32, for an index the
+    /// tree's height cannot hold, and for a node that is neither `*` nor 64 hex
+    /// digits; then what [`MerklePath::new`] refuses of the path built.
     pub fn from_tsc_proof<S: AsRef<str>>(
         txid: Txid,
         index: u64,

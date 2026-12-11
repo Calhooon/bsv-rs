@@ -29,16 +29,28 @@ impl LockingScript {
     }
 
     /// Constructs a `LockingScript` from an ASM formatted string.
+    ///
+    /// # Errors
+    ///
+    /// What [`Script::from_asm`] refuses.
     pub fn from_asm(asm: &str) -> Result<Self> {
         Ok(Self(Script::from_asm(asm)?))
     }
 
     /// Constructs a `LockingScript` from a hexadecimal string.
+    ///
+    /// # Errors
+    ///
+    /// What [`Script::from_hex`] refuses.
     pub fn from_hex(hex: &str) -> Result<Self> {
         Ok(Self(Script::from_hex(hex)?))
     }
 
     /// Constructs a `LockingScript` from binary data.
+    ///
+    /// # Errors
+    ///
+    /// None: [`Script::from_binary`] takes any bytes.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Ok(Self(Script::from_binary(bin)?))
     }

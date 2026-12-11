@@ -61,6 +61,12 @@ impl Transaction {
     ///
     /// * `address` - The P2PKH address (Base58Check encoded)
     /// * `satoshis` - Optional amount; if None, creates a change output
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidBase58` or `Error::InvalidChecksum` when `address` is not
+    /// Base58Check text; `Error::TransactionError` for a version prefix other
+    /// than one byte `0x00` or `0x6f`, or a payload that is not 20 bytes.
     pub fn add_p2pkh_output(&mut self, address: &str, satoshis: Option<u64>) -> Result<()> {
         use crate::primitives::from_base58_check;
         use crate::script::Script;
@@ -106,6 +112,10 @@ impl Transaction {
     /// # Arguments
     ///
     /// * `data` - The data to embed in the `OP_RETURN` output
+    ///
+    /// # Errors
+    ///
+    /// None: an `OP_RETURN` output has its amount, 0.
     pub fn add_op_return_output(&mut self, data: &[u8]) -> Result<()> {
         self.add_op_return_parts_output(&[data])
     }
@@ -118,6 +128,10 @@ impl Transaction {
     /// # Arguments
     ///
     /// * `parts` - The data parts to embed in the `OP_RETURN` output
+    ///
+    /// # Errors
+    ///
+    /// None: an `OP_RETURN` output has its amount, 0.
     pub fn add_op_return_parts_output(&mut self, parts: &[&[u8]]) -> Result<()> {
         use crate::script::Script;
 
@@ -144,6 +158,11 @@ impl Transaction {
     /// * `secret` - The secret string whose HASH160 becomes the puzzle
     /// * `public_key_hash` - Hex-encoded 20-byte public key hash
     /// * `satoshis` - The amount to lock in the output
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` when `public_key_hash` is not hexadecimal;
+    /// `Error::TransactionError` when it is not 20 bytes.
     pub fn add_hash_puzzle_output(
         &mut self,
         secret: &str,

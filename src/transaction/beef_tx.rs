@@ -471,6 +471,11 @@ impl BeefTx {
     }
 
     /// Reads a `BeefTx` from a Reader.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside the entry, and what
+    /// [`Transaction::from_reader`] refuses of its transaction.
     pub fn from_reader(reader: &mut Reader, version: u32) -> Result<Self> {
         if version == BEEF_V2 {
             let format = reader.read_u8()?;

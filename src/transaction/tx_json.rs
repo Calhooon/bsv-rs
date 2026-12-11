@@ -74,6 +74,11 @@ impl Transaction {
     /// - `version`: The transaction version number
     /// - `lockTime`: The lock time
     ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` should the JSON writer fail, which it does not
+    /// for the shape written here.
+    ///
     /// # Example
     ///
     /// ```rust,ignore
@@ -92,6 +97,11 @@ impl Transaction {
     /// Serializes this transaction to a pretty-printed JSON string.
     ///
     /// Same as `to_json()` but with indented formatting for readability.
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` should the JSON writer fail, which it does not
+    /// for the shape written here.
     pub fn to_json_pretty(&self) -> Result<String> {
         let tx_json = self.to_tx_json();
         serde_json::to_string_pretty(&tx_json)
@@ -109,6 +119,13 @@ impl Transaction {
     /// output's `satoshis` member of 2^53 or more is refused as
     /// `TransactionError("Number can only safely store up to 53 bits")`, the
     /// byte readers' words, before its script is read (#843d7).
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError` for text that is not JSON of this shape, and
+    /// for an input's `txid` or an output's `satoshis` refused as above; what
+    /// [`Transaction::from_hex`] refuses of a `hex` member; and
+    /// `Error::InvalidHex` for a script member that is not hexadecimal.
     ///
     /// # Example
     ///

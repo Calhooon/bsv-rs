@@ -101,6 +101,12 @@ impl Multisig {
     /// # Arguments
     ///
     /// * `pubkeys` - The N public keys. Must have 1-16 keys, and threshold <= N.
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` when the threshold is not 1 to 16, when the number
+    /// of keys is not 1 to 16, or when the threshold exceeds the number of
+    /// keys.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "key count and length bounded"
@@ -197,6 +203,10 @@ impl Multisig {
     /// * `sighash` - The precomputed sighash to sign.
     /// * `sign_outputs` - Which outputs to sign (for the scope byte).
     /// * `anyone_can_pay` - Whether to allow other inputs to be added.
+    ///
+    /// # Errors
+    ///
+    /// What [`PrivateKey::sign`] refuses, for any of `signers`.
     pub fn sign_with_sighash(
         signers: &[PrivateKey],
         sighash: &[u8; 32],

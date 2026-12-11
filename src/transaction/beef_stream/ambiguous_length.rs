@@ -44,6 +44,11 @@ impl<R: Read> BeefStream<R> {
     /// (CVE-2017-12842) answers `bump_index: None`, as an entry with no proof
     /// does; the crate's verifiers fold the as-written index through
     /// `next_element_raw`.
+    ///
+    /// # Errors
+    ///
+    /// `StreamError::Io` when the source fails; `StreamError::Refused` for
+    /// invalid bytes.
     pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
         self.next_element_inner(true)
     }

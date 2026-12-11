@@ -46,6 +46,13 @@ impl MerklePath {
     /// A txid the path does not hold, or a path that does not compute, is the
     /// `Err` of [`compute_root`](Self::compute_root); a tracker's `Err` is
     /// carried as `From<ChainTrackerError>` carries it.
+    ///
+    /// # Errors
+    ///
+    /// What [`compute_root`](Self::compute_root) refuses, a txid the path does
+    /// not hold among it; a tracker's error as `From<ChainTrackerError>`
+    /// carries it (`Error::TransportFault` for a transport fault, else
+    /// `Error::TransactionError`).
     pub async fn verify(&self, txid: Txid, tracker: &dyn ChainTracker) -> Result<bool> {
         // A reading of its own: a proof verified alone asks at each call.
         self.verify_at(txid, tracker, &TipRead::default()).await

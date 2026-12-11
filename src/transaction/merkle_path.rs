@@ -100,6 +100,12 @@ impl MerklePath {
     /// offsets above level 0, the reference's constructor with
     /// `legalOffsetsOnly` false (`MerklePath.ts:185-264`): every root checked,
     /// a level 0 of duplicates alone refused (#641). For a trimmed path.
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError` for a path with no level or more than 64, for
+    /// an empty level 0 or one of duplicates alone, for an offset held twice in
+    /// a level, and for leaves that do not climb to one root.
     pub fn new_unchecked(block_height: u32, path: Vec<Vec<MerklePathLeaf>>) -> Result<Self> {
         Self::new_internal(block_height, path, false)
     }
@@ -200,6 +206,12 @@ impl MerklePath {
     /// # Returns
     ///
     /// The parsed `MerklePath`.
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError` (`invalid BUMP at byte N: ...`) for bytes that
+    /// are not one BUMP, as [`from_reader`](Self::from_reader) refuses them,
+    /// and for a byte after its frame.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Self::read_bump(bin, true).map(|(path, _)| path)
     }
@@ -214,6 +226,11 @@ impl MerklePath {
     /// # Returns
     ///
     /// The parsed `MerklePath`.
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` for text that is not hexadecimal; then what
+    /// [`from_binary`](Self::from_binary) refuses.
     pub fn from_hex(hex: &str) -> Result<Self> {
         let bin = from_hex(hex)?;
         Self::from_binary(&bin)
@@ -229,6 +246,11 @@ impl MerklePath {
     /// advanced past the BUMP alone, the bytes after it left to the caller
     /// (TS's `fromBinary` reads through a reader, `ts-stack@edf6e03`
     /// `MerklePath.ts:161-168`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError` (`invalid BUMP at byte N: ...`) for bytes that
+    /// break any rule above; the reader does not move.
     pub fn from_reader(reader: &mut Reader) -> Result<Self> {
         let (path, used) = Self::read_bump(reader.clone().read_remaining(), false)?;
         reader.read_bytes(used)?;
@@ -372,6 +394,14 @@ impl MerklePath {
     /// The computed Merkle root, a [`MerkleHash`] (#843; a hex `String` until
     /// then): its text, `root.to_string()`, is what a
     /// [`ChainTracker`](super::ChainTracker) is asked.
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError` when `txid` is `None` and level 0 holds no leaf
+    /// that is not a duplicate, when the path does not hold the txid, when a
+    /// level lacks the node the climb needs, and, when `txid` is given, when a
+    /// step's two nodes read as a transaction (`Merkle path step decodes as a
+    /// transaction`).
     pub fn compute_root(&self, txid: Option<Txid>) -> Result<MerkleHash> {
         // Get the txid to work with
         let txid_given = txid.is_some();

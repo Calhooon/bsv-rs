@@ -37,6 +37,13 @@ impl BeefIndex {
     /// root and proven txids, each of which the walk holds. The walk and the
     /// read are not counted in [`model_work`](Self::model_work): a caller
     /// that bounds its work counts them itself.
+    ///
+    /// # Errors
+    ///
+    /// A [`Stop`], the index unchanged: `Stop::Invalid` for an element that
+    /// disagrees with itself (`Reason::ElementDisagrees`) or that the checks
+    /// against the index refuse; `Stop::Spend` for a spend refused;
+    /// `Stop::Unverifiable` when a check's context is absent.
     pub fn fold<H: Headers + ?Sized>(
         &mut self,
         element: &Element,
@@ -53,6 +60,10 @@ impl BeefIndex {
     /// again: the index counts it in its work alone
     /// ([`model_work`](Self::model_work), saturating), and no check or proof
     /// reads it.
+    ///
+    /// # Errors
+    ///
+    /// As [`fold`](Self::fold): a [`Stop`], the index unchanged.
     pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
         bump_follows(bump)?;
         self.fold_bump_decoded(bump, carried)

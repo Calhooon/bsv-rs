@@ -32,6 +32,11 @@ impl ScriptNum {
     /// # Returns
     ///
     /// The decoded `BigNumber` value, or an error if encoding is invalid
+    ///
+    /// # Errors
+    ///
+    /// `Error::ScriptExecutionError` when `require_minimal` is set and `bytes`
+    /// is not the minimal encoding of its number.
     pub fn from_bytes(bytes: &[u8], require_minimal: bool) -> Result<BigNumber> {
         // Empty array is zero
         if bytes.is_empty() {

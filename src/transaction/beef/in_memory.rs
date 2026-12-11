@@ -19,6 +19,10 @@ impl Bump {
     /// The BUMP as the in-memory [`MerklePath`] (each node a
     /// [`MerkleNode`](crate::transaction::MerkleNode), 32 bytes in wire
     /// order). A block height above `u32::MAX` has no in-memory form.
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError` for a block height above `u32::MAX`.
     pub fn to_merkle_path(&self) -> crate::Result<MerklePath> {
         let block_height = u32::try_from(self.block_height).map_err(|_| {
             crate::Error::MerklePathError(format!(
