@@ -69,6 +69,13 @@ pub fn sign(message: &[u8], signer: &PrivateKey, verifier: Option<&PublicKey>) -
 /// assert_eq!(sig, sign_with(b"Hello", &sender, None, [1; 32]).unwrap());
 /// assert!(verify(b"Hello", &sig, None).unwrap());
 /// ```
+///
+/// # Errors
+///
+/// `Error::CryptoError` when the derived signing key would be zero or the
+/// signature cannot be made, and `Error::PointAtInfinity` when the shared
+/// point of the derivation is the point at infinity: none is reached by
+/// valid keys outside a negligible chance.
 pub fn sign_with(
     message: &[u8],
     signer: &PrivateKey,

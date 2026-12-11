@@ -58,6 +58,15 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// assert!(verify(b"Hello", &sig, None).unwrap());
 /// # });
 /// ```
+///
+/// # Errors
+///
+/// `Error::CryptoError` when the platform's random source refuses the key
+/// ID's draw, and `Error::MessageError` for a message past 16 MiB, each
+/// before any wallet call. The wallet's error as it came, and the error of
+/// [`PublicKey::from_hex`] when the identity key it answers is no public key.
+/// `Error::MessageError` when an anyone-verifiable result does not verify
+/// against that identity key.
 pub async fn sign_with_wallet<W: WalletInterface + ?Sized>(
     message: &[u8],
     wallet: &W,

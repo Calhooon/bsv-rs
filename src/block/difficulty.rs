@@ -42,6 +42,13 @@ pub trait HeaderAncestry {
     /// `pindexLast->GetChainWork() - pindexFirst->GetChainWork()`. The default
     /// sums `GetBlockProof` over `first + 1..=last` ([`chain_work_between`]);
     /// a host that stores chain work may answer the difference directly.
+    ///
+    /// # Errors
+    ///
+    /// The default returns `DifficultyError::MissingAncestor` for the lowest
+    /// height of `first + 1..=last` that [`link_at`](Self::link_at) does not
+    /// answer. An implementor that answers from stored chain work returns its
+    /// own `DifficultyError`, which the rule passes on unchanged.
     fn work_between(&self, first: u32, last: u32) -> Result<ChainWork, DifficultyError> {
         chain_work_between(self, first, last)
     }
@@ -122,6 +129,11 @@ fn get<C: HeaderAncestry + ?Sized>(chain: &C, height: u32) -> Result<HeaderLink,
 /// assert_eq!(chain_work_between(&chain[..], 0, 2)?, one.wrapping_add(one));
 /// # Ok::<(), bsv_rs::block::DifficultyError>(())
 /// ```
+///
+/// # Errors
+///
+/// `DifficultyError::MissingAncestor` for the lowest height of
+/// `first + 1..=last` that `chain` does not hold.
 pub fn chain_work_between<C: HeaderAncestry + ?Sized>(
     chain: &C,
     first: u32,
@@ -144,6 +156,11 @@ pub fn chain_work_between<C: HeaderAncestry + ?Sized>(
 /// assert_eq!(median_time_past(&chain[..], 1)?, 100);
 /// # Ok::<(), bsv_rs::block::DifficultyError>(())
 /// ```
+///
+/// # Errors
+///
+/// `DifficultyError::MissingAncestor` for the lowest height that `chain` does
+/// not hold among `height` and the ten before it.
 pub fn median_time_past<C: HeaderAncestry + ?Sized>(
     chain: &C,
     height: u32,
@@ -172,6 +189,15 @@ pub fn median_time_past<C: HeaderAncestry + ?Sized>(
 /// assert_eq!(next_work_required(&ChainParams::regtest(), &chain[..], 7, 0)?, 0x2000ffff);
 /// # Ok::<(), bsv_rs::block::DifficultyError>(())
 /// ```
+///
+/// # Errors
+///
+/// `DifficultyError::MissingAncestor` when `chain` does not hold the parent
+/// at `prev_height`, or a header the regime reads. Below `daa_height`:
+/// `DifficultyError::InvalidParams` when the parameters have no adjustment
+/// interval, and `DifficultyError::ChainTooShort` when the emergency
+/// adjustment needs the median time six headers below a parent under height 6.
+/// At or above it, the errors of [`next_cash_work_required`].
 pub fn next_work_required<C: HeaderAncestry + ?Sized>(
     params: &ChainParams,
     chain: &C,
@@ -343,6 +369,17 @@ fn compute_target<C: HeaderAncestry + ?Sized>(
 ///     Err(DifficultyError::ChainTooShort { prev_height: 9 })
 /// );
 /// ```
+///
+/// # Errors
+///
+/// `DifficultyError::MissingAncestor` when `chain` does not hold the parent
+/// at `prev_height` or a header the DAA reads; `DifficultyError::InvalidParams`
+/// when the parameters have no adjustment interval;
+/// `DifficultyError::ChainTooShort` when `prev_height` is below the interval
+/// or below 147; `DifficultyError::ZeroWork` when the work between the two
+/// suitable blocks divides to zero; and any error of `chain`'s
+/// [`HeaderAncestry::work_between`], passed on unchanged. Testnet's
+/// minimum-difficulty answer is given before any of the last four is judged.
 pub fn next_cash_work_required<C: HeaderAncestry + ?Sized>(
     params: &ChainParams,
     chain: &C,

@@ -57,6 +57,12 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// # Returns
     ///
     /// List of registry records owned by this wallet.
+    ///
+    /// # Errors
+    ///
+    /// The wallet's error when it cannot list the type's basket. A listing
+    /// without a BEEF that reads, and every output its BEEF does not carry as
+    /// described, are left out, never an error.
     pub async fn list_own_registry_entries(
         &self,
         definition_type: DefinitionType,
@@ -133,6 +139,22 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// [`BroadcastResult`] (#843; this module's `RevokeDefinitionResult`
     /// until then): a failure the overlay answers is `Ok(Err(failure))`, as
     /// the reference returns it (`RegistryClient.ts:521-523,570-579`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::RegistryError` for a record with no locking script, and for one
+    /// its own BEEF does not carry or whose operator is not this wallet's
+    /// identity key, before any action is created; the BEEF reader's error when
+    /// that BEEF does not read. The wallet's error when it cannot give its
+    /// identity key, create the spend, unlock the token or sign the spend; the
+    /// BEEF reader's error, as it came, when the signable transaction does not
+    /// read as Atomic BEEF; and `Error::RegistryError` when its answer holds no
+    /// signable or signed transaction, a signable transaction that does not
+    /// spend the token, or a signed transaction that does not read as BEEF;
+    /// then the errors of
+    /// [`TopicBroadcaster::new`](crate::overlay::TopicBroadcaster::new)
+    /// for the type's topic. A broadcast the overlay refuses is
+    /// `Ok(Err(failure))`, never an `Err`.
     pub async fn revoke_own_registry_entry(
         &self,
         record: &RegistryRecord,
@@ -202,6 +224,14 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// // Update the entry
     /// let result = client.update_definition(record, updated.into()).await?;
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`revoke_own_registry_entry`](Self::revoke_own_registry_entry),
+    /// in the same order, and also `Error::RegistryError` when `updated_data` is
+    /// of another definition type than the record, before the new token is
+    /// locked, and the wallet's error when it cannot lock the new token. A
+    /// broadcast the overlay refuses is `Ok(Err(failure))`, never an `Err`.
     pub async fn update_definition(
         &self,
         record: &RegistryRecord,

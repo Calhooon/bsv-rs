@@ -44,6 +44,10 @@ impl BlockHeader {
     /// assert!(BlockHeader::from_binary(&[0; 79]).is_err());
     /// assert!(BlockHeader::from_binary(&[0; 81]).is_err());
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidDataLength` when `bytes` is not exactly 80 bytes long.
     pub fn from_binary(bytes: &[u8]) -> Result<Self> {
         if bytes.len() != HEADER_SIZE {
             return Err(Error::InvalidDataLength {
@@ -60,6 +64,11 @@ impl BlockHeader {
     /// assert_eq!(BlockHeader::from_hex(&"00".repeat(80))?.version, 0);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::InvalidHex` when `hex` is not an even count of hexadecimal digits,
+    /// and `Error::InvalidDataLength` when it decodes to other than 80 bytes.
     pub fn from_hex(hex: &str) -> Result<Self> {
         Self::from_binary(&from_hex(hex)?)
     }
@@ -72,6 +81,11 @@ impl BlockHeader {
     /// assert_eq!(reader.remaining(), 1);
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when fewer than 80 bytes remain in `reader`; the
+    /// reader is then not moved.
     pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self> {
         // the whole frame is taken before any field, so a short reader moves nothing
         let mut frame = Reader::new(reader.read_bytes(HEADER_SIZE)?);
@@ -191,6 +205,10 @@ impl BlockHeader {
     ///            Err(PowError::BitsZero { bits: 0 }));
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`check_proof_of_work`] for the frame's hash and bits.
     pub fn check_proof_of_work(&self, pow_limit: &U256) -> std::result::Result<(), PowError> {
         check_proof_of_work(&self.hash(), self.bits, pow_limit)
     }

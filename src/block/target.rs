@@ -175,6 +175,15 @@ impl PowError {
 /// use bsv_rs::block::{check_proof_of_work, POW_LIMIT_MAIN};
 /// assert!(check_proof_of_work(&[0; 32], 0x1d00ffff, &POW_LIMIT_MAIN).is_ok());
 /// ```
+///
+/// # Errors
+///
+/// In this order: `PowError::BitsNegative` when `bits` sets the sign bit on a
+/// nonzero mantissa, `PowError::BitsZero` when the target is zero,
+/// `PowError::BitsOverflow` when significant bits of the mantissa are lost
+/// above bit 255, `PowError::BitsAboveLimit` when the target is above `pow_limit`, and
+/// `PowError::HighHash` when `hash`, read as a little-endian number, is above
+/// the target.
 pub fn check_proof_of_work(hash: &Hash32, bits: u32, pow_limit: &U256) -> Result<(), PowError> {
     let compact = CompactTarget::from_bits(bits);
     if compact.negative {

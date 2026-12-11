@@ -154,6 +154,11 @@ pub fn get_url_for_hash(hash: &[u8]) -> Result<String> {
 /// let url = get_url_for_file(b"hello world").unwrap();
 /// assert!(url.starts_with("uhrp://"));
 /// ```
+///
+/// # Errors
+///
+/// None is reached: the SHA-256 digest is always 32 bytes, the one length
+/// [`get_url_for_hash`] takes.
 pub fn get_url_for_file(data: &[u8]) -> Result<String> {
     let hash = sha256(data);
     get_url_for_hash(&hash)
@@ -269,6 +274,13 @@ pub fn is_valid_url(url: &str) -> bool {
 /// let hash_hex = get_hash_hex_from_url(&url).unwrap();
 /// assert_eq!(hash_hex.len(), 64); // 32 bytes * 2 hex chars
 /// ```
+///
+/// # Errors
+///
+/// The errors of [`get_hash_from_url`]: `Error::InvalidBase58` for text that
+/// is not Base58 or a wrong version prefix, `Error::InvalidDataLength` when
+/// it does not decode to 38 bytes, and `Error::InvalidChecksum` when the
+/// checksum does not match.
 pub fn get_hash_hex_from_url(url: &str) -> Result<String> {
     let hash = get_hash_from_url(url)?;
     Ok(hex::encode(hash))

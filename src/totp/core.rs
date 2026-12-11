@@ -95,6 +95,11 @@ impl Totp {
     /// let code = Totp::generate(secret, Some(options)).unwrap();
     /// assert_eq!(code.len(), 8);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::TotpError` when the digit count is outside 1 to 10, or the period
+    /// outside 1 to 86400 seconds, before any code is computed.
     pub fn generate(secret: &[u8], options: Option<TotpOptions>) -> Result<String> {
         let options = options.unwrap_or_default();
         check_options(&options)?;
@@ -149,6 +154,13 @@ impl Totp {
     /// // Invalid codes are rejected
     /// assert!(!Totp::validate(secret, "000000", None).unwrap());
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::TotpError` when the skew is above 100 periods (judged first), the
+    /// digit count is outside 1 to 10, or the period is outside 1 to 86400
+    /// seconds. Such an error refuses the options alone and says nothing of the
+    /// passcode.
     pub fn validate(
         secret: &[u8],
         passcode: &str,

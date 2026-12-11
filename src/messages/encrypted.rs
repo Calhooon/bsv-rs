@@ -75,6 +75,14 @@ pub fn encrypt(message: &[u8], sender: &PrivateKey, recipient: &PublicKey) -> Re
 /// let sealed = encrypt_with(b"Secret", &sender, &recipient.public_key(), [1; 32], [2; 32]).unwrap();
 /// assert_eq!(decrypt(&sealed, &recipient).unwrap(), b"Secret");
 /// ```
+///
+/// # Errors
+///
+/// `Error::CryptoError` when a derived child key would be zero, and
+/// `Error::PointAtInfinity` when a derived point is the point at infinity:
+/// neither is reached by valid keys outside a negligible chance.
+/// `Error::CryptoError` also when AES-GCM refuses to seal `message` (one
+/// longer than the cipher's limit).
 pub fn encrypt_with(
     message: &[u8],
     sender: &PrivateKey,
