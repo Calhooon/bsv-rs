@@ -1,5 +1,6 @@
 //! Shared owned-data create/sign boundary. Rust has no replaceable JS intrinsics
 //! or data-property getters: owned typed arguments/results provide that isolation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::bound_sign_options;
 use super::checks::{bind_requested, refusal, same_template};
 use crate::kvstore::token_spends::{sign_bound_inputs, InputSigner};
@@ -115,7 +116,9 @@ fn bind_signers<'a>(
     signers: &'a SeededHashMap<Outpoint, InputSigner>,
 ) -> Result<SeededHashMap<u32, &'a InputSigner>> {
     let mut spends = SeededHashMap::default();
-    for (index, requested) in args.inputs.iter().flatten().enumerate() {
+    // `indexes` holds one position for each requested input, in order.
+    for (index, (requested, &input_index)) in args.inputs.iter().flatten().zip(indexes).enumerate()
+    {
         if requested.unlocking_script.is_some() {
             continue;
         }
@@ -123,7 +126,7 @@ fn bind_signers<'a>(
             .get(&requested.outpoint)
             .filter(|_| requested.unlocking_script_length.is_some())
             .ok_or_else(|| refusal(format!("Requested input {index} has no authorized signer")))?;
-        spends.insert(spend_index(indexes[index])?, script);
+        spends.insert(spend_index(input_index)?, script);
     }
     if spends.len() != signers.len() {
         return Err(refusal(
@@ -149,14 +152,19 @@ fn validate_signed(
         "Wallet signed transaction",
     )?;
     same_template(partial, &signed)?;
-    for (index, requested) in args.inputs.iter().flatten().enumerate() {
-        let input_index = indexes[index];
+    for (requested, &input_index) in args.inputs.iter().flatten().zip(indexes) {
         let key = spend_index(input_index)?;
         let expected = requested
             .unlocking_script
             .as_ref()
             .or_else(|| spends.get(&key).map(|s| &s.unlocking_script));
-        let actual = signed.inputs()[input_index]
+        // `same_template` held the two transactions to one input count.
+        let actual = signed
+            .inputs()
+            .get(input_index)
+            .ok_or_else(|| {
+                refusal("Wallet signed transaction substituted the authorized template")
+            })?
             .unlocking_script
             .as_ref()
             .map(crate::script::UnlockingScript::to_binary);

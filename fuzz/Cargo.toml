@@ -219,6 +219,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_identity_token"
+path = "fuzz_targets/fuzz_identity_token.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_kvstore_global_query"
 path = "fuzz_targets/fuzz_kvstore_global_query.rs"
 test = false

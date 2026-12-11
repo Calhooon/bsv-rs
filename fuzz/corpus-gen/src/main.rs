@@ -47,6 +47,8 @@ mod tx_valid;
 mod uhrp_advertisement;
 // `fuzz_kvstore_global_query`'s seeds (the key-value store's overlay read, #1326).
 mod kvstore_global_query;
+// `fuzz_identity_token`'s seeds (the identity client's token readers, #1335).
+mod identity_token;
 // `fuzz_endpoint_constructors`' seeds (#1066).
 mod endpoint_constructors;
 // `fuzz_totp_validate`'s seeds (#1168).
@@ -1279,6 +1281,7 @@ fn parser_corpora(base: &Path) {
     uhrp.report("fuzz_uhrp_url");
     uhrp_advertisement::uhrp_advertisement_corpus(base);
     kvstore_global_query::kvstore_global_query_corpus(base);
+    identity_token::identity_token_corpus(base);
 
     // #1166: the three readers of a host's answer whose maps and sets keep the
     // per-process hasher, each fed its own shape.

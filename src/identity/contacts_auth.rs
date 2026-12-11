@@ -5,6 +5,7 @@
 //! as `PushDrop.decode` reads it (#718), so a key alone or a key without
 //! `OP_CHECKSIG` second reaches the count, the bounds and the envelope in
 //! the reference's order and words.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::record::{self, ContactRecord, MAX_CIPHERTEXT};
 use super::ContactsManager;
 use crate::identity::token_envelope::is_canonical_signed_pushdrop;
@@ -68,11 +69,11 @@ impl<W: WalletInterface> ContactsManager<W> {
         key_id: &str,
     ) -> Result<Vec<u8>> {
         let decoded = decode(script)?;
-        if decoded.fields.len() != 2 {
+        let [ciphertext, signature] = decoded.fields.as_slice() else {
             return Err(refused("Invalid contact PushDrop field count"));
-        }
-        let ciphertext = bounded(&decoded.fields[0], "contact ciphertext", 1, MAX_CIPHERTEXT)?;
-        let signature = bounded(&decoded.fields[1], "contact signature", 8, 80)?;
+        };
+        let ciphertext = bounded(ciphertext, "contact ciphertext", 1, MAX_CIPHERTEXT)?;
+        let signature = bounded(signature, "contact signature", 8, 80)?;
         if !is_canonical_signed_pushdrop(script, &decoded.fields) {
             return Err(refused(
                 "Contact output must use the canonical signed PushDrop script",

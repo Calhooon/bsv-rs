@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/identity/contacts_record.rs:75:9 and 76:9, `&&` to `||` in `identity_key`'s shape check
+  # src/identity/contacts_record.rs:76:9 and 77:9, `&&` to `||` in `identity_key`'s shape check
   # (#705, the complete run 46886154726 at 6d0e5577). The rule: the check has two steps that
   # refuse in one sentence, the shape (66 bytes, `02` or `03`, lower-case hex) and the key read
   # and written back as the same text (`PublicKey::from_hex(key).is_ok_and(|k| k.to_hex() ==
@@ -17,6 +17,6 @@ exclude_re = [
   # ten other texts a key is read from refused in the sentence, green under both mutants
   # applied by hand, and every prefix, length 1 to 66, case, white space and multi-byte text
   # tried against the source. Three independent reads accept the two as equivalent.
-  '^src/identity/contacts_record\.rs:75:9: replace && with \|\| in identity_key$',
+  '^src/identity/contacts_record\.rs:77:9: replace && with \|\| in identity_key$',
   '^src/identity/contacts_record\.rs:76:9: replace && with \|\| in identity_key$',
 ]

@@ -1,4 +1,5 @@
 //! Per-outpoint PushDrop signers for the stores' owned action boundary (#343).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::bound::{complete_action, complete_with_signers};
 use crate::primitives::bsv::sighash::{
     parse_transaction, SighashParams, SIGHASH_ALL, SIGHASH_FORKID,
@@ -139,10 +140,15 @@ impl SigningProtocol {
         index: usize,
         originator: Option<&str>,
     ) -> Result<Vec<u8>> {
-        let input = &tx.inputs()[index];
-        let source = input.spent_output().ok_or_else(|| {
-            Error::KvStoreError("Wallet signable transaction omitted an input source output".into())
-        })?;
+        let source = tx
+            .inputs()
+            .get(index)
+            .and_then(|input| input.spent_output())
+            .ok_or_else(|| {
+                Error::KvStoreError(
+                    "Wallet signable transaction omitted an input source output".into(),
+                )
+            })?;
         let parsed = parse_transaction(&tx.to_binary())?;
         let scope = SIGHASH_ALL | SIGHASH_FORKID;
         crate::wallet::pushdrop::sign(

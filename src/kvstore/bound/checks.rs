@@ -1,4 +1,5 @@
 //! The representable checks of completeBoundAction.ts:646-883 at edf6e03.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{Transaction, TransactionInput};
 use crate::wallet::{CreateActionArgs, Outpoint};
@@ -45,7 +46,10 @@ pub(super) fn bind_requested(args: &CreateActionArgs, tx: &Transaction) -> Resul
 fn bind_inputs(args: &CreateActionArgs, tx: &Transaction) -> Result<Vec<usize>> {
     let mut candidates = SeededHashMap::default();
     for (index, input) in tx.inputs().iter().enumerate() {
-        if candidates.insert(input_outpoint(input)?, index).is_some() {
+        if candidates
+            .insert(input_outpoint(input)?, (index, input))
+            .is_some()
+        {
             return Err(refusal(
                 "Wallet transaction contains a duplicate input outpoint",
             ));
@@ -59,10 +63,9 @@ fn bind_inputs(args: &CreateActionArgs, tx: &Transaction) -> Result<Vec<usize>> 
                 "Action requests the same input outpoint more than once",
             ));
         }
-        let index = *candidates.get(&input.outpoint).ok_or_else(|| {
+        let &(index, candidate) = candidates.get(&input.outpoint).ok_or_else(|| {
             refusal("Wallet transaction does not contain each requested input exactly once")
         })?;
-        let candidate = &tx.inputs()[index];
         if candidate.sequence != input.sequence_number.unwrap_or(u32::MAX) {
             return Err(refusal(
                 "Wallet transaction substituted a requested input sequence",
@@ -130,9 +133,10 @@ fn add(total: u64, value: u64, label: &str) -> Result<u64> {
 }
 
 fn input_value(tx: &Transaction, index: usize) -> Result<u64> {
-    let input = &tx.inputs()[index];
-    let output = input
-        .spent_output()
+    let output = tx
+        .inputs()
+        .get(index)
+        .and_then(|input| input.spent_output())
         .ok_or_else(|| refusal("Wallet signable transaction omitted an input source output"))?;
     amount(
         output.satoshis,

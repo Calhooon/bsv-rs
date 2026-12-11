@@ -4,6 +4,7 @@
 //! for a basket or a protocol, 7 for a certificate, the operator's identity
 //! key last), then the operator's signature over them, locked with the
 //! operator's key linked to `anyone`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::PublicKey;
 use crate::registry::types::DefinitionType;
@@ -85,7 +86,9 @@ pub fn decode_and_verify_registry_token(
     // `PublicKey.fromString(registryOperator)` (`registryTokenValidation.ts:36`):
     // its words first, as k256 reads a `05` prefix as a compact point the
     // reference refuses.
-    let operator_text = &decoded[data_fields - 1];
+    let Some(operator_text) = decoded.last() else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
     if let Some(words) = key_text_refusal(operator_text) {
         return Err(refused(words));
     }
@@ -145,10 +148,13 @@ fn verify_operator_signature(
         Error::WalletRefusal { message, .. } => refused(message),
         other => other,
     })?;
+    let [signature] = signature else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
     ProtoWallet::anyone()
         .verify_signature(VerifySignatureArgs {
             data: Some(data.concat()),
-            signature: signature[0].clone(),
+            signature: signature.clone(),
             protocol_id: protocol,
             key_id: REGISTRANT_KEY_ID.into(),
             counterparty: Some(counterparty),

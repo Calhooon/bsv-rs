@@ -6,6 +6,7 @@
 //! `decodeAndVerifyOverlayAdvertisement` (`:199-222`: the author, the
 //! signature by the identity's linked key over the four data fields and the
 //! locking key that key), each refusal in the reference's words.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::overlay_admin_token_template::OverlayAdminTokenData;
 use crate::overlay::types::Protocol;
@@ -86,7 +87,7 @@ fn canonical(script: &LockingScript) -> Result<PushDrop> {
 fn identity_key(field: &[u8]) -> Result<PublicKey> {
     let text = to_hex(field);
     let name = "Discovery advertisement identity key";
-    if field.len() != 33 || !matches!(field[0], 2 | 3) {
+    if field.len() != 33 || !matches!(field.first(), Some(2 | 3)) {
         return Err(refused(format!("{name} is invalid")));
     }
     let key = PublicKey::from_reference_der(field)
@@ -199,20 +200,22 @@ fn canonical_name(protocol: Protocol, name: &str) -> bool {
 /// `decodeAdvertisement` (`:159-197`): the advertisement and its fields.
 pub(super) fn decode(script: &LockingScript) -> Result<(OverlayAdminTokenData, PushDrop)> {
     let token = canonical(script)?;
-    let protocol = match strict_utf8(&token.fields[0])?.as_str() {
+    let [protocol, identity, domain, topic_or_service, signature] = token.fields.as_slice() else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
+    let protocol = match strict_utf8(protocol)?.as_str() {
         "SHIP" => Protocol::Ship,
         "SLAP" => Protocol::Slap,
         _ => return Err(refused("Advertisement protocol must be SHIP or SLAP")),
     };
-    let identity_key = identity_key(&token.fields[1])?;
-    let domain = advertisement_uri(&strict_utf8(&token.fields[2])?)?;
-    let topic_or_service = strict_utf8(&token.fields[3])?;
+    let identity_key = identity_key(identity)?;
+    let domain = advertisement_uri(&strict_utf8(domain)?)?;
+    let topic_or_service = strict_utf8(topic_or_service)?;
     if !canonical_name(protocol, &topic_or_service) {
         return Err(refused(
             "Discovery advertisement topic or service name is invalid",
         ));
     }
-    let signature = &token.fields[4];
     if signature.len() < 8 || signature.len() > 80 {
         return Err(refused("Discovery advertisement signature is invalid"));
     }
@@ -251,9 +254,17 @@ pub(super) fn decode_and_verify(
         &Counterparty::Other(data.identity_key.clone()),
         false,
     )?;
-    let signed = sha256(&token.fields[..4].concat());
-    let verified = Signature::from_der(&token.fields[4])
-        .is_ok_and(|signature| derived.verify(&signed, &signature));
+    let [protocol_field, identity, domain, topic_or_service, signature] = token.fields.as_slice()
+    else {
+        return Err(refused("Unexpected PushDrop token field count"));
+    };
+    let signed = sha256(
+        &[protocol_field, identity, domain, topic_or_service]
+            .map(Vec::as_slice)
+            .concat(),
+    );
+    let verified =
+        Signature::from_der(signature).is_ok_and(|signature| derived.verify(&signed, &signature));
     if !verified {
         return Err(refused("Signature is not valid"));
     }

@@ -2,6 +2,7 @@
 //!
 //! Uses the wallet's basket system to store encrypted key-value pairs.
 //! Only the wallet owner can read/write entries.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::transaction::Txid;
 use crate::wallet::{
@@ -211,11 +212,13 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
                 // The text is a wallet `Outpoint`'s own (`local_lookup.rs`), so its
                 // txid always parses; the guard keeps the parse total, no branch
                 // a wallet's listing can reach.
-                if let (2, Ok(txid)) = (parts.len(), Txid::from_hex(parts[0])) {
-                    let token =
-                        KVStoreToken::new(txid, parts[1].parse().unwrap_or(0), output.satoshis)
-                            .with_beef(result.input_beef.clone().unwrap_or_default());
-                    entry = entry.with_token(token);
+                if let [txid, vout] = parts.as_slice() {
+                    if let Ok(txid) = Txid::from_hex(txid) {
+                        let token =
+                            KVStoreToken::new(txid, vout.parse().unwrap_or(0), output.satoshis)
+                                .with_beef(result.input_beef.clone().unwrap_or_default());
+                        entry = entry.with_token(token);
+                    }
                 }
             }
         }

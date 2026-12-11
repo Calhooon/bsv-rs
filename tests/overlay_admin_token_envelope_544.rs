@@ -21,6 +21,7 @@ use bsv_rs::overlay::{
     LookupQuestion, LookupResolver, LookupResolverConfig, OverlayLookupFacilitator, Protocol,
     TopicBroadcaster, TopicBroadcasterConfig,
 };
+use bsv_rs::script::templates::PushDrop;
 use bsv_rs::script::LockingScript;
 use bsv_rs::Error;
 use serde_json::Value;
@@ -153,6 +154,40 @@ async fn the_ship_discovery_reads_only_an_authenticated_advertisement_544() {
             hosts.contains_key("https://ship.example"),
             found,
             "{name}: {hosts:?}"
+        );
+    }
+}
+
+/// The reference's SHIP advertisement with one field put in its place and
+/// locked again by this crate's writer.
+fn with_field(v: &Value, index: usize, field: Vec<u8>) -> LockingScript {
+    let mut token = PushDrop::decode(&script(case(v, "reference_ship"))).unwrap();
+    token.fields[index] = field;
+    token.lock()
+}
+
+/// The identity key is read by its length and its prefix before its point:
+/// a 33-byte field opening with `0x04` is refused as invalid, in the
+/// reference's words, before the point is read; and the signature by its
+/// length before its DER, 8 to 80 bytes: a field of 7 or 81 bytes refused as
+/// invalid, one of 8 or 80 bytes passed to the canonical DER read.
+#[test]
+fn an_advertisement_is_judged_by_its_key_prefix_and_signature_bounds() {
+    let v = vector();
+    let mut uncompressed_prefix = vec![0x04];
+    uncompressed_prefix.extend_from_slice(&[0x01; 32]);
+    assert_eq!(
+        decode_overlay_admin_token(&with_field(&v, 1, uncompressed_prefix)).unwrap_err(),
+        Error::OverlayError("Discovery advertisement identity key is invalid".into())
+    );
+    let invalid = Error::OverlayError("Discovery advertisement signature is invalid".into());
+    for (len, by_length) in [(7, true), (8, false), (80, false), (81, true)] {
+        let read = decode_overlay_admin_token(&with_field(&v, 4, vec![0; len]));
+        assert!(read.is_err(), "{len}: {read:?}");
+        assert_eq!(
+            read.as_ref().err() == Some(&invalid),
+            by_length,
+            "{len}: {read:?}"
         );
     }
 }

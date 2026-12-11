@@ -13,6 +13,7 @@
 //! its 0.9 replacement in one action. Nothing else is spent, and nothing is
 //! spent except into its replacement. The reference never wrote this form (its
 //! `ContactsManager.ts:30` at `ts-stack@57c5f130` names `[2, 'contact']` alone).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::record;
 use super::{Contact, ContactsManager};
 use crate::primitives::PublicKey;
@@ -98,7 +99,7 @@ impl<W: WalletInterface> ContactsManager<W> {
             .wallet
             .decrypt(
                 DecryptArgs {
-                    ciphertext: token.fields[0].clone(),
+                    ciphertext: token.fields.first()?.clone(),
                     protocol_id: protocol,
                     key_id: key_id.clone(),
                     counterparty: Some(Counterparty::Self_),

@@ -12,6 +12,7 @@
 //! failure after createAction aborting the action.
 //!
 //! [`IdentityClient::revoke_certificate_revelation`]: super::IdentityClient::revoke_certificate_revelation
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::contacts::spend::{outpoint_in, template_kept, TemplateWords};
 use super::types::IdentityClientConfig;
@@ -204,18 +205,19 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
         let tx = Error::read_or_skip(read)?;
         let source = tx.outputs().get(output.output_index as usize)?;
         let token = decode_revocation_token(&source.locking_script)?;
-        if token.fields.len() != 2
-            || !super::token_envelope::is_canonical_signed_pushdrop(
-                &source.locking_script,
-                &token.fields,
-            )
-        {
+        let [data, signature] = token.fields.as_slice() else {
+            return None;
+        };
+        if !super::token_envelope::is_canonical_signed_pushdrop(
+            &source.locking_script,
+            &token.fields,
+        ) {
             return None;
         }
         if token.locking_public_key.to_hex() != locking_key {
             return None;
         }
-        let text = std::str::from_utf8(&token.fields[0]).ok()?;
+        let text = std::str::from_utf8(data).ok()?;
         let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
         let parsed = parsed.as_object()?;
         if parsed.get("serialNumber").and_then(|v| v.as_str()) != Some(serial_number)
@@ -230,8 +232,8 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
             .wallet
             .verify_signature(
                 VerifySignatureArgs {
-                    data: Some(token.fields[0].clone()),
-                    signature: token.fields[1].clone(),
+                    data: Some(data.clone()),
+                    signature: signature.clone(),
                     protocol_id: self.protocol().ok()?,
                     key_id: self.config.key_id.clone(),
                     counterparty: Some(Counterparty::Anyone),
@@ -508,7 +510,10 @@ fn check_signed(
             "Signed transaction does not spend the requested revelation output.",
         ));
     }
-    let script = signed.inputs()[input_index].unlocking_script.as_ref();
+    let script = signed
+        .inputs()
+        .get(input_index)
+        .and_then(|i| i.unlocking_script.as_ref());
     if script
         .map(crate::script::UnlockingScript::to_hex)
         .as_deref()

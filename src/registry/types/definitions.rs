@@ -1,4 +1,5 @@
 //! The three definition records: a basket, a protocol and a certificate type.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::DefinitionType;
 use crate::primitives::SeededHashMap;
@@ -286,13 +287,13 @@ pub fn deserialize_wallet_protocol(s: &str) -> crate::Result<WalletProtocol> {
         crate::Error::InvalidDefinitionData(format!("Invalid wallet protocol format: {e}"))
     })?;
 
-    if arr.len() != 2 {
+    let [security_level, protocol] = arr.as_slice() else {
         return Err(crate::Error::InvalidDefinitionData(
             "Invalid wallet protocol format, expected array of length 2".to_string(),
         ));
-    }
+    };
 
-    let security_level = arr[0]
+    let security_level = security_level
         .as_u64()
         .ok_or_else(|| crate::Error::InvalidDefinitionData("Invalid security level".to_string()))?;
 
@@ -302,7 +303,7 @@ pub fn deserialize_wallet_protocol(s: &str) -> crate::Result<WalletProtocol> {
         ));
     }
 
-    let protocol = arr[1]
+    let protocol = protocol
         .as_str()
         .ok_or_else(|| crate::Error::InvalidDefinitionData("Invalid protocol ID".to_string()))?;
 
