@@ -25,8 +25,12 @@
 //!   a release and never reads a narrowed run as level for a row it did not
 //!   count, says what the counts cannot see, reads a change that claims no
 //!   speed, and says a timing on the quiet host is no gate (#1348);
-//! - the rule counts a revert before it lands, and a kept entry whose figures
-//!   name a row `SLOWER` names the revert's counts that acquit it (#1349);
+//! - the rule counts a revert before it lands and says when the revert's
+//!   counts acquit a row; a kept entry whose figures name a row `SLOWER`
+//!   gives the acquitting clause in the record's form, read in any case, and
+//!   an entry's clause is refused where a count at B is below its count at A,
+//!   where the row is one the entry claims or names nowhere before it, and
+//!   where the run is the change's own (#1349);
 //! - a timing, when one is taken, judges each side by the least of its three
 //!   link layouts, naming `tools/bench-compare --layouts 3 --ab`, and the tool
 //!   parses `--layouts` (#1346);
@@ -127,13 +131,19 @@ const CASES: [(&str, &str); 9] = [
     ),
 ];
 
-/// The rule's paragraph on a revert's counts, and the sentence that acquits a row (#1349).
-const REVERT_COUNTED: [&str; 2] = [
+/// The rule's paragraph on a revert's counts, and the phrases that bound an acquittal (#1349).
+const REVERT_COUNTED: [&str; 6] = [
     "**A revert is counted.**",
-    "Where the change's own\nrun read a row it does not claim `SLOWER`, the revert's run must read that\nrow `FASTER`.",
+    "B that same tree with the change's own\ndiff inverted and nothing else changed",
+    "the rise is the change's unless the revert's counts acquit",
+    "every reading of the row is exact on the revert's run, at A, at B and at A';",
+    "at B the row's instructions are not below its instructions at A by any amount,",
+    "A row the change claims is never acquitted.",
 ];
-/// How a kept entry names the revert's counts that acquit a row read `SLOWER` (#1349).
-const REVERT_RUN: &str = "the revert's counts, run ";
+/// How an entry opens the clause that acquits a row read `SLOWER`, read in lower case (#1349).
+const ACQUITTED: &str = "acquitted: `";
+/// What follows the acquitted row's code span, read in lower case, up to the run's number.
+const ACQUITTED_RUN: &str = "`, the revert's counts, run ";
 
 /// How the table's section says the day the record holds entries from.
 const OPENS: &str = "The record opens on ";
@@ -355,8 +365,8 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
                 out.push(format!("entry {n} has an empty `{column}` cell"));
             }
         }
-        let (date, change, a, b, figures, verdict, runs) = (
-            &row[0], &row[1], &row[3], &row[4], &row[5], &row[6], &row[7],
+        let (date, change, claimed, a, b, figures, verdict, runs) = (
+            &row[0], &row[1], &row[2], &row[3], &row[4], &row[5], &row[6], &row[7],
         );
         if !is_date(date) {
             out.push(format!("entry {n}'s date `{date}` is not YYYY-MM-DD"));
@@ -398,11 +408,13 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
             }
         }
         // A kept entry may name a row `SLOWER` only beside the revert's counts that acquit it.
-        if word == "KEEP" && figures.contains("`SLOWER`") && !names_a_revert_run(figures) {
+        let lower = figures.to_ascii_lowercase();
+        if word == "KEEP" && lower.contains("`slower`") && !lower.contains(ACQUITTED) {
             out.push(format!(
                 "entry {n} is `KEEP`, names a row `SLOWER` and gives no revert's counts"
             ));
         }
+        out.extend(acquittal_refusals(n, figures, claimed, runs));
         if word == "DECLINE" && !figures.contains('%') && !figures.starts_with(NOT_SPEED) {
             out.push(format!(
                 "entry {n} is `DECLINE` with neither figures nor `{NOT_SPEED}`"
@@ -421,14 +433,106 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
     out
 }
 
-/// Whether a cell names the revert's counts by a run's number.
-fn names_a_revert_run(cell: &str) -> bool {
-    cell.match_indices(REVERT_RUN).any(|(at, _)| {
-        cell[at + REVERT_RUN.len()..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit())
+/// An acquitting clause as the record writes it: the row, the revert's run, and the
+/// row's instructions, blocks and bytes at A and at B.
+struct Acquittal<'a> {
+    row: &'a str,
+    run: u64,
+    at_a: [u64; 3],
+    at_b: [u64; 3],
+}
+
+/// Reads `text` (lower case) as `literal` and returns what follows it.
+fn after<'a>(text: &'a str, literal: &str) -> Option<&'a str> {
+    text.strip_prefix(literal)
+}
+
+/// Reads a number as the run prints it (digits, with or without commas).
+fn number(text: &str) -> Option<(u64, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit() && c != ',')
+        .unwrap_or(text.len());
+    let digits: String = text[..end].chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() || text[..end].ends_with(',') {
+        return None;
+    }
+    Some((digits.parse().ok()?, &text[end..]))
+}
+
+/// Reads `<n> instructions, <n> blocks, <n> bytes`.
+fn counts(text: &str) -> Option<([u64; 3], &str)> {
+    let (instructions, rest) = number(text)?;
+    let (blocks, rest) = number(after(rest, " instructions, ")?)?;
+    let (bytes, rest) = number(after(rest, " blocks, ")?)?;
+    Some(([instructions, blocks, bytes], after(rest, " bytes")?))
+}
+
+/// Reads the clause that opens at `at` of a Figures cell: `original` is the cell as
+/// written (the row's name), `lower` the same cell in lower case (every other word).
+fn acquittal<'a>(original: &'a str, lower: &str, at: usize) -> Option<Acquittal<'a>> {
+    let start = at + ACQUITTED.len();
+    let len = lower[start..].find('`')?;
+    let row = &original[start..start + len];
+    let rest = after(&lower[start + len..], ACQUITTED_RUN)?;
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let run = rest[..end].parse().ok()?;
+    let rest = after(&rest[end..], ", every reading exact: at a ")?;
+    let (at_a, rest) = counts(rest)?;
+    let (at_b, _) = counts(after(rest, "; at b ")?)?;
+    Some(Acquittal {
+        row,
+        run,
+        at_a,
+        at_b,
     })
+}
+
+/// The number of the first `run <digits>` a cell names, read in any case: the change's own run.
+fn first_run(cell: &str) -> Option<u64> {
+    let lower = cell.to_ascii_lowercase();
+    lower.match_indices("run ").find_map(|(at, _)| {
+        let rest = &lower[at + 4..];
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        rest[..end].parse().ok()
+    })
+}
+
+/// What is wrong with each clause of an entry that acquits a row by a revert's counts.
+fn acquittal_refusals(n: usize, figures: &str, claimed: &str, runs: &str) -> Vec<String> {
+    let lower = figures.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for (at, _) in lower.match_indices(ACQUITTED) {
+        let Some(clause) = acquittal(figures, &lower, at) else {
+            out.push(format!(
+                "entry {n}'s acquittal is not in the form the record gives"
+            ));
+            continue;
+        };
+        let span = format!("`{}`", clause.row);
+        if claimed.contains(&span) {
+            out.push(format!("entry {n} acquits a row it claims"));
+        }
+        if !figures[..at].contains(&span) {
+            out.push(format!(
+                "entry {n} acquits a row its figures do not name before"
+            ));
+        }
+        if clause.at_b.iter().zip(clause.at_a).any(|(b, a)| *b < a) {
+            out.push(format!(
+                "entry {n} acquits a row whose count at B is below its count at A"
+            ));
+        }
+        if first_run(runs) == Some(clause.run) {
+            out.push(format!(
+                "entry {n}'s revert's counts name the change's own run"
+            ));
+        }
+    }
+    out
 }
 
 fn tool() -> String {
@@ -468,7 +572,16 @@ fn a_record_out_of_form_is_refused_1183() {
 
     // A kept entry naming a row it does not claim `SLOWER` (#1349).
     let slower = "-8.0% (2.00 to 1.84 ms); `other/row` +2.0% `SLOWER`";
-    let cases: [(String, &str); 25] = [
+    // The clause that acquits it, and the entry carrying a clause.
+    let clause = "acquitted: `other/row`, the revert's counts, run 123, every reading exact: \
+                  at A 100 instructions, 4 blocks, 40 bytes; at B 100 instructions, 4 blocks, 40 bytes.";
+    let keep_acquitted = |clause: &str| {
+        entry.replace(
+            "-8.0% (2.00 to 1.84 ms), then -7.5%",
+            &format!("{slower}; {clause}"),
+        )
+    };
+    let cases: [(String, &str); 32] = [
         (
             with(&entry.replace(" | a folder |", " |")),
             "has 7 cells, not 8",
@@ -583,9 +696,55 @@ fn a_record_out_of_form_is_refused_1183() {
         (
             with(&entry.replace(
                 "-8.0% (2.00 to 1.84 ms), then -7.5%",
-                &format!("{slower}; {REVERT_RUN}none"),
+                &format!("{slower}; acquitted: `other/row`, the revert's counts, run none"),
             )),
-            "names a row `SLOWER` and gives no revert's counts",
+            "acquittal is not in the form the record gives",
+        ),
+        // A reading that is not exact acquits nothing.
+        (
+            with(&keep_acquitted(
+                &clause.replace("every reading exact", "a reading"),
+            )),
+            "acquittal is not in the form the record gives",
+        ),
+        // A count at B below A's convicts, by any amount (#1349).
+        (
+            with(&keep_acquitted(
+                &clause.replace("at B 100 instructions", "at B 99 instructions"),
+            )),
+            "count at B is below its count at A",
+        ),
+        (
+            with(&keep_acquitted(&clause.replace(
+                "at B 100 instructions, 4 blocks",
+                "at B 100 instructions, 3 blocks",
+            ))),
+            "count at B is below its count at A",
+        ),
+        (
+            with(&keep_acquitted(
+                &clause.replace("4 blocks, 40 bytes.", "4 blocks, 39 bytes."),
+            )),
+            "count at B is below its count at A",
+        ),
+        // A claimed row is never acquitted.
+        (
+            with(&keep_acquitted(
+                &clause.replace("`other/row`", "`script_spend/seed_block`"),
+            )),
+            "acquits a row it claims",
+        ),
+        // The clause names a row the figures read nowhere before it.
+        (
+            with(&keep_acquitted(
+                &clause.replace("`other/row`", "`third/row`"),
+            )),
+            "acquits a row its figures do not name before",
+        ),
+        // The revert's counts are another run than the change's own.
+        (
+            with(&keep_acquitted(clause).replace(" | a folder |", " | run 123 of a workflow |")),
+            "revert's counts name the change's own run",
         ),
     ];
     for (plant, words) in &cases {
@@ -605,24 +764,43 @@ fn a_record_out_of_form_is_refused_1183() {
     // A declined change with its figures is in form too.
     let measured = refusals(&with(&entry.replace("`KEEP`", "`DECLINE`")), &tool);
     assert!(measured.is_empty(), "{measured:?}");
-    // A kept entry whose `SLOWER` row the revert's counts acquit is in form (#1349).
-    let acquitted = refusals(
-        &with(&entry.replace(
-            "-8.0% (2.00 to 1.84 ms), then -7.5%",
-            &format!("{slower}; {REVERT_RUN}123: `other/row` +1.5% `SLOWER`"),
-        )),
-        &tool,
-    );
-    assert!(acquitted.is_empty(), "{acquitted:?}");
+    // A kept entry whose `SLOWER` row the revert's counts acquit is in form (#1349),
+    // its clause read in any case and its counts with or without commas.
+    for control in [
+        clause.to_string(),
+        clause
+            .replace("acquitted:", "Acquitted:")
+            .replace("the revert's", "The Revert's")
+            .replace("at B 100 instructions", "at B 1,100 instructions"),
+    ] {
+        let acquitted = refusals(&with(&keep_acquitted(&control)), &tool);
+        assert!(acquitted.is_empty(), "{acquitted:?}");
+    }
 
     // The rule itself, and the entries the loop opens with.
-    let rule: [(String, &str); 17] = [
+    let rule: [(String, &str); 21] = [
         (
             planted(&doc, REVERT_COUNTED[0], "**A revert.**"),
             "the rule does not count a revert before it lands",
         ),
         (
-            planted(&doc, REVERT_COUNTED[1], "A revert is read."),
+            planted(&doc, REVERT_COUNTED[1], "B a tree without it"),
+            "the rule does not count a revert before it lands",
+        ),
+        (
+            planted(&doc, REVERT_COUNTED[2], "the revert's run must read"),
+            "the rule does not count a revert before it lands",
+        ),
+        (
+            planted(&doc, REVERT_COUNTED[3], "every claimed reading is exact;"),
+            "the rule does not count a revert before it lands",
+        ),
+        (
+            planted(&doc, REVERT_COUNTED[4], "the row does not read `FASTER`,"),
+            "the rule does not count a revert before it lands",
+        ),
+        (
+            planted(&doc, REVERT_COUNTED[5], "A claimed row is read alike."),
             "the rule does not count a revert before it lands",
         ),
         // One build a side, the rule before the layouts (#1346).
@@ -760,6 +938,44 @@ fn a_record_out_of_form_is_refused_1183() {
             );
         }
     }
+}
+
+/// The record's own entry of `PushDrop::lock` acquits its `to_hex` row by the revert's
+/// counts and is in form once its verdict reads `KEEP`; a rise of 1.01 percent that the
+/// revert brings back by 0.9999 percent, under the line a `FASTER` reading needs, is
+/// acquitted by nothing (#1349).
+#[test]
+fn the_pushdrop_entry_acquits_by_the_revert_and_a_rise_brought_back_under_the_line_does_not_1349() {
+    let doc = read(RECORD);
+    let tool = tool();
+    let line = doc
+        .lines()
+        .find(|l| l.starts_with("| 2026-12-02 | `PushDrop::lock`"))
+        .expect("the record holds the entry of `PushDrop::lock`");
+    let kept = line.replacen("| `OPEN` |", "| `KEEP` |", 1);
+    assert_ne!(kept, line, "the entry's verdict cell reads `OPEN`");
+    let found = refusals(&planted(&doc, line, &kept), &tool);
+    assert!(found.is_empty(), "{found:?}");
+
+    // 10,000 to 10,101 on the change's run (+1.01%) and 10,101 to 10,000 on the
+    // revert's (-0.9999%): the revert reads the row `LEVEL`, and B is below A.
+    let at = "at A 9,629 instructions, 3 blocks, 600 bytes; at B 9,751 instructions";
+    let level = kept.replacen(
+        at,
+        "at A 10,101 instructions, 3 blocks, 600 bytes; at B 10,000 instructions",
+        1,
+    );
+    assert_ne!(
+        level, kept,
+        "the entry gives the row's counts in the record's form"
+    );
+    let found = refusals(&planted(&doc, line, &level), &tool);
+    assert!(
+        found
+            .iter()
+            .any(|r| r.contains("count at B is below its count at A")),
+        "{found:?}"
+    );
 }
 
 #[test]
