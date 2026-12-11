@@ -1,10 +1,10 @@
-//! `PushDrop::lock` builds its chunk list in one allocation sized once, as
-//! the stable release did before the lock moved onto `lock_with_key_bytes`
-//! (#545, which built the key's two chunks and the fields in two `Vec`s and
-//! extended one into the other: one more block and two reallocations on the
-//! benchmark's three-field lock). The bytes the lock writes do not move: they
-//! are pinned for both lock positions, with and without a signature field,
-//! from the tree before the change.
+//! The bytes `PushDrop::lock` writes, pinned for both lock positions, with
+//! and without a signature field. The count of blocks of one lock that stood
+//! here (5, the chunk list built in one `Vec`, pull request #1211) is taken
+//! out with that change: its counts read a row it does not claim `SLOWER`, so
+//! the speed loop's record reverts it (`docs/SPEED-LOOP.md`, #1349), and the
+//! lock builds its chunks in two lists again. The binary keeps its counting
+//! allocator for the helper's own test below.
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions
 
@@ -90,23 +90,6 @@ const KEY_9_COMPRESSED: &str = "03acd484e2f0c7f65309ad178a9f559abde09796974c57e7
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// One `lock` of the benchmark's three fields: the chunk list is one block,
-/// sized once, so the lock costs that block, the key's push and each field's
-/// copy, and no reallocation.
-#[test]
-fn a_three_field_lock_builds_its_chunk_list_in_one_allocation_545() {
-    let _serial = serial();
-    for position in [LockPosition::Before, LockPosition::After] {
-        let template = PushDrop::new(key(), bench_fields()).with_position(position);
-        // The least of several counts: the harness's own thread can add to
-        // one (`support/heap_count.rs`).
-        let (counted, script) = heap_count::least_heap(|| (), |()| template.lock());
-        drop(script);
-        // The chunk list, the key's 33 bytes and the three fields' copies.
-        assert_eq!(counted.blocks, 5, "{position:?}: {counted:?}");
-    }
 }
 
 /// The helper answers the least of its counts: a block one run alone

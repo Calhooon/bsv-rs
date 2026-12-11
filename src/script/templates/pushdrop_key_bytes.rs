@@ -24,30 +24,26 @@ impl PushDrop {
     /// reference has one `lock`, taking the key as text, so this is a port
     /// helper for the wallet sites, not a second public constructor.
     pub(crate) fn lock_with_key_bytes(&self, key_bytes: &[u8]) -> LockingScript {
-        // One list sized once: the key's push and CHECKSIG, a chunk per field
-        // and a DROP or 2DROP per two fields, in the script's own order.
-        let count = self.fields.len();
-        let mut chunks = Vec::with_capacity(2 + count + count.div_ceil(2));
-        let push_lock = |chunks: &mut Vec<ScriptChunk>| {
-            chunks.push(ScriptChunk::new_push(key_bytes.to_vec()));
-            chunks.push(ScriptChunk::new_opcode(OP_CHECKSIG));
+        let mut lock = vec![
+            ScriptChunk::new_push(key_bytes.to_vec()),
+            ScriptChunk::new_opcode(OP_CHECKSIG),
+        ];
+        let mut fields: Vec<ScriptChunk> = self
+            .fields
+            .iter()
+            .map(|field| Self::create_minimally_encoded_chunk(field))
+            .collect();
+        Self::add_drop_operations(&mut fields, self.fields.len());
+        let chunks = match self.lock_position {
+            LockPosition::Before => {
+                lock.extend(fields);
+                lock
+            }
+            LockPosition::After => {
+                fields.extend(lock);
+                fields
+            }
         };
-        let before = match self.lock_position {
-            LockPosition::Before => true,
-            LockPosition::After => false,
-        };
-        if before {
-            push_lock(&mut chunks);
-        }
-        chunks.extend(
-            self.fields
-                .iter()
-                .map(|field| Self::create_minimally_encoded_chunk(field)),
-        );
-        Self::add_drop_operations(&mut chunks, count);
-        if !before {
-            push_lock(&mut chunks);
-        }
         LockingScript::from_chunks(chunks)
     }
 }
