@@ -4,9 +4,10 @@
 //! operations, its byte forms and its decimal text, and (step L2) the
 //! multiply below the transform ([`mod@mul`]: the basecase, Karatsuba, the
 //! unbalanced form and the squares) and the transform above it (step L3 on
-//! 64-bit pointers, `ntt`; step L4 on 32-bit ones, `ntt32`). Every divide
-//! goes through [`bridge`] to `num-bigint` until the design's later steps
-//! build its rungs here.
+//! 64-bit pointers, `ntt`; step L4 on 32-bit ones, `ntt32`). The divide
+//! (step L5) is [`mod@div`]'s: the basecase and the recursive division, one
+//! past Newton's threshold through [`bridge`] to `num-bigint` until that
+//! rung rides the transform.
 //!
 //! The value is a sign and a magnitude, the magnitude a vector of limbs,
 //! least significant first, with no zero limb at the top (zero is the empty
@@ -24,6 +25,7 @@
 
 mod bridge;
 mod bytes;
+mod div;
 #[cfg(feature = "internal-test-doors")]
 mod door;
 mod mul;
@@ -41,11 +43,12 @@ mod ntt32;
 mod plan;
 mod text;
 
-pub(super) use bridge::{div, from_bigint, rem, to_bigint};
+pub(super) use bridge::{from_bigint, to_bigint};
 pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
     write_magnitude,
 };
+pub(super) use div::{div, rem};
 pub(super) use mul::mul;
 #[cfg(test)]
 use text::{dec_chunk_room, dec_chunks};

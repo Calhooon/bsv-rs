@@ -517,10 +517,9 @@ fn signed_bytes_read_as_num_bigint_at_the_sign_edges_514() {
     }
 }
 
-/// The engine's multiply and the bridge's divide and remainder are
-/// `num-bigint`'s, both signs.
+/// The multiply and the divide are `num-bigint`'s, both signs.
 #[test]
-fn the_multiply_and_the_bridged_divide_are_num_bigints_514() {
+fn the_multiply_and_the_divide_are_num_bigints_514() {
     let mut rng = Rng(0xdead_beef_cafe_f00d);
     for len in [17usize, 33, 64, 200] {
         for _ in 0..8 {
@@ -570,8 +569,9 @@ fn every_engine_reservation_refused_is_an_err_514() {
         assert!(to_bigint(&a).is_err());
         assert!(from_bigint(&BigInt::from(u128::MAX)).is_err());
         assert!(mul(a.clone(), b.clone()).is_err());
-        assert!(div(a.clone(), b.clone()).is_err());
-        assert!(rem(a.clone(), b.clone()).is_err());
+        // the longer by the shorter: a dividend below the divisor asks nothing
+        assert!(div(b.clone(), a.clone()).is_err());
+        assert!(rem(b.clone(), a.clone()).is_err());
     });
     // a sum that grows its operand's buffer asks for the room; one that does
     // not grow it asks nothing

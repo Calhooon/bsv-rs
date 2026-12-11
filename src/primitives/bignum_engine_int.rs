@@ -61,17 +61,6 @@ fn unary_big(a: &E, op: impl FnOnce(&BigInt) -> BigInt) -> E {
     from_big(op(&a.bigint()))
 }
 
-/// A binary operation: the small form's where both operands are small and
-/// the result stays in the small range, the first engine's otherwise.
-fn binary(
-    a: &E,
-    b: &E,
-    small_op: impl FnOnce(i128, i128) -> Option<i128>,
-    big_op: impl FnOnce(&BigInt, &BigInt) -> BigInt,
-) -> E {
-    small_result(a, b, small_op).unwrap_or_else(|| from_big(big_op(&a.bigint(), &b.bigint())))
-}
-
 /// The small form's answer where both operands are small and it stays in
 /// the small range.
 fn small_result(a: &E, b: &E, small_op: impl FnOnce(i128, i128) -> Option<i128>) -> Option<E> {
@@ -189,13 +178,15 @@ pub(crate) fn mul(a: &E, b: &E) -> E {
 }
 
 /// `a / b`, truncated toward zero; the caller has refused a zero divisor.
+/// The engine's divide (`number/large/div.rs`, step L5), on copies of the
+/// operands.
 pub(crate) fn div(a: &E, b: &E) -> E {
-    binary(a, b, i128::checked_div, big::div)
+    small_result(a, b, i128::checked_div).unwrap_or_else(|| owned(a).div(owned(b)))
 }
 
 /// `a % b`, of the dividend's sign; the caller has refused a zero divisor.
 pub(crate) fn rem(a: &E, b: &E) -> E {
-    binary(a, b, i128::checked_rem, big::rem)
+    small_result(a, b, i128::checked_rem).unwrap_or_else(|| owned(a).rem(owned(b)))
 }
 
 /// `-a`.

@@ -320,8 +320,9 @@ impl Int {
         self.try_bridged(other, i128::checked_mul, large::mul)
     }
 
-    /// `self / other`, truncated toward zero. The caller has refused a zero
-    /// divisor (`i128::MIN / -1` cannot arise: `i128::MIN` is not small).
+    /// `self / other`, truncated toward zero: the engine's divide below
+    /// Newton's threshold (step L5), the bridge past it. The caller has
+    /// refused a zero divisor (`i128::MIN / -1` cannot arise: `i128::MIN` is not small).
     pub(crate) fn try_div(self, other: Self) -> Result<Self, TryReserveError> {
         self.try_bridged(other, i128::checked_div, large::div)
     }
@@ -371,18 +372,14 @@ impl Int {
         refused(self.try_mul(other))
     }
 
-    // the tests' and the differential door's infallible form
-    #[cfg(any(test, feature = "internal-test-doors"))]
-    /// `self / other`, truncated toward zero (the caller has refused a zero
-    /// divisor).
+    /// `self / other`, truncated toward zero, infallible (the caller has
+    /// refused a zero divisor).
     pub(crate) fn div(self, other: Self) -> Self {
         refused(self.try_div(other))
     }
 
-    // the tests' and the differential door's infallible form
-    #[cfg(any(test, feature = "internal-test-doors"))]
-    /// `self % other`, of the dividend's sign (the caller has refused a zero
-    /// divisor).
+    /// `self % other`, of the dividend's sign, infallible (the caller has
+    /// refused a zero divisor).
     pub(crate) fn rem(self, other: Self) -> Self {
         refused(self.try_rem(other))
     }

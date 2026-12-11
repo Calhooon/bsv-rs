@@ -67,7 +67,7 @@ mod pushdrop_lock_with_wallet;
 mod pushdrop_unlock_owned_wallet;
 // `fuzz_bignumber_readers`' seeds (#514).
 mod bignumber_readers;
-// `fuzz_number_engine`'s seeds (#514, the design's step L3).
+// `fuzz_number_engine`'s seeds (#514, the design's steps L3 to L5).
 mod number_engine;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};

@@ -2934,9 +2934,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # `BigNumber`'s engine on the number type joined it, and again when the engine's own
 # representation (`number/large.rs` and its three parts under `number/large/`) joined it,
 # and again when its multiply below the transform (`number/large/mul.rs`) joined it,
-# and again when its two transforms (the design's steps L3 and L4) joined it.
+# and again when its two transforms (the design's steps L3 and L4) joined it,
+# and again when its divide below Newton's threshold (step L5) joined it.
 SET_MUTANTS = {"script": 2560, "beef": 1511, "merkle": 222, "wire": 746,
-               "substrates": 1153, "identity": 995, "numbers": 1693}
+               "substrates": 1153, "identity": 995, "numbers": 1804}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the

@@ -5,14 +5,24 @@
 //! one limb either side, the split above a short longest length, #378's
 //! witness beside them, and one all-ones operand beside a random one; and the
 //! 32-bit transform's lengths, product and square, its peel, its blocks and
-//! its split, through the door's bit for that form. Each seed is the door's
-//! input: the operation and signs, the two lengths in limbs, the two kinds,
-//! a seed.
+//! its split, through the door's bit for that form; and the divide and
+//! remainder (the same bit on the multiply's and the square's codes): at the
+//! recursive threshold and one limb either side, a block past it, Newton's
+//! threshold one limb short and at it, and the dividends whose remainder is
+//! the largest. Each seed is the door's input: the operation and signs, the
+//! two lengths in limbs, the two kinds, a seed.
 use super::Corpus;
 use std::path::Path;
 
 /// The transform's threshold in limbs on a 64-bit target.
 const THRESHOLD: u16 = 512;
+
+/// The divide's recursive threshold in limbs on a 64-bit target.
+const DIV_RECURSIVE: u16 = 40;
+
+/// Newton's threshold in limbs on a 64-bit target, where a divide whose
+/// quotient and divisor both reach it crosses to `num-bigint`.
+const NEWTON: u16 = 2048;
 
 /// One input: the operation, the two lengths, the kinds (the low nibble the
 /// left operand's), the seed.
@@ -83,5 +93,29 @@ pub(crate) fn number_engine_corpus(base: &Path) {
     corpus.add("t32-blocks-balanced", &input(0x82, 333, 333, 0x10, 8));
     corpus.add("t32-blocks", &input(0x82, 4000, 260, 0x31, 9));
     corpus.add("t32-split", &input(0x83 | (2 << 4), 300, 200, ALL_ONES, 10));
+    // the divide and remainder (bit 7 on code 0; on code 1 the dividend
+    // `x y + |y| - 1`): the recursive threshold and one limb either side in
+    // the quotient and the divisor, a block past it, each sign pair, Newton's
+    // threshold one limb short of the bridge and at it
+    let t = DIV_RECURSIVE;
+    for d in [-1i32, 0, 1] {
+        let n = (i32::from(t) + d) as u16;
+        corpus.add(
+            &format!("div-recursive{d:+}"),
+            &input(0x80, 2 * t + n, n, ALL_ONES, 11),
+        );
+        corpus.add(
+            &format!("div-full-recursive{d:+}"),
+            &input(0x81, n, t, 0x12, 11),
+        );
+    }
+    corpus.add("div-blocks-signs", &input(0x8c, 5 * t + 3, 2 * t, 0x20, 12));
+    corpus.add("div-full-signs", &input(0x85, 3 * t, 2 * t + 1, 0x33, 12));
+    corpus.add(
+        "div-newton-1",
+        &input(0x80, 2 * NEWTON - 2, NEWTON, 0x11, 13),
+    );
+    corpus.add("div-newton", &input(0x80, 2 * NEWTON - 1, NEWTON, 0x11, 13));
+    corpus.add("div-full-newton", &input(0x81, NEWTON, NEWTON, 0x10, 14));
     corpus.report("fuzz_number_engine");
 }
