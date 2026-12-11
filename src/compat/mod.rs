@@ -10,14 +10,18 @@
 //! - **bip39**: BIP-39 mnemonic phrase generation and seed derivation
 //! - **bsm**: Bitcoin Signed Message signing and verification
 //! - **ecies**: ECIES encryption (Electrum and Bitcore variants)
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
+// The private modules first: `public_surface.py` reads an inner attribute into
+// the line of the item after it when that item is public.
+mod ecies_bounds;
+mod ecies_envelope;
 
 pub mod base58;
 pub mod bip32;
 pub mod bip39;
 pub mod bsm;
 pub mod ecies;
-mod ecies_bounds;
-mod ecies_envelope;
 
 // Re-exports for convenience
 pub use bip32::{

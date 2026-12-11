@@ -28,6 +28,7 @@
 //!    file, so a file with another line count, an empty line, a CR or no final
 //!    LF fails the build; the type `[&str; 2048]` is unchanged
 //! 2. Runtime: `verify_english_wordlist()` checks the words at index 0 and 2047 against the BIP-39 list
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// Splits a wordlist file into its 2048 words, one per LF-terminated line.
 ///
@@ -37,25 +38,30 @@
 const fn parse(text: &'static str) -> [&'static str; 2048] {
     let mut words = [""; 2048];
     let mut rest = text.as_bytes();
-    let mut i = 0;
-    while i < 2048 {
+    let mut slots: &mut [&'static str] = &mut words;
+    while let [slot, later_slots @ ..] = slots {
         let mut end = 0;
-        while end < rest.len() && rest[end] != b'\n' {
-            assert!(rest[end] != b'\r', "a wordlist line carries a CR");
+        let mut scan = rest;
+        while let [byte, after @ ..] = scan {
+            if *byte == b'\n' {
+                break;
+            }
+            assert!(*byte != b'\r', "a wordlist line carries a CR");
             end += 1;
+            scan = after;
         }
         assert!(
-            end < rest.len(),
+            !scan.is_empty(),
             "a wordlist has fewer than 2048 LF-terminated lines"
         );
         assert!(end != 0, "a wordlist line is empty");
         let (word, tail) = rest.split_at(end);
-        words[i] = match core::str::from_utf8(word) {
+        *slot = match core::str::from_utf8(word) {
             Ok(word) => word,
             Err(_) => panic!("a wordlist line is not UTF-8"),
         };
         rest = tail.split_at(1).1;
-        i += 1;
+        slots = later_slots;
     }
     assert!(rest.is_empty(), "a wordlist has more than 2048 lines");
     words

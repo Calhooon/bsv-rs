@@ -1,4 +1,5 @@
 //! BIP-32's helpers: a master key from a random seed, the two texts of a key pair, keys on a path.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{ExtendedKey, Network, MAX_SEED_BYTES, MIN_SEED_BYTES};
 use crate::error::{Error, Result};

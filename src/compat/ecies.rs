@@ -46,6 +46,7 @@
 //! let decrypted = ecies::bitcore_decrypt(&encrypted, &bob).unwrap();
 //! assert_eq!(decrypted, message);
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 
@@ -197,7 +198,7 @@ pub fn electrum_decrypt(data: &[u8], to: &PrivateKey, from: Option<&PublicKey>) 
     bounds::electrum_envelope(data)?;
 
     // Verify magic bytes
-    if &data[0..4] != ELECTRUM_MAGIC {
+    if !data.starts_with(ELECTRUM_MAGIC) {
         return Err(Error::EciesDecryptionFailed(
             "Invalid magic bytes".to_string(),
         ));
@@ -216,8 +217,8 @@ pub fn electrum_decrypt(data: &[u8], to: &PrivateKey, from: Option<&PublicKey>) 
     let hmac_key = &key_material[32..64];
 
     // Verify MAC
-    let mac = &data[data.len() - 32..];
-    let data_without_mac = &data[..data.len() - 32];
+    // The bounds hold at least 52 bytes, so the split is never past the end.
+    let (data_without_mac, mac) = data.split_at(data.len().saturating_sub(32));
     let expected_mac = sha256_hmac(hmac_key, data_without_mac);
 
     if !constant_time_eq(mac, &expected_mac) {
@@ -355,18 +356,18 @@ pub fn bitcore_decrypt(data: &[u8], to: &PrivateKey) -> Result<Vec<u8>> {
     bounds::bitcore_envelope(data)?;
 
     // Parse components: pubkey (33) || iv || ciphertext || mac (32)
-    let from_pubkey = PublicKey::from_bytes(&data[0..33])?;
-    let iv_and_ciphertext = &data[33..data.len() - 32];
-    let mac = &data[data.len() - 32..];
+    // The bounds hold at least 97 bytes, so neither split is past the end.
+    let (body, mac) = data.split_at(data.len().saturating_sub(32));
+    let (from_bytes, iv_and_ciphertext) = body.split_at(body.len().min(33));
+    let from_pubkey = PublicKey::from_bytes(from_bytes)?;
 
     // Extract IV from the start
-    if iv_and_ciphertext.len() < 16 {
+    let Some((iv, ciphertext)) = iv_and_ciphertext.split_first_chunk::<16>() else {
         return Err(Error::EciesDecryptionFailed(
             "Data too short for IV".to_string(),
         ));
-    }
-    let iv: [u8; 16] = fixed_bytes(&iv_and_ciphertext[0..16])?;
-    let ciphertext = &iv_and_ciphertext[16..];
+    };
+    let iv: [u8; 16] = *iv;
 
     // Compute ECDH shared secret
     let shared_secret = to.derive_shared_secret(&from_pubkey)?;

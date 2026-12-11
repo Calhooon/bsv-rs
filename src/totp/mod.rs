@@ -34,6 +34,7 @@
 //! This implementation follows:
 //! - RFC 6238: TOTP (Time-Based One-Time Password Algorithm)
 //! - RFC 4226: HOTP (HMAC-Based One-Time Password Algorithm)
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod core;
 mod options;

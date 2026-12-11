@@ -1,5 +1,6 @@
 //! `TotpOptions` and `TotpValidateOptions` (moved from `core.rs` by #843d8c
 //! for that file's line ceiling; `bsv_rs::totp` re-exports both as before).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::core::Algorithm;
 

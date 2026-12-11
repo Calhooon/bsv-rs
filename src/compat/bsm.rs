@@ -36,6 +36,7 @@
 //! let address = private_key.public_key().to_address();
 //! assert!(bsm::verify_message(&address, &signature, message).unwrap());
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::ec::{calculate_recovery_id, recover_public_key, PrivateKey, PublicKey};
@@ -203,12 +204,12 @@ pub fn recover_public_key_from_signature(
     message: &[u8],
 ) -> Result<(PublicKey, bool)> {
     // Validate signature length
-    if signature.len() != 65 {
+    let Ok(signature) = <&[u8; 65]>::try_from(signature) else {
         return Err(Error::InvalidSignature(format!(
             "Expected 65 bytes, got {}",
             signature.len()
         )));
-    }
+    };
 
     // Extract recovery flag
     let recovery_flag = signature[0];

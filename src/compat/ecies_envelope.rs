@@ -6,6 +6,7 @@
 //! it, never by the length alone. A ciphertext is a whole number of AES
 //! blocks and a key is 33 or 65 bytes, so a key is taken only where its
 //! length leaves the rest block-aligned.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::ec::PublicKey;
@@ -53,7 +54,8 @@ pub(super) fn read_frame<'a>(data: &'a [u8], expected: Option<&PublicKey>) -> Re
             .cloned()
             .ok_or_else(|| refused("Sender public key is required"))?
     } else {
-        let embedded = PublicKey::from_bytes(&data[MAGIC_LEN..MAGIC_LEN + key_len])?;
+        let key = data.get(MAGIC_LEN..MAGIC_LEN + key_len).unwrap_or_default();
+        let embedded = PublicKey::from_bytes(key)?;
         match expected {
             Some(expected) => {
                 let same: bool = embedded
