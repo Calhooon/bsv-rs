@@ -23,9 +23,10 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 fn peak(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> u64 {
     let profiler = dhat::Profiler::builder().testing().build();
     let base = dhat::HeapStats::get().curr_bytes as u64;
-    let _ = read_in_place_run_for_test(unlocking, locking, force_bytes);
+    let ran = read_in_place_run_for_test(unlocking, locking, force_bytes);
     let added = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base);
     drop(profiler);
+    ran.expect("the program ends");
     added
 }
 
@@ -40,8 +41,8 @@ fn the_bytes_program_holds_no_chunk_list() {
 
     // Warm one-time initializers (the `LazyLock` push tables, etc.) before any
     // profiler so the measured peak is the Spend's own heap.
-    let _ = read_in_place_run_for_test(&unlocking, &locking, true);
-    let _ = read_in_place_run_for_test(&unlocking, &locking, false);
+    read_in_place_run_for_test(&unlocking, &locking, true).expect("the program ends");
+    read_in_place_run_for_test(&unlocking, &locking, false).expect("the program ends");
 
     let bytes_peak = peak(&unlocking, &locking, true);
     let chunks_peak = peak(&unlocking, &locking, false);

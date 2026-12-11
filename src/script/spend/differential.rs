@@ -15,11 +15,13 @@
 use std::sync::Arc;
 
 use crate::primitives::bsv::sighash::{TxInput, TxSighashCache};
-use crate::script::evaluation_error::ScriptEvaluationError;
+use crate::script::evaluation_error::{
+    ExecutionContext, ScriptEvaluationError, ScriptResourceLimit,
+};
 use crate::script::flags::{ProtocolEra, ScriptFlags, DEFAULT_STACK_MEMORY_USAGE_POLICY};
-use crate::script::{LockingScript, Script, UnlockingScript};
+use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
 
-use super::program::select_program_forced;
+use super::program::{select_program_forced, Program};
 use super::Spend;
 
 /// The mode applied identically to both programs.
@@ -67,20 +69,43 @@ fn build(
     memory_limit: Option<usize>,
     force_bytes: bool,
 ) -> Result<Spend, String> {
+    let (unlocking_script, locking_script) = scripts(unlocking, locking)?;
+    Ok(spend_of(
+        unlocking_script.to_binary(),
+        version,
+        memory_limit,
+        select_program_forced(unlocking_script, force_bytes),
+        select_program_forced(locking_script, force_bytes),
+    ))
+}
+
+/// The two scripts as every verify door makes them: from their bytes, neither
+/// parsed.
+fn scripts(unlocking: &[u8], locking: &[u8]) -> Result<(Script, Script), String> {
     let unlocking_script =
         UnlockingScript::from_binary(unlocking).map_err(|e| format!("unlocking: {e}"))?;
     let locking_script =
         LockingScript::from_binary(locking).map_err(|e| format!("locking: {e}"))?;
+    Ok((unlocking_script.into_script(), locking_script.into_script()))
+}
+
+/// A `Spend` of the two programs by a transaction of `version` whose one input
+/// carries `unlocking`, under `memory_limit` and the work budget of [`build`].
+fn spend_of(
+    unlocking: Vec<u8>,
+    version: i32,
+    memory_limit: Option<usize>,
+    unlocking_program: Program,
+    locking_program: Program,
+) -> Spend {
     let ours = TxInput {
         txid: Default::default(),
         output_index: 0,
-        script: unlocking_script.to_binary(),
+        script: unlocking,
         sequence: 0xffff_ffff,
     };
     let transaction = Arc::new(TxSighashCache::new(version, vec![ours], Vec::new(), 0));
-    let unlocking_program = select_program_forced(script_of(unlocking_script), force_bytes);
-    let locking_program = select_program_forced(script_of_locking(locking_script), force_bytes);
-    Ok(Spend::from_parts(
+    Spend::from_parts(
         transaction,
         0,
         (Default::default(), 0),
@@ -89,14 +114,169 @@ fn build(
         locking_program,
         memory_limit,
         Some(1u64 << 40),
+    )
+}
+
+/// The `Chunks` oracle of one input under one budget: what the chunk path's
+/// own construction made of the two scripts (each chunk list, each
+/// truncated-push index, or the decline of the chunk-header budget), made
+/// once. The budget, and nothing else of a run, decides it: a mode and a
+/// version are applied to a `Spend` already built. Every run under that budget
+/// shares the lists, so an input's chunks are parsed once a budget and never
+/// once a run (a script of a million opcodes is a list of 32 MB).
+struct Oracle {
+    unlocking: (Arc<[ScriptChunk]>, Option<usize>),
+    locking: (Arc<[ScriptChunk]>, Option<usize>),
+    declined: Option<ScriptResourceLimit>,
+}
+
+impl Oracle {
+    fn of(unlocking: &[u8], locking: &[u8], memory_limit: Option<usize>) -> Result<Self, String> {
+        let built = build(unlocking, locking, 2, memory_limit, false)?;
+        Ok(Self {
+            unlocking: held(&built.unlocking_program),
+            locking: held(&built.locking_program),
+            declined: built.resource_declined,
+        })
+    }
+
+    /// A `Spend` of the oracle's two `Chunks` programs at `version`: built
+    /// over two empty scripts, then given the lists and the decline that
+    /// [`Oracle::of`] read from the chunk path's construction under the same
+    /// budget. Each program's script is the bytes as given, never parsed, as
+    /// the scriptCode reads it.
+    fn spend(
+        &self,
+        unlocking: &[u8],
+        locking: &[u8],
+        version: i32,
+        memory_limit: Option<usize>,
+    ) -> Result<Spend, String> {
+        let (unlocking_script, locking_script) = scripts(unlocking, locking)?;
+        let mut spend = spend_of(
+            unlocking.to_vec(),
+            version,
+            memory_limit,
+            select_program_forced(Script::new(), false),
+            select_program_forced(Script::new(), false),
+        );
+        spend.unlocking_program = Program::Chunks {
+            script: unlocking_script,
+            chunks: Arc::clone(&self.unlocking.0),
+            truncated: self.unlocking.1,
+        };
+        spend.locking_program = Program::Chunks {
+            script: locking_script,
+            chunks: Arc::clone(&self.locking.0),
+            truncated: self.locking.1,
+        };
+        spend.resource_declined = self.declined;
+        Ok(spend)
+    }
+}
+
+/// The chunk list and the truncated-push index a `Chunks` program holds (a
+/// `Bytes` program holds neither).
+fn held(program: &Program) -> (Arc<[ScriptChunk]>, Option<usize>) {
+    match program {
+        Program::Chunks {
+            chunks, truncated, ..
+        } => (Arc::clone(chunks), *truncated),
+        Program::Bytes { .. } => (Arc::from([]), None),
+    }
+}
+
+/// The words of a run that does not end, the opening of its report.
+const DID_NOT_END: &str = "the program did not end";
+
+/// Steps `subject` until `step` answers `None` (done), holding the two laws of
+/// a program with no backward jump: each step leaves the position past the
+/// one before it, and the steps number at most `bound`. `Ok` with the steps
+/// taken, or `Err` with the law broken at the earliest step that breaks it, so a
+/// program that does not end is refused after one step too many and holds
+/// nothing that grows with its steps.
+fn ends_within<S>(
+    subject: &mut S,
+    bound: u64,
+    mut step: impl FnMut(&mut S) -> Option<(bool, usize)>,
+) -> Result<u64, String> {
+    let mut steps = 0u64;
+    let mut last = None;
+    while let Some(now) = step(subject) {
+        steps += 1;
+        if steps > bound {
+            return Err(format!(
+                "{DID_NOT_END}: step {steps} is past the bound of {bound} steps"
+            ));
+        }
+        if let Some(last) = last.filter(|last| now <= *last) {
+            return Err(format!(
+                "{DID_NOT_END}: step {steps} left the position at {now:?}, not past {last:?}"
+            ));
+        }
+        last = Some(now);
+    }
+    Ok(steps)
+}
+
+/// One step of `spend` as `validate`'s loop takes it, for [`ends_within`]:
+/// `None` when the step fails, reports the end, or leaves the locking script
+/// at its end, else the position it left: whether the locking script is in
+/// force, and the byte position (a `Bytes` program) or the instruction index
+/// (a `Chunks` program) in it.
+fn step_of(spend: &mut Spend) -> Option<(bool, usize)> {
+    if !matches!(spend.step(), Ok(true)) {
+        return None;
+    }
+    let locking = spend.context == ExecutionContext::LockingScript;
+    if locking && spend.at_script_end() {
+        return None;
+    }
+    let bytes = if locking {
+        spend.locking_is_bytes_program()
+    } else {
+        spend.unlocking_is_bytes_program()
+    };
+    Some((
+        locking,
+        if bytes {
+            spend.byte_pos
+        } else {
+            spend.program_counter
+        },
     ))
 }
 
-fn script_of(s: UnlockingScript) -> Script {
-    s.into_script()
+/// The steps a run of the two scripts can take: a script has no backward
+/// jump, so each instruction runs at most once, and an instruction is at
+/// least one byte.
+fn step_bound(unlocking: &[u8], locking: &[u8]) -> u64 {
+    (unlocking.len() as u64).saturating_add(locking.len() as u64)
 }
-fn script_of_locking(s: LockingScript) -> Script {
-    s.into_script()
+
+/// Validates the `Spend` that `make` builds, in `mode`, once a twin of it has
+/// ended under [`ends_within`]: `validate`'s own loop has no bound, so a
+/// program that does not end is refused on the twin, by `name`, and never
+/// reaches it. The twin is dropped before the run.
+fn run(
+    make: impl Fn() -> Result<Spend, String>,
+    mode: Option<Mode>,
+    bound: u64,
+    name: &str,
+) -> Result<(Spend, Result<bool, ScriptEvaluationError>), String> {
+    let prepared = || {
+        let mut spend = make()?;
+        if let Some(mode) = mode {
+            apply(&mut spend, mode);
+        }
+        Ok::<Spend, String>(spend)
+    };
+    let mut twin = prepared()?;
+    ends_within(&mut twin, bound, step_of).map_err(|law| format!("{name}: {law}"))?;
+    drop(twin);
+    let mut spend = prepared()?;
+    let result = spend.validate();
+    Ok((spend, result))
 }
 
 /// Applies a mode to a freshly built `Spend`, as `judge_input`'s `apply_mode`
@@ -133,23 +313,34 @@ pub(super) fn agree(
     budgets: &[Option<usize>],
 ) -> Result<usize, String> {
     let mut bytes_runs = 0usize;
+    let bound = step_bound(unlocking, locking);
+    let oracles = budgets
+        .iter()
+        .map(|&memory_limit| Oracle::of(unlocking, locking, memory_limit))
+        .collect::<Result<Vec<_>, _>>()?;
     for (version, mode) in modes() {
-        for &memory_limit in budgets {
+        for (&memory_limit, oracle) in budgets.iter().zip(&oracles) {
             let at = format!("version {version}, memory_limit {memory_limit:?}");
             // The Bytes program runs and is read, then dropped before the
             // Chunks program runs, so one input holds one evaluation's stacks
             // (and its error's copy of them) at a time beside the other's error.
-            let mut bytes_spend = build(unlocking, locking, version, memory_limit, true)?;
+            let (bytes_spend, rb) = run(
+                || build(unlocking, locking, version, memory_limit, true),
+                Some(mode),
+                bound,
+                &format!("the Bytes program at {at}"),
+            )?;
             if bytes_spend.unlocking_is_bytes_program() && bytes_spend.locking_is_bytes_program() {
                 bytes_runs += 1;
             }
-            apply(&mut bytes_spend, mode);
-            let rb = bytes_spend.validate();
             let bytes_read = Reading::of(&bytes_spend);
             drop(bytes_spend);
-            let mut chunks_spend = build(unlocking, locking, version, memory_limit, false)?;
-            apply(&mut chunks_spend, mode);
-            let rc = chunks_spend.validate();
+            let (chunks_spend, rc) = run(
+                || oracle.spend(unlocking, locking, version, memory_limit),
+                Some(mode),
+                bound,
+                &format!("the Chunks program at {at}"),
+            )?;
             let chunks_read = Reading::of(&chunks_spend);
             drop(chunks_spend);
             if !same_result(&rb, &rc) {
@@ -298,165 +489,32 @@ fn hex(bytes: &[u8]) -> String {
 /// or the `Chunks` program, and validates it, for the peak-heap pin
 /// (`tests/script_read_in_place_peak_601.rs`): the `Bytes` program must hold the
 /// script's bytes once and no chunk list, so its peak is far below the chunk
-/// path's. Returns the verdict; the heap of interest is the `Spend`'s, measured
+/// path's. Returns the verdict (`false` for an error); the heap of interest is the `Spend`'s, measured
 /// by the caller around this call.
-pub(super) fn run_once(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool {
-    match build(unlocking, locking, 2, None, force_bytes) {
-        Ok(mut spend) => spend.validate().unwrap_or(false),
-        Err(_) => false,
-    }
+///
+/// # Errors
+///
+/// A script that is not read, or a program that does not end
+/// ([`ends_within`]), with its report.
+pub(super) fn run_once(
+    unlocking: &[u8],
+    locking: &[u8],
+    force_bytes: bool,
+) -> Result<bool, String> {
+    let name = if force_bytes {
+        "the Bytes program"
+    } else {
+        "the Chunks program"
+    };
+    let (_, result) = run(
+        || build(unlocking, locking, 2, None, force_bytes),
+        None,
+        step_bound(unlocking, locking),
+        name,
+    )?;
+    Ok(result.unwrap_or(false))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A refusal of `OP_0 OP_VERIFY` with its words replaced by `message`.
-    fn err(message: &str) -> Result<bool, ScriptEvaluationError> {
-        let mut spend = build(&[0x00, 0x69], &[0x51], 2, None, false).expect("built");
-        let mut e = spend.validate().expect_err("OP_0 OP_VERIFY fails");
-        e.message = message.to_string();
-        Err(e)
-    }
-
-    #[test]
-    fn same_result_refuses_every_differing_field() {
-        assert!(same_result(&Ok(true), &Ok(true)));
-        assert!(!same_result(&Ok(true), &Ok(false)));
-        assert!(!same_result(&Ok(true), &err("a")));
-        assert!(!same_result(&err("a"), &Ok(true)));
-        assert!(same_result(&err("a"), &err("a")));
-        assert!(!same_result(&err("a"), &err("b")));
-        let base = err("a").expect_err("an error");
-        let edits: [fn(&mut ScriptEvaluationError); 9] = [
-            |e| e.source_txid.push('0'),
-            |e| e.source_output_index += 1,
-            |e| e.program_counter += 1,
-            |e| e.stack.push(vec![1]),
-            |e| e.alt_stack.push(vec![1]),
-            |e| e.if_stack.push(true),
-            |e| e.stack_mem += 1,
-            |e| e.alt_stack_mem += 1,
-            |e| {
-                e.resource_limit = Some(crate::script::ScriptResourceLimit::new(
-                    crate::script::ScriptResource::ElementSize,
-                    1,
-                    2,
-                ))
-            },
-        ];
-        for (n, edit) in edits.into_iter().enumerate() {
-            let mut other = base.clone();
-            edit(&mut other);
-            assert!(
-                !same_result(&Err(base.clone()), &Err(other)),
-                "edit {n} not seen"
-            );
-        }
-        let mut other = base.clone();
-        other.context = match base.context {
-            crate::script::evaluation_error::ExecutionContext::UnlockingScript => {
-                crate::script::evaluation_error::ExecutionContext::LockingScript
-            }
-            _ => crate::script::evaluation_error::ExecutionContext::UnlockingScript,
-        };
-        assert!(!same_result(&Err(base), &Err(other)), "context not seen");
-        assert!(shown(&err("a")).contains("\"a\""));
-    }
-
-    #[test]
-    fn agrees_with_refuses_each_differing_reading() {
-        let r = |work, steps, a: &[u8], b: &[u8]| Reading {
-            work,
-            steps,
-            script_codes: [a.to_vec(), b.to_vec()],
-        };
-        let one = r(1, 1, &[1], &[2]);
-        assert!(one.agrees_with(&r(1, 1, &[1], &[2]), "t").is_ok());
-        assert!(one.agrees_with(&r(2, 1, &[1], &[2]), "t").is_err());
-        assert!(one.agrees_with(&r(1, 2, &[1], &[2]), "t").is_err());
-        assert!(one.agrees_with(&r(1, 1, &[9], &[2]), "t").is_err());
-        assert!(one.agrees_with(&r(1, 1, &[1], &[9]), "t").is_err());
-    }
-
-    #[test]
-    fn apply_moves_the_verdict_of_a_mode() {
-        // A non-push unlocking script at version 1: the default mode refuses
-        // it, the push-only rule off runs it to a true verdict.
-        let (u, l) = ([0x51u8, 0x76], [0x87u8]);
-        let mut d = build(&u, &l, 1, None, false).expect("built");
-        apply(&mut d, Mode::Default);
-        assert!(d.validate().is_err());
-        let mut o = build(&u, &l, 1, None, false).expect("built");
-        apply(&mut o, Mode::DefaultPushOnlyOff);
-        assert_eq!(o.validate().ok(), Some(true));
-    }
-
-    #[test]
-    fn the_markers_read_the_program_the_steps_and_the_script_code_705() {
-        // `OP_1` spent by `OP_DUP OP_CODESEPARATOR OP_EQUAL`: four
-        // instructions, the scriptCode after them the byte past the
-        // separator. Each marker is read on a forced `Bytes` run and on a
-        // `Chunks` run, so a marker that answers a constant is seen.
-        for force_bytes in [true, false] {
-            let mut spend =
-                build(&[0x51], &[0x76, 0xab, 0x87], 2, None, force_bytes).expect("built");
-            assert_eq!(spend.unlocking_is_bytes_program(), force_bytes);
-            assert_eq!(spend.locking_is_bytes_program(), force_bytes);
-            assert_eq!(spend.executed_steps(), 0, "before the run");
-            assert_eq!(spend.validate().ok(), Some(true));
-            assert_eq!(spend.executed_steps(), 4, "force_bytes {force_bytes}");
-            assert_eq!(
-                spend.script_code_bytes_for_test(&[]),
-                vec![0x87],
-                "force_bytes {force_bytes}"
-            );
-        }
-        // Without a separator the scriptCode is the whole locking script.
-        let mut whole = build(&[0x51], &[0x76, 0x87], 2, None, true).expect("built");
-        assert_eq!(whole.validate().ok(), Some(true));
-        assert_eq!(whole.executed_steps(), 3);
-        assert_eq!(whole.script_code_bytes_for_test(&[]), vec![0x76, 0x87]);
-    }
-
-    fn reading(work: u64, steps: u64, code: &[u8]) -> Reading {
-        Reading {
-            work,
-            steps,
-            script_codes: [code.to_vec(), Vec::new()],
-        }
-    }
-
-    /// A disagreement's report (#705). No input reaches one while the two
-    /// programs agree, so it is built from two readings that differ: the
-    /// scriptCode bytes of both in lower-case hex, two digits a byte.
-    #[test]
-    fn a_script_code_disagreement_names_both_byte_strings_in_hex_705() {
-        let bytes = reading(3, 2, &[0xab, 0x01, 0x0f]);
-        assert_eq!(
-            bytes.agrees_with(&reading(3, 2, &[0xcd]), "version 2, memory_limit None"),
-            Err(
-                "scriptCode bytes differ at version 2, memory_limit None, sigs 0:\n  bytes:  ab010f\n  chunks: cd"
-                    .to_string()
-            )
-        );
-        assert_eq!(
-            bytes.agrees_with(&reading(3, 2, &[0xab, 0x01, 0x0f]), "x"),
-            Ok(())
-        );
-    }
-
-    /// The work and the instruction count are named ahead of the bytes.
-    #[test]
-    fn a_work_or_count_disagreement_is_named_ahead_of_the_bytes_705() {
-        let bytes = reading(3, 2, &[0xab]);
-        assert_eq!(
-            bytes.agrees_with(&reading(4, 2, &[0xcd]), "here"),
-            Err("work differs at here: bytes 3 chunks 4".to_string())
-        );
-        assert_eq!(
-            bytes.agrees_with(&reading(3, 5, &[0xcd]), "here"),
-            Err("instruction count differs at here: bytes 2 chunks 5".to_string())
-        );
-    }
-}
+#[path = "differential_tests.rs"]
+mod tests;

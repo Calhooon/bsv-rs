@@ -4,7 +4,10 @@
 //! `read_in_place_agree_for_test` runs one input through BOTH programs, forced,
 //! in fourteen evaluation modes under three memory budgets (none, the node's
 //! stack memory policy figure and one byte), and reports
-//! the first disagreement; this test drives it over every push form, every
+//! the earliest disagreement, or, ahead of each run, a program that does not end
+//! (a twin of the run stepped against the bound of a script's steps, so a wrong
+//! interpreter is a failure naming the case, never a run without end); this
+//! test drives it over every push form, every
 //! truncated tail, an empty script, code separators at the first, a middle and
 //! the last position, conditionals, `OP_RETURN` folds, a script too long for
 //! the chunk-header budget (the #1151 decline, design row 23), and, when the
@@ -36,6 +39,7 @@ fn agree(label: &str, unlocking: &[u8], locking: &[u8]) {
             bytes_runs, RUNS,
             "{label}: the Bytes program was selected for {bytes_runs} of {RUNS} runs (fourteen modes, three budgets)"
         ),
+        Err(detail) if detail.contains("the program did not end") => panic!("{label}: {detail}"),
         Err(detail) => panic!("{label}: Bytes and Chunks disagree:\n{detail}"),
     }
 }

@@ -342,7 +342,13 @@ impl Spend {
 /// silently off" answer); `Err(detail)` at the first run whose two programs
 /// disagree in the verdict, the whole error field by field (its words, `pc`,
 /// context, both stacks, the IF stack, the memory figures and the resource
-/// limit), the work spent, the instruction count or the scriptCode bytes.
+/// limit), the work spent, the instruction count or the scriptCode bytes, or,
+/// ahead of each run, with the program's name and `the program did not end`
+/// when a twin of the run passes the bound of a script's steps (one for each
+/// byte of the two scripts) or takes a step that leaves its position where it
+/// was: `validate`'s loop has no bound of its own, so the twin is what refuses
+/// a program that would not end. The `Chunks` oracle's lists are parsed once
+/// for each budget and shared by its runs.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
 #[doc(hidden)]
 pub fn read_in_place_agree_for_test(
@@ -362,10 +368,20 @@ pub fn read_in_place_agree_for_test(
 /// or the `Chunks` program, for the peak-heap pin of step 3 of #601
 /// (`tests/script_read_in_place_peak_601.rs`), through the `internal-test-doors`
 /// feature: NO part of the API. The caller measures the heap around this call;
-/// the `Bytes` program holds the script's bytes once and no chunk list.
+/// the `Bytes` program holds the script's bytes once and no chunk list. `Ok`
+/// with the verdict (`false` for an error of the evaluation).
+///
+/// # Errors
+///
+/// A report opening with the program's name and `the program did not end`
+/// when a twin of the run, stepped ahead of it, passes the bound of a script's
+/// steps or stands still; a script that is not read.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
 #[doc(hidden)]
-#[must_use]
-pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool {
+pub fn read_in_place_run_for_test(
+    unlocking: &[u8],
+    locking: &[u8],
+    force_bytes: bool,
+) -> Result<bool, String> {
     super::differential::run_once(unlocking, locking, force_bytes)
 }
