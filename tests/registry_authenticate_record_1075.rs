@@ -17,12 +17,17 @@ mod identity_reveal_wallet;
 #[path = "support/registry_token_fields_543.rs"]
 mod token_fields;
 
-use bsv_rs::primitives::from_hex;
+use bsv_rs::primitives::{from_hex, PrivateKey};
 use bsv_rs::registry::{
-    DefinitionData, RegistryClient, RegistryClientConfig, RegistryRecord, TokenData,
+    CertificateDefinitionData, DefinitionData, DefinitionType, RegistryClient,
+    RegistryClientConfig, RegistryRecord, TokenData,
 };
-use bsv_rs::transaction::{Beef, Transaction};
-use bsv_rs::wallet::{ListOutputsResult, Outpoint, SignableTransaction, WalletOutput};
+use bsv_rs::script::templates::{LockPosition, PushDrop};
+use bsv_rs::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+use bsv_rs::wallet::{
+    Counterparty, ListOutputsResult, Outpoint, ProtoWallet, Protocol, SecurityLevel,
+    SignableTransaction, WalletOutput,
+};
 use bsv_rs::Error;
 use identity_reveal_wallet::Counting;
 use serde_json::{json, Value};
@@ -512,4 +517,106 @@ async fn a_listing_reads_at_most_its_first_thousand_outputs_1075() {
         .await
         .unwrap();
     assert_eq!(records.len(), 1000);
+}
+
+/// A certificate token whose fields JSON does not read as a JSON object of
+/// descriptors is left out of the listing and refused by revoke and update,
+/// as the reference skips and refuses it. The token is written by the
+/// definition's own writer with a sixth field that is not JSON and signed by
+/// the operator, so it authenticates and is refused only where its fields
+/// JSON is read (`Error::InvalidDefinitionData`), before any action is
+/// created.
+#[tokio::test]
+async fn a_token_whose_fields_json_does_not_read_is_left_out_and_refused_1600() {
+    let key = PrivateKey::from_hex(&format!("{:064x}", 9)).unwrap();
+    let mut data: Vec<Vec<u8>> = [
+        "dGVzdA==",
+        "Test Certificate",
+        "https://icon.example/i.png",
+        "A test certificate type",
+        "https://docs.example/d",
+        "{\"name:",
+    ]
+    .iter()
+    .map(|f| f.as_bytes().to_vec())
+    .collect();
+    data.push(key.public_key().to_hex().into_bytes());
+    let script = PushDrop::lock_with_wallet(
+        &ProtoWallet::new(Some(key.clone())),
+        None,
+        data,
+        Protocol::new(SecurityLevel::App, "certmap"),
+        "1",
+        Counterparty::Anyone,
+        true,
+        true,
+        LockPosition::Before,
+    )
+    .await
+    .unwrap();
+
+    let mut source = Transaction::new();
+    source
+        .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    source
+        .add_output(TransactionOutput::new(1, script.clone()))
+        .unwrap();
+    let mut beef = Beef::new();
+    beef.merge_transaction(source.clone());
+    let beef = beef.to_binary().unwrap();
+    let txid = source.id();
+
+    // The listing omits the output: its fields JSON does not read.
+    let listed = RegistryClient::new(
+        listing(&txid, 0, 1, &script.to_hex(), Some(beef.clone())),
+        RegistryClientConfig::new(),
+    )
+    .list_own_registry_entries(DefinitionType::Certificate)
+    .await
+    .unwrap();
+    assert!(listed.is_empty());
+
+    // A record built by hand for the same output is refused by revoke and by
+    // update, before any action is created.
+    let record = RegistryRecord::certificate(
+        CertificateDefinitionData::new("dGVzdA==", "Test Certificate"),
+        TokenData::with_beef(
+            txid.parse().unwrap(),
+            0,
+            1,
+            script.to_hex(),
+            beef.clone().into(),
+        ),
+    );
+    for operation in ["revoke", "update"] {
+        let wallet = Counting::of_scalar(9);
+        let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
+        let result = match operation {
+            "revoke" => client.revoke_own_registry_entry(&record).await.map(|_| ()),
+            _ => client
+                .update_definition(
+                    &record,
+                    DefinitionData::Certificate(CertificateDefinitionData::new(
+                        "dGVzdA==",
+                        "Test Certificate",
+                    )),
+                )
+                .await
+                .map(|_| ()),
+        };
+        match result {
+            Err(Error::InvalidDefinitionData(words)) => {
+                assert!(
+                    words.starts_with("Invalid fields JSON:"),
+                    "{operation}: {words}"
+                );
+            }
+            other => panic!("{operation}: expected InvalidDefinitionData, got {other:?}"),
+        }
+        assert!(
+            wallet.creates.lock().unwrap().is_empty(),
+            "{operation}: an action was created"
+        );
+    }
 }

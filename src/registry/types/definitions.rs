@@ -544,7 +544,8 @@ impl CertificateDefinitionData {
     /// # Errors
     ///
     /// `Error::InvalidDefinitionData` when there are not exactly seven fields,
-    /// or when a field is not UTF-8 (naming the field).
+    /// when a field is not UTF-8 (naming the field), or when the fields JSON
+    /// does not deserialize into the descriptor map.
     pub fn from_pushdrop_fields(fields: &[Vec<u8>]) -> crate::Result<Self> {
         let [cert_type, name, icon_url, description, documentation_url, cert_fields, registry_operator] =
             fields
@@ -555,8 +556,27 @@ impl CertificateDefinitionData {
         let texts = DescriptiveTexts::read(name, icon_url, description, documentation_url)?;
 
         let fields_json = field_text(cert_fields, "fields JSON")?;
-        let cert_fields: SeededHashMap<String, CertificateFieldDescriptor> =
-            serde_json::from_str(&fields_json).unwrap_or_default();
+        let refusal = |e: serde_json::Error| {
+            crate::Error::InvalidDefinitionData(format!("Invalid fields JSON: {e}"))
+        };
+        // Read as a JSON value before the typed map, so a member name written
+        // twice reads as its last value, as `JSON.parse` reads it
+        // (`RegistryClient.ts:765`) and as `definition_checks` judges it: the
+        // reader then reads every fields JSON those checks admit. Each
+        // descriptor is read into a JSON object first, so a descriptor written
+        // as an array, which the typed struct would otherwise read member by
+        // member in order, is refused.
+        let objects: SeededHashMap<String, serde_json::Map<String, serde_json::Value>> =
+            serde_json::from_str::<serde_json::Value>(&fields_json)
+                .and_then(serde_json::from_value)
+                .map_err(refusal)?;
+        let cert_fields: SeededHashMap<String, CertificateFieldDescriptor> = objects
+            .into_iter()
+            .map(|(name, descriptor)| {
+                serde_json::from_value(serde_json::Value::Object(descriptor)).map(|d| (name, d))
+            })
+            .collect::<std::result::Result<_, _>>()
+            .map_err(refusal)?;
 
         let registry_operator = field_text(registry_operator, "registryOperator")?;
 
