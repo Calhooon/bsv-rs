@@ -1011,7 +1011,7 @@ fn a_workflow_with_no_pin_file_and_a_pin_file_with_no_workflow_are_refused_1034(
         "{errors:?}"
     );
     // a row moved from one workflow's pin file to another's: its set refuses both places
-    let mut moved = pins.clone();
+    let mut moved = pins;
     let from = moved
         .iter()
         .position(|(w, _)| w == "msrv.yml")

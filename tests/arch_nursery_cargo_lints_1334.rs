@@ -45,6 +45,7 @@ const ADOPTED: &[&str] = &[
     "iter_with_drain",
     "literal_string_with_formatting_args",
     "needless_collect",
+    "redundant_clone",
     "string_lit_as_bytes",
     "tuple_array_conversions",
     "unused_peekable",
