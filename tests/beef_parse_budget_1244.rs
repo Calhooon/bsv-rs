@@ -1,10 +1,12 @@
-//! The opt-in parse-side struct-overhead budget (bsv-rs #1244): with a budget
-//! set, a parse whose per-element struct overhead would cross it is refused
-//! before the allocation, in a resource class of its own; with nothing set every
-//! door reads a valid bundle of any size, exactly as the plain door does. The
-//! budget is on the per-element struct overhead a parse adds, not a script's own
-//! bytes, so a budget below an input's own size still admits a large
-//! single-script output.
+//! The opt-in parse budget (bsv-rs #1244): with a fixed or shared budget set, a
+//! parse whose retained heap would cross it is refused before the allocation, in
+//! a resource class of its own; with nothing set every door reads a valid bundle
+//! of any size, exactly as the plain door does. The fixed and shared forms count
+//! the whole heap an admitted parse keeps alive -- the parsed structs, the
+//! cached input-txid lists at their growth slot, the structure index rows and
+//! the copies of each transaction's own bytes the reader retains -- so a cap
+//! below a large single-script transaction's retained heap refuses it, and a cap
+//! above it admits it.
 //!
 //! Every fixture is built by this crate's own writers.
 #![cfg(feature = "transaction")]
@@ -75,6 +77,24 @@ fn valid_bump_bytes() -> Vec<u8> {
         .unwrap()
 }
 
+/// A BEEF of `n` distinct single-leaf coinbase BUMPs and no transactions, built
+/// by this crate's own BUMP writer and `Beef::to_binary`: a bundle whose heap is
+/// dominated by what the structure-check index keeps for the whole parse (one
+/// row per BUMP and one per level-0 hash it proves), not by what any one BUMP
+/// holds. Each BUMP is at a distinct height so none is folded away.
+fn many_bump_beef(n: u32) -> Vec<u8> {
+    let mut beef = Beef::new();
+    for h in 1..=n {
+        let mut txb = [0u8; 32];
+        txb[..4].copy_from_slice(&h.to_le_bytes());
+        beef.merge_bump(MerklePath::from_coinbase_txid(
+            bsv_rs::transaction::Txid::from_wire_bytes(txb),
+            h,
+        ));
+    }
+    beef.to_binary().unwrap()
+}
+
 const MODEST_CAP: u64 = 64 * 1024;
 
 /// A bundle of many tiny outputs is refused under a modest cap, in the resource
@@ -87,6 +107,87 @@ fn a_tiny_element_bundle_is_refused_under_a_modest_cap_1244() {
     assert!(
         is_resource_limit(&refused),
         "a bundle of many tiny outputs is refused under a modest cap"
+    );
+}
+
+/// A bundle of many distinct single-leaf BUMPs is refused under a cap that sits
+/// above the whole bundle's leaves yet below the long-lived rows the
+/// structure-check index keeps for the parse, in the resource class of its own,
+/// before the reader builds the BUMPs (bsv-rs #1609). Each such BUMP keeps far
+/// more in the index (its root rows and its proven-hash slot) than its one leaf
+/// holds, so a budget that counted a BUMP's leaves alone admits this bundle at
+/// this cap, where the charge that counts the index rows refuses it: this is RED
+/// on a charge that leaves the index rows out and GREEN once it counts them.
+#[test]
+fn a_many_bump_bundle_is_refused_for_its_index_overhead_1609() {
+    let n = 2_000u32;
+    let bytes = many_bump_beef(n);
+    // A cap several times the bundle's leaf-only charge (a single-leaf coinbase
+    // path holds a few dozen bytes per BUMP) yet well below the index rows the
+    // parse keeps for two thousand of them, so only a charge that counts those
+    // rows crosses it.
+    let cap = 256 * 1024;
+    let budget = BeefParseBudget::per_parse_bytes(Some(cap));
+    let refused = Beef::from_binary_with_parse_budget(&bytes, &budget);
+    assert!(
+        is_resource_limit(&refused),
+        "a many-BUMP bundle is refused for the index overhead the whole parse keeps"
+    );
+    assert!(
+        matches!(refused, Err(ref e) if e.is_decline()),
+        "the refusal is a resource decline, never an invalid or absent BEEF"
+    );
+    // The same bundle is a valid BEEF and is admitted once the cap covers the
+    // index overhead the parse keeps: the bound is honest, not merely stricter.
+    assert!(
+        Beef::from_binary(&bytes).is_ok(),
+        "the bundle is a valid BEEF"
+    );
+    let generous = BeefParseBudget::per_parse_bytes(Some(64 * 1024 * 1024));
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &generous).is_ok(),
+        "a cap above the index overhead admits the same bundle"
+    );
+}
+
+/// A version-1 BEEF of a small unproven transaction followed by a transaction of
+/// many tiny outputs is refused under a modest cap, as the many-output
+/// transaction alone is: an entry's "no BUMP" byte is read as the end of that
+/// entry, so the budget charges the entry after it. The bundle is a valid BEEF,
+/// admitted with no cap set.
+#[test]
+fn a_version_1_bundle_charges_the_entry_after_an_unproven_one_1609() {
+    let mut parent = Transaction::new();
+    parent.add_input(source_input()).unwrap();
+    parent
+        .add_output(TransactionOutput::new(1, LockingScript::new()))
+        .unwrap();
+    let mut child = Transaction::new();
+    child
+        .add_input(TransactionInput::new(parent.txid(), 0))
+        .unwrap();
+    for _ in 0..20_000 {
+        child
+            .add_output(TransactionOutput::new(1, LockingScript::new()))
+            .unwrap();
+    }
+    let mut beef = Beef::with_version(bsv_rs::transaction::BEEF_V1);
+    beef.merge_raw_tx(parent.to_binary(), None).unwrap();
+    beef.merge_raw_tx(child.to_binary(), None).unwrap();
+    let bytes = beef.to_binary().unwrap();
+
+    assert!(
+        Beef::from_binary(&bytes).is_ok(),
+        "the bundle is a valid BEEF"
+    );
+    let budget = BeefParseBudget::per_parse_bytes(Some(MODEST_CAP));
+    assert!(
+        is_resource_limit(&Beef::from_binary_with_parse_budget(&bytes, &budget)),
+        "the many-output entry after an unproven one is charged and refused"
+    );
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &BeefParseBudget::unbounded()).is_ok(),
+        "the unbounded budget admits it, exactly as the plain door does"
     );
 }
 
@@ -107,20 +208,30 @@ fn the_same_bundle_is_admitted_with_no_cap_set_1244() {
     );
 }
 
-/// A single large-script output is admitted under a cap far below its own bytes:
-/// the budget counts the one output's struct overhead, not the script's bytes.
+/// A single large-script transaction is refused under a cap below the heap it
+/// retains and admitted under a cap above it: the budget counts the copies of the
+/// transaction's own bytes the reader keeps, a script's bytes among them.
 #[test]
-fn a_large_script_output_is_admitted_under_a_cap_below_its_bytes_1244() {
+fn a_large_script_transaction_is_bounded_by_its_retained_heap_1609() {
     let script_bytes = 512 * 1024;
     let bytes = large_script_beef(script_bytes);
     assert!(
         bytes.len() > 2 * (MODEST_CAP as usize),
-        "the fixture's bytes are well above the cap"
+        "the fixture's bytes are well above the modest cap"
     );
-    let budget = BeefParseBudget::per_parse_bytes(Some(MODEST_CAP));
+    let modest = BeefParseBudget::per_parse_bytes(Some(MODEST_CAP));
     assert!(
-        Beef::from_binary_with_parse_budget(&bytes, &budget).is_ok(),
-        "a large single-script output is admitted under a cap below its bytes"
+        is_resource_limit(&Beef::from_binary_with_parse_budget(&bytes, &modest)),
+        "a cap below the retained heap refuses the large-script transaction"
+    );
+    let generous = BeefParseBudget::per_parse_bytes(Some(16 * 1024 * 1024));
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &generous).is_ok(),
+        "a cap above the retained heap admits it"
+    );
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &BeefParseBudget::unbounded()).is_ok(),
+        "the unbounded budget admits it, exactly as the plain door does"
     );
 }
 
@@ -319,5 +430,114 @@ fn a_cap_declines_a_wide_offset_bump_in_a_beef_1457() {
         Beef::from_binary_with_parse_budget(&bytes, &unbounded).is_ok(),
         Beef::from_binary(&bytes).is_ok(),
         "the unbounded budget is the plain reader"
+    );
+}
+
+/// The bytes of one raw transaction (no BEEF frame) with a single output of a
+/// large locking script, built by this crate's transaction writer: its bytes are
+/// large, so the two copies of them the reader keeps dominate its retained heap.
+fn large_script_tx(script_bytes: usize) -> Vec<u8> {
+    let script = LockingScript::from_hex(&"51".repeat(script_bytes)).unwrap();
+    let mut tx = Transaction::new();
+    tx.add_input(source_input()).unwrap();
+    tx.add_output(TransactionOutput::new(1, script)).unwrap();
+    tx.to_binary()
+}
+
+/// The bytes of one BUMP of `n` duplicate leaves at level 0 (flag `01`, no hash),
+/// written by the merkle path writer: the same leaf count as `wide_bump_bytes`,
+/// yet proving no level-0 hash, so the structure-check index keeps no per-hash
+/// row for it. A wide level is not a valid tree; the point is the counts the
+/// pre-scan reads.
+fn wide_duplicate_bump_bytes(n: u64) -> Vec<u8> {
+    let leaves = (0..n).map(MerklePathLeaf::new_duplicate).collect();
+    MerklePath {
+        block_height: 800_000,
+        path: vec![leaves],
+    }
+    .to_binary()
+    .unwrap()
+}
+
+/// The least fixed cap the standalone merkle-path door admits `bytes` under,
+/// found by bisection: a cap at or above the BUMP's charge admits (the parse is
+/// not the budget's resource decline), one below refuses. The door's charge is
+/// well under the high bound. No struct weight is read here, so the pin holds on
+/// any target.
+fn least_admitting_cap_merkle_path(bytes: &[u8]) -> u64 {
+    let admitted = |cap: u64| {
+        !is_resource_limit(&MerklePath::from_binary_with_parse_budget(
+            bytes,
+            &BeefParseBudget::per_parse_bytes(Some(cap)),
+        ))
+    };
+    let mut lo = 0u64; // refused: a BUMP's charge is positive
+    let mut hi = 256 * 1024 * 1024; // admitted: far above any charge here
+    assert!(!admitted(lo), "a zero cap refuses the BUMP's charge");
+    assert!(admitted(hi), "the high bound admits the BUMP's charge");
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if admitted(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// The standalone raw-transaction door charges the heap the read keeps, the two
+/// copies of the transaction's own bytes among them (bsv-rs #1609): a cap below
+/// twice the transaction's byte span refuses it, a cap above its whole retained
+/// heap admits it, and the unbounded budget reads it as the plain door. RED on a
+/// charge that counts the per-element structs alone, where the dominant
+/// twice-over byte term is absent, so the cap below twice the span then admits.
+#[test]
+fn the_standalone_transaction_door_charges_the_bytes_it_keeps_1609() {
+    let raw = large_script_tx(512 * 1024);
+    let span = raw.len() as u64;
+
+    let under = BeefParseBudget::per_parse_bytes(Some(2 * span - 1));
+    assert!(
+        is_resource_limit(&Transaction::from_binary_with_parse_budget(&raw, &under)),
+        "a cap below twice the transaction's byte span refuses the standalone read"
+    );
+    assert!(
+        matches!(
+            Transaction::from_binary_with_parse_budget(&raw, &under),
+            Err(ref e) if e.is_decline()
+        ),
+        "the refusal is a resource decline, never an invalid or absent transaction"
+    );
+
+    let over = BeefParseBudget::per_parse_bytes(Some(4 * span));
+    assert!(
+        Transaction::from_binary_with_parse_budget(&raw, &over).is_ok(),
+        "a cap above the retained heap admits it"
+    );
+    assert!(
+        Transaction::from_binary_with_parse_budget(&raw, &BeefParseBudget::unbounded()).is_ok(),
+        "the unbounded budget reads it exactly as the plain door does"
+    );
+}
+
+/// The standalone merkle-path door charges the structure-check index rows a BUMP
+/// keeps, one slot per level-0 hash it proves (bsv-rs #1609): a wide BUMP of
+/// level-0 hash leaves needs a larger cap at the door than the same count of
+/// leaves that prove no hash (duplicate-flagged), the difference being the
+/// per-level-0-hash index rows. RED on a charge that counts a BUMP's leaves alone
+/// and leaves the index rows out, where the two then need the same cap.
+#[test]
+fn the_standalone_merkle_path_door_charges_the_level0_hash_index_rows_1609() {
+    let n = 4_000u64;
+    let hash_bump = wide_bump_bytes(n); // n level-0 hash leaves
+    let dup_bump = wide_duplicate_bump_bytes(n); // n leaves, none a level-0 hash
+
+    let hash_cap = least_admitting_cap_merkle_path(&hash_bump);
+    let dup_cap = least_admitting_cap_merkle_path(&dup_bump);
+    assert!(
+        hash_cap > dup_cap,
+        "the door charges a slot per level-0 hash: {hash_cap} admits a wide BUMP of \
+         level-0 hashes, {dup_cap} the same leaf count proving none"
     );
 }
