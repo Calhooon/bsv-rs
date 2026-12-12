@@ -2,10 +2,11 @@
 //!
 //! This module implements message signing and verification per BRC-77.
 //! Messages can be signed for a specific recipient or for "anyone" to verify.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::error::{Error, Result};
 use crate::primitives::{sha256, to_base64, PrivateKey, PublicKey};
 use crate::wallet::KeyDeriver;
+use crate::{Error, Result};
 
 use super::SIGNED_VERSION;
 
@@ -157,23 +158,13 @@ pub fn sign_with(
 /// assert!(valid);
 /// ```
 pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Result<bool> {
-    check_signature_length(sig)?;
-
-    let mut offset = 0;
-
-    // Parse version (4 bytes)
-    let version = &sig[offset..offset + 4];
-    offset += 4;
+    // Version (4 bytes), sender public key (33), the recipient indicator (1),
+    // then the rest
+    let (version, sender_bytes, recipient_first_byte, mut rest) = split_signature(sig)?;
 
     check_signed_version(version)?;
 
-    // Parse sender public key (33 bytes)
-    let sender_pubkey = PublicKey::from_bytes(&sig[offset..offset + 33])?;
-    offset += 33;
-
-    // Parse recipient indicator
-    let recipient_first_byte = sig[offset];
-    offset += 1;
+    let sender_pubkey = PublicKey::from_bytes(sender_bytes)?;
 
     let verifier_privkey: PrivateKey;
 
@@ -182,50 +173,65 @@ pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Res
         let (anyone_priv, _anyone_pub) = KeyDeriver::anyone_key();
         verifier_privkey = anyone_priv;
     } else {
+        // Specific recipient: the expected recipient public key's remaining
+        // 32 bytes follow the indicator (always there past the length check;
+        // were they not, the named form's least length is the refusal)
+        let Some((expected_pubkey_rest, after_key)) = rest.split_first_chunk::<32>() else {
+            return Err(form_too_short(sig, rest));
+        };
         // Specific recipient - need recipient's private key
         let Some(recipient_key) = recipient else {
             // Reconstruct the expected public key from bytes we've seen
-            let expected_pubkey_bytes = &sig[offset - 1..offset + 32];
             return Err(Error::MessageError(format!(
-                "this signature can only be verified with knowledge of a specific private key. The associated public key is: {}",
-                hex::encode(expected_pubkey_bytes)
+                "this signature can only be verified with knowledge of a specific private key. The associated public key is: {}{}",
+                hex::encode([recipient_first_byte]),
+                hex::encode(expected_pubkey_rest)
             )));
         };
         verifier_privkey = recipient_key.clone();
         let verifier_pubkey = recipient_key.public_key();
-
-        // Parse the expected recipient public key (remaining 32 bytes of the 33-byte key)
-        let expected_pubkey_rest = &sig[offset..offset + 32];
-        offset += 32;
+        rest = after_key;
 
         check_recipient(recipient_first_byte, expected_pubkey_rest, &verifier_pubkey)?;
     }
 
-    check_form_length(sig, offset)?;
+    // Key ID (32 bytes), then the DER signature (the remaining bytes)
+    let Some((key_id, signature_der)) = rest
+        .split_first_chunk::<32>()
+        .filter(|(_, der)| der.len() >= 8)
+    else {
+        return Err(form_too_short(sig, rest));
+    };
 
-    // Parse key ID (32 bytes)
-    let key_id = &sig[offset..offset + 32];
-    offset += 32;
-
-    // Parse the signature (remaining bytes) and the invoice number, derive the
-    // expected signing public key, then hash the message and verify
-    let (signature, invoice_number) = read_signature_part(sig, offset, key_id)?;
+    // Parse the signature and the invoice number, derive the expected signing
+    // public key, then hash the message and verify
+    let (signature, invoice_number) = read_signature_part(signature_der, key_id)?;
     let signing_pubkey = sender_pubkey.derive_child(&verifier_privkey, &invoice_number)?;
     let message_hash = sha256(message);
     Ok(signing_pubkey.verify(&message_hash, &signature))
 }
 
-/// Refuses a signature shorter than the shortest wire form: version(4) +
-/// sender(33) + recipient marker(1) + key ID(32) + a DER of 8 bytes.
-fn check_signature_length(sig: &[u8]) -> Result<()> {
+/// A signature's head in its order (the version, the sender's key and the
+/// recipient indicator) and the bytes after it.
+type SignatureHead<'a> = (&'a [u8; 4], &'a [u8; 33], u8, &'a [u8]);
+
+/// Splits a signature's head from the bytes after it, refusing a signature
+/// shorter than the shortest wire form: version(4) + sender(33) + recipient
+/// marker(1) + key ID(32) + a DER of 8 bytes.
+fn split_signature(sig: &[u8]) -> Result<SignatureHead<'_>> {
     // Minimum length check: version(4) + sender(33) + recipient_marker(1) + keyID(32) + min_sig(8)
-    if sig.len() < 78 {
-        return Err(Error::MessageError(format!(
+    let split = || {
+        let (version, rest) = sig.split_first_chunk()?;
+        let (sender, rest) = rest.split_first_chunk()?;
+        let (&marker, rest) = rest.split_first()?;
+        Some((version, sender, marker, rest))
+    };
+    split().filter(|_| sig.len() >= 78).ok_or_else(|| {
+        Error::MessageError(format!(
             "signature too short: expected at least 78 bytes, got {}",
             sig.len()
-        )));
-    }
-    Ok(())
+        ))
+    })
 }
 
 /// Refuses a signature whose version bytes are not BRC-77's.
@@ -264,30 +270,26 @@ fn check_recipient(
     Ok(())
 }
 
-/// Refuses a signature too short to hold the key ID and a DER of at least 8
-/// bytes after the recipient form read up to `offset`.
-fn check_form_length(sig: &[u8], offset: usize) -> Result<()> {
+/// The refusal of a signature too short to hold the key ID and a DER of at
+/// least 8 bytes after the recipient form, `rest` the bytes after that form.
+fn form_too_short(sig: &[u8], rest: &[u8]) -> Error {
     // The recipient form is read: the key ID and a DER of at least 8 bytes
     // must follow (78 bytes for the anyone form, 110 for a named recipient)
+    let offset = sig.len().saturating_sub(rest.len());
     let min_len = offset + 32 + 8;
-    if sig.len() < min_len {
-        return Err(Error::MessageError(format!(
-            "signature too short: expected at least {} bytes, got {}",
-            min_len,
-            sig.len()
-        )));
-    }
-    Ok(())
+    Error::MessageError(format!(
+        "signature too short: expected at least {} bytes, got {}",
+        min_len,
+        sig.len()
+    ))
 }
 
-/// Reads the DER signature after `offset` and the invoice number of the key
-/// ID that derives the signing key.
+/// Reads the DER signature and the invoice number of the key ID that derives
+/// the signing key.
 fn read_signature_part(
-    sig: &[u8],
-    offset: usize,
+    signature_der: &[u8],
     key_id: &[u8],
 ) -> Result<(crate::primitives::Signature, String)> {
-    let signature_der = &sig[offset..];
     let signature = crate::primitives::Signature::from_der(signature_der)?;
 
     // Recreate invoice number and derive signing key

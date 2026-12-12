@@ -53,6 +53,7 @@
 //! nonce too, for a host verifying its own self-issued values during a one-way
 //! 0.8 to 0.9 move. It is off by default; see [`NonceVerifyOptions`] for whose
 //! values, what it counts, and when it is removed.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{from_base64, to_base64};
 use crate::wallet::{
@@ -363,15 +364,16 @@ pub async fn verify_nonce_with_options<W: WalletInterface>(
     // The canonical 48-byte form alone, as the reference's verifyNonce reads it
     // (`buffer.length !== 48`); any other length is the door's InvalidNonce
     // verdict (#1244).
-    if nonce_bytes.len() != NONCE_TOTAL_SIZE {
+    let Some((random_bytes, hmac_bytes)) = nonce_bytes
+        .split_at_checked(NONCE_RANDOM_SIZE)
+        .filter(|_| nonce_bytes.len() == NONCE_TOTAL_SIZE)
+    else {
         return Err(Error::InvalidNonce(format!(
             "Nonce size invalid: expected {} bytes, got {}",
             NONCE_TOTAL_SIZE,
             nonce_bytes.len()
         )));
-    }
-    let random_bytes = &nonce_bytes[..NONCE_RANDOM_SIZE];
-    let hmac_bytes = &nonce_bytes[NONCE_RANDOM_SIZE..NONCE_TOTAL_SIZE];
+    };
 
     // Recompute the HMAC under each form, the reference's first (#1098), and
     // compare the full tag in constant time (`subtle::ConstantTimeEq`).
@@ -447,15 +449,15 @@ pub fn validate_nonce_format(nonce: &str) -> Result<()> {
 pub fn get_nonce_random(nonce: &str) -> Result<Vec<u8>> {
     let bytes = decode_canonical_nonce(nonce)?;
 
-    if bytes.len() < NONCE_RANDOM_SIZE {
+    let Some(random) = bytes.get(..NONCE_RANDOM_SIZE) else {
         return Err(Error::InvalidNonce(format!(
             "Nonce too short: expected at least {} bytes, got {}",
             NONCE_RANDOM_SIZE,
             bytes.len()
         )));
-    }
+    };
 
-    Ok(bytes[..NONCE_RANDOM_SIZE].to_vec())
+    Ok(random.to_vec())
 }
 
 #[cfg(test)]

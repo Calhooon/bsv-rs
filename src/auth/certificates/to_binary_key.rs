@@ -2,6 +2,7 @@
 //! `Certificate.toBinary` reads it (`ts-stack@edf6e03`
 //! `packages/sdk/src/auth/certificates/Certificate.ts:240-254`; bsv-rs#585,
 //! the public helper bsv-rs#610).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::ec::public_key_forms::from_reference_der;
 #[cfg(feature = "identity")]
@@ -50,8 +51,8 @@ use crate::{Error, Result};
 pub fn certificate_key_bytes(text: &str, field: &str) -> Result<[u8; 33]> {
     let bytes = text.as_bytes();
     let form = bytes.len() == 66
-        && matches!(&bytes[..2], b"02" | b"03")
-        && bytes[2..].iter().all(u8::is_ascii_hexdigit);
+        && matches!(bytes.first_chunk(), Some(b"02" | b"03"))
+        && bytes.iter().skip(2).all(u8::is_ascii_hexdigit);
     if !form {
         return Err(Error::CertificateValidationError(format!(
             "Invalid certificate {field}: expected compressed public key hex"

@@ -490,3 +490,117 @@ async fn a_frame_inside_the_idle_bound_keeps_the_dispatch_1162() {
     task.await.unwrap();
     assert!(weak.upgrade().is_none(), "the read half is still held");
 }
+
+// ---------- the event's name and place, as the dispatch reads them (#1335) ----------
+
+// A frame source that gives the frames it was built with, then closes.
+struct FramesThenClosed(std::collections::VecDeque<EngineIoPacket>);
+#[async_trait]
+impl SocketIoFrameSource for FramesThenClosed {
+    async fn recv_engineio(&mut self) -> std::result::Result<EngineIoPacket, String> {
+        self.0.pop_front().ok_or_else(|| String::from("closed"))
+    }
+}
+
+// A General auth message as an event's argument.
+fn general_message_argument_1335() -> Value {
+    let key = PrivateKey::random().public_key();
+    serde_json::to_value(AuthMessage::new(MessageType::General, key)).unwrap()
+}
+
+// How many times the dispatch hands the auth callback a message when its
+// source gives one EVENT of these members on the default namespace and closes.
+async fn callback_calls_for_event_1335(data: Vec<Value>) -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let event = SocketIoPacket::Event {
+        nsp: "/".into(),
+        ack_id: None,
+        data,
+    };
+    let frames = FramesThenClosed([EngineIoPacket::Message(event.encode())].into());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let on_message: Box<TransportCallback> = Box::new(move |_message| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::ready(Ok(())))
+    });
+    run_dispatch(frames, NoopSink, Arc::new(StdMutex::new(Some(on_message)))).await;
+    calls.load(Ordering::SeqCst)
+}
+
+// An event of any other name is no auth message, whatever it carries: a name
+// that `authMessage` opens, a name that opens it, the name in another case,
+// the name with a space beside it, the empty name.
+#[tokio::test]
+async fn an_event_of_another_name_never_reaches_the_auth_callback_1335() {
+    let message = general_message_argument_1335();
+    assert_eq!(
+        callback_calls_for_event_1335(vec![json!("authMessage"), message.clone()]).await,
+        1,
+        "the argument of this test is no auth message, so it holds nothing"
+    );
+    for name in [
+        "sendMessage",
+        "authMessages",
+        "authMessage2",
+        "authMess",
+        "auth",
+        "a",
+        "",
+        "AuthMessage",
+        "authmessage",
+        "AUTHMESSAGE",
+        " authMessage",
+        "authMessage ",
+        "authMessage\n",
+    ] {
+        assert_eq!(
+            callback_calls_for_event_1335(vec![json!(name), message.clone()]).await,
+            0,
+            "an event named {name:?} reached the auth callback"
+        );
+    }
+}
+
+// The name is the event's first member and a text: `authMessage` standing
+// after another head names nothing, and a head that is a number is no name.
+#[tokio::test]
+async fn the_name_is_read_at_the_events_head_alone_1335() {
+    let message = general_message_argument_1335();
+    for data in [
+        vec![json!(7), message.clone()],
+        vec![json!(7), message.clone(), json!("authMessage")],
+        vec![json!("other"), message.clone(), json!("authMessage")],
+        vec![json!("other"), json!("authMessage"), message.clone()],
+    ] {
+        assert_eq!(
+            callback_calls_for_event_1335(data.clone()).await,
+            0,
+            "the event {data:?} reached the auth callback"
+        );
+    }
+}
+
+// The message is the member after the name: an `authMessage` with no argument
+// is passed over, and members after the message are not read.
+#[tokio::test]
+async fn the_message_is_the_member_after_the_name_1335() {
+    let message = general_message_argument_1335();
+    assert_eq!(
+        callback_calls_for_event_1335(vec![json!("authMessage")]).await,
+        0,
+        "an authMessage with no argument reached the auth callback"
+    );
+    assert_eq!(
+        callback_calls_for_event_1335(vec![json!("authMessage"), json!("x"), message.clone()])
+            .await,
+        0,
+        "a message after the first argument was read as the argument"
+    );
+    assert_eq!(
+        callback_calls_for_event_1335(vec![json!("authMessage"), message, json!("x")]).await,
+        1,
+        "an authMessage with a member after its message was passed over"
+    );
+}

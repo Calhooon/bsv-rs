@@ -3,6 +3,7 @@
 //! order. One implementation, read by this crate's own client
 //! (`auth::clients`) and its HTTP transport, and public for a server that
 //! builds or checks a payload without a `Peer` (#1490).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededHashMap;
 use crate::{Error, Result};
@@ -228,10 +229,13 @@ where
 /// of one name stand together in the signed order, so the earliest such pair is
 /// the one that reader meets ahead of any other.
 fn refuse_repeated_name(ordered: &[(String, String)]) -> Result<()> {
-    match ordered.windows(2).find(|pair| pair[0].0 == pair[1].0) {
-        Some(pair) => Err(Error::AuthError(format!(
-            "Authenticated request contains duplicate header: {}",
-            pair[1].0
+    let repeated = ordered.windows(2).find_map(|pair| match pair {
+        [(first, _), (second, _)] if first == second => Some(second),
+        _ => None,
+    });
+    match repeated {
+        Some(name) => Err(Error::AuthError(format!(
+            "Authenticated request contains duplicate header: {name}"
         ))),
         None => Ok(()),
     }
@@ -248,11 +252,13 @@ fn in_signed_order(headers: Vec<(String, String)>) -> Vec<(String, String)> {
         .enumerate()
         .map(|(position, name)| (*name, position))
         .collect();
-    let mut indices: Vec<_> = (0..headers.len()).collect();
-    indices.sort_by_key(|index| positions[headers[*index].0.as_str()]);
-    let mut slots: Vec<_> = headers.into_iter().map(Some).collect();
-    indices
-        .into_iter()
-        .filter_map(|index| slots.get_mut(index).and_then(Option::take))
-        .collect()
+    // Every name has its position, so no rank is `None`; the sort is stable,
+    // so the pairs of one name keep the order given.
+    let ranks: Vec<_> = headers
+        .iter()
+        .map(|(name, _)| positions.get(name.as_str()).copied())
+        .collect();
+    let mut ranked: Vec<_> = ranks.into_iter().zip(headers).collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, header)| header).collect()
 }

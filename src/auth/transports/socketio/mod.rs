@@ -75,6 +75,7 @@
 //! // 3. Spawn the inbound dispatch over your WS read half.
 //! // tokio::spawn(run_dispatch(my_frame_source, sink, callback));
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod app_event;
 pub mod codec;
@@ -388,7 +389,9 @@ pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
                     continue; // ignore malformed Socket.IO frames
                 };
                 if let SocketIoPacket::Event { data, .. } = sio {
-                    if data.len() >= 2 && data[0].as_str() == Some("authMessage") {
+                    if data.len() >= 2
+                        && data.first().and_then(Value::as_str) == Some("authMessage")
+                    {
                         // From the argument's text, which keeps the signed
                         // certificate texts as transmitted (#280)
                         let auth_msg: AuthMessage = match codec::decode_event_args_text(&payload)

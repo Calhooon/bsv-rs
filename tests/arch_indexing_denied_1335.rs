@@ -1,12 +1,13 @@
-//! The services' reader files deny `clippy::indexing_slicing` outside their
-//! unit tests (#1335), so the required Clippy step, run with `-D warnings`,
-//! refuses an index that can panic there. The rule: a file of the identity,
-//! key-value store, overlay, registry or storage modules that reads outside
-//! bytes by position carries the attribute. The compiler holds each file that
-//! carries it; this test holds that the attribute stays: every file of
-//! `DENYING` carries it as one line of its own, and no file of the five modules
-//! carries it without a row here. The list only grows until the crate root
-//! denies the lint for the whole library. Read at the string level.
+//! The reader files of the services and of the auth and messages modules
+//! deny `clippy::indexing_slicing` outside their unit tests (#1335), so the
+//! required Clippy step, run with `-D warnings`, refuses an index that can
+//! panic there. The rule: a file of the auth, messages, identity, key-value
+//! store, overlay, registry or storage modules that reads outside bytes by
+//! position carries the attribute. The compiler holds each file that carries
+//! it; this test holds that the attribute stays: every file of `DENYING`
+//! carries it as one line of its own, and no file of the seven modules carries
+//! it without a row here. The list only grows until the crate root denies the
+//! lint for the whole library. Read at the string level.
 //!
 //! An allowance of the lint in a denying file is not read here: no reading of
 //! Rust as text finds every spelling of one. The Clippy step finds each site
@@ -23,10 +24,22 @@ use std::path::{Path, PathBuf};
 const ATTRIBUTE: &str = "#![cfg_attr(not(test), deny(clippy::indexing_slicing))]";
 
 /// The modules whose reader files deny the lint.
-const MODULES: &[&str] = &["identity", "kvstore", "overlay", "registry", "storage"];
+const MODULES: &[&str] = &[
+    "auth", "messages", "identity", "kvstore", "overlay", "registry", "storage",
+];
 
 /// Every file that carries the attribute, relative to `src/`.
 const DENYING: &[&str] = &[
+    "auth/certificates/certificate.rs",
+    "auth/certificates/to_binary_key.rs",
+    "auth/clients/auth_fetch.rs",
+    "auth/clients/response.rs",
+    "auth/compact_size.rs",
+    "auth/transports/http/payload.rs",
+    "auth/transports/http/signed_headers.rs",
+    "auth/transports/socketio/mod.rs",
+    "auth/utils/identity_key.rs",
+    "auth/utils/nonce.rs",
     "identity/client_token.rs",
     "identity/contacts.rs",
     "identity/contacts_actions.rs",
@@ -44,6 +57,8 @@ const DENYING: &[&str] = &[
     "kvstore/local_lookup.rs",
     "kvstore/token_spends.rs",
     "kvstore/token_validation.rs",
+    "messages/encrypted.rs",
+    "messages/signed.rs",
     "overlay/admin_token_validation.rs",
     "overlay/lookup_resolver/query.rs",
     "registry/definition_checks.rs",
@@ -104,7 +119,7 @@ fn every_listed_reader_file_denies_indexing_that_can_panic_1335() {
 }
 
 #[test]
-fn every_file_of_the_services_that_denies_the_lint_is_listed_1335() {
+fn every_file_of_the_listed_modules_that_denies_the_lint_is_listed_1335() {
     let listed: BTreeSet<&str> = DENYING.iter().copied().collect();
     assert_eq!(listed.len(), DENYING.len(), "a file listed twice");
     for (relative, path) in module_files() {
