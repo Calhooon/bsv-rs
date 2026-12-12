@@ -5,11 +5,15 @@
 //! states a line count); this test holds the guides as a set:
 //!
 //! - every guide and each document of `PAGES` (`docs/ARCHITECTURE.md`, the list of cross-SDK
-//!   divergences `docs/DIVERGENCES.md`, and the two pages that hold what the root guide
-//!   carried, `docs/LAYOUT.md` and `docs/CONTRACTS.md`) is within its ceiling in bytes: `GUIDE_CEILING` for each, or the ceiling of
+//!   divergences `docs/DIVERGENCES.md`, the two pages that hold what the root guide
+//!   carried, `docs/LAYOUT.md` and `docs/CONTRACTS.md`, and the glossary of the guides' terms,
+//!   `docs/GLOSSARY.md`) is within its ceiling in bytes: `GUIDE_CEILING` for each, or the ceiling of
 //!   its row in `LARGER` with the reason it is larger. A row's ceiling stands at most `SLACK`
 //!   above its file, and a row whose file is within `GUIDE_CEILING` fails, so a row falls
 //!   with its file;
+//! - the pages `.github/scripts/guides_check.py` reads as guides (its `PAGES`) are this test's
+//!   `PAGES` less `docs/ARCHITECTURE.md`, so a page added to or dropped from one list and not
+//!   the other fails, naming it (#1330);
 //! - the root guide opens with `## Reading order`, a list numbered from 1 with no gap whose
 //!   every item opens with a code span naming a file of the tree;
 //! - every top-level module of `src/lib.rs` has a guide at `src/<module>/CLAUDE.md` or is a
@@ -43,13 +47,15 @@ const ROOT_GUIDE: &str = "CLAUDE.md";
 const ARCHITECTURE: &str = "docs/ARCHITECTURE.md";
 const DIVERGENCES: &str = "docs/DIVERGENCES.md";
 /// The documents held to a ceiling beside the guides: the picture of the crate, the list of
-/// cross-SDK divergences, and the layout of the tree and the contracts, the two pages that
-/// hold what the root guide carried under `## Layout` and `## The contracts`.
-const PAGES: [&str; 4] = [
+/// cross-SDK divergences, the layout of the tree and the contracts, the two pages that hold
+/// what the root guide carried under `## Layout` and `## The contracts`, and the glossary of
+/// the terms the guides keep (#1330).
+const PAGES: [&str; 5] = [
     ARCHITECTURE,
     DIVERGENCES,
     "docs/LAYOUT.md",
     "docs/CONTRACTS.md",
+    "docs/GLOSSARY.md",
 ];
 const LIB: &str = "src/lib.rs";
 const MODULE_GRAPH: &str = "tests/arch_module_graph_1331.rs";
@@ -951,6 +957,97 @@ fn a_hosts_own_ignore_file_is_not_read_1331() {
     assert_eq!(
         guides_under_with(&tree.0, &[("GIT_CONFIG_GLOBAL", &config)]),
         SCRATCH_GUIDES
+    );
+}
+
+/// The pages `guides_check.py` reads as guides, each its path: the names of its `PAGES` tuple,
+/// each read from that name's `NAME = "path"` line of `script`, or a fault naming what is
+/// missing.
+fn script_pages(script: &str) -> Result<Vec<String>, String> {
+    let line = script
+        .lines()
+        .find(|l| l.starts_with("PAGES = ("))
+        .ok_or("the script has no `PAGES = (` line")?;
+    let names = line
+        .trim_start_matches("PAGES = (")
+        .trim_end_matches(')')
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
+    names
+        .map(|name| {
+            let prefix = format!("{name} = \"");
+            script
+                .lines()
+                .find_map(|l| l.strip_prefix(&prefix)?.strip_suffix('"'))
+                .map(str::to_string)
+                .ok_or(format!(
+                    "the script's `PAGES` names `{name}`, which no line sets"
+                ))
+        })
+        .collect()
+}
+
+/// What differs between the pages the script reads as guides and `pages`, the documents
+/// this test holds to a ceiling (less `docs/ARCHITECTURE.md`, held here alone).
+fn page_faults(script: &str, pages: &[&str]) -> Vec<String> {
+    let read = match script_pages(script) {
+        Ok(read) => read,
+        Err(fault) => return vec![fault],
+    };
+    let mut faults = Vec::new();
+    for page in &read {
+        if !pages.contains(&page.as_str()) {
+            faults.push(format!(
+                "{page} is read as a guide by the script but is not in PAGES: its size is not held"
+            ));
+        }
+    }
+    for page in pages.iter().filter(|p| **p != ARCHITECTURE) {
+        if !read.iter().any(|r| r == page) {
+            faults.push(format!(
+                "{page} is in PAGES but the script does not read it: the files and items it names are not held"
+            ));
+        }
+    }
+    faults
+}
+
+#[test]
+fn the_pages_are_the_scripts_1330() {
+    let script = read(".github/scripts/guides_check.py");
+    assert_eq!(page_faults(&script, &PAGES), Vec::<String>::new());
+    assert!(
+        script_pages(&script)
+            .expect("the script's pages")
+            .contains(&"docs/GLOSSARY.md".to_string()),
+        "the glossary is among the pages the script reads"
+    );
+    let dropped = script.replacen(", GLOSSARY)", ")", 1);
+    assert_eq!(
+        page_faults(&dropped, &PAGES),
+        vec![
+            "docs/GLOSSARY.md is in PAGES but the script does not read it: the files and items \
+             it names are not held"
+                .to_string()
+        ]
+    );
+    let fewer: Vec<&str> = PAGES
+        .into_iter()
+        .filter(|p| *p != "docs/GLOSSARY.md")
+        .collect();
+    assert_eq!(
+        page_faults(&script, &fewer),
+        vec![
+            "docs/GLOSSARY.md is read as a guide by the script but is not in PAGES: its size is \
+             not held"
+                .to_string()
+        ]
+    );
+    let unset = script.replacen("GLOSSARY = \"docs/GLOSSARY.md\"", "", 1);
+    assert_eq!(
+        page_faults(&unset, &PAGES),
+        vec!["the script's `PAGES` names `GLOSSARY`, which no line sets".to_string()]
     );
 }
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Every file and item a guide names is in the tree, and no guide's table states a file's line count (#1329).
 
-A guide is a `CLAUDE.md` anywhere in the repository, and three pages that name files and
+A guide is a `CLAUDE.md` anywhere in the repository, and four pages that name files and
 items as a guide does are read as one: the list of cross-SDK divergences
 (`docs/DIVERGENCES.md`), the layout of the tree (`docs/LAYOUT.md`) and the contracts
-(`docs/CONTRACTS.md`), the last two holding what the root guide carried. So are the script
+(`docs/CONTRACTS.md`), the last two holding what the root guide carried, and the glossary of
+the terms the guides keep (`docs/GLOSSARY.md`, #1330). So are the script
 tests' rows (`tests/script_rows/<stem>.md`, #1330), paragraphs the tests' guide held. Its
 prose is for a person to read; three kinds of fact in it can be checked by a machine, and
 this script checks them:
@@ -14,7 +15,8 @@ this script checks them:
    read relative to the folder of the section it stands under (a heading such as
    `### ec/ (...)`), to the guide's folder, to any folder above it, and then as the tail of
    a path under the guide's folder or anywhere in the tree; a `:12-30` line reference after
-   it is dropped. Another repository's file mostly carries an extension this tree does not
+   it is dropped. A path under `.github/` (a workflow, a script) is read so too, though it
+   opens with a dot. Another repository's file mostly carries an extension this tree does not
    read (the reference's `Spend.ts`, the node's `interpreter.cpp`) or is a BRC's numbered
    page (`wallet/0100.md`); the others are listed in `ELSEWHERE`, each with its reason.
 2. An item. A code span that is a name or a path of names (`Beef::verify_valid`,
@@ -56,12 +58,14 @@ from nightly_mutants import cell_spans  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = "CLAUDE.md"
-# The documents read as guides beside them: the list of cross-SDK divergences, and the layout
-# and the contracts the root guide carried.
+# The documents read as guides beside them: the list of cross-SDK divergences, the layout
+# and the contracts the root guide carried, and the glossary.
 DIVERGENCES = "docs/DIVERGENCES.md"
 LAYOUT = "docs/LAYOUT.md"
 CONTRACTS = "docs/CONTRACTS.md"
-PAGES = (DIVERGENCES, LAYOUT, CONTRACTS)
+# The glossary of the terms the guides keep (#1330): it names files and items as a guide does.
+GLOSSARY = "docs/GLOSSARY.md"
+PAGES = (DIVERGENCES, LAYOUT, CONTRACTS, GLOSSARY)
 # The rows of the tests that are no Rust binary (`tests/script_rows/<stem>.md`, #1330), each
 # a paragraph that stood in the tests' guide until it moved to a file of its own: read as a
 # guide is, so a name it states is held as it was there.
@@ -270,10 +274,11 @@ class Tree:
 
 def is_path(span):
     """A span read as a path of this tree: path characters alone, a known extension or a
-    trailing slash, no scheme or home, no glob."""
+    trailing slash, no scheme or home, no glob; of the paths that open with a dot, those
+    under `.github/` alone (the workflows and their scripts)."""
     if not PATHLIKE.match(span):
         return False
-    if span.startswith(("/", "~", ".")) and not span.startswith(("./", "../")):
+    if span.startswith(("/", "~", ".")) and not span.startswith(("./", "../", ".github/")):
         return False
     if span.endswith("/"):
         return len(span) > 1
