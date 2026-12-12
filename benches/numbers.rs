@@ -3,6 +3,9 @@
 //! `Spend`, and the large operations
 //! side by side through `num-bigint` called directly (`oracle`) and through `BigNumber`
 //! (`engine`), so one run holds both. A measurement: no row claims a speed (docs/SPEED-LOOP.md).
+//! The product, the square and the quotient are also read at 4 KiB, 64 KiB and 1 MiB, the sizes
+//! the hosted counts judge a number engine on; a 1 MiB row takes ten samples, set in its group
+//! (a group's setting takes precedence over the command line's).
 //! The operands are built from fixed seeds outside every timed closure
 //! (`support/number_operands.rs`); every result is black-boxed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: benchmark setup
@@ -11,8 +14,10 @@
 use bsv_rs::primitives::BigNumber;
 use bsv_rs::script::op::{OP_1, OP_2DROP, OP_2DUP, OP_ADD, OP_DIV, OP_DROP, OP_MUL};
 use bsv_rs::script::{LockingScript, Script, ScriptNum, Spend, SpendParams, UnlockingScript};
+use criterion::measurement::WallTime;
 use criterion::{
-    black_box, criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, SamplingMode,
+    black_box, criterion_group, criterion_main, BatchSize, BenchmarkGroup, BenchmarkId, Criterion,
+    SamplingMode,
 };
 
 #[path = "support/number_operands.rs"]
@@ -28,6 +33,35 @@ const LOOP: [usize; 2] = [8, 9];
 const LOOP_STEPS: usize = 1_000;
 /// The medium sizes of the oracle and engine pairs: 1 KiB, 16 KiB, 256 KiB.
 const MEDIUM: [usize; 3] = [1024, 16_384, 262_144];
+/// The sizes the hosted counts read beside them: 4 KiB and 64 KiB, one each side of a
+/// transform multiply's crossover as the large form's design reads it
+/// (docs/a8/design-514-large-form.md, section 3.6), and 1 MiB.
+const COUNTED: [usize; 3] = [4096, 65_536, MIB];
+const MIB: usize = 1 << 20;
+/// The samples of a 1 MiB row: one such division is near a second.
+const MIB_SAMPLES: usize = 10;
+
+/// The sizes of the product's and the quotient's rows, ascending: [`MEDIUM`] and [`COUNTED`].
+fn pair_sizes() -> Vec<usize> {
+    let mut sizes = [MEDIUM, COUNTED].concat();
+    sizes.sort_unstable();
+    sizes
+}
+
+/// A flat-sampled group; [`samples`] sets each row's sample count.
+fn flat<'a>(c: &'a mut Criterion, name: &str) -> BenchmarkGroup<'a, WallTime> {
+    let mut group = c.benchmark_group(name);
+    group.sampling_mode(SamplingMode::Flat);
+    group
+}
+
+/// Sets the samples of the rows of `n` bytes that follow: [`MIB_SAMPLES`] at 1 MiB, the
+/// command line's count below it (the sizes ascend, so the setting is never taken back).
+fn samples(group: &mut BenchmarkGroup<'_, WallTime>, n: usize) {
+    if n >= MIB {
+        group.sample_size(MIB_SAMPLES);
+    }
+}
 
 /// One operation of the small rows, on two operands.
 type Op = fn(&BigNumber, &BigNumber) -> BigNumber;
@@ -109,12 +143,13 @@ fn spend(lock: &LockingScript, unlock: &UnlockingScript, memory_limit: Option<us
     })
 }
 
-/// `a * b`, `n` by `n` bytes; the quotient of `2n` by `n` bytes; the truncated remainder (the
-/// `OP_MOD` rule) of `2n` by 16 KiB: each through `num-bigint` and through `BigNumber`.
+/// `a * b`, `n` by `n` bytes; `a * a` of two equal operands held apart, as `OP_DUP OP_MUL`
+/// leaves them; the quotient of `2n` by `n` bytes; the truncated remainder (the `OP_MOD` rule)
+/// of `2n` by 16 KiB: each through `num-bigint` and through `BigNumber`.
 fn pairs(c: &mut Criterion) {
-    let mut group = c.benchmark_group("numbers/mul");
-    group.sampling_mode(SamplingMode::Flat);
-    for n in MEDIUM {
+    let mut group = flat(c, "numbers/mul");
+    for n in pair_sizes() {
+        samples(&mut group, n);
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
             bench.iter(|| black_box(black_box(&a) * black_box(&b)))
@@ -126,9 +161,23 @@ fn pairs(c: &mut Criterion) {
     }
     group.finish();
 
-    let mut group = c.benchmark_group("numbers/divrem");
-    group.sampling_mode(SamplingMode::Flat);
-    for n in MEDIUM {
+    let mut group = flat(c, "numbers/sqr");
+    for n in COUNTED {
+        samples(&mut group, n);
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
+        group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+        });
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
+        group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+        });
+    }
+    group.finish();
+
+    let mut group = flat(c, "numbers/divrem");
+    for n in pair_sizes() {
+        samples(&mut group, n);
         let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
             bench.iter(|| black_box(black_box(&a) / black_box(&b)))
@@ -140,8 +189,7 @@ fn pairs(c: &mut Criterion) {
     }
     group.finish();
 
-    let mut group = c.benchmark_group("numbers/mod");
-    group.sampling_mode(SamplingMode::Flat);
+    let mut group = flat(c, "numbers/mod");
     let n = 16_384;
     let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {

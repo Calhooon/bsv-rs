@@ -92,12 +92,42 @@ const CALLS: [&str; 28] = [
     "getVersion",
 ];
 
+/// The operand sizes of the rows `numbers` gained for the hosted counts (#514): 4 KiB, 64 KiB
+/// and 1 MiB.
+const COUNT_SIZES: [usize; 3] = [4096, 65_536, COUNT_MIB];
+/// The largest of [`COUNT_SIZES`]: a row of it holds [`LARGE_SAMPLES`], set in its group.
+const COUNT_MIB: usize = 1 << 20;
+
+/// The rows `numbers` gained after its opening rows (#514): the product, the square and the
+/// quotient at [`COUNT_SIZES`]. A run holds all of them or none ([`validate_run`]); an entry
+/// recorded before them holds none and is named so ([`before_count_rows`]).
+fn count_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    for op in ["mul", "sqr", "divrem"] {
+        for side in ["oracle", "engine"] {
+            for n in COUNT_SIZES {
+                ids.push(format!("numbers/{op}/{side}/{n}"));
+            }
+        }
+    }
+    ids
+}
+
+/// Whether `run` holds `numbers` as an entry recorded before [`count_ids`] holds it: rows of
+/// the bench, none of those.
+fn before_count_rows(run: &Run) -> bool {
+    run.benchmarks.keys().any(|id| of_bench(id, "numbers"))
+        && !count_ids().iter().any(|id| run.benchmarks.contains_key(id))
+}
+
 /// The rows of the two number benches (#514), as each names them: a run that holds a row of
-/// one holds every row of it ([`validate_run`]), and a whole fresh run of this tree holds both
-/// but where skipped ([`require_number_rows`]). An entry recorded before the benches holds none.
+/// one holds every opening row of it, and [`count_ids`] whole or not at all ([`validate_run`]);
+/// a whole fresh run of this tree holds every row of both but where skipped
+/// ([`require_number_rows`]). An entry recorded before the benches holds none.
 fn number_ids(bench: &str) -> Vec<String> {
     let mut ids = Vec::new();
     if bench == "numbers" {
+        ids = count_ids();
         for op in ["add", "mul", "div", "numequal"] {
             for n in [4, 8, 9, 16] {
                 ids.push(format!("numbers/small/{op}/{n}"));
@@ -133,6 +163,9 @@ fn number_ids(bench: &str) -> Vec<String> {
     ids
 }
 
+/// [`count_ids`] as the summary names them.
+const COUNT_ROWS: &str = "numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}";
+
 /// The two number benches.
 const NUMBER_BENCHES: [&str; 2] = ["numbers", HOSTED_SKIP];
 
@@ -148,9 +181,11 @@ fn absent_benches(run: &Run) -> Vec<&'static str> {
         .collect()
 }
 
-/// The fewest samples a row must hold.
+/// The fewest samples a row must hold: ten for a row of [`HOSTED_SKIP`] and for a row of
+/// `numbers` at [`COUNT_MIB`], whose groups set it, a hundred for every other.
 fn min_samples(id: &str) -> usize {
-    if of_bench(id, HOSTED_SKIP) {
+    let mib = format!("/{COUNT_MIB}");
+    if of_bench(id, HOSTED_SKIP) || (of_bench(id, "numbers") && id.ends_with(&mib)) {
         LARGE_SAMPLES
     } else {
         SAMPLES
@@ -701,16 +736,16 @@ fn validate_run(run: &Run) -> Result<()> {
         }
     }
     // A number bench is all or nothing: an entry recorded before it holds none of its rows.
+    // The rows `numbers` gained later are all or nothing too: an entry recorded before them
+    // holds the bench's opening rows alone.
+    let later = count_ids();
+    let before = before_count_rows(run);
     for bench in NUMBER_BENCHES {
-        let held = run
-            .benchmarks
-            .keys()
-            .filter(|id| of_bench(id, bench))
-            .count();
-        if held != 0
+        let held = run.benchmarks.keys().any(|id| of_bench(id, bench));
+        if held
             && !number_ids(bench)
                 .iter()
-                .all(|id| run.benchmarks.contains_key(id))
+                .all(|id| run.benchmarks.contains_key(id) || (before && later.contains(id)))
         {
             return Err(
                 format!("missing a row of {bench}: a run holds all of its rows or none").into(),
@@ -1043,6 +1078,11 @@ fn summary(passed: bool, run: &Run) -> String {
     for bench in absent {
         text.push_str(&format!(
             "\nNOT IN THE RUN {bench}: recorded before the bench, its rows neither a pass nor a regression"
+        ));
+    }
+    if before_count_rows(run) {
+        text.push_str(&format!(
+            "\nNOT IN THE RUN {COUNT_ROWS}: recorded before the rows, neither a pass nor a regression"
         ));
     }
     for bench in &run.skipped {

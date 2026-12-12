@@ -22,7 +22,7 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `transaction_sign_verify.rs` | Sign and verify a transaction with 100 P2PKH inputs |
 | `wire_codec.rs` | Four field codec operations for each of the 28 wallet calls, on #76's recorded frames (`tests/fixtures/wire/`); the layouts in `wire_codec/support.rs`, pinned by `tests/wire_codec_bench_bytes.rs` (#138) |
 | `script_spend.rs` | External seed corpus through Spend under the block word |
-| `numbers.rs` | The script numbers' arithmetic at small and medium sizes (#514): one operation from bytes to bytes, a loop of 1,000 opcodes through `Spend`, and multiplication, division and remainder at 1 KiB to 256 KiB through `num-bigint` (`oracle`) and `BigNumber` (`engine`) side by side; claims no speed (`README.md`, "The number rows") |
+| `numbers.rs` | The script numbers' arithmetic at small and medium sizes (#514): one operation from bytes to bytes, a loop of 1,000 opcodes through `Spend`, and multiplication, the square, division and remainder at 1 KiB to 1 MiB through `num-bigint` (`oracle`) and `BigNumber` (`engine`) side by side, the product, the square and the quotient at 4 KiB, 64 KiB and 1 MiB being the rows the hosted counts read a number engine on; claims no speed (`README.md`, "The number rows") |
 | `numbers_large.rs` | The same operations at 1 to 16 MiB and #378's 16 MiB `OP_MUL` through `Spend`, ten samples a row set in the bench; not measured on a hosted runner (`--skip numbers_large` in `bench.yml`) |
 | `support/number_operands.rs` | The two number benches' operands: fixed seeds, xorshift, a positive number of exactly its length |
 | `wallet_http.rs` | 1,000 `getHeight` calls through `HttpWalletJson` against a local stub that counts its connections (#94, `tests/support/wallet_stub_94.rs`): one substrate, a substrate built by `new` for each call (each call takes its runtime's pooled client), and a stub that closes after every answer (a connection a call); needs `wallet` and `http`, so it is outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it); claims no speed |
@@ -254,7 +254,8 @@ removed by the number benches' inventory change, as its row said it would be;
 the AMD EPYC entry holds no number row until it is recorded again; the Intel
 Xeon entry, recorded on 2026-12-07, holds every row but `numbers_large`,
 the one skip a hosted record takes; the Apple M1 entry, recorded again on
-2026-12-06, holds every row).
+2026-12-06, holds every row it was recorded with; neither holds the rows
+`numbers` gained at 4 KiB, 64 KiB and 1 MiB until it is recorded again).
 The `benchmarks` CI job replaces the old `critcmp` comparison.
 
 ## Output
