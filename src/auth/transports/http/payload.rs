@@ -1,4 +1,5 @@
 //! The BRC-104 general payload's frames, `HttpRequest` and `HttpResponse`, and their varint codec.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::auth::compact_size;
 use crate::primitives::bounded_capacity;
@@ -235,7 +236,7 @@ impl HttpResponse {
 
         // Read status (varint): judged at full width, a value past the u16
         // status field refused rather than folded to its low 16 bits.
-        let (status, bytes_read) = read_varint(&payload[cursor..])?;
+        let (status, bytes_read) = read_varint(rest(payload, cursor))?;
         cursor += bytes_read;
         let status = u16::try_from(status).map_err(|_| {
             Error::AuthError(format!(
@@ -277,12 +278,16 @@ impl HttpResponse {
 /// The 32-byte request ID at the front of a payload, `short` the refusal's
 /// words when the payload is shorter than that.
 fn read_request_id(payload: &[u8], short: &str) -> Result<[u8; 32]> {
-    if payload.len() < 32 {
-        return Err(Error::AuthError(short.into()));
-    }
-    let mut request_id = [0u8; 32];
-    request_id.copy_from_slice(&payload[..32]);
-    Ok(request_id)
+    payload
+        .first_chunk()
+        .copied()
+        .ok_or_else(|| Error::AuthError(short.into()))
+}
+
+/// The bytes of `payload` from `cursor` on: empty when `cursor` is at or past
+/// its end, which no read reaches (each moves the cursor by the bytes it read).
+fn rest(payload: &[u8], cursor: usize) -> &[u8] {
+    payload.get(cursor..).unwrap_or_default()
 }
 
 /// One text field at `cursor` (a lenient varint length, then UTF-8 bytes), the
@@ -295,7 +300,7 @@ fn read_text(
     short: &str,
     name: &str,
 ) -> Result<Option<String>> {
-    let (len, bytes_read) = read_varint(&payload[*cursor..])?;
+    let (len, bytes_read) = read_varint(rest(payload, *cursor))?;
     *cursor += bytes_read;
     take_field(payload, cursor, len, short, name)
 }
@@ -325,13 +330,15 @@ fn take_field(
 /// through [`compact_size`]), the cursor moved past it; the `-1` sentinel read
 /// only when `signed`. A short read keeps this reader's own varint words.
 fn read_strict_len(payload: &[u8], cursor: &mut usize, signed: bool) -> Result<i64> {
-    let rest = &payload[*cursor..];
-    match compact_size::read(rest, signed) {
+    let remaining = rest(payload, *cursor);
+    match compact_size::read(remaining, signed) {
         Ok((value, width)) => {
             *cursor += width;
             Ok(value)
         }
-        Err(compact_size::Stop::Truncated) => Err(Error::AuthError(truncation_words(rest).into())),
+        Err(compact_size::Stop::Truncated) => {
+            Err(Error::AuthError(truncation_words(remaining).into()))
+        }
         Err(compact_size::Stop::Fault(error)) => Err(error),
     }
 }
@@ -471,7 +478,7 @@ fn read_headers(
     short_key: &str,
     short_value: &str,
 ) -> Result<Vec<(String, String)>> {
-    let (declared, bytes_read) = read_varint(&payload[*cursor..])?;
+    let (declared, bytes_read) = read_varint(rest(payload, *cursor))?;
     *cursor += bytes_read;
     let (count, capacity) = header_count(declared, payload.len().saturating_sub(*cursor));
     let mut headers = Vec::with_capacity(capacity);
@@ -500,7 +507,7 @@ fn header_count(declared: i64, remaining: usize) -> (usize, usize) {
 /// empty for a length of 0 or less, `short` the refusal's words when fewer
 /// bytes remain than the length.
 fn read_body(payload: &[u8], cursor: &mut usize, short: &str) -> Result<Vec<u8>> {
-    let (body_len, bytes_read) = read_varint(&payload[*cursor..])?;
+    let (body_len, bytes_read) = read_varint(rest(payload, *cursor))?;
     *cursor += bytes_read;
     if body_len <= 0 {
         return Ok(Vec::new());
@@ -528,35 +535,30 @@ fn take(payload: &[u8], cursor: usize, len: i64) -> Option<&[u8]> {
 /// Returns (value, `bytes_consumed`).
 /// Note: Returns i64 to handle the -1 (0xFFFFFFFFFFFFFFFF) convention for empty fields.
 fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
-    if bytes.is_empty() {
+    let Some((&first, body)) = bytes.split_first() else {
         return Err(Error::AuthError("Empty varint".into()));
-    }
+    };
 
-    let first = bytes[0];
     if first < 253 {
         Ok((i64::from(first), 1))
     } else if first == 253 {
         // 0xFD: 2 bytes little-endian
-        if bytes.len() < 3 {
+        let Some(&value) = body.first_chunk() else {
             return Err(Error::AuthError("Incomplete varint (fd)".into()));
-        }
-        let value = u16::from_le_bytes([bytes[1], bytes[2]]);
-        Ok((i64::from(value), 3))
+        };
+        Ok((i64::from(u16::from_le_bytes(value)), 3))
     } else if first == 254 {
         // 0xFE: 4 bytes little-endian
-        if bytes.len() < 5 {
+        let Some(&value) = body.first_chunk() else {
             return Err(Error::AuthError("Incomplete varint (fe)".into()));
-        }
-        let value = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
-        Ok((i64::from(value), 5))
+        };
+        Ok((i64::from(u32::from_le_bytes(value)), 5))
     } else {
         // 0xFF: 8 bytes little-endian
-        if bytes.len() < 9 {
+        let Some(&value) = body.first_chunk() else {
             return Err(Error::AuthError("Incomplete varint (ff)".into()));
-        }
-        let value = u64::from_le_bytes([
-            bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
-        ]);
+        };
+        let value = u64::from_le_bytes(value);
         // Check if this is -1 (all 1s) which is used for "empty/missing"
         if value == u64::MAX {
             Ok((-1, 9))

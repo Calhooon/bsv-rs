@@ -3,8 +3,8 @@
 //! BRC-104 supplies the transport framing; request correlation, certificate
 //! queues, fallback validation and BRC-105 payment retries belong to this client.
 //! The owned [`Response`] is the native equivalent of Fetch's buffered response.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-pub use super::response::Response;
 use super::{
     payment::PaymentContext, retry::RetryBudget, shared_wallet::SharedWallet, state::PeerState,
 };
@@ -18,6 +18,8 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
+
+pub use super::response::Response;
 
 type TransportFactory<T> = dyn Fn(&str, usize) -> Result<T> + Send + Sync;
 
@@ -461,9 +463,10 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                 "Authentication request capacity exceeded.".into(),
             ));
         }
-        let request_id: [u8; 32] = payload[..32]
-            .try_into()
-            .map_err(|_| Error::AuthError("Invalid request ID".into()))?;
+        let request_id: [u8; 32] = payload
+            .first_chunk()
+            .copied()
+            .ok_or_else(|| Error::AuthError("Invalid request ID".into()))?;
         let (send, receive) = oneshot::channel();
         let listener = self.listen_for_response(state, request_id, send).await;
         let work = async {

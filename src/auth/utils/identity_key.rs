@@ -1,4 +1,5 @@
 //! The reference's authentication identity key validator, public since #579.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::PublicKey;
 use crate::{Error, Result};
@@ -37,8 +38,9 @@ pub fn assert_auth_identity_key(value: &str) -> Result<PublicKey> {
     let bytes = value.as_bytes();
     let form = bytes.len() == 66
         && (value.starts_with("02") || value.starts_with("03"))
-        && bytes[2..]
+        && bytes
             .iter()
+            .skip(2)
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b));
     if !form {
         return Err(Error::AuthError(

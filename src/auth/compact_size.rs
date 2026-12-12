@@ -5,6 +5,7 @@
 //! (`certificates::certificate_binary`): the minimal form for the value, the
 //! legacy `-1` sentinel only when `signed`, and a value past `2^53 - 1` refused
 //! in the reference's words.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::Error;
 
@@ -29,24 +30,29 @@ fn fault(words: &str) -> Stop {
 /// `-1` only when `signed`, the reference's legacy length; a value past
 /// `2^53 - 1` that is not that sentinel is refused.
 pub(crate) fn read(bytes: &[u8], signed: bool) -> Result<(i64, usize), Stop> {
-    let Some(&first) = bytes.first() else {
+    let Some((&first, body)) = bytes.split_first() else {
         return Err(Stop::Truncated);
     };
-    let width = match first {
-        0xfd => 3,
-        0xfe => 5,
-        0xff => 9,
+    let (value, width) = match first {
+        0xfd => (
+            body.first_chunk()
+                .copied()
+                .map(u16::from_le_bytes)
+                .map(u64::from),
+            3,
+        ),
+        0xfe => (
+            body.first_chunk()
+                .copied()
+                .map(u32::from_le_bytes)
+                .map(u64::from),
+            5,
+        ),
+        0xff => (body.first_chunk().copied().map(u64::from_le_bytes), 9),
         _ => return Ok((i64::from(first), 1)),
     };
-    let Some(body) = bytes.get(1..width) else {
+    let Some(value) = value else {
         return Err(Stop::Truncated);
-    };
-    let value = match first {
-        0xfd => u64::from(u16::from_le_bytes([body[0], body[1]])),
-        0xfe => u64::from(u32::from_le_bytes([body[0], body[1], body[2], body[3]])),
-        _ => u64::from_le_bytes([
-            body[0], body[1], body[2], body[3], body[4], body[5], body[6], body[7],
-        ]),
     };
     let canonical = match first {
         0xfd => value >= 0xfd,

@@ -195,7 +195,7 @@ const ALLOWED: &[(&str, &str, usize)] = &[
     ),
     (
         "src/auth/transports/socketio/mod.rs",
-        "if data.len() >= 2 && data[0].as_str() == Some(\"authMessage\") {",
+        "&& data.first().and_then(Value::as_str) == Some(\"authMessage\")",
         1,
     ),
     (

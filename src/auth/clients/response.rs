@@ -1,4 +1,5 @@
 //! Bounded response decoding, in AuthFetch.ts:428-495,1246-1300's words.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
@@ -240,7 +241,8 @@ impl<'a> ResponseReader<'a> {
         // The canonical CompactSize read is shared with the request reader
         // (`crate::auth::compact_size`, the reference's `readVarIntNumStrict`); a
         // short read is this reader's own truncation words, naming its field.
-        match crate::auth::compact_size::read(&self.bytes[self.position..], signed) {
+        let rest = self.bytes.get(self.position..).unwrap_or_default();
+        match crate::auth::compact_size::read(rest, signed) {
             Ok((value, width)) => {
                 self.position += width;
                 Ok(value)

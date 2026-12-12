@@ -2,6 +2,7 @@
 //!
 //! A certificate binds identity attributes to a public key,
 //! signed by a trusted certifier.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::bounds::{self, checked_field_names};
 use super::certificate_binary::{read_unsigned, write_varint, BinaryReader};
@@ -389,8 +390,12 @@ impl Certificate {
         // Fields count (varint)
         write_varint(&mut buf, self.fields.len() as u64);
 
-        for name in field_names {
-            let value = &self.fields[name];
+        // Each name is a key of the map it was read from, so every lookup
+        // finds its value and none is passed over
+        for (name, value) in field_names
+            .into_iter()
+            .filter_map(|name| self.fields.get_key_value(name))
+        {
             // Field name (length-prefixed string)
             write_varint(&mut buf, name.len() as u64);
             buf.extend_from_slice(name.as_bytes());

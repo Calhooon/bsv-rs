@@ -2,6 +2,7 @@
 //!
 //! This module implements message encryption and decryption per BRC-78.
 //! Uses ECDH key derivation with AES-256-GCM symmetric encryption.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::{to_base64, PrivateKey, PublicKey, SymmetricKey};
@@ -163,42 +164,26 @@ pub fn encrypt_with(
 /// assert_eq!(plaintext, b"Secret");
 /// ```
 pub fn decrypt(ciphertext: &[u8], recipient: &PrivateKey) -> Result<Vec<u8>> {
-    check_message_length(ciphertext)?;
-
-    let mut offset = 0;
-
-    // Parse version (4 bytes)
-    let version = &ciphertext[offset..offset + 4];
-    offset += 4;
+    // Version (4 bytes), sender public key (33), expected recipient public
+    // key (33), key ID (32), then the encrypted data (the remaining bytes)
+    let (version, sender_bytes, expected_recipient_bytes, key_id, encrypted) =
+        split_message(ciphertext)?;
 
     check_encrypted_version(version)?;
 
-    // Parse sender public key (33 bytes)
-    let sender_pubkey = PublicKey::from_bytes(&ciphertext[offset..offset + 33])?;
-    offset += 33;
-
-    // Parse expected recipient public key (33 bytes)
-    let expected_recipient_bytes = &ciphertext[offset..offset + 33];
-    offset += 33;
+    let sender_pubkey = PublicKey::from_bytes(sender_bytes)?;
 
     let actual_recipient_pubkey = recipient.public_key();
 
     // Verify recipient matches: the bytes against the recipient's compressed
     // key, as the reference compares their hex (`EncryptedMessage.ts:88-94`),
     // so bytes that are no key are a mismatch there and here (#550)
-    if expected_recipient_bytes != actual_recipient_pubkey.to_compressed() {
+    if *expected_recipient_bytes != actual_recipient_pubkey.to_compressed() {
         return Err(Error::MessageRecipientMismatch {
             expected: hex::encode(expected_recipient_bytes),
             actual: hex::encode(actual_recipient_pubkey.to_compressed()),
         });
     }
-
-    // Parse key ID (32 bytes)
-    let key_id = &ciphertext[offset..offset + 32];
-    offset += 32;
-
-    // Parse encrypted data (remaining bytes)
-    let encrypted = &ciphertext[offset..];
 
     // Recreate invoice number and derive keys
     let key_id_base64 = to_base64(key_id);
@@ -221,19 +206,38 @@ pub fn decrypt(ciphertext: &[u8], recipient: &PrivateKey) -> Result<Vec<u8>> {
     symmetric_key.decrypt(encrypted)
 }
 
-/// Refuses a message shorter than 150 bytes: its fixed fields and the IV
-/// and tag of an empty AES-GCM payload.
-fn check_message_length(ciphertext: &[u8]) -> Result<()> {
+/// A message's fixed fields in their order (the version, the sender's key,
+/// the recipient's key and the key ID) and the encrypted rest.
+type MessageParts<'a> = (
+    &'a [u8; 4],
+    &'a [u8; 33],
+    &'a [u8; 33],
+    &'a [u8; 32],
+    &'a [u8],
+);
+
+/// Splits a message into its fixed fields and the encrypted rest, refusing
+/// one shorter than 150 bytes: its fixed fields and the IV and tag of an
+/// empty AES-GCM payload.
+fn split_message(ciphertext: &[u8]) -> Result<MessageParts<'_>> {
     // Minimum length: version(4) + sender(33) + recipient(33) + keyID(32) + IV(32) + tag(16) = 150
     let min_length = 4 + 33 + 33 + 32 + 32 + 16;
-    if ciphertext.len() < min_length {
-        return Err(Error::MessageError(format!(
-            "message too short: expected at least {} bytes, got {} bytes",
-            min_length,
-            ciphertext.len()
-        )));
-    }
-    Ok(())
+    let split = || {
+        let (version, rest) = ciphertext.split_first_chunk()?;
+        let (sender, rest) = rest.split_first_chunk()?;
+        let (recipient, rest) = rest.split_first_chunk()?;
+        let (key_id, encrypted) = rest.split_first_chunk()?;
+        Some((version, sender, recipient, key_id, encrypted))
+    };
+    split()
+        .filter(|_| ciphertext.len() >= min_length)
+        .ok_or_else(|| {
+            Error::MessageError(format!(
+                "message too short: expected at least {} bytes, got {} bytes",
+                min_length,
+                ciphertext.len()
+            ))
+        })
 }
 
 /// Refuses a message whose version bytes are not BRC-78's.
