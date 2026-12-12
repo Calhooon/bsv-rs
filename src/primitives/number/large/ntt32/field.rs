@@ -269,6 +269,10 @@ pub(super) const fn bound_holds(terms: u128, bits: u32) -> bool {
 /// Whether every width's admitted terms are the bound's own: held, and one
 /// more refused.
 #[allow(
+    dead_code,
+    reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
+)]
+#[allow(
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
@@ -289,6 +293,10 @@ const fn the_terms_are_the_bounds() -> bool {
 /// Whether prime `i` is one, by Lucas's test: its generator's order is
 /// `p - 1` (`g^(p-1)` is one, and no `g^((p-1)/q)` is, for each prime `q` of
 /// `p - 1`, which the listed factors divide whole).
+#[allow(
+    dead_code,
+    reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
+)]
 #[allow(
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
