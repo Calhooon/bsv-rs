@@ -90,7 +90,7 @@ fn atomic_outputs_within(
 ) -> Result<Vec<OutputListItem>> {
     // A parse-budget decline is the reputation-neutral resource class, never a
     // host failure (bsv-rs#1390): see [`beef_parse_refusal`].
-    let mut beef =
+    let beef =
         Beef::from_binary_with_parse_budget(beef, budget).map_err(|e| beef_parse_refusal(&e))?;
     if outpoints.is_empty() {
         return Ok(Vec::new());

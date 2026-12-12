@@ -82,7 +82,7 @@ impl Judge {
         if decoder.subject().is_some() {
             self.index.hold_to_subject();
             // The caller's subject takes precedence; else the prefix's.
-            self.index.subject = self.subject.or(decoder.subject());
+            self.index.subject = self.subject.or_else(|| decoder.subject());
         }
         match (self.subject, decoder.subject()) {
             (Some(named), Some(prefixed)) if named != prefixed => {
@@ -97,14 +97,16 @@ impl Judge {
         if let Err(r) = self.check_named_subject(decoder) {
             return r.into();
         }
-        let subject = self.subject.or(decoder.subject());
+        let subject = self.subject.or_else(|| decoder.subject());
         // Where a missing subject is named (the prefix's 32 bytes, else the
         // last raw transaction, else the stream's end): the public line on
         // `Reason::SubjectMissing`.
         let subject_at = if decoder.subject().is_some() {
             4
         } else {
-            self.index.last_raw.map_or(decoder.offset(), |e| e.offset)
+            self.index
+                .last_raw
+                .map_or_else(|| decoder.offset(), |e| e.offset)
         };
         match self.index.finish(subject.as_ref(), subject_at) {
             Ok(()) => Verdict::Valid {

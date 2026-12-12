@@ -394,7 +394,7 @@ fn beef_corpora(base: &Path) {
         if let Some(kind) = kind_of(data) {
             doors
                 .entry(format!("{kind:?}"))
-                .or_insert(format!("lean-{name}"));
+                .or_insert_with(|| format!("lean-{name}"));
         }
         if let Ok(parsed) = Beef::from_binary(data) {
             for (i, path) in parsed.bumps().iter().enumerate() {

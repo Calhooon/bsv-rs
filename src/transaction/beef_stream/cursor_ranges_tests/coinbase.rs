@@ -110,7 +110,8 @@ fn the_single_pass_coinbase_check_agrees_with_a_straight_walk_1170() {
         for _ in 0..=draw(&mut seed, 4) {
             let txid = txid_of(draw(&mut seed, 4));
             if draw(&mut seed, 2) == 0 {
-                idx.proven.entry(txid).or_insert(place(&mut seed));
+                let at = place(&mut seed);
+                idx.proven.entry(txid).or_insert(at);
             }
             if draw(&mut seed, 2) == 0 {
                 // Mostly later than the earliest (one past the BUMPs where there

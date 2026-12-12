@@ -255,7 +255,7 @@ impl MockChainTracker {
     /// The tip set, or the synthetic mainnet tip at `height`.
     fn tip(&self) -> Option<ChainTip> {
         self.tip
-            .unwrap_or(Some(ChainTip::new(self.height, MOCK_MEDIAN_TIME_PAST)))
+            .unwrap_or_else(|| Some(ChainTip::new(self.height, MOCK_MEDIAN_TIME_PAST)))
     }
 
     /// Adds a known valid merkle root for a specific height.

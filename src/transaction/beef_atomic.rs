@@ -64,16 +64,12 @@ impl Beef {
     /// the same closure and the same sort, then the subject moved last
     /// (BRC-62's rule for the form), each entry's sources above it, so the
     /// no-txid read of the bytes takes the subject back (0.8.8's fold).
-    ///
-    /// The `&mut self` is its pub siblings' own (`to_binary`,
-    /// `to_binary_atomic`).
-    #[allow(clippy::wrong_self_convention)] // crate-private, so the lint's pub exemption does not reach it
-    pub(crate) fn to_binary_atomic_subject_last(&mut self, txid: Txid) -> Result<Vec<u8>> {
+    pub(crate) fn to_binary_atomic_subject_last(&self, txid: Txid) -> Result<Vec<u8>> {
         self.atomic_bytes(txid, true)
     }
 
     /// The shared body of the two Atomic BEEF doors: a batch of one.
-    fn atomic_bytes(&mut self, txid: Txid, subject_last: bool) -> Result<Vec<u8>> {
+    fn atomic_bytes(&self, txid: Txid, subject_last: bool) -> Result<Vec<u8>> {
         self.atomic_batch()?.bytes(txid, subject_last)
     }
 
@@ -94,7 +90,7 @@ impl Beef {
     /// position by its txid, a map of its own because the BEEF's index
     /// could differ from the rows after a hand edit; the index is the rows'
     /// in every state now and the closure's walk reads it.
-    pub(crate) fn atomic_batch(&mut self) -> Result<AtomicBatch<'_>> {
+    pub(crate) fn atomic_batch(&self) -> Result<AtomicBatch<'_>> {
         // The closure is copied from the entries as held and the copy alone
         // sorted, as the reference's `#getBeefForAtomic` does
         // (`Beef.ts:375-390`); until #798's second fold the source was sorted

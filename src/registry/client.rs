@@ -447,7 +447,7 @@ impl<W: WalletInterface> RegistryClient<W> {
     async fn lookup(
         &self,
         definition_type: DefinitionType,
-        query: &impl serde::Serialize,
+        query: &(impl serde::Serialize + Sync),
     ) -> Result<Vec<OutputListItem>> {
         let query_json = serde_json::to_value(query)
             .map_err(|e| Error::RegistryError(format!("Failed to serialize query: {e}")))?;

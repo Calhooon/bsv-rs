@@ -504,7 +504,7 @@ impl ServerState {
             hex::encode(sign(payload, key_id)).into(),
         );
         let mut response = ResponseTemplate::new(
-            scripted_status.unwrap_or(frame["status"].as_u64().unwrap() as u16),
+            scripted_status.unwrap_or_else(|| frame["status"].as_u64().unwrap() as u16),
         )
         .set_body_bytes(body);
         response = retry_after(response, &scripted_wait);

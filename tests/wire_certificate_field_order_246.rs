@@ -85,7 +85,7 @@ fn wallet_certificate(cert: &Certificate) -> WalletCertificate {
     let (txid, index) = cert
         .revocation_outpoint
         .as_ref()
-        .map_or(("00".repeat(32), 0), |o| (o.txid.to_string(), o.vout));
+        .map_or_else(|| ("00".repeat(32), 0), |o| (o.txid.to_string(), o.vout));
     WalletCertificate {
         certificate_type: cert.type_base64(),
         subject: cert.subject.to_hex(),

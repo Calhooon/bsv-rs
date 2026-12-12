@@ -132,7 +132,8 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             Ok(session)
         }
         .await;
-        if let Some(tx) = self.pending_handshakes.write().await.remove(&our_nonce) {
+        let waiter = self.pending_handshakes.write().await.remove(&our_nonce);
+        if let Some(tx) = waiter {
             let _ = tx.send(result.clone());
         }
         result?;

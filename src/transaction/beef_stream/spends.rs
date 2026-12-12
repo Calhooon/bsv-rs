@@ -219,11 +219,10 @@ impl<T: TxFields> InputCheck<'_, T> {
     /// judged again as one created before Genesis; chain parameters judge the
     /// era themselves.
     fn before_genesis(&self, coin_height: Option<u64>) -> bool {
-        let genesis = self
-            .tip
-            .map_or(crate::block::ChainParams::mainnet().genesis_height, |t| {
-                t.genesis_height
-            });
+        let genesis = self.tip.map_or_else(
+            || crate::block::ChainParams::mainnet().genesis_height,
+            |t| t.genesis_height,
+        );
         self.evaluation.chain.is_none()
             && coin_height.is_some_and(|height| height < u64::from(genesis))
     }

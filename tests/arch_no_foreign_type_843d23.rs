@@ -610,7 +610,7 @@ fn row_refusal(
         _ => Some(format!(
             "{file}: the row for `{item}` is classed `{class}`, a data class, and `{krate}` is \
              at {} in Cargo.toml: below 1.0, only the caller's own instance may be listed",
-            version.map_or("no version".to_string(), |v| format!("`{v}`"))
+            version.map_or_else(|| "no version".to_string(), |v| format!("`{v}`"))
         )),
     }
 }

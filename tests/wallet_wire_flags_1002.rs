@@ -581,7 +581,10 @@ async fn every_recorded_result_frame_reads_to_the_reference_value_1002() {
                 // this crate's type says `None` there.
                 let certificate = &actual["certificates"][0];
                 let reference = &recorded["certificates"][0];
-                let keyring = certificate.get("keyring").cloned().unwrap_or(json!({}));
+                let keyring = certificate
+                    .get("keyring")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
                 assert_eq!(keyring, reference["keyring"], "{}", row["name"]);
                 assert_eq!(
                     certificate.get("verifier"),

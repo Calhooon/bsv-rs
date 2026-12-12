@@ -819,14 +819,13 @@ fn eval_node_transaction_vector(
         Ok(t) if reserialized(&t) == tx_hex => t,
         // Parse failure or non-canonical round-trip counts as a rejection.
         _ => {
+            summary.run += 1;
             if expected_valid {
-                summary.run += 1;
                 summary.failures.push(format!(
                     "{}: expected-valid tx failed to parse/round-trip",
                     id
                 ));
             } else {
-                summary.run += 1;
                 summary.passed += 1;
             }
             return None;

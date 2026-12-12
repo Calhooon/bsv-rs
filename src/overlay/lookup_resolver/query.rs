@@ -148,7 +148,7 @@ impl LookupResolver {
     /// reference's `JSON.stringify` writes a `Record`, where the question's
     /// `serde_json::Value` sorts its keys (#394).
     #[cfg_attr(not(feature = "identity"), allow(dead_code))] // the identity client's
-    pub(crate) async fn query_ordered<T: Serialize + ?Sized>(
+    pub(crate) async fn query_ordered<T: Serialize + Sync + ?Sized>(
         &self,
         service: &str,
         query: &T,

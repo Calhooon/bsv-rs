@@ -256,7 +256,7 @@ fn a_beef_in_brc62_order_passes_the_three_readers_and_holds_nothing() {
         assert_valid(&bytes, None, &format!("version {version:#x}"));
         // Nothing is held at any step.
         let mut reader = StreamVerifier::new(bytes.as_slice(), headers(), None);
-        while let Progress::Stepped = reader.step().unwrap() {
+        while reader.step().unwrap() == Progress::Stepped {
             assert_eq!(reader.index().deferred().0, 0);
         }
     }

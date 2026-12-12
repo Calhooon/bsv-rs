@@ -506,7 +506,7 @@ fn a_cursor_taken_after_a_late_repeat_equals_its_round_trip_1296() {
     );
     let mut reader =
         StreamVerifier::structure_only(case.bytes.as_slice(), case.roots.clone(), None);
-    while let Progress::Stepped = reader.step().unwrap() {
+    while reader.step().unwrap() == Progress::Stepped {
         let cursor = reader.cursor();
         assert_eq!(
             Cursor::from_binary(&cursor.to_binary()).unwrap(),

@@ -475,7 +475,8 @@ fn daily_pin_error(daily: &str) -> Option<String> {
         .zip(&expected)
         .position(|(a, b)| a != b)
         .unwrap_or_else(|| found.len().min(expected.len()));
-    let shown = |line: Option<&&str>| line.map_or("<end>".to_owned(), |line| format!("{line:?}"));
+    let shown =
+        |line: Option<&&str>| line.map_or_else(|| "<end>".to_owned(), |line| format!("{line:?}"));
     Some(format!(
         "advisories.yml is not DAILY_PINNED byte for byte (a change to it is a change to this test in the same diff): advisories.yml line {}\n  expected: {}\n  found:    {}",
         first + at,
@@ -635,7 +636,8 @@ fn first_difference(file: &str, text: &str, open: usize, body: &str, pinned: &st
         .zip(&expected)
         .position(|(a, b)| a != b)
         .unwrap_or_else(|| found.len().min(expected.len()));
-    let shown = |line: Option<&&str>| line.map_or("<end>".to_owned(), |line| format!("{line:?}"));
+    let shown =
+        |line: Option<&&str>| line.map_or_else(|| "<end>".to_owned(), |line| format!("{line:?}"));
     format!(
         "{file} line {}\n  expected: {}\n  found:    {}",
         first + at,
@@ -1261,8 +1263,9 @@ fn deny_pin_errors(text: &str, present: &[&str]) -> Vec<String> {
             .zip(&expected)
             .position(|(a, b)| a != b)
             .unwrap_or_else(|| found.len().min(expected.len()));
-        let shown =
-            |line: Option<&&str>| line.map_or("<end>".to_owned(), |line| format!("{line:?}"));
+        let shown = |line: Option<&&str>| {
+            line.map_or_else(|| "<end>".to_owned(), |line| format!("{line:?}"))
+        };
         errors.push(format!(
             "deny.toml is not DENY_PINNED byte for byte (a change to it is a change to this test in the same diff): deny.toml line {}\n  expected: {}\n  found:    {}",
             at + 1,

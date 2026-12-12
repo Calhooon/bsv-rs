@@ -56,7 +56,7 @@ fn entry_words(entry: &BeefTx) -> String {
         .into_iter()
         .find(|n| v[format!("{n}_txid")].as_str() == Some(txid.as_str()))
         .map(str::to_string)
-        .unwrap_or(txid.to_string());
+        .unwrap_or_else(|| txid.to_string());
     let only = if entry.is_txid_only() {
         " (txid only)"
     } else {

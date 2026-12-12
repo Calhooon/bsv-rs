@@ -25,7 +25,7 @@ impl Spend {
     // CHECKSEQUENCEVERIFY, NOPs for a post-Genesis UTXO; 606-700 for
     // NOP4-NOP8 before their Chronicle meanings). ts-sdk: "is
     // discouraged by verification flags".
-    pub(super) fn op_upgradable_nop(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
+    pub(super) fn op_upgradable_nop(&self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         if matches!(opcode, OP_NOP2 | OP_NOP3) && self.pre_genesis() {
             return self.pre_genesis_lock_time(opcode);
         }

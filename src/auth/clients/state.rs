@@ -154,11 +154,11 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         let listener = state
             .peer
             .listen_for_certificates_received(move |_, certificates| {
-                if let Some(send) = send
+                let taken = send
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take()
-                {
+                    .take();
+                if let Some(send) = taken {
                     let _ = send.send(certificates);
                 }
                 Box::pin(async { Ok(()) })

@@ -13,7 +13,7 @@ pub(crate) fn validate(value: &str, call: &str, field: &str) -> Result<()> {
             .get(range)
             .filter(|d| d.iter().all(u8::is_ascii_digit))
     };
-    let zone_ok = if let Some(b'Z') = bytes.last() {
+    let zone_ok = if matches!(bytes.last(), Some(b'Z')) {
         true
     } else {
         let n = bytes.len();

@@ -89,10 +89,12 @@ impl Spend {
     /// on, it does not decide, and a caller that judges validity must not read
     /// that `Err` as invalid.
     pub fn memory_limit(&self) -> usize {
-        self.memory_limit.unwrap_or(if self.flags.is_some() {
-            WORD_MEMORY_LIMIT
-        } else {
-            usize::MAX
+        self.memory_limit.unwrap_or_else(|| {
+            if self.flags.is_some() {
+                WORD_MEMORY_LIMIT
+            } else {
+                usize::MAX
+            }
         })
     }
 

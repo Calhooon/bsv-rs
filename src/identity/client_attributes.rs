@@ -266,7 +266,7 @@ fn part_match(tokens: &[&str], text: &str, raw: &str, phrase: Option<&str>) -> i
             return 0;
         }
     }
-    let source = phrase.unwrap_or(if negative { &raw[1..] } else { raw });
+    let source = phrase.unwrap_or_else(|| if negative { &raw[1..] } else { raw });
     if !text_tokens(source).iter().any(|term| tokens.contains(term)) {
         return 0;
     }

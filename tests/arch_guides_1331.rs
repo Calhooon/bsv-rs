@@ -1067,9 +1067,7 @@ fn script_pages(script: &str) -> Result<Vec<String>, String> {
                 .lines()
                 .find_map(|l| l.strip_prefix(&prefix)?.strip_suffix('"'))
                 .map(str::to_string)
-                .ok_or(format!(
-                    "the script's `PAGES` names `{name}`, which no line sets"
-                ))
+                .ok_or_else(|| format!("the script's `PAGES` names `{name}`, which no line sets"))
         })
         .collect()
 }

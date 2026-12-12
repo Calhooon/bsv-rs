@@ -710,7 +710,9 @@ fn steps_of(name: &str, text: &str) -> Result<Vec<Step>, String> {
         }
         let (had_item, head) = item_rest(lines[n]);
         let dash = lines[n].len() - head.len();
-        let dash = lines[n][..dash].rfind('-').unwrap_or(indent_of(lines[n]));
+        let dash = lines[n][..dash]
+            .rfind('-')
+            .unwrap_or_else(|| indent_of(lines[n]));
         if head == "?" || head.starts_with("? ") || head == ":" || head.starts_with(": ") {
             return Err(at(n, "an explicit key, which this reader does not read"));
         }
@@ -1394,9 +1396,9 @@ fn sibling_counts(text: &str) -> Result<(u64, u64, u64), String> {
     let (mut agreed, mut entries, mut undecided) = (0u64, 0u64, 0u64);
     for (name, corpus) in corpora {
         let count = |key: &str| {
-            corpus[key].as_u64().ok_or(format!(
-                "tests/sibling/column.json: corpus `{name}` has no `{key}`"
-            ))
+            corpus[key]
+                .as_u64()
+                .ok_or_else(|| format!("tests/sibling/column.json: corpus `{name}` has no `{key}`"))
         };
         let (block, mempool) = (count("agree_block")?, count("agree_mempool")?);
         let (all, open) = (count("entries")?, count("undecided")?);

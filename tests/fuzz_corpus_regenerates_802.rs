@@ -292,7 +292,7 @@ fn refusals(generated: &Tree, checked_in: &Tree, lean_regenerated: bool) -> Vec<
                 held.iter()
                     .zip(bytes)
                     .position(|(a, b)| a != b)
-                    .unwrap_or(held.len().min(bytes.len()))
+                    .unwrap_or_else(|| held.len().min(bytes.len()))
             )),
             Some(_) => {}
         }
