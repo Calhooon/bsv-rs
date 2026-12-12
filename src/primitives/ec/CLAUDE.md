@@ -16,7 +16,7 @@ This module holds the secp256k1 keys every other part of the crate signs and der
 | `public_key_forms.rs` | How `PublicKey::from_hex` reads a key string: the reference's lenient forms (see "Reading a public key" below) |
 | `shared_secret.rs` | `SharedSecret`, the ECDH result (see "Secrets" below) |
 | `signature.rs` | `Signature`: DER and compact forms, low-S |
-| `signature_der.rs` | The one copy of the reference's DER signature reading (`Signature.fromDER`), crate-visible: `read` answers R and S. `Signature::from_der` and the wallet wire's re-encoding of a reference signature read through it |
+| `signature_der.rs` | The one copy of the reference's DER signature reading (`Signature.fromDER`), crate-visible: `read` answers R and S. `Signature::from_der`, the script interpreter's signature reading (`script/spend/signature_read.rs`) and the wallet wire's re-encoding of a reference signature read through it |
 | `signature_der_tests.rs` | `signature_der.rs`'s unit tests, one per branch of the reader; the recorded cells are `tests/vectors/signature_der_842.json`, asserted by `tests/signature_der_842.rs` |
 | `ecdsa.rs` | The free functions `sign`, `verify`, `recover_public_key`, `calculate_recovery_id` |
 
@@ -42,7 +42,7 @@ This module holds the secp256k1 keys every other part of the crate signs and der
 There are two readers and they differ on purpose.
 
 - `from_bytes` is strict: compressed or uncompressed, coordinates below p. It refuses a SEC 1 tag `05` (which `k256` would read as a compact point) before `k256` sees it, in the lenient reader's words, `Invalid public key encoding: unknown point format`. Pinned by `tests/primitives_sec1_tag_05_550.rs` (the vector `sec1_tag_05_550.json`, recorded from the reference under Node 22 at every site that reads a key through it).
-- `from_hex` reads a key string as the reference's `PublicKey.fromString` does: an odd-length string read with a leading `0`, a hybrid key (`06`/`07`) whose prefix names y's parity, and a coordinate at or above p reduced. The point kept is the reduced one, and `to_hex` writes the strict form back. The code is `public_key_forms.rs` alone: `from_reference_der` (crate-visible under `overlay`) is its byte half, and the six PushDrop token readers read their point words through it (`script::templates::pushdrop_position::point_message`). Pinned by `tests/primitives_public_key_forms_498.rs` (the vector `public_key_forms_498.json`, recorded from the reference under Node 22).
+- `from_hex` reads a key string as the reference's `PublicKey.fromString` does: an odd-length string read with a leading `0`, a hybrid key (`06`/`07`) whose prefix names y's parity, and a coordinate at or above p reduced. The point kept is the reduced one, and `to_hex` writes the strict form back. The code is `public_key_forms.rs` alone: `from_reference_der` (crate-visible under `overlay` or `script`) is its byte half, and the six PushDrop token readers read their point words through it (`script::templates::pushdrop_position::point_message`). Pinned by `tests/primitives_public_key_forms_498.rs` (the vector `public_key_forms_498.json`, recorded from the reference under Node 22).
 
 ## BRC-42 key derivation
 
@@ -59,16 +59,16 @@ These are the module's safety rules; each is held by the test named.
 
 - **A private key never prints.** `PrivateKey`'s `Debug` shows only the public key. `SharedSecret`'s `Debug` writes `SharedSecret { .. }`, and the secret leaves only through `to_compressed`, `x` and `to_point`, each a deliberate reveal. `SharedSecret` has no `Display`, `Hash`, serde, `Deref`, `AsRef`, `Default`, conversion into a `PublicKey` or public constructor (`from_point` is crate-only); five `compile_fail` doc tests and `tests/arch_shared_secret_843d6.rs` hold that surface. Its point is not wiped on drop.
 - **Comparisons are constant time.** `PrivateKey`, `PublicKey` and `SharedSecret` equality go through `subtle::ConstantTimeEq`.
-- **A secret scalar is lent, never copied out.** A point is multiplied by a private key through the crate-private `PublicKey::mul_secret`, which reads `PrivateKey::secret_scalar()` (a `Zeroizing<NonZeroScalar>`, wiped on drop). No code in the crate passes `to_bytes()` to `mul_scalar`, and the Schnorr proof's `z = r + e*a` and the RPuzzle signer read their scalars through `secret_scalar` too (`tests/arch_ecdh_secret_hygiene_912.rs`). `mul_scalar` with a private key's bytes is still public, and gives the ECDH secret as a `PublicKey`: that is stated in its docs.
+- **A secret scalar is lent, never copied out.** A point is multiplied by a private key through the crate-private `PublicKey::mul_secret`, which reads `PrivateKey::secret_scalar()` (a `Zeroizing<NonZeroScalar>`, wiped on drop). No library code in the crate passes `to_bytes()` to `mul_scalar`, and the Schnorr proof's `z = r + e*a` and the RPuzzle signer read their scalars through `secret_scalar` too (`tests/arch_ecdh_secret_hygiene_912.rs`). `mul_scalar` with a private key's bytes is still public, and gives the ECDH secret as a `PublicKey`: that is stated in its docs.
 - **Key arithmetic stays on the scalar field.** BRC-42's `(self + hmac) mod n` (`private_key.rs`, `public_key.rs`) runs on `k256::Scalar`, which reduces modulo the order in constant time, never on the general `BigNumber`. `tests/arch_secret_scalar_arithmetic_1457.rs` holds that the key-derivation files name no `BigNumber`.
-- **Signing is deterministic.** RFC 6979 nonces (`../drbg.rs`) rule out a reused nonce, and every signature this crate writes is low-S.
+- **Signing is deterministic.** `PrivateKey::sign` takes its nonce by RFC 6979 through `k256`'s `SigningKey::sign_prehash`, which rules out a reused nonce, and returns the low-S form.
 
 ## How to change it safely
 
 1. Read the reference first (`ts-stack` `primitives/PrivateKey.ts`, `PublicKey.ts`, `Signature.ts`, `Point.ts`), then Go's `primitives/ec/`. A reading or an error text that differs is a row of `docs/DIVERGENCES.md`.
 2. A new way to read a key or a signature goes through `public_key_forms.rs` or `signature_der.rs`, the one copy of each check; never write a second reader.
 3. A new function that touches a private scalar reads it through `secret_scalar` and computes on `k256::Scalar`; the two architecture tests above fail otherwise.
-4. Nothing here panics on input and nothing indexes without `get` (the rule and its test are in `../CLAUDE.md`, "How to change it safely").
+4. Nothing here panics on input and nothing indexes without `get` (the rule and its test are in `../CLAUDE.md`, "Rules", rule 1).
 5. The fuzz targets that reach these readers are listed in `fuzz/fuzz_targets/CLAUDE.md`; run them when you change a reader.
 
 ## Related
