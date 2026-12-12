@@ -23,7 +23,7 @@
   rows (its root slots and its retained `MerklePath`); `tx_committed_heap` adds
   the retained `BeefTx` wrapper and the transaction index slot, the cached
   input-txid list at its doubling growth slot (each cached txid at the two Vec
-  slots it may occupy across a grow, not one), and each transaction's serialized
+  slots it may occupy across a grow), and each transaction's serialized
   bytes at the two copies the reader keeps (its raw bytes once and the scripts'
   cached bytes once, each at most the transaction's byte span, so twice the span
   bounds both). Each struct weight is the `size_of` of the structure it stands
@@ -41,7 +41,9 @@
   cached txid at its doubling slot, and the transaction's byte span at the
   twice-over multiple), shown by comparison, where the old charge equalled the
   overhead. `the_scan_and_the_decoder_agree_on_a_corpus_1244` (the same file) holds
-  the pre-scan's charge equal to the decoder's retained heap over a corpus.
+  the pre-scan's charge equal to the charge the decoder's own parsed counts imply
+  through the same weights over a corpus, so the scan reaches the structure the
+  decoder builds.
   `a_many_bump_bundle_is_refused_for_its_index_overhead_1609`
   (`tests/beef_parse_budget_1244.rs`): a bundle admitted by a budget that counts a
   BUMP's leaves alone, under a cap above those leaves but below the index rows the
@@ -61,8 +63,15 @@
   whose real peak heap sits well within a budget is admitted, not refused
   (`a_script_heavy_read_well_inside_the_bound_is_admitted_1609`,
   `tests/beef_parse_budget_lower_edge_1609.rs`), so the charge neither admits a
-  read past the bound nor refuses one the documentation says it admits. All were
-  red before the change and green after.
+  read past the bound nor refuses one the documentation says it admits. Each
+  pins its own edge: the index-overhead refusal, the two unit comparisons and the
+  three upper-edge witnesses are red on the code before this change, which charged
+  too little, and green after; the lower-edge witness holds the other direction,
+  green on an honest charge and red only when the charge counts too much. The
+  standalone transaction and merkle-path doors' own charge is pinned by
+  `the_standalone_transaction_door_charges_the_bytes_it_keeps_1609` and
+  `the_standalone_merkle_path_door_charges_the_level0_hash_index_rows_1609`
+  (`tests/beef_parse_budget_1244.rs`).
 - **Migration.** A caller who leaves the budget unset reads every BEEF exactly as
   before: no wire byte, verdict or public signature moves, and
   `cargo semver-checks` reports no semver update required. A caller who HAD a

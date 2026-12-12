@@ -572,9 +572,9 @@ struct TxEntry {
 /// [`TxEntry`] value. The parse-side budget
 /// ([`BeefParseBudget`](crate::transaction::BeefParseBudget)) charges this per
 /// transaction it admits, a long-lived term that grows with the total of
-/// transactions the index holds; it is read there, so a growth in `TxEntry` that
-/// this size does not track is caught by that module's `const` assertion.
-/// `size_of` is evaluated for the build target.
+/// transactions the index holds; it is read there, where a `const` assertion
+/// fails the build if a growth in `TxEntry` pushes this size past the bound that
+/// accounting assumes. `size_of` is evaluated for the build target.
 pub(crate) const INDEX_TX_ENTRY_HEAP: usize = core::mem::size_of::<(Hash32, TxEntry)>();
 
 /// The unspent outputs of a table.

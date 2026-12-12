@@ -391,3 +391,112 @@ fn a_cap_declines_a_wide_offset_bump_in_a_beef_1457() {
         "the unbounded budget is the plain reader"
     );
 }
+
+/// The bytes of one raw transaction (no BEEF frame) with a single output of a
+/// large locking script, built by this crate's transaction writer: its bytes are
+/// large, so the two copies of them the reader keeps dominate its retained heap.
+fn large_script_tx(script_bytes: usize) -> Vec<u8> {
+    let script = LockingScript::from_hex(&"51".repeat(script_bytes)).unwrap();
+    let mut tx = Transaction::new();
+    tx.add_input(source_input()).unwrap();
+    tx.add_output(TransactionOutput::new(1, script)).unwrap();
+    tx.to_binary()
+}
+
+/// The bytes of one BUMP of `n` duplicate leaves at level 0 (flag `01`, no hash),
+/// written by the merkle path writer: the same leaf count as `wide_bump_bytes`,
+/// yet proving no level-0 hash, so the structure-check index keeps no per-hash
+/// row for it. A wide level is not a valid tree; the point is the counts the
+/// pre-scan reads.
+fn wide_duplicate_bump_bytes(n: u64) -> Vec<u8> {
+    let leaves = (0..n).map(MerklePathLeaf::new_duplicate).collect();
+    MerklePath {
+        block_height: 800_000,
+        path: vec![leaves],
+    }
+    .to_binary()
+    .unwrap()
+}
+
+/// The least fixed cap the standalone merkle-path door admits `bytes` under,
+/// found by bisection: a cap at or above the BUMP's charge admits (the parse is
+/// not the budget's resource decline), one below refuses. The door's charge is
+/// well under the high bound. No struct weight is read here, so the pin holds on
+/// any target.
+fn least_admitting_cap_merkle_path(bytes: &[u8]) -> u64 {
+    let admitted = |cap: u64| {
+        !is_resource_limit(&MerklePath::from_binary_with_parse_budget(
+            bytes,
+            &BeefParseBudget::per_parse_bytes(Some(cap)),
+        ))
+    };
+    let mut lo = 0u64; // refused: a BUMP's charge is positive
+    let mut hi = 256 * 1024 * 1024; // admitted: far above any charge here
+    assert!(!admitted(lo), "a zero cap refuses the BUMP's charge");
+    assert!(admitted(hi), "the high bound admits the BUMP's charge");
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if admitted(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// The standalone raw-transaction door charges the heap the read keeps, the two
+/// copies of the transaction's own bytes among them (bsv-rs #1609): a cap below
+/// twice the transaction's byte span refuses it, a cap above its whole retained
+/// heap admits it, and the unbounded budget reads it as the plain door. RED on a
+/// charge that counts the per-element structs alone, where the dominant
+/// twice-over byte term is absent, so the cap below twice the span then admits.
+#[test]
+fn the_standalone_transaction_door_charges_the_bytes_it_keeps_1609() {
+    let raw = large_script_tx(512 * 1024);
+    let span = raw.len() as u64;
+
+    let under = BeefParseBudget::per_parse_bytes(Some(2 * span - 1));
+    assert!(
+        is_resource_limit(&Transaction::from_binary_with_parse_budget(&raw, &under)),
+        "a cap below twice the transaction's byte span refuses the standalone read"
+    );
+    assert!(
+        matches!(
+            Transaction::from_binary_with_parse_budget(&raw, &under),
+            Err(ref e) if e.is_decline()
+        ),
+        "the refusal is a resource decline, never an invalid or absent transaction"
+    );
+
+    let over = BeefParseBudget::per_parse_bytes(Some(4 * span));
+    assert!(
+        Transaction::from_binary_with_parse_budget(&raw, &over).is_ok(),
+        "a cap above the retained heap admits it"
+    );
+    assert!(
+        Transaction::from_binary_with_parse_budget(&raw, &BeefParseBudget::unbounded()).is_ok(),
+        "the unbounded budget reads it exactly as the plain door does"
+    );
+}
+
+/// The standalone merkle-path door charges the structure-check index rows a BUMP
+/// keeps, one slot per level-0 hash it proves (bsv-rs #1609): a wide BUMP of
+/// level-0 hash leaves needs a larger cap at the door than the same count of
+/// leaves that prove no hash (duplicate-flagged), the difference being the
+/// per-level-0-hash index rows. RED on a charge that counts a BUMP's leaves alone
+/// and leaves the index rows out, where the two then need the same cap.
+#[test]
+fn the_standalone_merkle_path_door_charges_the_level0_hash_index_rows_1609() {
+    let n = 4_000u64;
+    let hash_bump = wide_bump_bytes(n); // n level-0 hash leaves
+    let dup_bump = wide_duplicate_bump_bytes(n); // n leaves, none a level-0 hash
+
+    let hash_cap = least_admitting_cap_merkle_path(&hash_bump);
+    let dup_cap = least_admitting_cap_merkle_path(&dup_bump);
+    assert!(
+        hash_cap > dup_cap,
+        "the door charges a slot per level-0 hash: {hash_cap} admits a wide BUMP of \
+         level-0 hashes, {dup_cap} the same leaf count proving none"
+    );
+}

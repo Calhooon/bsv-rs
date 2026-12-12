@@ -145,6 +145,6 @@ fn an_admitted_many_input_parse_stays_within_the_documented_bound_1609() {
         "an admitted parse held {peak} bytes, past {DOCUMENTED_MULTIPLE} times its \
          {budget}-byte smallest admitting budget: the budget must count the transaction's \
          retained serialized bytes and the cached-txid list's doubling slot, not the \
-         inputs' structs and one txid copy alone (bsv-rs #1609)"
+         inputs' structs alone (bsv-rs #1609)"
     );
 }

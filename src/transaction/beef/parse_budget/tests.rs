@@ -152,6 +152,10 @@ fn the_committed_charge_counts_the_long_lived_index_terms_1609() {
     use core::mem::size_of;
     // A transaction entry's committed heap counts the retained BeefTx wrapper
     // and the index slot, both absent from the proportional per-element charge.
+    // The slot multiples are written here as the literals 2 and 3, not as the
+    // module's `RETAINED_VEC_SLOTS` and `INDEX_TABLE_SLOTS`, so this comparison
+    // restates neither: a source charge that drops a term or lowers a multiple to
+    // one is caught here, where a shared constant on both sides would not be.
     assert!(
         tx_committed_heap(0, 0, 0) > tx_entry_heap(0, 0),
         "a transaction's committed heap exceeds its per-element overhead by the \
@@ -159,26 +163,25 @@ fn the_committed_charge_counts_the_long_lived_index_terms_1609() {
     );
     assert_eq!(
         tx_committed_heap(0, 0, 0),
-        RETAINED_VEC_SLOTS * size_of::<BeefTx>() as u64
-            + INDEX_TABLE_SLOTS * INDEX_TX_ENTRY_HEAP as u64,
-        "an entry with no inputs or outputs is charged its retained wrapper and \
-         index slot"
+        2 * size_of::<BeefTx>() as u64 + 3 * INDEX_TX_ENTRY_HEAP as u64,
+        "an entry with no inputs or outputs is charged its retained wrapper (two \
+         Vec slots) and its index slot (three table buckets)"
     );
     // The committed charge counts the entry's serialized bytes held twice over
     // (the entry's own raw bytes and the scripts' cached bytes inside its inputs
-    // and outputs): its raw byte span enters at `RETAINED_RAW_COPIES` times, the
-    // term #1609 adds so a script-heavy transaction's real peak stays within the
-    // bound.
+    // and outputs): its raw byte span enters at twice the span, the term #1609
+    // adds so a script-heavy transaction's real peak stays within the bound.
     assert_eq!(
         tx_committed_heap(1, 0, 1_000) - tx_committed_heap(1, 0, 0),
-        RETAINED_RAW_COPIES * 1_000,
+        2 * 1_000,
         "the entry's raw byte span is charged at the twice-over multiple"
     );
-    // Each input's cached txid is counted at its push-grown doubling slot
-    // (`RETAINED_VEC_SLOTS` per txid), not one, the slot the list grows to.
+    // Each input's cached txid is counted at its push-grown doubling slot (two
+    // Vec slots per txid, the slot the list grows to), a term the prior charge
+    // left out entirely, beside the input's own struct.
     assert_eq!(
         tx_committed_heap(1, 0, 0) - tx_committed_heap(0, 0, 0),
-        size_of::<TransactionInput>() as u64 + RETAINED_VEC_SLOTS * size_of::<Txid>() as u64,
+        size_of::<TransactionInput>() as u64 + 2 * size_of::<Txid>() as u64,
         "one input is charged its whole struct and its cached txid's doubling slot"
     );
     // A BUMP's committed heap counts a per-level-0-hash index row and the BUMP's
