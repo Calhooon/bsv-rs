@@ -294,6 +294,17 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             let from = self.judge.start_of(&element);
             (element, from)
         };
+        Ok(self.fold_element(element, from, spent))
+    }
+
+    /// The fold of the element [`step_until`](Self::step_until) took or
+    /// read, from the input `from`, and the step's answer.
+    fn fold_element(
+        &mut self,
+        element: Element,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+    ) -> Timed {
         // Peek the earliest held entry spending this transaction BEFORE the
         // fold wakes its waiters (bsv-rs#1296): the last raw transaction is
         // read last, so its spenders are complete here, and the candidate is
@@ -322,13 +333,13 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         match folded {
             Ok(None) => {
                 self.boundary = self.source.decoder.frame.clone();
-                Ok(Timed::Progress(Progress::Stepped))
+                Timed::Progress(Progress::Stepped)
             }
             Ok(Some(next)) => {
                 self.held = Some((element, next));
-                Ok(Timed::Paused)
+                Timed::Paused
             }
-            Err(stop) => Ok(self.latch(stop.into())),
+            Err(stop) => self.latch(stop.into()),
         }
     }
 
