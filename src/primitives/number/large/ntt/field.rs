@@ -310,6 +310,10 @@ pub(super) const fn bound_holds(terms: u64, bits: u32) -> bool {
 /// Each width's admitted terms, and its successor's refusal (the table is
 /// the bound's own, not a smaller figure).
 #[allow(
+    dead_code,
+    reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
+)]
+#[allow(
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
@@ -330,6 +334,10 @@ pub(super) const fn table_is_the_bound() -> bool {
 /// `4p` below the word (the lazy butterflies' values), its generator of order
 /// `p - 1` (no `(p - 1) / q` power is 1 for the primes `q` of `p - 1`: 2 and
 /// the odd cofactor's, which are 29, 3 and 23, 3 and 19).
+#[allow(
+    dead_code,
+    reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
+)]
 #[allow(
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
