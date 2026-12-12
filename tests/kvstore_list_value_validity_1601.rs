@@ -450,3 +450,57 @@ async fn a_listing_whose_beef_exceeds_the_parse_budget_answers_the_decline_1601(
         );
     }
 }
+
+/// A token script of more than a million chunks: a 33-byte key push then
+/// 2,100,000 single-byte opcodes, so the script parser's chunk-header budget
+/// (32 MB, in force on every read, no opt-in budget set) is reached at the
+/// decode. A real token's script is a handful of chunks.
+fn chunk_budget_token_script(pubkey: &PublicKey) -> Vec<u8> {
+    let mut script = vec![0x21];
+    script.extend_from_slice(&pubkey.to_compressed());
+    script.extend(std::iter::repeat_n(0x61, 2_100_000));
+    script
+}
+
+/// The single-key read of a listed token whose source script passes the script
+/// parser's chunk budget answers the resource decline (`ScriptResourceLimit`),
+/// its own class, under the DEFAULT config, where it answered
+/// `KvStoreLocalError` asking for the output to be relinquished: a decline is
+/// not a corrupt output. No opt-in `BeefParseBudget` is set. The code before
+/// this change mapped the decline through the door's refusal
+/// (`decline_or` kept only `BeefResourceLimit`), so this is red before it
+/// and green after.
+#[tokio::test]
+async fn a_listed_token_past_the_chunk_budget_is_a_decline_at_get_1606() {
+    let pubkey = PrivateKey::from_bytes(&[7u8; 32]).unwrap().public_key();
+    // A transaction whose output 0 is the oversized token, and a BEEF holding
+    // it, built by this crate's own writer. The listed output carries no
+    // script of its own, so the read reads the BEEF to read the token.
+    let mut tx = Transaction::new();
+    tx.add_output(TransactionOutput::new(
+        1,
+        LockingScript::from_binary(&chunk_budget_token_script(&pubkey)).unwrap(),
+    ))
+    .unwrap();
+    let txid = tx.txid();
+    let beef = tx.to_beef(true).unwrap();
+
+    let output = WalletOutput {
+        satoshis: 1,
+        locking_script: None,
+        spendable: true,
+        custom_instructions: None,
+        tags: Some(vec!["k".to_string()]),
+        outpoint: Outpoint::new(txid, 0),
+        labels: None,
+    };
+    let wallet = ListingWallet::with_beef(pubkey, vec![output], Some(beef));
+    let store = LocalKVStore::new(wallet, KVStoreConfig::default()).unwrap();
+
+    let got = store.get_entry("k", None).await;
+    assert!(
+        matches!(got, Err(Error::ScriptResourceLimit(_))),
+        "a token script past the chunk budget is a decline at get, not a \
+         corrupt-output refusal: {got:?}"
+    );
+}

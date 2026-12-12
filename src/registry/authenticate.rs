@@ -177,15 +177,23 @@ pub(super) struct ListedBeef {
 }
 
 impl ListedBeef {
-    /// `registryBytes(BEEF)` and its parse; `None` where either refuses, so
-    /// that every output of the listing is skipped, as each output's
-    /// `Transaction.fromBEEF` throws there (`RegistryClient.ts:425-426`). The
+    /// `registryBytes(BEEF)` and its parse: `Ok(Some)` with the shared buffer
+    /// and its BEEF, `Ok(None)` where the bytes are absent or the BEEF does
+    /// not read, so that every output of the listing is left out, as each
+    /// output's `Transaction.fromBEEF` throws there (`RegistryClient.ts:425-426`).
+    /// This one BEEF is shared by every record the listing yields, so a
+    /// parse-budget decline reading it is the listing's error
+    /// (`Error::surface_decline`, `Error::is_decline`): a decline leaves every
+    /// record unreadable, and answering with them missing would read the
+    /// decline as an empty listing, which a resource decline never is. The
     /// listing's bytes are held once in a shared buffer, judged by the one
     /// bound `authenticate_record` reads.
-    pub(super) fn read(beef: Option<Vec<u8>>, budget: &BeefParseBudget) -> Option<Self> {
-        let bytes = registry_beef(beef).ok()?;
-        let beef = Error::read_or_skip(Beef::from_binary_with_parse_budget(&bytes, budget))?;
-        Some(Self { bytes, beef })
+    pub(super) fn read(beef: Option<Vec<u8>>, budget: &BeefParseBudget) -> Result<Option<Self>> {
+        let Ok(bytes) = registry_beef(beef) else {
+            return Ok(None);
+        };
+        Error::surface_decline(Beef::from_binary_with_parse_budget(&bytes, budget))
+            .map(|beef| beef.map(|beef| Self { bytes, beef }))
     }
 
     /// One listed output re-derived from the listing's BEEF, as

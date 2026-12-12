@@ -262,19 +262,13 @@ impl LookupResolver {
                     self.merge_list(answer, &mut seen_outputs, &mut all_outputs)
                         .await;
                 }
-                // A resource limit is neutral: nothing recorded for the
-                // host (`:2415`, `:1764-1767`, #775); a rejection of this
-                // request's form is neutral too, the host counted as
-                // rejecting it (`:1602-1613`, #1070). A parse-budget decline
-                // (the default facilitator names it `beefParseBudget` as an
-                // `OverlayResourceLimit`; an injected facilitator may answer
-                // `BeefResourceLimit`) is local policy, neutral too
-                // (bsv-rs#1390).
-                Err(
-                    Error::OverlayResourceLimit(_)
-                    | Error::OverlayLookupRejected(_)
-                    | Error::BeefResourceLimit(_),
-                ) => {}
+                // Neutral for the host, nothing recorded: a decline, whose
+                // limit is local policy (`:2415`, `:1764-1767`, #775), kept by
+                // `is_decline` so the per-element `BeefElementResourceLimit` a
+                // caller's own facilitator may answer joins the two already
+                // neutral (bsv-rs#1390); and a rejection of the request's form,
+                // the host only saying no (`:1602-1613`, #1070).
+                Err(e) if e.is_decline() || matches!(e, Error::OverlayLookupRejected(_)) => {}
                 Err(e) => {
                     self.reputation_tracker
                         .record_failure(&host, Some(&e.to_string()));

@@ -517,9 +517,11 @@ mod registry {
     /// `list_own_registry_entries` reads the listing's BEEF under the
     /// client's configured budget: a basket token the reference signed
     /// (`vectors/registry_unlocking_548.json`), at output 0 of a
-    /// disproportionate BEEF, is listed under an unbounded budget and not
-    /// under a budget below the BEEF's overhead. RED if the door passes an
-    /// unbounded budget.
+    /// disproportionate BEEF, is listed under an unbounded budget and, under
+    /// a budget below the BEEF's overhead, surfaces the parse-budget decline
+    /// as the listing's error (never an empty listing), since the one
+    /// aggregated BEEF carries every record's token. RED if the door passes
+    /// an unbounded budget or reads the decline as an empty answer.
     #[tokio::test]
     async fn the_listing_door_reads_under_the_configured_budget_1390() {
         let vector: serde_json::Value =
@@ -556,11 +558,11 @@ mod registry {
         assert_eq!(open.len(), 1, "an unbounded budget lists the token");
         let bounded = client(listing(), low())
             .list_own_registry_entries(DefinitionType::Basket)
-            .await
-            .unwrap();
+            .await;
         assert!(
-            bounded.is_empty(),
-            "a budget below the BEEF's overhead lists nothing"
+            bounded.as_ref().is_err_and(is_decline),
+            "a budget below the BEEF's overhead surfaces the decline, never an empty listing: {:?}",
+            bounded.as_ref().err()
         );
     }
 }

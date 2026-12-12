@@ -451,20 +451,23 @@ async fn the_resolver_memo_reads_an_output_under_its_configured_budget_1390() {
 
 // ===========================================================================
 // 3b. A parse-budget decline is reputation-neutral at the query and discovery
-//     paths (bsv-rs#1390). An injected facilitator that answers a
-//     `BeefResourceLimit` (the form a caller's own facilitator may return)
-//     records no host failure at `query` and no tracker failure at
-//     `find_competent_hosts`, as the two sibling resource limits already were.
-//     The host and tracker URLs carry a random suffix so the process-global
-//     reputation tracker's entry for them is this test's alone; no test in this
-//     binary resets the tracker, so a never-recorded host stays unrecorded. RED
-//     if either neutral arm drops the `BeefResourceLimit` variant (the host or
-//     tracker is recorded as a failure, so its snapshot is `Some`).
+//     paths (bsv-rs#1390). An injected facilitator that answers a parse-budget
+//     decline (the form a caller's own facilitator may return) records no host
+//     failure at `query` and no tracker failure at `find_competent_hosts`, as
+//     the two sibling resource limits already were. Both budget-decline
+//     variants are driven: the fixed `BeefResourceLimit` and the per-element
+//     `BeefElementResourceLimit` the proportional budget answers. The host and
+//     tracker URLs carry a random suffix so the process-global reputation
+//     tracker's entry for them is this test's alone; no test in this binary
+//     resets the tracker, so a never-recorded host stays unrecorded. RED if
+//     either neutral arm keys on an explicit variant list rather than
+//     `Error::is_decline`, so the per-element variant falls through to a
+//     recorded failure (its snapshot is `Some`).
 // ===========================================================================
 
-/// A facilitator that answers every lookup with a parse-budget decline, the
-/// form a caller's own injected facilitator may return.
-struct DeclineHost;
+/// A facilitator that answers every lookup with a given parse-budget decline,
+/// the form a caller's own injected facilitator may return.
+struct DeclineHost(Error);
 
 #[async_trait]
 impl OverlayLookupFacilitator for DeclineHost {
@@ -474,61 +477,67 @@ impl OverlayLookupFacilitator for DeclineHost {
         _question: &LookupQuestion,
         _timeout_ms: Option<u64>,
     ) -> Result<LookupAnswer> {
-        Err(Error::BeefResourceLimit("beefParseBudget".to_string()))
+        Err(self.0.clone())
     }
 }
 
 #[tokio::test]
 async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_1390() {
     use bsv_rs::overlay::get_overlay_host_reputation_tracker;
-    let suffix: String = PrivateKey::random().public_key().to_compressed().to_vec()[..8]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
     let tracker = get_overlay_host_reputation_tracker();
 
-    // The query path: a single configured host, the facilitator declines.
-    let host = format!("https://arm-q-{suffix}.example:8080");
-    let service = "ls_arm_query_1390";
-    let overrides: std::collections::HashMap<String, Vec<String>> =
-        std::iter::once((service.to_string(), vec![host.clone()])).collect();
-    let query_resolver = LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_network_preset(NetworkPreset::Mainnet)
-            .with_facilitator(Some(
-                Arc::new(DeclineHost) as Arc<dyn OverlayLookupFacilitator>
-            ))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(overrides)),
-    )
-    .expect("a resolver");
-    let question = LookupQuestion::new(service, serde_json::json!({}));
-    let _ = query_resolver.query(&question, Some(5000)).await;
-    assert!(
-        tracker.snapshot(&host).is_none(),
-        "a BeefResourceLimit decline records no host failure at query: {:?}",
-        tracker.snapshot(&host),
-    );
+    for decline in [
+        Error::BeefResourceLimit("beefParseBudget".to_string()),
+        Error::BeefElementResourceLimit("beefParseBudget".to_string()),
+    ] {
+        let suffix: String = PrivateKey::random().public_key().to_compressed().to_vec()[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
 
-    // The discovery path: a single SLAP tracker, the facilitator declines.
-    let slap = format!("https://arm-d-{suffix}.example:8080");
-    let discovery_resolver = LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_network_preset(NetworkPreset::Mainnet)
-            .with_facilitator(Some(
-                Arc::new(DeclineHost) as Arc<dyn OverlayLookupFacilitator>
-            ))
-            .with_slap_trackers(Some(vec![slap.clone()])),
-    )
-    .expect("a resolver");
-    let _ = discovery_resolver
-        .find_competent_hosts("ls_arm_disc_1390")
-        .await;
-    assert!(
-        tracker.snapshot(&slap).is_none(),
-        "a BeefResourceLimit decline records no tracker failure at discovery: {:?}",
-        tracker.snapshot(&slap),
-    );
+        // The query path: a single configured host, the facilitator declines.
+        let host = format!("https://arm-q-{suffix}.example:8080");
+        let service = "ls_arm_query_1390";
+        let overrides: std::collections::HashMap<String, Vec<String>> =
+            std::iter::once((service.to_string(), vec![host.clone()])).collect();
+        let query_resolver = LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_network_preset(NetworkPreset::Mainnet)
+                .with_facilitator(Some(
+                    Arc::new(DeclineHost(decline.clone())) as Arc<dyn OverlayLookupFacilitator>
+                ))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(overrides)),
+        )
+        .expect("a resolver");
+        let question = LookupQuestion::new(service, serde_json::json!({}));
+        let _ = query_resolver.query(&question, Some(5000)).await;
+        assert!(
+            tracker.snapshot(&host).is_none(),
+            "a {decline:?} decline records no host failure at query: {:?}",
+            tracker.snapshot(&host),
+        );
+
+        // The discovery path: a single SLAP tracker, the facilitator declines.
+        let slap = format!("https://arm-d-{suffix}.example:8080");
+        let discovery_resolver = LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_network_preset(NetworkPreset::Mainnet)
+                .with_facilitator(Some(
+                    Arc::new(DeclineHost(decline.clone())) as Arc<dyn OverlayLookupFacilitator>
+                ))
+                .with_slap_trackers(Some(vec![slap.clone()])),
+        )
+        .expect("a resolver");
+        let _ = discovery_resolver
+            .find_competent_hosts("ls_arm_disc_1390")
+            .await;
+        assert!(
+            tracker.snapshot(&slap).is_none(),
+            "a {decline:?} decline records no tracker failure at discovery: {:?}",
+            tracker.snapshot(&slap),
+        );
+    }
 }
 
 // ===========================================================================

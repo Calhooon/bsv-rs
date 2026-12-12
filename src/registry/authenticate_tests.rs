@@ -82,15 +82,17 @@ fn authenticate_record_reads_under_its_parse_budget_1390() {
     );
 }
 
-/// `ListedBeef::read`, the listed-record authentication's per-output BEEF read,
-/// drops an output it cannot parse within the configured parse budget
-/// (bsv-rs#1390): a disproportionate listed BEEF is read under an unbounded
-/// budget and dropped (the skip the listing's contract makes) under a budget
-/// below its per-element overhead; an honest BEEF is read under either. RED
-/// without the budget at the read (the plain `Beef::from_binary`, which reads
-/// it whatever the budget).
+/// `ListedBeef::read` reads the one aggregated BEEF shared by every record
+/// the listing yields, so a parse-budget decline reading it is the listing's
+/// error, surfaced, never read as an empty listing (bsv-rs#1390,
+/// `Error::surface_decline`): a disproportionate listed BEEF is read under an
+/// unbounded budget, and under a budget below its overhead the decline is
+/// surfaced for a per-parse (`Error::BeefResourceLimit`) and a per-element
+/// (`Error::BeefElementResourceLimit`) budget both; an honest BEEF is read
+/// under either. RED without the surfacing (the read dropped the decline to
+/// `None`, which the listing read as the whole answer missing).
 #[test]
-fn listed_beef_read_drops_an_output_over_its_parse_budget_1390() {
+fn listed_beef_read_surfaces_a_parse_budget_decline_1390() {
     use crate::script::LockingScript;
     use crate::transaction::{Transaction, TransactionInput, TransactionOutput};
 
@@ -111,17 +113,32 @@ fn listed_beef_read_drops_an_output_over_its_parse_budget_1390() {
         beef.merge_raw_tx(tx.to_binary(), None).unwrap();
         beef.to_binary().unwrap()
     }
-    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
     assert!(
-        ListedBeef::read(Some(beef(4000)), &BeefParseBudget::unbounded()).is_some(),
+        matches!(
+            ListedBeef::read(Some(beef(4000)), &BeefParseBudget::unbounded()),
+            Ok(Some(_))
+        ),
         "an unbounded budget reads the disproportionate listed BEEF"
     );
+    for low in [
+        BeefParseBudget::per_parse_bytes(Some(4 * 1024)),
+        BeefParseBudget::per_element_overhead_multiple(0),
+    ] {
+        let surfaced = ListedBeef::read(Some(beef(4000)), &low);
+        assert!(
+            matches!(&surfaced, Err(e) if e.is_decline()),
+            "a budget below the BEEF's overhead surfaces the decline, never an empty listing: {:?}",
+            surfaced.as_ref().err()
+        );
+    }
     assert!(
-        ListedBeef::read(Some(beef(4000)), &low).is_none(),
-        "a budget below the BEEF's per-element overhead drops the listed output"
-    );
-    assert!(
-        ListedBeef::read(Some(beef(0)), &low).is_some(),
+        matches!(
+            ListedBeef::read(
+                Some(beef(0)),
+                &BeefParseBudget::per_parse_bytes(Some(4 * 1024))
+            ),
+            Ok(Some(_))
+        ),
         "an honest listed BEEF is read under the low budget too"
     );
 }
