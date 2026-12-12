@@ -17,7 +17,8 @@
 
 use std::sync::Arc;
 
-use crate::script::evaluation_error::{ExecutionContext, ScriptResourceLimit};
+use crate::script::chunk_budget::WalkStop;
+use crate::script::evaluation_error::ExecutionContext;
 use crate::script::op::OP_16;
 use crate::script::{Script, ScriptChunk};
 
@@ -95,31 +96,38 @@ pub(super) fn select_program_forced(script: Script, force_bytes: bool) -> Progra
 /// instruction, so `attempted` and `limit` equal `chunks_within`'s crossing
 /// values (the equivalence property pins the instruction count to the chunk
 /// count). Returns the header memory charged, or the decline. No allocation,
-/// no chunk built.
+/// no chunk built. A walk that takes more reads than the script has bytes is
+/// stopped ([`WalkStop::Stalled`]), which no script can cause.
 #[cfg(feature = "a8-read-in-place")]
 pub(super) fn charge_bytes_headers(
     bytes: &[u8],
     unit: usize,
     budget: usize,
-) -> Result<usize, ScriptResourceLimit> {
+) -> Result<usize, WalkStop> {
+    use crate::primitives::saturating_usize;
+    use crate::script::chunk_budget::{walk_ceiling, walk_stop};
     use crate::script::cursor::next_op;
-    use crate::script::evaluation_error::ScriptResource;
-    let mut header_mem = 0usize;
+    use crate::script::evaluation_error::{ScriptResource, ScriptResourceLimit};
+    let mut header_mem = 0u64;
     let mut pos = 0usize;
     let mut depth = 0i32;
+    // The walk ends: its reads are charged against the script's length too,
+    // in `u64`, so the bound holds on a 32-bit target too.
+    let ceiling = walk_ceiling(bytes.len(), unit, budget);
     while let Some(op) = next_op(bytes, pos, &mut depth) {
-        header_mem = header_mem.saturating_add(unit);
-        if header_mem > budget {
-            return Err(ScriptResourceLimit {
+        header_mem = header_mem.saturating_add(unit as u64);
+        if header_mem > ceiling {
+            let limit = ScriptResourceLimit {
                 resource: ScriptResource::ElementSize,
-                limit: budget as u64,
-                attempted: header_mem as u64,
+                limit: ceiling,
+                attempted: header_mem,
                 work_spent: None,
-            });
+            };
+            return Err(walk_stop(limit, budget, bytes.len()));
         }
         pos = op.next;
     }
-    Ok(header_mem)
+    Ok(saturating_usize(header_mem))
 }
 
 /// What one program's chunk-header charge produced: the parsed chunks and the
@@ -140,7 +148,7 @@ pub(super) fn charge_program(
     program: &Program,
     budget: usize,
     unit: usize,
-) -> Result<(usize, Parsed), ScriptResourceLimit> {
+) -> Result<(usize, Parsed), WalkStop> {
     match program {
         Program::Chunks { script, .. } => {
             let parsed = script.chunks_within(budget)?;
@@ -178,7 +186,29 @@ pub(super) enum ActiveHandle {
     Bytes(Arc<Vec<u8>>),
 }
 
+impl Program {
+    /// The most instructions this program can hold: the length of its chunk
+    /// list, or of its bytes, each instruction read in place being a byte at
+    /// least.
+    fn most_instructions(&self) -> usize {
+        match self {
+            Program::Chunks { chunks, .. } => chunks.len(),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => bytes.len(),
+        }
+    }
+}
+
 impl Spend {
+    /// The most steps a run of this `Spend` can take: the most instructions its
+    /// unlocking script can hold and the most its locking script can
+    /// (`Spend::count_step` has the law).
+    pub(super) fn step_bound(&self) -> usize {
+        self.unlocking_program
+            .most_instructions()
+            .saturating_add(self.locking_program.most_instructions())
+    }
+
     /// The program for the active context.
     fn active_program(&self) -> &Program {
         match self.context {
@@ -346,8 +376,9 @@ impl Spend {
 /// ahead of each run, with the program's name and `the program did not end`
 /// when a twin of the run passes the bound of a script's steps (one for each
 /// byte of the two scripts) or takes a step that leaves its position where it
-/// was: `validate`'s loop has no bound of its own, so the twin is what refuses
-/// a program that would not end. The `Chunks` oracle's lists are parsed once
+/// was: the twin refuses a program that would not end, by its name, before
+/// `validate` runs it (whose own count, `Spend::count_step`, ends such a run
+/// in the interpreter's words). The `Chunks` oracle's lists are parsed once
 /// for each budget and shared by its runs.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
 #[doc(hidden)]

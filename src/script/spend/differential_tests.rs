@@ -222,9 +222,9 @@ fn a_spend_put_back_at_its_opening_instruction_is_refused_at_its_second_step() {
     }
 }
 
-/// The oracle's `Spend` is the chunk path's own: the same lists, index and
-/// decline as a `Spend` the chunk path builds, under a budget that holds
-/// and at a truncated push.
+/// The oracle's `Spend` is the chunk path's own: the same lists, index,
+/// decline and bound of its steps as a `Spend` the chunk path builds, under
+/// a budget that holds and at a truncated push.
 #[test]
 fn the_oracle_gives_each_run_what_the_chunk_path_builds() {
     for (u, l, chunks, truncated) in [
@@ -241,7 +241,8 @@ fn the_oracle_gives_each_run_what_the_chunk_path_builds() {
         assert_eq!(held(&shared.locking_program), held(&built.locking_program));
         assert_eq!(held(&shared.locking_program).0.len(), chunks);
         assert_eq!(held(&shared.locking_program).1, truncated);
-        assert_eq!(shared.resource_declined, built.resource_declined);
+        assert_eq!(shared.construction_stop, built.construction_stop);
+        assert_eq!(shared.steps_left, built.steps_left);
         assert_eq!(shared.unlocking_bytes(), u);
         assert_eq!(shared.locking_bytes(), l);
         assert!(!shared.locking_is_bytes_program());

@@ -132,8 +132,8 @@ impl Script {
         // `is_push_only()` answer for every script exactly what they answered
         // before. A caller that wants a bound uses `chunks_bounded` (or a
         // decoder, or a `Spend` budget), which declines and never shortens.
-        // With no budget the walk stops only where the allocator refuses a
-        // reservation, which is the same abort an infallible `Vec::push` makes.
+        // With no budget the walk stops where the allocator refuses a reservation,
+        // the abort an infallible `Vec::push` makes, or past a read a byte (#601).
         match super::chunk_budget::parse_chunks_within(bytes, fold, usize::MAX) {
             (chunks, None) => chunks,
             (_, Some(_)) => {
@@ -158,7 +158,7 @@ impl Script {
     pub(crate) fn chunks_within(
         &self,
         header_budget: usize,
-    ) -> std::result::Result<Vec<ScriptChunk>, ScriptResourceLimit> {
+    ) -> std::result::Result<Vec<ScriptChunk>, super::chunk_budget::WalkStop> {
         let unit = core::mem::size_of::<ScriptChunk>();
         let limit = |attempted: usize| ScriptResourceLimit {
             resource: ScriptResource::ElementSize,
@@ -169,20 +169,20 @@ impl Script {
         let chunks = self.cache.chunks_within(header_budget)?;
         let header_mem = chunks.len().saturating_mul(unit);
         if header_mem > header_budget {
-            return Err(limit(header_mem));
+            return Err(super::chunk_budget::WalkStop::Limit(limit(header_mem)));
         }
         // The returned copy's allocations are fallible too: a chunk whose field
         // is large by rule is copied through `try_reserve_exact`, so an
         // allocator refusal on the copy is a decline in the resource class.
         let mut out: Vec<ScriptChunk> = Vec::new();
         out.try_reserve_exact(chunks.len())
-            .map_err(|_| limit(header_mem))?;
+            .map_err(|_| super::chunk_budget::WalkStop::Limit(limit(header_mem)))?;
         for chunk in chunks {
             let data = match &chunk.data {
                 Some(src) => {
                     let mut copy = Vec::new();
                     copy.try_reserve_exact(src.len())
-                        .map_err(|_| limit(header_mem))?;
+                        .map_err(|_| super::chunk_budget::WalkStop::Limit(limit(header_mem)))?;
                     copy.extend_from_slice(src);
                     Some(copy)
                 }
@@ -199,7 +199,7 @@ impl Script {
     /// class a caller never reads as invalid.
     pub(crate) fn chunks_checked(&self) -> Result<Vec<ScriptChunk>> {
         self.chunks_within(DEFAULT_CHUNK_HEADER_LIMIT)
-            .map_err(crate::Error::ScriptResourceLimit)
+            .map_err(super::chunk_budget::WalkStop::into_error)
     }
 
     /// The script's own bytes when they are its source, moved out with no copy
@@ -424,7 +424,7 @@ impl Script {
     /// the chunk headers would exceed `limit`, or the allocator refuses them.
     pub fn chunks_bounded(&self, limit: Option<usize>) -> Result<Vec<ScriptChunk>> {
         self.chunks_within(limit.unwrap_or(usize::MAX))
-            .map_err(crate::Error::ScriptResourceLimit)
+            .map_err(super::chunk_budget::WalkStop::into_error)
     }
 
     /// Returns the number of chunks in this script.

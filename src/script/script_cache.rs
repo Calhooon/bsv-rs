@@ -21,8 +21,7 @@ use std::sync::OnceLock;
 
 use super::{serialize_chunks, Script};
 use crate::primitives::to_hex;
-use crate::script::chunk_budget::parse_chunks_within;
-use crate::script::evaluation_error::ScriptResourceLimit;
+use crate::script::chunk_budget::{parse_chunks_within, WalkStop};
 use crate::script::ScriptChunk;
 
 /// The chunks and their two serializations. Built only from chunks or from
@@ -72,17 +71,14 @@ impl Cache {
     /// bytes walked under the budget, a decline before the push that would
     /// pass it filling nothing, a whole walk filling the cache with the
     /// chunks [`Cache::chunks`] would have parsed.
-    pub(super) fn chunks_within(
-        &self,
-        header_budget: usize,
-    ) -> Result<&[ScriptChunk], ScriptResourceLimit> {
+    pub(super) fn chunks_within(&self, header_budget: usize) -> Result<&[ScriptChunk], WalkStop> {
         if let Some(held) = self.chunks.get() {
             return Ok(held);
         }
         let bytes = self.raw.get().map_or(&[][..], Vec::as_slice);
         match parse_chunks_within(bytes, true, header_budget) {
             (walked, None) => Ok(self.chunks.get_or_init(|| walked)),
-            (_partial, Some(limit)) => Err(limit),
+            (_partial, Some(stop)) => Err(stop),
         }
     }
 

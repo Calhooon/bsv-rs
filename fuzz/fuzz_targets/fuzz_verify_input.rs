@@ -87,7 +87,16 @@ fn amounts_made_safe(bytes: &[u8]) -> Vec<u8> {
 fn check_refusal(answer: &Result<bsv_rs::transaction::InputVerified, InputRefusal>) {
     match answer {
         Err(InputRefusal::Declined(error)) => assert!(error.resource_limit.is_some()),
-        Err(InputRefusal::Invalid(error)) => assert!(error.resource_limit.is_none()),
+        Err(InputRefusal::Invalid(error)) => {
+            assert!(error.resource_limit.is_none());
+            // No input reaches the interpreter's own bound on its steps or on
+            // a walk of its scripts (#601).
+            assert!(
+                !error.message.contains("a defect of the interpreter"),
+                "an input reached the interpreter's own bound: {}",
+                error.message
+            );
+        }
         _ => {}
     }
 }

@@ -270,7 +270,7 @@ impl PushDrop {
         let chunks = script
             .as_script()
             .chunks_within(limit.unwrap_or(usize::MAX))
-            .map_err(crate::Error::ScriptResourceLimit)?;
+            .map_err(crate::script::chunk_budget::WalkStop::into_error)?;
         Self::decode_from_chunks(&chunks)
     }
 

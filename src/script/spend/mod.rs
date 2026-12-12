@@ -364,8 +364,11 @@ pub struct Spend {
     /// (`program::read_in_place_agree_for_test`); no part of the evaluation.
     #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
     step_marker: u64,
-    // A chunk decline at construction (`materialise`), reported first.
-    resource_declined: Option<super::evaluation_error::ScriptResourceLimit>,
+    // A chunk decline at construction (`materialise`), reported first; or a
+    // walk of a script that stalled there, which no script can cause.
+    construction_stop: Option<super::chunk_budget::WalkStop>,
+    // The steps this run may still take (`Spend::count_step`).
+    steps_left: usize,
 }
 
 impl Spend {
@@ -499,7 +502,8 @@ impl Spend {
             bytes_jumped: false,
             #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
             step_marker: 0,
-            resource_declined: None,
+            construction_stop: None,
+            steps_left: 0,
         };
         // Each program's chunk-header charge under the budget in force
         // (`limits.rs`): the `Chunks` program parses, the `Bytes` program walks.
@@ -529,6 +533,7 @@ impl Spend {
         self.node_mem = 0;
         self.work_spent = 0;
         self.work_declined = None;
+        self.steps_left = self.step_bound();
     }
 
     /// Validates the spend by executing both scripts.
@@ -538,8 +543,8 @@ impl Spend {
     /// `Ok(true)` if the spend is valid, or an error describing why validation failed.
     pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
         // A chunk decline at construction: a resource limit, never a verdict.
-        if let Some(limit) = self.resource_declined {
-            return Err(self.resource_declined_error(limit));
+        if let Some(stop) = self.construction_stop {
+            return Err(self.construction_error(stop));
         }
         // A word this interpreter cannot honor, or one the reference refuses
         // (`SCRIPT_ERR_INVALID_FLAGS`, interpreter.cpp:2312-2313, 2436-2437).
@@ -557,7 +562,8 @@ impl Spend {
             ));
         }
 
-        // Execute both scripts
+        // Execute both scripts. The loop ends: `step` counts itself against
+        // the most steps the two scripts allow (`Spend::count_step`).
         while self.step()? {
             // Continue until script ends
             if self.context == ExecutionContext::LockingScript && self.at_script_end() {

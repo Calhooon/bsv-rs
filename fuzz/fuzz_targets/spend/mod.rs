@@ -199,6 +199,15 @@ pub fn evaluate(
     drop(spend);
     Counting::settle();
     ARMED.store(false, Ordering::Relaxed);
+    // No input reaches the interpreter's own bound on its steps or on a walk
+    // of its scripts (#601): either would be a defect of the interpreter.
+    if let Err(error) = &verdict {
+        assert!(
+            !error.message.contains("a defect of the interpreter"),
+            "an input reached the interpreter's own bound: {}",
+            error.message
+        );
+    }
     drop(verdict);
 
     let input = unlocking.len() + locking.len();
