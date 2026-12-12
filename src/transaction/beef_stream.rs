@@ -567,6 +567,16 @@ struct TxEntry {
     proof_set_aside: bool,
 }
 
+/// The heap one entry of the structure-check index's transaction map
+/// ([`BeefIndex::txs`]) occupies: one hashbrown slot of a txid key and a
+/// [`TxEntry`] value. The parse-side budget
+/// ([`BeefParseBudget`](crate::transaction::BeefParseBudget)) charges this per
+/// transaction it admits, a long-lived term that grows with the total of
+/// transactions the index holds; it is read there, so a growth in `TxEntry` that
+/// this size does not track is caught by that module's `const` assertion.
+/// `size_of` is evaluated for the build target.
+pub(crate) const INDEX_TX_ENTRY_HEAP: usize = core::mem::size_of::<(Hash32, TxEntry)>();
+
 /// The unspent outputs of a table.
 fn live_of(outputs: &Option<Box<[Option<Retained>]>>) -> usize {
     outputs

@@ -1,10 +1,12 @@
-//! The opt-in parse-side struct-overhead budget (bsv-rs #1244): with a budget
-//! set, a parse whose per-element struct overhead would cross it is refused
-//! before the allocation, in a resource class of its own; with nothing set every
-//! door reads a valid bundle of any size, exactly as the plain door does. The
-//! budget is on the per-element struct overhead a parse adds, not a script's own
-//! bytes, so a budget below an input's own size still admits a large
-//! single-script output.
+//! The opt-in parse budget (bsv-rs #1244): with a fixed or shared budget set, a
+//! parse whose retained heap would cross it is refused before the allocation, in
+//! a resource class of its own; with nothing set every door reads a valid bundle
+//! of any size, exactly as the plain door does. The fixed and shared forms count
+//! the whole heap an admitted parse keeps alive -- the parsed structs, the
+//! cached input-txid lists at their growth slot, the structure index rows and
+//! the copies of each transaction's own bytes the reader retains -- so a cap
+//! below a large single-script transaction's retained heap refuses it, and a cap
+//! above it admits it.
 //!
 //! Every fixture is built by this crate's own writers.
 #![cfg(feature = "transaction")]
@@ -75,6 +77,24 @@ fn valid_bump_bytes() -> Vec<u8> {
         .unwrap()
 }
 
+/// A BEEF of `n` distinct single-leaf coinbase BUMPs and no transactions, built
+/// by this crate's own BUMP writer and `Beef::to_binary`: a bundle whose heap is
+/// dominated by what the structure-check index keeps for the whole parse (one
+/// row per BUMP and one per level-0 hash it proves), not by what any one BUMP
+/// holds. Each BUMP is at a distinct height so none is folded away.
+fn many_bump_beef(n: u32) -> Vec<u8> {
+    let mut beef = Beef::new();
+    for h in 1..=n {
+        let mut txb = [0u8; 32];
+        txb[..4].copy_from_slice(&h.to_le_bytes());
+        beef.merge_bump(MerklePath::from_coinbase_txid(
+            bsv_rs::transaction::Txid::from_wire_bytes(txb),
+            h,
+        ));
+    }
+    beef.to_binary().unwrap()
+}
+
 const MODEST_CAP: u64 = 64 * 1024;
 
 /// A bundle of many tiny outputs is refused under a modest cap, in the resource
@@ -87,6 +107,46 @@ fn a_tiny_element_bundle_is_refused_under_a_modest_cap_1244() {
     assert!(
         is_resource_limit(&refused),
         "a bundle of many tiny outputs is refused under a modest cap"
+    );
+}
+
+/// A bundle of many distinct single-leaf BUMPs is refused under a cap that sits
+/// above the whole bundle's leaves yet below the long-lived rows the
+/// structure-check index keeps for the parse, in the resource class of its own,
+/// before the reader builds the BUMPs (bsv-rs #1609). Each such BUMP keeps far
+/// more in the index (its root rows and its proven-hash slot) than its one leaf
+/// holds, so a budget that counted a BUMP's leaves alone admits this bundle at
+/// this cap, where the charge that counts the index rows refuses it: this is RED
+/// on a charge that leaves the index rows out and GREEN once it counts them.
+#[test]
+fn a_many_bump_bundle_is_refused_for_its_index_overhead_1609() {
+    let n = 2_000u32;
+    let bytes = many_bump_beef(n);
+    // A cap several times the bundle's leaf-only charge (a single-leaf coinbase
+    // path holds a few dozen bytes per BUMP) yet well below the index rows the
+    // parse keeps for two thousand of them, so only a charge that counts those
+    // rows crosses it.
+    let cap = 256 * 1024;
+    let budget = BeefParseBudget::per_parse_bytes(Some(cap));
+    let refused = Beef::from_binary_with_parse_budget(&bytes, &budget);
+    assert!(
+        is_resource_limit(&refused),
+        "a many-BUMP bundle is refused for the index overhead the whole parse keeps"
+    );
+    assert!(
+        matches!(refused, Err(ref e) if e.is_decline()),
+        "the refusal is a resource decline, never an invalid or absent BEEF"
+    );
+    // The same bundle is a valid BEEF and is admitted once the cap covers the
+    // index overhead the parse keeps: the bound is honest, not merely stricter.
+    assert!(
+        Beef::from_binary(&bytes).is_ok(),
+        "the bundle is a valid BEEF"
+    );
+    let generous = BeefParseBudget::per_parse_bytes(Some(64 * 1024 * 1024));
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &generous).is_ok(),
+        "a cap above the index overhead admits the same bundle"
     );
 }
 
@@ -107,20 +167,30 @@ fn the_same_bundle_is_admitted_with_no_cap_set_1244() {
     );
 }
 
-/// A single large-script output is admitted under a cap far below its own bytes:
-/// the budget counts the one output's struct overhead, not the script's bytes.
+/// A single large-script transaction is refused under a cap below the heap it
+/// retains and admitted under a cap above it: the budget counts the copies of the
+/// transaction's own bytes the reader keeps, a script's bytes among them.
 #[test]
-fn a_large_script_output_is_admitted_under_a_cap_below_its_bytes_1244() {
+fn a_large_script_transaction_is_bounded_by_its_retained_heap_1609() {
     let script_bytes = 512 * 1024;
     let bytes = large_script_beef(script_bytes);
     assert!(
         bytes.len() > 2 * (MODEST_CAP as usize),
-        "the fixture's bytes are well above the cap"
+        "the fixture's bytes are well above the modest cap"
     );
-    let budget = BeefParseBudget::per_parse_bytes(Some(MODEST_CAP));
+    let modest = BeefParseBudget::per_parse_bytes(Some(MODEST_CAP));
     assert!(
-        Beef::from_binary_with_parse_budget(&bytes, &budget).is_ok(),
-        "a large single-script output is admitted under a cap below its bytes"
+        is_resource_limit(&Beef::from_binary_with_parse_budget(&bytes, &modest)),
+        "a cap below the retained heap refuses the large-script transaction"
+    );
+    let generous = BeefParseBudget::per_parse_bytes(Some(16 * 1024 * 1024));
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &generous).is_ok(),
+        "a cap above the retained heap admits it"
+    );
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &BeefParseBudget::unbounded()).is_ok(),
+        "the unbounded budget admits it, exactly as the plain door does"
     );
 }
 

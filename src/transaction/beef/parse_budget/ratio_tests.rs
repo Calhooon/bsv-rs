@@ -134,7 +134,11 @@ fn shape_bump(shape: BumpShape, h: u32) -> Vec<u8> {
 /// one under refuses it.
 fn tx_figure(bytes: &[u8]) -> u64 {
     let mut r = crate::primitives::Reader::new(bytes);
-    let overhead = scan_one_tx(&mut r).unwrap();
+    // The proportional form judges the per-element overhead the scan's input and
+    // output counts imply ([`tx_entry_heap`]), not the committed heap the fixed
+    // and shared forms accumulate.
+    let (n_in, n_out) = scan_one_tx(&mut r).unwrap();
+    let overhead = tx_entry_heap(n_in, n_out);
     let k = ceil_div(overhead, bytes.len() as u64);
     let at = Transaction::from_binary_with_parse_budget(
         bytes,
@@ -156,7 +160,7 @@ fn tx_figure(bytes: &[u8]) -> u64 {
 /// A BUMP's figure, held at the merkle-path door the same way.
 fn bump_figure(bytes: &[u8]) -> u64 {
     let mut r = crate::primitives::Reader::new(bytes);
-    let leaves = scan_one_bump(&mut r).unwrap();
+    let leaves = scan_one_bump(&mut r).unwrap().0;
     let overhead = leaves * peak_heap_per_leaf();
     let k = ceil_div(overhead, bytes.len() as u64);
     let at = MerklePath::from_binary_with_parse_budget(
@@ -233,7 +237,7 @@ fn every_element_kind_has_its_measured_figure_1293() {
             let mut r = crate::primitives::Reader::new(&bytes);
             let scanned = scan_one_bump(&mut r);
             assert_eq!(
-                scanned.map(|leaves| (leaves, bytes.len() as u64)),
+                scanned.map(|s| (s.0, bytes.len() as u64)),
                 Some(bump_shape(shape, h)),
                 "{shape:?} of {h} levels"
             );
@@ -267,7 +271,7 @@ fn the_worst_shapes_are_admitted_at_the_stated_ceilings_and_refused_under_them_1
         MerklePath::new_unchecked(0, shape_levels(BumpShape::Dense, DEEPEST, tx.txid())).unwrap();
     let bump = path.to_binary().unwrap();
     let mut r = crate::primitives::Reader::new(&bump);
-    let overhead = scan_one_bump(&mut r).unwrap() * peak_heap_per_leaf();
+    let overhead = scan_one_bump(&mut r).unwrap().0 * peak_heap_per_leaf();
     let wire = bump.len() as u64;
     assert_eq!(
         ceil_div(overhead, wire),
@@ -485,7 +489,7 @@ fn no_generated_proof_needs_more_than_the_stated_ceiling_1293() {
                         "the reader admits h {h} n {n} position {position} fill {fill:?}"
                     );
                     let mut r = crate::primitives::Reader::new(&bytes);
-                    let leaves = scan_one_bump(&mut r).unwrap();
+                    let leaves = scan_one_bump(&mut r).unwrap().0;
                     let need = ceil_div(leaves * peak_heap_per_leaf(), bytes.len() as u64);
                     most = most.max(need);
                     assert!(

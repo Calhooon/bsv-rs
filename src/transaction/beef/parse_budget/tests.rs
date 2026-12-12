@@ -24,22 +24,47 @@ fn is_parse_limit(r: &Result<()>) -> bool {
 #[test]
 fn a_cap_declines_at_its_exact_edge() {
     let leaves = 100u64;
-    let want = leaves * peak_heap_per_leaf();
+    let level0 = leaves; // all at level 0, each carrying a hash
+    let want = bump_peak_heap(leaves, level0);
 
     let mut m = BeefParseBudget::per_parse_bytes(Some(want)).meter();
-    assert!(m.charge_bump(leaves, 0).is_ok(), "at the cap: admitted");
+    assert!(
+        m.charge_bump(leaves, level0, 0).is_ok(),
+        "at the cap: admitted"
+    );
 
     let mut m = BeefParseBudget::per_parse_bytes(Some(want - 1)).meter();
-    assert!(is_limit(&m.charge_bump(leaves, 0)), "one under: refused");
+    assert!(
+        is_limit(&m.charge_bump(leaves, level0, 0)),
+        "one under: refused"
+    );
 
     let mut m = BeefParseBudget::per_parse_bytes(Some(want + 1)).meter();
-    assert!(m.charge_bump(leaves, 0).is_ok(), "one over: admitted");
+    assert!(
+        m.charge_bump(leaves, level0, 0).is_ok(),
+        "one over: admitted"
+    );
 
+    // A cap of zero refuses any charge that adds overhead; a BUMP of any shape
+    // adds at least its fixed index rows, so even a zero-leaf BUMP is refused.
     let mut m = BeefParseBudget::per_parse_bytes(Some(0)).meter();
-    assert!(is_limit(&m.charge_bump(leaves, 0)), "zero budget: refused");
+    assert!(
+        is_limit(&m.charge_bump(leaves, level0, 0)),
+        "zero budget: refused"
+    );
+    let mut m = BeefParseBudget::per_parse_bytes(Some(0)).meter();
+    assert!(
+        is_limit(&m.charge_bump(0, 0, 0)),
+        "zero budget, a BUMP's own fixed rows: still refused"
+    );
 
+    // A charge that adds no overhead is admitted at a zero cap (a transaction
+    // entry committed at zero bytes): the boundary at want == budget == 0.
     let mut m = BeefParseBudget::per_parse_bytes(Some(0)).meter();
-    assert!(m.charge_bump(0, 0).is_ok(), "zero budget, empty: admitted");
+    assert!(
+        m.charge_tx(0, 0, 0).is_ok(),
+        "zero budget, no overhead: admitted"
+    );
 }
 
 /// A decline leaves no partial state in a shared pool: the reservation a
@@ -50,7 +75,10 @@ fn a_shared_decline_leaves_no_partial_state() {
     let pool = BeefParseBudget::shared(1024);
     {
         let mut m = pool.meter();
-        assert!(is_limit(&m.charge_bump(1_000, 0)), "over the pool: refused");
+        assert!(
+            is_limit(&m.charge_bump(1_000, 1_000, 0)),
+            "over the pool: refused"
+        );
     }
     assert_eq!(
         pool.remaining(),
@@ -66,11 +94,11 @@ fn the_default_meter_is_unbounded() {
     let mut m = BeefParseBudget::default().meter();
     assert!(m.is_unbounded(), "the default is off");
     assert!(
-        m.charge_bump(u64::MAX, 0).is_ok(),
+        m.charge_bump(u64::MAX, u64::MAX, 0).is_ok(),
         "an unbounded meter refuses nothing"
     );
     assert!(
-        m.charge_tx(u64::MAX, 0).is_ok(),
+        m.charge_tx(u64::MAX, u64::MAX, 0).is_ok(),
         "an unbounded meter refuses nothing"
     );
 }
@@ -83,12 +111,12 @@ fn a_charge_sum_that_would_overflow_saturates_and_stays_refused() {
     let mut m = BeefParseBudget::per_parse_bytes(Some(u64::MAX - 1)).meter();
     // A leaf count whose peak charge alone passes u64::MAX saturates there.
     assert!(
-        is_limit(&m.charge_bump(u64::MAX, 0)),
+        is_limit(&m.charge_bump(u64::MAX, u64::MAX, 0)),
         "a saturating peak charge is refused, not wrapped"
     );
     // A second charge cannot wrap the saturated running sum back under the cap.
     assert!(
-        is_limit(&m.charge_tx(u64::MAX, 0)),
+        is_limit(&m.charge_tx(u64::MAX, u64::MAX, 0)),
         "the saturated sum stays refused"
     );
 }
@@ -111,6 +139,65 @@ fn an_input_is_charged_its_whole_struct_1244() {
     );
 }
 
+/// The committed charge the fixed and shared budgets accumulate counts the
+/// long-lived structures that grow with the TOTAL of elements, not one element's
+/// share (bsv-rs #1609): a transaction's retained entry and its index slot
+/// beyond the proportional per-element overhead, and a BUMP's per-level-0-hash
+/// index row and its own fixed index rows beyond its leaves. Each is strictly
+/// more than the per-element overhead the proportional form judges, so the total
+/// a bundle is charged includes the index that the per-element accounting left
+/// out.
+#[test]
+fn the_committed_charge_counts_the_long_lived_index_terms_1609() {
+    use core::mem::size_of;
+    // A transaction entry's committed heap counts the retained BeefTx wrapper
+    // and the index slot, both absent from the proportional per-element charge.
+    assert!(
+        tx_committed_heap(0, 0, 0) > tx_entry_heap(0, 0),
+        "a transaction's committed heap exceeds its per-element overhead by the \
+         retained entry and the index slot"
+    );
+    assert_eq!(
+        tx_committed_heap(0, 0, 0),
+        RETAINED_VEC_SLOTS * size_of::<BeefTx>() as u64
+            + INDEX_TABLE_SLOTS * INDEX_TX_ENTRY_HEAP as u64,
+        "an entry with no inputs or outputs is charged its retained wrapper and \
+         index slot"
+    );
+    // The committed charge counts the entry's serialized bytes held twice over
+    // (the entry's own raw bytes and the scripts' cached bytes inside its inputs
+    // and outputs): its raw byte span enters at `RETAINED_RAW_COPIES` times, the
+    // term #1609 adds so a script-heavy transaction's real peak stays within the
+    // bound.
+    assert_eq!(
+        tx_committed_heap(1, 0, 1_000) - tx_committed_heap(1, 0, 0),
+        RETAINED_RAW_COPIES * 1_000,
+        "the entry's raw byte span is charged at the twice-over multiple"
+    );
+    // Each input's cached txid is counted at its push-grown doubling slot
+    // (`RETAINED_VEC_SLOTS` per txid), not one, the slot the list grows to.
+    assert_eq!(
+        tx_committed_heap(1, 0, 0) - tx_committed_heap(0, 0, 0),
+        size_of::<TransactionInput>() as u64 + RETAINED_VEC_SLOTS * size_of::<Txid>() as u64,
+        "one input is charged its whole struct and its cached txid's doubling slot"
+    );
+    // A BUMP's committed heap counts a per-level-0-hash index row and the BUMP's
+    // own fixed index rows beyond its leaves' retained structs. Each is a term the
+    // per-leaf accounting omitted, shown by comparison, not by restating the
+    // formula: a BUMP with a hash is charged more than one without (the per-hash
+    // row), and a BUMP with no hash is still charged more than its bare leaves
+    // (the fixed rows that grow with the total of BUMPs).
+    let leaves = 4u64;
+    assert!(
+        bump_committed_heap(leaves, 4) > bump_committed_heap(leaves, 0),
+        "a level-0 hash adds a per-hash index row to the committed heap"
+    );
+    assert!(
+        bump_committed_heap(leaves, 0) > leaves * retained_heap_per_leaf(),
+        "a BUMP's own fixed index rows are charged beyond its leaves' structs"
+    );
+}
+
 /// A proportional budget judges each element by its own wire span, keeps no
 /// running total across elements, and refuses an element whose struct overhead
 /// is disproportionate to its wire size (bsv-rs #1293).
@@ -129,17 +216,22 @@ fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
 
     // A multiple of one admits an element iff its overhead is at most its own
     // wire bytes: the exact edge, refused one wire byte under, admitted one over.
+    // The proportional form judges a BUMP by its leaves alone (its level-0-hash
+    // count, the second argument, bears only on the total the fixed and shared
+    // forms keep), so the level-0 count passed here does not move the verdict.
     let one = BeefParseBudget::per_element_overhead_multiple(1);
     assert!(
-        one.meter().charge_bump(leaves, overhead).is_ok(),
+        one.meter().charge_bump(leaves, leaves, overhead).is_ok(),
         "overhead == wire at 1x: admitted at the edge"
     );
     assert!(
-        is_parse_limit(&one.meter().charge_bump(leaves, overhead - 1)),
+        is_parse_limit(&one.meter().charge_bump(leaves, leaves, overhead - 1)),
         "one wire byte under the edge: refused"
     );
     assert!(
-        one.meter().charge_bump(leaves, overhead + 1).is_ok(),
+        one.meter()
+            .charge_bump(leaves, leaves, overhead + 1)
+            .is_ok(),
         "one wire byte over: admitted"
     );
 
@@ -148,27 +240,29 @@ fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
     let gen = BeefParseBudget::per_element_overhead_multiple(32);
     let wire_bad = overhead / 33; // 32 * wire_bad < overhead for any per-leaf size
     assert!(
-        is_parse_limit(&gen.meter().charge_bump(leaves, wire_bad)),
+        is_parse_limit(&gen.meter().charge_bump(leaves, leaves, wire_bad)),
         "a leaf of too few wire bytes: refused at 32x"
     );
     assert!(
-        gen.meter().charge_bump(leaves, overhead).is_ok(),
+        gen.meter().charge_bump(leaves, leaves, overhead).is_ok(),
         "a well-proportioned BUMP: admitted at 32x"
     );
 
     // Each element is judged alone: no running total, so a large passing entry
-    // does not spend a budget that a later entry draws on.
+    // does not spend a budget that a later entry draws on. The committed heap
+    // (the second argument) is ignored by the proportional form, which weighs
+    // the per-element overhead (the first) against the wire (the third).
     let mut m = gen.meter();
     assert!(
-        m.charge_tx(overhead, overhead).is_ok(),
+        m.charge_tx(overhead, overhead, overhead).is_ok(),
         "a large entry: admitted"
     );
     assert!(
-        m.charge_tx(overhead, overhead).is_ok(),
+        m.charge_tx(overhead, overhead, overhead).is_ok(),
         "a second, judged alone, not against the earlier one: admitted"
     );
     assert!(
-        is_parse_limit(&m.charge_tx(overhead, 1)),
+        is_parse_limit(&m.charge_tx(overhead, overhead, 1)),
         "a disproportionate entry after them: refused on its own wire"
     );
 
@@ -177,7 +271,7 @@ fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
     assert!(
         BeefParseBudget::per_element_overhead_multiple(0)
             .meter()
-            .charge_bump(0, 0)
+            .charge_bump(0, 0, 0)
             .is_ok(),
         "an empty element at a zero multiple: admitted"
     );
@@ -185,7 +279,7 @@ fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
         is_parse_limit(
             &BeefParseBudget::per_element_overhead_multiple(0)
                 .meter()
-                .charge_bump(1, 10)
+                .charge_bump(1, 0, 10)
         ),
         "a zero multiple refuses any element that adds overhead"
     );
@@ -211,11 +305,11 @@ fn a_proportional_charge_saturates_at_the_type_edge_1293() {
     // small allowance that would refuse it).
     let max_mult = BeefParseBudget::per_element_overhead_multiple(u64::MAX);
     assert!(
-        max_mult.meter().charge_bump(u64::MAX, 1).is_ok(),
+        max_mult.meter().charge_bump(u64::MAX, u64::MAX, 1).is_ok(),
         "a saturated allowance admits the largest charge"
     );
     assert!(
-        max_mult.meter().charge_tx(u64::MAX, 1).is_ok(),
+        max_mult.meter().charge_tx(u64::MAX, u64::MAX, 1).is_ok(),
         "the same for a transaction entry"
     );
 
@@ -223,14 +317,14 @@ fn a_proportional_charge_saturates_at_the_type_edge_1293() {
     // refused: the saturation does not wrap back under the allowance.
     let tight = BeefParseBudget::per_element_overhead_multiple(1);
     assert!(
-        is_parse_limit(&tight.meter().charge_bump(u64::MAX, 1_000)),
+        is_parse_limit(&tight.meter().charge_bump(u64::MAX, u64::MAX, 1_000)),
         "a saturated peak stays refused against a finite allowance"
     );
 
     // Allowance and peak both at the type edge: admitted, not refused, since the
     // peak is not strictly greater than the saturated allowance.
     assert!(
-        max_mult.meter().charge_bump(u64::MAX, 2).is_ok(),
+        max_mult.meter().charge_bump(u64::MAX, u64::MAX, 2).is_ok(),
         "a saturated peak at a saturated allowance is admitted at the edge"
     );
 }
@@ -254,11 +348,20 @@ fn decoder_overhead(beef: &Beef) -> u64 {
             let tx = Transaction::from_binary(entry.raw_tx().expect("a raw entry")).expect("parse");
             (tx.inputs().len() as u64, tx.outputs().len() as u64)
         };
-        c = c.saturating_add(tx_entry_heap(n_in, n_out));
+        // The raw byte span the entry's serialized bytes hold, charged twice
+        // over: its serialized transaction, zero for a txid-only entry (the
+        // scan's `tx_bytes`, `BeefTx::serialized_len`).
+        let tx_bytes = entry.serialized_len().unwrap_or(0) as u64;
+        c = c.saturating_add(tx_committed_heap(n_in, n_out, tx_bytes));
     }
     for bump in beef.bumps() {
         let leaves: u64 = bump.path.iter().map(|level| level.len() as u64).sum();
-        c = c.saturating_add(leaves.saturating_mul(retained_heap_per_leaf()));
+        // The hashes the structure-check index keeps: the level-0 leaves that
+        // carry a hash (not the duplicate leaves), the first level the scan reads.
+        let level0_hashes: u64 = bump.path.first().map_or(0, |level| {
+            level.iter().filter(|leaf| !leaf.is_duplicate()).count() as u64
+        });
+        c = c.saturating_add(bump_committed_heap(leaves, level0_hashes));
     }
     c
 }
@@ -368,7 +471,7 @@ fn a_concurrent_shared_draw_bounds_the_pool_1244() {
             s.spawn(move || {
                 let mut meter = pool.meter();
                 started.wait();
-                let ok = meter.charge_tx(want, 0).is_ok();
+                let ok = meter.charge_tx(want, want, 0).is_ok();
                 results.lock().unwrap().push(ok);
                 // Hold the reservation until both have drawn, so neither returns
                 // its slot before the other has tried.
@@ -413,7 +516,7 @@ fn the_scan_counts_a_leaf_offset_at_the_full_varint_width_1457() {
     };
     let bytes = path.to_binary().expect("the writer writes any offset");
     assert_eq!(
-        scan_one_bump(&mut Reader::new(&bytes)),
+        scan_one_bump(&mut Reader::new(&bytes)).map(|s| s.0),
         Some(1),
         "the leaf is counted at the full varint width"
     );
@@ -444,7 +547,7 @@ fn the_scan_counts_leaves_at_every_offset_width_1457() {
         };
         let bytes = path.to_binary().unwrap();
         assert_eq!(
-            scan_one_bump(&mut Reader::new(&bytes)),
+            scan_one_bump(&mut Reader::new(&bytes)).map(|s| s.0),
             Some(1),
             "offset {off} is counted at the full varint width"
         );
