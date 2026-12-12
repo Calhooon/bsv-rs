@@ -34,7 +34,7 @@ broadcasters, trackers and fee policy); the table does not name it, so
 |---|---|---|
 | `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` | |
 | `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` | |
-| `beef_stream`, `beef_stream_memory`, `beef_payment`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
+| `beef_stream`, `beef_stream_memory`, `beef_payment`, `beef_link`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
 | `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |
 | `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use | |
 
@@ -166,6 +166,7 @@ comparison prints the layout it read under its heading.
 |---|---|
 | `beef_stream` | Read an entire 1,000,000-byte or 10,000,000-byte BEEF from a file, with script checks or with `verify_stream_structure` |
 | `beef_payment` | Read one in-memory Atomic BEEF through `StreamVerifier` as a payment check reads it, every unproven input's script run: a payment-sized one or a large payment held under a 600 KiB bound ("The payment rows" below); outside the comparison |
+| `beef_link` | Read one BEEF of 500 small transactions in a chain through `Transaction::from_beef`, the whole-buffer reader and the input linking it drives, each transaction's source attached (#1607); outside the comparison |
 | `merkle_path` | Compute and check 10,000 distinct depth-20 paths against one synthetic block root |
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |

@@ -336,6 +336,14 @@ name = "beef_payment"
 harness = false
 required-features = ["transaction"]
 
+# Transaction::from_beef over a chain of small transactions (#1607): the whole-buffer
+# reader and the input linking it drives; outside tools/bench-compare's inventory,
+# counted by speed-stage1.yml (benches/README.md).
+[[bench]]
+name = "beef_link"
+harness = false
+required-features = ["transaction"]
+
 [[bench]]
 name = "merkle_path"
 harness = false

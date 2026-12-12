@@ -40,6 +40,18 @@ impl Transaction {
         Self::read_exact(bin.to_vec(), None)
     }
 
+    /// [`from_binary`](Self::from_binary) reading and refusing exactly as it
+    /// does: the bytes are exactly one transaction, a byte after the lock time
+    /// or an output amount of 2^53 or more refused in the same words, but
+    /// WITHOUT keeping `bin` as the transaction's cached serialization. For a
+    /// reader that already holds the bytes (the whole-BEEF collect path), so an
+    /// entry does not keep a second whole copy of the serialization it already
+    /// holds beside the parse. The serialization, hex and txid are built from
+    /// the fields on demand and are byte-identical to `bin` (#840).
+    pub(crate) fn from_binary_uncached(bin: &[u8]) -> Result<Self> {
+        Self::from_whole(bin, TRAILING_DATA)
+    }
+
     /// One transaction read from `bin`, a byte after it refused in `words`.
     pub(super) fn from_whole(bin: &[u8], words: &str) -> Result<Self> {
         let mut reader = Reader::new(bin);
@@ -296,5 +308,219 @@ impl Transaction {
             inputs: input_offsets,
             outputs: output_offsets,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script::{LockingScript, UnlockingScript};
+    use crate::transaction::{TransactionInput, TransactionOutput};
+
+    /// A one-input, one-output transaction with a short data-carrier script,
+    /// serialized by this crate's own writer.
+    fn sample_tx_bytes() -> Vec<u8> {
+        let mut tx = Transaction::new();
+        tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+            .unwrap();
+        tx.add_output(TransactionOutput::new(
+            1,
+            LockingScript::from_binary(&[0x6a, 0x02, 0xab, 0xcd]).unwrap(),
+        ))
+        .unwrap();
+        tx.to_binary()
+    }
+
+    /// A transaction built from `inputs` and `outputs` (each output's locking
+    /// script the given bytes), serialized by this crate's own writer.
+    fn tx_bytes(inputs: usize, outputs: &[(u64, &[u8])]) -> Vec<u8> {
+        let mut tx = Transaction::new();
+        for i in 0..inputs {
+            tx.add_input(TransactionInput::new(
+                "11".repeat(32).parse().unwrap(),
+                i as u32,
+            ))
+            .unwrap();
+        }
+        for (satoshis, script) in outputs {
+            tx.add_output(TransactionOutput::new(
+                *satoshis,
+                LockingScript::from_binary(script).unwrap(),
+            ))
+            .unwrap();
+        }
+        tx.to_binary()
+    }
+
+    /// [`Transaction::from_binary_uncached`] reads and refuses exactly as
+    /// [`Transaction::from_binary`] does: the same `Ok`/`Err`, and when `Ok`
+    /// the same serialization, id and hex, differing only in that it keeps no
+    /// cached serialization, so the parse rebuilds byte-identical bytes from
+    /// its fields (#840, #1607). The cases cover a good transaction, a byte
+    /// after the lock time, a lock time cut short, empty bytes, a count varint
+    /// in a wider-than-canonical form, an output amount of 2^53 (both refused,
+    /// #844), and transactions with no inputs and with no outputs (both read
+    /// and rebuilt byte for byte).
+    #[test]
+    fn from_binary_uncached_agrees_with_from_binary_1607() {
+        let good = sample_tx_bytes();
+        let mut trailing = good.clone();
+        trailing.push(0); // a byte after the lock time
+        let mut truncated = good.clone();
+        truncated.pop(); // the lock time cut short
+
+        // The input count (1) sits at offset 4, after the four version bytes;
+        // rewrite it in the three-byte varint form a canonical reader refuses.
+        let mut non_canonical_varint = good.clone();
+        non_canonical_varint.splice(4..5, [0xfd, 0x01, 0x00]);
+        // An output amount of 2^53, which the plain writer writes and both
+        // readers refuse before its script (#844).
+        let amount_past_53 = tx_bytes(1, &[(1u64 << 53, &[0x6a])]);
+        let no_inputs = tx_bytes(0, &[(1, &[0x6a])]);
+        let no_outputs = tx_bytes(1, &[]);
+        let cases: [Vec<u8>; 8] = [
+            good,
+            trailing,
+            truncated,
+            Vec::new(),
+            non_canonical_varint,
+            amount_past_53,
+            no_inputs,
+            no_outputs,
+        ];
+        for bytes in cases {
+            match (
+                Transaction::from_binary(&bytes),
+                Transaction::from_binary_uncached(&bytes),
+            ) {
+                (Ok(cached), Ok(uncached)) => {
+                    assert_eq!(cached.to_binary(), uncached.to_binary());
+                    assert_eq!(cached.id(), uncached.id());
+                    assert_eq!(cached.to_hex(), uncached.to_hex());
+                    assert_eq!(
+                        uncached.to_binary(),
+                        bytes,
+                        "the rebuilt bytes equal the input"
+                    );
+                }
+                (Err(cached), Err(uncached)) => {
+                    assert_eq!(cached, uncached, "the same refusal");
+                }
+                (cached, uncached) => {
+                    panic!("cached {cached:?} and uncached {uncached:?} disagree")
+                }
+            }
+        }
+    }
+
+    /// A transaction of `inputs` inputs, each unlocked by `unlocking` (no
+    /// unlocking script when `None`), and `outputs` outputs, each locked by
+    /// `locking`, built by this crate's own builder and not serialized.
+    fn built_tx(
+        inputs: usize,
+        unlocking: Option<&[u8]>,
+        outputs: usize,
+        locking: &[u8],
+    ) -> Transaction {
+        let mut tx = Transaction::new();
+        for i in 0..inputs {
+            let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), i as u32);
+            input.unlocking_script =
+                unlocking.map(|bytes| UnlockingScript::from_binary(bytes).unwrap());
+            tx.add_input(input).unwrap();
+        }
+        for i in 0..outputs {
+            let script = LockingScript::from_binary(locking).unwrap();
+            tx.add_output(TransactionOutput::new(i as u64, script))
+                .unwrap();
+        }
+        tx
+    }
+
+    /// Asserts `tx.wire_len()` equals `tx.to_binary().len()`, saying `what`.
+    fn assert_wire_len(tx: &Transaction, what: &str) {
+        assert_eq!(tx.wire_len(), tx.to_binary().len(), "wire_len of {what}");
+    }
+
+    /// [`Transaction::wire_len`] equals `to_binary().len()` for every
+    /// transaction, so the whole-BEEF linker can take a parsed transaction's
+    /// serialized length from its fields without rebuilding the bytes an entry
+    /// no longer caches (#1607). The cases cross each count varint boundary
+    /// (252, 253, 65535 and 65536 outputs of the smallest size, and as many
+    /// inputs, at most 2.7 MB of bytes), carry scripts of 252, 253 and 65536
+    /// bytes as locking and as unlocking scripts, hold an input with no
+    /// unlocking script, and follow a transaction changed after it was read
+    /// (an input added, a locking script and an unlocking script replaced,
+    /// one by a script built from its chunks): the length follows each change.
+    #[test]
+    fn wire_len_equals_serialized_len_1607() {
+        let big_script = vec![0xab; 70_000]; // past the one-byte script-length varint
+        let cases = [
+            tx_bytes(0, &[]),
+            tx_bytes(1, &[(1, &[0x6a, 0x02, 0xab, 0xcd])]),
+            tx_bytes(3, &[(1, &[0x6a]), (2, &[]), (3, &big_script)]),
+            tx_bytes(253, &[(1, &[0x6a])]), // 253 inputs: a three-byte count varint
+            tx_bytes(1, &[(1, &big_script)]),
+        ];
+        for bytes in cases {
+            let tx = Transaction::from_binary(&bytes).unwrap();
+            assert_eq!(
+                tx.wire_len(),
+                tx.to_binary().len(),
+                "wire_len matches the serialized length"
+            );
+            assert_eq!(tx.wire_len(), bytes.len(), "wire_len matches the input");
+        }
+
+        // Each count varint boundary, of outputs and of inputs, read back from
+        // its bytes and as built.
+        for count in [252, 253, 65_535, 65_536] {
+            for tx in [built_tx(1, None, count, &[]), built_tx(count, None, 1, &[])] {
+                assert_wire_len(&tx, &format!("a count of {count}, as built"));
+                let read = Transaction::from_binary(&tx.to_binary()).unwrap();
+                assert_wire_len(&read, &format!("a count of {count}, as read"));
+            }
+        }
+
+        // Each script-length varint boundary, as a locking and as an unlocking
+        // script, read back from its bytes and as built.
+        for len in [252, 253, 65_536] {
+            let script = vec![0xab; len];
+            for tx in [
+                built_tx(1, None, 1, &script),
+                built_tx(1, Some(&script), 1, &[]),
+            ] {
+                assert_wire_len(&tx, &format!("a script of {len} bytes, as built"));
+                let read = Transaction::from_binary(&tx.to_binary()).unwrap();
+                assert_wire_len(&read, &format!("a script of {len} bytes, as read"));
+            }
+        }
+
+        // An input with an unlocking script, and one with none, as a
+        // caller-built source holds it.
+        let signed = built_tx(1, Some(&[0x51, 0x52]), 1, &[0x6a]);
+        assert_wire_len(&signed, "an input with an unlocking script");
+        let unsigned = built_tx(1, None, 1, &[0x6a]);
+        assert!(unsigned.inputs()[0].unlocking_script.is_none());
+        assert_wire_len(&unsigned, "an input with no unlocking script");
+
+        // A transaction changed after it was read: the length follows each
+        // change through the field doors.
+        let mut tx = Transaction::from_binary(&tx_bytes(252, &[(1, &[0x6a])])).unwrap();
+        tx.add_input(TransactionInput::new("22".repeat(32).parse().unwrap(), 7))
+            .unwrap();
+        assert_eq!(tx.inputs().len(), 253);
+        assert_wire_len(&tx, "an input added after the read, to 253");
+        tx.outputs_mut()[0].locking_script = LockingScript::from_binary(&[0xab; 253]).unwrap();
+        assert_wire_len(&tx, "a locking script replaced after the read");
+        tx.outputs_mut()[0].locking_script =
+            LockingScript::from_asm("OP_DUP OP_HASH160 OP_EQUALVERIFY OP_CHECKSIG").unwrap();
+        assert_wire_len(
+            &tx,
+            "a locking script replaced by one built from its chunks",
+        );
+        tx.inputs_mut()[0].unlocking_script =
+            Some(UnlockingScript::from_binary(&[0xab; 65_536]).unwrap());
+        assert_wire_len(&tx, "an unlocking script replaced after the read");
     }
 }

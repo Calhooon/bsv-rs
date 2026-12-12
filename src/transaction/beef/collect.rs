@@ -227,13 +227,19 @@ fn collect_element(
         } => {
             // An index past `usize` names no BUMP, as the stream reads it.
             let bump_index = bump_index.map(crate::primitives::saturating_usize);
-            // The bytes the decoder read, kept as the transaction's own,
+            // The bytes the decoder read, kept once as the transaction's own,
             // and the txid it hashed from them (its hash is theirs, not a
             // serialization's, and computed once): the decoder's hash is
-            // the txid in wire order.
-            let tx = Transaction::from_binary(&body.raw)?;
+            // the txid in wire order. The parse does not cache a second whole
+            // copy of these bytes (`from_binary_uncached`), and the one copy
+            // kept is shrunk to the transaction's length, where the decoder's
+            // growing buffer leaves spare capacity: the entry holds the
+            // serialization once, as the `from_reader` path does (bsv-rs#1607).
+            let tx = Transaction::from_binary_uncached(&body.raw)?;
             let txid = Txid::from_wire_bytes(txid);
-            txs.push(BeefTx::from_parts(tx, body.raw, bump_index).with_txid(txid));
+            let mut raw = body.raw;
+            raw.shrink_to_fit();
+            txs.push(BeefTx::from_parts(tx, raw, bump_index).with_txid(txid));
         }
         // A txid-only entry's 32 bytes on the wire, in wire order.
         Element::TxidOnly { txid, .. } => txs.push(BeefTx::from_txid(Txid::from_wire_bytes(txid))),
