@@ -168,12 +168,13 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// anything. `Error::KvStoreLocalError` when the wallet's listing for the
     /// key fails or is inconsistent, holds more than one output for the key, or
     /// holds an output that does not authenticate as this wallet's token for the
-    /// key (the text then asks for the output to be relinquished); a decline of
-    /// the BEEF parse budget is returned as it came. An encrypting store passes
-    /// on the wallet's error when the value does not decrypt, and every store
-    /// refuses with `Error::KvStoreLocalError` a value that is not UTF-8 text of
-    /// 1 byte to 1 MiB. Then the wallet's error when it cannot give its identity
-    /// key.
+    /// key (the text then asks for the output to be relinquished); a decline
+    /// (the BEEF parse budget's, or `Error::ScriptResourceLimit` for a token
+    /// script past the script parser's chunk budget) is returned as it came. An
+    /// encrypting store passes on the wallet's error when the value does not
+    /// decrypt, and every store refuses with `Error::KvStoreLocalError` a value
+    /// that is not UTF-8 text of 1 byte to 1 MiB. Then the wallet's error when
+    /// it cannot give its identity key.
     pub async fn get_entry(
         &self,
         key: &str,

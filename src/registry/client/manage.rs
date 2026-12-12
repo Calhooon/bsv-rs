@@ -60,9 +60,16 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// # Errors
     ///
-    /// The wallet's error when it cannot list the type's basket. A listing
-    /// without a BEEF that reads, and every output its BEEF does not carry as
-    /// described, are left out, never an error.
+    /// The wallet's error when it cannot list the type's basket, and a
+    /// parse-budget decline (`Error::BeefResourceLimit` or
+    /// `Error::BeefElementResourceLimit`) when the one aggregated BEEF, read
+    /// for the whole listing, exceeds the configured parse budget, as the
+    /// record authentication answers that decline: the BEEF carries every
+    /// record's token, so a decline leaves them all unreadable, and answering
+    /// with them missing would read the decline as an empty listing, which a
+    /// resource decline never is. A listing without a BEEF that reads, and
+    /// every output its BEEF does not carry as described, are left out, never
+    /// an error.
     pub async fn list_own_registry_entries(
         &self,
         definition_type: DefinitionType,
@@ -92,7 +99,7 @@ impl<W: WalletInterface> RegistryClient<W> {
         // output re-derived from the listing's BEEF, read once, its locking
         // script and definition the BEEF's, an output that fails skipped (#1075)
         let Some(listed) =
-            authenticate::ListedBeef::read(list_result.beef, &self.config.beef_parse_budget)
+            authenticate::ListedBeef::read(list_result.beef, &self.config.beef_parse_budget)?
         else {
             return Ok(Vec::new());
         };

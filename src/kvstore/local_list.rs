@@ -85,11 +85,10 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         let Ok(bytes) = super::lookup::beef_bytes(listed) else {
             return Ok(None);
         };
-        match Beef::from_binary_with_parse_budget(bytes, &self.config.beef_parse_budget) {
-            Ok(beef) => Ok(Some(beef)),
-            Err(decline) if decline.is_decline() => Err(decline),
-            Err(_unreadable) => Ok(None),
-        }
+        crate::Error::surface_decline(Beef::from_binary_with_parse_budget(
+            bytes,
+            &self.config.beef_parse_budget,
+        ))
     }
 
     async fn list_entry(

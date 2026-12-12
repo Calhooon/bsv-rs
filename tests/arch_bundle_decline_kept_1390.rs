@@ -12,8 +12,10 @@
 //! whose argument keeps the decline (`Error::decline_or`, a closure that
 //! asks `is_decline`, the facilitator's `beef_parse_refusal`), a `match`
 //! whose arms name the decline and hold no wildcard, a value bound by `let`
-//! and then propagated, and the one named skip of an output a door iterates
-//! (`Error::read_or_skip`). Refused: `.ok()`, `.err()`, `.is_err()`,
+//! and then propagated, the one named skip of an output a door iterates
+//! (`Error::read_or_skip`), and the named surfacing of a whole-answer read
+//! (`Error::surface_decline`, which keeps the decline and leaves an
+//! otherwise-unread answer `None`). Refused: `.ok()`, `.err()`, `.is_err()`,
 //! `.unwrap_or*`, a `map_err` whose argument does not keep the decline (a
 //! closure that ignores its argument among them), `if let Ok`/`let Ok`, a
 //! `match` with an `Err(_)` or `_` arm or with no arm naming the decline, a
@@ -247,9 +249,10 @@ const SITES: &[(&str, usize)] = &[
     ("bound", 6),
     ("exempt", 1),
     ("kept", 10),
-    ("match", 5),
+    ("match", 4),
     ("propagated", 51),
-    ("skip", 8),
+    ("skip", 7),
+    ("surfaced", 2),
 ];
 
 // ----------------------------------------------------------------------
@@ -681,8 +684,41 @@ fn judge(
             _ => {}
         }
     }
-    if enclosing_call(b, start, body.0).as_deref() == Some("read_or_skip") {
-        return ("skip", None);
+    match enclosing_call(b, start, body.0).as_deref() {
+        Some("read_or_skip") => return ("skip", None),
+        Some("surface_decline") => {
+            // The surfacing keeps the decline only if its own result is not
+            // then discarded: a `.ok()`/`.unwrap_or*`/`.err()` after the
+            // `surface_decline(..)` call drops the surfaced `Err`, where `?`,
+            // a bind and a `.map(..)` keep it.
+            if let Some(open) = enclosing_open(b, start, body.0) {
+                let (outer, _) = tail(b, close_of(b, open));
+                if let Some((link, _)) = outer.iter().find(|(l, _)| {
+                    matches!(
+                        l.as_str(),
+                        "ok" | "err"
+                            | "is_err"
+                            | "is_ok"
+                            | "unwrap_or"
+                            | "unwrap_or_default"
+                            | "unwrap_or_else"
+                            | "or"
+                            | "or_else"
+                            | "map_or"
+                            | "map_or_else"
+                    )
+                }) {
+                    return (
+                        "refused",
+                        Some(format!(
+                            "`.{link}()` after `surface_decline` discards the decline"
+                        )),
+                    );
+                }
+            }
+            return ("surfaced", None);
+        }
+        _ => {}
     }
     let stmt = statement_start(b, start, body.0);
     let prefix = String::from_utf8_lossy(&b[stmt..start]).to_string();
@@ -887,8 +923,10 @@ fn watched(files: &[(String, String)]) -> BTreeSet<String> {
                         continue;
                     };
                     let (handling, _) = judge_site(rel, b, &fns, f, name, (at, paren));
-                    if matches!(handling, "propagated" | "kept" | "match" | "bound")
-                        && !GENERIC.contains(&f.name.as_str())
+                    if matches!(
+                        handling,
+                        "propagated" | "kept" | "match" | "bound" | "surfaced"
+                    ) && !GENERIC.contains(&f.name.as_str())
                     {
                         grown.insert(f.name.clone());
                     }
@@ -956,8 +994,9 @@ fn every_handling_of_a_bundle_reads_error_keeps_the_decline_1390() {
     assert!(
         refused.is_empty(),
         "a bundle read's error handled without keeping the decline (map it through \
-         `Error::decline_or`, skip an iterated output through `Error::read_or_skip`, or \
-         add the site to `EXEMPT` with its reason):\n{}",
+         `Error::decline_or`, surface a whole-answer read through `Error::surface_decline`, \
+         skip an iterated output through `Error::read_or_skip`, or add the site to `EXEMPT` \
+         with its reason):\n{}",
         refused.join("\n")
     );
     let mut census: BTreeMap<&str, usize> = BTreeMap::new();
@@ -1206,6 +1245,8 @@ fn each_bare_form_is_refused_1390() {
         "let tx = match carrier() { Ok(t) => t, Err(e) => return Err(Error::IdentityError(e.to_string())) }; Ok(tx)",
         "let r = carrier(); Ok(1)",
         "for x in y { carrier().err(); } Ok(1)",
+        "let tx = Error::surface_decline(carrier()).unwrap_or(None); Ok(tx)",
+        "let tx = Error::surface_decline(carrier()).ok().flatten(); Ok(tx)",
     ] {
         assert!(refused(bare), "a bare form read as honest: {bare}\n{:?}", judged(bare));
     }
@@ -1221,6 +1262,9 @@ fn each_honest_form_is_read_1390() {
         "let tx = Error::read_or_skip(carrier())?; Ok(tx)",
         "let Some(tx) = Error::read_or_skip(Transaction::from_beef_subject_with_budget(a, b, c)) else { return Ok(0) }; Ok(tx)",
         "let read = carrier(); let tx = Error::read_or_skip(read)?; Ok(tx)",
+        "let tx = Error::surface_decline(carrier())?; Ok(tx)",
+        "let Some(tx) = Error::surface_decline(Transaction::from_beef_subject_with_budget(a, b, c))? else { return Ok(0) }; Ok(tx)",
+        "Error::surface_decline(carrier()).map(|beef| beef.map(|b| b))",
         "match carrier() { Ok(t) => Ok(t), Err(e) if e.is_decline() => Err(e), Err(e) => Err(Error::IdentityError(e.to_string())) }",
         "let r = carrier(); let n = r?; Ok(n)",
         "let r = carrier(); r",
