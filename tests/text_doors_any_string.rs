@@ -246,7 +246,10 @@ fn twenty_thousand_honest_texts_answer_as_before() {
 
 /// The strings of the family property: a multi-byte character (2, 3 and 4
 /// bytes, and two that are invisible) at every position up to 24 after each
-/// door's own prefixes, with ASCII tails of every length up to 10.
+/// door's own prefixes, with ASCII tails of every length up to 10, and a
+/// base64 padding character with the shortest ASCII strings, so a door that
+/// subtracts a fixed amount from a text's length is fed a string shorter than
+/// it subtracts.
 #[cfg(all(
     feature = "block",
     feature = "compat",
@@ -302,11 +305,20 @@ fn family_strings() -> Vec<String> {
             strings.push(format!("{p}{}", c.repeat(12)));
         }
     }
+    // A base64 padding character and the shortest strings: `=` trims to a
+    // single byte and reaches the padding arm, where a fixed amount is
+    // subtracted from the text's length.
+    for short in [
+        "=", "==", "===", "====", "= ", " = ", " == ", "a=", "=a", "0=", "=0", "+", "/", "A=A",
+        "aa=", "aaa=", "a", "0", " ", "  ", "ab", "a0", "01", "AB",
+    ] {
+        strings.push(short.to_string());
+    }
     strings
 }
 
 /// The family property: every public door of the crate that reads a string
-/// answers each of the family's 79,350 strings without stopping. A row's
+/// answers each of the family's 79,374 strings without stopping. A row's
 /// label is the door's file under `src/` and its name: `arch_text_doors.rs`
 /// reads these labels, and fails on a public door that takes text which is
 /// in neither this table nor its list of doors that do not cut text.
@@ -326,7 +338,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
     let strings = family_strings();
-    assert_eq!(strings.len(), 79_350);
+    assert_eq!(strings.len(), 79_374);
     let master =
         compat::bip32::ExtendedKey::new_master(&[7u8; 32], compat::bip32::Network::Mainnet)
             .unwrap();

@@ -70,14 +70,25 @@ impl Spend {
         let buf = self.pop_stack()?;
 
         let n_bn = self.read_number(&n_bytes)?;
-        let n = n_bn.to_i64().unwrap_or(-1);
 
-        if n < 0 {
+        if n_bn.is_negative() {
             return Err(self.error(&format!(
                 "{} requires the top item on the stack not to be negative.",
                 opcode_to_name(opcode).unwrap_or("OP")
             )));
         }
+
+        // The sign is judged on the full number, before it is narrowed: a
+        // non-negative count at or above the element's bit width discards every
+        // bit, so the width-preserving result is all zeroes and the script
+        // continues. The node holds the count whole (a `CScriptNum`, a `bint`
+        // after Genesis), tests `n >= values.size() * bits_per_byte` on the
+        // full value and fills the element with zeroes when it holds
+        // (bitcoin-sv v1.2.3 `interpreter.cpp:1121-1152`). A count past
+        // `i64::MAX` is held at `i64::MAX`, which exceeds any element's bit
+        // width, so `shift_into` writes nothing below and the zeroed element
+        // stands, as the node fills it.
+        let n = n_bn.to_i64().unwrap_or(i64::MAX);
 
         if buf.is_empty() {
             self.push_stack(vec![])?;

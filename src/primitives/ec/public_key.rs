@@ -9,7 +9,6 @@ use crate::primitives::encoding::{to_base58_check, to_hex};
 use crate::primitives::hash::{hash160, sha256_hmac};
 use k256::elliptic_curve::group::CurveAffine;
 use k256::elliptic_curve::ops::Reduce;
-use k256::elliptic_curve::scalar::FromUintUnchecked;
 use k256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
 use k256::{AffinePoint, FieldBytes, ProjectivePoint, PublicKey as K256PublicKey, Scalar, U256};
 
@@ -320,6 +319,10 @@ impl PublicKey {
     /// point; the derivation doors (`derive_shared_secret`) return a
     /// [`SharedSecret`](super::SharedSecret) instead.
     ///
+    /// The 32 bytes are read big-endian and reduced modulo the group order
+    /// `n` to the canonical representative in `[0, n)` before the
+    /// multiplication, so a value at or above `n` is reduced, not refused.
+    ///
     /// # Errors
     ///
     /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
@@ -383,6 +386,10 @@ impl PublicKey {
     /// Creates a public key by multiplying the generator point G by a scalar.
     ///
     /// Returns: `G * scalar`
+    ///
+    /// The 32 bytes are read big-endian and reduced modulo the group order
+    /// `n` to the canonical representative in `[0, n)` before the
+    /// multiplication, so a value at or above `n` is reduced, not refused.
     ///
     /// # Arguments
     ///
@@ -473,11 +480,11 @@ fn bytes_to_scalar(bytes: &[u8]) -> Result<Scalar> {
         )));
     }
 
-    // Convert bytes to U256 (big-endian)
+    // Read the 32 bytes as a big-endian integer and reduce it modulo the
+    // group order n, so the scalar is canonical (in `[0, n)`) for the curve
+    // arithmetic. A value already below n is left unchanged.
     let uint = U256::from_be_slice(bytes);
-
-    // Create scalar from uint (reducing mod n if necessary)
-    let scalar = Scalar::from_uint_unchecked(uint);
+    let scalar = <Scalar as Reduce<U256>>::reduce(&uint);
     Ok(scalar)
 }
 

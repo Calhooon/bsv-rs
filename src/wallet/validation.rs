@@ -364,7 +364,10 @@ pub fn validate_base64_string(
         match c {
             'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' => {}
             '=' => {
-                if i < s.len() - 2 {
+                // `countBase64Padding` (`validationHelpers.ts:451`): padding is
+                // legal only in the last two positions; `saturating_sub` matches
+                // the reference's signed `len - 2` at every length.
+                if i < s.len().saturating_sub(2) {
                     return Err(Error::WalletError(format!(
                         "Invalid {name}: padding must be at the end"
                     )));
@@ -379,11 +382,10 @@ pub fn validate_base64_string(
         }
     }
 
-    if padding_count > 2 {
-        return Err(Error::WalletError(format!(
-            "Invalid {name}: too much padding"
-        )));
-    }
+    // `validateBase64Padding` (`validationHelpers.ts:457-462`): the length and
+    // the padding must form a whole base64 quantum, so a non-canonical length is
+    // refused, as the reference refuses it.
+    validate_base64_padding(s.len(), padding_count, name)?;
 
     // Calculate decoded length
     let encoded_len = s.len() - padding_count;
@@ -428,6 +430,31 @@ pub fn validate_optional_base64_string(
         )?)),
         None => Ok(None),
     }
+}
+
+/// Judges a trimmed base64 string's length against its padding, as the
+/// reference's `validateBase64Padding` does (`ts-stack@57c5f130`
+/// `validationHelpers.ts:457-462`): at most two padding characters, and a
+/// length that, with the padding, completes a whole four-character quantum.
+fn validate_base64_padding(len: usize, padding_count: usize, name: &str) -> Result<()> {
+    if padding_count > 2 {
+        return Err(Error::WalletError(format!(
+            "Invalid {name}: too much padding"
+        )));
+    }
+    // `padding_count <= 2` here, so `4 - padding_count` does not underflow.
+    let remainder = len % 4;
+    if padding_count > 0 && remainder != 0 {
+        return Err(Error::WalletError(format!(
+            "Invalid {name}: must be a valid base64 string"
+        )));
+    }
+    if remainder != 0 && remainder != 4 - padding_count {
+        return Err(Error::WalletError(format!(
+            "Invalid {name}: must be a valid base64 string"
+        )));
+    }
+    Ok(())
 }
 
 // =============================================================================
@@ -671,7 +698,9 @@ mod tests {
     #[test]
     fn test_validate_base64_string() {
         assert!(validate_base64_string("SGVsbG8=", "test", None, None).is_ok());
-        assert!(validate_base64_string("SGVsbG8", "test", None, None).is_ok()); // No padding
+        // A non-canonical length (not a whole base64 quantum) is refused, as the
+        // reference's `validateBase64String` refuses it.
+        assert!(validate_base64_string("SGVsbG8", "test", None, None).is_err());
         assert!(validate_base64_string("", "test", None, None).is_err()); // Empty
         assert!(validate_base64_string("SGVsb@8=", "test", None, None).is_err());
         // Invalid char
