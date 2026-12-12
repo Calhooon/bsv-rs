@@ -1603,7 +1603,6 @@ primitives/bignum_arith.rs	impl BigNumber		pub fn shr_bits_toward_zero(&self, bi
 primitives/bignum_arith.rs	impl BigNumber		pub fn sub(&self, other: &BigNumber) -> BigNumber
 primitives/bignum_arith.rs	impl BigNumber		pub fn to_i64(&self) -> Option<i64>
 primitives/bignum_arith.rs	impl BigNumber		pub fn to_u64(&self) -> Option<u64>
-primitives/bsv/mod.rs			pub mod polynomial
 primitives/bsv/mod.rs			pub mod schnorr
 primitives/bsv/mod.rs			pub mod shamir
 primitives/bsv/mod.rs			pub mod sighash
@@ -1613,6 +1612,7 @@ primitives/bsv/mod.rs			pub use schnorr::{Schnorr, SchnorrProof}
 primitives/bsv/mod.rs			pub use shamir::{ recover_private_key_from_legacy_backup, split_private_key, split_private_key_with, KeyShares}
 primitives/bsv/mod.rs			pub use sighash::{ build_sighash_preimage, compute_sighash, compute_sighash_for_signing, compute_sighash_from_raw, parse_transaction, RawTransaction, SighashCache, SighashParams, TxInput, TxOutput, SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE}
 primitives/bsv/mod.rs			pub use tx_signature::TransactionSignature
+primitives/bsv/mod.rs		#![cfg_attr(not(test), deny(clippy::indexing_slicing))]	pub mod polynomial
 primitives/bsv/polynomial.rs			impl std::fmt::Debug for PointInFiniteField
 primitives/bsv/polynomial.rs			impl std::fmt::Debug for Polynomial
 primitives/bsv/polynomial.rs			impl std::fmt::Display for PointInFiniteField
@@ -1729,7 +1729,6 @@ primitives/ec/ecdsa.rs			pub fn calculate_recovery_id(msg_hash: &[u8; 32], signa
 primitives/ec/ecdsa.rs			pub fn recover_public_key(msg_hash: &[u8; 32], signature: &Signature, recovery_id: u8) -> Result<PublicKey>
 primitives/ec/ecdsa.rs			pub fn sign(msg_hash: &[u8; 32], private_key: &PrivateKey) -> Result<Signature>
 primitives/ec/ecdsa.rs			pub fn verify(msg_hash: &[u8; 32], signature: &Signature, public_key: &PublicKey) -> bool
-primitives/ec/mod.rs			pub mod ecdsa
 primitives/ec/mod.rs			pub mod private_key
 primitives/ec/mod.rs			pub mod public_key
 primitives/ec/mod.rs			pub mod shared_secret
@@ -1739,6 +1738,7 @@ primitives/ec/mod.rs			pub use private_key::PrivateKey
 primitives/ec/mod.rs			pub use public_key::PublicKey
 primitives/ec/mod.rs			pub use shared_secret::SharedSecret
 primitives/ec/mod.rs			pub use signature::Signature
+primitives/ec/mod.rs		#![cfg_attr(not(test), deny(clippy::indexing_slicing))]	pub mod ecdsa
 primitives/ec/private_key.rs			impl Drop for PrivateKey
 primitives/ec/private_key.rs			impl Eq for PrivateKey
 primitives/ec/private_key.rs			impl PartialEq for PrivateKey
@@ -1902,7 +1902,6 @@ primitives/hash_state.rs		#[cfg(feature = "wallet")]	pub type SeededIndexMap<K, 
 primitives/hash_state.rs		#[derive(Clone, Copy)]	pub struct SeededHasher
 primitives/hash_state.rs		#[derive(Clone, Default)]	pub struct SeededState
 primitives/hash_state.rs	impl BuildHasher for SeededState		type Hasher = SeededHasher
-primitives/mod.rs			pub mod bignum
 primitives/mod.rs			pub mod bsv
 primitives/mod.rs			pub mod drbg
 primitives/mod.rs			pub mod ec
@@ -1921,6 +1920,7 @@ primitives/mod.rs			pub use hash::{ hash160, hkdf_sha256, hkdf_sha256_expand, hk
 primitives/mod.rs			pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState}
 primitives/mod.rs			pub use symmetric::SymmetricKey
 primitives/mod.rs			pub use u256::U256
+primitives/mod.rs		#![cfg_attr(not(test), deny(clippy::indexing_slicing))]	pub mod bignum
 primitives/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use number::number_engine_mul_agree_for_test
 primitives/mod.rs		#[cfg(feature = "wallet")]	pub use hash_state::SeededIndexMap
 primitives/number/large.rs		#[cfg(feature = "internal-test-doors")]	pub use door::number_engine_mul_agree_for_test

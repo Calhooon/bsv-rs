@@ -24,6 +24,7 @@
 //! deep; [`MUL_DEPTH_LIMIT`] bounds it whatever the lengths, a product past
 //! it computed by the basecase (always right, only slower), and a `const`
 //! assertion holds the threshold well inside that bound.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{add_carry, sub_borrow, too_large, with_room, Large, Limb, LIMB_BYTES};
 use std::cmp::Ordering;

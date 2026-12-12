@@ -18,6 +18,7 @@
 //! fail panics through [`fill_or_panic`] and [`key_by_rejection`], each in the
 //! words it panicked in before. No draw falls back to a constant or to another
 //! source.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// The words of a failed draw at a site that returns a `Result` and had no
 /// words of its own for it before #1338.

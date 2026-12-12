@@ -1,4 +1,5 @@
 //! The binary writer: `Writer`, and the varint helpers `var_int_len`, `to_var_int` and `from_var_int`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Reader;
 use crate::error::{Error, Result};

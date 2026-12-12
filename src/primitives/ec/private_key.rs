@@ -2,6 +2,7 @@
 //!
 //! This module provides the [`PrivateKey`] struct for working with secp256k1 private keys,
 //! including signing, WIF encoding/decoding, and BRC-42 key derivation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{from_base58_check, from_hex, to_base58_check, to_hex};
@@ -149,7 +150,7 @@ impl PrivateKey {
         let (version, payload) = from_base58_check(wif)?;
 
         // Version should be 0x80 (mainnet) or 0xef (testnet)
-        if version.len() != 1 || (version[0] != 0x80 && version[0] != 0xef) {
+        if !matches!(version.as_slice(), [0x80 | 0xef]) {
             return Err(Error::InvalidPrivateKey(format!(
                 "Invalid WIF version byte: expected 0x80 or 0xef, got {:02x}",
                 version.first().unwrap_or(&0)
@@ -157,15 +158,14 @@ impl PrivateKey {
         }
 
         // Payload is either 32 bytes (uncompressed) or 33 bytes (compressed with 0x01 suffix)
-        let key_bytes = if payload.len() == 33 && payload[32] == 0x01 {
-            &payload[..32]
-        } else if payload.len() == 32 {
-            &payload[..]
-        } else {
-            return Err(Error::InvalidPrivateKey(format!(
-                "Invalid WIF payload length: expected 32 or 33 bytes, got {}",
-                payload.len()
-            )));
+        let key_bytes = match payload.split_first_chunk::<32>() {
+            Some((key, [] | [0x01])) => key.as_slice(),
+            _ => {
+                return Err(Error::InvalidPrivateKey(format!(
+                    "Invalid WIF payload length: expected 32 or 33 bytes, got {}",
+                    payload.len()
+                )));
+            }
         };
 
         Self::from_bytes(key_bytes)

@@ -83,6 +83,7 @@
 //!     "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
 //! );
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use hmac::{Hmac, KeyInit, Mac};
@@ -562,7 +563,10 @@ fn hkdf_expand_with<M: Mac + KeyInit + Clone>(
         // i < 255 by the length check, so the counter i + 1 fits one byte
         Mac::update(&mut mac, &[u8::try_from(i + 1).unwrap_or(u8::MAX)]);
         let t = mac.finalize().into_bytes();
-        chunk.copy_from_slice(&t[..chunk.len()]);
+        // A chunk is at most `hash_len`, the length of `t`.
+        for (out, byte) in chunk.iter_mut().zip(&t) {
+            *out = *byte;
+        }
         previous = Some(t);
     }
     Ok(())

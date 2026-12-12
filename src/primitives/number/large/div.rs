@@ -50,6 +50,7 @@
 //! [`DIV_DEPTH_LIMIT`] bounds it whatever the lengths, a block past it
 //! computed by the basecase, and a `const` assertion holds the threshold
 //! inside that bound.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::mul::{add_at, high, low, mul_scratch, mul_slices, split, sub_at, zeroed, Wide};
 use super::{bridge, mag_cmp, reserve, too_large, with_room, Large, Limb, LIMB_BYTES};

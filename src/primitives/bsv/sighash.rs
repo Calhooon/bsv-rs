@@ -73,6 +73,7 @@
 //! by `rfc6979_in_range_digest_der_is_pinned` and
 //! `rfc6979_digest_ge_n_der_is_pinned` in `tests/ec_tests.rs` so a future
 //! k256 upgrade that changes it is noticed.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{bounded_capacity, Reader, Writer};
@@ -354,9 +355,8 @@ fn compute_hash_outputs(outputs: &[TxOutput], input_index: usize, scope: u32) ->
         }
 
         sha256d(writer.as_bytes())
-    } else if base_type == SIGHASH_SINGLE && input_index < outputs.len() {
+    } else if let (SIGHASH_SINGLE, Some(output)) = (base_type, outputs.get(input_index)) {
         // SIGHASH_SINGLE with valid index: hash only that output
-        let output = &outputs[input_index];
         let mut writer = Writer::new();
 
         writer.write_u64_le(output.satoshis);

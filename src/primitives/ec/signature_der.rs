@@ -10,6 +10,7 @@
 //! reference's `undefined`, and the words are those of the check that
 //! `undefined` fails next (`getLength` returns it, the arithmetic after it is
 //! `NaN`, the comparison that follows throws).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// `Signature DER must start with 0x30` (`Signature.ts:60-62`).
 pub(crate) const NOT_A_SEQUENCE: &str = "Signature DER must start with 0x30";

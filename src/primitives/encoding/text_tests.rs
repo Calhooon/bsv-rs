@@ -182,6 +182,20 @@ mod tests {
         assert_eq!(encoded, "14cxpo3MBCYYWCgF74SWTdcmxipnGUsPw3");
     }
 
+    #[test]
+    fn a_prefix_length_at_the_index_limit_is_too_short_and_no_panic() {
+        let text = to_base58_check(&[7; 20], &[0]);
+        for prefix_length in [22, usize::MAX - 3, usize::MAX] {
+            assert_eq!(
+                from_base58_check_with_prefix_length(&text, prefix_length),
+                Err(Error::InvalidBase58(
+                    "data too short for Base58Check".to_string()
+                )),
+                "prefix length {prefix_length}"
+            );
+        }
+    }
+
     // ------------------------------------------------------------------------
     // Base64 tests
     // ------------------------------------------------------------------------

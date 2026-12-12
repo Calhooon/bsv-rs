@@ -2,6 +2,7 @@
 //!
 //! This module provides the [`Signature`] struct for working with ECDSA signatures
 //! on the secp256k1 curve, including DER and compact encoding/decoding.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use k256::elliptic_curve::scalar::IsHigh;
@@ -282,15 +283,16 @@ impl Signature {
     /// bytes; longer is a value at or above 2^256, which this type does not
     /// hold (the reference's `BigNumber` does; #842's stated cell).
     fn der_int_to_fixed(bytes: &[u8]) -> Result<[u8; 32]> {
-        if bytes.len() > 32 {
+        let mut result = [0u8; 32];
+        let Some(tail) = 32_usize
+            .checked_sub(bytes.len())
+            .and_then(|start| result.get_mut(start..))
+        else {
             return Err(Error::InvalidSignature(
                 "Integer component too large".to_string(),
             ));
-        }
-
-        let mut result = [0u8; 32];
-        let start = 32 - bytes.len();
-        result[start..].copy_from_slice(bytes);
+        };
+        tail.copy_from_slice(bytes);
         Ok(result)
     }
 
@@ -298,17 +300,17 @@ impl Signature {
     fn fixed_to_der_int(bytes: &[u8; 32]) -> Vec<u8> {
         // Find first non-zero byte
         let start = bytes.iter().position(|&b| b != 0).unwrap_or(31);
-        let trimmed = &bytes[start..];
+        let trimmed = bytes.get(start..).unwrap_or_default();
 
         // If high bit is set, prepend 0x00 to indicate positive
-        if trimmed.is_empty() {
-            vec![0x00]
-        } else if trimmed[0] & 0x80 != 0 {
-            let mut result = vec![0x00];
-            result.extend_from_slice(trimmed);
-            result
-        } else {
-            trimmed.to_vec()
+        match trimmed.first() {
+            None => vec![0x00],
+            Some(first) if first & 0x80 != 0 => {
+                let mut result = vec![0x00];
+                result.extend_from_slice(trimmed);
+                result
+            }
+            Some(_) => trimmed.to_vec(),
         }
     }
 }

@@ -20,6 +20,7 @@
 //! form promotes to the large one wherever its result leaves the small range,
 //! and the differential tests hold the two engines equal on value, width, sign
 //! and every refusal.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod large;
 
@@ -578,10 +579,12 @@ impl Int {
             return Ok(Self::zero());
         };
         let negative = last & 0x80 != 0;
-        if bytes.len() <= 16 {
-            let mut buf = [0u8; 16];
-            buf[..bytes.len()].copy_from_slice(bytes);
-            buf[bytes.len() - 1] &= 0x7f;
+        let mut buf = [0u8; 16];
+        if let Some(head) = buf.get_mut(..bytes.len()) {
+            head.copy_from_slice(bytes);
+            if let Some(top) = head.last_mut() {
+                *top &= 0x7f;
+            }
             // at most 127 bits: the small range
             let magnitude = i128::try_from(u128::from_le_bytes(buf)).unwrap_or(i128::MAX);
             return Ok(Self::small(if negative { -magnitude } else { magnitude }));
@@ -624,12 +627,14 @@ impl Int {
     fn write_script(&self, bytes: &mut Vec<u8>) {
         let len = self.script_len();
         match &self.0 {
+            // A small magnitude is below 2^127: its length is at most 16.
             Repr::Small { .. } => bytes.extend_from_slice(
-                &self
-                    .as_small()
+                self.as_small()
                     .unwrap_or_default()
                     .unsigned_abs()
-                    .to_le_bytes()[..len],
+                    .to_le_bytes()
+                    .get(..len)
+                    .unwrap_or_default(),
             ),
             Repr::Large(value) => large::write_magnitude(value, len, bytes),
         }

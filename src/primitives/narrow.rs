@@ -1,4 +1,5 @@
 //! Narrowing a full-width value to the platform's index.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// Holds a full-width value within an index of `index_bits` bits, returning the
 /// index's largest value when the value is past it instead of its low bits.

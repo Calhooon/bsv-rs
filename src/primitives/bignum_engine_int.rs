@@ -15,6 +15,7 @@
 //! in `Int`'s canonical form. The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`
 //! operation to the first engine's answer.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::bignum_engine_big as big;
 use super::number::Int;

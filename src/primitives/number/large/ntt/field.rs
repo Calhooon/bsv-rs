@@ -3,6 +3,7 @@
 //! the `const` assertions that hold the compiler to it, the modular
 //! arithmetic of a butterfly (Shoup's quotients, Montgomery's reduction) and
 //! Garner's recombination of a coefficient's three residues.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 // ----------------------------------------------------------------------------
 // The primes and their constants
@@ -218,6 +219,10 @@ pub(super) type Wide5 = [u64; 5];
 
 /// `a * m`, `a` of five limbs (the top limb's carry dropped: the callers
 /// keep the product inside four).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 pub(super) const fn mul5(a: Wide5, m: u64) -> Wide5 {
     let mut out = [0u64; 5];
     let mut carry = 0u128;
@@ -232,6 +237,10 @@ pub(super) const fn mul5(a: Wide5, m: u64) -> Wide5 {
 }
 
 /// `a < b`.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 pub(super) const fn less5(a: Wide5, b: Wide5) -> bool {
     let mut i = 5;
     while i > 0 {
@@ -244,6 +253,10 @@ pub(super) const fn less5(a: Wide5, b: Wide5) -> bool {
 }
 
 /// `2^bits - 1`, `bits` at most 128.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 pub(super) const fn all_ones(bits: u32) -> Wide5 {
     let mut out = [0u64; 5];
     let mut i = 0;
@@ -261,6 +274,10 @@ pub(super) const fn all_ones(bits: u32) -> Wide5 {
 }
 
 /// `a * b` for `a`, `b` below 2^128, in five limbs.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 pub(super) const fn square_ones(bits: u32) -> Wide5 {
     let a = all_ones(bits);
     // (2^b - 1)^2 = 2^2b - 2^(b+1) + 1, computed limb by limb: a * a[0] + a * a[1] << 64
@@ -292,6 +309,10 @@ pub(super) const fn bound_holds(terms: u64, bits: u32) -> bool {
 
 /// Each width's admitted terms, and its successor's refusal (the table is
 /// the bound's own, not a smaller figure).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 pub(super) const fn table_is_the_bound() -> bool {
     let mut i = 0;
     let mut bits = MIN_BITS;
@@ -309,6 +330,10 @@ pub(super) const fn table_is_the_bound() -> bool {
 /// `4p` below the word (the lazy butterflies' values), its generator of order
 /// `p - 1` (no `(p - 1) / q` power is 1 for the primes `q` of `p - 1`: 2 and
 /// the odd cofactor's, which are 29, 3 and 23, 3 and 19).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 pub(super) const fn primes_hold() -> bool {
     let odd_factors: [&[u64]; 3] = [&[29], &[3, 23], &[3, 19]];
     let mut i = 0;

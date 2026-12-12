@@ -2,25 +2,25 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/primitives/number/large/ntt.rs:700:32, `-` to `+` and to `/` in `whole` (#514, step
+  # src/primitives/number/large/ntt.rs:701:32, `-` to `+` and to `/` in `whole` (#514, step
   # L3). The rule: `emit` reads a coefficient past its buffers' ends as zero (`get`, then
   # `unwrap_or(0)`), and the product has `ca + cb - 1` coefficients, so the mutants' one or two
   # more push zeros into the accumulator, which writes zero limbs past the product's top and
   # adds nothing (`add_limb` of a zero returns at its first slot). Only the cost of those pushes
   # moves, which no count a test reads reaches. Planted by hand, every test of the transforms
   # stays green.
-  '^src/primitives/number/large/ntt\.rs:700:32: replace - with \+ in whole$',
-  '^src/primitives/number/large/ntt\.rs:700:32: replace - with / in whole$',
-  # src/primitives/number/large/ntt.rs:116:35, `-` to `+` and to `/` in `roots` (#514, step
+  '^src/primitives/number/large/ntt\.rs:701:32: replace - with \+ in whole$',
+  '^src/primitives/number/large/ntt\.rs:701:32: replace - with / in whole$',
+  # src/primitives/number/large/ntt.rs:117:35, `-` to `+` and to `/` in `roots` (#514, step
   # L3). The rule: each prime is `c * 2^k + 1` with `k` at least `NTT_MAX_LOG` (a `const`
   # assertion of the field) and every `log` asked is at most that, so `p >> log` equals
   # `(p - 1) >> log` for `log >= 1`, and `(p + 1) >> log` does too for `log >= 2`; at `log = 1`
   # a level of `h = 1` reads one twiddle, the zeroth power, which is one whatever the root,
   # from the tables and from `running` alike. Planted by hand, every test of the transforms
   # stays green.
-  '^src/primitives/number/large/ntt\.rs:116:35: replace - with \+ in roots$',
-  '^src/primitives/number/large/ntt\.rs:116:35: replace - with / in roots$',
-  # src/primitives/number/large/ntt.rs:179:23, `<<` to `>>` in `LEAF`, and :201:10, `<=` to
+  '^src/primitives/number/large/ntt\.rs:117:35: replace - with \+ in roots$',
+  '^src/primitives/number/large/ntt\.rs:117:35: replace - with / in roots$',
+  # src/primitives/number/large/ntt.rs:180:23, `<<` to `>>` in `LEAF`, and :202:10, `<=` to
   # `>` in `transform` (#514, step L3). The rule: a block runs the same levels on the same words
   # depth first (its own level, then each half, or the reverse coming back) or breadth first
   # (each level over every block); the butterflies of one level touch disjoint pairs, and each
@@ -28,9 +28,9 @@ exclude_re = [
   # word. The first mutant makes `LEAF` 0, so every length runs depth first; the second runs
   # the short ones depth first and the long ones breadth first. Only the order of the work
   # moves, which no count a test reads reaches. Every test of the transforms stays green.
-  '^src/primitives/number/large/ntt\.rs:179:23: replace << with >>$',
-  '^src/primitives/number/large/ntt\.rs:201:10: replace <= with > in transform$',
-  # src/primitives/number/large/ntt.rs:259:32, `*` to `/` in `butterflies` (#514, step L3).
+  '^src/primitives/number/large/ntt\.rs:180:23: replace << with >>$',
+  '^src/primitives/number/large/ntt\.rs:202:10: replace <= with > in transform$',
+  # src/primitives/number/large/ntt.rs:260:32, `*` to `/` in `butterflies` (#514, step L3).
   # The rule: at `h = 1` the range is `1..2` either way; at `h` of 2 or more `2 / h` is below
   # `h`, so `get` answers `None` and the level takes `running`'s twiddles, the twiddles every
   # level above the tables' cap takes: the same powers of the same root, in Montgomery's form,
@@ -39,26 +39,26 @@ exclude_re = [
   # the same bounds, and `finish` brings each to `[0, p)`, so the residues and the product are
   # the same. Only the cost moves, which no count a test reads reaches. Every test of the
   # transforms stays green.
-  '^src/primitives/number/large/ntt\.rs:259:32: replace \* with / in butterflies$',
-  # src/primitives/number/large/ntt.rs:348:19 (`+` to `*`), :348:23 and :351:14 (`<` to `<=`)
+  '^src/primitives/number/large/ntt\.rs:260:32: replace \* with / in butterflies$',
+  # src/primitives/number/large/ntt.rs:349:19 (`+` to `*`), :349:23 and :352:14 (`<` to `<=`)
   # in `peel` (#514, step L3). The rule: `peel`'s one caller, `whole`, passes `a_from` 0,
   # `a_end` `ca` and `b_end` `cb`, each operand's count of coefficients, `ceil(64 len / bits)`;
   # a coefficient at or past that count starts at or past bit `64 len` and `coeff` reads limbs
   # past the magnitude as zero, so it is zero. The mutants load such coefficients (`0 * k` is
   # below `ca`, a nonempty operand's count, for every `k`; `<=` takes the one at the count) and
   # each loads zero into a slot that already held zero. The peel's sums are the same.
-  '^src/primitives/number/large/ntt\.rs:348:19: replace \+ with \* in peel$',
-  '^src/primitives/number/large/ntt\.rs:348:23: replace < with <= in peel$',
-  '^src/primitives/number/large/ntt\.rs:351:14: replace < with <= in peel$',
-  # src/primitives/number/large/ntt.rs:541:43 and :542:45, `<` to `<=` in `plan` (#514, step
+  '^src/primitives/number/large/ntt\.rs:349:19: replace \+ with \* in peel$',
+  '^src/primitives/number/large/ntt\.rs:349:23: replace < with <= in peel$',
+  '^src/primitives/number/large/ntt\.rs:352:14: replace < with <= in peel$',
+  # src/primitives/number/large/ntt.rs:542:43 and :543:45, `<` to `<=` in `plan` (#514, step
   # L3). The rule: the two differ only on equal pairs, and no candidate's `(work, words)` equals
   # the best's: `block_plans` gives at most one plan a length, each below the whole plan's
   # `2^L`, so two block plans differ in their words, `6 << log`; and a block plan's words,
   # `6 << b` with `b < L`, are at most `3 << L`, below the whole plan's `(4 << L) + 3 peel`. The
   # plan chosen is the same.
-  '^src/primitives/number/large/ntt\.rs:541:43: replace < with <= in plan$',
-  '^src/primitives/number/large/ntt\.rs:542:45: replace < with <= in plan$',
-  # src/primitives/number/large/ntt.rs:564:16, `>` to `>=` in `longer_first` (#514, step L3).
+  '^src/primitives/number/large/ntt\.rs:542:43: replace < with <= in plan$',
+  '^src/primitives/number/large/ntt\.rs:543:45: replace < with <= in plan$',
+  # src/primitives/number/large/ntt.rs:565:16, `>` to `>=` in `longer_first` (#514, step L3).
   # The rule: the two differ only on operands of equal length, which the mutant hands on in the
   # other order. Every form `mul_add` takes adds the exact product into `out` (the whole, the
   # peel, the blocks, the split and the rungs below, each held to `num-bigint` by
@@ -66,8 +66,8 @@ exclude_re = [
   # `the_peel_at_every_excess_is_num_bigints_514`, `the_blocks_are_num_bigints_514` and
   # `the_split_above_the_longest_length_is_num_bigints_514`), the plan and the square test read
   # the two lengths and the equality alone, and `a * b` is `b * a`; so `out` is the same.
-  '^src/primitives/number/large/ntt\.rs:564:16: replace > with >= in longer_first$',
-  # src/primitives/number/large/ntt.rs:733:41 (`-` to `+`) and :733:54 (`-` to `+` and to `/`)
+  '^src/primitives/number/large/ntt\.rs:565:16: replace > with >= in longer_first$',
+  # src/primitives/number/large/ntt.rs:734:41 (`-` to `+`) and :734:54 (`-` to `+` and to `/`)
   # in `blocks` (#514, step L3). The rule: a block's product has `(end - from) + cb - 1`
   # coefficients, at most `block + cb - 1`, which is `n`, so the cyclic product does not wrap and
   # every slot past them holds zero, which `finish` leaves at zero in each field. The mutants
@@ -75,7 +75,7 @@ exclude_re = [
   # moves no value of the accumulator, and the limbs it lets out early are added at the same
   # places (`add_limb` of a zero returns at its first slot). Only the cost of those pushes
   # moves, which no count a test reads reaches. Every test of the transforms stays green.
-  '^src/primitives/number/large/ntt\.rs:733:41: replace - with \+ in blocks$',
-  '^src/primitives/number/large/ntt\.rs:733:54: replace - with \+ in blocks$',
-  '^src/primitives/number/large/ntt\.rs:733:54: replace - with / in blocks$',
+  '^src/primitives/number/large/ntt\.rs:734:41: replace - with \+ in blocks$',
+  '^src/primitives/number/large/ntt\.rs:734:54: replace - with \+ in blocks$',
+  '^src/primitives/number/large/ntt\.rs:734:54: replace - with / in blocks$',
 ]

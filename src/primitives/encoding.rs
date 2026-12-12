@@ -54,6 +54,7 @@
 //! assert_eq!(reader.read_var_bytes().unwrap(), b"hello");
 //! assert!(reader.is_empty());
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod reader;
 mod writer;
@@ -331,15 +332,15 @@ pub fn from_base58_check_with_prefix_length(
     let bytes = from_base58(s)?;
 
     // Need at least prefix + 4 bytes checksum
-    if bytes.len() < prefix_length + 4 {
+    let Some((version, (payload, checksum))) = bytes
+        .split_at_checked(prefix_length)
+        .and_then(|(version, rest)| Some((version, rest.split_last_chunk::<4>()?)))
+    else {
         return Err(Error::InvalidBase58(
             "data too short for Base58Check".to_string(),
         ));
-    }
-
-    let version = bytes[..prefix_length].to_vec();
-    let payload = bytes[prefix_length..bytes.len() - 4].to_vec();
-    let checksum = &bytes[bytes.len() - 4..];
+    };
+    let (version, payload) = (version.to_vec(), payload.to_vec());
 
     // Verify checksum
     let mut data = Vec::with_capacity(version.len() + payload.len());

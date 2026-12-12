@@ -1,4 +1,5 @@
 //! [`TxSighashCache`], the owned midstates the interpreter shares, and the digest the node dispatches to: the original (pre-fork) digest and its scriptCode walk.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::cache::bip143_preimage;
 use super::{
@@ -150,7 +151,10 @@ impl TxSighashCache {
                 varint_size((subscript.len() - separators) as u64) + (pc - separators) as u64;
             let outputs = match base {
                 SIGHASH_NONE => 0,
-                SIGHASH_SINGLE => input_index as u64 * 9 + output_size(&self.outputs[input_index]),
+                // In range: the refusal above answers an index past the outputs.
+                SIGHASH_SINGLE => {
+                    input_index as u64 * 9 + self.outputs.get(input_index).map_or(0, output_size)
+                }
                 _ => self.output_bytes,
             };
             return 12 + varint_size(n_inputs) + n_inputs * 41 - 1
@@ -306,9 +310,10 @@ pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8> {
         params.inputs.len()
     };
     w.write_var_int(n_inputs as u64);
-    for i in 0..n_inputs {
-        let idx = if anyone_can_pay { n_in } else { i };
-        let input = &params.inputs[idx];
+    // Under ANYONECANPAY the signed input alone, which the assert above holds
+    // in range; else every input.
+    let first = if anyone_can_pay { n_in } else { 0 };
+    for (idx, input) in params.inputs.iter().enumerate().skip(first).take(n_inputs) {
         w.write_bytes(&input.txid);
         w.write_u32_le(input.output_index);
         if idx == n_in {
@@ -331,7 +336,9 @@ pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8> {
     };
     w.write_var_int(n_outputs as u64);
     // the slice, not `.take(n_outputs)`: a SINGLE index past the outputs panics, never a short list
-    for (o, output) in params.outputs[..n_outputs].iter().enumerate() {
+    #[allow(clippy::indexing_slicing, reason = "the documented SINGLE-index panic")]
+    let outputs = &params.outputs[..n_outputs];
+    for (o, output) in outputs.iter().enumerate() {
         if base == SIGHASH_SINGLE && o != n_in {
             // `CTxOut()`: nValue −1, an empty script
             w.write_u64_le(u64::MAX);
@@ -371,7 +378,9 @@ fn write_script_code_original(w: &mut Writer, script_code: &[u8]) {
         let (op, next) = get_op(script_code, pc);
         match op {
             Some(OP_CODESEPARATOR) => {
-                w.write_bytes(&script_code[begin..next - 1]);
+                // `begin` is a position the walk handed back before this
+                // separator's, so the range lies within the script.
+                w.write_bytes(script_code.get(begin..next - 1).unwrap_or_default());
                 begin = next;
                 pc = next;
             }
@@ -383,7 +392,7 @@ fn write_script_code_original(w: &mut Writer, script_code: &[u8]) {
         }
     }
     if begin != script_code.len() {
-        w.write_bytes(&script_code[begin..pc]);
+        w.write_bytes(script_code.get(begin..pc).unwrap_or_default());
     }
 }
 
@@ -437,36 +446,31 @@ fn get_op(bytes: &[u8], mut pc: usize) -> (Option<u8>, usize) {
     const OP_PUSHDATA1: u8 = 0x4c;
     const OP_PUSHDATA2: u8 = 0x4d;
     const OP_PUSHDATA4: u8 = 0x4e;
-    if pc >= bytes.len() {
+    let Some(&opcode) = bytes.get(pc) else {
         return (None, pc);
-    }
-    let opcode = bytes[pc];
+    };
     pc += 1;
     if opcode <= OP_PUSHDATA4 {
         let size: usize = if opcode < OP_PUSHDATA1 {
             opcode as usize
         } else if opcode == OP_PUSHDATA1 {
-            if bytes.len() - pc < 1 {
+            let Some(&n) = bytes.get(pc) else {
                 return (None, pc);
-            }
-            let n = bytes[pc] as usize;
+            };
             pc += 1;
-            n
+            n as usize
         } else if opcode == OP_PUSHDATA2 {
-            if bytes.len() - pc < 2 {
+            let Some(&n) = bytes.get(pc..).and_then(<[u8]>::first_chunk::<2>) else {
                 return (None, pc);
-            }
-            let n = u16::from_le_bytes([bytes[pc], bytes[pc + 1]]) as usize;
+            };
             pc += 2;
-            n
+            u16::from_le_bytes(n) as usize
         } else {
-            if bytes.len() - pc < 4 {
+            let Some(&n) = bytes.get(pc..).and_then(<[u8]>::first_chunk::<4>) else {
                 return (None, pc);
-            }
-            let n = u32::from_le_bytes([bytes[pc], bytes[pc + 1], bytes[pc + 2], bytes[pc + 3]])
-                as usize;
+            };
             pc += 4;
-            n
+            u32::from_le_bytes(n) as usize
         };
         if bytes.len() - pc < size {
             return (None, pc);

@@ -1,4 +1,5 @@
 //! The binary reader: `Reader`, and the two helpers every parser shares, `bounded_capacity` and `fixed_bytes`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{var_int_len, MAX_COMPACT_SIZE};
 use crate::error::{Error, Result};
@@ -105,7 +106,16 @@ impl<'a> Reader<'a> {
 
     /// Returns a slice of the underlying data from `from_pos` to the current position.
     /// Useful for capturing raw bytes consumed by a series of read operations.
+    ///
+    /// # Panics
+    ///
+    /// When `from_pos` is past the current position: a position this reader
+    /// never handed out.
     #[must_use]
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "the documented panic on a position past the current one, the caller's own index; a `Result` here would retype a public door"
+    )]
     pub fn consumed_since(&self, from_pos: usize) -> &'a [u8] {
         &self.data[from_pos..self.pos]
     }
@@ -120,10 +130,7 @@ impl<'a> Reader<'a> {
     ///
     /// `Error::ReaderUnderflow` when no byte remains; the position is unchanged.
     pub fn read_u8(&mut self) -> Result<u8> {
-        self.ensure_remaining(1)?;
-        let val = self.data[self.pos];
-        self.pos += 1;
-        Ok(val)
+        Ok(u8::from_le_bytes(self.read_array::<1>()?))
     }
 
     /// Reads a 16-bit unsigned integer in little-endian format.
@@ -133,10 +140,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than 2 bytes remain; the position is
     /// unchanged.
     pub fn read_u16_le(&mut self) -> Result<u16> {
-        self.ensure_remaining(2)?;
-        let bytes = [self.data[self.pos], self.data[self.pos + 1]];
-        self.pos += 2;
-        Ok(u16::from_le_bytes(bytes))
+        Ok(u16::from_le_bytes(self.read_array::<2>()?))
     }
 
     /// Reads a 32-bit unsigned integer in little-endian format.
@@ -146,15 +150,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than 4 bytes remain; the position is
     /// unchanged.
     pub fn read_u32_le(&mut self) -> Result<u32> {
-        self.ensure_remaining(4)?;
-        let bytes = [
-            self.data[self.pos],
-            self.data[self.pos + 1],
-            self.data[self.pos + 2],
-            self.data[self.pos + 3],
-        ];
-        self.pos += 4;
-        Ok(u32::from_le_bytes(bytes))
+        Ok(u32::from_le_bytes(self.read_array::<4>()?))
     }
 
     /// Reads a 64-bit unsigned integer in little-endian format.
@@ -164,19 +160,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than 8 bytes remain; the position is
     /// unchanged.
     pub fn read_u64_le(&mut self) -> Result<u64> {
-        self.ensure_remaining(8)?;
-        let bytes = [
-            self.data[self.pos],
-            self.data[self.pos + 1],
-            self.data[self.pos + 2],
-            self.data[self.pos + 3],
-            self.data[self.pos + 4],
-            self.data[self.pos + 5],
-            self.data[self.pos + 6],
-            self.data[self.pos + 7],
-        ];
-        self.pos += 8;
-        Ok(u64::from_le_bytes(bytes))
+        Ok(u64::from_le_bytes(self.read_array::<8>()?))
     }
 
     // ------------------------------------------------------------------------
@@ -189,10 +173,7 @@ impl<'a> Reader<'a> {
     ///
     /// `Error::ReaderUnderflow` when no byte remains; the position is unchanged.
     pub fn read_i8(&mut self) -> Result<i8> {
-        self.ensure_remaining(1)?;
-        let val = self.data[self.pos] as i8;
-        self.pos += 1;
-        Ok(val)
+        Ok(i8::from_le_bytes(self.read_array::<1>()?))
     }
 
     /// Reads a 16-bit signed integer in little-endian format.
@@ -202,10 +183,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than 2 bytes remain; the position is
     /// unchanged.
     pub fn read_i16_le(&mut self) -> Result<i16> {
-        self.ensure_remaining(2)?;
-        let bytes = [self.data[self.pos], self.data[self.pos + 1]];
-        self.pos += 2;
-        Ok(i16::from_le_bytes(bytes))
+        Ok(i16::from_le_bytes(self.read_array::<2>()?))
     }
 
     /// Reads a 32-bit signed integer in little-endian format.
@@ -215,15 +193,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than 4 bytes remain; the position is
     /// unchanged.
     pub fn read_i32_le(&mut self) -> Result<i32> {
-        self.ensure_remaining(4)?;
-        let bytes = [
-            self.data[self.pos],
-            self.data[self.pos + 1],
-            self.data[self.pos + 2],
-            self.data[self.pos + 3],
-        ];
-        self.pos += 4;
-        Ok(i32::from_le_bytes(bytes))
+        Ok(i32::from_le_bytes(self.read_array::<4>()?))
     }
 
     /// Reads a 64-bit signed integer in little-endian format.
@@ -233,19 +203,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than 8 bytes remain; the position is
     /// unchanged.
     pub fn read_i64_le(&mut self) -> Result<i64> {
-        self.ensure_remaining(8)?;
-        let bytes = [
-            self.data[self.pos],
-            self.data[self.pos + 1],
-            self.data[self.pos + 2],
-            self.data[self.pos + 3],
-            self.data[self.pos + 4],
-            self.data[self.pos + 5],
-            self.data[self.pos + 6],
-            self.data[self.pos + 7],
-        ];
-        self.pos += 8;
-        Ok(i64::from_le_bytes(bytes))
+        Ok(i64::from_le_bytes(self.read_array::<8>()?))
     }
 
     // ------------------------------------------------------------------------
@@ -376,8 +334,7 @@ impl<'a> Reader<'a> {
     /// `Error::ReaderUnderflow` when fewer than `len` bytes remain; the position is
     /// unchanged.
     pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]> {
-        self.ensure_remaining(len)?;
-        let bytes = &self.data[self.pos..self.pos + len];
+        let bytes = self.rest().get(..len).ok_or_else(|| self.underflow(len))?;
         self.pos += len;
         Ok(bytes)
     }
@@ -406,7 +363,7 @@ impl<'a> Reader<'a> {
     ///
     /// A slice containing all bytes from the current position to the end
     pub fn read_remaining(&mut self) -> &'a [u8] {
-        let bytes = &self.data[self.pos..];
+        let bytes = self.rest();
         self.pos = self.data.len();
         bytes
     }
@@ -415,14 +372,27 @@ impl<'a> Reader<'a> {
     // Internal helpers
     // ------------------------------------------------------------------------
 
-    fn ensure_remaining(&self, needed: usize) -> Result<()> {
-        if self.remaining() < needed {
-            Err(Error::ReaderUnderflow {
-                needed,
-                available: self.remaining(),
-            })
-        } else {
-            Ok(())
+    /// The bytes not yet read; empty once the position stands at the end.
+    fn rest(&self) -> &'a [u8] {
+        self.data.get(self.pos..).unwrap_or_default()
+    }
+
+    /// The next `N` bytes as an array, read past; `ReaderUnderflow` with the
+    /// position unchanged when fewer remain.
+    #[inline]
+    fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
+        let bytes = *self
+            .rest()
+            .first_chunk::<N>()
+            .ok_or_else(|| self.underflow(N))?;
+        self.pos += N;
+        Ok(bytes)
+    }
+
+    fn underflow(&self, needed: usize) -> Error {
+        Error::ReaderUnderflow {
+            needed,
+            available: self.remaining(),
         }
     }
 }

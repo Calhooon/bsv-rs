@@ -1,4 +1,5 @@
 //! `BigNumber`'s arithmetic, comparisons, bits, modular arithmetic, constants and conversions.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{engine, BigNumber};
 use std::cmp::Ordering;

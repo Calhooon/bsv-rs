@@ -5,6 +5,7 @@
 //! writes this form; it is read here by a deliberate call and never written
 //! again (the function returns the key, never a `KeyShares`). Kept, not
 //! deprecated.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{four_fields, interpolate, is_integrity, threshold_of, InterpolationWords};
 use crate::error::{Error, Result};

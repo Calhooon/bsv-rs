@@ -22,6 +22,7 @@
 //! never an abort (on wasm32 a panic is an abort nobody can catch). No
 //! function here panics on any value: no `unwrap`, `expect`, `panic!` or
 //! run-time `assert!` (`tests/arch_number_engine_no_panic_514.rs`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod bridge;
 mod bytes;

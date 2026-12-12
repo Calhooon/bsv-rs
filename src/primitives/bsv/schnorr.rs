@@ -40,6 +40,7 @@
 //!     &proof
 //! ));
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::Result;
 use crate::primitives::ec::{PrivateKey, PublicKey};

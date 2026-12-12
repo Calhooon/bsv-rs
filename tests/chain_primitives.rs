@@ -501,3 +501,45 @@ mod merkle_paths {
         );
     }
 }
+
+/// Every shift count from 0 to 256 and past it, on values with bits at each limb's edges and in
+/// every limb, against the shift done one bit at a time over the little-endian bytes: each
+/// branch of `shl` and `shr` (the whole-limb move, the carry from the neighbouring limb, the
+/// zero fill, a count of 256 or more) and every limb crossing.
+#[test]
+fn u256_shifts_match_a_bit_by_bit_oracle_at_every_count() {
+    let bit = |bytes: &[u8; 32], k: u32| bytes[(k / 8) as usize] >> (k % 8) & 1 == 1;
+    let from_bits = |set: &dyn Fn(u32) -> bool| {
+        let mut bytes = [0u8; 32];
+        for k in 0..256u32 {
+            if set(k) {
+                bytes[(k / 8) as usize] |= 1 << (k % 8);
+            }
+        }
+        U256::from_le_bytes(bytes)
+    };
+    let edges = [
+        0u32, 1, 62, 63, 64, 65, 126, 127, 128, 129, 190, 191, 192, 193, 254, 255,
+    ];
+    let mut values = vec![
+        U256::ONE,
+        U256::MAX,
+        from_bits(&|k| edges.contains(&k)),
+        from_bits(&|k| k % 64 == 0 || k % 64 == 63),
+        from_bits(&|k| k % 2 == 0),
+        from_bits(&|k| k % 3 == 1),
+    ];
+    for n in 0u32..4 {
+        values.push(U256::from_le_bytes(sha256(&n.to_le_bytes())));
+    }
+    let counts = (0u32..=256).chain([257, 300, 511, 512, u32::MAX]);
+    for value in values {
+        let bytes = value.to_le_bytes();
+        for shift in counts.clone() {
+            let left = from_bits(&|k| k >= shift && bit(&bytes, k - shift));
+            let right = from_bits(&|k| shift < 256 && k + shift < 256 && bit(&bytes, k + shift));
+            assert_eq!(value.shl(shift), left, "{value:?} << {shift}");
+            assert_eq!(value.shr(shift), right, "{value:?} >> {shift}");
+        }
+    }
+}

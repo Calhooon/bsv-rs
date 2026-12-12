@@ -4,6 +4,7 @@
 //! modular arithmetic of a butterfly on 32-bit words with 64-bit products
 //! alone (wasm32's `i64.mul`: no 128-bit product outside the `const`
 //! evaluation), and Garner's recombination of a coefficient's residues.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// One word of the transform: a limb on a target of 32-bit pointers.
 pub(super) type Word = u32;
@@ -267,6 +268,10 @@ pub(super) const fn bound_holds(terms: u128, bits: u32) -> bool {
 
 /// Whether every width's admitted terms are the bound's own: held, and one
 /// more refused.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 const fn the_terms_are_the_bounds() -> bool {
     let mut bits = MIN_BITS;
     let mut at = 0;
@@ -284,6 +289,10 @@ const fn the_terms_are_the_bounds() -> bool {
 /// Whether prime `i` is one, by Lucas's test: its generator's order is
 /// `p - 1` (`g^(p-1)` is one, and no `g^((p-1)/q)` is, for each prime `q` of
 /// `p - 1`, which the listed factors divide whole).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
+)]
 const fn is_prime_with_its_generator(i: usize) -> bool {
     let (p, g) = (PRIMES[i], GENERATORS[i]);
     let (odd, log) = FACTORS[i];

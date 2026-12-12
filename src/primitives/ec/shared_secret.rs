@@ -5,6 +5,7 @@
 //! a type this crate owns, whose `Debug` prints no secret and which has no
 //! `Display`, `Hash`, serde or conversion into a [`PublicKey`]: the secret
 //! leaves only through a door a caller names.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::PublicKey;
 

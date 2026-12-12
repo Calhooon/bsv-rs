@@ -1,0 +1,14 @@
+# The sites of src/primitives/ that index or slice under an allowance of
+# clippy::indexing_slicing (#1335). Written by
+# `python3 -B .github/scripts/indexing_allowed.py --write` and held to the
+# compiler's own list of them by its `--check`: file | item | sites | reason
+src/primitives/bsv/sighash/dispatch.rs | build_sighash_preimage_original | 1 | the documented SINGLE-index panic
+src/primitives/encoding/reader.rs | consumed_since | 1 | the documented panic on a position past the current one, the caller's own index; a `Result` here would retype a public door
+src/primitives/number/large/ntt/field.rs | all_ones | 2 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt/field.rs | less5 | 4 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt/field.rs | mul5 | 2 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt/field.rs | primes_hold | 12 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt/field.rs | square_ones | 3 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt/field.rs | table_is_the_bound | 2 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt32/field.rs | is_prime_with_its_generator | 7 | evaluated in the `const` assertions alone, where an index out of range is a compile error
+src/primitives/number/large/ntt32/field.rs | the_terms_are_the_bounds | 1 | evaluated in the `const` assertions alone, where an index out of range is a compile error

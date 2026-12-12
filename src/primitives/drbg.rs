@@ -7,6 +7,7 @@
 //!
 //! This implementation is specifically designed for deterministic signature
 //! generation and is NOT forward-secure. Do not use as a general-purpose RNG.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::hash::{sha256_hmac, sha512_hmac};
 

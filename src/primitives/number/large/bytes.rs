@@ -3,6 +3,7 @@
 //! first. The forms the crate reads and writes: a script number (the sign in
 //! the top bit of the last byte), an unsigned magnitude in either byte order,
 //! and big-endian two's complement.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{trim, with_room, Large, Limb, LIMB_BITS, LIMB_BYTES};
 use std::collections::TryReserveError;

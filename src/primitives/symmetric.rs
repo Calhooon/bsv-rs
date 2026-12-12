@@ -33,6 +33,7 @@
 //! let decrypted = key.decrypt(&ciphertext).expect("decryption failed");
 //! assert_eq!(plaintext, &decrypted[..]);
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use aes_gcm::aead::consts::U32;
 use aes_gcm::aead::{Aead, KeyInit};
@@ -141,12 +142,10 @@ impl SymmetricKey {
 
         let mut key = [0u8; KEY_SIZE];
 
-        if bytes.len() < KEY_SIZE {
-            // Pad with leading zeros (copy to end of array)
-            let offset = KEY_SIZE - bytes.len();
-            key[offset..].copy_from_slice(bytes);
-        } else {
-            key.copy_from_slice(bytes);
+        // Pad with leading zeros (copy to end of array); the length check
+        // above holds the bytes to at most `KEY_SIZE`.
+        if let Some(tail) = key.get_mut(KEY_SIZE - bytes.len()..) {
+            tail.copy_from_slice(bytes);
         }
 
         Ok(Self { key })

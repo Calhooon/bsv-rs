@@ -4,6 +4,7 @@
 //! interpreter writes at most `NUMBER_TEXT_BYTES` of magnitude in decimal),
 //! and the magnitude in hexadecimal. Every buffer reserved first, through
 //! the engine's one fallible helper.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{bits, reserve, text_with_room, too_large, with_room, Large, Limb, LIMB_BITS};
 use std::collections::TryReserveError;

@@ -2,6 +2,7 @@
 //!
 //! This module provides functions for signing, verifying, and recovering public keys
 //! from ECDSA signatures on the secp256k1 curve.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use k256::ecdsa::signature::hazmat::PrehashVerifier;

@@ -7,6 +7,7 @@
 //! and asks it of every configured literal and every resolved address; this
 //! module is that one table, so a later change to the reference's ranges has
 //! one place to land (root `CLAUDE.md` rule 11).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 #![allow(dead_code)] // Which function is read depends on the feature set.
 
 use crate::{Error, Result};
@@ -74,9 +75,12 @@ fn embedded_v4(parts: &[u16; 8]) -> Option<Ipv4Addr> {
     if !compatible_or_mapped && !nat64 && !six_to_four {
         return None;
     }
-    let start = if six_to_four { 1 } else { 6 };
-    let [h0, l0] = parts[start].to_be_bytes();
-    let [h1, l1] = parts[start + 1].to_be_bytes();
+    let (high, low) = if six_to_four {
+        (parts[1], parts[2])
+    } else {
+        (parts[6], parts[7])
+    };
+    let ([h0, l0], [h1, l1]) = (high.to_be_bytes(), low.to_be_bytes());
     Some(Ipv4Addr::new(h0, l0, h1, l1))
 }
 

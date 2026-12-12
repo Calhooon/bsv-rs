@@ -3,6 +3,7 @@
 //! time over the first engine (`bignum_engine.rs`, `num-bigint`'s `BigInt`),
 //! so every public operation is compared with the same method's answer
 //! before the flag. Built in the unit tests alone.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::bignum_engine_big as bignum_engine;
 

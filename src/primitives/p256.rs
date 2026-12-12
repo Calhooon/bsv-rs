@@ -25,13 +25,15 @@
 //! // Verify the signature
 //! assert!(public_key.verify(message, &signature));
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::error::{Error, Result};
-use crate::primitives::hash::sha256;
 use p256::ecdsa::signature::hazmat::PrehashSigner;
 use p256::ecdsa::{Signature as P256EcdsaSignature, SigningKey, VerifyingKey};
 use p256::elliptic_curve::sec1::FromSec1Point;
 use p256::{PublicKey as P256InternalPublicKey, SecretKey};
+
+use crate::error::{Error, Result};
+use crate::primitives::hash::sha256;
 
 /// The P-256 curve order divided by 2, used for low-S normalization.
 /// n/2 = 0x7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8
@@ -539,18 +541,18 @@ impl P256Signature {
     /// Returns the R component (32 bytes, big-endian).
     #[must_use]
     pub fn r(&self) -> [u8; 32] {
-        let bytes = self.inner.to_bytes();
+        let compact = self.to_compact();
         let mut result = [0u8; 32];
-        result.copy_from_slice(&bytes[..32]);
+        result.copy_from_slice(&compact[..32]);
         result
     }
 
     /// Returns the S component (32 bytes, big-endian).
     #[must_use]
     pub fn s(&self) -> [u8; 32] {
-        let bytes = self.inner.to_bytes();
+        let compact = self.to_compact();
         let mut result = [0u8; 32];
-        result.copy_from_slice(&bytes[32..]);
+        result.copy_from_slice(&compact[32..]);
         result
     }
 
@@ -575,19 +577,9 @@ impl P256Signature {
     /// Checks if S is in low form (S <= n/2).
     #[must_use]
     pub fn is_low_s(&self) -> bool {
-        let s = self.s();
-        let half = half_order();
-
-        // Compare as big-endian integers
-        for i in 0..32 {
-            if s[i] < half[i] {
-                return true;
-            }
-            if s[i] > half[i] {
-                return false;
-            }
-        }
-        true // s == half_order, which is still low-S
+        // Compared as big-endian integers: the arrays' order is the bytes'
+        // from the first; s == half_order is still low-S.
+        self.s() <= half_order()
     }
 
     /// Converts the signature to low-S form if needed.
