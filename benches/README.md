@@ -171,7 +171,7 @@ comparison prints the layout it read under its heading.
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
-| `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a division and a remainder of operands of 1 KiB to 256 KiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
+| `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a square, a division and a remainder of operands of 1 KiB to 1 MiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
 | `numbers_large` | The same three operations at 1 to 16 MiB, and one 16 MiB `OP_MUL` through `Spend::validate`; not measured on a hosted runner ("The number rows" below) |
 | `wallet_http` | 1,000 `getHeight` calls, one after another, through `HttpWalletJson` against a local stub (#94); outside the comparison (below) |
 
@@ -735,8 +735,9 @@ decided there, A against B by the counts of `speed-stage1.yml`.
 |---|---|
 | `numbers/small/{add,mul,div,numequal}/{4,8,9,16}` | `ScriptNum::from_bytes` of both operands, the `BigNumber` operation, `ScriptNum::to_bytes` of the result; operands of 4, 8, 9 and 16 bytes |
 | `numbers/spend_loop/{OP_ADD,OP_MUL,OP_DIV}/{8,9}` | One `Spend::validate` in the default mode at version 2 of `<a> <b>`, then `OP_2DUP <op> OP_DROP` 1,000 times, then `OP_2DROP OP_1`; the `Spend` is built outside the timing. Three opcodes by choice: `OP_SUB` and `OP_MOD` share `OP_ADD`'s and `OP_DIV`'s path |
-| `numbers/mul/{oracle,engine}/{1024,16384,262144}` | `a * b`, `n` by `n` bytes |
-| `numbers/divrem/{oracle,engine}/{1024,16384,262144}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone |
+| `numbers/mul/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | `a * b`, `n` by `n` bytes |
+| `numbers/sqr/{oracle,engine}/{4096,65536,1048576}` | `a * a`, `n` bytes, the two operands equal and held apart, as `OP_DUP OP_MUL` leaves them (`BigNumber::mul`) |
+| `numbers/divrem/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone |
 | `numbers/mod/{oracle,engine}/16384` | The truncated remainder of `2n` by `n` bytes (`BigNumber::mod_floor`, the `OP_MOD` rule) |
 | `numbers_large/mul/{oracle,engine}/{1048576,4194304,16777216}` | `a * b` at 1, 4 and 16 MiB |
 | `numbers_large/divrem/{oracle,engine}/{1048576,4194304,8388608}` | The quotient of `2n` by `n` bytes, `n` of 1, 4 and 8 MiB |
@@ -756,11 +757,21 @@ arithmetic opcodes take their operands out of `BigNumber` and compute with
 time `BigNumber`'s own methods; the interpreter's arithmetic is timed by the
 `spend_loop` and `op_mul_step` rows.
 
+The rows of `mul`, `sqr` and `divrem` at 4096, 65536 and 1048576 bytes are the
+rows the hosted counts read a number engine on (`speed-stage1.yml` counts
+`numbers` and no row of `numbers_large`): 4 KiB and 64 KiB stand one each side
+of the transform multiply's crossover as the large form's design reads it
+(`docs/a8/design-514-large-form.md`, section 3.6), and 1 MiB is the bench's
+largest size. A `sqr` row's two operands are equal
+values in two buffers, so an engine that takes its square for equal operands
+is read on it and one that does not is read on a product.
+
 The rows of 1 KiB and more sample flat (one or more iterations a sample, each
-timed alone). The `numbers` rows keep the tool's settings. The `numbers_large`
-rows take ten samples of one iteration each, set in the bench's groups (a
-group's setting takes precedence over the command line's); the tool holds
-those rows to ten samples and every other row to a hundred. The `numbers_large` operands run
+timed alone). The `numbers` rows below 1 MiB keep the tool's settings. Its
+1 MiB rows take ten samples of one or two iterations each, and the
+`numbers_large` rows ten samples of one iteration each, set in the benches'
+groups (a group's setting takes precedence over the command line's); the tool
+holds those rows to ten samples and every other row to a hundred. The `numbers_large` operands run
 to 16 MiB: `bench.yml` does not measure that bench
 (`--skip numbers_large` in both A/B attempts and in its record), and a
 machine's entry may leave it out by name, the one skip `--record` takes. A
@@ -769,7 +780,12 @@ comparison with such an entry compares the rows both runs measured.
 A run holds every row of a number bench or none: a run with some of them is
 refused, and a fresh run of this tree that reports none of a bench it did not
 skip is a setup error. An entry recorded before the benches holds none of
-their rows and names them `NOT IN THE RUN` (the entries above).
+their rows and names them `NOT IN THE RUN` (the entries above). The eighteen
+rows `numbers` gained after its opening rows (`mul`, `sqr` and `divrem` at
+4096, 65536 and 1048576) are held the same way: a run holds all of them or
+none, a fresh run of this tree all, and an entry recorded before them is read
+with one more line,
+`NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}: recorded before the rows, neither a pass nor a regression`.
 
 A feature's A/B on one tree. `--measure --extra-features <name>` builds the
 benches with that feature beside `wallet` and records it in `run.json`'s
@@ -944,8 +960,16 @@ and names the two as `NOT IN THE RUN`, neither a pass nor a regression; a
 fresh run of this tree compared with it answers exit 2,
 `benchmark inventory changed`, until it is recorded again whole ("Recording
 and CI"). Its Shamir rows were taken with a key drawn in that run, before
-those rows read a fixed key (#1347). The Apple M1 entry holds every row of
-the eleven benches (below).
+those rows read a fixed key (#1347). The Apple M1 entry holds every row the
+eleven benches had when it was recorded (below).
+
+The Intel Xeon and Apple M1 entries were recorded before `numbers` gained its
+rows at 4096, 65536 and 1048576 bytes ("The number rows") and hold none of
+them. Read as a saved run, each answers as before with the line that names
+those rows `NOT IN THE RUN`; a fresh run of this tree compared with either
+answers exit 2, `benchmark inventory changed`, until that entry is recorded
+again whole. An entry recorded again stands beside one that waits: the file's
+test compares two entries less those rows where either holds none of them.
 
 The Intel Xeon entry was recorded on 2026-12-07 by one dispatch of
 `bench.yml` with `bench_baseline_record` (run 47724149062, on `main` at
@@ -1042,10 +1066,14 @@ records both number benches, so its `--record` takes no `--skip`.
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has one hundred and twenty-one tests, run by `bench.yml` and, since
-#1247, by the `lint` job of `ci.yml` on every pull request. Four
+`tools/bench-compare` has one hundred and twenty-four tests, run by `bench.yml` and, since
+#1247, by the `lint` job of `ci.yml` on every pull request. Six
 (`src/numbers_tests.rs`) hold the number benches (#514): their rows by name,
-a run holding every row of a bench or none, a large row's ten samples, the
+the bench's own text naming the groups, sizes and samples of the rows it
+gained later,
+a run holding every row of a bench or none, a large row's and a 1 MiB row's
+ten samples, the rows `numbers` gained later held whole or not at all (an
+entry recorded before them a sound run, named, and no fresh run), the
 one skip an entry may carry and an extra feature on one side of an A/B and
 never in a record. Seven
 (`src/memory_tests.rs`) and seven (`tests/memory_line.rs`) hold the memory
@@ -1128,7 +1156,7 @@ the two tables of the A against A run 48725985010
 the same script) and reads a pass with its two rows named and counted; an
 eighth reads each arm of the counts' rule in one run (a short row the counts
 hold, one they do not, a row over 1000 ns, a short row over both bars) with
-the verdict's line counting each class. Eight
+the verdict's line counting each class. Nine
 (`tests/from_run.rs`) read the file; the eighth,
 `a_run_of_a_layout_enters_no_record_and_no_comparison_1346`, reads that a run
 of a link layout is refused by `--from-run --record` with no baseline written
@@ -1146,7 +1174,11 @@ beside a whole one, `an_entry_recorded_with_the_hosted_skip_holds_the_same_rows_
 or of a number bench an entry recorded before it holds none of (a test builds
 such an entry beside a whole one, and refuses one holding some of a number
 bench's rows and not all,
-`an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347`),
+`an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347`)
+or of the rows `numbers` gained later where an entry recorded before them holds
+none (a test builds such an entry beside a whole one, reads the line that names
+it, and refuses one holding some of those rows and not all,
+`an_entry_recorded_before_the_rows_of_the_counts_stands_beside_a_whole_one_514`),
 and each entry, given to the binary as a saved run against the committed file
 whole, answers `PASS` with the count of the benches it holds, exit 0: the
 AMD EPYC entry, recorded before the number benches, `PASS (9 of 11 benches

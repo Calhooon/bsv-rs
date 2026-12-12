@@ -100,11 +100,16 @@ fn a_matching_entry_passes_and_a_skipped_bench_is_named_not_passed() {
 /// does not measure it (#514).
 const HOSTED_SKIP: &str = "numbers_large";
 
+/// The rows `numbers` gained after its opening rows (#514), as `NUMBER_BENCHES_HELD` names
+/// them: the product, the square and the quotient at 4 KiB, 64 KiB and 1 MiB.
+const COUNT_ROWS: &str = "numbers at the counts' sizes";
+
 /// Every entry holds the rows the entry that sorts ahead holds, less the rows of
-/// [`HOSTED_SKIP`] where either of the two skipped it by name, and less the rows of a number
+/// [`HOSTED_SKIP`] where either of the two skipped it by name, less the rows of a number
 /// bench that either of the two holds none of (an entry recorded before the number benches,
-/// which the tool reads as `NOT IN THE RUN`). An entry that lacks a row for any other reason,
-/// or that names another skip, is refused.
+/// which the tool reads as `NOT IN THE RUN`), and less [`COUNT_ROWS`] where either holds none
+/// of them (an entry recorded before those rows). An entry that lacks a row for any other
+/// reason, or that names another skip, is refused.
 fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
     let skips_large = |run: &Value| {
         run["skipped"]
@@ -119,12 +124,18 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
             .keys()
             .any(|id| id.starts_with(&prefix))
     };
-    let inventory = |run: &Value, dropped: &[String]| -> Vec<String> {
+    let count_rows = number_rows(COUNT_ROWS);
+    let holds_no_count_row = |run: &Value| {
+        let rows = run["benchmarks"].as_object().unwrap();
+        !count_rows.iter().any(|id| rows.contains_key(id))
+    };
+    let inventory = |run: &Value, dropped: &[String], less_count_rows: bool| -> Vec<String> {
         run["benchmarks"]
             .as_object()
             .unwrap()
             .keys()
             .filter(|id| !dropped.iter().any(|prefix| id.starts_with(prefix)))
+            .filter(|id| !(less_count_rows && count_rows.contains(id)))
             .cloned()
             .collect()
     };
@@ -145,7 +156,8 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
                 dropped.push(format!("{bench}/"));
             }
         }
-        if inventory(run, &dropped) != inventory(first, &dropped) {
+        let less = holds_no_count_row(run) || holds_no_count_row(first);
+        if inventory(run, &dropped, less) != inventory(first, &dropped, less) {
             return Err(format!(
                 "{key}: the same benchmark rows as every entry, less {HOSTED_SKIP} where skipped"
             ));
@@ -165,7 +177,8 @@ const RECORDED_KEYS: [&str; 3] = [
 /// The number benches each committed entry holds, by key: the AMD EPYC entry was recorded
 /// before them, the Intel Xeon entry with `numbers` (a hosted record skips `numbers_large` by
 /// name), the Apple M1 entry with both (#1347). A number bench an entry holds, it holds whole
-/// (every row `number_rows` names). Recording an entry again moves its row here.
+/// (every row `number_rows` names), and [`COUNT_ROWS`] whole where it is named here: no entry
+/// names it yet, each recorded before those rows. Recording an entry again moves its row here.
 const NUMBER_BENCHES_HELD: [(&str, &[&str]); 3] = [
     (
         "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
@@ -197,6 +210,16 @@ fn number_benches_held(run: &Value) -> Result<Vec<&'static str>, String> {
             }
             held.push(bench);
         }
+    }
+    let count_rows = number_rows(COUNT_ROWS);
+    if count_rows.iter().any(|id| rows.contains_key(id)) {
+        if let Some(id) = count_rows.iter().find(|id| !rows.contains_key(*id)) {
+            return Err(format!("{COUNT_ROWS} lacks {id}"));
+        }
+        if !held.contains(&"numbers") {
+            return Err(format!("{COUNT_ROWS} without the opening rows"));
+        }
+        held.push(COUNT_ROWS);
     }
     Ok(held)
 }
@@ -280,14 +303,31 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
             stdout.contains(&format!("PASS ({measured} of 11 benches measured)")),
             "{key}: {stdout}"
         );
+        // An entry that holds `numbers` without the rows it gained later names them.
+        let named = "NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}: recorded before the rows";
+        assert_eq!(
+            stdout.contains(named),
+            pinned.contains(&"numbers") && !pinned.contains(&COUNT_ROWS),
+            "{key}: {stdout}"
+        );
     }
 }
 
-/// The rows of a number bench, as `benches/numbers.rs` and `benches/numbers_large.rs` name them.
+/// The rows of a number bench, as `benches/numbers.rs` and `benches/numbers_large.rs` name them:
+/// the opening rows of `numbers`, [`COUNT_ROWS`] (the rows that bench gained later), or the
+/// rows of `numbers_large`.
 fn number_rows(bench: &str) -> Vec<String> {
     const MIB: usize = 1 << 20;
     let mut ids = Vec::new();
-    if bench == "numbers" {
+    if bench == COUNT_ROWS {
+        for op in ["mul", "sqr", "divrem"] {
+            for side in ["oracle", "engine"] {
+                for n in [4096, 65_536, MIB] {
+                    ids.push(format!("numbers/{op}/{side}/{n}"));
+                }
+            }
+        }
+    } else if bench == "numbers" {
         for op in ["add", "mul", "div", "numequal"] {
             for n in [4, 8, 9, 16] {
                 ids.push(format!("numbers/small/{op}/{n}"));
@@ -351,9 +391,11 @@ fn an_entry_recorded_with_the_hosted_skip_holds_the_same_rows_514() {
     };
     let mut whole = base.clone();
     with(&mut whole, "numbers");
+    with(&mut whole, COUNT_ROWS);
     with(&mut whole, "numbers_large");
     let mut hosted = base.clone();
     with(&mut hosted, "numbers");
+    with(&mut hosted, COUNT_ROWS);
     hosted["skipped"] = json!(["numbers_large"]);
     hosted["machine"]["cores"] = json!(base["machine"]["cores"].as_u64().unwrap() + 1);
 
@@ -421,6 +463,81 @@ fn an_entry_recorded_before_the_number_benches_stands_beside_a_whole_one_1347() 
     partial["benchmarks"]["numbers/small/add/4"] = row;
     let refused = json!({ key_of(&partial): partial, key_of(&whole): whole });
     assert!(same_rows(refused.as_object().unwrap()).is_err());
+}
+
+/// An entry recorded before the rows `numbers` gained for the counts beside one recorded with
+/// them (#514, one machine's entry recorded again while another's waits): the same rows, less
+/// those. An entry that holds some of them and not all is refused, by the file's test and by
+/// the tool, and so is one that holds them without the bench's opening rows.
+#[test]
+fn an_entry_recorded_before_the_rows_of_the_counts_stands_beside_a_whole_one_514() {
+    let base = recorded();
+    let row = base["benchmarks"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let mut before = base.clone();
+    before["benchmarks"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|id, _| !id.starts_with("numbers/") && !id.starts_with("numbers_large/"));
+    for id in number_rows("numbers") {
+        before["benchmarks"][id] = row.clone();
+    }
+    before["skipped"] = json!(["numbers_large"]);
+    let mut whole = before.clone();
+    for id in number_rows(COUNT_ROWS) {
+        whole["benchmarks"][id] = row.clone();
+    }
+    whole["machine"]["cores"] = json!(base["machine"]["cores"].as_u64().unwrap() + 1);
+    assert_eq!(number_benches_held(&before), Ok(vec!["numbers"]));
+    assert_eq!(number_benches_held(&whole), Ok(vec!["numbers", COUNT_ROWS]));
+    let platforms = json!({ key_of(&before): before.clone(), key_of(&whole): whole.clone() });
+    same_rows(platforms.as_object().unwrap()).unwrap();
+    // Each passes against the file whole; the older one is named, the whole one is not.
+    let named = "NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}: recorded before the rows";
+    for (run, says) in [(&before, true), (&whole, false)] {
+        let out = compare("count-rows", run, platforms.clone());
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{stdout}");
+        assert_eq!(stdout.contains(named), says, "{stdout}");
+    }
+    // A fresh run's rows against the older entry of its own machine: the inventory changed.
+    let mut fresh = whole.clone();
+    fresh["machine"] = before["machine"].clone();
+    let out = compare("count-rows-fresh", &fresh, platforms.clone());
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("benchmark inventory changed"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    for id in number_rows(COUNT_ROWS) {
+        let mut partial = before.clone();
+        partial["benchmarks"][id.as_str()] = row.clone();
+        assert!(number_benches_held(&partial).is_err(), "{id}");
+        let out = compare("count-rows-partial", &partial, platforms.clone());
+        assert_eq!(out.status.code(), Some(2), "{id}");
+        let refused = json!({ key_of(&partial): partial, key_of(&whole): whole.clone() });
+        assert!(same_rows(refused.as_object().unwrap()).is_err(), "{id}");
+
+        let mut cut = whole.clone();
+        cut["benchmarks"].as_object_mut().unwrap().remove(&id);
+        assert!(number_benches_held(&cut).is_err(), "{id}");
+        let mut other = whole.clone();
+        other["machine"]["cores"] = json!(base["machine"]["cores"].as_u64().unwrap() + 2);
+        let refused = json!({ key_of(&other): other, key_of(&cut): cut });
+        assert!(same_rows(refused.as_object().unwrap()).is_err(), "{id}");
+    }
+    let mut alone = whole.clone();
+    for id in number_rows("numbers") {
+        alone["benchmarks"].as_object_mut().unwrap().remove(&id);
+    }
+    assert!(number_benches_held(&alone).is_err());
 }
 
 /// The pin of [`NUMBER_BENCHES_HELD`] on the committed Apple M1 entry (#1347): that entry with

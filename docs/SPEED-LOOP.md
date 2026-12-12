@@ -367,6 +367,16 @@ as A and on as B (`--measure --extra-features <feature>`; `--ab` names the
 feature and judges the rows by the same rule). `numbers_large` is not measured
 on a hosted runner; its rows are the quiet host's.
 
+`numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}` (#514) are the
+rows of `numbers` a count can hold above 256 KiB and the sizes a number
+engine's ladder needs read: the product, the square of two equal operands
+(`OP_DUP OP_MUL`'s shape) and the quotient at 4 KiB and 64 KiB, one each side
+of the transform multiply's crossover as the large form's design reads it
+(`docs/a8/design-514-large-form.md`, section 3.6), and at 1 MiB. The counts build with fixed features, so they read an engine behind a
+feature only once it is the default; until then these rows are read with
+`--measure --extra-features <feature>` on the quiet host, a confirmation and
+never a gate.
+
 `beef_payment` (#1183; [benches/README.md](../benches/README.md), "The
 payment rows") reads two payment shapes through the streaming reader as a
 payment check reads them: a payment-sized Atomic BEEF (`beef_payment/common`)

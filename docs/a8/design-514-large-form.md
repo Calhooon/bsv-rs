@@ -391,7 +391,9 @@ it takes.
   fourth pull request adds to `benches/numbers.rs` the rows a count can hold and the ladder needs
   read: `mul`, `sqr` (`OP_DUP OP_MUL`'s shape) and `divrem` at 4 KiB and 64 KiB (each side of the
   transform's native crossover) and at 1 MiB (`num-bigint` 365.91 ms on `mul`, 952.62 ms on
-  `divrem`, the largest a count holds in a job's time; to be confirmed by a dispatch, U8).
+  `divrem`, the largest a count holds in a job's time; to be confirmed by a dispatch, U8). Those
+  rows are on the line: `numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}`, the `sqr`
+  rows two equal operands held in two buffers.
 - **The flag.** The counts build with fixed features, so they see the engine only once it is the
   default: the switch (the fifth pull request) is where a speed claim is judged, A the line before
   it and B the switch, by the counts. Until then the engine's rows are read by `tools/bench-compare

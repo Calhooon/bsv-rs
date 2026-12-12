@@ -26,7 +26,11 @@ pub(super) fn with_numbers(mut run: Run, large: bool) -> Run {
 
 #[test]
 fn the_number_benches_name_the_rows_the_design_lists_514() {
-    assert_eq!(number_ids("numbers").len(), 36);
+    assert_eq!(number_ids("numbers").len(), 54);
+    assert_eq!(count_ids().len(), 18);
+    assert!(count_ids()
+        .iter()
+        .all(|id| number_ids("numbers").contains(id)));
     assert_eq!(number_ids(HOSTED_SKIP).len(), 17);
     for bench in NUMBER_BENCHES {
         assert!(BENCHES.contains(&bench) && SKIPPABLE.contains(&bench));
@@ -41,6 +45,157 @@ fn the_number_benches_name_the_rows_the_design_lists_514() {
         LARGE_SAMPLES
     );
     assert_eq!(min_samples("numbers/mul/oracle/1024"), SAMPLES);
+    // Of the rows `numbers` gained, the 1 MiB ones hold ten samples and no other.
+    for id in count_ids() {
+        let ten = id.ends_with("/1048576");
+        assert_eq!(
+            min_samples(&id),
+            if ten { LARGE_SAMPLES } else { SAMPLES },
+            "{id}"
+        );
+    }
+    assert_eq!(
+        count_ids()
+            .iter()
+            .filter(|id| min_samples(id) == LARGE_SAMPLES)
+            .count(),
+        6
+    );
+}
+
+/// The bench's own text names what [`count_ids`] lists: a group for each operation, the sizes
+/// and the ten samples of a 1 MiB row. A fresh run holds the two together row by row
+/// ([`require_number_rows`]); this holds them where no bench is run.
+#[test]
+fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
+    let bench = include_str!("../../../benches/numbers.rs");
+    let once = |text: &str| assert_eq!(bench.matches(text).count(), 1, "{text}");
+    let mut ops: Vec<String> = count_ids()
+        .iter()
+        .map(|id| id.split('/').nth(1).unwrap().to_owned())
+        .collect();
+    ops.dedup();
+    assert_eq!(ops, ["mul", "sqr", "divrem"]);
+    for op in ops {
+        once(&format!("flat(c, \"numbers/{op}\");"));
+    }
+    assert_eq!(COUNT_SIZES, [4096, 65_536, 1 << 20]);
+    once("const COUNTED: [usize; 3] = [4096, 65_536, MIB];");
+    once("const MIB: usize = 1 << 20;");
+    once(&format!("const MIB_SAMPLES: usize = {LARGE_SAMPLES};"));
+    once("    if n >= MIB {\n        group.sample_size(MIB_SAMPLES);\n    }");
+    // The square reads the counts' sizes alone; the product and the quotient those and the
+    // medium ones; each row's samples are set before it.
+    once("    for n in COUNTED {\n        samples(&mut group, n);");
+    assert_eq!(
+        bench
+            .matches("    for n in pair_sizes() {\n        samples(&mut group, n);")
+            .count(),
+        2
+    );
+    once("    let mut sizes = [MEDIUM, COUNTED].concat();");
+    once("const MEDIUM: [usize; 3] = [1024, 16_384, 262_144];");
+    // Each of the three groups names an `oracle` and an `engine` row, and so does `mod`.
+    for side in ["oracle", "engine"] {
+        assert_eq!(
+            bench
+                .matches(&format!("BenchmarkId::new(\"{side}\", n)"))
+                .count(),
+            4,
+            "{side}"
+        );
+    }
+}
+
+/// The `sqr` group of the bench, exactly as it stands: each side's two operands are one seed's
+/// value built twice outside the timing, two buffers, and each timed closure takes `&a` and
+/// `&b`, the shape `OP_DUP OP_MUL` leaves on the stack. An edit that takes one operand twice,
+/// hands one allocation as both, or copies an operand inside the timing changes what the row
+/// measures, and fails here.
+const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
+    for n in COUNTED {
+        samples(&mut group, n);
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
+        group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+        });
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
+        group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+        });
+    }
+    group.finish();
+"#;
+
+/// The square row times two buffers that hold one value: [`SQUARE_GROUP`] is the bench's
+/// `sqr` group, from its opening line to its `group.finish();`.
+#[test]
+fn the_square_row_times_two_buffers_of_one_value_514() {
+    let bench = include_str!("../../../benches/numbers.rs");
+    let open = "    let mut group = flat(c, \"numbers/sqr\");\n";
+    assert_eq!(bench.matches(open).count(), 1);
+    let start = bench.find(open).unwrap();
+    let close = "    group.finish();\n";
+    let end = start + bench[start..].find(close).unwrap() + close.len();
+    assert_eq!(&bench[start..end], SQUARE_GROUP);
+}
+
+/// `run` less the rows `numbers` gained after its opening rows: an entry recorded before them.
+pub(super) fn before_count(mut run: Run) -> Run {
+    let later = count_ids();
+    run.benchmarks.retain(|id, _| !later.contains(id));
+    run
+}
+
+#[test]
+fn an_entry_recorded_before_the_rows_of_the_counts_holds_none_of_them_514() {
+    let whole = with_numbers(fixture(), true);
+    let before = before_count(whole.clone());
+    assert_eq!(before.benchmarks.len() + 18, whole.benchmarks.len());
+    // Such an entry is a sound run, named in the summary; a fresh run of this tree is not.
+    validate_run(&before).unwrap();
+    assert!(before_count_rows(&before) && !before_count_rows(&whole));
+    assert!(!before_count_rows(&fixture()));
+    assert!(require_number_rows(&before).is_err());
+    let named = format!("NOT IN THE RUN {COUNT_ROWS}: recorded before the rows");
+    assert!(summary(true, &before).contains(&named));
+    assert!(summary(true, &before).contains("11 of 11 benches measured"));
+    assert!(!summary(true, &whole).contains(&named));
+    assert!(!summary(true, &fixture()).contains(&named));
+    // It compares with itself, and not with a run that holds the rows: the inventory changed.
+    assert!(compare(&before, &before.clone()).unwrap());
+    assert!(compare(&before, &whole).is_err());
+    assert!(compare(&whole, &before).is_err());
+    // Some of the rows and not all of them is refused, whichever is lost or held.
+    for id in count_ids() {
+        let mut lost = whole.clone();
+        lost.benchmarks.remove(&id);
+        assert!(validate_run(&lost).is_err(), "{id}");
+        let mut one = before.clone();
+        one.benchmarks
+            .insert(id.clone(), whole.benchmarks[&id].clone());
+        assert!(validate_run(&one).is_err(), "{id}");
+    }
+    // An opening row lost is refused beside the later rows and without them.
+    for run in [&whole, &before] {
+        let mut lost = run.clone();
+        lost.benchmarks.remove("numbers/mod/engine/16384");
+        assert!(validate_run(&lost).is_err());
+    }
+    // The later rows alone are no run of the bench.
+    let mut alone = whole.clone();
+    let later = count_ids();
+    alone
+        .benchmarks
+        .retain(|id, _| !of_bench(id, "numbers") || later.contains(id));
+    assert!(validate_run(&alone).is_err());
+    // A row of 64 KiB needs a hundred samples.
+    let mut few = whole.clone();
+    few.benchmarks
+        .get_mut("numbers/sqr/engine/65536")
+        .unwrap()
+        .samples = 10;
+    assert!(validate_run(&few).is_err());
 }
 
 #[test]
