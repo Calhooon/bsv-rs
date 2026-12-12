@@ -321,8 +321,38 @@ jobs:
 
       - name: Install the 32-bit C library and linker
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y gcc-multilib
+          set -euo pipefail
+          # gcc-multilib comes from the distribution's own archive, which the hosted Ubuntu image lists in
+          # /etc/apt/sources.list.d/ubuntu.sources (its mirror list /etc/apt/apt-mirrors.txt); the
+          # image's other sources are third parties' (packages.microsoft.com's microsoft-prod.list,
+          # whose 403 failed this update on runs 48917050031, 48892291092 and 48813566204), so every
+          # other entry of that folder is moved aside first, and /etc/apt/sources.list stays.
+          parts=/etc/apt/sources.list.d
+          if [ ! -f "$parts/ubuntu.sources" ]; then
+            echo "::error::no $parts/ubuntu.sources: this image does not list the archive where this step reads it"
+            exit 1
+          fi
+          aside="$RUNNER_TEMP/apt-sources-aside"
+          mkdir -p "$aside"
+          for source in "$parts"/*; do
+            if [ "$source" != "$parts/ubuntu.sources" ] && [ -e "$source" ]; then
+              echo "moved aside: $source"
+              sudo mv "$source" "$aside/"
+            fi
+          done
+          echo "the sources left: $(ls "$parts")"
+          # a passing fault of the archive's mirror is tried again, three tries in all
+          for try in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-multilib; then
+              break
+            fi
+            if [ "$try" -eq 3 ]; then
+              echo "::error::apt-get failed on each of three tries"
+              exit 1
+            fi
+            echo "try $try failed; again in 15 seconds"
+            sleep 15
+          done
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
