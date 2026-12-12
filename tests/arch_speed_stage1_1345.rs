@@ -495,8 +495,8 @@ fn a_permission_widened_or_a_secret_read_is_refused_1345() {
             rules::in_job(
                 t,
                 "counts",
-                "          set -euo pipefail\n          sudo apt-get update\n",
-                "          set -euo pipefail\n          echo \"${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}\"\n          sudo apt-get update\n",
+                "          parts=/etc/apt/sources.list.d\n",
+                "          echo \"${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}\"\n          parts=/etc/apt/sources.list.d\n",
             )
         }),
         "counts: reads a secret",
