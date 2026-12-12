@@ -184,8 +184,12 @@ impl RPuzzle {
     ///
     /// `Error::CryptoError` when `k` is zero or not below the curve's order.
     pub fn compute_r_from_k(k: &BigNumber) -> Result<[u8; 32]> {
-        // k's bytes are the nonce, wiped when dropped (#912).
-        let k_bytes = Zeroizing::new(k.to_bytes_be(32));
+        // k's bytes are the nonce, held in `Zeroizing` and refused past 32
+        // bytes through the one converter (#912, #1605). A magnitude past 32
+        // bytes is at or above the order, so this refusal reads in the same
+        // words as the zero-or-order refusal below.
+        let k_bytes = k_nonce_bytes(k)
+            .map_err(|_| Error::CryptoError("Invalid K value (zero or >= order)".to_string()))?;
         let k_uint = U256::from_be_slice(&k_bytes);
         let k_scalar: CtOption<NonZeroScalar> = NonZeroScalar::from_uint(k_uint);
 
@@ -320,10 +324,6 @@ impl ScriptTemplate for RPuzzle {
     /// OP_OVER OP_3 OP_SPLIT OP_NIP OP_1 OP_SPLIT OP_SWAP OP_SPLIT OP_DROP
     /// [OP_<HASH>] <value> OP_EQUALVERIFY OP_CHECKSIG
     /// ```
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "params length bounded above here"
-    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         // Build the R-extraction prefix:
         // OP_OVER OP_3 OP_SPLIT OP_NIP OP_1 OP_SPLIT OP_SWAP OP_SPLIT OP_DROP
@@ -359,15 +359,11 @@ impl ScriptTemplate for RPuzzle {
             chunks.push(ScriptChunk::new_opcode(hash_op));
         }
 
-        // Add the expected value
-        let op = if params.len() < OP_PUSHDATA1 as usize {
-            params.len() as u8
-        } else if params.len() < 256 {
-            OP_PUSHDATA1
-        } else {
-            OP_PUSHDATA2
-        };
-        chunks.push(ScriptChunk::new(op, Some(params.to_vec())));
+        // Push the expected value through the one push-opcode selector
+        // (`ScriptChunk::new_push`), which frames a value of any length,
+        // `OP_PUSHDATA4` from 65536 bytes, where this step stopped at
+        // `OP_PUSHDATA2` and truncated the length of a value of 65536 bytes or more (#1605).
+        chunks.push(ScriptChunk::new_push(params.to_vec()));
 
         // Add comparison and checksig
         chunks.push(ScriptChunk::new_opcode(OP_EQUALVERIFY));
@@ -375,6 +371,16 @@ impl ScriptTemplate for RPuzzle {
 
         Ok(LockingScript::from_chunks(chunks))
     }
+}
+
+/// `k`'s 32 big-endian bytes as the signing nonce, held in `Zeroizing` so they
+/// are wiped when dropped (#912), and refused when `k` needs more than 32 bytes,
+/// where `to_bytes_be` would make its documented panic (#1605, #134). The one
+/// converter both the R-value derivation and the K-value signature read.
+fn k_nonce_bytes(k: &BigNumber) -> Result<Zeroizing<Vec<u8>>> {
+    Ok(Zeroizing::new(k.to_bytes_be_checked(32).ok_or_else(
+        || Error::CryptoError("Invalid K value".to_string()),
+    )?))
 }
 
 /// Signs a message hash with a specific K value.
@@ -392,9 +398,9 @@ fn sign_with_k(
     // that wipes it when dropped (#912): no byte copy of it is exported.
     let d = private_key.secret_scalar();
 
-    // Get k as a scalar; its bytes are the nonce, from which a signature
-    // gives the key, so they are wiped when dropped too.
-    let k_bytes = Zeroizing::new(k.to_bytes_be(32));
+    // Get k as a scalar; its bytes are the nonce (a signature over them
+    // gives the key), held in `Zeroizing` and bounded by `k_nonce_bytes`.
+    let k_bytes = k_nonce_bytes(k)?;
     let k_uint = U256::from_be_slice(&k_bytes);
     let k_scalar: CtOption<NonZeroScalar> = NonZeroScalar::from_uint(k_uint);
     let k_nonzero = k_scalar

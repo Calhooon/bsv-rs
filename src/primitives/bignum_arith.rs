@@ -203,10 +203,11 @@ impl BigNumber {
     /// Returns 0 for zero.
     #[must_use]
     pub fn byte_length(&self) -> usize {
-        if self.is_zero() {
-            return 0;
-        }
-        self.bit_length().div_ceil(8)
+        // Divide the bit count to bytes before it narrows to the platform's
+        // index, so a magnitude past `2 ^ usize::BITS` bits never reads one byte
+        // short on a narrow index (#1605). On a 64-bit index this is the former
+        // `bit_length().div_ceil(8)` unchanged, and zero needs no bytes.
+        crate::primitives::saturating_byte_count(engine::bits(&self.inner))
     }
 
     // ========================================================================

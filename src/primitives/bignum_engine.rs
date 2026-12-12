@@ -122,6 +122,31 @@ pub(crate) fn magnitude_bytes(value: &E, big_endian: bool) -> Vec<u8> {
     }
 }
 
+/// The magnitude's big-endian bytes, framed into a buffer taken by one fallible
+/// reservation, or `None` where the allocator cannot hold them.
+///
+/// The bytes are [`magnitude_bytes`]'s big-endian form, byte for byte, built
+/// without its infallible allocation: a magnitude of `n` bits is written low
+/// word first into a buffer reserved to its exact length (`bits().div_ceil(8)`)
+/// and then reversed, so the checked byte door frames a caller's scalar with no
+/// allocation that could abort (#1605). Zero yields an empty buffer.
+pub(crate) fn try_magnitude_bytes_be(value: &E) -> Option<Vec<u8>> {
+    let byte_len = usize::try_from(value.bits().div_ceil(8)).ok()?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(byte_len).ok()?;
+    out.resize(byte_len, 0);
+    // The magnitude's little-endian bytes: each `u64` digit's low bytes into the
+    // next eight slots, the top digit's significant bytes filling the last
+    // (short) chunk. `reverse` then gives the big-endian form.
+    for (chunk, word) in out.chunks_mut(8).zip(value.magnitude().iter_u64_digits()) {
+        for (slot, byte) in chunk.iter_mut().zip(word.to_le_bytes()) {
+            *slot = byte;
+        }
+    }
+    out.reverse();
+    Some(out)
+}
+
 /// The decimal text, its sign included.
 #[inline]
 pub(crate) fn to_dec_string(value: &E) -> String {

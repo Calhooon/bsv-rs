@@ -301,6 +301,51 @@ impl BigNumber {
         result
     }
 
+    /// Converts the magnitude to big-endian bytes, padded to `len`, as
+    /// [`to_bytes_be`] does, or `None` where the value cannot be framed: a
+    /// magnitude that needs more than `len` bytes, or a `len` the allocator
+    /// cannot reserve. Zero frames to `len` zero bytes.
+    ///
+    /// A caller-controlled scalar is framed through this door so a value it
+    /// cannot frame is a refusal the caller reads, never the panic
+    /// [`to_bytes_be`] makes for a magnitude past `len` (#134). The frame and
+    /// the magnitude's bytes are each taken by a fallible reservation, so a
+    /// `len` the allocator cannot hold, a capacity overflow past `isize::MAX`
+    /// included, is `None` rather than a panic or an abort, on every pointer
+    /// width. The magnitude and the sign are read as [`to_bytes_be`] reads
+    /// them.
+    ///
+    /// ```text
+    /// from_hex("1234").to_bytes_be_checked(4) == Some([0x00, 0x00, 0x12, 0x34])
+    /// from_hex("1234").to_bytes_be_checked(1) == None
+    /// ```
+    ///
+    /// [`to_bytes_be`]: Self::to_bytes_be
+    #[must_use]
+    pub(crate) fn to_bytes_be_checked(&self, len: usize) -> Option<Vec<u8>> {
+        // The magnitude's byte count, divided to bytes before it narrows to the
+        // platform's index: narrowing the bit count first would read one byte
+        // short on a narrow index and let a magnitude past `len` slip into
+        // `to_bytes_be`'s panic (#1197, `src/primitives/narrow.rs`).
+        let byte_len = crate::primitives::saturating_byte_count(engine::bits(&self.inner));
+        if byte_len > len {
+            return None;
+        }
+        // Frame into a buffer reserved fallibly, so a `len` past the allocator's
+        // reach is a refusal, not the abort `to_bytes_be`'s `vec![0u8; len]`
+        // makes (#134). The magnitude's bytes are taken fallibly too, so no
+        // allocation on this path can abort.
+        let mut out = Vec::new();
+        out.try_reserve_exact(len).ok()?;
+        out.resize(len, 0);
+        // Zero's magnitude is no bytes under either engine, so zero frames to
+        // `len` zero bytes with nothing copied.
+        let magnitude = engine::try_magnitude_bytes_be(&self.inner)?;
+        let start = len.checked_sub(magnitude.len())?;
+        out.get_mut(start..)?.copy_from_slice(&magnitude);
+        Some(out)
+    }
+
     /// Converts to little-endian bytes, padded to the specified length.
     ///
     /// # Panics

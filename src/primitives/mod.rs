@@ -72,7 +72,7 @@ pub use hash::{
 #[cfg(feature = "wallet")]
 pub use hash_state::SeededIndexMap;
 pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState};
-pub(crate) use narrow::saturating_usize;
+pub(crate) use narrow::{saturating_byte_count, saturating_usize};
 // The number engine's differential door (#514, `fuzz_number_engine`): NO
 // PART OF THE API, built only with `internal-test-doors` beside the unstable
 // `a8-numbers`, for this repository's tests and fuzz crate alone.
