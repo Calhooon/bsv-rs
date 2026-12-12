@@ -9,7 +9,8 @@
 //! group of either kind; every lint `ADOPTED` names is denied there; and no source file lowers
 //! a lint the table denies by name (`ADOPTED` and the cargo lints) or either group, by an
 //! `allow(..)` or an `expect(..)`, plain or inside a `cfg_attr`, outer or inner, over one line
-//! or several, but at a site `ALLOWED` names, with its reason. Read at the string level: an
+//! or several, but at a site `ALLOWED` names, by an `expect(..)` with its reason, which the
+//! compiler reports once the lint no longer fires there. Read at the string level: an
 //! attribute is read where it opens its line. The toolchain the table names is the stable the
 //! gates' table names (`tools/gates/gates.toml`), so a new stable asks for the lints to be read
 //! again on it.
@@ -39,22 +40,36 @@ const CARGO_DENIED: &[&str] = &[
 /// The nursery lints adopted so far, each denied in the table: a lint is added here in the
 /// change that leaves it no site in any target.
 const ADOPTED: &[&str] = &[
+    "branches_sharing_code",
     "collection_is_never_read",
     "derive_partial_eq_without_eq",
+    "doc_link_code",
+    "equatable_if_let",
+    "future_not_send",
     "iter_on_single_items",
     "iter_with_drain",
     "literal_string_with_formatting_args",
     "needless_collect",
+    "needless_pass_by_ref_mut",
     "redundant_clone",
+    "significant_drop_in_scrutinee",
     "string_lit_as_bytes",
+    "trait_duplication_in_bounds",
     "tuple_array_conversions",
     "unused_peekable",
     "useless_let_if_seq",
 ];
 
 /// The allowances of a lint the table denies that a source keeps, each a file and the lint its
-/// allowance names, the reason written beside it.
-const ALLOWED: &[(&str, &str)] = &[];
+/// allowance names, written as an `expect` with the reason beside it.
+const ALLOWED: &[(&str, &str)] = &[
+    // `MasterCertificate::create_keyring_for_verifier` takes its caller's map with any hasher;
+    // its future is `Send` for a `Sync` hasher alone, and a `Sync` bound would retype a public
+    // item. The two private helpers it calls take the same hasher.
+    ("src/auth/certificates/master.rs", "future_not_send"),
+    ("src/auth/certificates/master.rs", "future_not_send"),
+    ("src/auth/certificates/master.rs", "future_not_send"),
+];
 
 /// The Clippy toolchain the table's lints were read on, named by a comment of the table. It
 /// moves with that comment when the lints are read again on a later toolchain, and it is the
@@ -243,11 +258,14 @@ fn held(adopted: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// Whether a lowering is an allowance the list accepts: one held lint named, no group, a reason
-/// written, and the file and the lint a row of `allowed`.
+/// Whether a lowering is an allowance the list accepts: one held lint named, no group, an
+/// `expect` and never an `allow` (an `allow` outlives the site it was written for unseen), a
+/// reason written, and the file and the lint a row of `allowed`.
 fn accepted(shown: &str, body: &str, lints: &[String], allowed: &[(&str, &str)]) -> bool {
     lints.len() == 1
         && !GROUPS.iter().any(|group| names(body, group))
+        && body.contains("expect(")
+        && !body.contains("allow(")
         && body.contains("reason =")
         && allowed.contains(&(shown, lints[0].as_str()))
 }
@@ -504,6 +522,18 @@ fn an_allowance_is_accepted_only_with_one_lint_a_reason_and_its_row_1334() {
         !accepted("src/x.rs", second, &two, &allowed),
         "a second lint allowed beside the listed one"
     );
+    let allowed_form = "#[allow(clippy::use_self, reason = \"a reason\")]";
+    assert!(
+        !accepted("src/x.rs", allowed_form, &one, &allowed),
+        "an allow in place of an expect"
+    );
+    let gated_allow = "#[cfg_attr(all(), allow(clippy::use_self, reason = \"a reason\"))]";
+    assert!(
+        !accepted("src/x.rs", gated_allow, &one, &allowed),
+        "an allow under a cfg_attr in place of an expect"
+    );
+    let gated_expect = "#[cfg_attr(all(), expect(clippy::use_self, reason = \"a reason\"))]";
+    assert!(accepted("src/x.rs", gated_expect, &one, &allowed));
     let grouped = "#[expect(clippy::use_self, clippy::nursery, reason = \"a reason\")]";
     assert!(
         !accepted("src/x.rs", grouped, &one, &allowed),

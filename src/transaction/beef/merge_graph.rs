@@ -69,7 +69,7 @@ impl Beef {
                 stack.extend(sources.filter_map(|i| i.source_transaction.as_deref()));
             }
         }
-        let idx = self.position(&root).unwrap_or(self.txs().len() - 1);
+        let idx = self.position(&root).unwrap_or_else(|| self.txs().len() - 1);
         let bump = self.txs()[idx].bump_index_as_written();
         // The same txid in the same place: no key moves.
         self.replace_entry(idx, BeefTx::from_tx(tx, bump).with_txid(root));

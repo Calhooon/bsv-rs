@@ -527,7 +527,7 @@ impl MerklePath {
             let mut first_txid: SeededHashMap<u64, bool> =
                 SeededHashMap::with_capacity_and_hasher(level0.len(), SeededState::default());
             for l in level0 {
-                first_txid.entry(l.offset).or_insert(l.is_txid());
+                first_txid.entry(l.offset).or_insert_with(|| l.is_txid());
             }
             for leaf in level0 {
                 if leaf.is_txid() {

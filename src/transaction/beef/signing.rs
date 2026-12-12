@@ -35,7 +35,7 @@ impl Beef {
     /// entry held raw until then, where the reference answers a transaction).
     ///
     /// `Ok(None)` when this BEEF holds no transaction for `txid` (absent, or a txid-only entry);
-    /// `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when the parents'
+    /// <code>Err([BeefResourceLimit](crate::Error::BeefResourceLimit))</code> when the parents'
     /// clones would pass the [default](BeefLinkLimits::default) link bounds (bsv-rs #749): every
     /// clone is charged, the one for the first input naming a parent included, so an input naming
     /// one parent past 16 MiB of wire is refused here where

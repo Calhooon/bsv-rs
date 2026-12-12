@@ -322,13 +322,9 @@ impl ExtendedKey {
         data.extend_from_slice(&self.child_number.to_be_bytes());
         data.extend_from_slice(&self.chain_code);
 
-        if self.is_private {
-            // For private keys: 0x00 || key (already in this format)
-            data.extend_from_slice(&self.key);
-        } else {
-            // For public keys: compressed pubkey
-            data.extend_from_slice(&self.key);
-        }
+        // The key data as held: 0x00 || key for a private key, the compressed
+        // public key otherwise
+        data.extend_from_slice(&self.key);
 
         // Add checksum
         let checksum = sha256d(&data);

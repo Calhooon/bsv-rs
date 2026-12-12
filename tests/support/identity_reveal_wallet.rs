@@ -316,7 +316,8 @@ macro_rules! counting {
                     signable = Some(spending_many(&sources, args.outputs.as_deref().unwrap_or(&[])));
                 }
                 if let Some(answer) = &mut signable {
-                    if let Some(reference) = self.create_references.lock().unwrap().pop_front() {
+                    let held = self.create_references.lock().unwrap().pop_front();
+                    if let Some(reference) = held {
                         answer.reference = reference;
                     }
                     mutate_bound_answer(answer, &self.create_mode.lock().unwrap());
@@ -346,7 +347,8 @@ macro_rules! counting {
                 self.failing(wallet_call!(sign_action))?;
                 self.signs.lock().unwrap().push(args.clone());
                 *self.signed.lock().unwrap() = Some(args.clone());
-                if let Some(answer) = self.sign_answers.lock().unwrap().pop_front() {
+                let held = self.sign_answers.lock().unwrap().pop_front();
+                if let Some(answer) = held {
                     return answer;
                 }
                 let mode = *self.sign_mode.lock().unwrap();
@@ -380,10 +382,12 @@ macro_rules! counting {
                 self.note(wallet_call!(list_outputs), o);
                 self.failing(wallet_call!(list_outputs))?;
                 self.list_args.lock().unwrap().push(args.clone());
-                if let Some(listed) = self.list_answers.lock().unwrap().pop_front() {
+                let held = self.list_answers.lock().unwrap().pop_front();
+                if let Some(listed) = held {
                     return Ok(listed);
                 }
-                if let Some(mut listed) = self.listed.lock().unwrap().clone() {
+                let held = self.listed.lock().unwrap().clone();
+                if let Some(mut listed) = held {
                     if *self.paginate.lock().unwrap() {
                         listed.outputs.truncate(args.limit.unwrap_or(10) as usize);
                     }
@@ -401,7 +405,8 @@ macro_rules! counting {
                 self.public_key_args.lock().unwrap().push(args.clone());
                 let identity = args.identity_key;
                 let mut answer = WalletInterface::get_public_key(&*self.inner, args, o).await?;
-                if let (false, Some(form)) = (identity, *self.key_form.lock().unwrap()) {
+                let held = (identity, *self.key_form.lock().unwrap());
+                if let (false, Some(form)) = held {
                     answer.public_key = form(&answer.public_key);
                 }
                 Ok(answer)
@@ -414,11 +419,13 @@ macro_rules! counting {
                 self.note(wallet_call!(create_signature), o);
                 self.failing(wallet_call!(create_signature))?;
                 self.signature_args.lock().unwrap().push(args.clone());
-                if let Some(error) = self.signature_error.lock().unwrap().clone() {
+                let held = self.signature_error.lock().unwrap().clone();
+                if let Some(error) = held {
                     return Err(error);
                 }
                 let mut answer = WalletInterface::create_signature(&*self.inner, args, o).await?;
-                if let Some(form) = *self.signature_form.lock().unwrap() {
+                let held = *self.signature_form.lock().unwrap();
+                if let Some(form) = held {
                     answer.signature = form(answer.signature);
                 }
                 Ok(answer)
@@ -431,7 +438,8 @@ macro_rules! counting {
                 self.note(wallet_call!(encrypt), o);
                 self.failing(wallet_call!(encrypt))?;
                 let mut answer = WalletInterface::encrypt(&*self.inner, args, o).await?;
-                if let Some(form) = *self.ciphertext_form.lock().unwrap() {
+                let held = *self.ciphertext_form.lock().unwrap();
+                if let Some(form) = held {
                     answer.ciphertext = form(answer.ciphertext);
                 }
                 Ok(answer)

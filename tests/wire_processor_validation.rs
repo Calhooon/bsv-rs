@@ -79,7 +79,8 @@ macro_rules! wallet {
             ) -> bsv_rs::Result<GetPublicKeyResult> {
                 self.called()?;
                 let mut result = WalletInterface::get_public_key(&self.inner, args, o).await?;
-                if let Some(key) = self.answers.lock().unwrap().public_key.clone() {
+                let held = self.answers.lock().unwrap().public_key.clone();
+                if let Some(key) = held {
                     result.public_key = key;
                 }
                 Ok(result)
@@ -115,7 +116,8 @@ macro_rules! wallet {
             ) -> bsv_rs::Result<CreateSignatureResult> {
                 self.called()?;
                 let mut result = WalletInterface::create_signature(&self.inner, args, o).await?;
-                if let Some(signature) = self.answers.lock().unwrap().signature.clone() {
+                let held = self.answers.lock().unwrap().signature.clone();
+                if let Some(signature) = held {
                     result.signature = signature;
                 }
                 Ok(result)
@@ -195,7 +197,8 @@ macro_rules! wallet {
             async fn get_network(&self, o: Option<&str>) -> bsv_rs::Result<GetNetworkResult> {
                 self.called()?;
                 let mut result = WalletInterface::get_network(&self.inner, o).await?;
-                if let Some(network) = self.answers.lock().unwrap().network {
+                let held = self.answers.lock().unwrap().network;
+                if let Some(network) = held {
                     result.network = network;
                 }
                 Ok(result)
@@ -203,7 +206,8 @@ macro_rules! wallet {
             async fn get_version(&self, o: Option<&str>) -> bsv_rs::Result<GetVersionResult> {
                 self.called()?;
                 let mut result = WalletInterface::get_version(&self.inner, o).await?;
-                if let Some(version) = self.answers.lock().unwrap().version.clone() {
+                let held = self.answers.lock().unwrap().version.clone();
+                if let Some(version) = held {
                     result.version = version;
                 }
                 Ok(result)

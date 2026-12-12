@@ -389,7 +389,7 @@ where
 /// A signed member on the wire: its carried text as it stands, or its value.
 #[derive(Serialize)]
 #[serde(untagged)]
-enum WireMember<'a, T: Serialize> {
+enum WireMember<'a, T> {
     Text(&'a RawValue),
     Value(&'a T),
 }

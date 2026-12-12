@@ -169,7 +169,7 @@ impl HttpWalletJson {
 
     /// Makes a JSON API request to the wallet; the call's originator is not
     /// sent, the constructor's is (`HTTPWalletJSON.ts:296-314`).
-    async fn request<T: Serialize, R: for<'de> Deserialize<'de>>(
+    async fn request<T: Serialize + Sync, R: for<'de> Deserialize<'de>>(
         &self,
         method: &str,
         args: &T,
@@ -179,7 +179,7 @@ impl HttpWalletJson {
     }
 
     /// [`request`](Self::request), a code-5 body read against `review` (#339).
-    async fn request_bound<T: Serialize, R: for<'de> Deserialize<'de>>(
+    async fn request_bound<T: Serialize + Sync, R: for<'de> Deserialize<'de>>(
         &self,
         method: &str,
         args: &T,
@@ -347,7 +347,7 @@ fn wallet_error_from_body(body: &str) -> Option<Error> {
     let message = body
         .message
         .filter(|m| !m.is_empty())
-        .or(body.description.filter(|d| !d.is_empty()))
+        .or_else(|| body.description.filter(|d| !d.is_empty()))
         .unwrap_or_else(|| class.name().to_string());
     Some(Error::WalletRefusal { class, message })
 }
@@ -363,7 +363,7 @@ fn wallet_busy_from_response(body: &str, retry_after: Option<&str>) -> Option<Er
     let detail = busy
         .message
         .filter(|m| !m.is_empty())
-        .or(busy.description.filter(|d| !d.is_empty()))
+        .or_else(|| busy.description.filter(|d| !d.is_empty()))
         .unwrap_or(busy.code);
     Some(Error::WalletBusy {
         detail,

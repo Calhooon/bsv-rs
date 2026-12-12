@@ -38,7 +38,7 @@ fn the_bench_frames_are_the_recordings_byte_for_byte() {
                                 .iter()
                                 .zip(bytes.iter())
                                 .position(|(a, b)| a != b)
-                                .unwrap_or(written.len().min(bytes.len()));
+                                .unwrap_or_else(|| written.len().min(bytes.len()));
                             drift.push(format!(
                                 "{call} {case} {side}: re-encoded {} bytes, recorded {}, the bytes differ from offset {at}",
                                 written.len(),

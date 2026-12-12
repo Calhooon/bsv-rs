@@ -54,7 +54,7 @@ pub(crate) fn protocol() -> Protocol {
 }
 
 /// Calls all 28 methods through the public inherent surface.
-pub(crate) async fn call_every_method(client: &mut WalletClient) {
+pub(crate) async fn call_every_method(client: &WalletClient) {
     keys(client).await;
     signatures(client).await;
     linkage(client).await;
@@ -66,7 +66,7 @@ pub(crate) async fn call_every_method(client: &mut WalletClient) {
 pub(crate) fn received() -> Vec<&'static str> {
     CALLS.iter().map(|(_, method)| *method).collect()
 }
-async fn keys(client: &mut WalletClient) {
+async fn keys(client: &WalletClient) {
     let _ = client
         .get_public_key(GetPublicKeyArgs {
             identity_key: true,
@@ -99,7 +99,7 @@ async fn keys(client: &mut WalletClient) {
         .await;
 }
 
-async fn signatures(client: &mut WalletClient) {
+async fn signatures(client: &WalletClient) {
     let _ = client
         .verify_hmac(VerifyHmacArgs {
             data: vec![1],
@@ -128,7 +128,7 @@ async fn signatures(client: &mut WalletClient) {
         .await;
 }
 
-async fn linkage(client: &mut WalletClient) {
+async fn linkage(client: &WalletClient) {
     let _ = client
         .reveal_counterparty_key_linkage(WalletRevealCounterpartyArgs {
             counterparty: key(8),
@@ -149,7 +149,7 @@ async fn linkage(client: &mut WalletClient) {
         .await;
 }
 
-async fn actions(client: &mut WalletClient) {
+async fn actions(client: &WalletClient) {
     let _ = client
         .create_action(from(json!({ "description": "a client action" })))
         .await;
@@ -167,7 +167,7 @@ async fn actions(client: &mut WalletClient) {
         .await;
 }
 
-async fn outputs_and_certificates(client: &mut WalletClient) {
+async fn outputs_and_certificates(client: &WalletClient) {
     let identity = key(7).to_hex();
     let txid = "00".repeat(32);
     let _ = client.list_outputs(from(json!({ "basket": "b" }))).await;
@@ -202,7 +202,7 @@ async fn outputs_and_certificates(client: &mut WalletClient) {
         .await;
 }
 
-async fn discovery_and_status(client: &mut WalletClient) {
+async fn discovery_and_status(client: &WalletClient) {
     let identity = key(7).to_hex();
     let _ = client
         .discover_by_identity_key(from(json!({ "identityKey": identity })))

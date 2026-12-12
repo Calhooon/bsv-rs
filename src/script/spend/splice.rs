@@ -320,7 +320,9 @@ impl Spend {
                     if x.is_zero() {
                         x
                     } else {
-                        // the room the shift's step asks first, by the mode
+                        // the result's bits, the magnitude's plus the count; then the
+                        // room the shift's step asks first, by the mode
+                        let bits = (x.bit_length() as u64).saturating_add(n);
                         let room = if let Some(max) = self.max_script_num_length() {
                             // Under a word the size test above bounds the result, and
                             // its exact length is known before the shift: the
@@ -330,7 +332,6 @@ impl Spend {
                             // SCRIPTNUM_OVERFLOW) and the node's charge of the pushed
                             // result (`limitedstack.h:171`) are decided on it before
                             // anything is allocated.
-                            let bits = (x.bit_length() as u64).saturating_add(n);
                             let len = bits / 8 + 1;
                             if len > max as u64 {
                                 return Err(self.overflow_error(len, max));
@@ -345,7 +346,6 @@ impl Spend {
                             // bound (OP_CAT's and OP_NUM2BIN's, the only bound an
                             // uncapped budget leaves, bsv-rs#331; the exact length
                             // is the word branch's)
-                            let bits = (x.bit_length() as u64).saturating_add(n);
                             let bytes = bits / 8 + 2;
                             if bytes > self.memory_limit() as u64 {
                                 return Err(self.resource_error(

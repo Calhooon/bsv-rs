@@ -237,7 +237,8 @@ fn of_the_runtime<V: Clone>(
     build: impl FnOnce() -> Result<V, Error>,
 ) -> Result<V, Error> {
     let runtime = handle.id();
-    if let Some((kept, _)) = lock(store).take(runtime, &Weak::new(), None, None, cap) {
+    let kept = lock(store).take(runtime, &Weak::new(), None, None, cap);
+    if let Some((kept, _)) = kept {
         return Ok(kept);
     }
     // Built outside the lock; a value that could not be built is not kept.
@@ -251,7 +252,8 @@ fn of_the_runtime<V: Clone>(
 /// is ended here, and an entry the store lets go of ends its own.
 fn keep_built<V: Clone>(store: &Mutex<Kept<Id, V>>, handle: &Handle, cap: usize, built: V) -> V {
     let (alive, task) = runtime_witness(handle);
-    match lock(store).take(handle.id(), &alive, Some(&built), Some(&task), cap) {
+    let kept = lock(store).take(handle.id(), &alive, Some(&built), Some(&task), cap);
+    match kept {
         Some((value, true)) => value,
         Some((value, false)) => {
             task.abort();

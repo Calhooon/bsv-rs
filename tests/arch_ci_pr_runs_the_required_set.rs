@@ -2456,7 +2456,7 @@ fn first_difference(
         .zip(&expected)
         .position(|(a, b)| a != b)
         .unwrap_or_else(|| found.len().min(expected.len()));
-    let shown = |l: Option<&&str>| l.map_or("<end>".to_string(), |l| format!("{l:?}"));
+    let shown = |l: Option<&&str>| l.map_or_else(|| "<end>".to_string(), |l| format!("{l:?}"));
     Some(format!(
         "{what} is not {name} byte for byte (a change to it is a change to this test in the same diff): ci.yml line {}\n  expected: {}\n  found:    {}",
         line + at,
@@ -2524,7 +2524,7 @@ fn cache_steps(ci: &str) -> Vec<CacheStep> {
                 if indent(l) <= at {
                     break;
                 }
-                let deep = *child.get_or_insert(indent(l));
+                let deep = *child.get_or_insert_with(|| indent(l));
                 if indent(l) > deep {
                     // a line of a block value
                     if let Some(last) = inputs.last_mut() {
@@ -2535,7 +2535,7 @@ fn cache_steps(ci: &str) -> Vec<CacheStep> {
                     }
                     continue;
                 }
-                let (k, v) = l.trim().split_once(':').unwrap_or((l.trim(), ""));
+                let (k, v) = l.trim().split_once(':').unwrap_or_else(|| (l.trim(), ""));
                 let v = v.trim();
                 let v = if v.starts_with('|') || v.starts_with('>') {
                     ""

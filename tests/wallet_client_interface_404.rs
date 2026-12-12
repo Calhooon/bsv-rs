@@ -21,9 +21,9 @@ async fn a_client_is_a_wallet_and_every_call_reaches_the_bottom_with_its_origina
         let wallet = Counting::new();
         let inner =
             WalletClient::with_substrate(Arc::new(wallet.clone()), originator.map(str::to_owned));
-        let mut outer = WalletClient::with_substrate(Arc::new(inner), Some("outer.example".into()));
+        let outer = WalletClient::with_substrate(Arc::new(inner), Some("outer.example".into()));
 
-        call_every_method(&mut outer).await;
+        call_every_method(&outer).await;
 
         assert_eq!(wallet.calls(), received());
         assert_eq!(

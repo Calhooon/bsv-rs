@@ -524,11 +524,11 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                     if matches!(parsed, Ok(None)) {
                         return Ok(());
                     }
-                    if let Some(send) = send
+                    let taken = send
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .take()
-                    {
+                        .take();
+                    if let Some(send) = taken {
                         let result = parsed.and_then(|value| {
                             value.ok_or_else(|| Error::AuthError("Invalid request ID".into()))
                         });

@@ -716,7 +716,7 @@ impl WalkCase {
             self.depth,
             if links.is_empty() { "none" } else { &links },
             self.at
-                .map_or("none".to_string(), |(level, o)| format!("l{level}o{o}"))
+                .map_or_else(|| "none".to_string(), |(level, o)| format!("l{level}o{o}"))
         )
     }
 

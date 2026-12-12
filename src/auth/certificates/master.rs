@@ -213,6 +213,10 @@ impl MasterCertificate {
     /// encrypted revelation key (`:405`; #268)
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    #[expect(
+        clippy::future_not_send,
+        reason = "the future is Send for a Sync hasher, as every hasher of this crate and of std is; a Sync bound would retype a public item"
+    )]
     pub async fn create_keyring_for_verifier<W: WalletInterface, S: std::hash::BuildHasher>(
         subject_wallet: &W,
         certifier: &PublicKey,
@@ -279,6 +283,10 @@ impl MasterCertificate {
     /// `canonicalBase64` refuses an absent value.
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    #[expect(
+        clippy::future_not_send,
+        reason = "the wrapper the public door above calls with its own hasher, which has no Sync bound"
+    )]
     async fn decrypt_field_wrapped<W: WalletInterface, S: std::hash::BuildHasher>(
         wallet: &W,
         master_keyring: &indexmap::IndexMap<String, String, S>,
@@ -316,6 +324,10 @@ impl MasterCertificate {
     /// the revelation key, 32 bytes, and the plaintext.
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    #[expect(
+        clippy::future_not_send,
+        reason = "the body under the wrapper, given the public door's hasher, which has no Sync bound"
+    )]
     async fn decrypt_with_master_keyring<W: WalletInterface, S: std::hash::BuildHasher>(
         wallet: &W,
         master_keyring: &indexmap::IndexMap<String, String, S>,

@@ -350,7 +350,7 @@ impl Beef {
         }
     }
 
-    /// Checks if this BEEF is structurally valid: [`verify_valid`](Self::verify_valid)`.valid`.
+    /// Checks if this BEEF is structurally valid: <code>[verify_valid](Self::verify_valid).valid</code>.
     ///
     /// Does NOT verify merkle roots against a chain tracker.
     ///

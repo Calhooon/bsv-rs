@@ -150,7 +150,7 @@ fn difference(field: &str, expected: &Value, actual: &Value) -> Option<String> {
                 .bytes()
                 .zip(b.bytes())
                 .position(|(a, b)| a != b)
-                .unwrap_or(a.len().min(b.len()));
+                .unwrap_or_else(|| a.len().min(b.len()));
             return Some(format!(
                 "{field}: string byte {offset}: expected {a:?}, actual {b:?}"
             ));

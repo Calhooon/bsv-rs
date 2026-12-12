@@ -31,10 +31,10 @@ use wallet_client_calls::{call_every_method, from, received};
 #[tokio::test]
 async fn every_call_reaches_the_instance_with_the_clients_originator() {
     let wallet = Counting::new();
-    let mut client =
+    let client =
         WalletClient::with_substrate(Arc::new(wallet.clone()), Some("myapp.example".into()));
 
-    call_every_method(&mut client).await;
+    call_every_method(&client).await;
 
     assert_eq!(wallet.calls(), received());
     assert_eq!(
@@ -46,9 +46,9 @@ async fn every_call_reaches_the_instance_with_the_clients_originator() {
 #[tokio::test]
 async fn every_call_reaches_the_instance_with_no_originator_when_none_is_set() {
     let wallet = Counting::new();
-    let mut client = WalletClient::with_substrate(Arc::new(wallet.clone()), None);
+    let client = WalletClient::with_substrate(Arc::new(wallet.clone()), None);
 
-    call_every_method(&mut client).await;
+    call_every_method(&client).await;
 
     assert_eq!(wallet.calls(), received());
     assert_eq!(wallet.originators(), vec![None; 28]);

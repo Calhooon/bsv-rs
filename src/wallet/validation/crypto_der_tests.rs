@@ -79,7 +79,7 @@ fn integer_body(magnitude: &[u8]) -> Vec<u8> {
     let start = magnitude
         .iter()
         .position(|&b| b != 0)
-        .unwrap_or(magnitude.len().saturating_sub(1));
+        .unwrap_or_else(|| magnitude.len().saturating_sub(1));
     let mut body = magnitude[start..].to_vec();
     if body.is_empty() {
         body.push(0);

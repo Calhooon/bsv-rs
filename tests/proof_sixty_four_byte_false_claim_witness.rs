@@ -606,7 +606,7 @@ fn paused_resume_equals_whole(beef: Beef, tracker: &MockChainTracker, label: &st
     let whole = verify_stream(&bytes[..], tracker, None).expect("a slice reads");
     let mut n = 0usize;
     let mut reader = StreamVerifier::new(&bytes[..], tracker, None);
-    while let Progress::Stepped = reader.step().expect("steps") {
+    while reader.step().expect("steps") == Progress::Stepped {
         n += 1;
     }
     for k in 0..=n {

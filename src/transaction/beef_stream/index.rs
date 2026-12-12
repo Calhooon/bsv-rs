@@ -363,7 +363,7 @@ impl BeefIndex {
             return Err(Refusal::new(offset, Reason::StubNotProven { txid: *txid }).into());
         }
         let new = !self.txs.contains_key(txid);
-        self.txs.entry(*txid).or_insert(TxEntry {
+        self.txs.entry(*txid).or_insert_with(|| TxEntry {
             at: offset,
             prevs: Box::default(),
             raw: false,
@@ -718,9 +718,10 @@ fn refuse_p2sh_output<T: TxFields>(
     // height, mainnet's without a tip.
     let genesis_height = evaluation.chain.as_ref().map_or_else(
         || {
-            tip.map_or(crate::block::ChainParams::mainnet().genesis_height, |t| {
-                t.genesis_height
-            })
+            tip.map_or_else(
+                || crate::block::ChainParams::mainnet().genesis_height,
+                |t| t.genesis_height,
+            )
         },
         |chain| chain.genesis_height,
     );

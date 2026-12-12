@@ -43,7 +43,8 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         let outcome = wait_with_timeout(
             async {
                 loop {
-                    if let Some(result) = receiver.borrow().clone() {
+                    let current = receiver.borrow().clone();
+                    if let Some(result) = current {
                         return result;
                     }
                     if receiver.changed().await.is_err() {
@@ -71,12 +72,12 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
     }
 
     pub(super) async fn resolve_certificate_validation(&self, nonce: &str) {
-        if let Some(pending) = self
+        let pending = self
             .pending_certificate_validation
             .write()
             .await
-            .remove(nonce)
-        {
+            .remove(nonce);
+        if let Some(pending) = pending {
             pending.result.send_replace(Some(Ok(())));
         }
     }

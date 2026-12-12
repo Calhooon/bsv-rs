@@ -345,7 +345,7 @@ impl Beef {
     /// Builds the proof tree rooted at a specific transaction, under the
     /// [default](BeefLinkLimits::default) link bound: `Ok(None)` when this
     /// BEEF holds no transaction for `txid` (absent, or a txid-only entry),
-    /// `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when
+    /// <code>Err([BeefResourceLimit](crate::Error::BeefResourceLimit))</code> when
     /// linking would re-materialize a shared parent far beyond the BEEF's own
     /// size (bsv-rs #749), and `Ok(Some(_))` with the linked transaction
     /// otherwise. A refusal by the bound is never read as absence (#101).
@@ -384,7 +384,7 @@ impl Beef {
 
     /// As [`find_atomic_transaction`](Self::find_atomic_transaction), but with
     /// the caller's [`BeefLinkLimits`]: `Ok(None)` when this BEEF holds no
-    /// transaction for `txid` (the same two cases), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// transaction for `txid` (the same two cases), <code>Err([BeefResourceLimit](crate::Error::BeefResourceLimit))</code>
     /// when linking would re-materialize more bytes than the limits allow
     /// (bsv-rs #749) — a resource decline of its own class, told apart from an
     /// absent txid and from a malformed BEEF — and `Ok(Some(_))` with the
@@ -416,7 +416,7 @@ impl Beef {
     /// but under a [`BeefLinkBudget`], which can be a budget SHARED across every
     /// link given the same handle (bsv-rs #749). Returns `Ok(None)` when this
     /// BEEF holds no transaction for `txid` (the same two cases as
-    /// [`find_atomic_transaction`](Self::find_atomic_transaction)), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// [`find_atomic_transaction`](Self::find_atomic_transaction)), <code>Err([BeefResourceLimit](crate::Error::BeefResourceLimit))</code>
     /// when linking would overdraw the budget, and otherwise a
     /// [`LinkedTransaction`] that holds its share of a shared pool until it is
     /// dropped.

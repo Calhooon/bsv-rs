@@ -1885,7 +1885,7 @@ fn first_differing_rules_row(rules: &str) -> Option<String> {
             let step = names
                 .iter()
                 .find(|name| **name == stem)
-                .or(names.first())
+                .or_else(|| names.first())
                 .unwrap_or(&"none");
             format!("{} --test {step}", cells[0])
         })

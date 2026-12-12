@@ -202,7 +202,7 @@ fn function_of(surface: &[(String, String, String)], ty: &str, function: &str) -
                     }
                     (depth == 0).then_some(i)
                 });
-                close.map_or(container.clone(), |i| format!("impl{}", &rest[i + 1..]))
+                close.map_or_else(|| container.clone(), |i| format!("impl{}", &rest[i + 1..]))
             }
             None => container.clone(),
         };

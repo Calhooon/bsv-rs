@@ -298,7 +298,7 @@ impl BeefTx {
     }
 
     /// Returns the transaction ID as its display text, 64 lower-case hex
-    /// digits: [`txid`](Self::txid)`.to_string()`, the pair
+    /// digits: <code>[txid](Self::txid).to_string()</code>, the pair
     /// [`Transaction`] has (`txid()` beside `id()`).
     pub fn id(&self) -> String {
         self.txid().to_string()

@@ -290,7 +290,7 @@ fn module_sources(root: &Path, file: &Path) -> Vec<PathBuf> {
         }
         seen.push(path.clone());
         let text = read(&root.join(&path));
-        let parent = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let parent = path.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
         let is_root = parent == Path::new("tests");
         let home = if is_root || path.file_name().is_some_and(|n| n == "mod.rs") {
             parent.clone()

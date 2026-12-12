@@ -392,7 +392,7 @@ pub(crate) fn cancelled_errors(nightly: &str) -> Vec<String> {
         .filter_map(|(name, lines)| {
             let cond = field(lines, "if");
             let kept = cond.is_some_and(|c| c.contains("!cancelled()") && !c.contains("always()"));
-            let read = cond.map_or("no `if:`".to_owned(), |c| format!("`if: {c}`"));
+            let read = cond.map_or_else(|| "no `if:`".to_owned(), |c| format!("`if: {c}`"));
             (!kept).then(|| format!("nightly.yml {name}: runs after the shards with {read}, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"))
         })
         .collect()

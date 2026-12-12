@@ -264,7 +264,7 @@ impl Transaction {
     /// Returns an error if `allow_partial` is false and any input is missing
     /// its source transaction.
     pub fn to_atomic_beef(&self, allow_partial: bool) -> Result<Vec<u8>> {
-        let mut beef = self.ancestry_beef(BEEF_V2, allow_partial)?;
+        let beef = self.ancestry_beef(BEEF_V2, allow_partial)?;
         beef.to_binary_atomic_subject_last(self.txid())
     }
 

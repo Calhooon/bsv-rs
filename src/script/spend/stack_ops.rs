@@ -185,11 +185,9 @@ impl Spend {
             let removed = self.stack.remove(remove_idx);
             self.stack_mem -= removed.len();
             self.release(removed.len());
-            self.push_stack(item)?;
-        } else {
-            // OP_PICK
-            self.push_stack(item)?;
         }
+        // OP_PICK copies the item to the top, OP_ROLL moves it there
+        self.push_stack(item)?;
         Ok(())
     }
 

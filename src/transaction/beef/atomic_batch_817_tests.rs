@@ -40,7 +40,7 @@ const ABSENT: &str = "8170000000000000000000000000000000000000000000000000000000
 /// `Beef::to_binary_atomic` as it stood before the batch door: the passes
 /// over the whole BEEF a call (the refresh of `tx_mut` entries among them
 /// until #843b).
-fn oracle(beef: &mut Beef, txid: Txid) -> Result<Vec<u8>> {
+fn oracle(beef: &Beef, txid: Txid) -> Result<Vec<u8>> {
     beef.refuse_unsafe_amount()?;
     if beef.find_txid(txid).is_none() {
         return Err(crate::Error::BeefError(format!(
@@ -201,7 +201,7 @@ fn the_batch_door_answers_as_the_per_call_door_on_every_vector_beef_817() {
             // as the lookup answer called it.
             let mut before = state.clone();
             let expected: Vec<Result<Vec<u8>>> =
-                txids.iter().map(|t| oracle(&mut before, *t)).collect();
+                txids.iter().map(|t| oracle(&before, *t)).collect();
 
             // Today's per-call door, the same way.
             let mut per_call = state.clone();
@@ -318,7 +318,7 @@ fn many(n: u32) -> (Beef, Vec<String>, String) {
 /// count.
 #[test]
 fn a_batch_prepares_once_and_each_closure_visits_only_what_it_keeps_817() {
-    let (mut beef, proven, tip) = many(64);
+    let (beef, proven, tip) = many(64);
     assert_eq!(beef.txs().len(), 67);
     cost::take();
     let batch = beef.atomic_batch().unwrap();
@@ -421,7 +421,7 @@ fn a_parent_put_in_place_of_an_entry_is_found_and_kept_in_its_child_closure_843b
     );
     assert!(beef.find_txid(other.txid()).is_none());
 
-    let expected = oracle(&mut beef.clone(), child.txid()).unwrap();
+    let expected = oracle(&beef, child.txid()).unwrap();
     let closure = Beef::from_binary(&expected).unwrap();
     assert_eq!(closure.txs().len(), 2, "the child and its parent");
     assert_eq!(
@@ -434,6 +434,6 @@ fn a_parent_put_in_place_of_an_entry_is_found_and_kept_in_its_child_closure_843b
     // finds it.
     assert_eq!(
         batch.to_binary_atomic(parent.txid()).unwrap(),
-        oracle(&mut beef.clone(), parent.txid()).unwrap()
+        oracle(&beef, parent.txid()).unwrap()
     );
 }

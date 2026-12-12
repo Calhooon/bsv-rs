@@ -216,7 +216,8 @@ impl WalletInterface for TestWallet {
                     SendWithResultStatus::Unproven
                 };
                 let unproven = SendWithResultStatus::Unproven;
-                let results = match self.answers.lock().unwrap().submit {
+                let held = self.answers.lock().unwrap().submit;
+                let results = match held {
                     None => send_with
                         .into_iter()
                         .map(|txid| SendWithResult { txid, status })
@@ -254,7 +255,8 @@ impl WalletInterface for TestWallet {
                 .unwrap()
                 .push(serde_json::to_value(args).unwrap());
             let txid = *self.reported_txid.lock().unwrap();
-            if let Some(reference) = self.answers.lock().unwrap().signable_reference.clone() {
+            let held = self.answers.lock().unwrap().signable_reference.clone();
+            if let Some(reference) = held {
                 return Ok(CreateActionResult {
                     txid,
                     signable_transaction: Some(SignableTransaction {
@@ -285,7 +287,8 @@ impl WalletInterface for TestWallet {
     ) -> Result<AbortActionResult> {
         let _ = originator;
         self.aborts.lock().unwrap().push(args.reference);
-        match self.answers.lock().unwrap().abort {
+        let held = self.answers.lock().unwrap().abort;
+        match held {
             None => Ok(AbortActionResult { aborted: true }),
             Some(Abort::NotAborted) => Ok(AbortActionResult { aborted: false }),
             Some(Abort::Fails) => Err(bsv_rs::Error::WalletError("abort refused".into())),
