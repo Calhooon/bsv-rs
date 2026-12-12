@@ -230,6 +230,23 @@ struct Frame {
     next_input: usize,
 }
 
+/// The level-0 bump that proves `tx`, or `None`: the last bump whose leaf level
+/// carries `txid`'s hash (the BEEF's `level0_bumps`), unless
+/// `tx` serializes to 64 bytes, which is never taken as proven (CVE-2017-12842).
+/// The transaction's id is the known `txid` and its length is summed from its
+/// fields (`wire_len`), neither rebuilt from a serialization the entry no longer
+/// caches (#1607).
+fn proven_bump<'a>(
+    bumps: &SeededHashMap<MerkleHash, &'a MerklePath>,
+    txid: Txid,
+    tx: &Transaction,
+) -> Option<&'a MerklePath> {
+    match bumps.get(&MerkleHash::of_txid(txid)).copied() {
+        Some(mp) if !is_ambiguous_merkle_leaf(tx.wire_len()) => Some(mp),
+        _ => None,
+    }
+}
+
 /// The frame of a transaction entering the walk of
 /// [`add_input_proof`](Beef::add_input_proof), `proven` the BUMP of this BEEF
 /// that proves it, if any: the BUMP is attached and its inputs are not
@@ -361,7 +378,7 @@ impl Beef {
             limits.max_link_heap_bytes,
             limits.max_linked_form_heap_bytes,
         );
-        self.add_input_proof(&mut tx, &mut meter)?;
+        self.add_input_proof(&mut tx, txid, &mut meter)?;
         Ok(Some(tx))
     }
 
@@ -400,7 +417,7 @@ impl Beef {
                 // (`None` unless set), so a deep distinct-parent chain is bounded
                 // through this door too (bsv-rs #749).
                 let mut meter = LinkMeter::per_link(*wire, heap, *form);
-                self.add_input_proof(&mut tx, &mut meter)?;
+                self.add_input_proof(&mut tx, txid, &mut meter)?;
                 Ok(Some(LinkedTransaction {
                     tx,
                     _reservation: None,
@@ -429,7 +446,7 @@ impl Beef {
                         form_used: 0,
                         reservation: &mut reservation,
                     };
-                    self.add_input_proof(&mut tx, &mut meter)?;
+                    self.add_input_proof(&mut tx, txid, &mut meter)?;
                 }
                 Ok(Some(LinkedTransaction {
                     tx,
@@ -529,18 +546,19 @@ impl Beef {
     /// cross the budget — per link, or across a shared pool — is refused with
     /// [`Error::BeefResourceLimit`](crate::Error::BeefResourceLimit) BEFORE the
     /// clone that would allocate past it.
-    fn add_input_proof(&self, tx: &mut Transaction, meter: &mut LinkMeter) -> Result<()> {
+    fn add_input_proof(
+        &self,
+        tx: &mut Transaction,
+        txid: Txid,
+        meter: &mut LinkMeter,
+    ) -> Result<()> {
         let bump_by_txid = self.level0_bumps();
-        let find_bump = |txid: Txid| bump_by_txid.get(&MerkleHash::of_txid(txid)).copied();
-        let enter = |tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
-            let proven = match find_bump(tx.txid()) {
-                Some(mp) if !is_ambiguous_merkle_leaf(tx.to_binary().len()) => Some(mp),
-                _ => None,
-            };
+        let enter = |tx: Transaction, txid: Txid, meter: &mut LinkMeter| -> Result<Frame> {
+            let proven = proven_bump(&bump_by_txid, txid, &tx);
             enter_proven(tx, meter, proven)
         };
         let mut stubs: SeededHashMap<Txid, (Transaction, u64, u64, u64)> = SeededHashMap::default();
-        let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), meter)?];
+        let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), txid, meter)?];
         while let Some(top) = stack.last_mut() {
             let i = top.next_input;
             let Some(input) = top.tx.inputs().get(i) else {
@@ -577,19 +595,16 @@ impl Beef {
                     None => continue, // not in this BEEF: left unlinked, as before
                 },
             };
-            let bump = match find_bump(src_txid) {
-                Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
-                _ => None,
-            };
+            let bump = proven_bump(&bump_by_txid, src_txid, &src);
             let path_weight = Self::stub_proof_weight(bump, &src, meter)?;
             let stub = Self::bare_stub(&src, bump);
             Self::keep_stub(stub, path_weight, meter, &mut stubs, src_txid);
-            stack.push(enter(src, meter)?);
+            stack.push(enter(src, src_txid, meter)?);
         }
         Ok(())
     }
 
-    /// `find_bump`'s answer for every hash at level 0 in
+    /// The level-0 bump for every hash at level 0 in
     /// [`add_input_proof`](Self::add_input_proof): the LAST bump whose leaf
     /// level carries it, as the reference's index keeps it (`Beef.ts:576-585`
     /// at `ts-stack@edf6e03`, `Map.set` over the bumps in order; the earliest
@@ -644,8 +659,9 @@ impl Beef {
     /// the order makes no difference (a transaction is never reachable from
     /// inside its own ancestry).
     ///
-    /// Its WIRE weight (the published `max_link_bytes`) is its `to_binary`
-    /// length, exactly as 0.8.11 metered, so no honest onset moves. Its HEAP
+    /// Its WIRE weight (the published `max_link_bytes`) is its serialized
+    /// length (`wire_len`, summed from its fields), exactly the byte count
+    /// 0.8.11 metered, so no honest onset moves. Its HEAP
     /// weight (`max_link_heap_bytes`) is that wire plus the proof it carries
     /// plus the struct backings of its inputs and outputs the wire count does
     /// not see: a one-byte-locked output is ~10 wire bytes but holds ~150 heap
@@ -659,7 +675,7 @@ impl Beef {
         stubs: &mut SeededHashMap<Txid, (Transaction, u64, u64, u64)>,
         src_txid: Txid,
     ) {
-        let stub_wire = stub.to_binary().len() as u64;
+        let stub_wire = stub.wire_len() as u64;
         let stub_heap = stub_wire
             .saturating_add(path_weight)
             .saturating_add(stub_struct_heap(&stub));

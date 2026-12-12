@@ -106,7 +106,8 @@ pub(super) fn stub_struct_heap(tx: &Transaction) -> u64 {
 /// uncounted, is weighed link by link.
 ///
 /// A parsed or cloned node holds its content TWICE, structured (its script
-/// `Vec`s) and serialized (its cached `to_binary`), plus the struct backings of
+/// `Vec`s) and serialized (its cached `to_binary`, once a caller asks for its
+/// bytes or id; linking itself fills no such cache, #1607), plus the struct backings of
 /// its input and output `Vec`s, its cached txid hex `String`, and the proof it
 /// carries (which `to_binary` leaves out). The charge weighs each: the struct
 /// backings ([`stub_struct_heap`], which hold each input's source txid inline
@@ -122,7 +123,7 @@ pub(super) fn node_form_heap(tx: &Transaction, proof_heap: u64) -> u64 {
     // The txid hex a node caches on the heap beyond its struct: 32 bytes rendered
     // as 64 hex characters.
     const TXID_CACHE_HEAP: u64 = 64;
-    let wire = tx.to_binary().len() as u64;
+    let wire = tx.wire_len() as u64;
     stub_struct_heap(tx)
         .saturating_add(wire.saturating_mul(2))
         .saturating_add(TXID_CACHE_HEAP)
@@ -130,7 +131,7 @@ pub(super) fn node_form_heap(tx: &Transaction, proof_heap: u64) -> u64 {
 }
 
 /// The (wire, heap) weight one full clone of `tx` re-materializes: its
-/// `to_binary` length (the published wire meter's basis), and the heap it holds
+/// serialized length (`wire_len`, the published wire meter's basis), and the heap it holds
 /// (that wire, the proof it carries, and the struct backings of its inputs and
 /// outputs). For a door that clones a held source directly, without the stub
 /// walk of [`add_input_proof`](super::Beef::add_input_proof): the signing door
@@ -138,7 +139,7 @@ pub(super) fn node_form_heap(tx: &Transaction, proof_heap: u64) -> u64 {
 /// parent it names and was unmetered before (bsv-rs #749 fold-c, the signing
 /// sibling: a caller signing against an untrusted BEEF).
 pub(super) fn clone_weight(tx: &Transaction) -> (u64, u64) {
-    let wire = tx.to_binary().len() as u64;
+    let wire = tx.wire_len() as u64;
     let proof = tx.merkle_path.as_ref().map_or(0, bump_heap);
     let heap = wire
         .saturating_add(proof)

@@ -15,8 +15,10 @@
 //! would cross a budget the caller sets.
 //!
 //! The budget is on the per-element struct overhead a parse ADDS beyond its
-//! input bytes, not the whole heap a parse holds (about twice the budget for a
-//! bundle of many small elements on this build; [`BeefParseBudget`] says why).
+//! input bytes, not the whole heap a parse holds: the reader also keeps one
+//! copy of each transaction's serialized bytes beside each script's own cached
+//! bytes, a per-byte retention that scales with the input and is bounded by a
+//! door's input byte cap, not by this budget ([`BeefParseBudget`] says why).
 //!
 //! The budget is OFF BY DEFAULT: with no budget set every door reads every valid
 //! BEEF of any size, exactly as before this module existed, and the readers do
@@ -67,12 +69,14 @@ use crate::Result;
 /// variant. Both are declines ([`Error::is_decline`](crate::Error::is_decline)).
 ///
 /// The budget is on the per-element struct overhead, not on the whole heap the
-/// parse holds: a script's own bytes and the transaction bytes the reader
-/// retains scale with the input (bounded by a door's input byte cap, not by this
-/// budget), and the reader's transient parse holds the elements once more for a
-/// moment, so an admitted parse's real peak heap is a small multiple of the
-/// budget. It composes with a door's input byte cap rather than standing in for
-/// it.
+/// parse holds: beyond that overhead the reader keeps one copy of each
+/// transaction's serialized bytes (`BeefTx.raw_tx`) beside each script's own
+/// cached bytes, so a script-heavy bundle retains about twice its transaction
+/// bytes. This per-byte retention scales with the input (bounded by a door's
+/// input byte cap, not by this budget), and the reader's transient parse holds
+/// the elements once more for a moment, so an admitted parse's real peak heap is
+/// the input bytes plus this retention plus the transient. It composes with a
+/// door's input byte cap rather than standing in for it.
 ///
 /// The budget is OFF BY DEFAULT ([`default`](Self::default) is
 /// [`unbounded`](Self::unbounded)): a caller that sets nothing reads every valid

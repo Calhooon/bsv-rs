@@ -99,3 +99,34 @@ pub fn transaction_size(inputs: &[usize], outputs: &[usize]) -> usize {
     }
     size.saturating_add(4) // lock time
 }
+
+impl crate::transaction::Transaction {
+    /// The serialized byte length of this transaction, summed from its fields
+    /// by [`transaction_size`]'s arithmetic without building the bytes and
+    /// without hashing any source (an input's outpoint is 32 bytes whatever its
+    /// arm): each script's own serialized length read from its cache, never
+    /// copied. Equal to `to_binary().len()` for every transaction, pinned by
+    /// `wire_len_equals_serialized_len_1607`, so a reader that holds a parsed
+    /// transaction's bytes once and needs only the length (the whole-BEEF
+    /// linker's CVE-2017-12842 guard and its #749 weights) takes it here,
+    /// rather than rebuilding the serialization an entry no longer caches
+    /// (#1607).
+    pub(crate) fn wire_len(&self) -> usize {
+        let mut size = 4usize; // version
+        size = size.saturating_add(len_varint_size(self.inputs().len()));
+        for input in self.inputs() {
+            let script_len = input
+                .unlocking_script
+                .as_ref()
+                .map_or(0, |script| script.as_script().serialized_len());
+            size = size.saturating_add(transaction_input_size(script_len));
+        }
+        size = size.saturating_add(len_varint_size(self.outputs().len()));
+        for output in self.outputs() {
+            size = size.saturating_add(transaction_output_size(
+                output.locking_script.as_script().serialized_len(),
+            ));
+        }
+        size.saturating_add(4) // lock time
+    }
+}

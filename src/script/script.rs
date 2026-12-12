@@ -365,6 +365,16 @@ impl Script {
         result
     }
 
+    /// The byte length of [`to_binary`](Self::to_binary)'s serialization,
+    /// read from the cached bytes without copying them (built once from the
+    /// chunks, as `to_binary` would, when the script is held as chunks):
+    /// `self.to_binary().len()` without the copy, for a caller that needs the
+    /// length alone (#1607).
+    #[cfg_attr(not(feature = "transaction"), allow(dead_code))]
+    pub(crate) fn serialized_len(&self) -> usize {
+        self.cache.bytes().len()
+    }
+
     /// Removes all `OP_CODESEPARATOR` opcodes from the script.
     pub fn remove_codeseparators(&mut self) -> &mut Self {
         self.cache
