@@ -278,4 +278,161 @@ mod tests {
         bytes[32] = 0x05;
         assert!(PublicKey::from_bytes(&bytes).is_err());
     }
+
+    // The secp256k1 group order n, big-endian.
+    const GROUP_ORDER_BE: [u8; 32] = [
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36,
+        0x41, 0x41,
+    ];
+
+    // The secp256k1 field prime p, big-endian. Every 32-byte value is below p
+    // plus a small remainder and below 2n, so the band at or above p is a
+    // boundary worth exercising.
+    const FIELD_PRIME_BE: [u8; 32] = [
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff,
+        0xfc, 0x2f,
+    ];
+
+    const GENERATOR_HEX: &str =
+        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+
+    fn be_cmp(a: &[u8; 32], b: &[u8; 32]) -> std::cmp::Ordering {
+        for i in 0..32 {
+            if a[i] != b[i] {
+                return a[i].cmp(&b[i]);
+            }
+        }
+        std::cmp::Ordering::Equal
+    }
+
+    fn be_sub(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        let mut borrow = 0i16;
+        for i in (0..32).rev() {
+            let diff = i16::from(a[i]) - i16::from(b[i]) - borrow;
+            if diff < 0 {
+                out[i] = (diff + 256) as u8;
+                borrow = 1;
+            } else {
+                out[i] = diff as u8;
+                borrow = 0;
+            }
+        }
+        out
+    }
+
+    fn be_add_small(a: &[u8; 32], mut delta: u64) -> [u8; 32] {
+        let mut out = *a;
+        let mut i = 31usize;
+        loop {
+            let sum = u64::from(out[i]) + (delta & 0xff);
+            out[i] = (sum & 0xff) as u8;
+            delta = (delta >> 8) + (sum >> 8);
+            if delta == 0 || i == 0 {
+                break;
+            }
+            i -= 1;
+        }
+        out
+    }
+
+    // The oracle, written in the plainest form and sharing no code with the
+    // k256 arithmetic: a 32-byte big-endian value reduced modulo the group
+    // order n. Every 32-byte value is below 2n, so one conditional
+    // subtraction gives the canonical representative.
+    fn reduce_mod_n_oracle(k: &[u8; 32]) -> [u8; 32] {
+        if be_cmp(k, &GROUP_ORDER_BE) == std::cmp::Ordering::Less {
+            *k
+        } else {
+            be_sub(k, &GROUP_ORDER_BE)
+        }
+    }
+
+    #[test]
+    fn a_scalar_equal_to_the_order_yields_the_point_at_infinity() {
+        // n is congruent to 0 modulo n, so G times n is the identity.
+        assert!(matches!(
+            PublicKey::from_scalar_mul_generator(&GROUP_ORDER_BE),
+            Err(Error::PointAtInfinity)
+        ));
+    }
+
+    #[test]
+    fn from_scalar_mul_generator_reduces_a_large_over_range_scalar() {
+        // 2^256 - 1 is above n; G times it equals G times its canonical
+        // representative (2^256 - 1 - n).
+        let max = [0xffu8; 32];
+        let reduced = reduce_mod_n_oracle(&max);
+        let from_max = PublicKey::from_scalar_mul_generator(&max).unwrap();
+        let from_reduced = PublicKey::from_scalar_mul_generator(&reduced).unwrap();
+        assert_eq!(from_max.to_compressed(), from_reduced.to_compressed());
+    }
+
+    #[test]
+    fn mul_scalar_reduces_a_large_over_range_scalar() {
+        // The base point times (2^256 - 1) equals it times the canonical
+        // representative.
+        let base = PublicKey::from_hex(GENERATOR_HEX).unwrap();
+        let max = [0xffu8; 32];
+        let reduced = reduce_mod_n_oracle(&max);
+        let from_max = base.mul_scalar(&max).unwrap();
+        let from_reduced = base.mul_scalar(&reduced).unwrap();
+        assert_eq!(from_max.to_compressed(), from_reduced.to_compressed());
+    }
+
+    #[test]
+    fn scalar_doors_match_their_canonical_representative() {
+        use crate::primitives::hash::sha256;
+
+        let base = PublicKey::from_hex(GENERATOR_HEX).unwrap();
+
+        let mut one = [0u8; 32];
+        one[31] = 1;
+
+        // A small alphabet of shapes over the whole 32-byte range: the
+        // boundaries at 0, n and p, and deterministic pseudo-random values
+        // both below n and inside each over-range band.
+        let mut cases: Vec<[u8; 32]> = vec![
+            [0u8; 32],
+            one,
+            be_sub(&GROUP_ORDER_BE, &one),
+            GROUP_ORDER_BE,
+            be_add_small(&GROUP_ORDER_BE, 1),
+            be_add_small(&GROUP_ORDER_BE, 2),
+            be_sub(&FIELD_PRIME_BE, &one),
+            FIELD_PRIME_BE,
+            be_add_small(&FIELD_PRIME_BE, 1),
+            [0xffu8; 32],
+        ];
+        // Deterministic pseudo-random values, this crate's own hash as the
+        // generator. These land below n with overwhelming probability.
+        for i in 0u8..16 {
+            cases.push(sha256(&[i]));
+        }
+        // Deterministic pseudo-random values placed inside the band at or
+        // above n (n plus a 32-bit offset, which stays below 2^256).
+        for i in 0u8..16 {
+            let h = sha256(&[0xa0, i]);
+            let delta = u64::from(u32::from_be_bytes([h[0], h[1], h[2], h[3]]));
+            cases.push(be_add_small(&GROUP_ORDER_BE, delta));
+        }
+
+        for k in cases {
+            let rk = reduce_mod_n_oracle(&k);
+
+            let gen_k = PublicKey::from_scalar_mul_generator(&k)
+                .ok()
+                .map(|p| p.to_compressed());
+            let gen_rk = PublicKey::from_scalar_mul_generator(&rk)
+                .ok()
+                .map(|p| p.to_compressed());
+            assert_eq!(gen_k, gen_rk, "from_scalar_mul_generator at {k:02x?}");
+
+            let mul_k = base.mul_scalar(&k).ok().map(|p| p.to_compressed());
+            let mul_rk = base.mul_scalar(&rk).ok().map(|p| p.to_compressed());
+            assert_eq!(mul_k, mul_rk, "mul_scalar at {k:02x?}");
+        }
+    }
 }

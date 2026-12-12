@@ -559,11 +559,15 @@ fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
             return Err(Error::AuthError("Incomplete varint (ff)".into()));
         };
         let value = u64::from_le_bytes(value);
-        // Check if this is -1 (all 1s) which is used for "empty/missing"
+        // The all-ones form is the empty/missing sentinel, read as -1. A value
+        // past the signed range otherwise stands for a length longer than any
+        // payload this decoder frames, so it is read at the ceiling: the
+        // field's own bounds then refuse it as too long, rather than fold it to
+        // the sentinel's empty reading.
         if value == u64::MAX {
             Ok((-1, 9))
         } else {
-            Ok((value as i64, 9))
+            Ok((i64::try_from(value).unwrap_or(i64::MAX), 9))
         }
     }
 }
