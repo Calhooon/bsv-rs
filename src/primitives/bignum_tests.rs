@@ -146,6 +146,203 @@ mod tests {
         let _ = n.to_bytes_be(2); // Should panic
     }
 
+    /// `to_bytes_be_checked` pads the minimal magnitude to `len`, or answers
+    /// `None` when the magnitude does not fit, where `to_bytes_be` would panic
+    /// (#1605, #134). A negative value frames to its magnitude, as `to_bytes_be`
+    /// does. The oracle strips leading zeros and left-pads, sharing no code with
+    /// the method.
+    #[test]
+    fn to_bytes_be_checked_matches_a_byte_oracle_at_the_bounds_1605() {
+        let samples: [&[u8]; 8] = [
+            &[0x12, 0x34],
+            &[0xff; 32],
+            &[0xff; 33],
+            &[0x00; 8],
+            &[0x01, 0x00, 0x00],
+            // Distinct bytes crossing the `u64` digit boundary, so the frame's
+            // byte order is read at nine and seventeen bytes (#1605).
+            &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
+            &[
+                0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
+                0xff, 0x01, 0x02,
+            ],
+            &[0x01],
+        ];
+        for raw in samples {
+            let n = BigNumber::from_bytes_be(raw);
+            let first = raw.iter().position(|&b| b != 0).unwrap_or(raw.len());
+            let minimal = &raw[first..];
+            for len in [0usize, 1, 2, 9, 17, 31, 32, 33] {
+                let expected = if minimal.len() > len {
+                    None
+                } else {
+                    let mut v = vec![0u8; len];
+                    v[len - minimal.len()..].copy_from_slice(minimal);
+                    Some(v)
+                };
+                assert_eq!(n.to_bytes_be_checked(len), expected, "{raw:?} len {len}");
+            }
+        }
+        let neg = BigNumber::from_i64(-1);
+        assert_eq!(neg.to_bytes_be_checked(32), Some(neg.to_bytes_be(32)));
+        assert_eq!(neg.to_bytes_be_checked(1), Some(vec![1]));
+    }
+
+    /// The fallible magnitude door answers zero as no bytes under either
+    /// number engine, as `to_bytes_be_min` does, so `to_bytes_be_checked` is
+    /// one function under both builds with no comparison of its own at zero
+    /// (#1605). A non-zero magnitude is its minimal big-endian bytes.
+    #[test]
+    fn the_magnitude_door_answers_zero_as_no_bytes_under_either_engine_1605() {
+        let zero = BigNumber::zero();
+        assert_eq!(
+            engine::try_magnitude_bytes_be(&zero.inner),
+            Some(Vec::new())
+        );
+        assert_eq!(zero.to_bytes_be_checked(0), Some(Vec::new()));
+        assert_eq!(zero.to_bytes_be_checked(3), Some(vec![0, 0, 0]));
+        let n = BigNumber::from_hex("1234").unwrap();
+        assert_eq!(
+            engine::try_magnitude_bytes_be(&n.inner),
+            Some(vec![0x12, 0x34])
+        );
+        // The infallible writer keeps its own answer at zero under each engine.
+        assert_eq!(zero.to_bytes_be(2), vec![0, 0]);
+    }
+
+    /// `to_bytes_be_checked` answers `None` for a `len` the allocator cannot
+    /// hold, where `to_bytes_be`'s `vec![0u8; len]` makes the capacity-overflow
+    /// panic: the converter's whole promise is a refusal, never a panic and
+    /// never an abort, for every `len`. The code before this change panics on
+    /// these lengths (#1605, #134).
+    #[test]
+    fn to_bytes_be_checked_refuses_a_length_past_the_allocator_1605() {
+        let five = BigNumber::from_i64(5);
+        assert_eq!(five.to_bytes_be_checked(usize::MAX), None);
+        // One length just past what a `Vec`'s capacity arithmetic holds
+        // (`isize::MAX` bytes): `vec![0u8; len]` overflows there.
+        assert_eq!(five.to_bytes_be_checked((isize::MAX as usize) + 1), None);
+        // Zero takes the same refusal: a frame it cannot allocate is `None`,
+        // not an all-zero abort.
+        assert_eq!(BigNumber::zero().to_bytes_be_checked(usize::MAX), None);
+    }
+
+    /// `to_bytes_be_checked` takes every allocation on its path through a
+    /// fallible reservation: the frame with `try_reserve_exact`, the magnitude
+    /// through `engine::try_magnitude_bytes_be`, which reserves its own buffer
+    /// fallibly too, so a length the allocator cannot hold is a refusal and no
+    /// allocation on this path can abort (#1605, #134). The two reservations are
+    /// read apart, the frame in `bignum.rs` and the magnitude's buffer in the
+    /// number engine, and neither names the infallible base writer `to_bytes_be`
+    /// or a `vec!`. The code before this change framed the magnitude through
+    /// `to_bytes_be`, whose `vec![0u8; len]` and magnitude buffer allocate
+    /// infallibly, so this read of the two doors goes red on it. A length the
+    /// allocator cannot give is observed as `None` by
+    /// `to_bytes_be_checked_refuses_a_length_past_the_allocator_1605`; a frame
+    /// the allocator grants but a magnitude buffer it then refuses is not a
+    /// state a value of a constructible magnitude can reach on this host, so the
+    /// magnitude buffer's fallibility is read at its source here.
+    #[test]
+    fn to_bytes_be_checked_takes_every_allocation_fallibly_1605() {
+        // The frame door, in `bignum.rs`.
+        let bignum = include_str!("bignum.rs");
+        let start = bignum
+            .find("pub(crate) fn to_bytes_be_checked")
+            .expect("the checked convert-out door");
+        let rest = &bignum[start..];
+        let frame: String = rest[..rest.find("\n    }\n").expect("the frame door's end")]
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            frame.contains("try_reserve_exact"),
+            "the frame is reserved fallibly"
+        );
+        assert!(
+            frame.contains("engine::try_magnitude_bytes_be"),
+            "the magnitude is read through the fallible engine door"
+        );
+        for infallible in [
+            "to_bytes_be(",
+            "vec!",
+            "engine::magnitude_bytes(",
+            "to_vec(",
+        ] {
+            assert!(
+                !frame.contains(infallible),
+                "the frame door takes the infallible allocation `{infallible}`"
+            );
+        }
+
+        // The magnitude's buffer, in the number engine.
+        let engine = include_str!("bignum_engine.rs");
+        let estart = engine
+            .find("pub(crate) fn try_magnitude_bytes_be")
+            .expect("the magnitude door");
+        let erest = &engine[estart..];
+        let buffer: String = erest[..erest.find("\n}\n").expect("the magnitude door's end")]
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            buffer.contains("try_reserve_exact"),
+            "the magnitude's buffer is reserved fallibly"
+        );
+        assert!(
+            !buffer.contains("vec!"),
+            "the magnitude's buffer takes an infallible allocation"
+        );
+    }
+
+    /// The three readers that turn a magnitude's bit count into a byte count
+    /// route through the one `saturating_byte_count` helper
+    /// (`src/primitives/narrow.rs`), which divides to bytes before it narrows to
+    /// the platform's index, so a magnitude past a narrow index's reach never
+    /// reads one byte short (#1605, #1197). `to_bytes_be_checked`'s guard,
+    /// `BigNumber::byte_length` and the interpreter number's `byte_length` read
+    /// that helper; none narrows the bit count to the index and then divides it
+    /// by hand. The two `byte_length` methods read `bit_length().div_ceil(8)`
+    /// before this change, narrowing first; reverting any of the three off the
+    /// helper goes red here. The helper's own width-seam is read at a 32-bit
+    /// index by `the_byte_count_divides_before_it_narrows_1605`.
+    #[test]
+    fn the_byte_length_doors_divide_before_they_narrow_1605() {
+        let doors = [
+            (
+                "src/primitives/bignum.rs",
+                include_str!("bignum.rs"),
+                "saturating_byte_count(engine::bits",
+            ),
+            (
+                "src/primitives/bignum_arith.rs",
+                include_str!("bignum_arith.rs"),
+                "saturating_byte_count(engine::bits",
+            ),
+            (
+                "src/primitives/number/mod.rs",
+                include_str!("number/mod.rs"),
+                "saturating_byte_count(self.bits())",
+            ),
+        ];
+        for (name, src, routes_through) in doors {
+            let code: String = src
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                !code.contains("bit_length().div_ceil(8)"),
+                "{name} narrows the bit count to the index and then divides it by hand"
+            );
+            assert!(
+                src.contains(routes_through),
+                "{name} no longer reads the width-seam helper"
+            );
+        }
+    }
+
     // ========================================================================
     // Arithmetic Tests
     // ========================================================================

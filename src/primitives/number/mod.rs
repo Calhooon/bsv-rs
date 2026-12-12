@@ -503,7 +503,10 @@ impl Int {
 
     /// The magnitude's bytes (0 for zero), as `BigNumber::byte_length` answers.
     pub(crate) fn byte_length(&self) -> usize {
-        self.bit_length().div_ceil(8)
+        // Divide the bit count to bytes before it narrows, so a narrow index
+        // never reads one byte short (#1605). On a 64-bit index the answer is
+        // `bit_length().div_ceil(8)` unchanged.
+        crate::primitives::saturating_byte_count(self.bits())
     }
 
     /// The decimal text, as `BigNumber::to_dec_string` writes it.
@@ -553,6 +556,14 @@ impl Int {
     pub(crate) fn magnitude_bytes(&self, big_endian: bool) -> Vec<u8> {
         let large = refused(self.large_ref());
         refused(large::magnitude_bytes(&large, big_endian))
+    }
+
+    /// The magnitude's big-endian bytes through a fallible reservation, or
+    /// `None` where the allocator cannot hold them (#1605). The bytes are
+    /// [`magnitude_bytes`](Self::magnitude_bytes)' big-endian form.
+    pub(crate) fn try_magnitude_bytes_be(&self) -> Option<Vec<u8>> {
+        let large = self.large_ref().ok()?;
+        large::magnitude_bytes(&large, true).ok()
     }
 
     // ------------------------------------------------------------------

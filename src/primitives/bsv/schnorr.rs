@@ -172,7 +172,12 @@ impl Schnorr {
             return false;
         };
 
-        let Ok(z_bytes_arr) = <[u8; 32]>::try_from(proof.z.to_bytes_be(32)) else {
+        // `proof.z` is a caller-set field: a value past 32 bytes is refused
+        // here, where `to_bytes_be` would panic (#1605, #134).
+        let Some(z_bytes) = proof.z.to_bytes_be_checked(32) else {
+            return false;
+        };
+        let Ok(z_bytes_arr) = <[u8; 32]>::try_from(z_bytes) else {
             return false;
         };
 

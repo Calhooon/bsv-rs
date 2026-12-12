@@ -16,7 +16,7 @@ This module provides BSV blockchain-specific operations including transaction si
 | `sighash/midstate_tests.rs` | Unit tests: parsing, the constants, the three midstate functions |
 | `sighash/cache_tests.rs` | Unit tests of both caches against the free functions, the work reservation, and the original digest's scriptCode walk |
 | `tx_signature.rs` | Transaction signatures with sighash scope (checksig format) |
-| `schnorr.rs` | Schnorr ZK proofs for ECDH shared secret verification |
+| `schnorr.rs` | Schnorr ZK proofs for ECDH shared secret verification; `verify_proof` refuses a `z` past 32 bytes through `BigNumber::to_bytes_be_checked` (#1605) |
 | `polynomial.rs` | Polynomial operations for Lagrange interpolation, `value_at` with one modular inverse for the whole call (#880); `PointInFiniteField::from_string` the reference's bounded canonical reading (#854) |
 | `shamir.rs` | BRC-140 Shamir backup, the reference's writer and reader (#854); `split_private_key_with` (bsv-rs#180); `refuse_degenerate_xs` reads the whole set's x values (no zero, no repeat, #854's security fix) |
 | `shamir_legacy.rs` | `recover_private_key_from_legacy_backup`: a backup bsv-rs 0.8.5 or earlier wrote, read by a deliberate call, each share bounded at the 65 bytes the old writer could write (#854) |

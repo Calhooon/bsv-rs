@@ -6,8 +6,8 @@
     "functions_over_60": 6,
     "cognitive_complexity_over_25": 0,
     "missing_docs": 0,
-    "duplicate_windows_40": 403,
-    "pedantic_warnings": 69
+    "duplicate_windows_40": 397,
+    "pedantic_warnings": 68
   },
   "files_over_800": []
 }

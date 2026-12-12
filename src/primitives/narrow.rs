@@ -36,9 +36,75 @@ pub(crate) fn saturating_usize(value: u64) -> usize {
     usize::try_from(saturate_to_index_width(value, usize::BITS)).unwrap_or(usize::MAX)
 }
 
+/// The bytes a magnitude of `bits` bits needs, dividing the full-width bit count
+/// to bytes *before* it narrows to an index of `index_bits` bits.
+///
+/// [`saturating_byte_count`] is this at the running platform's index width.
+/// Splitting the width out lets a test state the byte count at a chosen width on
+/// any target, so the contract is read on a 64-bit host and not only where the
+/// platform's own index is narrow.
+#[inline]
+fn byte_count_at_index_width(bits: u64, index_bits: u32) -> u64 {
+    saturate_to_index_width(bits.div_ceil(8), index_bits)
+}
+
+/// The bytes a magnitude of `bits` bits needs at the platform's index, dividing
+/// the bit count to bytes *before* it narrows, and saturating at [`usize::MAX`].
+///
+/// A bit count read from a number is a `u64` whatever the platform. Dividing it
+/// to bytes at full width before the narrow means a magnitude past
+/// `2 ^ usize::BITS` bits reads its true byte count on a narrow index; narrowing
+/// the bit count first saturates it and reads one byte short, so a magnitude a
+/// byte over the index's reach would look a byte under its true length. This is
+/// the one form every byte-length reader uses, so no place narrows a bit count
+/// to the index and then divides it by hand.
+#[inline]
+pub(crate) fn saturating_byte_count(bits: u64) -> usize {
+    usize::try_from(byte_count_at_index_width(bits, usize::BITS)).unwrap_or(usize::MAX)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{saturate_to_index_width, saturating_usize};
+    use super::{
+        byte_count_at_index_width, saturate_to_index_width, saturating_byte_count, saturating_usize,
+    };
+
+    // The byte count a magnitude of `bits` bits needs, driven at a 32-bit index
+    // on this 64-bit host: the bit count is divided to bytes before it narrows,
+    // so a magnitude of `2^32 + 1` bits reads its true `2^29 + 1` bytes, where
+    // narrowing the bit count to the index first saturates it to `u32::MAX` and
+    // reads `2^29` bytes, one short. The width is a parameter of the function
+    // the checked byte door calls (through `saturating_byte_count`), so the
+    // contract is read at the 32-bit bound on this 64-bit host. A revert of the
+    // division-before-narrowing to a narrow-then-divide fails the first
+    // assertion on every target, so the suite CI runs on a 64-bit host catches
+    // it (#1197, #1605).
+    #[test]
+    fn the_byte_count_divides_before_it_narrows_1605() {
+        // Divide, then narrow: the count is exact on a 32-bit index.
+        assert_eq!(
+            byte_count_at_index_width((1u64 << 32) + 1, 32),
+            (1u64 << 29) + 1
+        );
+        // Narrow, then divide: the count is one short, which is what a revert of
+        // the function's one line would read.
+        assert_eq!(
+            saturate_to_index_width((1u64 << 32) + 1, 32).div_ceil(8),
+            1u64 << 29
+        );
+        // A byte count that fits the index is kept, and zero needs no bytes.
+        assert_eq!(byte_count_at_index_width(80, 32), 10);
+        assert_eq!(byte_count_at_index_width(0, 32), 0);
+        // A 64-bit index holds every count.
+        assert_eq!(
+            byte_count_at_index_width(u64::MAX, 64),
+            u64::MAX.div_ceil(8)
+        );
+        // On this 64-bit host the platform helper the door calls keeps the
+        // exact count.
+        assert_eq!(saturating_byte_count((1u64 << 32) + 1), (1usize << 29) + 1);
+        assert_eq!(saturating_byte_count(0), 0);
+    }
 
     // The saturation, driven at a chosen width so the contract is read on a
     // 64-bit host too: a value past an index of that width becomes the index's

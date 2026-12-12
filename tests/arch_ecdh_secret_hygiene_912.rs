@@ -13,8 +13,8 @@
 //! (4) `Schnorr::generate_proof` and the RPuzzle signer (`sign_with_k`)
 //! read their scalars through `secret_scalar` and copy no private key out
 //! through `to_bytes`, `to_hex`, `to_wif` or `to_wif_with_prefix`, and the
-//! nonce bytes of `sign_with_k` and `RPuzzle::compute_r_from_k` are held in
-//! `Zeroizing`.
+//! nonce bytes of `sign_with_k` and `RPuzzle::compute_r_from_k`, converted
+//! through the one `k_nonce_bytes`, are held in `Zeroizing`.
 //!
 //! The scan's bound: tokens as written, so a scalar copied into a binding
 //! on one line and passed on the next, a multiplication under another
@@ -201,7 +201,7 @@ fn private_key_names<'a>(function: &'a [Token<'a>]) -> Vec<&'a str> {
 
 /// The lines where a private key named in `function` is copied out through
 /// `to_bytes`, `to_hex`, `to_wif` or `to_wif_with_prefix`, and whether a nonce named `nonce` is copied out through
-/// `to_bytes_be` outside `Zeroizing::new(..)`.
+/// `to_bytes_be` or `to_bytes_be_checked` outside `Zeroizing::new(..)`.
 fn key_copies(function: &[Token<'_>], nonce: Option<&str>) -> Vec<usize> {
     let names = private_key_names(function);
     let mut found = Vec::new();
@@ -219,7 +219,7 @@ fn key_copies(function: &[Token<'_>], nonce: Option<&str>) -> Vec<usize> {
             found.push(w[0].line);
         }
         if Some(w[0].text) == nonce
-            && w[2].text == "to_bytes_be"
+            && matches!(w[2].text, "to_bytes_be" | "to_bytes_be_checked")
             && !(at >= 4
                 && function[at - 4].text == "Zeroizing"
                 && function[at - 3].text == "::"
@@ -251,6 +251,12 @@ fn the_proof_and_the_puzzle_signer_copy_no_secret_scalar_out_912() {
         (
             "src/script/templates/rpuzzle.rs",
             "compute_r_from_k",
+            Some("k"),
+            false,
+        ),
+        (
+            "src/script/templates/rpuzzle.rs",
+            "k_nonce_bytes",
             Some("k"),
             false,
         ),

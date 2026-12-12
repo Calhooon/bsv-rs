@@ -131,6 +131,20 @@ pub(crate) fn magnitude_bytes(value: &E, big_endian: bool) -> Vec<u8> {
     value.magnitude_bytes(big_endian)
 }
 
+/// The magnitude's big-endian bytes through a fallible reservation, or `None`
+/// where the allocator cannot hold them, so the checked byte door frames a
+/// caller's scalar with no allocation that could abort (#1605). The bytes are
+/// [`magnitude_bytes`]'s big-endian form for a non-zero magnitude. Zero yields
+/// no bytes, as the default engine's door answers it, so the checked byte door
+/// reads one answer under either engine; the engine's own writer, which
+/// [`magnitude_bytes`] shares, keeps its single zero byte.
+pub(crate) fn try_magnitude_bytes_be(value: &E) -> Option<Vec<u8>> {
+    if value.is_zero() {
+        return Some(Vec::new());
+    }
+    value.try_magnitude_bytes_be()
+}
+
 /// The decimal text, its sign included.
 pub(crate) fn to_dec_string(value: &E) -> String {
     value.to_dec_string()
