@@ -2,7 +2,8 @@
 line count (#1329).
 
 Each check is held red on a fault planted in a guide: a `Lines` column, a count of lines in a
-cell, a missing file and a missing name on a real guide read against the real tree, and every
+cell, a missing file and a missing name on a real guide read against the real tree (and on
+each page read as a guide, the glossary among them), and every
 rule on a small tree of its own. The tree as it stands is held green, and the script is held
 to write nothing.
 """
@@ -106,6 +107,20 @@ class TheTree(unittest.TestCase):
                                   f"`{name}`: no item named `{name}` in the code"])
 
 
+    def test_a_fault_planted_in_the_glossary_is_red(self):
+        """The glossary (#1330) defines the guides' terms by naming files and items: read as one."""
+        page = Path(guides.GLOSSARY)
+        self.assertEqual(page.as_posix(), "docs/GLOSSARY.md")
+        self.assertIn(page, self.tree.guides())
+        self.assertEqual(guides.check_guide(self.tree, page, set(), guides.ELSEWHERE), [])
+        name = "".join(["Planted", "Term", "Never", "Declared"])
+        text = (REPO / page).read_text() + f"\n**Term.** See `no_such_file.rs` and `{name}`.\n"
+        faults = guides.check_guide(self.tree, page, set(), guides.ELSEWHERE, text=text)
+        self.assertEqual([m for _, m in faults],
+                         ["`no_such_file.rs`: no such file or folder in the tree",
+                          f"`{name}`: no item named `{name}` in the code"])
+
+
 class ASmallTree(unittest.TestCase):
     """Each rule on a tree of its own, so a fault is the one planted."""
 
@@ -190,6 +205,20 @@ class ASmallTree(unittest.TestCase):
         self.assertEqual(sorted(self.check("See `mod.rs`.\n")),
                          ["docs/CONTRACTS.md:1: `lost.rs`: no such file or folder in the tree",
                           "docs/LAYOUT.md:1: `gone.rs`: no such file or folder in the tree"])
+
+    def test_the_glossary_is_read(self):
+        write(self.root, {"docs/GLOSSARY.md": "**Term.** See `gone.rs` and `GoneItem`.\n"})
+        self.assertEqual(self.check("See `mod.rs`.\n"),
+                         ["docs/GLOSSARY.md:1: `gone.rs`: no such file or folder in the tree",
+                          "docs/GLOSSARY.md:1: `GoneItem`: no item named `GoneItem` in the code"])
+
+    def test_a_workflow_path_is_read_and_another_dotted_path_is_not(self):
+        """A workflow a page names is a file under `.github/workflows/` (#1330)."""
+        write(self.root, {".github/workflows/ci.yml": "on: push\n"})
+        self.assertEqual(self.check("Runs in `.github/workflows/ci.yml`, never in "
+                                    "`.github/workflows/gone.yml`; see `.cargo/gone.toml`.\n"),
+                         ["src/m/CLAUDE.md:1: `.github/workflows/gone.yml`: "
+                          "no such file or folder in the tree"])
 
     def test_a_script_tests_row_is_read_and_a_file_beside_its_folder_is_not(self):
         """The script tests' rows (#1330) were paragraphs of the tests' guide: read as one."""
