@@ -68,6 +68,13 @@ const _: () = assert!(
         && OP_ENDIF == OP_IF + 5
 );
 
+#[cfg(test)]
+thread_local! {
+    /// The unit tests' cursor that does not advance (#601): a read at or past
+    /// this byte ends where it began. `usize::MAX`, every read advances.
+    pub(crate) static STALL_FROM: core::cell::Cell<usize> = const { core::cell::Cell::new(usize::MAX) };
+}
+
 /// One instruction read in place from a script's bytes, the cursor's yield for
 /// a single `GetOp`.
 pub(crate) struct Op {
@@ -117,6 +124,17 @@ fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> 
         return None;
     }
     let op = bytes[pos];
+    // The unit tests' planted defect (#601): from `STALL_FROM` on, a read
+    // ends where it began, so a walk's own bound is what stops it.
+    #[cfg(test)]
+    if pos >= STALL_FROM.with(core::cell::Cell::get) {
+        return Some(Op {
+            op,
+            data: None,
+            next: pos,
+            truncated: false,
+        });
+    }
     let body = pos + 1;
 
     // The lexical IF depth, with no floor: a stray OP_ENDIF drives it negative,

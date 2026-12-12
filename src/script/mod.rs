@@ -59,7 +59,7 @@
 pub mod address;
 pub mod bip276;
 pub mod chunk;
-mod chunk_budget;
+pub(crate) mod chunk_budget;
 // The in-place instruction cursor (#601): the one walk over a script's bytes.
 // The chunk parse stands on it since step 6, so it is compiled in every build;
 // the interpreter's `Bytes` program reads it behind the unstable

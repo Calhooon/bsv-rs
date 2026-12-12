@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/differential.rs:333:57, `&&` to `||` in `agree` (#705, the same run). The
+  # src/script/spend/differential.rs:336:57, `&&` to `||` in `agree` (#705, the same run). The
   # rule is this crate's own, of a test door that is no part of the API (no outside rule names
   # it): `build` makes both scripts with `from_binary` and parses neither before it selects
   # their programs (the one read between, `to_binary`, answers the bytes held and fills no chunk
@@ -12,5 +12,5 @@ exclude_re = [
   # tests/script_read_in_place_differential_601.rs holds the marker at every run of every
   # input it gives. Three independent reads accept it as equivalent. The entry is removed when `build`
   # can give the two scripts different programs.
-  '^src/script/spend/differential\.rs:333:57: replace && with \|\| in agree$',
+  '^src/script/spend/differential\.rs:336:57: replace && with \|\| in agree$',
 ]

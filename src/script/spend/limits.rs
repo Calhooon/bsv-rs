@@ -6,6 +6,7 @@ use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, Scr
 use crate::script::flags::DEFAULT_STACK_MEMORY_USAGE_POLICY;
 
 use super::Spend;
+use crate::script::chunk_budget::WalkStop;
 #[cfg(test)]
 use std::cell::Cell;
 use std::collections::TryReserveError;
@@ -243,10 +244,16 @@ impl Spend {
     /// [`ScriptEvaluationError`] a caller branches on and never reads as
     /// invalid. Its message names the chunk headers charged when the budget
     /// was crossed and the budget.
-    pub(super) fn resource_declined_error(
-        &self,
-        limit: ScriptResourceLimit,
-    ) -> ScriptEvaluationError {
+    ///
+    /// A walk that stalled at construction ([`WalkStop::Stalled`], which no
+    /// script can cause) is reported in its own words with no resource limit,
+    /// as [`Spend::count_step`]'s refusal is.
+    #[cold]
+    pub(super) fn construction_error(&self, stop: WalkStop) -> ScriptEvaluationError {
+        let limit = match stop {
+            WalkStop::Limit(limit) => limit,
+            WalkStop::Stalled(length) => return self.error(&WalkStop::stalled_words(length)),
+        };
         let message = format!(
             "Script chunk headers reach {} bytes, past the budget of {} bytes",
             limit.attempted, limit.limit
@@ -263,7 +270,7 @@ impl Spend {
     /// sets nothing materialises every script the default mode's `Spend`
     /// materialises (as `memory_limit: None` is uncapped for the stack budget
     /// too). A script whose headers would exceed a set budget is refused BEFORE
-    /// the allocation and `resource_declined` carries the limit, so
+    /// the allocation and `construction_stop` carries the limit, so
     /// `validate`/`step` decline without judging it. The `Bytes` program
     /// charges the same `unit` per instruction by a cursor walk with no
     /// allocation, so the decline is byte-identical to the chunk path's
@@ -284,21 +291,25 @@ impl Spend {
         let (unlocking_mem, unlocking_parsed) =
             match charge_program(&self.unlocking_program, budget, unit) {
                 Ok(charged) => charged,
-                Err(limit) => {
-                    self.resource_declined = Some(limit);
+                Err(stop) => {
+                    self.construction_stop = Some(stop);
                     return;
                 }
             };
         let remaining = budget.saturating_sub(unlocking_mem);
         let locking_parsed = match charge_program(&self.locking_program, remaining, unit) {
             Ok((_, parsed)) => parsed,
-            Err(mut limit) => {
+            Err(WalkStop::Limit(mut limit)) => {
                 // Reported against the one budget both scripts share: the
                 // budget itself and the headers both had charged at the
                 // crossing chunk.
                 limit.limit = budget as u64;
                 limit.attempted = limit.attempted.saturating_add(unlocking_mem as u64);
-                self.resource_declined = Some(limit);
+                self.construction_stop = Some(WalkStop::Limit(limit));
+                return;
+            }
+            Err(stop @ WalkStop::Stalled(_)) => {
+                self.construction_stop = Some(stop);
                 return;
             }
         };

@@ -14,8 +14,8 @@ impl Spend {
     ///
     /// `Ok(true)` if execution should continue, `Ok(false)` if the script is complete.
     pub fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
-        if let Some(limit) = self.resource_declined {
-            return Err(self.resource_declined_error(limit));
+        if let Some(stop) = self.construction_stop {
+            return Err(self.construction_error(stop));
         }
         if let Some(attempted) = self.work_declined {
             return Err(self.work_error(attempted));
@@ -190,6 +190,63 @@ impl Spend {
                 }
             }
         }
-        Ok(true)
+        self.count_step()
+    }
+
+    /// Counts one step that ran an instruction, and refuses the step past the
+    /// most a run can take.
+    ///
+    /// The law: a script has no backward jump. A step that answers `Ok(true)`
+    /// has fetched one instruction of the script in force and left the position
+    /// past it, and the script in force changes once, from the unlocking to the
+    /// locking script, at a step that runs the locking script's opening
+    /// instruction or ends the run. So a run takes at most one such step for
+    /// each instruction of its two scripts, whatever each instruction does:
+    /// a push, an opcode in a branch not taken, `OP_CODESEPARATOR` and every
+    /// conditional move the position by one instruction, a top-level
+    /// `OP_RETURN` moves it to the script's end, and a step that fails counts
+    /// nothing and ends `validate`. The bound is
+    ///
+    /// ```text
+    /// most(unlocking script) + most(locking script)
+    /// ```
+    ///
+    /// where `most` of a script run from its chunk list is the list's length
+    /// (not its byte length: a list built by hand may hold more chunks than
+    /// the bytes it writes), and `most` of a script read in place is its
+    /// length in bytes, an instruction being a byte at least. The margin is
+    /// none: a script of one-byte instructions takes exactly the bound, and the
+    /// refusal is the step after it, which no run of any script, mode or flag
+    /// word takes. The pay-to-script-hash step and the second judgement of a
+    /// coin from before Genesis each build a `Spend` of their own and are
+    /// counted by it.
+    ///
+    /// The count is here and not in `validate`, so a caller that steps a
+    /// `Spend` itself is held by it too. The refusal carries no resource
+    /// limit, as the fetch's `cannot be read` does: it is a defect of the
+    /// interpreter, failed closed, and no budget of the caller's.
+    #[inline]
+    fn count_step(&mut self) -> Result<bool, ScriptEvaluationError> {
+        match self.steps_left.checked_sub(1) {
+            Some(left) => {
+                self.steps_left = left;
+                Ok(true)
+            }
+            None => Err(self.steps_past_bound()),
+        }
+    }
+
+    /// [`Spend::count_step`]'s refusal, out of the step's line.
+    #[cold]
+    #[inline(never)]
+    fn steps_past_bound(&self) -> ScriptEvaluationError {
+        self.error(&format!(
+            "The interpreter took more steps than the {} instructions its scripts hold: a defect of the interpreter, not a verdict on the script.",
+            self.step_bound()
+        ))
     }
 }
+
+#[cfg(test)]
+#[path = "step_bound_tests.rs"]
+mod step_bound_tests;

@@ -15,9 +15,8 @@
 use std::sync::Arc;
 
 use crate::primitives::bsv::sighash::{TxInput, TxSighashCache};
-use crate::script::evaluation_error::{
-    ExecutionContext, ScriptEvaluationError, ScriptResourceLimit,
-};
+use crate::script::chunk_budget::WalkStop;
+use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
 use crate::script::flags::{ProtocolEra, ScriptFlags, DEFAULT_STACK_MEMORY_USAGE_POLICY};
 use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
 
@@ -127,7 +126,7 @@ fn spend_of(
 struct Oracle {
     unlocking: (Arc<[ScriptChunk]>, Option<usize>),
     locking: (Arc<[ScriptChunk]>, Option<usize>),
-    declined: Option<ScriptResourceLimit>,
+    stop: Option<WalkStop>,
 }
 
 impl Oracle {
@@ -136,14 +135,14 @@ impl Oracle {
         Ok(Self {
             unlocking: held(&built.unlocking_program),
             locking: held(&built.locking_program),
-            declined: built.resource_declined,
+            stop: built.construction_stop,
         })
     }
 
     /// A `Spend` of the oracle's two `Chunks` programs at `version`: built
     /// over two empty scripts, then given the lists and the decline that
     /// [`Oracle::of`] read from the chunk path's construction under the same
-    /// budget. Each program's script is the bytes as given, never parsed, as
+    /// budget, and the bound of its steps those lists give. Each program's script is the bytes as given, never parsed, as
     /// the scriptCode reads it.
     fn spend(
         &self,
@@ -170,7 +169,10 @@ impl Oracle {
             chunks: Arc::clone(&self.locking.0),
             truncated: self.locking.1,
         };
-        spend.resource_declined = self.declined;
+        spend.construction_stop = self.stop;
+        // The count of steps is the lists' own, as a construction over them
+        // sets it (`Spend::count_step`).
+        spend.steps_left = spend.step_bound();
         Ok(spend)
     }
 }
@@ -255,9 +257,10 @@ fn step_bound(unlocking: &[u8], locking: &[u8]) -> u64 {
 }
 
 /// Validates the `Spend` that `make` builds, in `mode`, once a twin of it has
-/// ended under [`ends_within`]: `validate`'s own loop has no bound, so a
-/// program that does not end is refused on the twin, by `name`, and never
-/// reaches it. The twin is dropped before the run.
+/// ended under [`ends_within`]: a program that does not end is refused on
+/// the twin, by `name`, ahead of `validate`'s own count of its steps
+/// (`Spend::count_step`), and never reaches it. The twin is dropped before
+/// the run.
 fn run(
     make: impl Fn() -> Result<Spend, String>,
     mode: Option<Mode>,
