@@ -10,6 +10,7 @@
 //! the status and the bytes, which each broadcaster keeps; each is an argument
 //! here or the caller's, so the steps and their refusals are written once.
 //! Each broadcaster holds its client and its response cap as one [`Outward`].
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use reqwest::{RequestBuilder, StatusCode};
 

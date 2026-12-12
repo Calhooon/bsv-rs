@@ -1,4 +1,5 @@
 //! [`StreamError`], the chunk size and `impl BeefStream`, moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::io::Read;
 

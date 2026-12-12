@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/beef/collect.rs:199:25, `leaf.at += at` to `*=` in `Beef::bumps_as_read` (#817,
+  # src/transaction/beef/collect.rs:200:25, `leaf.at += at` to `*=` in `Beef::bumps_as_read` (#817,
   # the complete run 46886154726 at 6d0e5577). The statement moves each leaf's stream offset to
   # the BUMP's place in the frame, and nothing reads a leaf's offset after it: the one reader of
   # `Leaf::at` is the walk `bump_root`, which ran inside `Bump::read_alone` on the line above (its
@@ -13,5 +13,5 @@ exclude_re = [
   # `prepass_621_tests.rs` and `fuzz_beef_parser`. Stated beside it: with overflow checks on the
   # product panics only at 2^64, more than 4 GiB of BUMPs ahead of a leaf more than 4 GiB into
   # its own. Three independent reads accept it as equivalent.
-  '^src/transaction/beef/collect\.rs:199:25: replace \+= with \*= in Beef::bumps_as_read$',
+  '^src/transaction/beef/collect\.rs:200:25: replace \+= with \*= in Beef::bumps_as_read$',
 ]

@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/beef.rs:265:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
+  # src/transaction/beef.rs:270:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
   # 869:33 in `Beef::sort_txs` until #621's second fold moved the sort's body into the free
   # function `dependency_order` beside it, the line unchanged; 1204 until #817's edit door
   # moved `push_tx` into `beef/index.rs`; 1201 until its second fold added the `holds_twins`
@@ -30,5 +30,5 @@ exclude_re = [
   # reference's sortTxs in Beef.ts at ts-stack@edf6e03). Three reads: the cold read (MERGE, 0.9),
   # the adversarial read with self-referencing, merged raw/txid-only, self-caching and ring shapes
   # probed byte-identical (EQUIVALENT, 0.95), the rule read (EQUIVALENT, 0.96).
-  '^src/transaction/beef\.rs:265:29: replace < with <= in dependency_order$',
+  '^src/transaction/beef\.rs:270:29: replace < with <= in dependency_order$',
 ]

@@ -1,9 +1,10 @@
 //! [`MerklePath::combine_many`] (#1165), beside `merkle_path.rs` for its
 //! line ceiling: the proofs of one block folded into one compound path in a
 //! single pass.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::merkle_node::MerkleNode;
-use super::merkle_path::MerklePath;
+use super::merkle_path::{MerklePath, MerklePathLeaf};
 use crate::primitives::{SeededHashMap, SeededState};
 
 impl MerklePath {
@@ -38,44 +39,25 @@ impl MerklePath {
             !paths.is_empty(),
             "combine_many needs at least one path (its callers pass a block's proofs, never none)"
         );
-        let mut compound = paths[0].clone();
-        if paths.len() == 1 {
+        #[allow(
+            clippy::indexing_slicing,
+            reason = "its callers pass a block's proofs, never none, as its `# Panics` says"
+        )]
+        let (head, rest) = (&paths[0], &paths[1..]);
+        let mut compound = head.clone();
+        if rest.is_empty() {
             return compound;
         }
         let max_levels = paths.iter().map(|p| p.path.len()).max().unwrap_or(0);
         while compound.path.len() < max_levels {
             compound.path.push(Vec::new());
         }
-        let mut index: Vec<SeededHashMap<u64, usize>> = compound
-            .path
-            .iter()
-            .map(|level| {
-                let mut at =
-                    SeededHashMap::with_capacity_and_hasher(level.len(), SeededState::default());
-                for (i, leaf) in level.iter().enumerate() {
-                    at.entry(leaf.offset).or_insert(i);
-                }
-                at
-            })
-            .collect();
-        for other in &paths[1..] {
-            for (h, other_level) in other.path.iter().enumerate() {
-                let at = &mut index[h];
-                let level = &mut compound.path[h];
-                for other_leaf in other_level {
-                    if let Some(&i) = at.get(&other_leaf.offset) {
-                        // A held hash the other path flags is flagged; a
-                        // held duplicate stays one, as `combine_verified`
-                        // keeps it.
-                        let leaf = &mut level[i];
-                        if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
-                            leaf.node = MerkleNode::Txid(hash.as_txid());
-                        }
-                    } else {
-                        at.insert(other_leaf.offset, level.len());
-                        level.push(other_leaf.clone());
-                    }
-                }
+        let mut index: Vec<SeededHashMap<u64, usize>> =
+            compound.path.iter().map(|level| slots(level, 0)).collect();
+        for other in rest {
+            let levels = index.iter_mut().zip(compound.path.iter_mut());
+            for ((at, level), other_level) in levels.zip(&other.path) {
+                unite(level, at, other_level);
             }
         }
         for level in &mut compound.path {
@@ -83,5 +65,40 @@ impl MerklePath {
         }
         compound.trim();
         compound
+    }
+}
+
+/// Each offset of `level` to the slot of its earliest leaf, with room for
+/// `more` offsets beside them, so a union looks an offset up in constant time.
+pub(super) fn slots(level: &[MerklePathLeaf], more: usize) -> SeededHashMap<u64, usize> {
+    let mut at =
+        SeededHashMap::with_capacity_and_hasher(level.len() + more, SeededState::default());
+    for (i, leaf) in level.iter().enumerate() {
+        at.entry(leaf.offset).or_insert(i);
+    }
+    at
+}
+
+/// Unites `other_level` into `level`, whose slots `at` holds: the earliest leaf
+/// at an offset keeps its place and its hash, with the txid flag OR-ed (a
+/// held hash the other path flags is flagged; a held duplicate stays one, as
+/// it holds no bytes to flag and the roots agree, so the other's txid is its
+/// sibling's and level 0 still holds it), and a leaf at a new offset is
+/// appended, its slot recorded. The slots stay valid: leaves are only pushed.
+pub(super) fn unite(
+    level: &mut Vec<MerklePathLeaf>,
+    at: &mut SeededHashMap<u64, usize>,
+    other_level: &[MerklePathLeaf],
+) {
+    for other_leaf in other_level {
+        let held = at.get(&other_leaf.offset).copied();
+        if let Some(leaf) = held.and_then(|i| level.get_mut(i)) {
+            if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
+                leaf.node = MerkleNode::Txid(hash.as_txid());
+            }
+        } else {
+            at.insert(other_leaf.offset, level.len());
+            level.push(other_leaf.clone());
+        }
     }
 }

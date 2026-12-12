@@ -7,6 +7,7 @@
 //! - Transaction: `txid`, `hex`, `inputs`, `outputs`, `version`, `lockTime`
 //! - Input: `unlockingScript`, `txid`, `vout`, `sequence`
 //! - Output: `satoshis`, `lockingScript`
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde::{Deserialize, Serialize};
 

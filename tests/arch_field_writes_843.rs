@@ -96,8 +96,10 @@ const SEALED_ITEMS: &[&str] = &[
 ];
 
 /// FNV-1a (64 bits) of the `sealed` module's tokens joined by one space:
-/// a body changed moves it (comments and layout do not).
-const SEALED_DIGEST: u64 = 0x156e_81b3_3131_4606;
+/// a body changed moves it (comments and layout do not). Moved by #1335:
+/// `replace_source` reads its input by `get`, and an index that is not an
+/// input's changes nothing and answers `None`.
+const SEALED_DIGEST: u64 = 0x7954_d1a1_3092_571e;
 
 /// The BEEF's sealed module (#843b) and the module that owns it.
 const ROWS: &str = "src/transaction/beef/rows.rs";
@@ -137,7 +139,9 @@ const ROWS_ITEMS: &[&str] = &[
 /// re-points each entry by its index as written (`bump_index_as_written`),
 /// every closure asked before any BUMP moves. Moved again by #1363: a site of the module
 /// written in `default_trait_access`'s form, the type's own `default()`.
-const ROWS_DIGEST: u64 = 0x659a_d093_28f6_b9f1;
+/// Moved again by #1335: `replace`, `swap_parse` and `point` read their row
+/// by `get`, and a position that is no entry's changes nothing.
+const ROWS_DIGEST: u64 = 0x5f83_6290_b772_dd7c;
 
 /// The functions of `rows.rs`' `sealed` module that fill the index, each
 /// with its `OnceLock` method: `index` from the rows as they stand, `copy`

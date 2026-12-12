@@ -1,4 +1,5 @@
 //! `Transaction`'s readers: the binary, hex and EF doors and the script offsets.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{refuse_trailing, ScriptOffset, ScriptOffsets, Transaction, TRAILING_DATA};
 use crate::primitives::{bounded_capacity, from_hex, Reader};

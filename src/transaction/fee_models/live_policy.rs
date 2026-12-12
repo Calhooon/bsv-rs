@@ -37,6 +37,7 @@
 //! # Reference
 //!
 //! - `ts-stack@edf6e03` `packages/sdk/src/transaction/fee-models/LivePolicy.ts`
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::RwLock;
 use std::time::{Duration, Instant};

@@ -29,6 +29,7 @@
 //! // Serialize back
 //! let hex = beef.to_hex()?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::beef_tx::{BeefTx, BEEF_V2};
 use super::txid::Txid;
@@ -223,6 +224,10 @@ impl Default for Beef {
 /// from the entries alone: `merge_beef` walks an unsorted source by it
 /// (#621's second fold, `Beef.ts:360-373`); `inputs[i]` the txids entry `i`
 /// waits on (its `input_txids`, or its mutated transaction's).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "every position is below `n`, the length of `txids` and of each list built here"
+)]
 fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResult) {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
@@ -315,18 +320,19 @@ fn entries_by_kind(
     let mut txid_only: Vec<usize> = Vec::new();
     let mut queue: Vec<usize> = Vec::new();
 
-    for (i, tx) in txs.iter().enumerate() {
+    let rows = txs.iter().zip(txids).zip(inputs).enumerate();
+    for (i, ((tx, &txid), &ins)) in rows {
         // CVE-2017-12842 (the fourth way): a 64-byte proven entry's proof does
         // not vouch (`proof_vouches`); it is judged as an unproven transaction,
         // so it joins the `queue` and its inputs (its populated `input_txids`)
         // are required below like any unproven entry's.
         if tx.proof_vouches() {
-            valid_txids.insert(txids[i], true);
+            valid_txids.insert(txid, true);
             with_proof.push(i);
-        } else if tx.is_txid_only() && inputs[i].is_empty() {
-            valid_txids.insert(txids[i], true);
+        } else if tx.is_txid_only() && ins.is_empty() {
+            valid_txids.insert(txid, true);
             txid_only.push(i);
-            result.txid_only.push(txids[i]);
+            result.txid_only.push(txid);
         } else {
             queue.push(i);
         }
@@ -336,9 +342,12 @@ fn entries_by_kind(
     let mut with_missing: Vec<usize> = Vec::new();
     let mut pending: Vec<usize> = Vec::new();
 
-    for &i in &queue {
+    for i in queue {
+        let (Some(&txid), Some(&ins)) = (txids.get(i), inputs.get(i)) else {
+            continue;
+        };
         let mut has_missing = false;
-        for input_txid in inputs[i] {
+        for input_txid in ins {
             if !known.contains(input_txid) {
                 result.missing_inputs.push(*input_txid);
                 has_missing = true;
@@ -346,7 +355,7 @@ fn entries_by_kind(
         }
         if has_missing {
             with_missing.push(i);
-            result.with_missing_inputs.push(txids[i]);
+            result.with_missing_inputs.push(txid);
         } else {
             pending.push(i);
         }
@@ -362,6 +371,10 @@ fn entries_by_kind(
 /// Entry `i` of [`dependency_order`]'s pending entries waits on each of its
 /// inputs that is not valid yet: one more in `waiting_on[i]` and `i` among
 /// that txid's `dependents`, for each.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "`i` is a pending entry's position, below the length of `inputs` and `waiting_on`"
+)]
 fn wait_on_inputs(
     i: usize,
     inputs: &[&[Txid]],
@@ -380,6 +393,10 @@ fn wait_on_inputs(
 /// The pending entries [`dependency_order`]'s scans did not accept, in entry
 /// order, their txids named not valid in `result`; `result` also takes the
 /// valid txids, which are complete once the scans end.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "each pending position is below the length of `accepted` and `txids`"
+)]
 fn left_not_valid(
     pending: Vec<usize>,
     accepted: &[bool],

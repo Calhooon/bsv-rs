@@ -7,6 +7,7 @@
 //!
 //! The BEEF format supports "known" transactions which are represented solely by their txid.
 //! This allows parties with shared history to exchange smaller proofs.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::borrow::Cow;
 

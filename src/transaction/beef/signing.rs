@@ -3,6 +3,7 @@
 //! the default link bounds (bsv-rs #749, #101); an entry held as raw bytes is
 //! parsed for the call (#817). A child module of `beef`, moved out of
 //! `beef.rs` whole to keep that file under its ratchet ceiling.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::link_weight::{self, heap_limit_error, wire_limit_error};
 use super::{Beef, BeefLinkLimits};
@@ -71,8 +72,12 @@ impl Beef {
         // `BeefLinkLimits::unbounded`, which this convenience does not take.
         let (mut wire_used, mut heap_used) = (0u64, 0u64);
         for i in 0..tx.inputs().len() {
-            if tx.inputs()[i].source_transaction.is_none() {
-                let held = outpoint_txid_name(&tx.inputs()[i]).and_then(|t| self.find_txid(t));
+            let unlinked = tx
+                .inputs()
+                .get(i)
+                .filter(|input| input.source_transaction.is_none());
+            if let Some(input) = unlinked {
+                let held = outpoint_txid_name(input).and_then(|t| self.find_txid(t));
                 // A held parse is weighed before it is cloned; a raw entry
                 // is parsed before it is weighed, so one parent past the
                 // bound at most is built and dropped (#817).

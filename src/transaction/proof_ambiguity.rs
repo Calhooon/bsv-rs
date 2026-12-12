@@ -27,6 +27,7 @@
 //! (the bytes are not there to measure), which is why the rule lives at the
 //! bytes-holding doors and not in `MerklePath::compute_root` or the chain
 //! tracker.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// The serialized length at which a transaction's txid collides with a merkle
 /// inner node, so its merkle path cannot be used as proof.

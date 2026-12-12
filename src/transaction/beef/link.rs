@@ -8,11 +8,14 @@
 //! BEEF of K parents sharing one K-leaf BUMP would otherwise hold ~2K deep
 //! copies of that O(K) path, uncounted — the DoS sibling of the shared-parent
 //! output amplification. See [`bump_heap`].
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::borrow::Cow;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 
 use crate::transaction::beef_tx::BeefTx;
 use crate::transaction::merkle_path::{MerkleHash, MerklePath};
@@ -539,19 +542,18 @@ impl Beef {
         let mut stubs: SeededHashMap<Txid, (Transaction, u64, u64, u64)> = SeededHashMap::default();
         let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), meter)?];
         while let Some(top) = stack.last_mut() {
-            if top.next_input == top.tx.inputs().len() {
+            let i = top.next_input;
+            let Some(input) = top.tx.inputs().get(i) else {
                 let Some(Frame { tx: done, .. }) = stack.pop() else {
                     break;
                 };
                 hand_back(&mut stack, tx, done);
                 continue;
-            }
-            let i = top.next_input;
+            };
             top.next_input += 1;
-            let input = &top.tx.inputs()[i];
-            let src_txid = match (&input.source_transaction, input.source_txid) {
-                (Some(own), _) => own.txid(),
-                (None, Some(txid)) => txid,
+            let (src_txid, linked) = match (&input.source_transaction, input.source_txid) {
+                (Some(own), _) => (own.txid(), true),
+                (None, Some(txid)) => (txid, false),
                 (None, None) => continue, // links and names nothing: left as it is
             };
             if let Some((stub, stub_wire, stub_heap, stub_form)) = stubs.get(&src_txid) {
@@ -559,7 +561,7 @@ impl Beef {
                 top.tx.replace_source(i, Some(Box::new(stub.clone())));
                 continue;
             }
-            let own = if top.tx.inputs()[i].source_transaction.is_some() {
+            let own = if linked {
                 top.tx.replace_source(i, None)
             } else {
                 None

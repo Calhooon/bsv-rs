@@ -1,5 +1,6 @@
 //! Script checks shared by in-order and deferred transactions. The index
 //! retains only the requested outputs; one sighash cache serves all inputs.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::Arc;
 

@@ -5,6 +5,7 @@
 //! than building a stand-in source transaction, as the Go SDK keeps the spent
 //! output on the input (`transaction/txinput.go:81-122`)
 //! (`tests/arch_ef_one_reader.rs` pins the one reader).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{read_amount, refuse_trailing, Transaction, EF_TRAILING_DATA};
 use crate::primitives::{bounded_capacity, Reader};

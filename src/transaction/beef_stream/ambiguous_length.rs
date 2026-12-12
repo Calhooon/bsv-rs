@@ -6,6 +6,7 @@
 //! `beef_stream.rs`, unchanged but for the module it sits in, the
 //! `pub(super)` the parent's callers need, and the stream's end latched on a
 //! refusal (`end_with`, #1483).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::io::Read;
 
@@ -47,8 +48,9 @@ impl<R: Read> BeefStream<R> {
     ///
     /// # Errors
     ///
-    /// `StreamError::Io` when the source fails; `StreamError::Refused` for
-    /// invalid bytes.
+    /// `StreamError::Io` when the source fails, or answers a count larger
+    /// than the buffer it was handed (`InvalidData`); `StreamError::Refused`
+    /// for invalid bytes.
     pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
         self.next_element_inner(true)
     }
@@ -64,7 +66,7 @@ impl<R: Read> BeefStream<R> {
             return Ok(None);
         }
         loop {
-            let mut input = &self.buf[self.start..self.end];
+            let mut input = self.buf.get(self.start..self.end).unwrap_or_default();
             let before = input.len();
             let step = self.decoder.next_raw(&mut input);
             self.start += before - input.len();
@@ -91,6 +93,15 @@ impl<R: Read> BeefStream<R> {
             // The chunk is used up: the next one, or the stream's end.
             let n = loop {
                 match self.source.read(&mut self.buf) {
+                    // `Read` promises a count no larger than the buffer, but
+                    // a source written in safe code can break it: such a
+                    // count is the source's failure, never bytes to judge.
+                    Ok(n) if n > self.buf.len() => {
+                        return Err(StreamError::Io(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "the source answered more bytes than the buffer it was handed",
+                        )))
+                    }
                     Ok(n) => break n,
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(e) => return Err(StreamError::Io(e)),

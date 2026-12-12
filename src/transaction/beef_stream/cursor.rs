@@ -1,4 +1,5 @@
 //! The cursor magics and `impl Cursor`, the cursor's codec, moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{Reader, SeededHashSet, Writer};
 

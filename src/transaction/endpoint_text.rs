@@ -12,6 +12,7 @@
 //! at 16 KiB (`broadcasters/ArcConfigValidation.ts:54-68,106,119`,
 //! `chaintrackers/BlockHeadersService.ts:87-96`). The three rules live here,
 //! each once, and every constructor reads through them.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::{Error, Result};
 

@@ -7,7 +7,7 @@ exclude_re = [
   # the group's other twenty-nine are killed by tests named `_705`. Each entry ends with the
   # three independent reads that accepted it.
   #
-  # src/transaction/beef/link_budget.rs:124:9, `LinkMeter::form_bounded` replaced by `true`. The
+  # src/transaction/beef/link_budget.rs:127:9, `LinkMeter::form_bounded` replaced by `true`. The
   # answer only chooses whether the linker computes a node's form heap or passes 0
   # (beef/link.rs, `enter` and the stub's `stub_form`); `charge` reads the form figure inside
   # `if let Some(..) = form_budget` (`per_link_form` on a shared meter) alone, so with no ceiling
@@ -18,5 +18,5 @@ exclude_re = [
   # `with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged` and
   # `a_budget_without_a_form_ceiling_links_the_deep_chain_as_before`
   # (tests/beef_link_form_bound.rs). Three independent reads accept it as equivalent.
-  '''^src/transaction/beef/link_budget\.rs:124:9: replace LinkMeter<'_>::form_bounded -> bool with true$''',
+  '''^src/transaction/beef/link_budget\.rs:127:9: replace LinkMeter<'_>::form_bounded -> bool with true$''',
 ]

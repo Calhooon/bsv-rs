@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/broadcasters/whatsonchain.rs:330:9, `<impl Broadcaster for
+  # src/transaction/broadcasters/whatsonchain.rs:331:9, `<impl Broadcaster for
   # WhatsOnChainBroadcaster>::broadcast` to `Default::default()`, the answer to a broadcast without
   # `http` (the probe run 48727719704 of the diff cfcbfadb67..920a90c97e). Its body is compiled
   # only under `#[cfg(not(feature = "http"))]` (`.cargo/mutants.toml`'s form for a body the run's
@@ -14,5 +14,5 @@ exclude_re = [
   # has no `Default` (E0277), so no build that compiles the body runs it. Planted by hand on
   # 2026-12-11 on a macOS host under that command at 920a90c97e: RED, error[E0277] on the trait
   # bound `Result<BroadcastResponse, BroadcastFailure>: Default`; green without it.
-  '^src/transaction/broadcasters/whatsonchain\.rs:330:9: replace <impl Broadcaster for WhatsOnChainBroadcaster>::broadcast -> BroadcastResult with Default::default\(\)$',
+  '^src/transaction/broadcasters/whatsonchain\.rs:331:9: replace <impl Broadcaster for WhatsOnChainBroadcaster>::broadcast -> BroadcastResult with Default::default\(\)$',
 ]

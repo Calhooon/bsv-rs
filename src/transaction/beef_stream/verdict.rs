@@ -1,4 +1,5 @@
 //! What a reading comes to: [`SpendRefusal`], [`MiningCheck`], `Folded`, [`Stop`], [`Verdict`], moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 

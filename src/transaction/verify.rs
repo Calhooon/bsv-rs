@@ -1,4 +1,5 @@
 //! The whole-transaction SPV walk, with an optional chain-derived script word.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -450,9 +451,12 @@ impl Evaluation<'_> {
                     })
             })
             .transpose()?;
-        let unlocking = tx.inputs()[vin].unlocking_script.as_ref().ok_or_else(|| {
-            Error::TransactionError(format!("Input {vin} is missing unlocking script"))
-        })?;
+        let input = tx.inputs().get(vin);
+        let unlocking = input
+            .and_then(|i| i.unlocking_script.as_ref())
+            .ok_or_else(|| {
+                Error::TransactionError(format!("Input {vin} is missing unlocking script"))
+            })?;
         let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
         let (lock, unlock) = (
             source.output.locking_script.to_binary(),

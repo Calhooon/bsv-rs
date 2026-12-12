@@ -109,6 +109,7 @@
 //! use bsv_rs::transaction::Beef;
 //! let _ = Beef { version: 1, atomic_txid: None, rows: todo!() };
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_tx::BeefTx;
 use super::super::merkle_path::MerklePath;
@@ -240,9 +241,13 @@ mod sealed {
         /// constant time where no two entries share a txid and no other
         /// entry holds the new one; else the index is emptied, to be filled
         /// from the rows on the next lookup (the last position of each txid,
-        /// a twin's found). Panics when `position` is no entry's.
+        /// a twin's found). A `position` that is no entry's changes
+        /// nothing and hands `entry` back.
         pub(super) fn replace(&mut self, position: usize, entry: BeefTx) -> BeefTx {
-            let (old, new) = (self.txs[position].txid(), entry.txid());
+            let Some(held) = self.txs.get(position) else {
+                return entry;
+            };
+            let (old, new) = (held.txid(), entry.txid());
             if old != new {
                 let rekeyed = match self.index.get_mut() {
                     Some(index) if !index.twins && !index.at.contains_key(&new) => {
@@ -259,19 +264,25 @@ mod sealed {
             }
             self.needs_sort = true;
             self.wire_order = false;
-            std::mem::replace(&mut self.txs[position], entry)
+            match self.txs.get_mut(position) {
+                Some(slot) => std::mem::replace(slot, entry),
+                None => entry,
+            }
         }
 
         /// Stores `tx` as the parse of the entry at `position` when the
         /// entry holds a transaction of the same id, and hands it back
         /// otherwise. The same id is the same written bytes, so no key, no
-        /// order and no mark moves. Panics when `position` is no entry's.
+        /// order and no mark moves. A `position` that is no entry's hands
+        /// `tx` back.
         pub(super) fn swap_parse(
             &mut self,
             position: usize,
             tx: Transaction,
         ) -> Option<Transaction> {
-            let entry = &mut self.txs[position];
+            let Some(entry) = self.txs.get_mut(position) else {
+                return Some(tx);
+            };
             if entry.is_txid_only() || entry.txid() != tx.txid() {
                 return Some(tx);
             }
@@ -283,11 +294,13 @@ mod sealed {
         /// list read again, as the reference's `bumpIndex` setter reads it,
         /// `BeefTx.ts:90-93`); the rows are no longer as read. The sort mark
         /// is left as it stands, as the reference's `mergeBump` leaves it
-        /// (`#markMutated(false)`, `Beef.ts:690`). Panics when `position` is
-        /// no entry's.
+        /// (`#markMutated(false)`, `Beef.ts:690`). A `position` that is no
+        /// entry's changes nothing.
         pub(super) fn point(&mut self, position: usize, bump: Option<usize>) {
-            self.wire_order = false;
-            self.txs[position].set_bump_index(bump);
+            if let Some(entry) = self.txs.get_mut(position) {
+                self.wire_order = false;
+                entry.set_bump_index(bump);
+            }
         }
 
         /// Appends a BUMP and returns its position; the rows are no longer

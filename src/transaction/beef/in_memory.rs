@@ -5,6 +5,7 @@
 //! [`Beef::verify_structure`](super::Beef::verify_structure) answers with these what the stream answers on
 //! the same bytes; a refusal names the kind, its offset being the stream's
 //! alone.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_stream::{
     bump_root, check_transaction, AtomicNode, BeefDecoder, Bump, Element, Hash32, InputRef, Kind,

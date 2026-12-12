@@ -8,6 +8,7 @@
 //! - [`SatoshisPerKilobyte`] - Computes fees based on transaction size
 //! - [`LivePolicy`] - Fetches the live fee rate from a policy endpoint of the
 //!   caller's, in ARC's schema (ARCade serves it); no default endpoint since 0.9.0
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod live_policy;
 mod sats_per_kb;

@@ -2,6 +2,7 @@
 //!
 //! This module provides the [`SatoshisPerKilobyte`] fee model that computes
 //! transaction fees based on the estimated transaction size.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::transaction::fee_model::FeeModel;
 use crate::transaction::transaction::Transaction;

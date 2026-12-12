@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/broadcasters/mod.rs:64:5, `http_not_enabled` to `Default::default()`, the three
+  # src/transaction/broadcasters/mod.rs:65:5, `http_not_enabled` to `Default::default()`, the three
   # broadcasters' one answer to a broadcast without `http` (the probe run 48727719704 of the diff
   # cfcbfadb67..920a90c97e). Its body is compiled only under `#[cfg(not(feature = "http"))]`
   # (`.cargo/mutants.toml`'s form for a body the run's build leaves out): the run builds
@@ -15,5 +15,5 @@ exclude_re = [
   # 920a90c97e: RED, error[E0277] on the trait bound `BroadcastFailure: Default`; green without it.
   # A body that compiles there and answers otherwise is RED by the unit test (ARC's body made
   # `Ok(BroadcastResponse::success(..))`: 1 failed).
-  '^src/transaction/broadcasters/mod\.rs:64:5: replace http_not_enabled -> crate::transaction::BroadcastFailure with Default::default\(\)$',
+  '^src/transaction/broadcasters/mod\.rs:65:5: replace http_not_enabled -> crate::transaction::BroadcastFailure with Default::default\(\)$',
 ]

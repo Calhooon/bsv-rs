@@ -18,6 +18,7 @@
 //! [dependencies]
 //! bsv-rs = { version = "0.3", features = ["transaction", "http"] }
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 // The one rule of the id a success answers; ARC's verdict (built without
 // `http` for its tests) and WhatsOnChain (`http` only) ask it.

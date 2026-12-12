@@ -9,6 +9,7 @@
 //! the word, the number and the competing list by the reference's rule for
 //! them. The bounds and the text rule are the reference's
 //! (`broadcasters/BroadcasterValidation.ts:14-46`, `primitives/UTF8.ts:11-17`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde_json::{Map, Value};
 

@@ -115,3 +115,45 @@ fn the_crates_readers_work_nothing_out_twice_1033() {
         .unwrap();
     assert_eq!(rederived(), before + 4);
 }
+
+/// The trusted path reads a script through the range the decoder wrote; a
+/// range past the body's bytes (no bytes reach one: the decoder writes each,
+/// the public doors read each again) is refused as an element that disagrees
+/// with itself before a script is read, where it was read as an empty script.
+#[test]
+fn a_script_range_past_the_body_is_refused_on_the_trusted_path_1335() {
+    let (bytes, _) = beef();
+    let elements: Vec<Element> = BeefStream::new(bytes.as_slice())
+        .map(Result::unwrap)
+        .collect();
+    let Element::Bump(bump) = &elements[0] else {
+        panic!("a BUMP leads")
+    };
+    let roots = SeededHashMap::from_iter([(bump.block_height, bump.root)]);
+    for side in ["input", "output"] {
+        let mut index = BeefIndex::new();
+        index.fold_decoded(&elements[0], &roots).unwrap();
+        index.fold_decoded(&elements[1], &roots).unwrap();
+        let mut child = elements[2].clone();
+        let Element::Tx { offset, body, .. } = &mut child else {
+            panic!("the child is a transaction")
+        };
+        let past = body.raw.len() + 1..body.raw.len() + 2;
+        match side {
+            "input" => body.inputs[0].script = past,
+            _ => body.outputs[0].script = past,
+        }
+        let offset = *offset;
+        let answer = index.fold_decoded(&child, &roots);
+        assert_eq!(
+            answer,
+            Err(Stop::Invalid(Refusal::new(
+                offset,
+                Reason::ElementDisagrees
+            ))),
+            "{side}"
+        );
+        // The index is unchanged: the child, as written, still folds.
+        index.fold_decoded(&elements[2], &roots).unwrap();
+    }
+}

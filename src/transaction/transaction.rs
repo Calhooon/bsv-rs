@@ -2,6 +2,7 @@
 //!
 //! Represents a complete Bitcoin transaction with inputs, outputs, and metadata.
 //! Provides parsing, serialization, signing, and fee computation functionality.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde_json::Value;
 

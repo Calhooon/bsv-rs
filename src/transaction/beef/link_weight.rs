@@ -3,6 +3,7 @@
 //! linker in [`link`](super::link) and the signing door
 //! (`find_transaction_for_signing`) share, kept in their own child module of
 //! `beef` so `link.rs` stays within its size.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::transaction::merkle_path::MerklePath;
 use crate::transaction::Transaction;

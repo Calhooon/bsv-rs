@@ -3,6 +3,7 @@
 //! re-proven set (`cursor_ranges.rs`). Each test builds an index state by hand
 //! and holds the indexed check to a straight walk of the recorded proofs kept
 //! here, or counts the reads of the set it notes.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 #![cfg(test)] // Test-only, file-wide: the lexical architecture guards read it so.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 

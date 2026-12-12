@@ -1,4 +1,5 @@
 //! Height facts shared by the streaming and whole-transaction verifiers.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::block::ChainParams;
 use crate::script::{NotJudgedCause, ScriptFlags, Word};

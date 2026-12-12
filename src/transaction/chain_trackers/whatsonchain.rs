@@ -32,6 +32,7 @@
 //! # Reference
 //!
 //! - [WhatsOnChain API](https://developers.whatsonchain.com/)
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use async_trait::async_trait;
 

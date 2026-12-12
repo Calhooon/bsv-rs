@@ -685,6 +685,8 @@ fn the_sizes_module_builds_with_the_wasm32_library_1293() {
             include_str!("../../parse_budget_sizes.rs"),
         ),
     ] {
-        assert!(!source.contains("#![cfg"), "{name} carries an inner cfg");
+        // An inner `cfg` would leave the file out; a `cfg_attr` (the
+        // lint denials, #1335) leaves it in on every target.
+        assert!(!source.contains("#![cfg("), "{name} carries an inner cfg");
     }
 }

@@ -1,5 +1,6 @@
 //! The mining tip a header source answers (`Headers::mining_tip`,
 //! `ChainTracker::mining_tip`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// Mainnet's CSV activation height (bitcoin-sv@879fc8b `src/chainparams.cpp:1046`).
 pub(crate) const MAINNET_CSV_HEIGHT: u32 = 419_328;

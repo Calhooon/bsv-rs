@@ -11,6 +11,7 @@
 //! [`TransportFault::MayHaveBeenReceived`]; a 429, and a 503 carrying
 //! `Retry-After`, is [`TransportFault::RateLimited`] with its wait. Every
 //! other status is the far side's answer (`None`), read by the site.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use reqwest::header::HeaderMap;
 use reqwest::{Response, StatusCode};

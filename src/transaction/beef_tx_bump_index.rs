@@ -3,6 +3,7 @@
 //! aside, CVE-2017-12842) and the as-written
 //! [`BeefTx::bump_index_as_written`] (the index every writer writes). Out of
 //! line from `beef_tx.rs`; each method is the one that stood there, unchanged.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::BeefTx;
 

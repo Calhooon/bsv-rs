@@ -19,6 +19,7 @@
 //! nears it. A caller whose honest answers are larger raises it per client with
 //! that client's `with_max_response_bytes`, as the reference exposes a
 //! configurable `maxResponseBytes`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// The default cap on a configured party's HTTP response body before it is
 /// buffered: 8 MiB, the reference's `DEFAULT_HTTP_CLIENT_MAX_RESPONSE_BYTES`

@@ -4,9 +4,12 @@
 //! its size. The public budget handle [`BeefLinkBudget`](super::link::BeefLinkBudget)
 //! and the linked-transaction holder live with the doors in `link.rs`; the
 //! metering they drive lives here.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 
 use super::link_weight::{form_limit_error, heap_limit_error, wire_limit_error};
 use crate::Result;

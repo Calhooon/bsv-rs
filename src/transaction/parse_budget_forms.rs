@@ -5,9 +5,12 @@
 //! moves alone from `parse_budget.rs` so that file stays under the code-health
 //! ratchet's per-file ceiling; a `#[path]` child of the `parse_budget` module,
 //! as its sibling `sizes` is. Every method is as it was.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::{BeefParseBudget, MeterKind, ParseBudgetRepr, ParseMeter, SharedReservation};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 
 impl BeefParseBudget {
     /// Each parse gets its own budget of `max_parse_overhead_bytes`: the

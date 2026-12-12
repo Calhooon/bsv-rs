@@ -1,4 +1,5 @@
 //! `Transaction`'s building doors: the inputs and outputs added, and the metadata.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde_json::Value;
 
@@ -75,7 +76,7 @@ impl Transaction {
         let (version, pubkey_hash) = from_base58_check(address)?;
 
         // Verify it's a P2PKH address (version 0x00 for mainnet)
-        if version.len() != 1 || (version[0] != 0x00 && version[0] != 0x6f) {
+        if !matches!(version.as_slice(), [0x00 | 0x6f]) {
             return Err(crate::Error::TransactionError(format!(
                 "Invalid P2PKH address version: {version:?}"
             )));

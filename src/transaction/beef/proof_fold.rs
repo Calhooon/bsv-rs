@@ -4,6 +4,7 @@
 //! ([`one_pass_is_exact`]). Where the test does not hold, each door folds the
 //! proofs one at a time, as it did before, so its bytes and its refusals are
 //! those of the per-proof fold on every input.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::merge_entry::filed_txid;
 use super::Beef;
@@ -47,7 +48,7 @@ impl Beef {
         for (r, src) in sources.iter().enumerate() {
             let order = src.written_order();
             if let Err(refusal) = src.snapshot_verdict(&order) {
-                self.merge_judged_sources(&sources[..r], &orders);
+                self.merge_judged_sources(sources.get(..r).unwrap_or_default(), &orders);
                 return Err(refusal);
             }
             orders.push(order);
@@ -104,8 +105,8 @@ impl Beef {
         }
         let bump_of = self.resolved_bump_leaves();
         for (src, order) in sources.iter().zip(orders) {
-            for &i in order {
-                self.merge_beef_entry_indexed(&src.txs()[i], &bump_of);
+            for entry in order.iter().filter_map(|&i| src.txs().get(i)) {
+                self.merge_beef_entry_indexed(entry, &bump_of);
             }
         }
     }
@@ -175,10 +176,10 @@ pub(super) fn block_groups(sources: &[Beef]) -> Vec<Vec<MerklePath>> {
                 let at = *by_root
                     .entry((bump.block_height, root))
                     .or_insert(groups.len());
-                if at == groups.len() {
-                    groups.push(Vec::new());
+                match groups.get_mut(at) {
+                    Some(group) => group.push(bump),
+                    None => groups.push(vec![bump]),
                 }
-                groups[at].push(bump);
             }
             Err(_) => groups.push(vec![bump]),
         }
@@ -197,10 +198,10 @@ pub(super) fn groups_by_proven_root(proofs: &[(Txid, MerklePath)]) -> Option<Vec
         let at = *by_root
             .entry((path.block_height, root))
             .or_insert(groups.len());
-        if at == groups.len() {
-            groups.push(Vec::new());
+        match groups.get_mut(at) {
+            Some(group) => group.push(path.clone()),
+            None => groups.push(vec![path.clone()]),
         }
-        groups[at].push(path.clone());
     }
     Some(groups)
 }
@@ -217,7 +218,8 @@ fn fold_one_at_a_time(proofs: &[(Txid, MerklePath)]) -> Vec<MerklePath> {
         let key = (path.block_height, path.compute_root(Some(*txid)).ok());
         let combined = at
             .get(&key)
-            .is_some_and(|&i| bumps[i].combine(path).is_ok());
+            .and_then(|&i| bumps.get_mut(i))
+            .is_some_and(|bump| bump.combine(path).is_ok());
         if !combined {
             at.insert(key, bumps.len());
             bumps.push(path.clone());

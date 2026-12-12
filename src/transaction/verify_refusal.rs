@@ -1,5 +1,6 @@
 //! What `Transaction::verify` answers for an input's script evaluation that
 //! ended in an `Err` (bsv-rs#38).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::{NotJudgedCause, ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
 use crate::transaction::Txid;

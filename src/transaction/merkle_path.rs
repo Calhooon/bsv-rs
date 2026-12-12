@@ -35,13 +35,15 @@
 //! // Verify against chain tracker
 //! let is_valid = merkle_path.verify(txid, &chain_tracker).await?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-pub use super::merkle_node::{MerkleHash, MerkleNode, MerklePathLeaf};
 use super::merkle_path_walk::RootWalker;
 use super::Txid;
 use crate::primitives::{from_hex, to_hex, Reader, Writer};
 use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
 use crate::Result;
+
+pub use super::merkle_node::{MerkleHash, MerkleNode, MerklePathLeaf};
 
 /// The most levels a path may have. Offsets are `u64`, so a path of 64 levels
 /// shifts an offset by at most 63; a tree-height byte over this is refused
@@ -123,7 +125,7 @@ impl MerklePath {
             return Err(tree_height_error(path.len()));
         }
 
-        if path[0].is_empty() {
+        if path.first().is_some_and(Vec::is_empty) {
             return Err(crate::Error::MerklePathError(
                 "Empty level at height: 0".to_string(),
             ));
@@ -166,20 +168,22 @@ impl MerklePath {
         // node found or computed, as the reference's `computeRootCached` does
         // (`@bsv/sdk` `MerklePath` constructor), so the check is linear in the
         // leaves: at 0.3.34 each walk recomputed the tree (P0-5c).
+        let level0: &[MerklePathLeaf] = merkle_path.path.first().map_or(&[], Vec::as_slice);
         let mut first_offset: SeededHashMap<MerkleHash, u64> = SeededHashMap::default();
-        for leaf in &merkle_path.path[0] {
+        for leaf in level0 {
             if let Some(hash) = leaf.hash() {
                 first_offset.entry(hash).or_insert(leaf.offset);
             }
         }
         let mut walker = RootWalker::shared(&merkle_path.path);
         let mut root: Option<MerkleHash> = None;
-        for leaf in &merkle_path.path[0] {
+        for leaf in level0 {
             if let Some(hash) = leaf.hash() {
+                let offset = first_offset.get(&hash).copied().unwrap_or(leaf.offset);
                 // The structural root check folds every level-0 leaf; a pair off
                 // a given transaction's own path is a pair the tree gives, so the
                 // step-decodes check (a named-subject proof's) stays off here.
-                let computed = walker.root_from(hash.as_txid(), first_offset[&hash], false)?;
+                let computed = walker.root_from(hash.as_txid(), offset, false)?;
                 if let Some(ref expected) = root {
                     if &computed != expected {
                         return Err(crate::Error::MerklePathError(
@@ -481,30 +485,9 @@ impl MerklePath {
         // stable through the union (leaves are only pushed, sorted after), and
         // the first leaf at an offset wins its hash with the txid flag OR-ed,
         // as the `find` did, so the written bytes do not change.
-        for (h, other_level) in other.path.iter().enumerate() {
-            let mut at: SeededHashMap<u64, usize> = SeededHashMap::with_capacity_and_hasher(
-                self.path[h].len() + other_level.len(),
-                SeededState::default(),
-            );
-            for (i, leaf) in self.path[h].iter().enumerate() {
-                at.entry(leaf.offset).or_insert(i);
-            }
-            for other_leaf in other_level {
-                if let Some(&i) = at.get(&other_leaf.offset) {
-                    // Preserve the txid flag if set in either: a held
-                    // hash the other path flags is flagged. A held
-                    // duplicate stays one (it holds no bytes to flag;
-                    // the roots agree, so the other's txid is its
-                    // sibling's and level 0 still holds it).
-                    let leaf = &mut self.path[h][i];
-                    if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
-                        leaf.node = MerkleNode::Txid(hash.as_txid());
-                    }
-                } else {
-                    at.insert(other_leaf.offset, self.path[h].len());
-                    self.path[h].push(other_leaf.clone());
-                }
-            }
+        for (level, other_level) in self.path.iter_mut().zip(&other.path) {
+            let mut at = super::merkle_path_batch::slots(level, other_level.len());
+            super::merkle_path_batch::unite(level, &mut at, other_level);
         }
 
         // Sort all levels
@@ -570,11 +553,11 @@ impl MerklePath {
 
         // Process higher levels: a node computable from the level below is
         // dropped, its parent computable in turn.
-        for h in 1..self.path.len() {
+        for level in self.path.iter_mut().skip(1) {
             drop_offsets = computed_offsets;
             computed_offsets = drop_offsets.iter().map(|o| o >> 1).collect();
 
-            self.path[h].retain(|l| !drop_offsets.contains(&l.offset));
+            level.retain(|l| !drop_offsets.contains(&l.offset));
         }
     }
 

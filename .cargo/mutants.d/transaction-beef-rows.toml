@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/beef/rows.rs:248:36, the guard `!index.twins && !index.at.contains_key(&new)`
+  # src/transaction/beef/rows.rs:253:36, the guard `!index.twins && !index.at.contains_key(&new)`
   # replaced by false in `sealed::Rows::replace` (#817, the same run). The arm re-keys a filled
   # index in constant time where no two entries share a txid and no entry holds the new one;
   # without it the next arm empties the index, which `position` fills again from the rows at the
@@ -14,5 +14,5 @@ exclude_re = [
   # held after every door by `tests/beef_rows_843b.rs` and `beef/index_817_tests.rs`, and the
   # module's tokens by `tests/arch_field_writes_843.rs`. Three independent reads accept it as
   # moving the cost alone.
-  '''^src/transaction/beef/rows\.rs:248:36: replace match guard !index\.twins && !index\.at\.contains_key\(&new\) with false in sealed::Rows::replace$''',
+  '''^src/transaction/beef/rows\.rs:253:36: replace match guard !index\.twins && !index\.at\.contains_key\(&new\) with false in sealed::Rows::replace$''',
 ]

@@ -36,9 +36,12 @@
 //! the pre-scan reaches the same frames the decoder reaches on a 64-bit and a
 //! 32-bit target alike, and a frame the decoder admits is charged, not read as
 //! unreadable because a value sat past the platform index.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 
 use crate::primitives::{saturating_usize, Reader};
 use crate::transaction::beef_stream::Leaf;

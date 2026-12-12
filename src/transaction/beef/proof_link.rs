@@ -7,6 +7,7 @@
 //! `Beef.ts:1329-1340` at `ts-stack@57c5f130`), so no caller reads
 //! [`Beef::bumps`] to find an index and hands it to
 //! [`Beef::set_bump_index`].
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Beef, BeefTx, MerklePath, Txid};
 use crate::{Error, Result};
@@ -136,6 +137,7 @@ impl Beef {
         if linked {
             self.mark_mutated();
         }
-        (linked, self.txs()[position].bump_index())
+        let bump = self.txs().get(position).and_then(BeefTx::bump_index);
+        (linked, bump)
     }
 }

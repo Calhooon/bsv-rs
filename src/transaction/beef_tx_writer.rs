@@ -1,6 +1,7 @@
 //! `BeefTx`'s writer and its check (#817): `to_writer` refuses, before any
 //! byte, an entry its layout cannot carry faithfully; `Beef`'s writers run
 //! the same checks over every entry (`beef_writable.rs`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{BeefTx, TxDataFormat, BEEF_V2};
 use crate::primitives::Writer;

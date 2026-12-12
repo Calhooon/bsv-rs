@@ -1,4 +1,5 @@
 //! `impl Beef`: the constructors, BUMP and txid-only doors, the trim, validation, sort, readers.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{from_hex, Reader, SeededHashSet};
 use crate::transaction::beef_stream::{
@@ -142,6 +143,10 @@ impl Beef {
     /// not 64 hex digits was refused only when the BEEF was written, and one
     /// in upper case was a second entry beside the same transaction merged
     /// raw.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "each position is the one `position` or `append_entry` gave for the entry"
+    )]
     pub fn merge_txid_only(&mut self, txid: Txid) -> &BeefTx {
         if let Some(idx) = self.position(&txid) {
             return &self.txs()[idx];
@@ -164,8 +169,8 @@ impl Beef {
         let idx = self.position(&txid)?;
 
         // If already txid-only, just return it
-        if self.txs()[idx].is_txid_only() {
-            return Some(&self.txs()[idx]);
+        if self.txs().get(idx)?.is_txid_only() {
+            return self.txs().get(idx);
         }
 
         // Replace with txid-only version
@@ -174,7 +179,7 @@ impl Beef {
         self.try_to_validate_bump_index(idx);
         self.mark_mutated();
 
-        Some(&self.txs()[idx])
+        self.txs().get(idx)
     }
 
     /// Gives a new entry without an index the LAST BUMP whose level 0 holds
@@ -194,10 +199,13 @@ impl Beef {
     ///
     /// Answers whether it gave the entry an index (#101's `link_proof`).
     pub(super) fn try_to_validate_bump_index(&mut self, tx_idx: usize) -> bool {
-        if self.txs()[tx_idx].bump_index_as_written().is_some() {
+        let Some(entry) = self.txs().get(tx_idx) else {
+            return false;
+        };
+        if entry.bump_index_as_written().is_some() {
             return false;
         }
-        let txid = self.txs()[tx_idx].txid();
+        let txid = entry.txid();
         // Found through the shared BUMPs (`contains` reads the leaf predicate
         // `contains_and_mark` reads) before any BUMP is lent: `bump_mut`
         // clears the as-read mark, so a search that finds none lends no BUMP
@@ -331,7 +339,9 @@ impl Beef {
         // transaction back answer for it before a trim too (#817); the same
         // bytes, so nothing else moves.
         for position in 0..self.txs().len() {
-            let entry = &self.txs()[position];
+            let Some(entry) = self.txs().get(position) else {
+                break;
+            };
             if entry.input_txids().is_empty() && entry.tx().is_none() {
                 if let Some(Ok(tx)) = entry.raw_tx().map(Transaction::from_binary) {
                     let _ = self.swap_parse(position, tx);
@@ -584,7 +594,10 @@ impl Beef {
                 Some(tx)
             })
             .collect();
-        *txs = new_order.iter().filter_map(|&i| old[i].take()).collect();
+        *txs = new_order
+            .iter()
+            .filter_map(|&i| old.get_mut(i).and_then(Option::take))
+            .collect();
         txs.extend(old.into_iter().flatten());
 
         // Sorted: written as held until a door changes a row.
@@ -688,15 +701,17 @@ impl Beef {
                 reason: LastEntryUndetermined::NotInWireOrder,
             };
         }
-        let Some(at) = self.txs().iter().rposition(|t| t.tx().is_some()) else {
+        let txs = self.txs();
+        let last = txs.iter().rposition(|t| t.tx().is_some());
+        let Some((earlier, [last, ..])) = last.and_then(|at| txs.split_at_checked(at)) else {
             return LastEntrySpend::NoTransaction;
         };
-        let id = self.txs()[at].txid();
+        let id = last.txid();
         // A last-written txid written before it, raw or txid-only: the
         // streaming reader cannot tell whether a spender folded against the
         // earlier entry, so both readers answer `NotDetermined` rather than
         // guess (bsv-rs#1296). A txid-only entry written after it is no repeat.
-        if self.txs()[..at].iter().any(|t| t.txid() == id) {
+        if earlier.iter().any(|t| t.txid() == id) {
             return LastEntrySpend::NotDetermined {
                 reason: LastEntryUndetermined::RepeatedLastEntry,
             };

@@ -11,6 +11,7 @@
 //! The byte doors name their order and there is no `From<[u8; 32]>`: a
 //! display-order array handed to a wire-order door type-checks and names
 //! another transaction.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 use std::str::FromStr;

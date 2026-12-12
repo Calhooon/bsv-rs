@@ -1,0 +1,18 @@
+# The sites of src/transaction/ that index or slice under an allowance of
+# clippy::indexing_slicing (#1335). Written by
+# `python3 -B .github/scripts/indexing_allowed.py --write` and held to the
+# compiler's own list of them by its `--check`: file | item | sites | reason
+src/transaction/beef.rs | dependency_order | 9 | every position is below `n`, the length of `txids` and of each list built here
+src/transaction/beef.rs | left_not_valid | 2 | each pending position is below the length of `accepted` and `txids`
+src/transaction/beef.rs | wait_on_inputs | 2 | `i` is a pending entry's position, below the length of `inputs` and `waiting_on`
+src/transaction/beef/index.rs | store_edited | 1 | `idx` is the position `position` gave the caller for the txid
+src/transaction/beef/inherent.rs | merge_txid_only | 2 | each position is the one `position` or `append_entry` gave for the entry
+src/transaction/beef/merge_graph.rs | merge_transaction | 2 | the walk stored the root, so a BEEF that holds it has a position for it
+src/transaction/beef_stream/deferred.rs | input | 2 | the fold asks for positions below `input_count()` and `output_count()` alone; the fold asks for a position below `input_count()` alone
+src/transaction/beef_stream/deferred.rs | output | 1 | the fold asks for positions below `input_count()` and `output_count()` alone
+src/transaction/beef_stream/index.rs | finish | 1 | the streaming fold's indexes wait on the cut of its long functions (#1320)
+src/transaction/beef_stream/index.rs | fold_tx | 4 | the streaming fold's indexes wait on the cut of its long functions (#1320)
+src/transaction/beef_writable.rs | entries_in | 1 | an order is a permutation of the entries' positions (`written_order`)
+src/transaction/beef_writable.rs | merge_raw_tx | 1 | `store_raw_entry` answers the position it stored the entry at
+src/transaction/merkle_path_batch.rs | combine_many | 2 | its callers pass a block's proofs, never none, as its `# Panics` says
+src/transaction/merkle_path_legal.rs | check | 1 | `height` is below the path's level count, the count `new` was given
