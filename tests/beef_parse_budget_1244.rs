@@ -150,6 +150,47 @@ fn a_many_bump_bundle_is_refused_for_its_index_overhead_1609() {
     );
 }
 
+/// A version-1 BEEF of a small unproven transaction followed by a transaction of
+/// many tiny outputs is refused under a modest cap, as the many-output
+/// transaction alone is: an entry's "no BUMP" byte is read as the end of that
+/// entry, so the budget charges the entry after it. The bundle is a valid BEEF,
+/// admitted with no cap set.
+#[test]
+fn a_version_1_bundle_charges_the_entry_after_an_unproven_one_1609() {
+    let mut parent = Transaction::new();
+    parent.add_input(source_input()).unwrap();
+    parent
+        .add_output(TransactionOutput::new(1, LockingScript::new()))
+        .unwrap();
+    let mut child = Transaction::new();
+    child
+        .add_input(TransactionInput::new(parent.txid(), 0))
+        .unwrap();
+    for _ in 0..20_000 {
+        child
+            .add_output(TransactionOutput::new(1, LockingScript::new()))
+            .unwrap();
+    }
+    let mut beef = Beef::with_version(bsv_rs::transaction::BEEF_V1);
+    beef.merge_raw_tx(parent.to_binary(), None).unwrap();
+    beef.merge_raw_tx(child.to_binary(), None).unwrap();
+    let bytes = beef.to_binary().unwrap();
+
+    assert!(
+        Beef::from_binary(&bytes).is_ok(),
+        "the bundle is a valid BEEF"
+    );
+    let budget = BeefParseBudget::per_parse_bytes(Some(MODEST_CAP));
+    assert!(
+        is_resource_limit(&Beef::from_binary_with_parse_budget(&bytes, &budget)),
+        "the many-output entry after an unproven one is charged and refused"
+    );
+    assert!(
+        Beef::from_binary_with_parse_budget(&bytes, &BeefParseBudget::unbounded()).is_ok(),
+        "the unbounded budget admits it, exactly as the plain door does"
+    );
+}
+
 /// The same bundle is admitted with no cap set, by the default and the
 /// unbounded budget alike, exactly as the plain door reads it.
 #[test]

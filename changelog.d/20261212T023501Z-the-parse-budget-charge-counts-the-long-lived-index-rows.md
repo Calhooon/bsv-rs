@@ -71,7 +71,10 @@
   standalone transaction and merkle-path doors' own charge is pinned by
   `the_standalone_transaction_door_charges_the_bytes_it_keeps_1609` and
   `the_standalone_merkle_path_door_charges_the_level0_hash_index_rows_1609`
-  (`tests/beef_parse_budget_1244.rs`).
+  (`tests/beef_parse_budget_1244.rs`), and the charge of every entry of a
+  version-1 BEEF, the one after an unproven entry included, by
+  `a_version_1_bundle_charges_the_entry_after_an_unproven_one_1609` (the same
+  file).
 - **Migration.** A caller who leaves the budget unset reads every BEEF exactly as
   before: no wire byte, verdict or public signature moves, and
   `cargo semver-checks` reports no semver update required. A caller who HAD a
