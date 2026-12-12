@@ -5,6 +5,7 @@
 //! carrying `Retry-After`, is [`TransportFault::RateLimited`] with its wait;
 //! a 502, 503 or 504 is [`TransportFault::MayHaveBeenReceived`]; every
 //! other status is the far side's answer (`None`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::TransportFault;
 

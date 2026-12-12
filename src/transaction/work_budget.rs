@@ -1,4 +1,5 @@
 //! Local work policy shared by whole-transaction and streaming verification.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::NotJudgedCause;
 

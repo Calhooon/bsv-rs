@@ -2,6 +2,7 @@
 //! `computeRootCached` (`ts-stack@edf6e03` `MerklePath.ts:335-366`), and
 //! `hash_pair`: the walk the constructors' root check and `compute_root`
 //! share, moved out of `merkle_path.rs` unchanged (#93 P0).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::merkle_path::offset_at_height;
 use super::{MerkleHash, MerklePathLeaf, Txid};
@@ -94,7 +95,7 @@ impl<'a> RootWalker<'a> {
         // A block with one transaction has its lone leaf at offset 0.
         // Match the BEEF reader and the reference since @bsv/sdk 4.0.0
         // (ts-stack@57c5f130 MerklePath.ts:22-27; the pin edf6e03 did not).
-        if self.path.len() == 1 && self.path[0].len() == 1 {
+        if matches!(self.path, [only] if only.len() == 1) {
             if index != 0 {
                 return Err(crate::Error::MerklePathError(format!(
                     "{:?}",
@@ -155,12 +156,14 @@ impl<'a> RootWalker<'a> {
     /// below, once.
     fn find_or_compute(&mut self, height: usize, offset: u64) -> std::result::Result<Node, String> {
         // Try to find existing leaf
-        let stored = match &self.index[height] {
-            Some(at) => at.get(&offset).copied(),
-            None => self.path[height].iter().position(|l| l.offset == offset),
+        let level = self.path.get(height).map_or(&[][..], Vec::as_slice);
+        // Every arm named, no catch-all: an arm taken away does not compile.
+        let stored = match self.index.get(height) {
+            Some(Some(at)) => at.get(&offset).copied(),
+            Some(None) | None => level.iter().position(|l| l.offset == offset),
         };
-        if let Some(i) = stored {
-            return Ok(self.path[height][i].hash());
+        if let Some(leaf) = stored.and_then(|i| level.get(i)) {
+            return Ok(leaf.hash());
         }
         if let Some(found) = self.nodes.get(&(height, offset)) {
             return found.clone();

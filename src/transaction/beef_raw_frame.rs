@@ -16,6 +16,7 @@
 //! Bytes after the lock time are refused in this crate's words: the
 //! reference's scan reads a prefix and its door keeps the whole buffer, which
 //! its writer then writes as a frame no reader reads back (a stated row).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// The reference's `skipBytes` refusal (`BeefTx.ts:16-19`).
 pub(crate) const EXCEEDS: &str = "Serialized transaction exceeds available BEEF data";
@@ -38,7 +39,7 @@ struct Scan<'a> {
 impl Scan<'_> {
     /// `skipBytes`: `n` bytes, else [`EXCEEDS`].
     fn skip(&mut self, n: u64) -> Result<(), &'static str> {
-        let left = (self.bytes.len() - self.pos) as u64;
+        let left = self.bytes.len().saturating_sub(self.pos) as u64;
         if n > MAX_SAFE || n > left {
             return Err(EXCEEDS);
         }
@@ -49,9 +50,8 @@ impl Scan<'_> {
     /// A fixed read (`readUInt8`, `readUInt16LE`, `readReverse(32)`, ...):
     /// `n` bytes, else [`READ_EXCEEDS`].
     fn read(&mut self, n: usize) -> Result<&[u8], &'static str> {
-        let end = self.pos.checked_add(n).filter(|&e| e <= self.bytes.len());
-        let end = end.ok_or(READ_EXCEEDS)?;
-        let read = &self.bytes[self.pos..end];
+        let end = self.pos.checked_add(n).ok_or(READ_EXCEEDS)?;
+        let read = self.bytes.get(self.pos..end).ok_or(READ_EXCEEDS)?;
         self.pos = end;
         Ok(read)
     }
@@ -63,15 +63,20 @@ impl Scan<'_> {
     fn amount(&mut self) -> Result<(), &'static str> {
         let at = self.pos;
         self.skip(8)?;
-        let mut le = [0u8; 8];
-        le.copy_from_slice(&self.bytes[at..self.pos]);
-        super::amount::safe_amount(u64::from_le_bytes(le)).map(|_| ())
+        let le = self
+            .bytes
+            .get(at..)
+            .and_then(<[u8]>::first_chunk::<8>)
+            .ok_or(EXCEEDS)?;
+        super::amount::safe_amount(u64::from_le_bytes(*le)).map(|_| ())
     }
 
     /// `readVarIntNumStrict(false)`.
     fn var_int(&mut self) -> Result<u64, &'static str> {
         let little = |b: &[u8]| b.iter().rev().fold(0u64, |v, &x| (v << 8) | u64::from(x));
-        let first = self.read(1)?[0];
+        let [first] = *self.read(1)? else {
+            return Err(READ_EXCEEDS);
+        };
         let (value, least) = match first {
             0xfd => (little(self.read(2)?), 0xfd),
             0xfe => (little(self.read(4)?), 0x1_0000),

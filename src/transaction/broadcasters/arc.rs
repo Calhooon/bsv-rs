@@ -79,7 +79,7 @@
 //! # Reference
 //!
 //! - [ARC Documentation](https://github.com/bitcoin-sv/arc)
-
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 // The module defines the deprecated items; its own uses of them are not callers.
 #![allow(deprecated)]
 

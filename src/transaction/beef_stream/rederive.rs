@@ -13,6 +13,7 @@
 //! crate's readers fold what their decoder yielded through the crate-private
 //! `fold_decoded` and `fold_bump_decoded`, so nothing is computed twice on
 //! the decode path.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{sha256d, Reader};
 

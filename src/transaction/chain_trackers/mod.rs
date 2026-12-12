@@ -30,6 +30,7 @@
 //!     println!("Current height: {}", height);
 //! }
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod block_headers_service;
 #[cfg(feature = "http")]

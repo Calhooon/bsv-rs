@@ -10,6 +10,7 @@
 //! success but `ERR_TXID_MISMATCH`, carrying the submitted id. So a success's
 //! `txid` is always the id of the transaction the caller handed over
 //! (`tests/broadcaster_acknowledged_txid.rs`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::transaction::{BroadcastFailure, BroadcastStatus, Txid};
 

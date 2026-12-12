@@ -11,6 +11,7 @@
 //! beside a raw transaction live here too: the verifier's fold decision (or the
 //! absence of one in a cursor an earlier version wrote), and the txid, offset
 //! and serialized length of the transaction it decided about.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{Reader, Writer};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;

@@ -1,4 +1,5 @@
 //! `Transaction`'s signing and fee doors, with the size and the totals they read.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{ChangeDistribution, Transaction};
 use crate::script::SigningContext;
@@ -48,34 +49,35 @@ impl Transaction {
         let raw_tx = self.to_binary();
 
         for i in 0..self.inputs().len() {
-            if self.inputs()[i].unlocking_script_template.is_some() {
-                // Get source data for signing context
-                let source_satoshis = self.inputs()[i].source_satoshis().ok_or_else(|| {
+            let Some(input) = self.inputs().get(i) else {
+                continue;
+            };
+            let Some(template) = &input.unlocking_script_template else {
+                continue;
+            };
+            let source_satoshis = input.source_satoshis().ok_or_else(|| {
+                crate::Error::TransactionError(format!(
+                    "Input {i} is missing source satoshis for signing"
+                ))
+            })?;
+            // Clone the locking script to avoid borrow issues
+            let locking_script = input
+                .source_locking_script()
+                .ok_or_else(|| {
                     crate::Error::TransactionError(format!(
-                        "Input {i} is missing source satoshis for signing"
+                        "Input {i} is missing source locking script for signing"
                     ))
-                })?;
+                })?
+                .clone();
 
-                // Clone the locking script to avoid borrow issues
-                let locking_script = self.inputs()[i]
-                    .source_locking_script()
-                    .ok_or_else(|| {
-                        crate::Error::TransactionError(format!(
-                            "Input {i} is missing source locking script for signing"
-                        ))
-                    })?
-                    .clone();
-
-                // The template stays on its input: it begins the signing
-                // from the context, and what it answers is awaited after the
-                // borrow ends, one input after another (a wallet's signature).
-                let context =
-                    SigningContext::new(&raw_tx, i, source_satoshis, locking_script.as_script());
-                let Some(template) = &self.inputs()[i].unlocking_script_template else {
-                    continue;
-                };
-                let signing = template.begin(&context);
-                self.inputs_mut()[i].unlocking_script = Some(signing.finish().await?);
+            // The template stays on its input: it begins the signing
+            // from the context, and what it answers is awaited after the
+            // borrow ends, one input after another (a wallet's signature).
+            let context =
+                SigningContext::new(&raw_tx, i, source_satoshis, locking_script.as_script());
+            let unlocking = template.begin(&context).finish().await?;
+            if let Some(input) = self.inputs_mut().get_mut(i) {
+                input.unlocking_script = Some(unlocking);
             }
         }
 
@@ -190,8 +192,8 @@ impl Transaction {
     /// a Benford portion of what remains to each but the last, the rest to the
     /// last. An output may receive 0 satoshis, as there (#868).
     fn distribute_change(&mut self, change: u64, distribution: ChangeDistribution) -> Result<()> {
-        let change_outputs: Vec<usize> = (0..self.outputs().len())
-            .filter(|&i| self.outputs()[i].change)
+        let change_outputs: Vec<usize> = (self.outputs().iter().enumerate())
+            .filter_map(|(i, output)| output.change.then_some(i))
             .collect();
         let Some((&last, rest)) = change_outputs.split_last() else {
             return Ok(());
@@ -212,10 +214,14 @@ impl Transaction {
                 None => per_output,
                 Some(digit) => Self::benford_number(remaining, digit),
             };
-            self.outputs_mut()[idx].satoshis = Some(portion);
+            if let Some(output) = self.outputs_mut().get_mut(idx) {
+                output.satoshis = Some(portion);
+            }
             remaining -= portion;
         }
-        self.outputs_mut()[last].satoshis = Some(remaining);
+        if let Some(output) = self.outputs_mut().get_mut(last) {
+            output.satoshis = Some(remaining);
+        }
         Ok(())
     }
 
@@ -304,10 +310,9 @@ impl Transaction {
     /// A coinbase transaction has exactly one input with a null TXID
     /// (all zeros) and output index of 0xFFFFFFFF.
     pub fn is_coinbase(&self) -> bool {
-        if self.inputs().len() != 1 {
+        let [input] = self.inputs() else {
             return false;
-        }
-        let input = &self.inputs()[0];
+        };
         if input.source_output_index != 0xFFFF_FFFF {
             return false;
         }

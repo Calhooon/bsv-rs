@@ -1,6 +1,7 @@
 //! [`StreamError`]'s trait impls: its sentence, its `Error`, and the two
 //! conversions into it. A child of `beef_stream.rs` for that file's line
 //! ceiling; nothing here is public beyond the impls themselves.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 

@@ -5,6 +5,7 @@
 //! their citations are unchanged, and the names stay reachable as
 //! `beef_stream::{check_transaction, no_transaction, MAX_MONEY}` through a
 //! re-export.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{InputRef, OutputRef, Reason, Refusal};
 use crate::primitives::{SeededHashSet, SeededState};

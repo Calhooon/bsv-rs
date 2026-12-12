@@ -1,4 +1,5 @@
 //! [`atomic_unreached`] and [`AtomicNode`], BRC-95's atomic walk, moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::collections::BTreeSet;
 

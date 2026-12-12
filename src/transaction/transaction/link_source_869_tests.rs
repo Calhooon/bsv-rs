@@ -143,3 +143,20 @@ fn the_named_arm_is_exactly_the_texts_a_txid_reads_869() {
     }
     assert_eq!(read, 4, "64 of '0', 'a', 'F' and the base");
 }
+
+#[test]
+fn an_index_past_the_inputs_links_nothing_and_answers_none_1335() {
+    let mut child = tx_paying(500, &"33".repeat(32));
+    let (id, hex) = (child.id(), child.to_hex());
+    let source = tx_paying(2_000, &"22".repeat(32));
+    assert!(child.replace_source(1, Some(Box::new(source))).is_none());
+    assert!(
+        child.inputs()[0].source_transaction.is_none(),
+        "input 0 untouched"
+    );
+    assert!(
+        child.with_cached_bytes(|bytes| bytes.is_some()),
+        "no cache emptied"
+    );
+    assert_eq!((child.id(), child.to_hex()), (id, hex));
+}

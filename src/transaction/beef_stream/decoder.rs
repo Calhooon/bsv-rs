@@ -6,6 +6,7 @@
 //! reader of a field's bytes and its handler match the same kind and every `match` over the
 //! state and its field kinds is exhaustive with no fallback arm: the decoder's two files hold
 //! no `unwrap`, `expect` or panic macro outside their tests.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use sha2::{Digest, Sha256};
 
@@ -380,7 +381,7 @@ impl Parts<'_> {
         if !self.fill(input, n) {
             return Ok(None);
         }
-        let value = Reader::new(&self.scratch[..n])
+        let value = Reader::new(self.scratch.get(..n).unwrap_or_default())
             .read_var_int()
             .map_err(|_| Refusal::new(*self.field_at, Reason::BadVarint))?;
         *self.have = 0;
@@ -395,19 +396,18 @@ impl Parts<'_> {
         // A varint asks for its lead byte and then for its whole: on a
         // second call the lead byte, and more, may already be in hand.
         let have = *self.have;
-        let take = n.saturating_sub(have).min(input.len());
-        self.scratch[have..have + take].copy_from_slice(&input[..take]);
-        *input = &input[take..];
+        let room = self.scratch.get_mut(have..n).unwrap_or_default();
+        let take = std::io::Read::read(input, room).unwrap_or(0);
         *self.have += take;
         self.frame.pos = self.frame.pos.saturating_add(take as u64);
         *self.have >= n
     }
 
-    /// The `n` bytes of a raw transaction's field go to its hash and its
-    /// body.
+    /// The `n` bytes of a raw transaction's field go to its hash and its body.
     fn absorb(&self, tx: &mut TxBuilder, n: usize) {
-        tx.hasher.update(&self.scratch[..n]);
-        tx.raw.extend_from_slice(&self.scratch[..n]);
+        let field = self.scratch.get(..n).unwrap_or_default();
+        tx.hasher.update(field);
+        tx.raw.extend_from_slice(field);
     }
 
     /// Passes the bytes of the script in hand from `input` into its

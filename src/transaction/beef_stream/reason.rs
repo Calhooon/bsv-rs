@@ -1,5 +1,6 @@
 //! The refusal's names: [`Kind`] and [`Reason`], the Lean's `Kind` and
 //! `Reason` (`BeefOfAnySize.lean`), re-exported from the parent.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Hash32;
 

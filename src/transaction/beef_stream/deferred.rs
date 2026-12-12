@@ -23,6 +23,7 @@
 //! and mainnet is past Chronicle, so the outputs stay. The FORKID midstates
 //! are computed from the held fields when the scripts run, as for a
 //! transaction read in order.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -99,7 +100,7 @@ impl HeldTx {
                 unlocking: body
                     .inputs
                     .iter()
-                    .map(|i: &InputRef| body.raw[i.script.clone()].into())
+                    .map(|i: &InputRef| script_in(&body.raw, &i.script).into())
                     .collect(),
                 outputs: body
                     .outputs
@@ -107,7 +108,7 @@ impl HeldTx {
                     .map(|o| HeldOutput {
                         at: o.at,
                         satoshis: o.satoshis,
-                        script: body.raw[o.script.clone()].into(),
+                        script: script_in(&body.raw, &o.script).into(),
                     })
                     .collect(),
             })
@@ -140,6 +141,28 @@ impl HeldTx {
     }
 }
 
+/// Whether every script range of `body` lies inside its raw bytes: the
+/// decoder writes each so, and the public fold refuses an element whose
+/// ranges are not the ones its bytes hold (`rederive.rs`), so `fold_one`
+/// refuses a body that fails this as an element that disagrees with itself
+/// ([`Reason::ElementDisagrees`](super::Reason::ElementDisagrees)) before any
+/// script is read through [`script_in`].
+pub(super) fn scripts_lie_inside(body: &TxBody) -> bool {
+    let inside = |range: &std::ops::Range<usize>| body.raw.get(range.clone()).is_some();
+    body.inputs.iter().all(|i| inside(&i.script)) && body.outputs.iter().all(|o| inside(&o.script))
+}
+
+/// The bytes of a script range of `raw`, which lies inside it once
+/// `fold_one` has held its body to [`scripts_lie_inside`].
+fn script_in<'a>(raw: &'a [u8], range: &std::ops::Range<usize>) -> &'a [u8] {
+    let script = raw.get(range.clone());
+    debug_assert!(
+        script.is_some(),
+        "a script range of a folded body lies inside its bytes"
+    );
+    script.unwrap_or_default()
+}
+
 /// The fields of an unproven transaction the fold reads after the inputs
 /// resolve: a transaction read in order ([`TxBody`]) or one released from
 /// the held set ([`HeldTx`]), so both run through one fold.
@@ -155,6 +178,10 @@ pub(super) trait TxFields {
     fn output(&self, i: usize) -> (u64, u64, &[u8]);
 }
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "the fold asks for positions below `input_count()` and `output_count()` alone"
+)]
 impl TxFields for TxBody {
     fn version(&self) -> u32 {
         self.version
@@ -178,14 +205,17 @@ impl TxFields for TxBody {
         }
     }
     fn unlocking(&self, i: usize) -> &[u8] {
-        &self.raw[self.inputs[i].script.clone()]
+        self.inputs
+            .get(i)
+            .map_or(&[][..], |input| script_in(&self.raw, &input.script))
     }
     fn output_count(&self) -> usize {
         self.outputs.len()
     }
     fn output(&self, i: usize) -> (u64, u64, &[u8]) {
         let output = &self.outputs[i];
-        (output.at, output.satoshis, &self.raw[output.script.clone()])
+        let script = script_in(&self.raw, &output.script);
+        (output.at, output.satoshis, script)
     }
 }
 
@@ -204,6 +234,10 @@ impl TxFields for HeldTx {
     fn input_count(&self) -> usize {
         self.inputs.len()
     }
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "the fold asks for a position below `input_count()` alone"
+    )]
     fn input(&self, i: usize) -> HeldInput {
         self.inputs[i]
     }

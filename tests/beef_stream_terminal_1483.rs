@@ -20,8 +20,8 @@ use std::io::Cursor;
 use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::beef_stream::{Step, StreamError};
 use bsv_rs::transaction::{
-    Beef, BeefDecoder, BeefStream, MerkleHash, MerklePath, MerklePathLeaf, Refusal, Transaction,
-    TransactionInput, TransactionOutput, Txid,
+    verify_stream, Beef, BeefDecoder, BeefStream, MerkleHash, MerklePath, MerklePathLeaf, Refusal,
+    Transaction, TransactionInput, TransactionOutput, Txid,
 };
 
 const V1: u32 = 4_022_206_465;
@@ -233,6 +233,80 @@ fn a_transport_error_does_not_end_the_stream_1483() {
         stream.next().is_none(),
         "the stream ends once, and stays ended"
     );
+}
+
+/// A source that serves its bytes on the first read and then answers counts
+/// larger than the buffer it is handed, writing nothing (a `Read` written in
+/// safe code can break the trait's promise). Its reads are counted and end
+/// at `0` after `OVERCLAIMS` such answers, so a reader that takes the counts
+/// as bytes stops by the count of reads, never by time.
+struct Overclaiming {
+    bytes: Option<Vec<u8>>,
+    reads: usize,
+}
+
+const OVERCLAIMS: usize = 4;
+
+impl std::io::Read for Overclaiming {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.reads += 1;
+        if let Some(bytes) = self.bytes.take() {
+            buf[..bytes.len()].copy_from_slice(&bytes);
+            return Ok(bytes.len());
+        }
+        if self.reads <= 1 + OVERCLAIMS {
+            return Ok(buf.len() + 1);
+        }
+        Ok(0)
+    }
+}
+
+fn is_overclaim(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::InvalidData
+}
+
+#[test]
+fn a_source_that_answers_more_than_its_buffer_is_a_source_error_1335() {
+    let bytes = one_unproven_tx_beef();
+    let clean: Vec<_> = BeefStream::new(Cursor::new(bytes.clone()))
+        .map(|r| r.expect("a complete BEEF reads"))
+        .collect();
+    let mut stream = BeefStream::new(Overclaiming {
+        bytes: Some(bytes),
+        reads: 0,
+    });
+    let mut elements = Vec::new();
+    let mut failed = None;
+    for _ in 0..clean.len() + 2 {
+        match stream.next() {
+            Some(Ok(element)) => elements.push(element),
+            Some(Err(StreamError::Io(e))) => {
+                failed = Some(e);
+                break;
+            }
+            other => panic!("the count is the source's failure, not an end: {other:?}"),
+        }
+    }
+    assert_eq!(elements, clean, "the bytes read are read as they were");
+    let e = failed.expect("a count past the buffer is a source error");
+    assert!(is_overclaim(&e), "{e}");
+}
+
+#[test]
+fn verify_stream_answers_no_verdict_over_a_count_past_its_buffer_1335() {
+    let headers = std::collections::HashMap::<u64, [u8; 32]>::new();
+    let answer = verify_stream(
+        Overclaiming {
+            bytes: Some(one_unproven_tx_beef()),
+            reads: 0,
+        },
+        &headers,
+        None,
+    );
+    match answer {
+        Err(e) => assert!(is_overclaim(&e), "{e}"),
+        Ok(verdict) => panic!("a verdict over bytes never read: {verdict:?}"),
+    }
 }
 
 // ---------------------------------------------------------------------------

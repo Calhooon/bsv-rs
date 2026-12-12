@@ -20,6 +20,7 @@
 //! - a pause inside a held transaction names one of its inputs.
 //!
 //! [`Cursor::from_binary`]: super::Cursor::from_binary
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::Reader;
 
@@ -109,7 +110,9 @@ impl BeefIndex {
         let mut txids: Vec<&Hash32> = self.txs.keys().collect();
         txids.sort_unstable();
         for txid in txids {
-            let entry = &self.txs[txid];
+            let Some(entry) = self.txs.get(txid) else {
+                continue;
+            };
             if !entry.raw && (!self.proven.contains_key(txid) || entry.coinbase_height.is_some()) {
                 return Err("a txid-only entry");
             }
@@ -131,7 +134,11 @@ impl BeefIndex {
                 let hi = again.partition_point(|&&(t, _)| t <= *txid);
                 note_coinbase_reads((hi - lo) as u64);
                 let proven = self.proven.get(txid).copied().into_iter();
-                let carriers = again[lo..hi].iter().map(|&&(_, place)| place);
+                let carriers = again
+                    .get(lo..hi)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|&&(_, place)| place);
                 if !proven.chain(carriers).any(carried_at_height) {
                     return Err("a coinbase height");
                 }

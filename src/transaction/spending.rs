@@ -6,8 +6,7 @@
 //! (bitcoin-sv v1.2.2 `src/script/bitcoinconsensus.h:90-98`): the locking
 //! script, the amount, the spending transaction's bytes, the input index and
 //! a flag word, refused before evaluation for invalid flags, bytes that are
-//! not one transaction and an index past its inputs (`bitcoinconsensus.cpp:
-//! 88-97`). Here:
+//! not one transaction and an index past its inputs (`bitcoinconsensus.cpp:88-97`). Here:
 //!
 //! - [`SpendingTransaction::from_bytes`] reads the bytes once, exactly one
 //!   transaction, as the node's deserializer does (#874), and keeps it with
@@ -27,6 +26,7 @@
 //!
 //! `judge_input` is the only place outside `src/script/` that builds a
 //! [`Spend`] for an input (`tests/arch_one_input_core.rs`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 use std::sync::Arc;

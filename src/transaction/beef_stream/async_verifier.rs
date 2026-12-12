@@ -1,4 +1,5 @@
 //! [`AsyncByteSource`], [`AsyncVerifyError`], `impl AsyncStreamVerifier` and [`verify_stream_async`], moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 use std::future::Future;
@@ -243,7 +244,7 @@ impl AsyncStreamVerifier {
         let Some(chunk) = self.chunk.as_ref() else {
             return Next::Drained;
         };
-        let mut input: &[u8] = &chunk[self.chunk_at..];
+        let mut input: &[u8] = chunk.get(self.chunk_at..).unwrap_or_default();
         let before = input.len();
         let step = match self.decoder.next_raw(&mut input) {
             Ok(step) => step,

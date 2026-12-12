@@ -1,4 +1,5 @@
 //! Local script settings, absent from the cursor and reapplied on resume.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::io::{Read, Seek, SeekFrom};
 

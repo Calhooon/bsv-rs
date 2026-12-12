@@ -105,6 +105,7 @@
 //!     Verdict::NotJudged { input, cause, .. } => { /* scope or local work budget */ }
 //! }
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use sha2::{Digest, Sha256};
 

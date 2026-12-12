@@ -13,6 +13,7 @@
 //! `amount.h:130`), so the refusal moves no node verdict. The reference's
 //! `parseScriptOffsets` skips the eight bytes unread (`Transaction.ts:456`)
 //! and so does this crate's.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::Reader;
 use crate::primitives::SeededHashSet;

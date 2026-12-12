@@ -7,6 +7,7 @@
 //! headers the tracker adds to the request it hands over, whether a 404 names
 //! a block that is not there, and the shape of the answer; each is an argument
 //! here, so the steps and their refusals are written once.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use serde::de::DeserializeOwned;
 

@@ -1,4 +1,5 @@
 //! `Transaction`'s BEEF doors: the BEEF readers, the BEEF writers and the ancestry walk under them.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Transaction;
 use crate::primitives::SeededHashSet;
@@ -376,7 +377,9 @@ impl Transaction {
             }
             top.inputs_left -= 1;
             let i = top.inputs_left;
-            let input = &top.tx.inputs()[i];
+            let Some(input) = top.tx.inputs().get(i) else {
+                continue;
+            };
             if let Some(source_tx) = input.source_transaction.as_deref() {
                 entering = Some(source_tx);
             } else if !allow_partial {

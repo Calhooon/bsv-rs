@@ -12,6 +12,7 @@
 //! [`crate::script::NotJudgedCause::WorkBudgetExceeded`]; exhausted memory is
 //! [`SpendRefusal::Resource`](super::SpendRefusal::Resource). Neither judges
 //! the script; the structure-only reader runs no script and spends none.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::io::Read;
 

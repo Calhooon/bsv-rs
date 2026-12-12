@@ -10,6 +10,7 @@
 //! `BeefTx::tx_mut` lent an entry mutably, and every whole-BEEF door scanned
 //! the entries for one edited that way (`refresh_mutated`). All of that is
 //! gone: there is nothing left to repair.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_tx::BeefTx;
 use super::super::transaction::Transaction;
@@ -39,7 +40,7 @@ impl Beef {
     /// from text `beef.find_txid(Txid::from_hex(&text)?)`); until then a
     /// text, compared as text, so an upper-case text missed a held entry.
     pub fn find_txid(&self, txid: Txid) -> Option<&BeefTx> {
-        self.position(&txid).map(|i| &self.txs()[i])
+        self.position(&txid).and_then(|i| self.txs().get(i))
     }
 
     /// Edits the transaction held under `txid` and repairs its entry at once,
@@ -96,10 +97,11 @@ impl Beef {
         txid: Txid,
         edit: impl FnOnce(&mut Transaction) -> R,
     ) -> Result<R> {
-        let idx = self
+        let held = self
             .position(&txid)
-            .ok_or_else(|| Error::BeefError(format!("{txid} does not exist in this Beef")))?;
-        let entry = &self.txs()[idx];
+            .and_then(|i| self.txs().get(i).map(|e| (i, e)));
+        let (idx, entry) =
+            held.ok_or_else(|| Error::BeefError(format!("{txid} does not exist in this Beef")))?;
         let mut tx = match (entry.tx(), entry.raw_tx()) {
             (Some(tx), _) => tx.clone(),
             (None, Some(raw)) => Transaction::from_binary(raw).map_err(|e| {
@@ -146,6 +148,10 @@ impl Beef {
     ///
     /// [`Error::BeefError`], the BEEF unchanged, when another entry holds
     /// the edited transaction's txid.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "`idx` is the position `position` gave the caller for the txid"
+    )]
     fn store_edited(&mut self, idx: usize, txid: Txid, tx: Transaction, same: bool) -> Result<()> {
         let entry = &self.txs()[idx];
         let (bump, held_raw) = (entry.bump_index_as_written(), entry.held_raw());

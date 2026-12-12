@@ -1,6 +1,7 @@
 //! The per-entry door of [`Beef::merge_beef`] (#621 and its fold): a source
 //! entry merged by the reference's conditions, a raw one under the txid it
 //! holds, hashed no second time.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_tx::BeefTx;
 use super::super::merkle_path::MerkleNode;
@@ -166,7 +167,8 @@ impl Beef {
     /// True when the BEEF holds `txid` raw or parsed, not as a txid alone.
     fn holds_a_transaction(&self, txid: &Txid) -> bool {
         self.position(txid)
-            .is_some_and(|i| !self.txs()[i].is_txid_only())
+            .and_then(|i| self.txs().get(i))
+            .is_some_and(|entry| !entry.is_txid_only())
     }
 
     /// Stores a raw entry built under `txid` (its bytes' double SHA-256,

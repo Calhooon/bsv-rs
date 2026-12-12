@@ -2,6 +2,7 @@
 //!
 //! Represents an output in a Bitcoin transaction, specifying the amount
 //! of satoshis and the conditions under which they can be spent.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::LockingScript;
 

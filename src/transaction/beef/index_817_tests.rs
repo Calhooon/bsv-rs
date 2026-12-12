@@ -455,3 +455,26 @@ fn edit_tx_keeps_a_twin_found_and_a_no_op_moves_no_mark_843b() {
     assert_eq!(beef.position(&x.txid()), Some(0), "the twin");
     assert_law(&beef, &[]);
 }
+
+/// A position that is no entry's, given to the three doors that change one
+/// row by its position, changes no row, no key and no mark (#1335: each
+/// reads its row by `get`, where an index panicked).
+#[test]
+fn a_position_past_the_rows_changes_nothing_1335() {
+    let (mut beef, [x, _, _]) = three();
+    let bytes = beef.to_binary().unwrap();
+    let mut beef = Beef::from_binary(&bytes).unwrap();
+    let y = tx("cc", 7_000);
+    let back = beef.replace_entry(3, entry(&y));
+    assert_eq!(back.txid(), y.txid(), "the entry handed back");
+    assert!(
+        beef.swap_parse(3, y.clone()).is_some(),
+        "the parse handed back"
+    );
+    beef.point_entry(3, Some(0));
+    assert!(beef.wire_order() && beef.needs_sort(), "the marks as read");
+    assert_eq!(beef.txs().len(), 3);
+    assert_eq!(beef.position(&y.txid()), None);
+    assert!(beef.position(&x.txid()).is_some());
+    assert_eq!(beef.to_binary().unwrap(), bytes, "the same bytes");
+}

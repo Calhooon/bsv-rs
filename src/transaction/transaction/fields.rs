@@ -11,6 +11,7 @@
 //! compiler. `tests/arch_field_writes_843.rs` pins `sealed`'s text and
 //! where a cache is filled; a wrong value put into a cache through `&self`
 //! is what the identity property and the fuzz invariant catch.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededHashMap;
 
@@ -114,17 +115,18 @@ mod sealed {
         /// when the input holds a `source_txid`, the outpoint
         /// rule's `Named` arm, under which the serializer writes the txid and
         /// never reads the source, and the txid is not touched here, so no
-        /// byte moves; else they are emptied through `write`. Panics when
-        /// `index` is not an input's.
+        /// byte moves; else they are emptied through `write`. An `index`
+        /// that is not an input's changes nothing and answers `None`.
         pub(super) fn replace_source(
             &mut self,
             index: usize,
             source: Option<Box<Transaction>>,
         ) -> Option<Box<Transaction>> {
-            if !named(&self.inputs[index]) {
+            if !named(self.inputs.get(index)?) {
                 self.write();
             }
-            std::mem::replace(&mut self.inputs[index].source_transaction, source)
+            let input = self.inputs.get_mut(index)?;
+            std::mem::replace(&mut input.source_transaction, source)
         }
 
         /// A copy with each input's source the given one (`Clone`'s step).
@@ -646,9 +648,7 @@ impl Transaction {
     /// fold), `Fields::replace_source`: the caches kept exactly under
     /// [`OutpointTxid::Named`], where no byte can move, else emptied.
     ///
-    /// # Panics
-    ///
-    /// When `index` is not an input's, as `inputs_mut()[index]` does.
+    /// An `index` that is not an input's changes nothing and answers `None`.
     pub(in crate::transaction) fn replace_source(
         &mut self,
         index: usize,

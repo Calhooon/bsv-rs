@@ -1,5 +1,6 @@
 //! `merge_transaction`: a transaction and the graph it carries, merged as
 //! the reference's `mergeTransaction` merges it (#764).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_tx::BeefTx;
 use super::super::transaction::Transaction;
@@ -44,6 +45,10 @@ impl Beef {
     /// ancestor merged: a caller that re-merges an in-memory entry meant to
     /// stand alone (a root to prune or split from its ancestry) keeps that
     /// one-entry merge with `merge_raw_tx(tx.to_binary(), None)`.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "the walk stored the root, so a BEEF that holds it has a position for it"
+    )]
     pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx {
         let root = tx.txid();
         let mut visited = SeededHashSet::default();
@@ -59,7 +64,7 @@ impl Beef {
             // (no index, or a 64-byte entry the ambiguous-length rule sets
             // aside, CVE-2017-12842, `proof_vouches`) has its sources merged
             // and walked in turn, so a set-aside entry's source is kept.
-            if !self.txs()[idx].proof_vouches() {
+            if !self.txs().get(idx).is_some_and(BeefTx::proof_vouches) {
                 let sources = current.inputs().iter().rev();
                 stack.extend(sources.filter_map(|i| i.source_transaction.as_deref()));
             }

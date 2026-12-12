@@ -4,6 +4,7 @@
 //! another offset is refused in the reference's words, the legal offsets
 //! listed in the order level 0's leaves first name them, as its `Set`
 //! iterates (#631).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::merkle_path::offset_at_height;
 use crate::primitives::SeededHashSet;
@@ -29,6 +30,10 @@ impl LegalOffsets {
     }
 
     /// A leaf at `offset` on level `height` above 0, refused unless legal.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "`height` is below the path's level count, the count `new` was given"
+    )]
     pub(super) fn check(&self, offset: u64, height: usize) -> Result<()> {
         let (set, order) = &self.0[height];
         if set.contains(&offset) {

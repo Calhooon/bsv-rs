@@ -16,6 +16,7 @@
 //! compile. Where the bytes of one are meant as the other (a block's
 //! neighbouring transaction held as a sibling hash), the byte doors say so:
 //! `MerkleHash::from_wire_bytes(*txid.as_wire_bytes())`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 use std::str::FromStr;

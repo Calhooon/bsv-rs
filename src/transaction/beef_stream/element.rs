@@ -1,4 +1,5 @@
 //! [`Refusal`] and the elements a decoder yields, moved unchanged from `beef_stream.rs` (#1187), and [`Step`], moved from `decoder.rs` (#1483).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 // ---------------------------------------------------------------------------
 // The refusal: invalid bytes, named

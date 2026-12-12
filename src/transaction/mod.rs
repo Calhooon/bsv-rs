@@ -80,6 +80,7 @@
 //! // Verify a merkle root
 //! let is_valid = tracker.is_valid_root_for_height("merkle_root_hex", 999)?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod amount;
 pub mod beef;

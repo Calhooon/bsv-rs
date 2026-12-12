@@ -13,6 +13,7 @@
 //! subject and the no-txid read takes it back. The closure is the subject's
 //! ancestry, so the move changes no other entry's place: the bytes are the
 //! sorted closure's wherever its subject was already last.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_tx::{BeefTx, ATOMIC_BEEF};
 use super::super::txid::Txid;
@@ -141,15 +142,16 @@ impl Beef {
         // entry order, renumbered (`#copySelectedTransactions`, `Beef.ts:453-456`).
         let mut bumps = Vec::new();
         let mut renumbered: SeededHashMap<usize, usize> = SeededHashMap::default();
-        for tx in kept.iter().map(|&i| &self.txs()[i]) {
+        for tx in kept.iter().filter_map(|&i| self.txs().get(i)) {
             #[cfg(test)]
             cost::bump_loop();
             if !self.proves(tx) {
                 continue;
             }
-            if let Some(index) = tx.bump_index_as_written() {
+            let held = tx.bump_index_as_written();
+            if let Some((index, bump)) = held.and_then(|i| self.bumps().get(i).map(|b| (i, b))) {
                 renumbered.entry(index).or_insert_with(|| {
-                    bumps.push(self.bumps()[index].clone());
+                    bumps.push(bump.clone());
                     bumps.len() - 1
                 });
             }
@@ -168,7 +170,7 @@ impl Beef {
         // BUMP was kept whatever it held (#766 for a txid-only one) and an
         // index out of range was an `Err`.
         let mut txs = Vec::with_capacity(kept.len());
-        for tx in kept.iter().map(|&i| &self.txs()[i]) {
+        for tx in kept.iter().filter_map(|&i| self.txs().get(i)) {
             #[cfg(test)]
             cost::copy_loop();
             let mapped = tx
@@ -190,7 +192,9 @@ impl Beef {
             if !included.insert(i) {
                 continue;
             }
-            let tx = &self.txs()[i];
+            let Some(tx) = self.txs().get(i) else {
+                continue;
+            };
             // A proof that vouches stops the walk (`proof_vouches`), whether
             // or not the index matches (#798). An entry the ambiguous-length
             // rule sets aside (CVE-2017-12842) is judged as an unproven

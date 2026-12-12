@@ -23,6 +23,7 @@
 //! the ceiling is reached and not only bounded. The module's tests
 //! (`ratio_tests.rs`) hold each layout to the bytes this crate's writers write,
 //! each figure to its door, and a sweep of generated proofs under the ceiling.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{MerkleHash, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput};
 
@@ -325,6 +326,10 @@ const BUMP_CEILING_WASM32: u64 = 68;
 const BUMP_CEILING_X86_32: u64 = 64;
 
 /// The greatest BUMP figure over 1 to 64 levels and the three shapes.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "each index is below the length its loop compares it to"
+)]
 pub(super) const fn worst_bump(s: Sizes) -> u64 {
     let mut k = 0;
     let mut i = 0;
@@ -380,6 +385,10 @@ pub(super) const fn tx_ceiling(s: Sizes) -> u64 {
 
 /// The worst transaction of the shapes, `(0, 0)` and every count of
 /// `TX_COUNTS` with zero or one of the other.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "each index is below the length its loop compares it to"
+)]
 pub(super) const fn tx_k(s: Sizes) -> u64 {
     let mut most = ceil_div(s.tx(0, 0), tx_wire(0, 0));
     let mut index = 0;
@@ -400,6 +409,10 @@ pub(super) const fn tx_k(s: Sizes) -> u64 {
 /// The worst transaction under the node's rule (at least one input and one
 /// output), and the limits its two counts approach (an output's struct over
 /// its 9 wire bytes, an input's over its 41).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "each index is below the length its loop compares it to"
+)]
 pub(super) const fn tx_k_node_rule(s: Sizes) -> u64 {
     let mut most = max(
         ceil_div(s.output, FEWEST_OUTPUT_WIRE),
@@ -430,6 +443,10 @@ pub(super) const fn element_ceiling(s: Sizes) -> u64 {
 // at compile time from each table's sizes: any build of this module holds the
 // arithmetic of all three tables, and a struct's size moved fails the build of
 // the target it moved on (`THIS_TARGET` above), which is what proves a column.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "each index is below the length its loop compares it to"
+)]
 const _: () = {
     let tables = [Sizes::SIXTY_FOUR, Sizes::WASM32, Sizes::X86_32];
     let mut i = 0;

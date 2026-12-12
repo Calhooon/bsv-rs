@@ -8,7 +8,7 @@ use crate::transaction::proof_ambiguity::{
 use super::budget::WorkSpent;
 use super::content::is_coinbase;
 use super::cursor_tip::{RawEntry, RawProof};
-use super::deferred::{Deferred, TxFields};
+use super::deferred::{scripts_lie_inside, Deferred, TxFields};
 use super::evaluation::Evaluation;
 use super::{
     atomic_unreached, bump_root, check_transaction, live_of, BeefIndex, Bump, ChainTip, Element,
@@ -262,6 +262,12 @@ impl BeefIndex {
                 bump_index,
                 body,
             } => {
+                // A script range outside the body's bytes: no bytes reach it
+                // (the decoder writes each range, the public fold reads each
+                // again), refused before a script is read through it.
+                if !scripts_lie_inside(body) {
+                    return Err(Refusal::new(*offset, Reason::ElementDisagrees).into());
+                }
                 // CVE-2017-12842 (the fourth way): a transaction whose
                 // serialized length equals a merkle inner node's (two
                 // concatenated child hashes) has a txid that cannot be told
@@ -358,6 +364,10 @@ impl BeefIndex {
     /// in from its fields: read in order ([`TxBody`](super::TxBody)) or released from the
     /// held set ([`HeldTx`](super::deferred::HeldTx)), one fold for both.
     #[allow(clippy::too_many_arguments)] // The element's frame fields and its resumed spend.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "the streaming fold's indexes wait on the cut of its long functions (#1320)"
+    )]
     pub(super) fn fold_tx<T: TxFields>(
         &mut self,
         offset: u64,
@@ -655,6 +665,10 @@ impl BeefIndex {
     /// (bsv-rs#240) is refused: the earliest held on the wire, at its
     /// earliest input that names no transaction of the index,
     /// [`Kind::InputNamesNoElement`](super::Kind::InputNamesNoElement).
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "the streaming fold's indexes wait on the cut of its long functions (#1320)"
+    )]
     pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
         if let Some((at, txid)) = self.deferred.unresolved(|t| self.txs.contains_key(t)) {
             return Err(Refusal::new(at, Reason::InputNamesNoElement { txid }));

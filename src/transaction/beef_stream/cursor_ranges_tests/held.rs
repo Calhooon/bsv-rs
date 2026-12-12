@@ -6,6 +6,7 @@
 //! are cut. The survivors of the 0.9.0 complete mutation run in `deferred.rs`
 //! (#817) and of the line #1320's cut added there (`underflow`), each test RED
 //! on the mutants its comment names.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 #![cfg(test)] // Test-only, file-wide: the lexical architecture guards read it so.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 

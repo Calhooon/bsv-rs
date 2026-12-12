@@ -2,6 +2,7 @@
 //!
 //! Represents an input to a Bitcoin transaction, referencing a previous
 //! transaction output (UTXO) that is being spent.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{TransactionOutput, Txid};
 use crate::script::{LockingScript, ScriptTemplateUnlock, UnlockingScript};

@@ -2,13 +2,13 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/beef/merge_graph.rs:67:67, `-` to `+` and to `/` in `Beef::merge_transaction`:
+  # src/transaction/beef/merge_graph.rs:72:67, `-` to `+` and to `/` in `Beef::merge_transaction`:
   # the fallback of `self.position(&root).unwrap_or(self.txs().len() - 1)`. The walk's opening
   # step stores the root under its txid (`push_transaction`, which answers the index it stored
   # at) before the lookup, so `position(&root)` is `Some` on every call and the fallback's value
   # is computed and dropped; with at least one entry held neither `len + 1` nor `len / 1`
   # overflows or divides by zero. The root's place is pinned by
   # tests/beef_merge_transaction_764.rs. Three independent reads accept the two as equivalent.
-  '^src/transaction/beef/merge_graph\.rs:67:67: replace - with \+ in Beef::merge_transaction$',
-  '^src/transaction/beef/merge_graph\.rs:67:67: replace - with / in Beef::merge_transaction$',
+  '^src/transaction/beef/merge_graph\.rs:72:67: replace - with \+ in Beef::merge_transaction$',
+  '^src/transaction/beef/merge_graph\.rs:72:67: replace - with / in Beef::merge_transaction$',
 ]

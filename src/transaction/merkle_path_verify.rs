@@ -1,6 +1,7 @@
 //! `MerklePath::verify`, the reference's (`ts-stack@edf6e03`
 //! `MerklePath.ts:476-500`): an offset-0 proof under 100 blocks deep is not
 //! proven (#734).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::OnceLock;
 

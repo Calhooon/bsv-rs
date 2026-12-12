@@ -6,6 +6,7 @@
 //! `packages/wallet/wallet-toolbox/src/utility/tscProofToMerklePath.ts:10-79`,
 //! the same at the head of its `main` on 2026-12-01), so no caller builds a
 //! leaf by hand (#101).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::Txid;

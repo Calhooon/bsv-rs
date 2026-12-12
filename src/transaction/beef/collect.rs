@@ -25,6 +25,7 @@
 //! are refused is refused with the stream's verdict on them: the earliest
 //! refusal of the reading, which is an element's when one before the bad
 //! bytes was refused already, as the stream stops there.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::Writer;
 use crate::Result;

@@ -1,4 +1,5 @@
 //! [`Headers`], its impls and [`HeadersFn`], moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{ChainTip, Hash32};
 

@@ -13,6 +13,7 @@
 //! let tx = Transaction::new();
 //! let fee = fee_model.compute_fee(&tx)?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::transaction::Transaction;
 use crate::Result;

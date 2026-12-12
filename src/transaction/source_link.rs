@@ -1,6 +1,7 @@
 //! An input's `source_txid` against its linked source's id (#848): the one
 //! judgment `Transaction::sign` and `Transaction::verify` share, beside the
 //! outpoint rule it reads (`transaction/fields.rs`, `outpoint_txid`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::transaction::{outpoint_txid, outpoint_txid_bytes, OutpointTxid};
 use super::{Transaction, TransactionInput};

@@ -21,6 +21,7 @@
 //! snapshot throws), then, in written order, the states it writes that its
 //! reader cannot read back as written: the BUMPs' (`MerklePath`'s check and
 //! words) before the entries'.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::super::beef_tx::BeefTx;
 use super::super::beef_tx::{BEEF_V1, BEEF_V2};
@@ -38,6 +39,10 @@ impl Beef {
     /// untouched. The reference's `mergeRawTx` throws only without an index,
     /// its scan's words (`Beef.ts:835-845`, `BeefTx.ts:16-48`), and keeps
     /// bytes after the lock time (stated rows, `docs/DIVERGENCES.md`).
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "`store_raw_entry` answers the position it stored the entry at"
+    )]
     pub fn merge_raw_tx(&mut self, raw_tx: Vec<u8>, bump_index: Option<usize>) -> Result<&BeefTx> {
         let new_tx = BeefTx::from_raw_tx(raw_tx, bump_index)?;
         let txid = new_tx.txid();
@@ -102,8 +107,8 @@ impl Beef {
             self.merge_bump(bump);
         }
 
-        for &i in order {
-            self.merge_beef_entry(&other.txs()[i]);
+        for entry in other.entries_in(order) {
+            self.merge_beef_entry(entry);
         }
     }
 
@@ -213,8 +218,8 @@ impl Beef {
     /// `txs`), the order they would be written.
     pub(super) fn check_writable_in(&self, order: &[usize]) -> Result<()> {
         self.refuse_unsafe_amount()?;
-        for &i in order {
-            self.txs()[i].reference_refusal(self.version)?;
+        for entry in self.entries_in(order) {
+            entry.reference_refusal(self.version)?;
         }
         if self.version != BEEF_V1 && self.version != BEEF_V2 {
             return Err(crate::Error::BeefError(format!(
@@ -225,8 +230,8 @@ impl Beef {
         for bump in self.bumps() {
             bump.check_writable()?;
         }
-        for &i in order {
-            self.txs()[i].own_refusal()?;
+        for entry in self.entries_in(order) {
+            entry.own_refusal()?;
         }
         Ok(())
     }
@@ -246,9 +251,18 @@ impl Beef {
             bump.write_unchecked(writer);
         }
         writer.write_var_int(order.len() as u64);
-        for &i in order {
-            self.txs()[i].write_unchecked(writer, self.version);
+        for entry in self.entries_in(order) {
+            entry.write_unchecked(writer, self.version);
         }
+    }
+
+    /// The entries at the positions of `order`, in its order.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "an order is a permutation of the entries' positions (`written_order`)"
+    )]
+    fn entries_in<'a>(&'a self, order: &'a [usize]) -> impl Iterator<Item = &'a BeefTx> {
+        order.iter().map(|&i| &self.txs()[i])
     }
 
     /// `merge_beef`'s verdict on `self` as its source: what the reference's

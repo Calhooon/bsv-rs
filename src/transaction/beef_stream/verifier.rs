@@ -1,4 +1,5 @@
 //! `impl Judge`, [`Progress`], [`Timed`], `impl StreamVerifier` and [`verify_stream`] with its siblings, moved unchanged from `beef_stream.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::io::{Read, Seek};
 

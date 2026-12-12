@@ -1,4 +1,5 @@
 //! `Transaction`'s writers: the binary, hex and EF bytes and the ids.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Transaction;
 use crate::primitives::{to_hex, Writer};

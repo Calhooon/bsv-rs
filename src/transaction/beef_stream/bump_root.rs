@@ -4,6 +4,7 @@
 //! ceiling, as `beef_stream/reason.rs` sits beside the stream it serves. A pure
 //! move of the `pair`/`PathNode`/`bump_root` block: no line of logic changes,
 //! only the module header and the imports the block needs on its own.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{Hash32, SeededHashMap, SeededState};
 use crate::transaction::merkle_path_walk::pair_decodes_as_transaction;

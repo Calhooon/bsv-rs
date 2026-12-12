@@ -15,7 +15,7 @@ exclude_re = [
   # (EQUIVALENT x3, 0.96; with the arm a panic, 9.65 million height-2 BUMPs, 2 million random to
   # height 5 and the ts-stack corpus never reached it, the callers' pre-checks removed too), the
   # rule read (EQUIVALENT x3, 0.95).
-  '^src/transaction/beef_stream/bump_root\.rs:156:28: replace match guard \*p == parent with true in bump_root$',
-  '^src/transaction/beef_stream/bump_root\.rs:161:42: replace \+ with - in bump_root$',
-  '^src/transaction/beef_stream/bump_root\.rs:161:42: replace \+ with \* in bump_root$',
+  '^src/transaction/beef_stream/bump_root\.rs:157:28: replace match guard \*p == parent with true in bump_root$',
+  '^src/transaction/beef_stream/bump_root\.rs:162:42: replace \+ with - in bump_root$',
+  '^src/transaction/beef_stream/bump_root\.rs:162:42: replace \+ with \* in bump_root$',
 ]

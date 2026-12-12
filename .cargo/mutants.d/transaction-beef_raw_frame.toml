@@ -2,8 +2,8 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/beef_raw_frame.rs:42:14, `n > MAX_SAFE` to `>=` and to `==` in Scan::skip, and
-  # 73:76, `|` to `^` in Scan::var_int (#817, the complete run 46809018009 at e83693d1). The
+  # src/transaction/beef_raw_frame.rs:43:14, `n > MAX_SAFE` to `>=` and to `==` in Scan::skip, and
+  # 76:76, `|` to `^` in Scan::var_int (#817, the complete run 46809018009 at e83693d1). The
   # rules: `skip`'s two clauses return one refusal, EXCEEDS, and the second, `n > left`, holds
   # for every n at or past 2^53 - 1, since `left` is the bytes remaining of a slice, below 2^53
   # on any machine that runs this crate (a slice may hold up to isize::MAX bytes, but no address
@@ -15,7 +15,7 @@ exclude_re = [
   # (BeefTx.ts:16-19 at ts-stack@edf6e03) and its `readVarIntNumStrict` reads the same
   # little-endian value. Three reads: the cold read (EQUIVALENT x3, 0.9 and 0.97), the
   # adversarial read (EQUIVALENT x3, 0.95 and 0.99), the rule read (EQUIVALENT x3, 0.95).
-  '''^src/transaction/beef_raw_frame\.rs:42:14: replace > with >= in Scan<'_>::skip$''',
-  '''^src/transaction/beef_raw_frame\.rs:42:14: replace > with == in Scan<'_>::skip$''',
-  '''^src/transaction/beef_raw_frame\.rs:73:76: replace \| with \^ in Scan<'_>::var_int$''',
+  '''^src/transaction/beef_raw_frame\.rs:43:14: replace > with >= in Scan<'_>::skip$''',
+  '''^src/transaction/beef_raw_frame\.rs:43:14: replace > with == in Scan<'_>::skip$''',
+  '''^src/transaction/beef_raw_frame\.rs:76:76: replace \| with \^ in Scan<'_>::var_int$''',
 ]
