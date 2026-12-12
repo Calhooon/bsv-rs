@@ -4,6 +4,7 @@
 //! (`src/script/script_num.rs`, `src/script/spend/arithmetic.rs`,
 //! `arithmetic_room.rs`); outside the crate a value crosses through its text
 //! (`to_hex` and `from_hex`, `to_dec_string` and `from_dec_str`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{engine, BigNumber};
 use num_bigint::BigInt;

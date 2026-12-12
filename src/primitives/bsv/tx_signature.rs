@@ -26,6 +26,7 @@
 //! // Encode back to checksig format
 //! let encoded = tx_sig.to_checksig_format();
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::Result;
 use crate::primitives::ec::Signature;

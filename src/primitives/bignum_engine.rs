@@ -7,6 +7,7 @@
 //! (the crate-private `Int`), and this file is still built: it is that
 //! engine's large form and, in the unit tests, the oracle (`bignum_oracle.rs`
 //! builds `BigNumber`'s own files over it).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use num_bigint::{BigInt, BigUint, ParseBigIntError, Sign};
 use num_integer::Integer;

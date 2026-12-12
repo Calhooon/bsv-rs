@@ -10,6 +10,17 @@ fuzz_target!(|data: &[u8]| {
         let _ = bsv_rs::primitives::from_base64(s);
     }
 
+    // A WIF this crate's writer made of the input: its version and payload
+    // reach the key reader past the checksum.
+    if let Some((version, payload)) = data.split_first() {
+        let wif = bsv_rs::primitives::to_base58_check(payload, &[*version]);
+        if let Ok(key) = bsv_rs::primitives::PrivateKey::from_wif(&wif) {
+            assert!(matches!(version, 0x80 | 0xef));
+            assert!(payload.len() == 32 || (payload.len() == 33 && payload[32] == 1));
+            assert_eq!(key.to_bytes().as_slice(), &payload[..32]);
+        }
+    }
+
     // Fuzz encoding roundtrips
     let encoded = bsv_rs::primitives::to_base58(data);
     if let Ok(decoded) = bsv_rs::primitives::from_base58(&encoded) {

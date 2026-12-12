@@ -30,6 +30,7 @@
 //! let order = BigNumber::secp256k1_order();
 //! let new_key = priv_key.add(&hmac_val).modulo(&order);
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::bignum_engine as engine;
 use crate::error::Error;
@@ -291,13 +292,14 @@ impl BigNumber {
             return vec![0u8; len];
         }
 
-        if byte_len > len {
-            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
-        }
-
         let mut result = vec![0u8; len];
-        let start = len - byte_len;
-        result[start..].copy_from_slice(&bytes);
+        let Some(tail) = len
+            .checked_sub(byte_len)
+            .and_then(|start| result.get_mut(start..))
+        else {
+            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
+        };
+        tail.copy_from_slice(&bytes);
         result
     }
 
@@ -371,12 +373,11 @@ impl BigNumber {
             return vec![0u8; len];
         }
 
-        if byte_len > len {
-            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
-        }
-
         let mut result = vec![0u8; len];
-        result[..byte_len].copy_from_slice(&bytes);
+        let Some(head) = result.get_mut(..byte_len) else {
+            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
+        };
+        head.copy_from_slice(&bytes);
         result
     }
 

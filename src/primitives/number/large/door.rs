@@ -6,6 +6,7 @@
 //! interpreter's opcode costs. NO PART OF THE API:
 //! built only with `internal-test-doors` beside the unstable `a8-numbers`,
 //! for this repository's tests and fuzz crate alone.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{div, from_bigint, mul, rem, to_bigint, Large, Limb};
 use num_bigint::{BigInt, Sign};

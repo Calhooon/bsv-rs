@@ -19,6 +19,7 @@
 //! let poly = Polynomial::new(vec![p1, p2, p3], 3);
 //! let secret = poly.value_at(&BigNumber::zero());
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::bsv::shamir::is_base58_field;
@@ -279,11 +280,13 @@ impl Polynomial {
 
         // The denominators D_i = Π(j≠i) (x_i - x_j) mod P: of the x
         // coordinates alone. Zero exactly when x_i repeats among the points.
-        let denominators: Vec<BigNumber> = (0..n)
-            .map(|i| {
+        let denominators: Vec<BigNumber> = used
+            .iter()
+            .enumerate()
+            .map(|(i, point_i)| {
                 let mut d = BigNumber::one();
-                for j in (0..n).filter(|&j| j != i) {
-                    d = d.mul(&used[i].x.sub(&used[j].x)).modulo(&p);
+                for (_, point_j) in used.iter().enumerate().filter(|&(j, _)| j != i) {
+                    d = d.mul(&point_i.x.sub(&point_j.x)).modulo(&p);
                 }
                 d
             })
@@ -303,8 +306,7 @@ impl Polynomial {
         let mut inverse_of_rest = product.mod_inverse(&p).unwrap_or_else(BigNumber::zero);
 
         let mut y = BigNumber::zero();
-        for i in (0..n).rev() {
-            let d = &denominators[i];
+        for ((d, numerator), point) in denominators.iter().zip(&numerators).zip(used).rev() {
             if d.is_zero() {
                 continue;
             }
@@ -315,8 +317,8 @@ impl Polynomial {
             inverse_of_rest = inverse_of_rest.mul(d).modulo(&p);
 
             // term = y_i * N_i * D_i^-1 mod P; y = (y + term) mod P
-            let weight = numerators[i].mul(&d_inverse).modulo(&p);
-            y = y.add(&used[i].y.mul(&weight)).modulo(&p);
+            let weight = numerator.mul(&d_inverse).modulo(&p);
+            y = y.add(&point.y.mul(&weight)).modulo(&p);
         }
 
         y
@@ -332,7 +334,7 @@ impl Polynomial {
         let p = BigNumber::secp256k1_prime();
 
         // Use only threshold points
-        let used = &self.points[..std::cmp::min(self.points.len(), self.threshold)];
+        let used = self.points.get(..self.threshold).unwrap_or(&self.points);
         let n = used.len();
 
         // The numerators N_i = Π(j≠i) (x - x_j) mod P, by the products of

@@ -7,6 +7,7 @@
 //! write the dependency's value with no `BigNumber` and no `Int` between.
 //! Built in the unit tests and, beside `internal-test-doors`, for the
 //! differential door `script::number_engine_agree_for_test`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{Signed, Zero};

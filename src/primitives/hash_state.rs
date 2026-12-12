@@ -42,6 +42,7 @@
 //! [`SeededState`] is opaque: it has no public constructor that takes or shows
 //! a key, and its `Debug` writes none, so its internals may change without a
 //! change to its public shape.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::hash::{BuildHasher, Hasher};
 use std::sync::OnceLock;
@@ -240,17 +241,15 @@ fn sipround(v0: &mut u64, v1: &mut u64, v2: &mut u64, v3: &mut u64) {
     *v2 = v2.rotate_left(32);
 }
 
-/// The little-endian `u64` of `buf[start..start + len]`, `len` in `0..=8`,
-/// zero-filled above `len`.
+/// The little-endian `u64` of `bytes`, at most 8 of them, zero-filled above
+/// their length.
 #[inline]
-fn read_u64_le_partial(buf: &[u8], start: usize, len: usize) -> u64 {
-    let mut out = 0u64;
-    let mut i = 0;
-    while i < len {
-        out |= u64::from(buf[start + i]) << (8 * i);
-        i += 1;
+fn read_u64_le_partial(bytes: &[u8]) -> u64 {
+    let mut word = [0u8; 8];
+    for (to, from) in word.iter_mut().zip(bytes) {
+        *to = *from;
     }
-    out
+    u64::from_le_bytes(word)
 }
 
 impl SeededHasher {
@@ -333,7 +332,8 @@ impl Hasher for SeededHasher {
         if self.ntail != 0 {
             needed = 8 - self.ntail;
             let take = needed.min(length);
-            self.tail |= read_u64_le_partial(msg, 0, take) << (8 * self.ntail);
+            self.tail |=
+                read_u64_le_partial(msg.get(..take).unwrap_or_default()) << (8 * self.ntail);
             if length < needed {
                 self.ntail += length;
                 return;
@@ -343,26 +343,13 @@ impl Hasher for SeededHasher {
             self.tail = 0;
         }
 
-        let len = length - needed;
-        let left = len & 0x7;
-        let mut i = needed;
-        while i < length - left {
-            let mi = u64::from_le_bytes([
-                msg[i],
-                msg[i + 1],
-                msg[i + 2],
-                msg[i + 3],
-                msg[i + 4],
-                msg[i + 5],
-                msg[i + 6],
-                msg[i + 7],
-            ]);
-            self.compress(mi);
-            i += 8;
+        let (words, left) = msg.get(needed..).unwrap_or_default().as_chunks::<8>();
+        for &word in words {
+            self.compress(u64::from_le_bytes(word));
         }
 
-        self.tail = read_u64_le_partial(msg, i, left);
-        self.ntail = left;
+        self.tail = read_u64_le_partial(left);
+        self.ntail = left.len();
     }
 
     fn finish(&self) -> u64 {

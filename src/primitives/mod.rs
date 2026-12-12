@@ -11,6 +11,7 @@
 //! - secp256k1 elliptic curve operations
 //! - P-256 elliptic curve operations
 //! - BSV-specific: transaction signatures, BRC-42 key derivation, Shamir sharing
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 pub mod bignum;
 // `BigNumber`'s engine (#514): `num-bigint`'s `BigInt`, or with the UNSTABLE

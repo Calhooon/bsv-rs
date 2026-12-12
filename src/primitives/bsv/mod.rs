@@ -56,6 +56,7 @@
 //!
 //! assert_eq!(key.to_bytes(), recovered.to_bytes());
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 pub mod polynomial;
 pub mod schnorr;

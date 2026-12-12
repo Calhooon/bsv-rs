@@ -3,6 +3,7 @@
 //! Node semantics: bitcoin-sv@6504a3af `src/arith_uint256.h:22-280` and
 //! `src/arith_uint256.cpp:20-110`, through bsv-script-lean@50d437b
 //! `lean/BsvChain/Header.lean:71-108` (#63, #64).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::cmp::Ordering;
 use std::ops::{Not, Shl, Shr};
@@ -121,7 +122,10 @@ impl U256 {
                 b'a'..=b'f' => digit - b'a' + 10,
                 _ => digit - b'A' + 10,
             };
-            bytes[i / 2] |= nibble << ((i % 2) * 4);
+            // At most 64 digits: every pair of them has its byte.
+            if let Some(byte) = bytes.get_mut(i / 2) {
+                *byte |= nibble << ((i % 2) * 4);
+            }
         }
         Ok(Self::from_le_bytes(bytes))
     }
@@ -151,9 +155,9 @@ impl U256 {
     #[allow(clippy::cast_possible_truncation, reason = "limb index fits u32")]
     #[must_use]
     pub fn bits(&self) -> u32 {
-        for i in (0..4).rev() {
-            if self.0[i] != 0 {
-                return i as u32 * 64 + 64 - self.0[i].leading_zeros();
+        for (i, limb) in self.0.iter().enumerate().rev() {
+            if *limb != 0 {
+                return i as u32 * 64 + 64 - limb.leading_zeros();
             }
         }
         0
@@ -192,8 +196,8 @@ impl U256 {
     pub fn wrapping_add(self, other: Self) -> Self {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
-        for (i, limb) in limbs.iter_mut().enumerate() {
-            let sum = u128::from(self.0[i]) + u128::from(other.0[i]) + carry;
+        for ((limb, a), b) in limbs.iter_mut().zip(self.0).zip(other.0) {
+            let sum = u128::from(a) + u128::from(b) + carry;
             *limb = sum as u64;
             carry = sum >> 64;
         }
@@ -230,8 +234,8 @@ impl U256 {
     pub fn wrapping_mul_u64(self, other: u64) -> Self {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
-        for (i, limb) in limbs.iter_mut().enumerate() {
-            let product = u128::from(self.0[i]) * u128::from(other) + carry;
+        for (limb, a) in limbs.iter_mut().zip(self.0) {
+            let product = u128::from(a) * u128::from(other) + carry;
             *limb = product as u64;
             carry = product >> 64;
         }
@@ -259,7 +263,10 @@ impl U256 {
         for bit in (0..=shift).rev() {
             if remainder >= aligned {
                 remainder = remainder.wrapping_sub(aligned);
-                quotient.0[bit as usize / 64] |= 1u64 << (bit % 64);
+                // `bit` is below 256: its limb is one of the four.
+                if let Some(limb) = quotient.0.get_mut(bit as usize / 64) {
+                    *limb |= 1u64 << (bit % 64);
+                }
             }
             aligned = aligned.shr(1);
         }
@@ -283,10 +290,12 @@ impl U256 {
         }
         let (words, bits) = ((shift / 64) as usize, shift % 64);
         let mut out = [0; 4];
+        // Every limb read lies below `i`, inside the four.
+        let at = |i: usize| self.0.get(i).copied().unwrap_or(0);
         for (i, limb) in out.iter_mut().enumerate().skip(words) {
-            *limb = self.0[i - words] << bits;
+            *limb = at(i - words) << bits;
             if bits != 0 && i > words {
-                *limb |= self.0[i - words - 1] >> (64 - bits);
+                *limb |= at(i - words - 1) >> (64 - bits);
             }
         }
         Self(out)
@@ -308,10 +317,13 @@ impl U256 {
         }
         let (words, bits) = ((shift / 64) as usize, shift % 64);
         let mut out = [0; 4];
-        for (i, limb) in out.iter_mut().enumerate().take(4 - words) {
-            *limb = self.0[i + words] >> bits;
-            if bits != 0 && i + words + 1 < 4 {
-                *limb |= self.0[i + words + 1] << (64 - bits);
+        // A limb past the four reads as zero, which is its value, so the
+        // top `words` limbs come out zero with no bound on the loop.
+        let at = |i: usize| self.0.get(i).copied().unwrap_or(0);
+        for (i, limb) in out.iter_mut().enumerate() {
+            *limb = at(i + words) >> bits;
+            if bits != 0 {
+                *limb |= at(i + words + 1) << (64 - bits);
             }
         }
         Self(out)

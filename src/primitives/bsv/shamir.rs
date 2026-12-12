@@ -47,6 +47,7 @@
 //! set and past the threshold window (#854): a share standing at x = 0
 //! carries the secret in its own y, so the set can substitute another key
 //! for the holder's, and a repeated x divides by zero in the interpolation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{SeededHashSet, SeededState};
 
@@ -388,10 +389,9 @@ pub(crate) fn interpolate(
     threshold: usize,
     words: InterpolationWords,
 ) -> Result<Option<PrivateKey>> {
-    if points.len() < threshold {
+    let Some(used) = points.get(..threshold) else {
         return Err(crypto((words.too_few)(threshold)));
-    }
-    let used = &points[..threshold];
+    };
     let p = BigNumber::secp256k1_prime();
     let canonical = |v: &BigNumber| !v.is_negative() && v.compare(&p).is_lt();
     if !used.iter().all(|pt| canonical(&pt.x) && canonical(&pt.y)) {
@@ -572,7 +572,7 @@ fn split(
             .iter()
             .map(|c| BigNumber::from_bytes_be(c).modulo(&p)),
     );
-    if terms[1..].iter().any(BigNumber::is_zero) {
+    if terms.iter().skip(1).any(BigNumber::is_zero) {
         return Err(crypto("Shamir coefficient is zero modulo p"));
     }
 

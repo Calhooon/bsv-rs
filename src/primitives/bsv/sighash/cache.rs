@@ -1,4 +1,5 @@
 //! [`SighashCache`]: the BIP-143 midstates over a borrowed transaction, and the one writer of the BIP-143 preimage.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{
     compute_hash_outputs, compute_hash_prevouts, compute_hash_sequence, RawTransaction, TxInput,

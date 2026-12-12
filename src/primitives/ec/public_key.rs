@@ -2,6 +2,7 @@
 //!
 //! This module provides the [`PublicKey`] struct for working with secp256k1 public keys,
 //! including serialization, address generation, signature verification, and BRC-42 key derivation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{to_base58_check, to_hex};

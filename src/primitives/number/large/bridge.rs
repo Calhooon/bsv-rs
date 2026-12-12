@@ -7,6 +7,7 @@
 //! Each operand is converted and dropped before the next, so a bridged step
 //! holds no more than one operand twice beside today's peak. `BigNumber`'s
 //! operations without a rung of their own cross here too.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{with_room, Large, Limb};
 use num_bigint::{BigInt, BigUint, Sign};

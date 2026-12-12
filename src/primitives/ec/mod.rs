@@ -65,6 +65,7 @@
 //! // Export back to WIF
 //! assert_eq!(key.to_wif(), wif);
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 pub mod ecdsa;
 pub mod private_key;

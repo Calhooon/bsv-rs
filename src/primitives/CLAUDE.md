@@ -351,6 +351,8 @@ Key error variants in `src/error.rs`:
 - `InvalidUtf8(String)` - UTF-8 decoding failed
 - `CryptoError(String)` - General crypto errors (e.g., varint overflow)
 
+No index or slice that can panic: every library file of the module (and `src/public_address.rs`) carries `#![cfg_attr(not(test), deny(clippy::indexing_slicing))]` after its `//!` documentation (#1335), so the required Clippy step refuses a new one. A reader takes bytes through `get`, `first_chunk`, `split_at_checked`, `split_last_chunk` or `as_chunks`, `Reader`'s fixed-width reads through one `read_array`, and keeps its refusal's words. Where an index stays it is an allowance on its one item or statement with its reason: a public door's documented panic on a caller's index (`Reader::consumed_since`, `build_sighash_preimage_original`), an index the code itself bounded, or a `const fn` of the transform's field that only the `const` assertions evaluate. `tests/arch_primitives_indexing_denied_1335.rs` holds the attribute in every such file, no inner `allow` of the lint and a reason on every allowance.
+
 ## Dependencies
 
 - `sha1`, `sha2`, `ripemd` - Hash algorithms

@@ -3,6 +3,7 @@
 //! `ntt32` on 32-bit ones, and the words of buffer a plan holds, which is
 //! what each form's planner bounds. The choice among plans is each form's
 //! own.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// How a product is computed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

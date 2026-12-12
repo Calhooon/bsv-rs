@@ -13,6 +13,7 @@
 //! The keeper's word (2026-10-30 05:1xZ, #498): accept as the reference does,
 //! the question upstream; strictness returns on the upstream's answer, and the
 //! strict reading is `PublicKey::from_bytes` of the decoded bytes.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::PublicKey;
 use crate::error::{Error, Result};
@@ -58,12 +59,14 @@ pub(crate) fn from_reference_der(bytes: &[u8]) -> Result<PublicKey> {
                 return PublicKey::from_bytes(bytes);
             }
             strict.push(4);
-            strict.extend(reduced(&bytes[1..33]));
-            strict.extend(reduced(&bytes[33..65]));
+            // The length is 65: both coordinates are whole.
+            strict.extend(reduced(bytes.get(1..33).unwrap_or_default()));
+            strict.extend(reduced(bytes.get(33..65).unwrap_or_default()));
         }
         (33, Some(prefix @ (2 | 3)), _) => {
             strict.push(prefix);
-            strict.extend(reduced(&bytes[1..33]));
+            // The length is 33: the coordinate is whole.
+            strict.extend(reduced(bytes.get(1..33).unwrap_or_default()));
         }
         _ => {
             // Every other shape is the reference's `Unknown point format`; the

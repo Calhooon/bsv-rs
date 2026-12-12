@@ -42,6 +42,7 @@
 //! past which a product is the rungs below the transform's (always right).
 //!
 //! No code is taken from any library (the design's section 4).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::mul::{self, mag_mul, mag_sqr};
 use super::plan::Plan;

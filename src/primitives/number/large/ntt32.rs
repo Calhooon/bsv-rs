@@ -33,6 +33,7 @@
 //! The file is compiled on a target of 32-bit pointers, where a limb is its
 //! word, and in the unit tests of every target, where its tests hold the same
 //! arithmetic. No code is taken from any library (the design's section 4).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod field;
 
@@ -465,8 +466,13 @@ fn add_whole(
     lengthen_tables(n)?;
     TABLES.with(|tables| {
         let tables = tables.borrow();
-        for (i, f) in FIELDS.iter().enumerate() {
-            let (x, top, pair) = (&mut residues[i][..], &mut tops[i][..], &tables[i]);
+        for (((f, x), top), pair) in FIELDS
+            .iter()
+            .zip(&mut residues)
+            .zip(&mut tops)
+            .zip(tables.iter())
+        {
+            let (x, top) = (x.as_mut_slice(), top.as_mut_slice());
             a.load(x, 0, ca, f);
             peel(top, a, b.unwrap_or(a), f);
             if let Some(b) = b {
@@ -519,9 +525,14 @@ fn add_blocks(
         }
         for from in (0..ca).step_by(block) {
             let end = ca.min(from + block);
-            for (i, f) in FIELDS.iter().enumerate() {
-                a.load(&mut residues[i], from, end, f);
-                convolve(&mut residues[i], Some(kept[i].as_slice()), f, &tables[i]);
+            for (((f, x), k), pair) in FIELDS
+                .iter()
+                .zip(&mut residues)
+                .zip(&kept)
+                .zip(tables.iter())
+            {
+                a.load(x, from, end, f);
+                convolve(x, Some(k.as_slice()), f, pair);
             }
             let used = end - from + cb - 1;
             let parts = residues
