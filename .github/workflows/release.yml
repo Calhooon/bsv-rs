@@ -238,7 +238,8 @@ jobs:
 
   bench:
     name: Bench
-    needs: version
+    # after features.yml, so the scoreboard reads this run's wasm-sizes-* artifacts (#1352)
+    needs: [version, features]
     uses: ./.github/workflows/bench.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     secrets:
       BSV_SCRIPT_CORPUS_TOKEN: ${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}

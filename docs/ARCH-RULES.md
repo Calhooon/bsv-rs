@@ -805,7 +805,11 @@ next dispatch, weekly or tag run of `features.yml`). `tests/arch_wasm32_size_ste
 holds the workflow: every cell of `wasm32-slices` and the combined job measure,
 probe, upload both files and check the slice's ceiling, in that order, with no
 condition but the job's selection by its own id, and the matrix does not fail fast: a raise takes every slice's
-figure from one run, so a red cell cancels no other. On a pull request the
+figure from one run, so a red cell cancels no other. The same file holds what
+the scoreboard makes of the sizes (#1352): `bench.yml`'s repository records name
+`docs/wasm-budgets.json` under `wasm_sizes`, read from `wasm-sizes.json` of the
+`*wasm*` artifacts, and `release.yml`'s `bench` needs `version` and `features`,
+with no condition, so a tag's scoreboard reads that run's sizes. On a pull request the
 combined slice's probe is built and checked in `checks` (#1354), held by two
 tests: `tests/arch_ci_lines.rs` (the probe line under `PROBE_TOOLCHAIN` after
 every build of the step and the `http` refusal, then the check of its own two

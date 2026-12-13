@@ -10,6 +10,11 @@
 //! one run, so a red cell must not cancel the others. The combined slice is held the same way
 //! in the job `wasm32-combined-sizes`, beside the probe's build test. The matrix's cells and the
 //! combined slice together are every slice of the file.
+//!
+//! What `bench.yml`'s scoreboard makes of those sizes is held too (#1352): its repository
+//! records name `docs/wasm-budgets.json` under `wasm_sizes`, so its wasm32 cell is read on every
+//! run, and its input from a run's own artifacts is the `wasm-sizes.json` of the uploads above;
+//! on a tag, `release.yml`'s `bench` needs `features`, so the scoreboard reads that run's sizes.
 
 use std::path::Path;
 
@@ -347,5 +352,200 @@ fn the_check_of_the_ceiling_before_the_upload_is_refused() {
                 .any(|e| e.contains("the check of the ceiling runs before the upload")),
             "{job_name}: {errors:?}"
         );
+    }
+}
+
+/// The record the scoreboard reads for its wasm32 cell, beside `benches/baseline.json` and
+/// `docs/ratchets/` (#1352).
+const WASM_BASELINE: &str = "(\"wasm_sizes\", \"docs/wasm-budgets.json\")";
+
+/// What keeps the scoreboard's wasm32 cell read on every run of `bench.yml` (#1352): its
+/// repository records name `docs/wasm-budgets.json` under `wasm_sizes`, and the input it reads
+/// from a run's own artifacts is the `wasm-sizes.json` of an artifact whose name holds `wasm`,
+/// the file and the stem of the uploads above.
+fn scoreboard_errors(bench: &str, features: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Some(board) = job(bench, "scoreboard") else {
+        return vec!["bench.yml: no job `scoreboard`".to_owned()];
+    };
+    let code: Vec<&str> = board
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    if code
+        .iter()
+        .filter(|l| l.trim().starts_with("baselines ="))
+        .count()
+        != 1
+    {
+        errors.push("the scoreboard: `baselines` is not assigned once".to_owned());
+    }
+    // the first list of the statement, the one the ratchets' records are added to
+    let first = code
+        .iter()
+        .find_map(|l| l.trim().strip_prefix("baselines = ["))
+        .and_then(|rest| rest.split(']').next());
+    match first {
+        None => errors.push("the scoreboard: no `baselines = [...]` list".to_owned()),
+        Some(list) if !list.contains(WASM_BASELINE) => errors.push(format!(
+            "the scoreboard's repository records lack {WASM_BASELINE}: its wasm32 cell reads `not yet measured` on a run without the size artifacts"
+        )),
+        Some(_) => {}
+    }
+    if !code
+        .iter()
+        .any(|l| l.trim() == "for key, filename in baselines:")
+        || !code
+            .iter()
+            .any(|l| l.trim() == "\"kind\": \"repository_baseline\",")
+    {
+        errors.push("the scoreboard does not record its repository records".to_owned());
+    }
+    let file = SIZES.rsplit('/').next().unwrap_or(SIZES);
+    let row = format!("\"wasm_sizes\": (\"wasm32 (#80/#96)\", (\"wasm\",), (\"{file}\",)),");
+    if !code.iter().any(|l| l.trim() == row) {
+        errors.push(format!(
+            "the scoreboard's `wasm_sizes` input is not read from `{file}` under the stem `wasm`"
+        ));
+    }
+    if !code
+        .iter()
+        .any(|l| l.trim().starts_with("pattern: ") && l.contains("*wasm*"))
+    {
+        errors.push("the scoreboard does not download the `*wasm*` artifacts".to_owned());
+    }
+    for (job_name, artifact) in [
+        (SLICES_JOB, "wasm-sizes-${{ matrix.consumer }}"),
+        (COMBINED_JOB, "wasm-sizes-combined"),
+    ] {
+        let named = job(features, job_name)
+            .is_some_and(|j| j.contains(&format!("          name: {artifact}\n")));
+        if !named || !artifact.contains("wasm") {
+            errors.push(format!(
+                "features.yml: `{job_name}` uploads no `{artifact}` the scoreboard's `*wasm*` reads"
+            ));
+        }
+    }
+    errors
+}
+
+/// What makes a tag's scoreboard read that run's own sizes (#1352): `release.yml`'s `bench`
+/// calls `bench.yml` after the job that calls `features.yml`, and still after `version`.
+fn tag_bench_errors(release: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let needs: Vec<String> = job(release, "bench")
+        .and_then(|j| j.lines().find_map(|l| l.strip_prefix("    needs:")))
+        .map(|list| {
+            list.trim()
+                .trim_matches(|c| c == '[' || c == ']')
+                .split(',')
+                .map(|n| n.trim().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    if job(release, "bench").is_some_and(|j| j.lines().any(|l| l.starts_with("    if:"))) {
+        errors.push(
+            "release.yml: `bench` carries a condition, so a tag may run no scoreboard".to_owned(),
+        );
+    }
+    for wanted in ["version", "features"] {
+        if !needs.iter().any(|n| n == wanted) {
+            errors.push(format!(
+                "release.yml: `bench` does not name `{wanted}` in its `needs:` ({needs:?})"
+            ));
+        }
+    }
+    for (job_name, called) in [("bench", "bench.yml"), ("features", "features.yml")] {
+        let calls = job(release, job_name).is_some_and(|j| {
+            j.lines()
+                .any(|l| l.starts_with(&format!("    uses: ./.github/workflows/{called} ")))
+        });
+        if !calls {
+            errors.push(format!(
+                "release.yml: job `{job_name}` does not call `{called}`"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn the_scoreboard_reads_the_size_record_beside_the_other_records_1352() {
+    let bench = read(".github/workflows/bench.yml");
+    let features = read(".github/workflows/features.yml");
+    let errors = scoreboard_errors(&bench, &features);
+    assert!(errors.is_empty(), "{errors:#?}");
+    // the record it names is there and is the slices' file
+    assert!(!budget_names(&read("docs/wasm-budgets.json")).is_empty());
+
+    let with_record = format!(", {WASM_BASELINE}");
+    let plants = [
+        // the form before #1352
+        bench.replacen(&with_record, "", 1),
+        // the record kept in a comment only
+        bench.replacen(&with_record, "", 1).replacen(
+            "              baselines = [",
+            &format!("              # {WASM_BASELINE}\n              baselines = ["),
+            1,
+        ),
+        // another key, another file
+        bench.replacen(WASM_BASELINE, "(\"wasm\", \"docs/wasm-budgets.json\")", 1),
+        bench.replacen(
+            WASM_BASELINE,
+            "(\"wasm_sizes\", \"docs/wasm-budget.json\")",
+            1,
+        ),
+        // the input read from another file, or not downloaded
+        bench.replacen("(\"wasm-sizes.json\",)", "(\"wasm-size.json\",)", 1),
+        bench.replacen("*wasm*,", "", 1),
+        // the list assigned again without the record
+        bench.replacen(
+            "              for key, filename in baselines:\n",
+            "              baselines = [(\"benchmarks\", \"benches/baseline.json\")]\n              for key, filename in baselines:\n",
+            1,
+        ),
+    ];
+    for (i, planted) in plants.iter().enumerate() {
+        assert_ne!(planted, &bench, "plant {i} found nothing to change");
+        assert!(
+            !scoreboard_errors(planted, &features).is_empty(),
+            "plant {i} unnoticed"
+        );
+    }
+    let renamed = features.replacen("name: wasm-sizes-combined\n", "name: sizes-combined\n", 1);
+    assert_ne!(
+        renamed, features,
+        "the upload plant found nothing to change"
+    );
+    assert!(
+        !scoreboard_errors(&bench, &renamed).is_empty(),
+        "an upload the scoreboard's pattern misses unnoticed"
+    );
+}
+
+#[test]
+fn a_tags_bench_waits_for_the_slices_sizes_1352() {
+    let release = read(".github/workflows/release.yml");
+    let errors = tag_bench_errors(&release);
+    assert!(errors.is_empty(), "{errors:#?}");
+
+    let now = "    needs: [version, features]\n";
+    let plants = [
+        // the form before #1352
+        release.replacen(now, "    needs: version\n", 1),
+        release.replacen(now, "    needs: [version, msrv]\n", 1),
+        release.replacen(now, "    needs: [features]\n", 1),
+        // a job that waits, then runs on no tag
+        release.replacen(now, &format!("{now}    if: false\n"), 1),
+        // a `features` job that calls another workflow
+        release.replacen(
+            "    uses: ./.github/workflows/features.yml ",
+            "    uses: ./.github/workflows/msrv.yml ",
+            1,
+        ),
+    ];
+    for (i, planted) in plants.iter().enumerate() {
+        assert_ne!(planted, &release, "plant {i} found nothing to change");
+        assert!(!tag_bench_errors(planted).is_empty(), "plant {i} unnoticed");
     }
 }
