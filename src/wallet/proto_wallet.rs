@@ -38,7 +38,7 @@ use std::sync::Arc;
 use crate::error::{Error, Result};
 use crate::primitives::bsv::schnorr::Schnorr;
 use crate::primitives::hash::sha256_hmac;
-use crate::primitives::{sha256, PrivateKey, PublicKey, Signature};
+use crate::primitives::{sha256, PrivateKey, PublicKey, Signature, SymmetricKey};
 
 use super::hmac_tag::HmacVerifier;
 use super::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
@@ -202,12 +202,8 @@ impl ProtoWallet {
     /// [`Error::CryptoError`] from the cipher.
     pub fn encrypt(&self, args: EncryptArgs) -> Result<EncryptResult> {
         crypto::validate_wallet_encrypt_args(&args)?;
-        let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
-        let symmetric_key = self.key_deriver.derive_symmetric_key(
-            &args.protocol_id,
-            &args.key_id,
-            &counterparty,
-        )?;
+        let symmetric_key =
+            self.request_symmetric_key(&args.protocol_id, &args.key_id, args.counterparty)?;
 
         let ciphertext = symmetric_key.encrypt(&args.plaintext)?;
 
@@ -231,12 +227,8 @@ impl ProtoWallet {
     /// one this key did not make or that was altered.
     pub fn decrypt(&self, args: DecryptArgs) -> Result<DecryptResult> {
         crypto::validate_wallet_decrypt_args(&args)?;
-        let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
-        let symmetric_key = self.key_deriver.derive_symmetric_key(
-            &args.protocol_id,
-            &args.key_id,
-            &counterparty,
-        )?;
+        let symmetric_key =
+            self.request_symmetric_key(&args.protocol_id, &args.key_id, args.counterparty)?;
 
         let plaintext = symmetric_key.decrypt(&args.ciphertext)?;
 
@@ -260,12 +252,8 @@ impl ProtoWallet {
     /// BRC-43's form among them.
     pub fn create_hmac(&self, args: CreateHmacArgs) -> Result<CreateHmacResult> {
         crypto::validate_create_hmac_args(&args)?;
-        let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
-        let symmetric_key = self.key_deriver.derive_symmetric_key(
-            &args.protocol_id,
-            &args.key_id,
-            &counterparty,
-        )?;
+        let symmetric_key =
+            self.request_symmetric_key(&args.protocol_id, &args.key_id, args.counterparty)?;
 
         let hmac = sha256_hmac(
             super::hmac_tag::minimal_length_key(&symmetric_key),
@@ -295,6 +283,24 @@ impl ProtoWallet {
     pub fn verify_hmac(&self, args: VerifyHmacArgs) -> Result<VerifyHmacResult> {
         self.verify_hmac_encoding(args)?;
         Ok(VerifyHmacResult { valid: true })
+    }
+
+    /// The symmetric key of an encrypt, decrypt or HMAC request: its protocol
+    /// and key ID with its counterparty, `self` where it names none.
+    ///
+    /// # Errors
+    ///
+    /// The key deriver's refusals, as [`KeyDeriver::derive_symmetric_key`]
+    /// gives them.
+    fn request_symmetric_key(
+        &self,
+        protocol: &Protocol,
+        key_id: &str,
+        counterparty: Option<Counterparty>,
+    ) -> Result<SymmetricKey> {
+        let counterparty = counterparty.unwrap_or(Counterparty::Self_);
+        self.key_deriver
+            .derive_symmetric_key(protocol, key_id, &counterparty)
     }
 
     /// Creates a signature using a derived private key.

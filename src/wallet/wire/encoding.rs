@@ -96,6 +96,12 @@ impl WireReader<'_> {
     /// gives them.
     pub fn read_string(&mut self) -> Result<String, Error> {
         let len = self.read_length()?;
+        self.read_utf8(len)
+    }
+
+    /// Reads `len` bytes as UTF-8 text: a short read, then bytes that are
+    /// not UTF-8, refused.
+    fn read_utf8(&mut self, len: usize) -> Result<String, Error> {
         let bytes = self.read_bytes(len)?;
         String::from_utf8(bytes.to_vec())
             .map_err(|e| Error::WalletError(format!("invalid UTF-8: {e}")))
@@ -111,10 +117,8 @@ impl WireReader<'_> {
         if len == NIL_SENTINEL {
             Ok(None)
         } else {
-            let bytes = self.read_bytes(self.wire_length(len)?)?;
-            let s = String::from_utf8(bytes.to_vec())
-                .map_err(|e| Error::WalletError(format!("invalid UTF-8: {e}")))?;
-            Ok(Some(s))
+            let len = self.wire_length(len)?;
+            self.read_utf8(len).map(Some)
         }
     }
 
@@ -248,6 +252,12 @@ impl WireReader<'_> {
     /// them.
     pub fn read_protocol_id(&mut self) -> Result<Protocol, Error> {
         let level = self.read_u8()?;
+        self.read_protocol_of_level(level)
+    }
+
+    /// Reads a protocol ID's name after its level byte: the level judged
+    /// first, then the name read.
+    fn read_protocol_of_level(&mut self, level: u8) -> Result<Protocol, Error> {
         let security_level = SecurityLevel::from_u8(level).ok_or_else(|| {
             Error::WalletError(format!(
                 "Invalid security level: expected 0, 1, or 2, received {level}"
@@ -272,13 +282,7 @@ impl WireReader<'_> {
             let _ = self.read_string()?;
             return Ok(None);
         }
-        let security_level = SecurityLevel::from_u8(level).ok_or_else(|| {
-            Error::WalletError(format!(
-                "Invalid security level: expected 0, 1, or 2, received {level}"
-            ))
-        })?;
-        let protocol_name = self.read_string()?;
-        Ok(Some(Protocol::new(security_level, protocol_name)))
+        self.read_protocol_of_level(level).map(Some)
     }
 
     /// Reads an action status code: 1 to 8, or -1 as `None`, the twin of
@@ -348,7 +352,16 @@ impl WireReader<'_> {
         if count == NIL_SENTINEL {
             return Ok(SeededIndexMap::default());
         }
+        self.read_string_map_entries(count)
+    }
 
+    /// Reads a string map's `count` entries, each a key then its value, the
+    /// room reserved bounded by the bytes left; a repeated key keeps the
+    /// later value.
+    fn read_string_map_entries(
+        &mut self,
+        count: u64,
+    ) -> Result<SeededIndexMap<String, String>, Error> {
         let mut map = SeededIndexMap::with_capacity_and_hasher(
             bounded_capacity(
                 crate::primitives::saturating_usize(count),
@@ -377,21 +390,7 @@ impl WireReader<'_> {
         if count == NIL_SENTINEL {
             return Ok(None);
         }
-
-        let mut map = SeededIndexMap::with_capacity_and_hasher(
-            bounded_capacity(
-                crate::primitives::saturating_usize(count),
-                self.remaining(),
-                2,
-            ),
-            SeededState::default(),
-        );
-        for _ in 0..count {
-            let key = self.read_string()?;
-            let value = self.read_string()?;
-            map.insert(key, value);
-        }
-        Ok(Some(map))
+        self.read_string_map_entries(count).map(Some)
     }
 
     /// Reads a `SendWithResultStatus`: 1 `unproven`, 2 `sending`, 3 `failed`

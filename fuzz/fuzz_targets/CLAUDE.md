@@ -115,6 +115,8 @@ Tests `bsv_rs::wallet::wire::WireReader` deserialization:
 - `read_counterparty()`: counterparty enum deserialization
 - `read_protocol_id()`: protocol ID tuple deserialization
 - `read_optional_protocol_id()`: optional protocol ID deserialization
+- `read_string_map()`: string map decoding, a count then each key and its value
+- `read_optional_string_map()`: optional string map decoding
 - `read_bytes(n)`: raw byte slice reading (capped at 1024 bytes)
 - `Counterparty::from_hex`: UTF-8 encoded key validation before parsing (#420)
 

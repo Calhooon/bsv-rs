@@ -44,6 +44,12 @@ fuzz_target!(|data: &[u8]| {
     let _ = reader.read_optional_protocol_id();
 
     let mut reader = bsv_rs::wallet::wire::WireReader::new(data);
+    let _ = reader.read_string_map();
+
+    let mut reader = bsv_rs::wallet::wire::WireReader::new(data);
+    let _ = reader.read_optional_string_map();
+
+    let mut reader = bsv_rs::wallet::wire::WireReader::new(data);
     let _ = reader.read_bytes(data.len().min(1024));
 
     // Encoded counterparties must be validated before their encoding is lost.
