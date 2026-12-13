@@ -10,9 +10,9 @@ fn raw(text: &str) -> &RawValue {
     serde_json::from_str(text).unwrap()
 }
 
-// Crate contract: `src/wallet/substrates/CLAUDE.md` R03, "total copied bytes
-// 256 MiB", the reference's aggregate at `WalletResultValidation.ts:726-736`
-// for a dense array, as here (`:689-692` for the historical object;
+// Crate contract: `src/wallet/substrates/CLAUDE.md`, rule 1, "the total
+// copied bytes to 256 MiB", the reference's aggregate at
+// `WalletResultValidation.ts:726-736` for a dense array, as here (`:689-692` for the historical object;
 // `ts-stack@edf6e03`): the sum of the byte arrays copied is judged, a sum
 // equal to the bound admitted and one past it refused.
 #[test]

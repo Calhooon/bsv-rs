@@ -113,12 +113,11 @@ fn refusing(error: Error) -> Stub {
 ///
 /// A crate-contract pin (#603), counted apart: the reference logs nothing at
 /// `#invokeWallet` (`ts-stack@edf6e03` `WalletWireProcessor.ts:2402-2419`) and
-/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md:85`:
-/// "with the `tracing` feature (off by default, not in `full`, #212)
-/// `invoke_wallet` emits one `warn` event where it chooses the constant:
-/// `call` ..., `error` (... a refusal's or accepted-abort record's words, with
-/// `class` its name beside them ...), ... and for a `WalletRefusal` or
-/// `AbortAccepted` one `warn` event with `call` and `class`".
+/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md`,
+/// rule 11: "With the `tracing` feature (off by default, not in `full`)
+/// `invoke_wallet` emits one `warn` event where it chooses the constant, with
+/// `call` and `error` (and `class` beside a refusal's words), and for a
+/// `WalletRefusal` or `AbortAccepted` one `warn` event with `call` and `class`".
 #[tokio::test]
 async fn an_uncoded_wallet_error_raises_one_event_with_the_call_and_the_wallets_words() {
     let error = Error::WalletError("store at /home/wallet/keys.db is locked".into());
@@ -141,12 +140,11 @@ async fn an_uncoded_wallet_error_raises_one_event_with_the_call_and_the_wallets_
 ///
 /// A crate-contract pin (#603), counted apart: the reference logs nothing at
 /// `#invokeWallet` (`ts-stack@edf6e03` `WalletWireProcessor.ts:2402-2419`) and
-/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md:85`:
-/// "with the `tracing` feature (off by default, not in `full`, #212)
-/// `invoke_wallet` emits one `warn` event where it chooses the constant:
-/// `call` ..., `error` (... a refusal's or accepted-abort record's words, with
-/// `class` its name beside them ...), ... and for a `WalletRefusal` or
-/// `AbortAccepted` one `warn` event with `call` and `class`".
+/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md`,
+/// rule 11: "With the `tracing` feature (off by default, not in `full`)
+/// `invoke_wallet` emits one `warn` event where it chooses the constant, with
+/// `call` and `error` (and `class` beside a refusal's words), and for a
+/// `WalletRefusal` or `AbortAccepted` one `warn` event with `call` and `class`".
 #[tokio::test]
 async fn the_event_names_the_call_whose_wallet_refused() {
     let error = Error::WalletBusy {
@@ -210,12 +208,11 @@ async fn the_frame_is_the_same_with_and_without_a_listener() {
 ///
 /// A crate-contract pin (#603), counted apart: the reference logs nothing at
 /// `#invokeWallet` (`ts-stack@edf6e03` `WalletWireProcessor.ts:2402-2419`) and
-/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md:85`:
-/// "with the `tracing` feature (off by default, not in `full`, #212)
-/// `invoke_wallet` emits one `warn` event where it chooses the constant:
-/// `call` ..., `error` (... a refusal's or accepted-abort record's words, with
-/// `class` its name beside them ...), ... and for a `WalletRefusal` or
-/// `AbortAccepted` one `warn` event with `call` and `class`".
+/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md`,
+/// rule 11: "With the `tracing` feature (off by default, not in `full`)
+/// `invoke_wallet` emits one `warn` event where it chooses the constant, with
+/// `call` and `error` (and `class` beside a refusal's words), and for a
+/// `WalletRefusal` or `AbortAccepted` one `warn` event with `call` and `class`".
 #[tokio::test]
 async fn a_wallet_refusal_raises_one_event_with_the_call_and_its_class() {
     let error = Error::WalletRefusal {
@@ -242,12 +239,11 @@ async fn a_wallet_refusal_raises_one_event_with_the_call_and_its_class() {
 ///
 /// A crate-contract pin (#603), counted apart: the reference logs nothing at
 /// `#invokeWallet` (`ts-stack@edf6e03` `WalletWireProcessor.ts:2402-2419`) and
-/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md:85`:
-/// "with the `tracing` feature (off by default, not in `full`, #212)
-/// `invoke_wallet` emits one `warn` event where it chooses the constant:
-/// `call` ..., `error` (... a refusal's or accepted-abort record's words, with
-/// `class` its name beside them ...), ... and for a `WalletRefusal` or
-/// `AbortAccepted` one `warn` event with `call` and `class`".
+/// BRC-100 names no logging. The line it pins, `src/wallet/wire/CLAUDE.md`,
+/// rule 11: "With the `tracing` feature (off by default, not in `full`)
+/// `invoke_wallet` emits one `warn` event where it chooses the constant, with
+/// `call` and `error` (and `class` beside a refusal's words), and for a
+/// `WalletRefusal` or `AbortAccepted` one `warn` event with `call` and `class`".
 #[tokio::test]
 async fn an_uncoded_refusal_raises_one_event_with_its_class_and_words() {
     let error = Error::WalletRefusal {
@@ -279,7 +275,7 @@ async fn an_uncoded_refusal_raises_one_event_with_its_class_and_words() {
 /// the kept match (`src/wallet/wire/processor.rs:137`), which falls to no event.
 ///
 /// A crate-contract pin (#603, #439), counted apart, on the line quoted above
-/// (`src/wallet/wire/CLAUDE.md:85`).
+/// (`src/wallet/wire/CLAUDE.md`, rule 11).
 #[tokio::test]
 async fn an_accepted_abort_of_a_coded_class_raises_the_kept_event_with_its_class_439() {
     let error = Error::AbortAccepted(Box::new(AbortAcceptance::new(
@@ -308,7 +304,7 @@ async fn an_accepted_abort_of_a_coded_class_raises_the_kept_event_with_its_class
 /// (`src/wallet/wire/processor.rs:150`), which falls to the event with no class.
 ///
 /// A crate-contract pin (#603, #439), counted apart, on the line quoted above
-/// (`src/wallet/wire/CLAUDE.md:85`).
+/// (`src/wallet/wire/CLAUDE.md`, rule 11).
 #[tokio::test]
 async fn an_accepted_abort_of_an_uncoded_class_raises_the_replaced_event_with_its_class_and_words_439(
 ) {
