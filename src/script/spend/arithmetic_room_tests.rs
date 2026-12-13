@@ -292,19 +292,22 @@ fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514()
 }
 
 /// `OP_DIV` and `OP_MOD` of a 40,000-byte dividend by a 600-byte divisor: a
-/// quotient or remainder of at most 40,000 bytes, and a step twelve times the
-/// operands' 40,600 (Burnikel-Ziegler's padded copies), refused.
+/// quotient or remainder of at most 40,000 bytes, and a step of its charge
+/// (`div_charge`: twelve times the operands' 40,600, six under the unstable
+/// `a8-numbers` on 64-bit pointers), refused.
 #[test]
 fn a_division_whose_step_passes_the_allocators_ceiling_is_declined() {
+    let charge = divide_514::div_charge(&widest(40_000), &widest(600));
+    assert!(charge > 100_000);
     for (opcode, name) in [(OP_DIV, "OP_DIV"), (OP_MOD, "OP_MOD")] {
         let message = refused(
             under_ceiling(100_000, &[widest(40_000), widest(600)], &then_true(opcode)),
             40_600,
-            487_200,
+            charge,
         );
         assert_eq!(
             message,
-            format!("Stack memory usage has exceeded 40600 bytes: the allocator refused the 487200 bytes {name}'s step may need, from operands of 40000 and 600 bytes.")
+            format!("Stack memory usage has exceeded 40600 bytes: the allocator refused the {charge} bytes {name}'s step may need, from operands of 40000 and 600 bytes.")
         );
     }
 }
@@ -490,22 +493,25 @@ fn run_mem(
 
 /// Site 1 (the arithmetic result, `arithmetic_room`): a caller's `memory_limit`
 /// caps its division step. `OP_DIV` of a 20,000-byte dividend by a 600-byte
-/// divisor holds twelve times their 20,600 bytes past them (247,200), over a
-/// caller budget of 150,000, declined though the allocator grants it. RED on a
-/// scratch copy with the `peak > step_memory_budget()` charge removed (the step
-/// computes, no budget decline).
+/// divisor holds its charge past them (`div_charge`: twelve times their
+/// 20,600 bytes, 247,200, or six under the unstable `a8-numbers` on 64-bit
+/// pointers, 123,600), over a caller budget of 100,000, declined though the
+/// allocator grants it. RED on a scratch copy with the
+/// `peak > step_memory_budget()` charge removed (the step computes, no budget
+/// decline).
 #[test]
 fn a_callers_budget_caps_a_division_step_1244() {
+    let charge = divide_514::div_charge(&widest(20_000), &widest(600));
     let (message, limit) = declined(run_mem(
         &[widest(20_000), widest(600)],
         &then_true(OP_DIV),
-        Some(150_000),
+        Some(100_000),
     ));
     assert_eq!(limit.resource, ScriptResource::Stack);
-    assert_eq!((limit.limit, limit.attempted), (150_000, 20_600 + 247_200));
+    assert_eq!((limit.limit, limit.attempted), (100_000, 20_600 + charge));
     assert_eq!(
         message,
-        "Stack memory usage has exceeded 150000 bytes: OP_DIV's step would hold 247200 bytes past its operands, over the memory budget, from operands of 20000 and 600 bytes."
+        format!("Stack memory usage has exceeded 100000 bytes: OP_DIV's step would hold {charge} bytes past its operands, over the memory budget, from operands of 20000 and 600 bytes.")
     );
 }
 
@@ -735,6 +741,9 @@ fn the_largest_readable_product_is_declined_under_a_512_mib_ceiling() {
 
 #[path = "arithmetic_room_tests_705.rs"]
 mod survivors_705;
+
+#[path = "arithmetic_room_div_tests.rs"]
+mod divide_514;
 
 /// Under the unstable `a8-numbers` a divide or a remainder that can take the
 /// top rung is charged the transform's tables beside its multiple, one limb

@@ -79,8 +79,25 @@ const STEP_PEAK_MUL: u64 = 7;
 /// pads the dividend to a power of two of digits (doubled once when its top
 /// block is not below the divisor) and recurses on copies of those blocks;
 /// measured at most 10.0 times the operands' bytes, a dividend just past a
-/// power of two over a divisor just past its 64-digit threshold.
+/// power of two over a divisor just past its 64-digit threshold. Under the
+/// unstable `a8-numbers` on 32-bit pointers, where the engine's divide has
+/// not been measured on a 32-bit target, the same figure.
+#[cfg(not(all(feature = "a8-numbers", target_pointer_width = "64")))]
 const STEP_PEAK_DIV: u64 = 12;
+/// `OP_DIV`, `OP_MOD` under the unstable `a8-numbers` on 64-bit pointers
+/// (#514, the design's step L6): this crate's own divide at every length,
+/// the basecase, the recursive division and, where the engine's rule on the
+/// operands' magnitudes takes the top rung, the reciprocal and Barrett's
+/// quotient, whose transform's tables are charged beside the multiple
+/// (`num_int::transform_tables`). Measured at most 5.001 times the
+/// operands' bytes over every length class of those rungs to a dividend of
+/// 8 MiB, an interpreter step's own peak with its reservation lifted
+/// (`tests/number_div_peak_514.rs` reads the same classes); its worst at the
+/// least length of the top rung, a balanced divide. A zero-padded dividend
+/// or divisor, or both, read no more than the minimal operands': the divide
+/// works on the magnitudes and the multiple is of the encodings' bytes.
+#[cfg(all(feature = "a8-numbers", target_pointer_width = "64"))]
+const STEP_PEAK_DIV: u64 = 6;
 
 impl Spend {
     /// Room for `opcode`'s result on `operands` (in stack order, the deepest

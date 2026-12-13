@@ -335,3 +335,73 @@ fn an_engine_refusal_of_a_unary_result_or_a_right_shift_is_a_decline_514() {
         error.message
     );
 }
+
+// #514, the design's step L6: every arithmetic opcode whose result the engine
+// computes fallibly, its `Err` path reached. Each script checks its answer
+// (`OP_NUMEQUAL` against the answer written here over `num-bigint`'s `BigInt`):
+// with room it runs, and under an engine that grants the operands' reads
+// alone (one reservation each) and refuses every reservation after them (the
+// result's buffer or the divide's scratch) it is declined at the opcode's
+// own step,
+// the locking script's first instruction. A refusal swallowed there leaves a
+// wrong number on the stack, so the script is then a verdict at
+// `OP_NUMEQUAL` or a decline at its read of the answer, two instructions
+// later, and fails here. The operands are 24 bytes, past the inline form's
+// 16, so each is read into the large form.
+#[test]
+fn every_arithmetic_engine_refusal_is_a_decline_at_its_own_step_514() {
+    use crate::script::op::OP_NUMEQUAL;
+    use crate::script::ExecutionContext;
+    use num_bigint::BigInt;
+    let wide = |negative: bool| {
+        let mut bytes = vec![0xff; 23];
+        bytes.push(if negative { 0xff } else { 0x7f });
+        bytes
+    };
+    let push = |script: &mut Vec<u8>, bytes: &[u8]| {
+        script.push(u8::try_from(bytes.len()).unwrap_or_else(|e| panic!("{e}")));
+        script.extend_from_slice(bytes);
+    };
+    let (pos, neg) = (wide(false), wide(true));
+    let (a, b) = (big_of_script_bytes(&pos), big_of_script_bytes(&neg));
+    let short = big_of_script_bytes(&[0xff; 20]);
+    let cases: [(u8, &[&BigInt], BigInt); 9] = [
+        (OP_1ADD, &[&a], &a + 1),
+        (OP_1SUB, &[&b], &b - 1),
+        (OP_2MUL, &[&a], &a * 2),
+        (OP_2DIV, &[&b], &b / 2),
+        (OP_ADD, &[&a, &a], &a + &a),
+        (OP_SUB, &[&a, &b], &a - &b),
+        (OP_MUL, &[&a, &b], &a * &b),
+        (OP_DIV, &[&b, &short], &b / &short),
+        (OP_MOD, &[&a, &short], &a % &short),
+    ];
+    for (opcode, operands, answer) in cases {
+        let mut unlock = Vec::new();
+        for operand in operands {
+            push(&mut unlock, &script_bytes_of_big(operand));
+        }
+        let mut lock = vec![opcode];
+        push(&mut lock, &script_bytes_of_big(&answer));
+        lock.push(OP_NUMEQUAL);
+        let ran = validate(&unlock, &lock);
+        assert!(matches!(ran, Ok(true)), "{opcode:#x} with room: {ran:?}");
+        let refused = crate::primitives::number::with_engine_grants(operands.len(), || {
+            validate(&unlock, &lock)
+        });
+        let error = refused
+            .err()
+            .unwrap_or_else(|| panic!("{opcode:#x} ran with its buffer refused"));
+        assert!(
+            error.resource_limit.is_some(),
+            "{opcode:#x}: a verdict, not a decline: {}",
+            error.message
+        );
+        assert_eq!(
+            (error.context, error.program_counter),
+            (ExecutionContext::LockingScript, 0),
+            "{opcode:#x}: declined past its own step: {}",
+            error.message
+        );
+    }
+}
