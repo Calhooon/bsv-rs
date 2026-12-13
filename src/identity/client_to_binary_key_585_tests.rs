@@ -89,7 +89,6 @@ async fn an_uncompressed_published_key_is_skipped_by_the_verifiable_certificate_
     for (label, output, verified) in cases() {
         let read = client
             .parse_output_to_verifiable_certificate(&output)
-            .await
             .unwrap();
         assert_eq!(read.is_some(), verified, "{label}");
     }

@@ -370,7 +370,7 @@ fn the_family_dispatch_holds_no_panic_1324() {
     for family in [
         "async fn dispatch_key_and_status_call(",
         "async fn dispatch_action_and_output_call(",
-        "async fn dispatch_certificate_and_discovery_call(",
+        "fn dispatch_certificate_and_discovery_call(",
     ] {
         let body = handler_method(HANDLERS, family);
         for forbidden in [

@@ -72,8 +72,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
             | WalletCall::RelinquishCertificate
             | WalletCall::DiscoverByIdentityKey
             | WalletCall::DiscoverByAttributes => {
-                self.dispatch_certificate_and_discovery_call(call, reader, originator)
-                    .await
+                Self::dispatch_certificate_and_discovery_call(call, reader, originator)
             }
         }
     }
@@ -132,27 +131,23 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     ) -> Answer {
         match call {
             // Action Operations - delegated to wallet
-            WalletCall::CreateAction => self.handle_create_action(&mut reader, originator).await,
-            WalletCall::SignAction => self.handle_sign_action(&mut reader, originator).await,
+            WalletCall::CreateAction => Self::handle_create_action(&mut reader, originator),
+            WalletCall::SignAction => Self::handle_sign_action(&mut reader, originator),
             WalletCall::AbortAction => self.handle_abort_action(&mut reader, originator).await,
-            WalletCall::ListActions => self.handle_list_actions(&mut reader, originator).await,
+            WalletCall::ListActions => Self::handle_list_actions(&mut reader, originator),
             WalletCall::InternalizeAction => {
-                self.handle_internalize_action(&mut reader, originator)
-                    .await
+                Self::handle_internalize_action(&mut reader, originator)
             }
 
             // Output Operations - delegated to wallet
-            WalletCall::ListOutputs => self.handle_list_outputs(&mut reader, originator).await,
-            WalletCall::RelinquishOutput => {
-                self.handle_relinquish_output(&mut reader, originator).await
-            }
+            WalletCall::ListOutputs => Self::handle_list_outputs(&mut reader, originator),
+            WalletCall::RelinquishOutput => Self::handle_relinquish_output(&mut reader, originator),
             _ => undispatched(call),
         }
     }
 
     /// The certificate and discovery calls, routed here by `process_message_inner`.
-    async fn dispatch_certificate_and_discovery_call(
-        &self,
+    fn dispatch_certificate_and_discovery_call(
         call: WalletCall,
         mut reader: WireReader<'_>,
         originator: Option<&str>,
@@ -160,28 +155,20 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         match call {
             // Certificate Operations - delegated to wallet
             WalletCall::AcquireCertificate => {
-                self.handle_acquire_certificate(&mut reader, originator)
-                    .await
+                Self::handle_acquire_certificate(&mut reader, originator)
             }
-            WalletCall::ListCertificates => {
-                self.handle_list_certificates(&mut reader, originator).await
-            }
-            WalletCall::ProveCertificate => {
-                self.handle_prove_certificate(&mut reader, originator).await
-            }
+            WalletCall::ListCertificates => Self::handle_list_certificates(&mut reader, originator),
+            WalletCall::ProveCertificate => Self::handle_prove_certificate(&mut reader, originator),
             WalletCall::RelinquishCertificate => {
-                self.handle_relinquish_certificate(&mut reader, originator)
-                    .await
+                Self::handle_relinquish_certificate(&mut reader, originator)
             }
 
             // Discovery Operations - delegated to wallet
             WalletCall::DiscoverByIdentityKey => {
-                self.handle_discover_by_identity_key(&mut reader, originator)
-                    .await
+                Self::handle_discover_by_identity_key(&mut reader, originator)
             }
             WalletCall::DiscoverByAttributes => {
-                self.handle_discover_by_attributes(&mut reader, originator)
-                    .await
+                Self::handle_discover_by_attributes(&mut reader, originator)
             }
             _ => undispatched(call),
         }
@@ -441,22 +428,14 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     // For now, they return early errors since ProtoWallet doesn't support them.
     // =========================================================================
 
-    async fn handle_create_action(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_create_action(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(
             Error::WalletError("createAction requires a full wallet implementation".to_string())
                 .into(),
         )
     }
 
-    async fn handle_sign_action(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_sign_action(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(
             Error::WalletError("signAction requires a full wallet implementation".to_string())
                 .into(),
@@ -477,19 +456,14 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         write_abort_action_result(&result)
     }
 
-    async fn handle_list_actions(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_list_actions(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(
             Error::WalletError("listActions requires a full wallet implementation".to_string())
                 .into(),
         )
     }
 
-    async fn handle_internalize_action(
-        &self,
+    fn handle_internalize_action(
         _reader: &mut WireReader<'_>,
         _originator: Option<&str>,
     ) -> Answer {
@@ -503,22 +477,14 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     // Output Operation Handlers
     // =========================================================================
 
-    async fn handle_list_outputs(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_list_outputs(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(
             Error::WalletError("listOutputs requires a full wallet implementation".to_string())
                 .into(),
         )
     }
 
-    async fn handle_relinquish_output(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_relinquish_output(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(Error::WalletError(
             "relinquishOutput requires a full wallet implementation".to_string(),
         )
@@ -529,8 +495,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     // Certificate Operation Handlers
     // =========================================================================
 
-    async fn handle_acquire_certificate(
-        &self,
+    fn handle_acquire_certificate(
         _reader: &mut WireReader<'_>,
         _originator: Option<&str>,
     ) -> Answer {
@@ -540,30 +505,21 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         .into())
     }
 
-    async fn handle_list_certificates(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_list_certificates(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(Error::WalletError(
             "listCertificates requires a full wallet implementation".to_string(),
         )
         .into())
     }
 
-    async fn handle_prove_certificate(
-        &self,
-        _reader: &mut WireReader<'_>,
-        _originator: Option<&str>,
-    ) -> Answer {
+    fn handle_prove_certificate(_reader: &mut WireReader<'_>, _originator: Option<&str>) -> Answer {
         Err(Error::WalletError(
             "proveCertificate requires a full wallet implementation".to_string(),
         )
         .into())
     }
 
-    async fn handle_relinquish_certificate(
-        &self,
+    fn handle_relinquish_certificate(
         _reader: &mut WireReader<'_>,
         _originator: Option<&str>,
     ) -> Answer {
@@ -577,8 +533,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
     // Discovery Operation Handlers
     // =========================================================================
 
-    async fn handle_discover_by_identity_key(
-        &self,
+    fn handle_discover_by_identity_key(
         _reader: &mut WireReader<'_>,
         _originator: Option<&str>,
     ) -> Answer {
@@ -588,8 +543,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         .into())
     }
 
-    async fn handle_discover_by_attributes(
-        &self,
+    fn handle_discover_by_attributes(
         _reader: &mut WireReader<'_>,
         _originator: Option<&str>,
     ) -> Answer {

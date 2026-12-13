@@ -524,7 +524,7 @@ impl BeefIndex {
                     entry.raw = true;
                     entry.prevs = prevs;
                     entry.coinbase_height = coinbase_height;
-                    entry.live = live_of(&outputs);
+                    entry.live = live_of(outputs.as_deref());
                     entry.outputs = outputs;
                     entry.proof_set_aside = set_aside;
                 }
@@ -538,7 +538,7 @@ impl BeefIndex {
                         raw: true,
                         reached: false,
                         coinbase_height,
-                        live: live_of(&outputs),
+                        live: live_of(outputs.as_deref()),
                         outputs,
                         proof_set_aside: set_aside,
                     },

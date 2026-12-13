@@ -279,12 +279,12 @@ pub(super) struct Deferred {
 impl Deferred {
     /// Holds `tx` until each txid of `missing` is in the index (ready at
     /// once when there is none).
-    pub(super) fn hold(&mut self, tx: HeldTx, missing: SeededHashSet<Hash32>) {
+    pub(super) fn hold(&mut self, tx: HeldTx, missing: &SeededHashSet<Hash32>) {
         let at = tx.offset;
         if missing.is_empty() {
             self.ready.insert(at);
         } else {
-            for txid in &missing {
+            for txid in missing {
                 self.waiting.entry(*txid).or_default().push(at);
             }
             self.missing.insert(at, missing.len());
@@ -392,7 +392,7 @@ impl BeefIndex {
             RawProof::Recorded(None),
         );
         let held = HeldTx::of(offset, *txid, body, self.check_spends);
-        self.deferred.hold(held, missing);
+        self.deferred.hold(held, &missing);
         true
     }
 
@@ -608,7 +608,7 @@ pub(super) fn read_held(
                 inputs: inputs.into(),
                 spends: held_spends,
             },
-            missing,
+            &missing,
         );
     }
     Ok(())

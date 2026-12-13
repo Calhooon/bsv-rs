@@ -374,7 +374,7 @@ impl<W: WalletInterface> RegistryClient<W> {
     pub async fn resolve_basket(&self, query: BasketQuery) -> Result<Vec<BasketDefinitionData>> {
         let outputs = self.lookup(DefinitionType::Basket, &query).await?;
         Ok(read_definitions(
-            outputs,
+            &outputs,
             DefinitionType::Basket,
             BasketDefinitionData::from_pushdrop_fields,
             |data| definition_checks::basket_answers(&query, data),
@@ -404,7 +404,7 @@ impl<W: WalletInterface> RegistryClient<W> {
     ) -> Result<Vec<ProtocolDefinitionData>> {
         let outputs = self.lookup(DefinitionType::Protocol, &query).await?;
         Ok(read_definitions(
-            outputs,
+            &outputs,
             DefinitionType::Protocol,
             ProtocolDefinitionData::from_pushdrop_fields,
             |data| definition_checks::protocol_answers(&query, data),
@@ -434,7 +434,7 @@ impl<W: WalletInterface> RegistryClient<W> {
     ) -> Result<Vec<CertificateDefinitionData>> {
         let outputs = self.lookup(DefinitionType::Certificate, &query).await?;
         Ok(read_definitions(
-            outputs,
+            &outputs,
             DefinitionType::Certificate,
             CertificateDefinitionData::from_pushdrop_fields,
             |data| definition_checks::certificate_answers(&query, data),
@@ -471,7 +471,7 @@ impl<W: WalletInterface> RegistryClient<W> {
 /// reader's checks (`definition_checks`), parsed, and kept when `answers`
 /// says the query asked for it; any other output skipped.
 fn read_definitions<T>(
-    outputs: Vec<OutputListItem>,
+    outputs: &[OutputListItem],
     definition_type: DefinitionType,
     parse: fn(&[Vec<u8>]) -> Result<T>,
     answers: impl Fn(&T) -> bool,

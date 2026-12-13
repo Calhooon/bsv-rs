@@ -164,7 +164,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         let listed = self
             .get_outputs(key, limit)
             .await
-            .map_err(|e| self.invalid_value(e))?;
+            .map_err(|e| self.invalid_value(&e))?;
         if listed.outputs.is_empty() {
             let mut empty = LookupValueResult::not_found(String::new());
             empty.input_beef = listed.beef;
@@ -182,7 +182,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         let outputs = self
             .authenticate_outputs(key, &listed)
             .await
-            .map_err(Error::decline_or(|e| self.invalid_value(e)))?;
+            .map_err(Error::decline_or(|e| self.invalid_value(&e)))?;
         let selected = outputs
             .last()
             .ok_or_else(|| refused("Wallet returned an invalid KVStore output list"))?;
@@ -277,8 +277,8 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         Ok(())
     }
 
-    fn invalid_value(&self, error: Error) -> Error {
-        refused(format!("Invalid value found. Relinquish the corrupted output from the {} basket before using this key again. Original error: {}", self.config.protocol_id, original_error_message(&error)))
+    fn invalid_value(&self, error: &Error) -> Error {
+        refused(format!("Invalid value found. Relinquish the corrupted output from the {} basket before using this key again. Original error: {}", self.config.protocol_id, original_error_message(error)))
     }
 }
 

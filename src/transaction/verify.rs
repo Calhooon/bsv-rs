@@ -418,7 +418,7 @@ impl Evaluation<'_> {
         let shared = sighash_of(tx)?;
         let mut work_spent = 0;
         for (vin, source) in sources.into_iter().enumerate() {
-            let work = self.input(tx, vin, &source, shared.clone())?;
+            let work = self.input(tx, vin, &source, &shared)?;
             self.work
                 .charge(&mut work_spent, vin as u32, work)
                 .map_err(|cause| Error::TransactionNotJudged {
@@ -438,7 +438,7 @@ impl Evaluation<'_> {
         tx: &Transaction,
         vin: usize,
         source: &Source<'_>,
-        shared: Arc<TxSighashCache>,
+        shared: &Arc<TxSighashCache>,
     ) -> Result<u64> {
         let flags = self
             .chain
@@ -462,12 +462,16 @@ impl Evaluation<'_> {
             source.output.locking_script.to_binary(),
             unlocking.to_binary(),
         );
-        let judged = judge_input(&shared, vin, &lock, &unlock, source.satoshis, &rules);
+        let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
         let verified = match judged.result {
             Ok(verified) => verified,
             Err(refusal) => {
                 let error = refusal.before_evaluation()?;
-                return Err(super::verify_refusal::script_refusal(tx.txid(), vin, error));
+                return Err(super::verify_refusal::script_refusal(
+                    tx.txid(),
+                    vin,
+                    &error,
+                ));
             }
         };
         let before_genesis = self.chain.is_none()
@@ -476,7 +480,7 @@ impl Evaluation<'_> {
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         if before_genesis {
             let refused = Spend::pre_genesis_refusal(
-                &shared,
+                shared,
                 vin,
                 &lock,
                 &unlock,
@@ -484,7 +488,11 @@ impl Evaluation<'_> {
                 self.memory_limit,
             );
             if let Some(error) = refused {
-                return Err(super::verify_refusal::script_refusal(tx.txid(), vin, error));
+                return Err(super::verify_refusal::script_refusal(
+                    tx.txid(),
+                    vin,
+                    &error,
+                ));
             }
         }
         Ok(verified.work_spent)

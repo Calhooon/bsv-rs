@@ -451,7 +451,7 @@ impl Spend {
                     // the read's own refusal in its words: `from_bytes` refuses
                     // a non-minimal operand before it decodes anything, and a
                     // minimal one never reaches it (judged from the last two bytes)
-                    Num::decode(bytes, true).map_err(|e| self.non_minimal(e))?;
+                    Num::decode(bytes, true).map_err(|e| self.non_minimal(&e))?;
                 }
                 return Err(self.error(OVERFLOW));
             }

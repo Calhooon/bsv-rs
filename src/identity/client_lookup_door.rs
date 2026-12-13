@@ -23,8 +23,7 @@ pub(in crate::identity) fn both_parsers(
     let output = OutputListItem::new(beef.to_vec(), output_index);
     let revealed = futures::executor::block_on(client.parse_output_to_certificate(&output))
         .map(|read| read.map(|revealed| revealed.certificate));
-    let verifiable =
-        futures::executor::block_on(client.parse_output_to_verifiable_certificate(&output));
+    let verifiable = client.parse_output_to_verifiable_certificate(&output);
     (revealed, verifiable)
 }
 

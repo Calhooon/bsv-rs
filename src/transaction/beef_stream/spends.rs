@@ -72,7 +72,7 @@ impl<T: TxFields> InputCheck<'_, T> {
             if vin > from as usize && spent() {
                 return Ok(Some(vin as u32));
             }
-            self.execute(index, vin, source, shared.clone(), work)?;
+            self.execute(index, vin, source, &shared, work)?;
         }
         if output_total > input_total {
             return Err(self.refuse(offset, None, SpendRefusal::CreatesValue));
@@ -153,7 +153,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         index: &BeefIndex,
         vin: usize,
         source: &Retained,
-        shared: Arc<TxSighashCache>,
+        shared: &Arc<TxSighashCache>,
         work: &mut WorkSpent,
     ) -> Result<(), Stop> {
         let input = self.body.input(vin);
@@ -186,7 +186,7 @@ impl<T: TxFields> InputCheck<'_, T> {
             self.evaluation.work.input_limit(),
         );
         let judged = judge_input(
-            &shared,
+            shared,
             vin,
             &source.script,
             self.body.unlocking(vin),
@@ -200,7 +200,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         let mut result = judged.result;
         if result.is_ok() && self.before_genesis(source_height) {
             let refused = Spend::pre_genesis_refusal(
-                &shared,
+                shared,
                 vin,
                 &source.script,
                 self.body.unlocking(vin),

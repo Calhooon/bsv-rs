@@ -189,7 +189,7 @@ impl Spend {
         // the engine's refusal a decline (#514, the design's section 2.2)
         #[cfg(feature = "a8-numbers")]
         let read = self.decode_number(bytes, len, others)?;
-        read.map_err(|e| self.non_minimal(e))
+        read.map_err(|e| self.non_minimal(&e))
     }
 
     /// [`minimally_encode`] with the working memory it needs charged against
@@ -211,7 +211,7 @@ impl Spend {
     /// in the default mode the reference's words at every number site
     /// (`BigNumber.ts:1684`, `Spend.ts:547`; bsv-rs#397), under a word this
     /// crate's reader's.
-    pub(super) fn non_minimal(&self, e: crate::Error) -> ScriptEvaluationError {
+    pub(super) fn non_minimal(&self, e: &crate::Error) -> ScriptEvaluationError {
         match self.flags {
             None => self.error("non-minimally encoded script number"),
             Some(_) => self.error(&format!("Invalid script number: {e}")),

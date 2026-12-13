@@ -311,7 +311,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         };
         let mut certificates = Vec::new();
         for output in &outputs {
-            if let Some(cert) = self.parse_output_to_verifiable_certificate(output).await? {
+            if let Some(cert) = self.parse_output_to_verifiable_certificate(output)? {
                 certificates.push(cert);
             }
         }
@@ -558,7 +558,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     ///
     /// This is a simpler version of `parse_output_to_certificate` that returns
     /// just the `VerifiableCertificate` without decrypting fields or adding certifier info.
-    pub(super) async fn parse_output_to_verifiable_certificate(
+    pub(super) fn parse_output_to_verifiable_certificate(
         &self,
         output: &OutputListItem,
     ) -> Result<Option<VerifiableCertificate>> {

@@ -86,7 +86,7 @@ impl Cursor {
         let metered = self.index.script_work.txid.is_some();
         w.write_bytes(CURSOR_MAGIC_BSC6);
         w.write_u8(u8::from(self.index.check_spends));
-        put_hash(&mut w, &self.subject);
+        put_hash(&mut w, self.subject.as_ref());
         w.write_u64_le(self.frame.pos);
         w.write_u64_le(self.frame.k);
         w.write_u8(match self.frame.phase {
@@ -95,7 +95,7 @@ impl Cursor {
             Phase::Txs => 2,
         });
         w.write_u32_le(self.frame.version);
-        put_hash(&mut w, &self.frame.subject);
+        put_hash(&mut w, self.frame.subject.as_ref());
         w.write_u64_le(self.frame.bumps_left);
         w.write_u64_le(self.frame.txs_left);
 
@@ -105,8 +105,8 @@ impl Cursor {
         // BSC6: the last raw transaction (txid, offset, length, proof word) and
         // the atomic subject's entry (the same, once folded), each behind a
         // presence byte.
-        cursor_tip::write_entry(&mut w, &index.last_raw);
-        cursor_tip::write_entry(&mut w, &index.subject_entry);
+        cursor_tip::write_entry(&mut w, index.last_raw.as_ref());
+        cursor_tip::write_entry(&mut w, index.subject_entry.as_ref());
         Self::write_index_proofs(&mut w, index);
         Self::write_index_txs(&mut w, index);
         Self::write_index_edges(&mut w, index);
@@ -297,7 +297,7 @@ impl Cursor {
                     raw,
                     reached: false,
                     coinbase_height,
-                    live: live_of(&outputs),
+                    live: live_of(outputs.as_deref()),
                     outputs,
                     proof_set_aside,
                 },
@@ -567,7 +567,7 @@ impl Cursor {
 }
 
 /// A hash present (`1` then its 32 bytes) or absent (`0`), as the cursor writes it.
-fn put_hash(w: &mut Writer, h: &Option<Hash32>) {
+fn put_hash(w: &mut Writer, h: Option<&Hash32>) {
     match h {
         Some(h) => {
             w.write_u8(1);

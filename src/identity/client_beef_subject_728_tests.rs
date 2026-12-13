@@ -41,7 +41,6 @@ async fn the_parsers_skip_each_728_beef_as_the_reference_728() {
         let certificate = client.parse_output_to_certificate(&output).await.unwrap();
         let verifiable = client
             .parse_output_to_verifiable_certificate(&output)
-            .await
             .unwrap();
         let got = (certificate.is_some(), verifiable.is_some());
         if got != (expected, expected) {
