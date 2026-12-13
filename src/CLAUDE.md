@@ -30,6 +30,6 @@
    sets `allow_http`; held by `tests/arch_network_sites.rs`. The auth transport and the wallet
    substrates build their own, following none; held by `tests/transport_client_hook_320.rs` and
    `tests/wallet_http_originator_323.rs`.
-8. `UnresolvedPayment`'s `Debug` redacts; held by `tests/secret_debug.rs`.
+8. `UnresolvedPayment`'s and `PresentedPayment`'s `Debug` redact; held by `tests/secret_debug.rs`.
 
 Reference: the reference's `PublicHTTPSFetch.ts` decides the public-address table.

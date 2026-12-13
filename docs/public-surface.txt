@@ -120,17 +120,25 @@ auth/clients/labels.rs	impl AuthFetchOptions		pub fn payment_labels(&self, deriv
 auth/clients/mod.rs			pub mod auth_fetch
 auth/clients/mod.rs			pub use auth_fetch::{AuthFetch, AuthFetchOptions}
 auth/clients/mod.rs			pub use payment::{parse_known_txids_header, payment_transports_header}
+auth/clients/mod.rs			pub use presented_payment::PresentedPayment
 auth/clients/mod.rs			pub use response::Response
 auth/clients/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn named_wait_for_test(status: u16, body: &[u8], signed: bool, ceiling_ms: Option<u64>) -> Option<(bool, u64)>
 auth/clients/payment.rs			pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<Txid>>
 auth/clients/payment.rs			pub fn payment_transports_header(advertisement: Option<&str>) -> Result<(bool, bool)>
+auth/clients/presented_payment.rs			impl std::fmt::Debug for PresentedPayment
+auth/clients/presented_payment.rs		#[derive(Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct PresentedPayment
+auth/clients/presented_payment.rs	impl PresentedPayment		pub fn new(txid: Option<Txid>, header: impl Into<String>) -> Self
+auth/clients/presented_payment.rs	struct PresentedPayment		pub header: String
+auth/clients/presented_payment.rs	struct PresentedPayment		pub txid: Option<Txid>
 auth/clients/response.rs		#[derive(Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct Response
 auth/clients/response.rs	impl Response		pub const fn ok(&self) -> bool
 auth/clients/response.rs	impl Response		pub fn from_authenticated_payload(payload: &[u8], request_id: &[u8; 32], sender: &str, max_body_bytes: usize) -> Result<Option<Self>>
 auth/clients/response.rs	impl Response		pub fn header(&self, name: &str) -> Option<&str>
 auth/clients/response.rs	impl Response		pub fn new(status: u16, headers: impl IntoIterator<Item = (String, String)>, body: Vec<u8>) -> Self
+auth/clients/response.rs	impl Response		pub fn with_payment(mut self, value: Option<PresentedPayment>) -> Self
 auth/clients/response.rs	struct Response		pub body: Vec<u8>
 auth/clients/response.rs	struct Response		pub headers: SeededIndexMap<String, String>
+auth/clients/response.rs	struct Response		pub payment: Option<PresentedPayment>
 auth/clients/response.rs	struct Response		pub status: u16
 auth/clients/shared_wallet.rs		#[async_trait::async_trait]	impl<W: WalletInterface> WalletInterface for SharedWallet<W>
 auth/clients/state.rs			impl Drop for CertificatePending<'_>
@@ -151,7 +159,7 @@ auth/mod.rs			pub mod transports
 auth/mod.rs			pub mod types
 auth/mod.rs			pub mod utils
 auth/mod.rs			pub use certificates::{Certificate, CertificateType, MasterCertificate, VerifiableCertificate}
-auth/mod.rs			pub use clients::{AuthFetch, AuthFetchOptions, Response}
+auth/mod.rs			pub use clients::{AuthFetch, AuthFetchOptions, PresentedPayment, Response}
 auth/mod.rs			pub use peer::{Peer, PeerOptions}
 auth/mod.rs			pub use session_handle::{SessionManagerHandle, SessionManagerReadGuard, SessionManagerWriteGuard}
 auth/mod.rs			pub use session_manager::SessionManager

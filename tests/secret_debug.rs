@@ -1025,3 +1025,40 @@ fn a_handed_back_payment_prints_no_header_1060() {
         assert_eq!(shown.matches("<redacted>").count(), 1, "{shown}");
     }
 }
+
+/// The payment an answer carries (#1496): the `x-bsv-payment` text holds the
+/// signed payment transaction and its derivation parts, so `Debug` of the
+/// record, and of the `Response` that carries it, prints the transaction id
+/// and writes the text as `<redacted>`, none of its parts.
+#[cfg(feature = "auth")]
+#[test]
+fn a_presented_payment_prints_its_txid_and_none_of_its_header_1496() {
+    use bsv_rs::auth::{PresentedPayment, Response};
+    let transaction = credential("presented payment transaction");
+    let suffix = credential("presented payment derivation suffix");
+    let prefix = credential("presented payment derivation prefix");
+    let header = format!(
+        r#"{{"derivationPrefix":"{prefix}","derivationSuffix":"{suffix}","transaction":"{transaction}"}}"#
+    );
+    let id = to_hex(&bsv_rs::primitives::sha256(b"presented payment txid"));
+    let txid = bsv_rs::transaction::Txid::from_hex(&id).unwrap();
+    let record = PresentedPayment::new(Some(txid), header.clone());
+    let answer = Response::new(200, [], vec![]).with_payment(Some(record.clone()));
+    let secrets = [header, transaction, suffix, prefix];
+    for (what, outs) in [
+        ("PresentedPayment", both(&record)),
+        ("Response", both(&answer)),
+    ] {
+        for out in outs {
+            for secret in &secrets {
+                assert!(
+                    shared_window(&out, secret).is_none(),
+                    "{what}: Debug carries the payment text: {}",
+                    masked(&out, &secrets)
+                );
+            }
+            assert!(out.contains(&txid.to_string()), "{what}: no txid: {out}");
+            assert_eq!(out.matches("<redacted>").count(), 1, "{what}: {out}");
+        }
+    }
+}

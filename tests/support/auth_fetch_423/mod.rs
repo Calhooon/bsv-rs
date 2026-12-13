@@ -164,6 +164,16 @@ impl Environment {
     pub(crate) async fn scripted(name: &str, script: Vec<Reply>) -> Self {
         Self::build(name, None, None, None, None, script, Vec::new()).await
     }
+    /// The row's server, its 402 answers carrying one more signed header and
+    /// its answers to the paid presentations scripted (#1496).
+    pub(crate) async fn scripted_with_payment_header(
+        name: &str,
+        header: (&str, &str),
+        script: Vec<Reply>,
+    ) -> Self {
+        let header = Some((header.0.into(), header.1.into()));
+        Self::build(name, None, None, header, None, script, Vec::new()).await
+    }
     pub(crate) async fn new(name: &str) -> Self {
         Self::with_response_body(name, None).await
     }
