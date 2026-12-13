@@ -32,7 +32,7 @@ features = ["full", "http", "websocket", "internal-test-doors"]
 
 [features]
 # The feature set of a target that fuzzes the shipped crate (every target but
-# the three below); the nightly passes `--features shipped` when its matrix
+# those below); the nightly passes `--features shipped` when its matrix
 # names none. It turns nothing on.
 shipped = []
 # The unstable in-place cursor, selector primitive and the interpreter's Bytes
