@@ -117,7 +117,7 @@ impl Op {
 /// no floor), as `Script::parse_chunks` tracks `in_conditional_block`. Returns
 /// `None` at or past the end of the script.
 #[inline]
-pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
+pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i64) -> Option<Op> {
     read_op(bytes, pos, depth, true)
 }
 
@@ -125,7 +125,7 @@ pub(crate) fn next_op(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
 /// at every depth, as the node's `GetOp` reads it. For the rest of a script
 /// after a folded `OP_RETURN` (`script_asm.rs`), where no second fold applies.
 #[inline]
-pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i32) -> Option<Op> {
+pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i64) -> Option<Op> {
     read_op(bytes, pos, depth, false)
 }
 
@@ -134,6 +134,10 @@ pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i32) -> Opt
 ///
 /// The lexical IF depth, with no floor: a stray `OP_ENDIF` drives it negative,
 /// so a later top-level `OP_RETURN` is not folded (`686a51` is three chunks).
+/// The depth is an `i64`, as the reference's `#parseChunks` counts it with a
+/// number (`Script.ts:599-631`): a script holds at most one conditional opcode
+/// per byte, so a depth of any script a machine can hold stays well inside the
+/// `i64` range and the count never wraps.
 /// The six conditional opcodes (0x63 to 0x68: the four openers, `OP_ELSE`,
 /// `OP_ENDIF`) carry no data and are read under one range test, taken on the
 /// 32-bit value so a byte below `OP_IF` wraps past it; the depth's change is
@@ -150,7 +154,7 @@ pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i32) -> Opt
 /// here cost the walk one instruction for each opcode on `x86_64` (the walk's
 /// ceiling reloaded from the stack).
 #[inline(always)]
-fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> {
+fn read_op(bytes: &[u8], pos: usize, depth: &mut i64, fold: bool) -> Option<Op> {
     let length = bytes.len();
     if pos >= length {
         return None;
@@ -179,7 +183,7 @@ fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> 
         // (a 64-bit table of bytes took three at every call, which a walk of
         // a one-instruction script pays in full).
         const DELTA: u32 = 0x5530_0000;
-        *depth += (DELTA << (2 * k)).cast_signed() >> 30;
+        *depth += i64::from((DELTA << (2 * k)).cast_signed() >> 30);
         return Some(Op::plain(op, body));
     }
 
@@ -349,7 +353,7 @@ fn cut_pushdata(bytes: &[u8], op: u8, body: usize) -> Op {
 /// advancing the instruction counter past a top-level `OP_RETURN` so a later
 /// error's `pc` is identical (design row 14).
 #[cfg(any(test, feature = "a8-read-in-place"))]
-pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i32) -> usize {
+pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i64) -> usize {
     let mut pos = pos;
     let mut depth = depth;
     let mut count = 0;
@@ -367,7 +371,7 @@ pub(crate) fn count_from(bytes: &[u8], pos: usize, depth: i32) -> usize {
 #[cfg(any(test, feature = "a8-read-in-place"))]
 pub(crate) fn push_only(bytes: &[u8]) -> bool {
     let mut pos = 0;
-    let mut depth = 0i32;
+    let mut depth = 0i64;
     while let Some(op) = next_op(bytes, pos, &mut depth) {
         if op.op > OP_16 {
             return false;
@@ -412,7 +416,7 @@ pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);
 pub fn walk_for_test(bytes: &[u8]) -> Vec<StepForTest> {
     let mut steps = Vec::new();
     let mut pos = 0;
-    let mut depth = 0i32;
+    let mut depth = 0i64;
     loop {
         let left = count_from(bytes, pos, depth);
         let Some(op) = next_op(bytes, pos, &mut depth) else {

@@ -396,7 +396,12 @@ impl KeyDeriver {
     /// Computes the invoice number string for key derivation.
     ///
     /// Format: "{security_level}-{protocol_name}-{key_id}"
-    fn compute_invoice_number(protocol: &Protocol, key_id: &str) -> Result<String> {
+    ///
+    /// `pub(crate)` so [`CachedKeyDeriver`](super::cached_key_deriver::CachedKeyDeriver)
+    /// keys its caches on the validated invoice number: the level, the
+    /// normalised protocol name and the key ID this derivation uses, checked
+    /// the way the derivation checks them.
+    pub(crate) fn compute_invoice_number(protocol: &Protocol, key_id: &str) -> Result<String> {
         // Validate security level
         let level = protocol.security_level.as_u8();
         if level > 2 {

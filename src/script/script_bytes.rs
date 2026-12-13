@@ -54,7 +54,7 @@ pub(super) fn serialize_chunks(chunks: &[ScriptChunk]) -> Vec<u8> {
 /// ends the walk, and so does a top-level `OP_RETURN`, whose rest is data.
 pub(super) fn truncated_push_index(bytes: &[u8]) -> Option<usize> {
     let mut pos = 0;
-    let mut depth = 0i32;
+    let mut depth = 0i64;
     let mut index = 0usize;
     while let Some(op) = next_op(bytes, pos, &mut depth) {
         if op.truncated {

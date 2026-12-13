@@ -350,7 +350,7 @@ pub struct Spend {
     /// position (the `Bytes` program): up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/
     /// `OP_VERNOTIF`, down on `OP_ENDIF`, no floor.
     #[cfg(feature = "a8-read-in-place")]
-    lex_depth: i32,
+    lex_depth: i64,
     /// The byte offset the scriptCode starts at, the byte after the last
     /// executed `OP_CODESEPARATOR` or 0 (the `Bytes` program; design row 16).
     #[cfg(feature = "a8-read-in-place")]

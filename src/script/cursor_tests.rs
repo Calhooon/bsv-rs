@@ -23,9 +23,9 @@ type OpData = (u8, Option<Vec<u8>>);
 /// `next_op` walked to the end: the `(op, data_bytes)` of each instruction in
 /// order, the index of the first instruction the walk flags `truncated`, and
 /// the `(position, depth)` each instruction was read at.
-fn walk(bytes: &[u8]) -> (Vec<OpData>, Option<usize>, Vec<(usize, i32)>) {
+fn walk(bytes: &[u8]) -> (Vec<OpData>, Option<usize>, Vec<(usize, i64)>) {
     let mut pos = 0usize;
-    let mut depth = 0i32;
+    let mut depth = 0i64;
     let mut ops = Vec::new();
     let mut truncated = None;
     let mut starts = Vec::new();
@@ -498,7 +498,7 @@ fn each_conditional_moves_the_depth_by_its_rule_601() {
     use crate::script::op::{
         OP_ELSE, OP_ENDIF, OP_IF, OP_NOTIF, OP_RETURN, OP_VERIF, OP_VERIFY, OP_VERNOTIF,
     };
-    let rule: [(u8, i32); 9] = [
+    let rule: [(u8, i64); 9] = [
         (OP_IF - 1, 0),
         (OP_IF, 1),
         (OP_NOTIF, 1),
@@ -510,13 +510,24 @@ fn each_conditional_moves_the_depth_by_its_rule_601() {
         (OP_RETURN, 0),
     ];
     for (op, change) in rule {
-        for start in [-3i32, -1, 1, 5] {
+        for start in [-3i64, -1, 1, 5] {
             let mut depth = start;
             let read = next_op(&[op], 0, &mut depth).expect("one instruction");
             assert_eq!(depth, start + change, "opcode {op:#04x} at depth {start}");
             assert_eq!((read.op, read.data, read.next), (op, None, 1));
         }
     }
+}
+
+/// The lexical IF depth counts past the 32-bit boundary without overflow, as
+/// the reference counts it with a number (`#parseChunks`, `Script.ts:599-631`).
+/// Seeded at the signed 32-bit maximum, two `OP_IF` carry the depth across the
+/// boundary and the walk still names both instructions; a 32-bit accumulator
+/// overflowed on the crossing. `as _` adapts the seed to the depth's width.
+#[test]
+fn the_lexical_depth_counts_past_the_32_bit_boundary_1636() {
+    use crate::script::op::OP_IF;
+    assert_eq!(count_from(&[OP_IF, OP_IF], 0, i32::MAX as _), 2);
 }
 
 #[test]
