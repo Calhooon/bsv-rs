@@ -35,8 +35,10 @@ before you change the crate.
    `checks`, `dependents`, `semver` and `sibling-judge`, and every landing goes through
    main's merge queue, which runs them again on the group's head, the very tree that
    merges (`RELEASING.md` step 25; the judge's sweep verifies the queue's ruleset).
-   `sibling-judge` refuses a head that is behind `main` at the moment it is judged; the
-   rebase answers it. It is a required check,
+   `sibling-judge` judges a pull request's head that is behind `main` on its own change over
+   its merge base with `main`, says so in its title, and refuses it as behind `main` when its
+   own read of main's rules finds no active merge queue; a group of the queue is judged on
+   `main`'s tip, and one whose base lacks the tip is refused. It is a required check,
    never an optional one. What each event runs is rule 18; the two
    checks a machine cannot run here are named by `tools/gates/run --list`.
 

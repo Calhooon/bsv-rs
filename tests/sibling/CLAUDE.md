@@ -31,7 +31,15 @@ Reference: the sibling `bsv-script-lean` at the commit `tests/sibling/PIN` names
 6. The judge's line is `main`: a pull request into `main`, or a group of its merge queue, is
    owed a check judged by `main`'s copy of the judge's files at its tip, and nothing of the
    judgement reads `beta` (`tests/arch_ci_sibling_judge_97.rs`,
-   `.github/scripts/test_sibling_judge.py`).
+   `.github/scripts/test_sibling_judge.py`). A pull request's head behind `main`'s tip is
+   judged on its own change over its one merge base with the tip (the class, the pin and the
+   column read against that base), its copy of `sibling-run.yml` must be the tip's, and its
+   title says what was judged (`GREEN on its own change over <merge base>, <n> commits behind
+   main`); it is judged so only when one GET of the rules active on `main`, made with the
+   judge's own token, finds the merge queue rule (rebase, all-green) beside its ruleset's rule
+   requiring `sibling-judge`, and is refused as behind `main` otherwise, with no single merge
+   base, or when that read fails. Such a green is no verdict on `main`'s tip: the queue judges
+   the group built on the tip before anything lands (`.github/scripts/test_sibling_judge.py`).
 
 ## The judge
 
@@ -67,6 +75,8 @@ Reference: the sibling `bsv-script-lean` at the commit `tests/sibling/PIN` names
     and by `RELEASING.md` step 25; no test: they are settings of the repository, not the tree.
 14. The `report` job's reads work only while the repository is public; no test: a setting of
     the repository.
-15. While main's merge queue ruleset is switched off for the lift of rule 8, nothing asks that
-    a head hold `main`'s tip: the one pull request merged in that window holds it itself, and
-    the sweep is run right after the ruleset is back; no test: a setting of the repository.
+15. While main's merge queue ruleset is switched off for the lift of rule 8, a head behind
+    `main` is refused (rule 6's read finds no active queue), and nothing asks that a head judged
+    on the tip still hold it when it merges: the one pull request merged in that window holds it
+    itself, and the sweep is run right after the ruleset is back; no test: a setting of the
+    repository.
