@@ -156,8 +156,7 @@ const certificateForms = {
 for (const call of ['acquireCertificate', 'listCertificates', 'discoverByIdentityKey', 'discoverByAttributes', 'proveCertificate']) {
   for (const [form, changes] of Object.entries(certificateForms)) {
     // Skip the txid-only proveCertificate result: the reference rejects it
-    // against the requested certificate. The acquire/prove partial certificate
-    // binding row in src/wallet/substrates/CLAUDE.md is still Pending.
+    // against the requested certificate.
     if (call === 'proveCertificate' && form === 'txid_only') continue
     const cert = { ...certificate, ...changes }
     const result = structuredClone(seeds.get(call).result)
