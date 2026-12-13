@@ -1238,7 +1238,7 @@ CARGO = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
 
 # A change under src/script/ reaches the targets of the map's second, third and fourth rows, less
 # the excluded ones, in the manifest's order.
-SCRIPT_TARGETS = "script_bench; beef_stream; beef_payment; beef_link; merkle_path; transaction_sign_verify; wire_codec; sign_paths; script_spend; numbers"
+SCRIPT_TARGETS = "script_bench; beef_stream; beef_payment; beef_link; merkle_path; merkle_verify_block; transaction_sign_verify; wire_codec; sign_paths; script_spend; numbers"
 
 # The targets whose row of the map names paths (`bench_paths`), and what `affected` prints for a
 # change it cannot place that touches none of those paths: every other target, by name.
