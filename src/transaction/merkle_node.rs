@@ -180,9 +180,7 @@ impl MerkleHash {
     /// The bytes in display order (the hex text, decoded).
     #[must_use]
     pub fn to_display_bytes(&self) -> [u8; 32] {
-        let mut bytes = self.0;
-        bytes.reverse();
-        bytes
+        self.as_txid().to_display_bytes()
     }
 
     /// A transaction id's bytes as a tree node: where a walk starts, and the
@@ -198,13 +196,10 @@ impl MerkleHash {
     }
 }
 
-/// The display text: 64 lower-case hex digits.
+/// The display text: 64 lower-case hex digits, written as a [`Txid`]'s is.
 impl fmt::Display for MerkleHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0.iter().rev() {
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
+        fmt::Display::fmt(&self.as_txid(), f)
     }
 }
 
@@ -228,7 +223,8 @@ impl FromStr for MerkleHash {
 /// where that is meant.
 impl PartialEq<str> for MerkleHash {
     fn eq(&self, text: &str) -> bool {
-        Self::from_hex(text).is_ok_and(|other| other == *self)
+        // One reading of 64 hex digits for both 32-byte types.
+        self.as_txid() == *text
     }
 }
 

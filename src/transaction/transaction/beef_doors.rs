@@ -4,7 +4,7 @@
 use super::Transaction;
 use crate::primitives::SeededHashSet;
 use crate::transaction::beef::{Beef, BeefLinkLimits};
-use crate::transaction::beef_tx::{BeefTx, BEEF_V1, BEEF_V2};
+use crate::transaction::beef_tx::{BEEF_V1, BEEF_V2};
 use crate::transaction::{MerklePath, Txid};
 use crate::Result;
 
@@ -102,20 +102,10 @@ impl Transaction {
         // back a PARENT for such beefs: the wrong pick behind the
         // zanaadu#284 stored-BEEF corruption and a wrong-subject hazard for any
         // caller validating "the" transaction of an atomic submit.
-        let target = match txid {
-            Some(id) => id,
-            None => match parsed.atomic_txid {
-                Some(atomic) => atomic,
-                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
-                    crate::Error::TransactionError("No transactions in BEEF".to_string())
-                })?,
-            },
-        };
+        let target = parsed.subject_txid(txid)?;
         parsed
             .find_atomic_transaction_limited(target, limits)?
-            .ok_or_else(|| {
-                crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
-            })
+            .ok_or_else(|| Beef::subject_not_found(target))
     }
 
     /// Parses a transaction from Atomic BEEF format and links its input
@@ -183,21 +173,11 @@ impl Transaction {
     /// As [`from_beef`](Self::from_beef), but no bound: nothing is linked.
     pub fn from_beef_subject(beef: &[u8], txid: Option<Txid>) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;
-        let target = match txid {
-            Some(id) => id,
-            None => match parsed.atomic_txid {
-                Some(atomic) => atomic,
-                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
-                    crate::Error::TransactionError("No transactions in BEEF".to_string())
-                })?,
-            },
-        };
+        let target = parsed.subject_txid(txid)?;
         parsed
             .find_txid(target)
             .and_then(|b| b.tx().cloned())
-            .ok_or_else(|| {
-                crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
-            })
+            .ok_or_else(|| Beef::subject_not_found(target))
     }
 
     /// Serializes this transaction to BEEF format.

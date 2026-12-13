@@ -5,7 +5,8 @@
 1. Both `ls_identity` parsers decode a token lock-before alone, a lock-after token skipped;
    held by `tests/identity_lock_position_537.rs`.
 2. Both parsers run the reference's `parseEvidence` before they read an output; held by
-   `tests/identity_evidence_730.rs`.
+   `tests/identity_evidence_730.rs`. Its answers over cut, flipped and lengthened BEEFs stay
+   the ones pinned by count and digest; held by `src/identity/evidence_subject_1328_tests.rs`.
 3. Both parsers run the record checks the reference's discovery runs on a revelation token
    before they authenticate it; held by `tests/identity_certificate_record_553.rs`.
 4. On a looked-up record a resolve door shows a certifier's badge only when the record's
