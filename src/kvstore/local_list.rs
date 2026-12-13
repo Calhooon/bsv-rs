@@ -23,7 +23,12 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
                     include_tags: Some(true),
                     include_labels: None,
                     limit: query.limit,
-                    offset: query.skip.map(|skip| skip as i32),
+                    // A skip past the offset's range keeps its meaning (skip at
+                    // least that many) at `i32::MAX`; a wrapped value would be
+                    // negative, which the wallet reads as newest-first.
+                    offset: query
+                        .skip
+                        .map(|skip| i32::try_from(skip).unwrap_or(i32::MAX)),
                     seek_permission: None,
                 },
                 self.originator(),
