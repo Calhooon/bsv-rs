@@ -61,6 +61,46 @@ fn an_id_is_looked_for_in_its_prefix_bench_or_the_four_unprefixed_1183() {
     );
     // A bench name without the slash is no prefix.
     assert_eq!(only::candidates("wire_codecs/x").len(), 4);
+    // A row of `numbers` is looked for in the bench that holds its 1 MiB rows too, whose ids
+    // carry `numbers` as their prefix; a row of the large bench in that bench alone.
+    assert_eq!(
+        only::candidates("numbers/mul/engine/1048576"),
+        ["numbers", "numbers_mib"]
+    );
+    assert_eq!(
+        only::candidates("numbers_large/mul/engine/1048576"),
+        ["numbers_large"]
+    );
+}
+
+/// A 1 MiB row of `numbers` is found in the bench that holds it and run from there, after
+/// `numbers` where a row of each is named, whichever is named earlier.
+#[test]
+fn a_mib_row_of_numbers_is_run_from_its_own_bench_514() {
+    let mut inventory = inventory();
+    inventory.insert("numbers", vec!["numbers/mul/engine/65536".to_string()]);
+    inventory.insert(
+        "numbers_mib",
+        vec!["numbers/mul/engine/1048576".to_string()],
+    );
+    let mib = ids(&["numbers/mul/engine/1048576"]);
+    assert_eq!(
+        only::benches_for(&mib, &inventory).unwrap(),
+        ["numbers_mib"]
+    );
+    let both = ids(&[
+        "numbers/mul/engine/1048576",
+        "sha256",
+        "numbers/mul/engine/65536",
+    ]);
+    assert_eq!(
+        only::benches_for(&both, &inventory).unwrap(),
+        ["hash_bench", "numbers", "numbers_mib"]
+    );
+    // A base tree before the split lists the row in `numbers` itself.
+    inventory.insert("numbers_mib", Vec::new());
+    inventory.insert("numbers", vec!["numbers/mul/engine/1048576".to_string()]);
+    assert_eq!(only::benches_for(&mib, &inventory).unwrap(), ["numbers"]);
 }
 
 fn inventory() -> BTreeMap<&'static str, Vec<String>> {

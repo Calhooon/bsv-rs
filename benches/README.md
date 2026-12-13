@@ -34,6 +34,7 @@ broadcasters, trackers and fee policy); the table does not name it, so
 |---|---|---|
 | `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` | |
 | `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` | |
+| `numbers_mib` | `src/primitives/bignum*.rs`, `src/primitives/number/` | |
 | `beef_stream`, `beef_stream_memory`, `beef_payment`, `beef_link`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
 | `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |
 | `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use | |
@@ -47,22 +48,68 @@ module a target starts to name, changes this table in the same pull request;
 `tests/arch_speed_stage1_1345.rs` refuses a target with no row, a path that
 does not exist, and a top-level module of `src/` this section does not name.
 
+A row that names paths below a subtree, and no subtree, is narrower than the
+module bound by choice: `numbers_mib`. Its six rows time `BigNumber::mul` and
+`BigNumber::div` at 1 MiB and nothing else of the crate, and the code of those
+two is the files the row names: `BigNumber` with its arithmetic, its engine
+seam and the engine behind the seam under either setting of `a8-numbers`
+(`src/primitives/bignum*.rs`), and the number engine's modules
+(`src/primitives/number/`). A folder is written with its `/`; a file's name may
+hold `*` for any run of characters. `affected` names such a target for a change
+to measured code under those paths, or to the target's own sources, and for no
+other change: not for a change elsewhere under `primitives`, and not for a
+change it cannot place (an input of every build, `src/lib.rs`, a subtree this
+section does not mention), for which it prints every other target by name in
+place of `every target`. The reason is the cost: under the hosted counts the
+`numbers` job took 5.9 to 6.3 minutes a side before the six rows (run
+48948949745) and 27.5 to 39.0 minutes a side with them (runs 49017791204 and
+49036221657). A
+dispatch with no `benches` input and `narrow` off counts `numbers_mib` with
+every other target, so a release's counts (`RELEASING.md` step 4) read the six
+rows against the last release's, and `-f benches='numbers_mib'` counts it by
+name. What the narrowing gives up is stated, not hidden: a change of a build
+input or of a helper outside those files that moved a 1 MiB row alone is read
+at the next whole run, and the same operations' rows at 4 KiB, 64 KiB and
+256 KiB stay in `numbers`, counted for every change that reaches `primitives`.
+
 The table is read by `.github/scripts/speed_stage1.py affected <base> <head>`,
 which narrows a pull request's counts to the targets its change can reach: it
 keeps the changed paths under `src/` that hold measured code (no document, no
-test module or file a `#[cfg(test)]` declaration names, no hunk of comments or
-of an inline `#[cfg(test)]` module alone), maps each one's top-level subtree
+file the counts' build compiles out, no hunk of comments or of an inline
+module that build compiles out alone), maps each one's top-level subtree
 through this table as it stands at `<head>`, drops the targets the script
 excludes, and prints the list the workflow's `benches` input takes, `none`
 when no measured code changed or what changed lies wholly in the modules the
 paragraph above says no target reaches, or `every target` when a changed
 subtree is none of the table's and none of that paragraph's (`src/util/`,
-`src/error.rs`, `src/lib.rs`, or a module this section does not mention). A test file of `src/` is one every declaration of which is under
-`#[cfg(test)]`: a file declared plainly and again by a test module is measured,
-and adding or removing a `#[cfg(test)]` line is a measured change. Outside
+`src/error.rs`, `src/lib.rs`, or a module this section does not mention). The counts' build compiles a file out when every `mod` declaration that
+leads to it, followed from `src/lib.rs` down, stands under a `cfg` that build
+makes false: `#[cfg(test)]`, or `#[cfg(feature = "<f>")]` for a feature the
+counts do not turn on. The features they turn on are read from the manifest at
+each commit: the script's `FEATURES` (`wallet`), `default`, and every feature
+those name, so `a8-numbers`, `http` and `auth` are off. A change wholly inside
+such files reaches no target (`src/primitives/number/`, `src/script/spend/num_int.rs`
+and `src/primitives/bignum_engine_int.rs` while `a8-numbers` gates them); a
+change to such a file and to a compiled one maps as the compiled one does. A file declared under no such `cfg` and again under one
+(plainly and by a test module; under a feature and under its absence, as
+`src/primitives/bignum_engine.rs` is) is measured, adding or removing a `cfg` line is a
+measured change, and a `cfg` the script cannot decide (a target, a predicate
+over several lines) reads as compiled. The day a gate is lifted, or the counts
+or `default` gain the feature, the files map as their paths do, with no list
+to edit. The change that lifts the gate is not itself counted on `numbers_mib`
+by this rule (the engine's files are compiled out until it is merged, and the
+lines it changes, the `cfg` lines of `src/primitives/mod.rs` or `default` in
+the manifest, are outside the row's paths, so its narrowed run names every
+other target): whoever builds it dispatches its counts by hand with the target
+named (`-f benches='numbers_mib'`, or no `benches` input), and it is the change
+on which the script's tests that read the gate from the tree fail
+(`test_the_tree_s_number_engine_is_compiled_out_while_its_feature_gates_it` for
+a `cfg` line gone, `test_the_counts_do_not_turn_the_number_engine_s_feature_on`
+for a feature the counts gain), which is where the exclusion ends. Outside
 `src/`, a change to the manifest, the lock file, the build script, the
 toolchain file or cargo's configuration file (`.cargo/config.toml`,
-`.cargo/config`) reaches every target, and the equivalent-mutants record under
+`.cargo/config`) reaches every target but one whose row names paths, and the
+equivalent-mutants record under
 `.cargo/` (`mutants.toml`, `mutants.d/`), which no build reads, reaches none; a change to a
 bench target's own source (`benches/<target>.rs`) or to a file its source
 declares, to every depth (`benches/support/`, `benches/wire_codec/`, a file of
@@ -70,7 +117,8 @@ declares, to every depth (`benches/support/`, `benches/wire_codec/`, a file of
 a file the table's third column lists for a target, or to a file under a folder
 it lists (the wallet call recordings `wire_codec` reads when it runs), reaches
 that target; any other file under `benches/` but a document and
-`baseline.json` reaches every target, as the script cannot tell which target
+`baseline.json` reaches every target but one whose row names paths, as the
+script cannot tell which target
 reads it; any other path outside `src/` reaches none. The script's tests
 refuse a bench source that names a path of the tree in a string literal (a
 `CARGO_MANIFEST_DIR` join, an `include_str!`, a path it opens) the third
@@ -171,7 +219,8 @@ comparison prints the layout it read under its heading.
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
-| `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a square, a division and a remainder of operands of 1 KiB to 1 MiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
+| `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a square, a division and a remainder of operands of 1 KiB to 256 KiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
+| `numbers_mib` | The multiplication, the square and the division at 1 MiB, six rows of `numbers`' groups under their names (`numbers/{mul,sqr,divrem}/{oracle,engine}/1048576`); the timing tool runs it with `numbers`, the hosted counts on a whole run and on a change to `BigNumber`'s files alone ("The number rows" below) |
 | `numbers_large` | The same three operations at 1 to 16 MiB, and one 16 MiB `OP_MUL` through `Spend::validate`; not measured on a hosted runner ("The number rows" below) |
 | `wallet_http` | 1,000 `getHeight` calls, one after another, through `HttpWalletJson` against a local stub (#94); outside the comparison (below) |
 
@@ -726,8 +775,8 @@ cargo bench --features wallet --bench beef_payment
 
 ## The number rows (#514)
 
-`numbers` and `numbers_large` measure the script numbers' arithmetic, so that
-a later change to the number type has rows to stand on. They claim no speed:
+`numbers`, `numbers_mib` and `numbers_large` measure the script numbers'
+arithmetic, so that a later change to the number type has rows to stand on. They claim no speed:
 a speed change is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md) and
 decided there, A against B by the counts of `speed-stage1.yml`.
 
@@ -735,9 +784,9 @@ decided there, A against B by the counts of `speed-stage1.yml`.
 |---|---|
 | `numbers/small/{add,mul,div,numequal}/{4,8,9,16}` | `ScriptNum::from_bytes` of both operands, the `BigNumber` operation, `ScriptNum::to_bytes` of the result; operands of 4, 8, 9 and 16 bytes |
 | `numbers/spend_loop/{OP_ADD,OP_MUL,OP_DIV}/{8,9}` | One `Spend::validate` in the default mode at version 2 of `<a> <b>`, then `OP_2DUP <op> OP_DROP` 1,000 times, then `OP_2DROP OP_1`; the `Spend` is built outside the timing. Three opcodes by choice: `OP_SUB` and `OP_MOD` share `OP_ADD`'s and `OP_DIV`'s path |
-| `numbers/mul/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | `a * b`, `n` by `n` bytes |
-| `numbers/sqr/{oracle,engine}/{4096,65536,1048576}` | `a * a`, `n` bytes, the two operands equal and held apart, as `OP_DUP OP_MUL` leaves them (`BigNumber::mul`) |
-| `numbers/divrem/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone |
+| `numbers/mul/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | `a * b`, `n` by `n` bytes; the rows at 1048576 are the target `numbers_mib`'s |
+| `numbers/sqr/{oracle,engine}/{4096,65536,1048576}` | `a * a`, `n` bytes, the two operands equal and held apart, as `OP_DUP OP_MUL` leaves them (`BigNumber::mul`); the rows at 1048576 are the target `numbers_mib`'s |
+| `numbers/divrem/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone; the rows at 1048576 are the target `numbers_mib`'s |
 | `numbers/mod/{oracle,engine}/16384` | The truncated remainder of `2n` by `n` bytes (`BigNumber::mod_floor`, the `OP_MOD` rule) |
 | `numbers_large/mul/{oracle,engine}/{1048576,4194304,16777216}` | `a * b` at 1, 4 and 16 MiB |
 | `numbers_large/divrem/{oracle,engine}/{1048576,4194304,8388608}` | The quotient of `2n` by `n` bytes, `n` of 1, 4 and 8 MiB |
@@ -759,16 +808,23 @@ time `BigNumber`'s own methods; the interpreter's arithmetic is timed by the
 
 The rows of `mul`, `sqr` and `divrem` at 4096, 65536 and 1048576 bytes are the
 rows the hosted counts read a number engine on (`speed-stage1.yml` counts
-`numbers` and no row of `numbers_large`): 4 KiB and 64 KiB stand one each side
-of the transform multiply's crossover as the large form's design reads it
-(`docs/a8/design-514-large-form.md`, section 3.6), and 1 MiB is the bench's
-largest size. A `sqr` row's two operands are equal
+`numbers` and `numbers_mib` and no row of `numbers_large`): 4 KiB and 64 KiB
+stand one each side of the transform multiply's crossover as the large form's
+design reads it (`docs/a8/design-514-large-form.md`, section 3.6), and 1 MiB
+is the largest size the counts read. The six rows at 1 MiB are a bench target
+of their own, `numbers_mib` (`benches/numbers_mib.rs`), under the names they
+had in `numbers`: a row's id is its group, its side and its size, never its
+target's name, so the timing tool, a baseline entry and the counts'
+comparison of a release with the last one read each as the row it was. The
+timing tool runs `numbers_mib` wherever it runs `numbers` and skips it with
+`--skip numbers`; the counts read it as "Which benches reach which modules"
+says, on a whole run and on a change to `BigNumber`'s files. A `sqr` row's two operands are equal
 values in two buffers, so an engine that takes its square for equal operands
 is read on it and one that does not is read on a product.
 
 The rows of 1 KiB and more sample flat (one or more iterations a sample, each
-timed alone). The `numbers` rows below 1 MiB keep the tool's settings. Its
-1 MiB rows take ten samples of one or two iterations each, and the
+timed alone). The `numbers` rows keep the tool's settings. The
+`numbers_mib` rows take ten samples of one or two iterations each, and the
 `numbers_large` rows ten samples of one iteration each, set in the benches'
 groups (a group's setting takes precedence over the command line's); the tool
 holds those rows to ten samples and every other row to a hundred. The `numbers_large` operands run

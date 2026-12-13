@@ -968,8 +968,25 @@ fn map_refusals(readme: &str, manifest: &str, src: &std::path::Path) -> Vec<Stri
             ));
         }
     }
-    let exists =
-        |module: &str| src.join(module).is_dir() || src.join(format!("{module}.rs")).is_file();
+    // A name exists when `src/` holds its folder or its file; a file's name written with a `*`
+    // (a row that names paths below a subtree, `numbers_mib`'s) when a file of its folder
+    // matches it, the `*` any run of characters.
+    let exists = |module: &str| match module.rsplit_once('/') {
+        Some((folder, name)) if name.contains('*') => {
+            let (opens, ends) = name.split_once('*').unwrap_or((name, ""));
+            fs::read_dir(src.join(folder)).is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    let file = entry.file_name().to_string_lossy().into_owned();
+                    file.strip_suffix(".rs").is_some_and(|stem| {
+                        stem.len() >= opens.len() + ends.len()
+                            && stem.starts_with(opens)
+                            && stem.ends_with(ends)
+                    })
+                })
+            })
+        }
+        _ => src.join(module).is_dir() || src.join(format!("{module}.rs")).is_file(),
+    };
     for (names, subtrees) in &rows {
         for name in names {
             if !targets.iter().any(|t| t == name) {
@@ -1011,8 +1028,9 @@ fn map_refusals(readme: &str, manifest: &str, src: &std::path::Path) -> Vec<Stri
 }
 
 /// The bench map of `benches/README.md` is held to the tree (#1348): every bench target of
-/// `Cargo.toml` has one row, every path and subtree it names exists, and every top-level module of
-/// `src/` is named, a module no row names standing as unreached. Each is refused on a plant.
+/// `Cargo.toml` has one row, every path and subtree it names exists (a path below a subtree and a
+/// file's name written with a `*` among them), and every top-level module of `src/` is named, a
+/// module no row names standing as unreached. Each is refused on a plant.
 #[test]
 fn the_bench_map_names_every_target_and_every_module_1348() {
     let readme = fs::read_to_string(root().join("benches/README.md"))
@@ -1050,6 +1068,31 @@ fn the_bench_map_names_every_target_and_every_module_1348() {
             &src,
         ),
         "the subtree `wallets`",
+    );
+    // A row that names paths: a pattern no file matches, and a folder `src/` does not hold.
+    refused(
+        &map_refusals(
+            &readme.replacen(
+                "| `src/primitives/bignum*.rs`,",
+                "| `src/primitives/bigint*.rs`,",
+                1,
+            ),
+            &manifest,
+            &src,
+        ),
+        "the subtree `src/primitives/bigint*.rs`",
+    );
+    refused(
+        &map_refusals(
+            &readme.replacen(
+                ", `src/primitives/number/` |",
+                ", `src/primitives/numbers/` |",
+                1,
+            ),
+            &manifest,
+            &src,
+        ),
+        "the subtree `src/primitives/numbers/`",
     );
     refused(
         &map_refusals(

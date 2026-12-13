@@ -355,7 +355,7 @@ A bench added so that a later change has a row to claim is a measurement and
 no entry: it claims nothing, and its figures enter a cell only as an entry's A
 and B, measured by the rule above.
 
-`numbers` and `numbers_large` (#514;
+`numbers`, `numbers_mib` and `numbers_large` (#514;
 [benches/README.md](../benches/README.md), "The number rows") time the
 script numbers' arithmetic from 4 bytes to 16 MiB: one operation from its
 operands' bytes to its result's, a loop of opcodes through `Spend`, and a
@@ -368,12 +368,16 @@ feature and judges the rows by the same rule). `numbers_large` is not measured
 on a hosted runner; its rows are the quiet host's.
 
 `numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}` (#514) are the
-rows of `numbers` a count can hold above 256 KiB and the sizes a number
-engine's ladder needs read: the product, the square of two equal operands
+number rows a count can hold above 256 KiB and the sizes a number
+engine's ladder needs read (the six at 1 MiB a bench target of their own,
+`numbers_mib`, under those names: the counts read it on a whole run and on a
+change to `BigNumber`'s files, [benches/README.md](../benches/README.md),
+"Which benches reach which modules"): the product, the square of two equal operands
 (`OP_DUP OP_MUL`'s shape) and the quotient at 4 KiB and 64 KiB, one each side
 of the transform multiply's crossover as the large form's design reads it
 (`docs/a8/design-514-large-form.md`, section 3.6), and at 1 MiB. The counts build with fixed features, so they read an engine behind a
-feature only once it is the default; until then these rows are read with
+feature only once it is the default, and until then a change wholly in code
+that feature gates is narrowed to no target; until then these rows are read with
 `--measure --extra-features <feature>` on the quiet host, a confirmation and
 never a gate.
 

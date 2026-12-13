@@ -36,6 +36,11 @@ fn the_number_benches_name_the_rows_the_design_lists_514() {
         assert!(BENCHES.contains(&bench) && SKIPPABLE.contains(&bench));
         assert!(number_ids(bench).iter().all(|id| of_bench(id, bench)));
     }
+    // The bench of the 1 MiB rows is no bench of the inventory: its rows are rows of `numbers`.
+    assert!(!BENCHES.contains(&NUMBERS_MIB_BENCH) && !SKIPPABLE.contains(&NUMBERS_MIB_BENCH));
+    assert!(!number_ids("numbers")
+        .iter()
+        .any(|id| of_bench(id, NUMBERS_MIB_BENCH)));
     // The one bench's name is a prefix of the other's text, never of its ids.
     assert!(!number_ids(HOSTED_SKIP)
         .iter()
@@ -63,13 +68,16 @@ fn the_number_benches_name_the_rows_the_design_lists_514() {
     );
 }
 
-/// The bench's own text names what [`count_ids`] lists: a group for each operation, the sizes
-/// and the ten samples of a 1 MiB row. A fresh run holds the two together row by row
-/// ([`require_number_rows`]); this holds them where no bench is run.
+/// The two benches' own texts name what [`count_ids`] lists: a group for each operation in
+/// each, the sizes below 1 MiB in `numbers`, and 1 MiB with its ten samples in the bench of
+/// its own. A fresh run holds them together row by row ([`require_number_rows`]); this holds
+/// them where no bench is run.
 #[test]
 fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
     let bench = include_str!("../../../benches/numbers.rs");
+    let mib = include_str!("../../../benches/numbers_mib.rs");
     let once = |text: &str| assert_eq!(bench.matches(text).count(), 1, "{text}");
+    let once_mib = |text: &str| assert_eq!(mib.matches(text).count(), 1, "{text}");
     let mut ops: Vec<String> = count_ids()
         .iter()
         .map(|id| id.split('/').nth(1).unwrap().to_owned())
@@ -78,22 +86,25 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
     assert_eq!(ops, ["mul", "sqr", "divrem"]);
     for op in ops {
         once(&format!("flat(c, \"numbers/{op}\");"));
+        once_mib(&format!("flat(c, \"numbers/{op}\");"));
     }
+    // The bench of the 1 MiB rows holds those three groups and no other.
+    assert_eq!(mib.matches("flat(c, \"").count(), 3);
     assert_eq!(COUNT_SIZES, [4096, 65_536, 1 << 20]);
-    once("const COUNTED: [usize; 3] = [4096, 65_536, MIB];");
-    once("const MIB: usize = 1 << 20;");
-    once(&format!("const MIB_SAMPLES: usize = {LARGE_SAMPLES};"));
-    once("    if n >= MIB {\n        group.sample_size(MIB_SAMPLES);\n    }");
+    // `numbers` reads the two sizes below 1 MiB at the tool's samples: it names no 1 MiB and
+    // sets no sample count.
+    once("const COUNTED: [usize; 2] = [4096, 65_536];");
+    assert!(!bench.contains("1 << 20") && !bench.contains("sample_size"));
+    // The bench of its own reads 1 MiB alone, ten samples a row, set in each group.
+    once_mib("const MIB: usize = 1 << 20;");
+    once_mib(&format!("const MIB_SAMPLES: usize = {LARGE_SAMPLES};"));
+    once_mib("    group.sample_size(MIB_SAMPLES);");
+    once_mib("    let n = MIB;");
     // The square reads the counts' sizes alone; the product and the quotient those and the
-    // medium ones; each row's samples are set before it.
-    once("    for n in COUNTED {\n        samples(&mut group, n);");
-    assert_eq!(
-        bench
-            .matches("    for n in pair_sizes() {\n        samples(&mut group, n);")
-            .count(),
-        2
-    );
-    once("    let mut sizes = [MEDIUM, COUNTED].concat();");
+    // medium ones.
+    once("    for n in COUNTED {\n");
+    assert_eq!(bench.matches("    for n in pair_sizes() {\n").count(), 2);
+    once("    let mut sizes = [&MEDIUM[..], &COUNTED[..]].concat();");
     once("const MEDIUM: [usize; 3] = [1024, 16_384, 262_144];");
     // Each of the three groups names an `oracle` and an `engine` row, and so does `mod`.
     for side in ["oracle", "engine"] {
@@ -102,6 +113,12 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
                 .matches(&format!("BenchmarkId::new(\"{side}\", n)"))
                 .count(),
             4,
+            "{side}"
+        );
+        assert_eq!(
+            mib.matches(&format!("BenchmarkId::new(\"{side}\", n)"))
+                .count(),
+            3,
             "{side}"
         );
     }
@@ -114,7 +131,6 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
 /// measures, and fails here.
 const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
     for n in COUNTED {
-        samples(&mut group, n);
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
             bench.iter(|| black_box(black_box(&a) * black_box(&b)))
@@ -127,17 +143,39 @@ const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
     group.finish();
 "#;
 
-/// The square row times two buffers that hold one value: [`SQUARE_GROUP`] is the bench's
-/// `sqr` group, from its opening line to its `group.finish();`.
+/// The same group of the bench of the 1 MiB rows, exactly as it stands: the same shape at the
+/// one size.
+const SQUARE_GROUP_MIB: &str = r#"    let mut group = flat(c, "numbers/sqr");
+    let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
+    group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+        bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+    });
+    let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
+    group.bench_function(BenchmarkId::new("engine", n), |bench| {
+        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+    });
+    group.finish();
+"#;
+
+/// The square row times two buffers that hold one value: [`SQUARE_GROUP`] is the `sqr` group
+/// of `numbers`, from its opening line to its `group.finish();`, and [`SQUARE_GROUP_MIB`] that
+/// of the bench of the 1 MiB rows.
 #[test]
 fn the_square_row_times_two_buffers_of_one_value_514() {
-    let bench = include_str!("../../../benches/numbers.rs");
-    let open = "    let mut group = flat(c, \"numbers/sqr\");\n";
-    assert_eq!(bench.matches(open).count(), 1);
-    let start = bench.find(open).unwrap();
-    let close = "    group.finish();\n";
-    let end = start + bench[start..].find(close).unwrap() + close.len();
-    assert_eq!(&bench[start..end], SQUARE_GROUP);
+    for (bench, group) in [
+        (include_str!("../../../benches/numbers.rs"), SQUARE_GROUP),
+        (
+            include_str!("../../../benches/numbers_mib.rs"),
+            SQUARE_GROUP_MIB,
+        ),
+    ] {
+        let open = "    let mut group = flat(c, \"numbers/sqr\");\n";
+        assert_eq!(bench.matches(open).count(), 1);
+        let start = bench.find(open).unwrap();
+        let close = "    group.finish();\n";
+        let end = start + bench[start..].find(close).unwrap() + close.len();
+        assert_eq!(&bench[start..end], group);
+    }
 }
 
 /// `run` less the rows `numbers` gained after its opening rows: an entry recorded before them.

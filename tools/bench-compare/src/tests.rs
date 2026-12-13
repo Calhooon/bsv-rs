@@ -367,9 +367,24 @@ fn a_base_tree_lacking_a_bench_is_measured_without_it_1107() {
     // The memory bench runs with `beef_stream` (#91): the head is handed it after the nine,
     // a base tree only where it has the file, and no tree where `beef_stream` is skipped.
     assert!(!base.contains(&MEMORY_BENCH));
+    // The 1 MiB number rows' bench runs with `numbers` the same way: the head is handed it
+    // after the eleven, a base tree only where it has the file (one without holds those rows
+    // in `numbers` itself), and no tree where `numbers` is skipped.
+    assert!(!base.contains(&NUMBERS_MIB_BENCH));
     let mut head = BENCHES.to_vec();
+    head.push(NUMBERS_MIB_BENCH);
     head.push(MEMORY_BENCH);
     assert_eq!(bench_targets(&tree, &[], true).unwrap(), head);
+    let no_numbers = bench_targets(&tree, &["numbers".to_string()], true).unwrap();
+    assert!(!no_numbers.contains(&NUMBERS_MIB_BENCH) && !no_numbers.contains(&"numbers"));
+    assert!(no_numbers.contains(&HOSTED_SKIP));
+    fs::write(benches.join(format!("{NUMBERS_MIB_BENCH}.rs")), "").unwrap();
+    assert!(bench_targets(&tree, &[], false)
+        .unwrap()
+        .contains(&NUMBERS_MIB_BENCH));
+    assert!(!bench_targets(&tree, &["numbers".to_string()], false)
+        .unwrap()
+        .contains(&NUMBERS_MIB_BENCH));
     let without = bench_targets(&tree, &["beef_stream".to_string()], true).unwrap();
     assert!(!without.contains(&MEMORY_BENCH) && !without.contains(&"beef_stream"));
     fs::write(benches.join(format!("{MEMORY_BENCH}.rs")), "").unwrap();

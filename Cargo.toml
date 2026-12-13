@@ -370,6 +370,14 @@ name = "numbers"
 harness = false
 required-features = ["script"]
 
+# The number rows of #514 at 1 MiB, the six of `numbers`' groups: a target of their own, which
+# the hosted counts read on a whole run and on a change to `BigNumber`'s files alone
+# (benches/README.md, "Which benches reach which modules").
+[[bench]]
+name = "numbers_mib"
+harness = false
+required-features = ["primitives"]
+
 # The number rows of #514 at #378's sizes (1 to 16 MiB); skipped on hosted runners
 # (`--skip numbers_large`, benches/README.md).
 [[bench]]
