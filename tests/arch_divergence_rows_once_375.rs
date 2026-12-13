@@ -18,9 +18,10 @@
 //! fails too, so a family that loses a row, gains a twin or changes its
 //! opening is read again. Not seen, stated: two rows of one matter whose
 //! openings and titles both differ; such a pair is a reader's matter. The
-//! root guide keeps a pointer to the list and no row: a rebase of a change
-//! older than the list's page can put a row back there, where no reader of the
-//! page would see it.
+//! root guide names the list and holds no row of it (no line opening with a
+//! row's opening [`PREFIX_CHARS`] characters): a rebase of a change older than
+//! the list's page can put a row back there, where no reader of the page would
+//! see it.
 //!
 //! The same merges double a row of a guide's Files table. Every guide the
 //! repository carries (each `CLAUDE.md` at the root and under `src/`,
@@ -36,12 +37,13 @@
 //! bare name), and a table whose header opens otherwise, where a repeated
 //! first cell can be the table's shape (one row per pair of two columns).
 //!
-//! The same merges double a list row of a guide, a line of the root
-//! guide's Features block and an entry of a released changelog section. Every
+//! The same merges double a list row of a guide, a line of a Features block
+//! and an entry of a released changelog section. Every
 //! guide is read once more: inside one section no two list rows
 //! carry one bold title, and no two rows without a bold title share their
-//! opening [`PREFIX_CHARS`] characters. In the root guide's Features block no
-//! two lines open with one feature's name. In `CHANGELOG.md` no two entries of
+//! opening [`PREFIX_CHARS`] characters. The root guide holds no Features block
+//! since #1330 (the manifest's `[features]` table is the list), and in a
+//! Features block no two lines open with one feature's name. In `CHANGELOG.md` no two entries of
 //! one `## ` section are one heading and one body. Seven rows stood twice that
 //! way (five of the transaction guide, one of the tests' guide, one line of
 //! the Features block), each beside a plain earlier wording of itself, and
@@ -170,25 +172,25 @@ fn no_row_of_the_divergence_list_stands_twice_375() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
-/// The heading the root guide keeps its pointer to the list under.
-const POINTER_HEADING: &str = "## Known cross-SDK divergences (keep this list honest)";
-
-/// What is wrong with the pointer of the root guide `guide`: no section under
-/// [`POINTER_HEADING`], one that does not name [`LIST`], or one holding a row.
-fn pointer_faults(guide: &str) -> Vec<String> {
-    let Some((_, section)) = guide.split_once(POINTER_HEADING) else {
-        return vec![format!("the root guide has no `{POINTER_HEADING}`")];
-    };
-    let section = section.split("\n## ").next().unwrap_or(section);
+/// What is wrong with the root guide `guide` against the list `list`: the
+/// list not named in a code span, or a line of the guide that opens with a
+/// row's opening [`PREFIX_CHARS`] characters (a row put back).
+fn pointer_faults(guide: &str, list: &str) -> Vec<String> {
     let mut faults = Vec::new();
-    if !section.contains(&format!("`{LIST}`")) {
-        faults.push(format!("the root guide's pointer does not name {LIST}"));
+    if !guide.contains(&format!("`{LIST}`")) {
+        faults.push(format!("the root guide does not name {LIST}"));
     }
-    for row in rows(section) {
-        let opening: String = row.chars().take(PREFIX_CHARS).collect();
-        faults.push(format!(
-            "{opening:?} is in the root guide: its place is {LIST}"
-        ));
+    let openings: std::collections::BTreeSet<String> = rows(list)
+        .into_iter()
+        .map(|row| row.chars().take(PREFIX_CHARS).collect())
+        .collect();
+    for line in guide.lines().map(str::trim_start) {
+        let opening: String = line.chars().take(PREFIX_CHARS).collect();
+        if line.starts_with("- ") && openings.contains(&opening) {
+            faults.push(format!(
+                "{opening:?} is in the root guide: its place is {LIST}"
+            ));
+        }
     }
     faults
 }
@@ -196,13 +198,19 @@ fn pointer_faults(guide: &str) -> Vec<String> {
 #[test]
 fn the_root_guide_names_the_list_and_holds_no_row_of_it_375() {
     let guide = read("CLAUDE.md");
-    assert_eq!(pointer_faults(&guide), Vec::<String>::new());
     let list = divergence_list();
-    let row = rows(&list)[0];
-    let back = guide.replacen(POINTER_HEADING, &format!("{POINTER_HEADING}\n\n{row}"), 1);
-    let found = pointer_faults(&back);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("its place is"), "{found:?}");
+    assert_eq!(pointer_faults(&guide, &list), Vec::<String>::new());
+    for row in [rows(&list)[0], *rows(&list).last().expect("a row")] {
+        let back = format!("{guide}\n{row}\n");
+        let found = pointer_faults(&back, &list);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("its place is"), "{found:?}");
+    }
+    let unnamed = guide.replace(&format!("`{LIST}`"), "the list");
+    assert_eq!(
+        pointer_faults(&unnamed, &list),
+        vec![format!("the root guide does not name {LIST}")]
+    );
 }
 
 #[test]
@@ -393,16 +401,27 @@ fn a_row_written_twice_in_the_layout_or_contracts_page_is_refused_375() {
     assert_eq!(found.len(), 1, "{found:?}");
 }
 
+/// A guide's Files table and list rows as the older form wrote them, the
+/// plants' text (a guide's own may be cut to its rules, #1330).
+const OLDER_GUIDE: &str = "# A module\n\n\
+- One reader: the whole reader is a mode of the streaming reader, the elements collected into the value in one pass, each level sorted by offset as it is read.\n\
+- **Root check**: `new` and `new_unchecked` check every leaf's root with one walker that indexes each level by offset and computes each node once, shared across the walks.\n\n\
+## Files\n\n| File | Purpose |\n|---|---|\n\
+| `tx.rs` | The transaction |\n\
+| `tx_json.rs` | JSON serialization and deserialization matching the Go SDK's forms |\n";
+
 #[test]
 fn a_files_row_written_twice_is_refused_even_past_a_blank_line_375() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/transaction/CLAUDE.md");
-    let guide = std::fs::read_to_string(path).expect("the transaction guide reads");
-    let row = guide
+    assert_eq!(
+        files_table_faults("sample", OLDER_GUIDE),
+        Vec::<String>::new()
+    );
+    let row = OLDER_GUIDE
         .lines()
         .find(|l| l.starts_with("| `tx_json.rs` |"))
-        .expect("the guide's Files table names tx_json.rs");
-    let twice = guide.replacen(row, &format!("{row}\n\n{row}"), 1);
-    let found = files_table_faults("src/transaction/CLAUDE.md", &twice);
+        .expect("the sample's Files table names tx_json.rs");
+    let twice = OLDER_GUIDE.replacen(row, &format!("{row}\n\n{row}"), 1);
+    let found = files_table_faults("sample", &twice);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("`tx_json.rs`"), "{found:?}");
 }
@@ -486,12 +505,9 @@ fn no_list_row_of_a_guide_stands_twice_in_one_section() {
 
 #[test]
 fn a_list_row_kept_beside_its_earlier_wording_is_refused() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/transaction/CLAUDE.md");
-    let guide = std::fs::read_to_string(path).expect("the transaction guide reads");
-    for opening in [
-        "- One reader (bsv-rs#86): ",
-        "- **MerklePath root check**: ",
-    ] {
+    let guide = OLDER_GUIDE;
+    assert_eq!(list_row_faults("sample", guide), Vec::<String>::new());
+    for opening in ["- One reader: ", "- **Root check**: "] {
         let row = guide
             .lines()
             .find(|l| l.starts_with(opening))
@@ -503,7 +519,7 @@ fn a_list_row_kept_beside_its_earlier_wording_is_refused() {
         assert!(cut > PREFIX_CHARS, "{opening}");
         let earlier = format!("{} in an earlier wording.", &row[..cut]);
         let twice = guide.replacen(row, &format!("{earlier}\n{row}"), 1);
-        let found = list_row_faults("src/transaction/CLAUDE.md", &twice);
+        let found = list_row_faults("sample", &twice);
         assert_eq!(found.len(), 1, "{found:?}");
     }
     let apart = "## A\n\n- **Batch**: one\n\n## B\n\n- **Batch**: another section\n\n\
@@ -511,16 +527,17 @@ fn a_list_row_kept_beside_its_earlier_wording_is_refused() {
     assert_eq!(list_row_faults("sample", apart), Vec::<String>::new());
 }
 
-/// The heading of the root guide's Features section.
+/// The heading of a Features section.
 const FEATURES_HEADING: &str = "\n## Features\n";
 
 /// The lines of the Features block of `guide` (the fenced block under
 /// [`FEATURES_HEADING`]) that open with one feature's name (the text before
-/// the leading ` = ` of the line), one line a fault.
+/// the leading ` = ` of the line), one line a fault; none where `guide` holds
+/// no such section.
 fn feature_line_faults(guide: &str) -> Vec<String> {
-    let at = guide
-        .find(FEATURES_HEADING)
-        .expect("the root guide has its Features section");
+    let Some(at) = guide.find(FEATURES_HEADING) else {
+        return Vec::new();
+    };
     let section = &guide[at + FEATURES_HEADING.len()..];
     let section = section.split("\n## ").next().unwrap_or(section);
     let block = section.split("```").nth(1).unwrap_or_default();
@@ -538,21 +555,26 @@ fn feature_line_faults(guide: &str) -> Vec<String> {
         .collect()
 }
 
+/// A Features block as the root guide held one until #1330.
+const FEATURES_SAMPLE: &str = "# T\n\n## Features\n\n```toml\n\
+default = [\"primitives\", \"script\"]\n\
+tracing = [\"dep:tracing\"]                 # opt-in, NOT in `full`\n\
+internal-test-doors = [\"transaction\"]    # no part of the API\n```\n\n## Next\n";
+
 #[test]
 fn no_feature_line_of_the_root_guide_stands_twice() {
     let guide = read("CLAUDE.md");
     assert!(
-        guide.contains("\ninternal-test-doors = ") && guide.contains("\ndefault = "),
-        "the Features block is found"
+        !guide.contains(FEATURES_HEADING) && !guide.contains("\ninternal-test-doors = "),
+        "the root guide holds a Features block again: the manifest's `[features]` is the list"
     );
-    let found = feature_line_faults(&guide);
-    assert!(found.is_empty(), "{}", found.join("\n"));
-    let line = guide
+    assert!(feature_line_faults(FEATURES_SAMPLE).is_empty());
+    let line = FEATURES_SAMPLE
         .lines()
         .find(|l| l.starts_with("tracing = "))
         .expect("the block names the tracing feature");
     let earlier = "tracing = [\"dep:tracing\"]   # an earlier wording";
-    let twice = guide.replacen(line, &format!("{line}\n{earlier}"), 1);
+    let twice = FEATURES_SAMPLE.replacen(line, &format!("{line}\n{earlier}"), 1);
     let found = feature_line_faults(&twice);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("`tracing = `"), "{found:?}");

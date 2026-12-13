@@ -5,7 +5,7 @@
 //! and its harness reads an input an engine does not judge (bsv-rs before
 //! Genesis) as `undecided`, apart from both (`docs/DESIGN.md:140-150`); this
 //! crate carries that refusal as a typed cause whose text is the embedder's
-//! only diagnostic (`CLAUDE.md`: a decline an embedder never reads as
+//! only diagnostic (`docs/CONTRACTS.md`: a decline an embedder never reads as
 //! invalid). Seven of the eight sentences are the ones the crate's witnesses
 //! pin through the verifiers (`tests/beef_not_judged_452.rs`,
 //! `tests/transaction_work_budget_519.rs`,

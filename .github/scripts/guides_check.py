@@ -4,8 +4,9 @@
 A guide is a `CLAUDE.md` anywhere in the repository, and four pages that name files and
 items as a guide does are read as one: the list of cross-SDK divergences
 (`docs/DIVERGENCES.md`), the layout of the tree (`docs/LAYOUT.md`) and the contracts
-(`docs/CONTRACTS.md`), the last two holding what the root guide carried, and the glossary of
-the terms the guides keep (`docs/GLOSSARY.md`, #1330). So are the script
+(`docs/CONTRACTS.md`) and the rules of a change (`docs/RULES.md`), the last three holding what
+the root guide carried, and the glossary of the terms the guides keep (`docs/GLOSSARY.md`,
+#1330). So are the script
 tests' rows (`tests/script_rows/<stem>.md`, #1330), paragraphs the tests' guide held. Its
 prose is for a person to read; three kinds of fact in it can be checked by a machine, and
 this script checks them:
@@ -34,8 +35,22 @@ this script checks them:
    guide stated would move with every change to the file it names. A figure in a guide's
    prose is outside this check.
 
-`ELSEWHERE` is held too: an entry no guide names any more is a fault, so the list only
-holds what a guide still says.
+4. The rules form (#1330). A guide below the root that opens with the line `# Rules` is its
+   rules alone: beside blank lines it holds `## ` headings that group the rules, numbered
+   rules (`1. ...`, with their indented continuation lines) and at most one line opening
+   `Reference:` that names the reference files that decide. A table line, a fenced block, an
+   issue or pull request number (`#` and digits, `bsv-rs#`, the word `PR`), a count of lines
+   and any other line are refused. Each rule names, in a code span, a file of the tree that
+   holds a test (`TEST_FILE`: a test under `tests/`, a `src/**/*_tests.rs` file, a
+   `.github/scripts/test_*.py` script, a test under `tools/*/tests/`, a fuzz target), or says
+   `no test:` and why. The guide is at most `RULES_CEILING` bytes. The checks above run on it
+   as on any guide. A guide in the older form keeps those checks alone until every guide
+   below the root has taken the rules form.
+
+`ELSEWHERE` is held too: an entry no guide names any more is a fault, so the list only holds
+what a guide still says. While a guide in the rules form and a guide in the older form both
+stand, no entry is refused for being unnamed: a cut guide may drop the only span an entry was
+kept for, and the cut that drops it shares no file with the script.
 
 The script writes nothing: it prints every fault it finds and exits 1 if there is one
 (`--check`, the form CI runs, reads the same). `test_guides_check.py` holds each check red on
@@ -65,7 +80,9 @@ LAYOUT = "docs/LAYOUT.md"
 CONTRACTS = "docs/CONTRACTS.md"
 # The glossary of the terms the guides keep (#1330): it names files and items as a guide does.
 GLOSSARY = "docs/GLOSSARY.md"
-PAGES = (DIVERGENCES, LAYOUT, CONTRACTS, GLOSSARY)
+# The rules of a change, which hold what the root guide's rule 7 carried (#1330).
+RULES = "docs/RULES.md"
+PAGES = (DIVERGENCES, LAYOUT, CONTRACTS, RULES, GLOSSARY)
 # The rows of the tests that are no Rust binary (`tests/script_rows/<stem>.md`, #1330), each
 # a paragraph that stood in the tests' guide until it moved to a file of its own: read as a
 # guide is, so a name it states is held as it was there.
@@ -192,6 +209,21 @@ LINE_REF = re.compile(r"(?::\d[\d,\-]*)+$")
 # A count of lines a cell states: `357 lines`, `(~133 lines)`, `1,348 lines`.
 LINE_COUNT = re.compile(r"(?<![\w.,])[~<]?\d[\d,]*\s+lines\b")
 SIZE = "a guide names files and items, never their size"
+# The rules form (#1330): its first line, its ceiling in bytes, and what it may hold.
+RULES_HEADING = "# Rules"
+RULES_CEILING = 6 * 1024
+RULE = re.compile(r"^\d+\. \S")
+REFERENCE = "Reference:"
+# An issue or pull request number: `#843`, `bsv-rs#86`, the word `PR` or `PRs`.
+ISSUE = re.compile(r"(?<![\w&])#\d|bsv-rs#|\bPRs?\b")
+NO_TEST = re.compile(r"no test:\s*\S")
+# A file that holds a test: a test binary or a test file under `tests/`, a `src/**/*_tests.rs`
+# file, a script test, a test of a tool's own crate, a fuzz target.
+TEST_FILE = re.compile(r"^(?:tests/(?!support/|arch_support/|common/)[A-Za-z0-9_/]+\.rs"
+                       r"|src/[A-Za-z0-9_/]+_tests\.rs"
+                       r"|\.github/scripts/test_[a-z0-9_]+\.py"
+                       r"|tools/[A-Za-z0-9_\-]+/tests/[A-Za-z0-9_/]+\.rs"
+                       r"|fuzz/fuzz_targets/[A-Za-z0-9_]+\.rs)$")
 
 
 def walk(root):
@@ -332,6 +364,8 @@ def check_guide(tree, guide, used, elsewhere, text=None):
     faults = []
     if text is None:
         text = (tree.root / guide).read_text()
+    if is_rules_form(guide, text):
+        faults.extend(rules_form_faults(tree, guide, text))
     fenced = False
     section = None
     in_table = False
@@ -374,6 +408,89 @@ def check_guide(tree, guide, used, elsewhere, text=None):
     return faults
 
 
+def is_rules_form(guide, text):
+    """A guide below the root whose first line is `# Rules` (#1330)."""
+    return guide.name == GUIDE and guide.as_posix() != GUIDE \
+        and text.split("\n", 1)[0].rstrip() == RULES_HEADING
+
+
+# What marks a file as holding a test: a Rust test, a proptest block, a fuzz target, a Python
+# test case.
+TEST_MARK = re.compile(r"#\[(?:tokio::)?test\b|\bproptest!|\bfuzz_target!|^\s*def test_", re.M)
+
+
+def holds_a_test(tree, path):
+    """`path` (a file of the tree) is a test file by its place and holds a test."""
+    if not TEST_FILE.match(path) or path not in tree.file_set:
+        return False
+    return bool(TEST_MARK.search((tree.root / path).read_text(errors="replace")))
+
+
+def rules_form_faults(tree, guide, text):
+    """The faults of a guide in the rules form as `(line number, message)` (#1330)."""
+    faults = []
+    size = len(text.encode())
+    if size > RULES_CEILING:
+        faults.append((1, f"{size} bytes, over the rules form's ceiling of {RULES_CEILING}: "
+                          f"a rule a test can hold is that test"))
+    rules = []  # each [first line number, its text]
+    references = 0
+    fenced = False
+    for number, line in enumerate(text.split("\n"), 1):
+        stripped = line.strip()
+        if FENCE.match(line):
+            fenced = not fenced
+            faults.append((number, "a fenced block: the rules form holds rules alone"))
+            continue
+        if number == 1 or not stripped:
+            continue
+        if fenced:
+            continue
+        if ISSUE.search(line):
+            faults.append((number, "an issue or pull request number: history is the changelog's"))
+        if LINE_COUNT.search(line):
+            faults.append((number, f"a count of lines: {SIZE}"))
+        if stripped.startswith("|"):
+            faults.append((number, "a table line: the rules form holds rules alone"))
+            continue
+        if line.startswith("## "):
+            rules.append(None)
+            continue
+        if RULE.match(line):
+            rules.append([number, line])
+            continue
+        if line.startswith(REFERENCE):
+            references += 1
+            if references > 1:
+                faults.append((number, f"a second `{REFERENCE}` line: one names every reference"))
+            rules.append(None)
+            continue
+        if line[:1].isspace() and rules and rules[-1] is not None:
+            rules[-1][1] += "\n" + line
+            continue
+        faults.append((number, "a line that is no rule, no `## ` heading and no "
+                               f"`{REFERENCE}` line: the rules form holds rules alone"))
+    for rule in (r for r in rules if r is not None):
+        number, body = rule
+        named = []
+        for span in spans(body):
+            bare = LINE_REF.sub("", span)
+            if is_path(bare):
+                found = tree.resolve(guide, None, bare)
+                if found and holds_a_test(tree, found):
+                    named.append(found)
+        if not named and not NO_TEST.search(body):
+            faults.append((number, "a rule that names no test file of the tree (in a code span) "
+                                   "and says no `no test:` with why"))
+    return faults
+
+
+def old_form_guides(tree):
+    """The guides below the root still in the older form."""
+    return [g for g in tree.guides() if g.name == GUIDE and g.as_posix() != GUIDE
+            and not is_rules_form(g, (tree.root / g).read_text())]
+
+
 def run(root, elsewhere=None):
     """Every fault of every guide under `root`, as `path:line: message`; `elsewhere` the
     spans no guide's fact is (`ELSEWHERE` by default), each of which a guide must still name."""
@@ -383,6 +500,9 @@ def run(root, elsewhere=None):
     for guide in tree.guides():
         found = check_guide(tree, guide, used, elsewhere)
         faults.extend(f"{guide.as_posix()}:{number}: {message}" for number, message in found)
+    if old_form_guides(tree) and any(is_rules_form(g, (tree.root / g).read_text())
+                                     for g in tree.guides()):
+        return faults
     for span in sorted(set(elsewhere) - used):
         faults.append(f"guides_check.py: ELSEWHERE lists `{span}`, which no guide names: remove it")
     return faults

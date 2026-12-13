@@ -5,12 +5,14 @@
 //! states a line count); this test holds the guides as a set:
 //!
 //! - every guide and each document of `PAGES` (`docs/ARCHITECTURE.md`, the list of cross-SDK
-//!   divergences `docs/DIVERGENCES.md`, the two pages that hold what the root guide
-//!   carried, `docs/LAYOUT.md` and `docs/CONTRACTS.md`, and the glossary of the guides' terms,
-//!   `docs/GLOSSARY.md`) is within its ceiling in bytes: `GUIDE_CEILING` for each, or the ceiling of
-//!   its row in `LARGER` with the reason it is larger. A row's ceiling stands at most `SLACK`
-//!   above its file, and a row whose file is within `GUIDE_CEILING` fails, so a row falls
-//!   with its file;
+//!   divergences `docs/DIVERGENCES.md`, the pages that hold what the root guide carried,
+//!   `docs/LAYOUT.md`, `docs/CONTRACTS.md` and `docs/RULES.md`, and the glossary of the guides'
+//!   terms, `docs/GLOSSARY.md`) is within its ceiling in bytes: `ROOT_CEILING` for the root
+//!   guide, `RULES_CEILING` for a guide below the root in the rules form (its first line
+//!   `# Rules`, #1330; the script's ceiling of that form, held equal), `GUIDE_CEILING` for each
+//!   other, or the ceiling of its row in `LARGER` with the reason it is larger. A row's ceiling
+//!   stands at most `SLACK` above its file, and a row whose file is within `GUIDE_CEILING`
+//!   fails, so a row falls with its file; a row naming a guide in the rules form is not read;
 //! - the pages `.github/scripts/guides_check.py` reads as guides (its `PAGES`) are this test's
 //!   `PAGES` less `docs/ARCHITECTURE.md`, so a page added to or dropped from one list and not
 //!   the other fails, naming it (#1330);
@@ -21,8 +23,8 @@
 //!   `src/lib.rs` does not declare, fails);
 //! - every module guide stands in the reading order, after the guides of the modules it may
 //!   use, as `ORDER` in `tests/arch_module_graph_1331.rs` gives them;
-//! - every other guide is named, by a code span holding its path, by the nearest guide in a
-//!   folder above it, or by the reading order when that guide is the root's.
+//! - every guide whose nearest guide above it is the root's stands in the reading order; a
+//!   deeper guide is found by its folder (#1330), so deleting one asks no edit of another.
 //!
 //! The guides are the repository's own: the files git lists for the checkout (a host's own
 //! ignore file not read), or where git does not list them a walk that leaves out a folder
@@ -30,8 +32,8 @@
 //! checks out inside the tree is not read.
 //!
 //! What it does not see, stated: whether a guide's words are true (the script holds its
-//! names, a reader the rest), and the size of a document that is neither a guide nor
-//! one of `PAGES`.
+//! names and the rules form's shape, a reader the rest), and the size of a document that is
+//! neither a guide nor one of `PAGES`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "arch_support/rules.rs"]
@@ -47,15 +49,16 @@ const ROOT_GUIDE: &str = "CLAUDE.md";
 const ARCHITECTURE: &str = "docs/ARCHITECTURE.md";
 const DIVERGENCES: &str = "docs/DIVERGENCES.md";
 /// The documents held to a ceiling beside the guides: the picture of the crate, the list of
-/// cross-SDK divergences, the layout of the tree and the contracts, the two pages that hold
-/// what the root guide carried under `## Layout` and `## The contracts`, and the glossary of
-/// the terms the guides keep (#1330).
-const PAGES: [&str; 5] = [
+/// cross-SDK divergences, the layout of the tree and the contracts, the pages that hold what
+/// the root guide carried (the layout, the contracts and the rules of a change with what CI
+/// runs), and the glossary of the terms the guides keep (#1330).
+const PAGES: [&str; 6] = [
     ARCHITECTURE,
     DIVERGENCES,
     "docs/LAYOUT.md",
     "docs/CONTRACTS.md",
     "docs/GLOSSARY.md",
+    "docs/RULES.md",
 ];
 const LIB: &str = "src/lib.rs";
 const MODULE_GRAPH: &str = "tests/arch_module_graph_1331.rs";
@@ -64,6 +67,16 @@ const READING_ORDER: &str = "## Reading order";
 /// The ceiling of every guide and of each document of `PAGES`, in bytes, but a row of
 /// `LARGER`.
 const GUIDE_CEILING: usize = 80 * 1024;
+
+/// The ceiling of the root guide, in bytes: what every task needs (#1330).
+const ROOT_CEILING: usize = 16 * 1024;
+
+/// The first line of a guide below the root in the rules form (#1330).
+const RULES_HEADING: &str = "# Rules";
+
+/// The ceiling of a guide in the rules form, in bytes: the script's `RULES_CEILING`, held
+/// equal by `the_rules_forms_ceiling_is_the_scripts_1330`.
+const RULES_CEILING: usize = 6 * 1024;
 
 /// How far a row's ceiling may stand above its file, in bytes: a file that shrinks lowers
 /// its row.
@@ -226,23 +239,51 @@ fn walked_files(base: &Path) -> Vec<String> {
     out
 }
 
-/// The faults of the documents' sizes: `sizes` each `(path, bytes)`.
-fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> Vec<String> {
+/// Whether `text`, the text of the guide at `path`, is in the rules form: a guide below the
+/// root whose first line is `# Rules` (#1330), the script's `is_rules_form`.
+fn is_rules_form(path: &str, text: &str) -> bool {
+    path != ROOT_GUIDE
+        && path.rsplit('/').next() == Some(GUIDE)
+        && text.split('\n').next().map(str::trim_end) == Some(RULES_HEADING)
+}
+
+/// The faults of the documents' sizes: `sizes` each `(path, bytes)`, `rules_form` the guides
+/// in the rules form (held to `RULES_CEILING`, their rows of `larger` not read).
+fn ceiling_faults(
+    sizes: &[(String, usize)],
+    rules_form: &BTreeSet<String>,
+    larger: &[(&str, usize, &str)],
+) -> Vec<String> {
     let mut faults = Vec::new();
     let held: BTreeMap<&str, usize> = sizes.iter().map(|(p, n)| (p.as_str(), *n)).collect();
     for (path, size) in sizes {
         let row = larger.iter().find(|(p, _, _)| p == path);
-        let ceiling = row.map_or(GUIDE_CEILING, |(_, c, _)| *c);
+        let (ceiling, remedy) = if path == ROOT_GUIDE {
+            (
+                ROOT_CEILING,
+                "the root guide holds what every task needs; the rest goes to its page",
+            )
+        } else if rules_form.contains(path) {
+            (RULES_CEILING, "a rule a test can hold is that test")
+        } else {
+            (
+                row.map_or(GUIDE_CEILING, |(_, c, _)| *c),
+                "move what is history to the changelog, or raise its row of LARGER beside the \
+                 text that needs it",
+            )
+        };
         if *size > ceiling {
             faults.push(format!(
-                "{path}: {size} bytes, over its ceiling of {ceiling}: move what is history to \
-                 the changelog, or raise its row of LARGER beside the text that needs it"
+                "{path}: {size} bytes, over its ceiling of {ceiling}: {remedy}"
             ));
         }
     }
     for (path, ceiling, reason) in larger {
         if reason.trim().is_empty() {
             faults.push(format!("LARGER's row for {path} carries no reason"));
+        }
+        if rules_form.contains(*path) {
+            continue;
         }
         match held.get(path) {
             None => faults.push(format!(
@@ -260,11 +301,6 @@ fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> 
         }
     }
     faults
-}
-
-/// The text of every single-backtick code span of a line.
-fn spans(line: &str) -> Vec<&str> {
-    line.split('`').skip(1).step_by(2).collect()
 }
 
 /// The reading order of the root guide, as the file each item names, or the faults found.
@@ -460,29 +496,11 @@ fn folder(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// A path with `.` and `..` resolved.
-fn normal(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            _ => parts.push(part),
-        }
-    }
-    parts.join("/")
-}
-
-/// The faults of guides no guide names: each guide but the root's is named by the nearest
-/// guide in a folder above it, by a code span holding its path from that guide's folder or
-/// from the root; when that guide is the root's, by its reading order.
-fn naming_faults(
-    guides: &[String],
-    text_of: &dyn Fn(&str) -> String,
-    reading: &[String],
-) -> Vec<String> {
+/// The faults of guides the reading order leaves out: each guide whose nearest guide in a
+/// folder above it is the root's stands in the reading order. A deeper guide is found by its
+/// folder and named by no other (#1330): a guide in the rules form holds no line to name it in,
+/// and a guide deleted asks no edit of the guide above it.
+fn naming_faults(guides: &[String], reading: &[String]) -> Vec<String> {
     let held: BTreeSet<&str> = guides.iter().map(String::as_str).collect();
     let mut faults = Vec::new();
     for guide in guides {
@@ -501,24 +519,13 @@ fn naming_faults(
             }
             dir = folder(dir);
         };
-        let named = if parent == ROOT_GUIDE {
-            reading.iter().any(|f| f == guide)
-        } else {
-            let base = folder(&parent);
-            text_of(&parent).lines().any(|line| {
-                spans(line).iter().any(|span| {
-                    let span = span.trim();
-                    span == guide || normal(&format!("{base}/{span}")) == *guide
-                })
-            })
-        };
-        if !named {
-            let by = if parent == ROOT_GUIDE {
-                format!("the reading order of {ROOT_GUIDE}")
-            } else {
-                format!("{parent}, the guide above it, in a code span")
-            };
-            faults.push(format!("{guide} is named by no guide: name it in {by}"));
+        if parent != ROOT_GUIDE {
+            continue;
+        }
+        if !reading.iter().any(|f| f == guide) {
+            faults.push(format!(
+                "{guide} is named by no guide: name it in the reading order of {ROOT_GUIDE}"
+            ));
         }
     }
     faults
@@ -538,92 +545,90 @@ fn report(faults: Vec<String>) {
 fn every_guide_is_within_its_ceiling_1331() {
     let mut documents = guides();
     documents.extend(PAGES.map(str::to_string));
+    let mut rules_form = BTreeSet::new();
     let sizes: Vec<(String, usize)> = documents
         .into_iter()
         .map(|path| {
-            let size = read(&path).len();
-            (path, size)
+            let text = read(&path);
+            if is_rules_form(&path, &text) {
+                rules_form.insert(path.clone());
+            }
+            (path, text.len())
         })
         .collect();
-    report(ceiling_faults(&sizes, LARGER));
+    report(ceiling_faults(&sizes, &rules_form, LARGER));
 }
 
-/// The sections of the root guide whose text has a page of its own, each `(heading, page)`:
-/// under the heading the root guide keeps one line naming the page and nothing more.
-const MOVED: [(&str, &str); 2] = [
-    ("## Layout", "docs/LAYOUT.md"),
-    ("## The contracts", "docs/CONTRACTS.md"),
-];
+/// The pages that hold text the root guide carried under `## Layout` and `## The contracts`:
+/// the root guide names each page and holds none of its rows (#1330).
+const MOVED: [&str; 2] = ["docs/LAYOUT.md", "docs/CONTRACTS.md"];
 
-/// What is wrong with the root guide `guide` against `MOVED`: a heading missing, a section
-/// that does not name its page, or a section holding more than one line (a row of the table
-/// or a contract put back, as a rebase of a change older than the move can do).
-fn moved_section_faults(guide: &str) -> Vec<String> {
+/// What is wrong with the root guide `guide` against `pages`, each `(page, its text)`: a page
+/// it does not name in a code span, or a row of the page (a table row or a list row that opens
+/// with a code span) standing in the root guide, as a rebase of a change older than the move
+/// can put one back.
+fn moved_section_faults(guide: &str, pages: &[(&str, String)]) -> Vec<String> {
     let mut faults = Vec::new();
-    for (heading, page) in MOVED {
-        let Some(start) = guide.find(&format!("\n{heading}")) else {
-            faults.push(format!("the root guide has no `{heading}`"));
-            continue;
-        };
-        let body = &guide[start + 1..];
-        let body = body.split_once('\n').map_or("", |(_, rest)| rest);
-        let body = body.split("\n## ").next().unwrap_or(body);
-        let lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
-        if !body.contains(&format!("`{page}`")) {
-            faults.push(format!(
-                "the root guide's `{heading}` does not name `{page}`"
-            ));
+    let held: BTreeSet<&str> = guide.lines().map(str::trim).collect();
+    for (page, text) in pages {
+        if !guide.contains(&format!("`{page}`")) {
+            faults.push(format!("the root guide does not name `{page}`"));
         }
-        if lines.len() > 1 {
-            faults.push(format!(
-                "the root guide's `{heading}` holds {} lines: its text is `{page}`'s, and the \
-                 section keeps one line naming the page",
-                lines.len()
-            ));
+        for row in text
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("| `") || l.starts_with("- `"))
+        {
+            if held.contains(row) {
+                let opening: String = row.chars().take(60).collect();
+                faults.push(format!(
+                    "the root guide holds {opening:?}, a row of `{page}`: its place is that page"
+                ));
+            }
         }
     }
     faults
 }
 
+fn moved_pages() -> Vec<(&'static str, String)> {
+    MOVED.iter().map(|page| (*page, read(page))).collect()
+}
+
 #[test]
 fn the_root_guide_names_the_pages_of_its_moved_sections_and_holds_none_of_their_text() {
     let guide = read(ROOT_GUIDE);
-    assert_eq!(moved_section_faults(&guide), Vec::<String>::new());
+    let pages = moved_pages();
+    assert_eq!(moved_section_faults(&guide, &pages), Vec::<String>::new());
     let layout = read("docs/LAYOUT.md");
     let row = layout
         .lines()
         .find(|l| l.starts_with("| `src/lib.rs`"))
         .expect("the layout holds the crate root's row");
-    let back = guide.replacen("## Layout\n", &format!("## Layout\n\n{row}\n"), 1);
-    let found = moved_section_faults(&back);
+    let back = format!("{guide}\n## Layout\n\n{row}\n");
+    let found = moved_section_faults(&back, &pages);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("`## Layout` holds 2 lines"), "{found:?}");
-    let unnamed = guide.replacen("`docs/LAYOUT.md`.", "the layout page.", 1);
-    let found = moved_section_faults(&unnamed);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].contains("does not name `docs/LAYOUT.md`"),
-        "{found:?}"
-    );
+    assert!(found[0].contains("a row of `docs/LAYOUT.md`"), "{found:?}");
     let contract = read("docs/CONTRACTS.md")
         .lines()
         .find(|l| l.starts_with("- `Spend` = "))
         .expect("the contracts in short hold the evaluator's contract")
         .to_string();
-    let heading = "## The contracts (the short form; `docs/CONTRACTS.md` has the long one)\n";
-    let back = guide.replacen(heading, &format!("{heading}\n{contract}\n"), 1);
-    let found = moved_section_faults(&back);
+    let back = format!("{guide}\n   {contract}\n");
+    let found = moved_section_faults(&back, &pages);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].contains("`## The contracts` holds 2 lines"),
+        found[0].contains("a row of `docs/CONTRACTS.md`"),
         "{found:?}"
     );
-    assert!(
-        read("docs/CONTRACTS.md")
-            .lines()
-            .any(|l| l == "## The contracts in short"),
-        "the page holds the heading the root guide names"
-    );
+    for page in MOVED {
+        let unnamed = guide.replace(&format!("`{page}`"), "the page");
+        let found = moved_section_faults(&unnamed, &pages);
+        assert_eq!(
+            found,
+            vec![format!("the root guide does not name `{page}`")],
+            "{page}"
+        );
+    }
 }
 
 #[test]
@@ -648,10 +653,10 @@ fn every_module_has_a_guide_in_the_reading_order_or_a_row_1331() {
 }
 
 #[test]
-fn every_guide_is_named_by_the_guide_above_it_1331() {
+fn every_guide_under_the_root_alone_is_in_the_reading_order_1331() {
     let guides = guides();
     assert!(guides.len() > 20, "the walk found {} guides", guides.len());
-    report(naming_faults(&guides, &read, &tree_reading_order()));
+    report(naming_faults(&guides, &tree_reading_order()));
 }
 
 #[test]
@@ -674,34 +679,119 @@ fn sizes(rows: &[(&str, usize)]) -> Vec<(String, usize)> {
     rows.iter().map(|(p, n)| ((*p).to_string(), *n)).collect()
 }
 
+fn none() -> BTreeSet<String> {
+    BTreeSet::new()
+}
+
+#[test]
+fn a_guide_in_the_rules_form_past_its_ceiling_fails_and_its_row_is_not_read_1330() {
+    let cut = names(&["src/a/CLAUDE.md"]);
+    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING)]), &cut, &[]).is_empty());
+    let over = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING + 1)]), &cut, &[]);
+    assert_eq!(over.len(), 1, "{over:?}");
+    assert!(
+        over[0].contains("over its ceiling of 6144: a rule a test can hold is that test"),
+        "{over:?}"
+    );
+    // a row of LARGER does not lift a guide in the rules form, and is not refused for its size
+    let row = [("src/a/CLAUDE.md", 200_000, "a reason")];
+    let lifted = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 7_000)]), &cut, &row);
+    assert_eq!(lifted.len(), 1, "{lifted:?}");
+    assert!(lifted[0].contains("over its ceiling of 6144"), "{lifted:?}");
+    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &cut, &row).is_empty());
+    // the same row of a guide in the older form is still read
+    let older = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &none(), &row);
+    assert!(older[0].contains("remove the row"), "{older:?}");
+}
+
+#[test]
+fn the_root_guide_past_its_ceiling_fails_1330() {
+    let root = |n| sizes(&[(ROOT_GUIDE, n)]);
+    assert!(ceiling_faults(&root(ROOT_CEILING), &none(), &[]).is_empty());
+    let over = ceiling_faults(&root(ROOT_CEILING + 1), &none(), &[]);
+    assert_eq!(over.len(), 1, "{over:?}");
+    assert!(
+        over[0].starts_with("CLAUDE.md: 16385 bytes, over its ceiling of 16384"),
+        "{over:?}"
+    );
+    // the root guide is never in the rules form, nor lifted by a row
+    let row = [(ROOT_GUIDE, 100_000, "a reason")];
+    let lifted = ceiling_faults(&root(ROOT_CEILING + 1), &none(), &row);
+    assert!(
+        lifted[0].contains("over its ceiling of 16384"),
+        "{lifted:?}"
+    );
+}
+
+#[test]
+fn the_rules_form_is_read_from_a_guides_first_line_1330() {
+    assert!(is_rules_form("src/a/CLAUDE.md", "# Rules\n\n1. A rule.\n"));
+    assert!(is_rules_form("src/a/CLAUDE.md", "# Rules  \n"));
+    assert!(!is_rules_form(ROOT_GUIDE, "# Rules\n"));
+    assert!(!is_rules_form("docs/RULES.md", "# Rules\n"));
+    assert!(!is_rules_form("src/a/CLAUDE.md", "# A guide\n\n# Rules\n"));
+    assert!(!is_rules_form("src/a/CLAUDE.md", " # Rules\n"));
+}
+
+/// The value of the script's `RULES_CEILING = <a> * <b> ...` line, or `None`.
+fn script_rules_ceiling(script: &str) -> Option<usize> {
+    let line = script
+        .lines()
+        .find_map(|l| l.strip_prefix("RULES_CEILING = "))?;
+    line.split('*')
+        .map(|n| n.trim().replace('_', "").parse::<usize>().ok())
+        .product()
+}
+
+#[test]
+fn the_rules_forms_ceiling_is_the_scripts_1330() {
+    let script = read(".github/scripts/guides_check.py");
+    assert_eq!(script_rules_ceiling(&script), Some(RULES_CEILING));
+    assert!(
+        script.contains("RULES_HEADING = \"# Rules\""),
+        "the script's first line"
+    );
+    let moved = script.replacen("RULES_CEILING = 6 * 1024", "RULES_CEILING = 8 * 1024", 1);
+    assert_eq!(script_rules_ceiling(&moved), Some(8 * 1024));
+    let gone = script.replacen("RULES_CEILING = 6 * 1024", "", 1);
+    assert_eq!(script_rules_ceiling(&gone), None);
+}
+
 #[test]
 fn a_guide_past_its_ceiling_fails_naming_it_1331() {
-    let faults = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING + 1)]), &[]);
+    let faults = ceiling_faults(
+        &sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING + 1)]),
+        &none(),
+        &[],
+    );
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(faults[0].starts_with("src/a/CLAUDE.md: "), "{faults:?}");
-    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING)]), &[]).is_empty());
+    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING)]), &none(), &[]).is_empty());
     let row = [("big/CLAUDE.md", 100_000, "a reason")];
-    assert!(ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_000)]), &row).is_empty());
-    let over = ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_001)]), &row);
+    assert!(ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_000)]), &none(), &row).is_empty());
+    let over = ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_001)]), &none(), &row);
     assert!(over[0].contains("over its ceiling of 100000"), "{over:?}");
 }
 
 #[test]
 fn a_stale_or_loose_row_of_larger_fails_1331() {
-    let gone = ceiling_faults(&[], &[("gone/CLAUDE.md", 100_000, "a reason")]);
+    let gone = ceiling_faults(&[], &none(), &[("gone/CLAUDE.md", 100_000, "a reason")]);
     assert!(gone[0].contains("names no guide"), "{gone:?}");
     let small = ceiling_faults(
         &sizes(&[("s/CLAUDE.md", 1_000)]),
+        &none(),
         &[("s/CLAUDE.md", 100_000, "a reason")],
     );
     assert!(small[0].contains("remove the row"), "{small:?}");
     let loose = ceiling_faults(
         &sizes(&[("l/CLAUDE.md", 90_000)]),
+        &none(),
         &[("l/CLAUDE.md", 90_000 + SLACK + 1, "a reason")],
     );
     assert!(loose[0].contains("lower it"), "{loose:?}");
     let bare = ceiling_faults(
         &sizes(&[("b/CLAUDE.md", 90_000)]),
+        &none(),
         &[("b/CLAUDE.md", 90_000, " ")],
     );
     assert!(bare[0].contains("no reason"), "{bare:?}");
@@ -846,35 +936,31 @@ fn a_module_guide_out_of_the_order_or_before_its_uses_fails_1331() {
 }
 
 #[test]
-fn a_guide_no_guide_names_fails_1331() {
+fn a_guide_under_the_root_alone_out_of_the_reading_order_fails_1331() {
     let guides = files(&[
         "CLAUDE.md",
         "src/CLAUDE.md",
         "src/a/CLAUDE.md",
         "src/a/deep/inner/CLAUDE.md",
         "tests/CLAUDE.md",
+        "fuzz/fuzz_targets/CLAUDE.md",
     ]);
-    let named = |path: &str| match path {
-        "src/CLAUDE.md" => "| `a/` | `a/CLAUDE.md` |".to_string(),
-        "src/a/CLAUDE.md" => "See `deep/inner/CLAUDE.md`.".to_string(),
-        _ => String::new(),
-    };
-    let reading = files(&["CLAUDE.md", "src/CLAUDE.md", "tests/CLAUDE.md"]);
-    assert!(naming_faults(&guides, &named, &reading).is_empty());
-    let unnamed = |path: &str| match path {
-        "src/CLAUDE.md" => "| `a/` | the folder alone |".to_string(),
-        "src/a/CLAUDE.md" => "See `../a/deep/inner/CLAUDE.md`.".to_string(),
-        _ => String::new(),
-    };
+    let reading = files(&[
+        "CLAUDE.md",
+        "src/CLAUDE.md",
+        "tests/CLAUDE.md",
+        "fuzz/fuzz_targets/CLAUDE.md",
+    ]);
+    // a deeper guide is named by no other and is no fault
+    assert!(naming_faults(&guides, &reading).is_empty());
     let short = files(&["CLAUDE.md", "src/CLAUDE.md"]);
-    let faults = naming_faults(&guides, &unnamed, &short);
     assert_eq!(
-        faults,
+        naming_faults(&guides, &short),
         vec![
-            "src/a/CLAUDE.md is named by no guide: name it in src/CLAUDE.md, the guide above \
-             it, in a code span"
-                .to_string(),
             "tests/CLAUDE.md is named by no guide: name it in the reading order of CLAUDE.md"
+                .to_string(),
+            "fuzz/fuzz_targets/CLAUDE.md is named by no guide: name it in the reading order of \
+             CLAUDE.md"
                 .to_string(),
         ]
     );

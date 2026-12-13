@@ -21,8 +21,9 @@
 //! - the weekly's wait: longer than the leg's own bound and inside the waiting job's, so a
 //!   run that got its runner is read to its end and a runner that never arrives ends the wait
 //!   as a line of the summary;
-//! - the pages that list the workflows: `RELEASING.md`, `docs/ARCHITECTURE.md`, the root
-//!   `CLAUDE.md` and `docs/LAYOUT.md` each name the file and say it gates nothing.
+//! - the pages that list the workflows: `RELEASING.md`, `docs/ARCHITECTURE.md`,
+//!   `docs/RULES.md` (what CI runs, which the root guide's rule 7 carried until #1330) and
+//!   `docs/LAYOUT.md` each name the file and say it gates nothing.
 //!
 //! `arch_ci_weekly_1025.rs` holds the weekly's side (the leg dispatched last, never counted
 //! red, its line in the summary and the issue's body). Read at the string level; no network,
@@ -47,7 +48,7 @@ const STARTER: &str = "weekly.yml";
 const PAGES: [&str; 4] = [
     "RELEASING.md",
     "docs/ARCHITECTURE.md",
-    "CLAUDE.md",
+    "docs/RULES.md",
     "docs/LAYOUT.md",
 ];
 

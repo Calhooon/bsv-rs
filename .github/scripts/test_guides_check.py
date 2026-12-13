@@ -2,10 +2,10 @@
 line count (#1329).
 
 Each check is held red on a fault planted in a guide: a `Lines` column, a count of lines in a
-cell, a missing file and a missing name on a real guide read against the real tree (and on
+cell, a missing file and a missing name on a guide's text read against the real tree (and on
 each page read as a guide, the glossary among them), and every
-rule on a small tree of its own. The tree as it stands is held green, and the script is held
-to write nothing.
+rule on a small tree of its own, the rules form's (#1330) among them. The tree as it stands is
+held green, and the script is held to write nothing.
 """
 
 import os
@@ -21,9 +21,12 @@ import guides_check as guides
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parent / "guides_check.py"
+# A guide's text in the older form, read as the primitives module's guide against the real tree
+# (its `mod.rs` is that folder's), so a cut of the real guide moves no plant.
 PRIMITIVES = Path("src/primitives/CLAUDE.md")
 ROW = "| `mod.rs` | Module declarations and re-exports |"
 HEADER = "| File | Purpose |\n|------|---------|\n"
+FIXTURE = "# Primitives\n\n## Files\n\n" + HEADER + ROW + "\n| `hash.rs` | The hashes |\n"
 
 
 def write(root, files):
@@ -39,7 +42,7 @@ class TheTree(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tree = guides.Tree(REPO)
-        cls.text = (REPO / PRIMITIVES).read_text()
+        cls.text = FIXTURE
 
     def planted(self, text):
         return guides.check_guide(self.tree, PRIMITIVES, set(), guides.ELSEWHERE, text=text)
@@ -52,7 +55,7 @@ class TheTree(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
-    def test_the_real_guide_reads_clean_before_a_fault_is_planted(self):
+    def test_the_guides_text_reads_clean_before_a_fault_is_planted(self):
         self.assertEqual(self.planted(self.text), [])
 
     def test_a_planted_lines_column_is_red(self):
@@ -95,9 +98,9 @@ class TheTree(unittest.TestCase):
                          ["`no_such_file.rs`: no such file or folder in the tree",
                           f"`{name}`: no item named `{name}` in the code"])
 
-    def test_a_fault_planted_in_the_layout_or_the_contracts_is_red(self):
+    def test_a_fault_planted_in_the_layout_the_contracts_or_the_rules_is_red(self):
         name = "".join(["Planted", "Layout", "Never", "Declared"])
-        for page in (Path(guides.LAYOUT), Path(guides.CONTRACTS)):
+        for page in (Path(guides.LAYOUT), Path(guides.CONTRACTS), Path(guides.RULES)):
             with self.subTest(page=page):
                 self.assertIn(page, self.tree.guides())
                 text = (REPO / page).read_text() + f"\nSee `no_such_file.rs` and `{name}`.\n"
@@ -121,6 +124,16 @@ class TheTree(unittest.TestCase):
                           f"`{name}`: no item named `{name}` in the code"])
 
 
+# A guide in the rules form (#1330) that the small tree holds clean.
+RULES_GUIDE = ("# Rules\n\n## Keys\n\n"
+               "1. A key is never logged, held by `tests/m_keys.rs`.\n"
+               "2. A key's bytes are zeroed on drop; held by `m_tests.rs` and\n"
+               "   `src/m/sub/b.rs`, over the whole folder.\n\n"
+               "## Design\n\n"
+               "3. The two checks stay two functions. no test: a design rule, no machine sees it.\n\n"
+               "Reference: the reference's `Keys.ts`, read at its pin.\n")
+
+
 class ASmallTree(unittest.TestCase):
     """Each rule on a tree of its own, so a fault is the one planted."""
 
@@ -134,6 +147,10 @@ class ASmallTree(unittest.TestCase):
             "src/m/sub/b.rs": "fn b() {}\n" * 5,
             "src/m/sub/c.rs": "fn c() {}\n" * 7,
             "tests/vectors/v.json": '{"case_name": 1}\n',
+            "tests/m_keys.rs": "#[test]\nfn a_key_is_never_logged() {}\n",
+            "tests/support/helper.rs": "#[test]\nfn not_a_test_file() {}\n",
+            "tests/no_test_inside.rs": "fn helper() {}\n",
+            "src/m/m_tests.rs": "#[test]\nfn zeroed() {}\n",
         })
 
     def tearDown(self):
@@ -238,8 +255,109 @@ class ASmallTree(unittest.TestCase):
 
     def test_a_listed_span_is_read_as_elsewhere_and_an_unused_entry_is_red(self):
         self.assertEqual(self.check("Go's `NewThing`.\n", elsewhere={"NewThing": "go-sdk's"}), [])
-        faults = self.check("Nothing named.\n", elsewhere={"NewThing": "go-sdk's"})
+        faults = self.check(RULES_GUIDE, elsewhere={"NewThing": "go-sdk's"})
         self.assertEqual(faults, ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
+
+    def test_an_unused_entry_waits_while_a_guide_is_in_the_older_form(self):
+        """While one guide below the root keeps the older form, an entry named only by a guide
+        that took the rules form is not refused (#1330)."""
+        write(self.root, {"src/n/CLAUDE.md": "An older guide, no rule.\n"})
+        self.assertEqual(self.check(RULES_GUIDE, elsewhere={"NewThing": "go-sdk's"}), [])
+        # the root guide's form is no part of the count
+        (self.root / "src/n/CLAUDE.md").unlink()
+        write(self.root, {"CLAUDE.md": "# The root\n\nAny form.\n"})
+        self.assertEqual(self.check(RULES_GUIDE, elsewhere={"NewThing": "go-sdk's"}),
+                         ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
+
+    def test_an_unused_entry_is_red_while_every_guide_keeps_the_older_form(self):
+        """With no guide in the rules form there is no cut to wait for: an entry no guide
+        names is refused (#1330)."""
+        write(self.root, {"src/n/CLAUDE.md": "An older guide, no rule.\n"})
+        self.assertEqual(self.check("An older guide, no rule.\n", elsewhere={"NewThing": "go-sdk's"}),
+                         ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
+
+    def test_a_guide_in_the_rules_form_is_green(self):
+        self.assertEqual(self.check(RULES_GUIDE), [])
+
+    def rules_faults(self, guide):
+        return [f.split(": ", 1)[1] for f in self.check(guide)]
+
+    def test_each_fault_of_the_rules_form_is_red(self):
+        """Each fault planted in a clean rules-form guide is refused, naming its line."""
+        rule = "1. A key is never logged, held by `tests/m_keys.rs`.\n"
+        for plant, line, needle in (
+            ("| File | Purpose |\n", 3, "a table line"),
+            ("```\nx\n```\n", 3, "a fenced block"),
+            ("4. Fixed in #843, held by `tests/m_keys.rs`.\n", 3, "an issue or pull request number"),
+            ("4. As bsv-rs#86 says, held by `tests/m_keys.rs`.\n", 3, "an issue or pull request number"),
+            ("4. Since the PR, held by `tests/m_keys.rs`.\n", 3, "an issue or pull request number"),
+            ("4. `a.rs` stays under 300 lines; held by `tests/m_keys.rs`.\n", 3, "a count of lines"),
+            ("This module verifies keys.\n", 3, "no rule, no `## ` heading"),
+            ("### A deeper heading\n", 3, "no rule, no `## ` heading"),
+            ("Reference: another line.\n", 14, "a second `Reference:` line"),
+        ):
+            with self.subTest(plant=plant):
+                guide = RULES_GUIDE.replace("## Keys\n", plant + "## Keys\n", 1)
+                faults = self.check(guide)
+                self.assertTrue(any(f.startswith(f"src/m/CLAUDE.md:{line}: ") and needle in f
+                                    for f in faults), faults)
+        self.assertIn(rule, RULES_GUIDE)
+
+    def test_a_rule_without_a_test_that_exists_is_red(self):
+        """A rule names a file that holds a test, or says `no test:` and why."""
+        needle = "a rule that names no test file of the tree"
+        for rule in (
+            "1. A key is never logged, held by `tests/gone.rs`.\n",
+            "1. A key is never logged, held by `tests/support/helper.rs`.\n",
+            "1. A key is never logged, held by `tests/no_test_inside.rs`.\n",
+            "1. A key is never logged, held by `src/m/a.rs`.\n",
+            "1. A key is never logged.\n",
+            "1. A key is never logged. no test:\n",
+        ):
+            with self.subTest(rule=rule):
+                guide = RULES_GUIDE.replace(
+                    "1. A key is never logged, held by `tests/m_keys.rs`.\n", rule, 1)
+                faults = self.check(guide)
+                self.assertTrue(any(f.startswith("src/m/CLAUDE.md:5: ") and needle in f
+                                    for f in faults), faults)
+
+    def test_a_guide_past_the_rules_forms_ceiling_is_red(self):
+        """A guide of exactly the ceiling is green, one byte more red."""
+        def sized(size):
+            pad = size - len(RULES_GUIDE.encode()) - len("4. Held by `tests/m_keys.rs`.\n")
+            return RULES_GUIDE + "4. Held by `tests/m_keys.rs`" + "." * (pad + 1) + "\n"
+        self.assertEqual(guides.RULES_CEILING, 6144)
+        at, over = sized(guides.RULES_CEILING), sized(guides.RULES_CEILING + 1)
+        self.assertEqual((len(at.encode()), len(over.encode())), (6144, 6145))
+        self.assertEqual(self.check(at), [])
+        self.assertEqual(self.check(over),
+                         ["src/m/CLAUDE.md:1: 6145 bytes, over the rules form's ceiling of 6144: "
+                          "a rule a test can hold is that test"])
+
+    def test_an_indented_line_outside_a_rule_is_red(self):
+        """An indented line continues the rule above it alone: after a heading, the
+        `Reference:` line or the title it is a paragraph of its own."""
+        for guide, number in (
+                (RULES_GUIDE.replace("## Keys\n", "## Keys\n   A paragraph under the heading.\n", 1), 4),
+                (RULES_GUIDE + "   More reference text.\n", 14)):
+            with self.subTest(number=number):
+                faults = self.check(guide)
+                self.assertTrue(any(f.startswith(f"src/m/CLAUDE.md:{number}: ")
+                                    and "the rules form holds rules alone" in f
+                                    for f in faults), faults)
+
+    def test_a_guide_in_the_older_form_and_the_root_keep_the_older_checks(self):
+        """A guide that does not open with `# Rules`, and the root guide, are read as before."""
+        older = "| File | Purpose |\n|---|---|\n| `a.rs` | one, fixed in #843 |\nAny paragraph.\n"
+        self.assertEqual(self.check(older), [])
+        self.assertEqual(self.check(" " + RULES_GUIDE), [])
+        write(self.root, {"CLAUDE.md": "# Rules\n\n| a table |\n"})
+        self.assertEqual(self.check(RULES_GUIDE), [])
+
+    def test_the_older_checks_run_on_the_rules_form(self):
+        guide = RULES_GUIDE.replace("`src/m/sub/b.rs`", "`src/m/sub/gone.rs`", 1)
+        self.assertEqual(self.check(guide),
+                         ["src/m/CLAUDE.md:7: `src/m/sub/gone.rs`: no such file or folder in the tree"])
 
     def plant_a_nested_checkout(self):
         write(self.root, {"ts-stack/CLAUDE.md": "See `nowhere/missing.rs` and `NoSuchItem`.\n",
