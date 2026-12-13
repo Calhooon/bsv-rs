@@ -1035,7 +1035,7 @@ whose sources name the module by a `bsv_rs::<m>` path or a crate-root
 re-export, or whose row names it in its Modules cell (since
 #706; a row named it or a file of it anywhere in its text before; a binary's
 row is the one line of `tests/rows/<stem>.md` since the rows moved one a file,
-and `tests/CLAUDE.md`, "One row a file", is its manual). A pull
+and `tests/CLAUDE.md`, "Files", holds its rules). A pull
 request's plan (`reach`, #680) reads `Tree.users` instead: those binaries and,
 one level, the binaries of the modules whose library code names `crate::<m>`;
 the run does not take the callers' level, where a build and not a run per
@@ -1087,7 +1087,7 @@ whole crate's; no reader takes it for the whole. A binary that reaches a module
 only through a caller (it names `bsv_rs::transaction` and the transaction code
 calls `crate::script`) is not in that module's set, by construction: its kills
 of the module's mutants are not counted. Since #706 a row names modules by a
-convention a guard pins (`tests/CLAUDE.md`, "A row's modules"). Its Modules cell
+convention a guard pins (`tests/CLAUDE.md`, "Files"). Its Modules cell
 names at least the modules its binary's source names by a `bsv_rs::<m>` path or a
 crate-root re-export (a type or, since the #708 fold, one of the fourteen
 functions such as `bsv_rs::sha256`), over the binary and the module files it
@@ -1134,7 +1134,7 @@ reading gains or loses: the night after #706 lands re-measures the script, BEEF,
 Merkle, wire and substrates files once (the record: `docs/lanes/fix-706.md`).
 
 The globs include files directly in each directory and its descendants.
-`tests/CLAUDE.md` documents these suites. The conformance targets read the
+The rows under `tests/rows/` document these suites, one row a file. The conformance targets read the
 ts-stack corpus and skip, passing vacuously, when `BSV_CONFORMANCE_DIR` names
 no `META.json`. Since #602 each mutation job checks the corpus out as `ci.yml`'s
 `checks` job does for its vectors step (`bsv-blockchain/ts-stack` at
@@ -1871,7 +1871,7 @@ The fuzz job files its own crashes (below).
 
 ## Fuzz (#82)
 
-**What runs.** One job per target of `fuzz/Cargo.toml` (40 today, pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; the table is in `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the three targets of the unstable `a8-read-in-place`, `shipped`, which turns nothing on, for every other; #601 step 3) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
+**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules are `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the targets of the unstable `a8-read-in-place`, #601 step 3, `numbers` for those of the unstable `a8-numbers`, #514, `shipped`, which turns nothing on, for every other) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
 
 **Where the results land.**
 

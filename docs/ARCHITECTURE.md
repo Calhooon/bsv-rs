@@ -95,8 +95,8 @@ variant is additive; its variants, and those whose payload is an untyped
 new errors arrive as a typed enum carried by one variant); `TransportFault` and `WalletRefusalClass` (#137) re-exported at the crate root; the
 `http` feature for reqwest (ARC, WhatsOnChain, the headers service, the HTTP
 substrates, the overlay hosts), `websocket` opt-in and outside `full`, `wasm`
-for the JS RNG and timers; the 51 fuzz targets of
-[`fuzz/fuzz_targets/CLAUDE.md`](../fuzz/fuzz_targets/CLAUDE.md).
+for the JS RNG and timers; the 51 fuzz targets of `fuzz/Cargo.toml` (their rules:
+[`fuzz/fuzz_targets/CLAUDE.md`](../fuzz/fuzz_targets/CLAUDE.md)).
 
 ## 3. The invariants
 
@@ -401,6 +401,6 @@ Moved from the root `CLAUDE.md`'s section "Where the numbers come from", which t
 
 ### The tests' guide's last count
 
-Moved from `tests/CLAUDE.md`, whose overview points here. The count as that guide held it, at the commit and the date it names:
+Moved from `tests/CLAUDE.md`. The count as that guide held it, at the commit and the date it names:
 
 **Total: 1,332 integration tests across 47 test files (`cargo test --features "full,http,websocket"` at `1eff2d0`, 2026-10-05: 3,014 passed with the 1,513 unit and 169 doc tests; the 5 `memory_profiling` tests run behind `dhat-profiling`, alone, outside the count) + 2,049 JSON test vectors across the twelve files of that guide's vector table then (README's 2,031 counts the JSON arrays' lengths: `overlay_types.json` is an object of six categories) + 54 wallet-wire message files + Rust constant vectors**

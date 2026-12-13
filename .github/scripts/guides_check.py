@@ -260,7 +260,7 @@ class Tree:
         self.files = walk(self.root)
         self.file_set = {f.as_posix() for f in self.files}
         self.dir_set = {p.as_posix() for f in self.files for p in f.parents if str(p) != "."}
-        # A test binary or a module is named by its file's stem (`tests/CLAUDE.md`'s rows).
+        # A test binary or a module is named by its file's stem (the rows under `tests/rows/`).
         # The check's own tests plant names no guide may lean on, so their words are not the
         # tree's.
         code = [f for f in self.files if f.suffix in CODE_EXTS and f.name != "test_guides_check.py"]

@@ -3,7 +3,7 @@
 
 The rows live one a file: `tests/rows/<stem>.md`
 holds the binary's table row and nothing else, so two changes that each add or rewrite a row
-touch two files (`tests/CLAUDE.md`, "One row a file"). This script reads the folder, checks
+touch two files (`tests/CLAUDE.md`, "Files"). This script reads the folder, checks
 its form and writes two cells of a row from the binary's source.
 
 A row names, in its Modules cell, at least the modules its file's source names
