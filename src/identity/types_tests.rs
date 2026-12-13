@@ -80,6 +80,57 @@ fn test_displayable_identity_from_short_key() {
     assert_eq!(identity.identity_key, "short");
 }
 
+/// The abbreviation as `abbreviate_key` states it, by loops of its own: a key
+/// of up to 10 bytes whole, else the first 6 bytes, `...`, the last 4, each cut
+/// moved out to a character's edge.
+fn abbreviation_by_its_rule(key: &str) -> String {
+    if key.len() <= 10 {
+        return key.to_string();
+    }
+    let mut head = 6;
+    while !key.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = key.len() - 4;
+    while !key.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!("{}...{}", &key[..head], &key[tail..])
+}
+
+#[test]
+fn the_abbreviation_searched_up_to_the_key_length_answers_as_its_rule_for_every_cut_1364() {
+    let mut keys: Vec<String> = (0..=80)
+        .map(|n| "0123456789abcdef".chars().cycle().take(n).collect())
+        .collect();
+    for wide in ["\u{e9}", "\u{20ac}", "\u{1f600}"] {
+        for before in 0..=14 {
+            for after in 0..=14 {
+                keys.push(format!("{}{wide}{}", "a".repeat(before), "b".repeat(after)));
+            }
+        }
+        for count in 0..=8 {
+            keys.push(wide.repeat(count));
+        }
+    }
+    assert!(keys.len() > 700, "{} keys", keys.len());
+    for key in &keys {
+        let identity = DisplayableIdentity::from_key(key);
+        assert_eq!(
+            identity.abbreviated_key,
+            abbreviation_by_its_rule(key),
+            "{key:?}"
+        );
+        assert_eq!(identity.name, identity.abbreviated_key, "{key:?}");
+        let contact = Contact::new("a name", key.as_str());
+        assert_eq!(
+            contact.to_displayable_identity().abbreviated_key,
+            abbreviation_by_its_rule(key),
+            "{key:?}"
+        );
+    }
+}
+
 #[test]
 fn test_displayable_identity_serialization() {
     let identity = DisplayableIdentity {

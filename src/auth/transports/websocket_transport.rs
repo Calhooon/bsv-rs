@@ -142,7 +142,7 @@ impl std::fmt::Debug for WebSocketTransport {
             .field("base_url", &crate::util::debug_redact::Url(&self.base_url))
             .field("read_deadline_secs", &self.read_deadline_secs)
             .field("connect_timeout_ms", &self.connect_timeout_ms)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

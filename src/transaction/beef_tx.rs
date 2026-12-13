@@ -273,6 +273,11 @@ impl BeefTx {
     /// Returns the transaction ID as a value (#843b; a `String` until
     /// then, which [`id`](Self::id) still gives): the one held, else the
     /// hash of the entry's transaction.
+    ///
+    /// # Panics
+    ///
+    /// When the entry holds no transaction, no raw bytes and no txid, which
+    /// no constructor of `BeefTx` makes.
     #[allow(clippy::panic)] // #134: every constructor sets a transaction, raw bytes or a txid; a Result here is a breaking change
     pub fn txid(&self) -> Txid {
         if let Some(txid) = self.txid {

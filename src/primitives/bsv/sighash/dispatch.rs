@@ -290,8 +290,13 @@ pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32] 
 /// under NONE; `input_index + 1` under SINGLE with the null output, value −1
 /// and an empty script, at every index but the signed one, `1923-1932`; all
 /// otherwise); the lock time; the 4-byte hash type. The caller handles the
-/// two `one` cases ([`compute_sighash_original_for_signing`]); here an input
-/// index or a SINGLE output index out of range is a bug and panics.
+/// two `one` cases ([`compute_sighash_original_for_signing`]); here either is
+/// a bug.
+///
+/// # Panics
+///
+/// When `params.input_index` is at or past the number of inputs, and, under
+/// `SIGHASH_SINGLE`, when it is at or past the number of outputs.
 #[must_use]
 pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8> {
     let scope = params.scope;

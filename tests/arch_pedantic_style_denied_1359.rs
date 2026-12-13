@@ -1,6 +1,8 @@
 //! The library denies pedantic lints, each fixed by one rewrite: twelve style lints (#1359),
 //! `doc_markdown` (#1360), sixteen lints rewritten by hand (#1363), and `must_use_candidate` and
-//! `return_self_not_must_use` (#1361), each answered by `#[must_use]`. `src/lib.rs` carries one
+//! `return_self_not_must_use` (#1361), each answered by `#[must_use]`, and five whose fix a caller
+//! or a test can see (#1364): `missing_fields_in_debug`, `missing_panics_doc`,
+//! `large_stack_arrays`, `maybe_infinite_iter` and `float_cmp`. `src/lib.rs` carries one
 //! `#![cfg_attr(not(test), deny(..))]` naming them, and the Clippy step of `ci.yml` runs with
 //! `-D warnings`, so a new site in the library fails the build.
 //!
@@ -19,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// The lints the library denies, in the order `src/lib.rs` names them: the twelve style lints
 /// of #1359, then `doc_markdown` (#1360), then the sixteen of #1363, then `must_use_candidate`
-/// and `return_self_not_must_use` (#1361).
+/// and `return_self_not_must_use` (#1361), then the five of #1364.
 const DENIED: &[&str] = &[
     "uninlined_format_args",
     "cast_lossless",
@@ -52,14 +54,21 @@ const DENIED: &[&str] = &[
     "doc_link_with_quotes",
     "must_use_candidate",
     "return_self_not_must_use",
+    "missing_fields_in_debug",
+    "missing_panics_doc",
+    "large_stack_arrays",
+    "maybe_infinite_iter",
+    "float_cmp",
 ];
 
 /// The allowances of a denied lint the library keeps, each a file and the lint its allowance
 /// names, the reason written beside the allowance: a `Result` kept where its lint's rewrite
-/// would change the function's return type and so its mutants (#1363), and a switch whose fold
-/// reads `self` (#660).
+/// would change the function's return type and so its mutants (#1363), a switch whose fold
+/// reads `self` (#660), and the wordlists' array built by a `const fn` the statics alone
+/// evaluate, which has no heap and never runs on a stack (#1364).
 const ALLOWED: &[(&str, &str)] = &[
     ("src/compat/bip39/mnemonic.rs", "unnecessary_wraps"),
+    ("src/compat/bip39/wordlists/mod.rs", "large_stack_arrays"),
     ("src/compat/ecies.rs", "unnecessary_wraps"),
     ("src/compat/ecies.rs", "unnecessary_wraps"),
     ("src/script/spend/key_point.rs", "unused_self"),
@@ -240,6 +249,8 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "#[allow(\n    clippy::cast_possible_truncation, // see [the guard]\n    clippy::if_not_else\n)]\nfn f() {}",
         "#[allow(clippy::manual_let_else, reason = \"a match\")]\nfn f() {}",
         "fn f() {\n    #[allow(clippy::items_after_statements)]\n    const X: u8 = 1;\n}",
+        "fn f(a: f64) -> bool {\n    #[allow(clippy::float_cmp, reason = \"exact\")]\n    let b = a == 1.0;\n    b\n}",
+        "#[allow(\n    clippy::large_stack_arrays,\n    reason = \"a reason\"\n)]\nfn f() {}",
     ];
     for text in refused {
         assert_eq!(lowerings(text).len(), 1, "a lowering not found in {text:?}");
@@ -247,6 +258,7 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
     let passed = [
         "// #[allow(clippy::if_not_else)]\nfn f() {}",
         "#[allow(clippy::cast_lossless_other)]\nfn f() {}",
+        "#[allow(clippy::float_cmp_const)]\nfn f() {}",
         "#![cfg_attr(not(test), deny(clippy::if_not_else))]",
         "#[allow(clippy::cast_possible_truncation, reason = \"bounded\")]\nfn f() {}",
     ];

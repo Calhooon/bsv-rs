@@ -152,7 +152,7 @@ impl std::fmt::Debug for SimplifiedFetchTransport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SimplifiedFetchTransport")
             .field("base_url", &crate::util::debug_redact::Url(&self.base_url))
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

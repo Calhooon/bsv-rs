@@ -65,7 +65,7 @@ impl<W: WalletInterface + std::fmt::Debug> std::fmt::Debug for LocalKVStore<W> {
         f.debug_struct("LocalKVStore")
             .field("wallet", &self.wallet)
             .field("config", &self.config)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
