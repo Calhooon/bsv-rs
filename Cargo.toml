@@ -349,6 +349,13 @@ name = "merkle_path"
 harness = false
 required-features = ["transaction"]
 
+# Transaction::verify of one transaction spending many proven outputs of one block (#93):
+# outside tools/bench-compare's inventory, counted by speed-stage1.yml (benches/README.md).
+[[bench]]
+name = "merkle_verify_block"
+harness = false
+required-features = ["transaction"]
+
 [[bench]]
 name = "transaction_sign_verify"
 harness = false
