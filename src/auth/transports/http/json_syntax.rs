@@ -14,6 +14,7 @@ enum State {
     End,
 }
 
+#[derive(Clone, Copy)]
 enum Failure {
     End,
     Token,

@@ -21,7 +21,7 @@ use crate::Error;
 pub(super) fn script_refusal(
     txid: Txid,
     input_index: usize,
-    error: ScriptEvaluationError,
+    error: &ScriptEvaluationError,
 ) -> Error {
     if let Some(cause) = error
         .resource_limit

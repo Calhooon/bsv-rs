@@ -141,7 +141,6 @@ async fn a_reference_issued_certificate_published_for_anyone_parses_to_a_verifyi
 
     let mut cert = client
         .parse_output_to_verifiable_certificate(&published(&r))
-        .await
         .unwrap()
         .expect("the reference's certificate verifies here");
     assert!(cert.verify().unwrap());
@@ -261,7 +260,6 @@ async fn a_published_txid_alone_revocation_outpoint_parses_to_a_verifying_certif
     let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
     let parsed = client
         .parse_output_to_verifiable_certificate(&output)
-        .await
         .unwrap()
         .expect("the certificate verifies");
     assert_eq!(parsed.revocation_outpoint, cert.revocation_outpoint);
@@ -292,7 +290,6 @@ async fn a_published_certificate_key_in_a_lenient_form_is_skipped_498() {
     let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
     assert!(client
         .parse_output_to_verifiable_certificate(&publish_by(&json, &subject_key))
-        .await
         .unwrap()
         .is_some());
 
@@ -309,7 +306,6 @@ async fn a_published_certificate_key_in_a_lenient_form_is_skipped_498() {
             assert!(
                 client
                     .parse_output_to_verifiable_certificate(&output)
-                    .await
                     .unwrap()
                     .is_none(),
                 "{member} {form}: verified leniently"

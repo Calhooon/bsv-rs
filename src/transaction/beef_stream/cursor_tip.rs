@@ -158,7 +158,7 @@ impl RawEntry {
 /// Writes a raw entry's presence byte and, when present, its txid, offset,
 /// serialized length and fold-time proof word (BSC6). Never derived at write
 /// time.
-pub(super) fn write_entry(w: &mut Writer, entry: &Option<RawEntry>) {
+pub(super) fn write_entry(w: &mut Writer, entry: Option<&RawEntry>) {
     match entry {
         Some(e) => {
             w.write_u8(1);

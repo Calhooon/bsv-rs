@@ -363,6 +363,7 @@ impl KeyShares {
 
 /// The words of the interpolation's refusals, the reader's or the legacy
 /// reader's.
+#[derive(Clone, Copy)]
 pub(crate) struct InterpolationWords {
     pub(crate) zero_x: fn(usize) -> String,
     pub(crate) duplicate: &'static str,

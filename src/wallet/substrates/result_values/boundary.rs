@@ -155,7 +155,7 @@ pub(in crate::wallet::substrates) async fn response_bytes(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| super::super::http_json::request_error(e, read_failed))?
+        .map_err(|e| super::super::http_json::request_error(&e, read_failed))?
     {
         if chunk.len() > MAX_BYTES - bytes.len() {
             return Err(too_large(substrate));

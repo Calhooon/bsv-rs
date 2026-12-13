@@ -155,9 +155,8 @@ pub(crate) fn fields_admitted(definition_type: DefinitionType, fields: &[Vec<u8>
 
 /// The lookup service's `$in` over the query's operators; none asked, none
 /// checked (the services refuse such a query).
-fn operator_asked(asked: &Option<Vec<String>>, operator: &str) -> bool {
+fn operator_asked(asked: Option<&[String]>, operator: &str) -> bool {
     asked
-        .as_ref()
         .is_none_or(|list| list.is_empty() || list.iter().any(|o| o.eq_ignore_ascii_case(operator)))
 }
 
@@ -183,7 +182,7 @@ fn fuzzy(asked: &str, name: &str) -> bool {
 
 /// `BasketMapLookupService.lookup`: by ID when the query names one, else by name.
 pub(crate) fn basket_answers(query: &BasketQuery, data: &BasketDefinitionData) -> bool {
-    if !operator_asked(&query.registry_operators, &data.registry_operator) {
+    if !operator_asked(query.registry_operators.as_deref(), &data.registry_operator) {
         return false;
     }
     match (&query.registry_operators, &query.basket_id, &query.name) {
@@ -196,7 +195,7 @@ pub(crate) fn basket_answers(query: &BasketQuery, data: &BasketDefinitionData) -
 /// `ProtoMapLookupService.lookup`: by name (exact) when the query names one,
 /// else by protocol ID.
 pub(crate) fn protocol_answers(query: &ProtocolQuery, data: &ProtocolDefinitionData) -> bool {
-    if !operator_asked(&query.registry_operators, &data.registry_operator) {
+    if !operator_asked(query.registry_operators.as_deref(), &data.registry_operator) {
         return false;
     }
     match (&query.registry_operators, &query.name, &query.protocol_id) {
@@ -211,7 +210,7 @@ pub(crate) fn certificate_answers(
     query: &CertificateQuery,
     data: &CertificateDefinitionData,
 ) -> bool {
-    if !operator_asked(&query.registry_operators, &data.registry_operator) {
+    if !operator_asked(query.registry_operators.as_deref(), &data.registry_operator) {
         return false;
     }
     match (&query.registry_operators, &query.cert_type, &query.name) {
@@ -294,10 +293,10 @@ mod tests {
 
     #[test]
     fn the_operators_and_the_id_are_checked_as_the_services_check_them() {
-        assert!(operator_asked(&None, "02ab"));
-        assert!(operator_asked(&Some(vec![]), "02ab"));
-        assert!(operator_asked(&Some(vec!["02AB".into()]), "02ab"));
-        assert!(!operator_asked(&Some(vec!["03cd".into()]), "02ab"));
+        assert!(operator_asked(None, "02ab"));
+        assert!(operator_asked(Some(&[]), "02ab"));
+        assert!(operator_asked(Some(&["02AB".into()]), "02ab"));
+        assert!(!operator_asked(Some(&["03cd".into()]), "02ab"));
         let mut data = BasketDefinitionData::new("receipts", "Receipts");
         data.registry_operator = "02ab".into();
         // An ID with no operators: no service answers such a query; nothing re-checked.

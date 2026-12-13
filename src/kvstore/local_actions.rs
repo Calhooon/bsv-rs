@@ -47,7 +47,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         self.replace_outputs(key, options, &current, lock)
             .await
             .map_err(|error| {
-                unlock_error(super::lookup::count_of(current.outputs.len()), key, error)
+                unlock_error(super::lookup::count_of(current.outputs.len()), key, &error)
             })
     }
 
@@ -138,7 +138,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
                 let result = self
                     .remove_outputs(key, options, outputs, listed.beef)
                     .await
-                    .map_err(|error| unlock_error(listed.total_outputs, key, error))?;
+                    .map_err(|error| unlock_error(listed.total_outputs, key, &error))?;
                 if let Some(txid) = result.txid {
                     txids.push(txid);
                 }
@@ -192,9 +192,9 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     }
 }
 
-fn unlock_error(total: u64, key: &str, error: Error) -> Error {
+fn unlock_error(total: u64, key: &str, error: &Error) -> Error {
     super::lookup::refused(format!(
         "There are {total} outputs with tag {key} that cannot be unlocked. Original error: {}",
-        super::lookup::original_error_message(&error)
+        super::lookup::original_error_message(error)
     ))
 }

@@ -71,7 +71,7 @@ pub(super) fn atomic_outputs(
 /// use (`maxResponseBytes`, `maxOutputs`), named `beefParseBudget`, never a
 /// host failure the resolver records (bsv-rs#1390); every other parse failure
 /// is the host's [`Error::OverlayError`].
-fn beef_parse_refusal(e: Error) -> Error {
+fn beef_parse_refusal(e: &Error) -> Error {
     if e.is_decline() {
         resource_limit("beefParseBudget")
     } else {
@@ -90,7 +90,8 @@ fn atomic_outputs_within(
 ) -> Result<Vec<OutputListItem>> {
     // A parse-budget decline is the reputation-neutral resource class, never a
     // host failure (bsv-rs#1390): see [`beef_parse_refusal`].
-    let mut beef = Beef::from_binary_with_parse_budget(beef, budget).map_err(beef_parse_refusal)?;
+    let mut beef =
+        Beef::from_binary_with_parse_budget(beef, budget).map_err(|e| beef_parse_refusal(&e))?;
     if outpoints.is_empty() {
         return Ok(Vec::new());
     }

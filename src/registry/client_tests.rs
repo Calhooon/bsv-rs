@@ -188,7 +188,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
         txid: None,
     };
     let defs = read_definitions(
-        vec![output],
+        &[output],
         DefinitionType::Basket,
         BasketDefinitionData::from_pushdrop_fields,
         |_| true,
@@ -257,7 +257,7 @@ async fn read_definitions_reads_under_its_parse_budget_1390() {
     };
     let read = |beef: Vec<u8>, budget: &BeefParseBudget| {
         read_definitions(
-            vec![item(beef)],
+            &[item(beef)],
             DefinitionType::Basket,
             BasketDefinitionData::from_pushdrop_fields,
             |_| true,

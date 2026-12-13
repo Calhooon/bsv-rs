@@ -212,7 +212,7 @@ impl HttpWalletJson {
             let response = request
                 .send()
                 .await
-                .map_err(|e| request_error(e, "HTTP request failed"))?;
+                .map_err(|e| request_error(&e, "HTTP request failed"))?;
             if response.status().is_redirection() {
                 return Err(super::origin::redirect_refused(response.status(), method));
             }
@@ -307,8 +307,8 @@ fn counterparty_to_string(counterparty: &Counterparty) -> String {
 /// [`Error::WalletTransport`] with no status; a request that could not be
 /// built, a redirect refused and a success body that is not the expected
 /// JSON stay [`Error::WalletError`].
-pub(super) fn request_error(e: reqwest::Error, context: &str) -> Error {
-    fault::wallet_error(&e, format!("{context}: {e}"))
+pub(super) fn request_error(e: &reqwest::Error, context: &str) -> Error {
+    fault::wallet_error(e, format!("{context}: {e}"))
 }
 
 /// Creates a wallet error from an error code.

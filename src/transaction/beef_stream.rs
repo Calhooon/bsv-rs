@@ -578,10 +578,8 @@ struct TxEntry {
 pub(crate) const INDEX_TX_ENTRY_HEAP: usize = core::mem::size_of::<(Hash32, TxEntry)>();
 
 /// The unspent outputs of a table.
-fn live_of(outputs: &Option<Box<[Option<Retained>]>>) -> usize {
-    outputs
-        .as_ref()
-        .map_or(0, |o| o.iter().filter(|slot| slot.is_some()).count())
+fn live_of(outputs: Option<&[Option<Retained>]>) -> usize {
+    outputs.map_or(0, |o| o.iter().filter(|slot| slot.is_some()).count())
 }
 
 /// The reader's state: what it keeps of the elements it has read.
