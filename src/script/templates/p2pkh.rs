@@ -35,6 +35,7 @@
 //! // Sign a transaction
 //! let unlocking = unlock.sign(&signing_context)?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::Error;
 use crate::primitives::ec::PrivateKey;
@@ -105,7 +106,7 @@ impl P2PKH {
         let (version, payload) = from_base58_check(address)?;
 
         // Check version byte: 0x00 (mainnet) or 0x6f (testnet)
-        if version.len() != 1 || (version[0] != 0x00 && version[0] != 0x6f) {
+        if !matches!(version.as_slice(), [0x00 | 0x6f]) {
             return Err(Error::CryptoError(format!(
                 "Invalid P2PKH address version: expected 0x00 or 0x6f, got 0x{:02x}",
                 version.first().unwrap_or(&0)

@@ -10,6 +10,7 @@
 //! - Zero is represented as an empty array
 //! - Negative zero `[0x80]` is treated as false
 //! - Numbers must be minimally encoded (no unnecessary padding)
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::BigNumber;
 use crate::Result;
@@ -98,7 +99,10 @@ impl ScriptNum {
         let len = Self::encoded_len(value);
         bytes.resize(len, 0);
         for (chunk, digit) in bytes.chunks_mut(8).zip(value.as_bigint().iter_u64_digits()) {
-            chunk.copy_from_slice(&digit.to_le_bytes()[..chunk.len()]);
+            // A chunk of `chunks_mut(8)` holds at most a digit's eight bytes.
+            let digit = digit.to_le_bytes();
+            let (digit, _) = digit.split_at(chunk.len());
+            chunk.copy_from_slice(digit);
         }
         if value.is_negative() {
             if let Some(last) = bytes.last_mut() {
@@ -115,25 +119,17 @@ impl ScriptNum {
     /// - The second-to-last byte has its high bit set (justifying the extra byte)
     #[must_use]
     pub fn is_minimally_encoded(bytes: &[u8]) -> bool {
-        if bytes.is_empty() {
-            return true;
+        match bytes {
+            [] => true,
+            // If the last byte is non-zero when we mask out the sign bit,
+            // the encoding is minimal
+            [.., last_byte] if (last_byte & 0x7f) != 0 => true,
+            // The last byte is either 0x00 or 0x80 (just a sign byte)
+            // This is only valid if we have more than one byte and the
+            // second-to-last byte has its high bit set
+            [.., before_last, _] => (before_last & 0x80) != 0,
+            [_] => false,
         }
-
-        // If the last byte is non-zero when we mask out the sign bit,
-        // the encoding is minimal
-        let last_byte = bytes[bytes.len() - 1];
-        if (last_byte & 0x7f) != 0 {
-            return true;
-        }
-
-        // The last byte is either 0x00 or 0x80 (just a sign byte)
-        // This is only valid if we have more than one byte and the
-        // second-to-last byte has its high bit set
-        if bytes.len() > 1 && (bytes[bytes.len() - 2] & 0x80) != 0 {
-            return true;
-        }
-
-        false
     }
 
     /// Casts a byte array to a boolean value.

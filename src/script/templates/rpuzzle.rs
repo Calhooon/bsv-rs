@@ -55,8 +55,8 @@
 //! let private_key = PrivateKey::random();
 //! let unlock = RPuzzle::unlock(&k, &private_key, SignOutputs::All, false);
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::error::Error;
 use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::PrivateKey;
 use crate::primitives::hash::{hash160, ripemd160, sha1, sha256, sha256d};
@@ -67,7 +67,7 @@ use crate::script::template::{
     SignOutputs, SigningContext,
 };
 use crate::script::{LockingScript, ScriptChunk, UnlockingScript};
-use crate::Result;
+use crate::{Error, Result};
 
 use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::point::AffineCoordinates;

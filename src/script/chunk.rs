@@ -2,6 +2,7 @@
 //!
 //! A `ScriptChunk` represents a single element of a script: either an opcode
 //! or a data push operation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::op::opcode_to_name;
 use crate::primitives::to_hex;

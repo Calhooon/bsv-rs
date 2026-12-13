@@ -9,6 +9,7 @@
 //! from the script. The trait keeps the arithmetic generic over the index width
 //! so the tests drive it at the production target's 32-bit width on a 64-bit
 //! host; both walkers call the one copy, so a test cannot drift from the door.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// An index type a push length is bounded in. `bytes_left` is a saturating
 /// subtraction, the bytes a buffer still holds at a position.

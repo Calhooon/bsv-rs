@@ -193,6 +193,8 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("primitives/symmetric.rs", 1),
     // a `Vec` of fields
     ("registry/token.rs", 1),
+    // a digit's eight little-endian bytes, at its chunk's length: no text
+    ("script/script_num.rs", 1),
     // a reader's bytes
     ("transaction/beef_stream/decoder.rs", 1),
     // at a `find` of an ASCII byte: an edge

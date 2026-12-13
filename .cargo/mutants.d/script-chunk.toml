@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/chunk.rs:43:23, `<` to `<=` in ScriptChunk::new_push (#705, the complete run
+  # src/script/chunk.rs:44:23, `<` to `<=` in ScriptChunk::new_push (#705, the complete run
   # 46886154726 at 6d0e5577). The comparison chooses a direct push (`len as u8`) against
   # OP_PUSHDATA1 (0x4c, 76, src/script/op.rs:168): at the one length where the two branches
   # differ, 76, both give the opcode 0x4c with the same data, so the chunk is the same value
@@ -10,5 +10,5 @@ exclude_re = [
   # `script-templates-rpuzzle.toml` and the script.rs:279:23 entry of `script-script.toml`, the
   # same boundary). Equivalent on three independent reads, one over the serializer, the parsers,
   # equality, Debug and ASM.
-  '^src/script/chunk\.rs:43:23: replace < with <= in ScriptChunk::new_push$',
+  '^src/script/chunk\.rs:44:23: replace < with <= in ScriptChunk::new_push$',
 ]

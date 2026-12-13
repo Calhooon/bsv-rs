@@ -2,6 +2,7 @@
 //!
 //! This module provides a rich error type that captures the complete state
 //! of the script interpreter at the time of failure, enabling detailed debugging.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::to_hex;
 use std::fmt;

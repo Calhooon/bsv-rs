@@ -7,6 +7,7 @@
 //! refuses both, a skip there as at each site's reference counterpart; the
 //! contacts manager reads with this decode since #718, as its counterpart's
 //! `PushDrop.decode` does, and refuses both after the read in its words.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{LockPosition, PushDrop};
 use crate::primitives::PublicKey;

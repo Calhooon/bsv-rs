@@ -10,6 +10,7 @@
 //! odd-length key text the reference's opcode is
 //! `length / 2` truncated by its writer (`0x20` before 33 bytes, a script
 //! whose first push is cut), where this crate writes the 33 bytes' own push.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::pushdrop::{LockPosition, PushDrop};
 use crate::script::op::OP_CHECKSIG;

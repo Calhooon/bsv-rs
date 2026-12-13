@@ -35,6 +35,7 @@
 //! let unlock = P2PK::unlock(&private_key, SignOutputs::All, false);
 //! let unlocking = unlock.sign(&signing_context)?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::signature_alone;
 use crate::error::Error;
@@ -120,14 +121,13 @@ impl ScriptTemplate for P2PK {
         }
 
         // Validate key prefix
-        match params[0] {
-            0x02 | 0x03 if params.len() == 33 => {}
-            0x04 if params.len() == 65 => {}
-            0x06 | 0x07 if params.len() == 65 => {
+        match params.first() {
+            Some(0x02 | 0x03) if params.len() == 33 => {}
+            Some(0x04) if params.len() == 65 => {}
+            Some(&tag @ (0x06 | 0x07)) if params.len() == 65 => {
                 return Err(Error::InvalidPublicKey(format!(
-                    "a hybrid public key (tag 0x{:02x}) is neither compressed nor uncompressed: \
-                     its spend fails under STRICTENC (IsCompressedOrUncompressedPubKey)",
-                    params[0]
+                    "a hybrid public key (tag 0x{tag:02x}) is neither compressed nor uncompressed: \
+                     its spend fails under STRICTENC (IsCompressedOrUncompressedPubKey)"
                 )));
             }
             _ => {

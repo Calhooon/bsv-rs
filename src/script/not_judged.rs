@@ -1,4 +1,5 @@
 //! Typed reasons why a verifier cannot judge an input within its scope or resources.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 

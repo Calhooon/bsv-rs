@@ -3,6 +3,7 @@
 //! The Script class represents a script in a Bitcoin SV transaction,
 //! encapsulating the functionality to construct, parse, and serialize
 //! scripts used in both locking (output) and unlocking (input) scripts.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::chunk::ScriptChunk;
 use super::evaluation_error::{ScriptResource, ScriptResourceLimit};
@@ -441,8 +442,8 @@ impl Script {
     /// the reference's `setChunkOpCode` does (`Script.ts:297-301`); beyond it, nothing changes.
     pub fn set_chunk_opcode(&mut self, index: usize, op: u8) -> &mut Self {
         self.cache.write(|chunks| {
-            if index < chunks.len() {
-                chunks[index] = ScriptChunk::new_opcode(op);
+            if let Some(chunk) = chunks.get_mut(index) {
+                *chunk = ScriptChunk::new_opcode(op);
             } else if index == chunks.len() {
                 chunks.push(ScriptChunk::new_opcode(op));
             }
@@ -465,46 +466,48 @@ impl Script {
     /// Check if this is a Pay-to-Public-Key-Hash script
     /// Pattern: `OP_DUP` `OP_HASH160` <0x14 + 20 bytes> `OP_EQUALVERIFY` `OP_CHECKSIG` (the 25 bytes)
     pub fn is_p2pkh(&self) -> bool {
-        let chunks = self.chunks();
-        chunks.len() == 5
-            && chunks[0].op == OP_DUP
-            && chunks[1].op == OP_HASH160
-            && super::template_push::template_push(&chunks[2], &[20]).is_some()
-            && chunks[3].op == OP_EQUALVERIFY
-            && chunks[4].op == OP_CHECKSIG
+        matches!(
+            self.chunks(),
+            [dup, hash, push, equal_verify, check_sig]
+                if dup.op == OP_DUP
+                    && hash.op == OP_HASH160
+                    && super::template_push::template_push(push, &[20]).is_some()
+                    && equal_verify.op == OP_EQUALVERIFY
+                    && check_sig.op == OP_CHECKSIG
+        )
     }
 
     /// Check if this is a Pay-to-Public-Key script
     /// Pattern: <0x21 + 33 or 0x41 + 65 bytes pubkey> `OP_CHECKSIG`
     pub fn is_p2pk(&self) -> bool {
-        let chunks = self.chunks();
-        chunks.len() == 2
-            && super::template_push::template_push(&chunks[0], &[33, 65]).is_some()
-            && chunks[1].op == OP_CHECKSIG
+        matches!(
+            self.chunks(),
+            [push, check_sig]
+                if super::template_push::template_push(push, &[33, 65]).is_some()
+                    && check_sig.op == OP_CHECKSIG
+        )
     }
 
     /// Check if this is a Pay-to-Script-Hash script
     /// Pattern: `OP_HASH160` <0x14 + 20 bytes> `OP_EQUAL` (the 23 bytes)
     pub fn is_p2sh(&self) -> bool {
-        let chunks = self.chunks();
-        chunks.len() == 3
-            && chunks[0].op == OP_HASH160
-            && super::template_push::template_push(&chunks[1], &[20]).is_some()
-            && chunks[2].op == OP_EQUAL
+        matches!(
+            self.chunks(),
+            [hash, push, equal]
+                if hash.op == OP_HASH160
+                    && super::template_push::template_push(push, &[20]).is_some()
+                    && equal.op == OP_EQUAL
+        )
     }
 
     /// Check if this is a data-only script (`OP_RETURN` or `OP_FALSE` `OP_RETURN`)
     pub fn is_data(&self) -> bool {
-        let chunks = self.chunks();
-        if chunks.is_empty() {
-            return false;
+        match self.chunks() {
+            // OP_RETURN ...
+            [first, ..] if first.op == OP_RETURN => true,
+            // OP_FALSE OP_RETURN ... (safe data carrier)
+            _ => self.is_safe_data_carrier(),
         }
-        // OP_RETURN ...
-        if chunks[0].op == OP_RETURN {
-            return true;
-        }
-        // OP_FALSE OP_RETURN ... (safe data carrier)
-        chunks.len() >= 2 && chunks[0].op == OP_FALSE && chunks[1].op == OP_RETURN
     }
 
     /// Check if this is a safe data carrier script (`OP_FALSE` `OP_RETURN` pattern).
@@ -512,8 +515,10 @@ impl Script {
     /// A safe data carrier is provably unspendable and prunable. Unlike bare
     /// `OP_RETURN`, it won't be rejected by nodes even with large data payloads.
     pub fn is_safe_data_carrier(&self) -> bool {
-        let chunks = self.chunks();
-        chunks.len() >= 2 && chunks[0].op == OP_FALSE && chunks[1].op == OP_RETURN
+        matches!(
+            self.chunks(),
+            [first, second, ..] if first.op == OP_FALSE && second.op == OP_RETURN
+        )
     }
 
     /// Check if this is a multisig script, returns (M, N) if so
@@ -523,17 +528,20 @@ impl Script {
         if chunks.len() < 4 {
             return None;
         }
+        let [first, .., second_to_last, last] = chunks else {
+            return None;
+        };
 
         // Last opcode must be OP_CHECKMULTISIG
-        if chunks.last()?.op != OP_CHECKMULTISIG {
+        if last.op != OP_CHECKMULTISIG {
             return None;
         }
 
         // Second to last must be N (OP_1 through OP_16)
-        let n = Self::opcode_to_small_int(chunks[chunks.len() - 2].op)?;
+        let n = Self::opcode_to_small_int(second_to_last.op)?;
 
         // First must be M (OP_1 through OP_16)
-        let m = Self::opcode_to_small_int(chunks[0].op)?;
+        let m = Self::opcode_to_small_int(first.op)?;
 
         // Verify we have exactly N pubkeys
         if chunks.len() != (n as usize) + 3 {
@@ -563,11 +571,8 @@ impl Script {
         if !self.is_p2pkh() {
             return None;
         }
-        let chunks = self.chunks();
-        let data = chunks[2].data.as_ref()?;
-        let mut hash = [0u8; 20];
-        hash.copy_from_slice(data);
-        Some(hash)
+        let data = self.chunks().get(2)?.data.as_deref()?;
+        <[u8; 20]>::try_from(data).ok()
     }
 
     /// Extracts the public key from a P2PK script.
@@ -580,8 +585,7 @@ impl Script {
         if !self.is_p2pk() {
             return None;
         }
-        let chunks = self.chunks();
-        chunks[0].data.clone()
+        self.chunks().first()?.data.clone()
     }
 
     /// Extracts the public key from a P2PK script as a hex string.

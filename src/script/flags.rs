@@ -44,6 +44,7 @@
 //!         | ScriptFlags::CLEANSTACK
 //! );
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 
@@ -261,10 +262,10 @@ impl ScriptFlags {
     /// The union of every known bit.
     const KNOWN: u32 = {
         let mut acc = 0u32;
-        let mut i = 0;
-        while i < Self::NAMED.len() {
-            acc |= Self::NAMED[i].0 .0;
-            i += 1;
+        let mut rest = Self::NAMED;
+        while let [(flag, _), tail @ ..] = rest {
+            acc |= flag.0;
+            rest = tail;
         }
         acc
     };

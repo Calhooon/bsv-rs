@@ -16,6 +16,7 @@
 //! let address = Address::new_from_public_key(&private_key.public_key(), true).unwrap();
 //! assert_eq!(address.to_string(), "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH");
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 use std::str::FromStr;
@@ -84,13 +85,12 @@ impl Address {
     pub fn new_from_string(address: &str) -> Result<Self> {
         let (version, payload) = from_base58_check(address)?;
 
-        if version.len() != 1 {
+        let &[prefix] = version.as_slice() else {
             return Err(Error::InvalidAddress(format!(
                 "invalid address version length for '{address}'"
             )));
-        }
+        };
 
-        let prefix = version[0];
         match prefix {
             MAINNET_PREFIX | TESTNET_PREFIX => {}
             _ => {

@@ -2,6 +2,7 @@
 //!
 //! The `UnlockingScript` class represents an unlocking script in a Bitcoin SV transaction.
 //! It extends the Script class and is used specifically for input scripts that unlock funds.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::chunk::ScriptChunk;
 use super::script::Script;

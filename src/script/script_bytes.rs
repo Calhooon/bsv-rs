@@ -1,4 +1,5 @@
 //! The chunk writer and the truncated-push scan over a [`Script`]'s bytes, the two free functions moved from `script.rs` (#1187).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Script, ScriptChunk};
 use crate::script::cursor::next_op;

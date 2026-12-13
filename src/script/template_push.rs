@@ -10,6 +10,7 @@
 //! `LockingScript::to_address`) ask this one function for every push they
 //! read, so a script that frames the same data by another push opcode is not
 //! the template (`tests/script_template_bytes.rs`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::ScriptChunk;
 
