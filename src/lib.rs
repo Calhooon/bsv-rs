@@ -64,7 +64,12 @@
 // backticks for a quoted doc text. And `must_use_candidate` and `return_self_not_must_use`
 // (#1361): each public function and builder setter that those two lints name carries
 // `#[must_use]`, so a caller that drops the result is warned (the accessors of a type that holds
-// a cache, which the lint reads as mutable, stay unmarked). The unit tests' own code (`cfg(test)`) is outside the denial.
+// a cache, which the lint reads as mutable, stay unmarked). And five whose fix a caller or a
+// test can see (#1364): a hand-written `Debug` that leaves a field out says so with `, ..`
+// (`missing_fields_in_debug`), a public function that can panic says when under `# Panics`
+// (`missing_panics_doc`), no local array of more than 16 KiB (`large_stack_arrays`), no open
+// range searched without a bound (`maybe_infinite_iter`) and no `==` between floats
+// (`float_cmp`). The unit tests' own code (`cfg(test)`) is outside the denial.
 // The denial and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also
 // refuses an allowance of any of them, or of `clippy::pedantic`, under `src/`, but the sites its
 // list names with their reasons.
@@ -101,7 +106,12 @@
         clippy::similar_names,
         clippy::doc_link_with_quotes,
         clippy::must_use_candidate,
-        clippy::return_self_not_must_use
+        clippy::return_self_not_must_use,
+        clippy::missing_fields_in_debug,
+        clippy::missing_panics_doc,
+        clippy::large_stack_arrays,
+        clippy::maybe_infinite_iter,
+        clippy::float_cmp
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:

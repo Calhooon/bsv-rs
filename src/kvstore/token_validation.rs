@@ -47,6 +47,16 @@ pub(crate) struct AuthenticatedToken {
     pub tags: Option<Vec<String>>,
 }
 
+/// The numbers a protocol's security level may be, each with the level it is:
+/// those `security !== 0 && security !== 1 && security !== 2` lets through,
+/// negative zero (the sign bit alone) among them.
+const LEVELS: [(f64, usize); 4] = [
+    (0.0, 0),
+    (f64::from_bits(0x8000_0000_0000_0000), 0),
+    (1.0, 1),
+    (2.0, 2),
+];
+
 /// `validateKVStoreProtocol` and the canonical-text check
 /// (`kvStoreTokenValidation.ts:28-40`, `:95-98`).
 #[allow(
@@ -64,10 +74,14 @@ fn protocol(text: &str) -> Result<Protocol> {
     // `security !== 0 && security !== 1 && security !== 2` on the number
     // `JSON.parse` read (`:34` at the pin, the head's `:33`): `1.0`, `1e0`
     // and `-0` are the level there, refused after as not canonical JSON
-    // (`:96-98`), not as invalid.
-    let level = level
-        .as_f64()
-        .and_then(|level| [0.0, 1.0, 2.0].iter().position(|&l| l == level));
+    // (`:96-98`), not as invalid. The numbers compared by their bits, so
+    // `-0.0`, which `!==` reads as 0, is listed beside `0.0`.
+    let level = level.as_f64().and_then(|level| {
+        LEVELS
+            .iter()
+            .find(|(number, _)| number.to_bits() == level.to_bits())
+            .map(|&(_, level)| level)
+    });
     let (Some(level), Some(name)) = (level, name.as_str()) else {
         return Err(refused("KVStore protocol ID is invalid"));
     };

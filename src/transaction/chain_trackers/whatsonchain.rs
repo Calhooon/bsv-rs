@@ -225,7 +225,7 @@ impl std::fmt::Debug for WhatsOnChainTracker {
                 &crate::util::debug_redact::OptionUrl(&self.base_url_override),
             )
             .field("timeout_ms", &self.timeout_ms)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

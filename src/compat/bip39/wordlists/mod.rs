@@ -36,6 +36,10 @@
 /// compile error on the data, never a runtime one.
 #[allow(clippy::panic)] // #89: called only in the statics' initializers below, so each panic is a compile error on a data file
 const fn parse(text: &'static str) -> [&'static str; 2048] {
+    #[allow(
+        clippy::large_stack_arrays,
+        reason = "a `const fn` evaluated only in the statics' initializers, so the array is the compiler's and never on a run's stack; a `const fn` has no heap"
+    )]
     let mut words = [""; 2048];
     let mut rest = text.as_bytes();
     let mut slots: &mut [&'static str] = &mut words;

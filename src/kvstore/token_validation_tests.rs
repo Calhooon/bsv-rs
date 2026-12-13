@@ -157,6 +157,54 @@ fn a_token_whose_protocol_text_is_not_canonical_json_is_refused_in_the_reference
     }
 }
 
+/// The security level of a protocol text is the number `JSON.parse` reads
+/// compared with `!==` to 0, 1 and 2 (`kvStoreTokenValidation.ts:33-34` at
+/// the pin): a level written in any other spelling of those numbers (`-0`,
+/// `-0.0`, `1.0`, `1e0`, a long fraction that reads as 2, an exponent that
+/// reads as 0) is a level, refused after as not canonical JSON; any other
+/// number, a string or no number is no level. Each cell through the reader's
+/// own door and, where it is the protocol that refuses, through a whole token
+/// signed for that text (#1364: the level compared without `==` on floats,
+/// every answer as before).
+#[test]
+fn every_spelling_of_a_security_level_keeps_its_words_1364() {
+    let invalid = refused("KVStore protocol ID is invalid");
+    let canonical = refused("KVStore protocol ID must use canonical JSON");
+    let level = |n: u8| Ok(Protocol::from_tuple((n, "kvstore")).unwrap());
+    let cells: Vec<(&str, Result<Protocol>)> = vec![
+        ("0", level(0)),
+        ("1", level(1)),
+        ("2", level(2)),
+        ("-0", Err(canonical.clone())),
+        ("-0.0", Err(canonical.clone())),
+        ("0.0", Err(canonical.clone())),
+        ("1.0", Err(canonical.clone())),
+        ("1e0", Err(canonical.clone())),
+        ("2.0000000000000001", Err(canonical.clone())),
+        ("1e-400", Err(canonical)),
+        ("0.5", Err(invalid.clone())),
+        ("3", Err(invalid.clone())),
+        ("-1", Err(invalid.clone())),
+        ("2.000000000000001", Err(invalid.clone())),
+        ("-0.5", Err(invalid.clone())),
+        ("\"1\"", Err(invalid.clone())),
+        ("null", Err(invalid.clone())),
+        ("true", Err(invalid.clone())),
+        ("[1]", Err(invalid)),
+    ];
+    for (written, answer) in cells {
+        let text = format!(r#"[{written},"kvstore"]"#);
+        assert_eq!(protocol(&text), answer, "{text}");
+        if let Err(words) = answer {
+            assert_eq!(
+                decode_and_verify(&token_with_protocol_text(&text, false)).unwrap_err(),
+                words,
+                "{text} in a token"
+            );
+        }
+    }
+}
+
 /// A five- or six-field token in the canonical envelope (this crate's
 /// `PushDrop` writer), its last field a signature that is never read: every
 /// refusal below comes before the lock and the signature are judged.

@@ -192,7 +192,7 @@ fn abbreviate_key(key: &str) -> String {
     let edge = |i: &usize| key.is_char_boundary(*i);
     match (
         (0..=6).rev().find(edge),
-        (key.len().saturating_sub(4)..).find(edge),
+        (key.len().saturating_sub(4)..=key.len()).find(edge),
     ) {
         (Some(head), Some(tail)) if key.len() > 10 => {
             format!("{}...{}", &key[..head], &key[tail..])
