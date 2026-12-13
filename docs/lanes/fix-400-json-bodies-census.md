@@ -31,8 +31,7 @@ Base: `8e57ee462aee6cc5e4888fee7edc02ee2b61d4aa`.
 Reference: `ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9`, read from git.
 Fold parent: `758ce0ec8096123ce66fd8d90f2529ebae729a0b` (no rebase).
 
-The table in [CHANGELOG.md](../../CHANGELOG.md) and
-[src/CLAUDE.md](../../src/CLAUDE.md) has 31 writer groups and one nonempty
+The table in [CHANGELOG.md](../../CHANGELOG.md) has 31 writer groups and one nonempty
 finding: the Peer's signed certificate-response body. The fix orders that
 one body at its signing site using #426's existing ordered-node parser.
 `stringify_certificates` restores the reference class order, retains nested

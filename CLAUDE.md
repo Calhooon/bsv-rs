@@ -10,7 +10,7 @@ For whoever is new to the crate, in this order. A module's guide comes after the
 2. `CLAUDE.md`: this file, the rules for whoever changes the crate, read with `docs/RULES.md`, the rules of a change beside the numbered ones below; the layout of the tree is `docs/LAYOUT.md`, the contracts in short are `docs/CONTRACTS.md`, "The contracts in short", and the divergence list is `docs/DIVERGENCES.md`, each read for the matter at hand.
 3. `docs/ARCHITECTURE.md`: the module map, the invariants with the test that pins each, the lines and the gates.
 4. `docs/ARCH-RULES.md`: the architecture tests, each with its rule and its list.
-5. `src/CLAUDE.md`: the crate root, the one `Error` enum and the map of the modules.
+5. `src/CLAUDE.md`: the crate root's rules: the one `Error` enum, the Send rule and outward requests (the map of the modules is `docs/ARCHITECTURE.md`'s, item 3).
 6. `src/primitives/CLAUDE.md`: hashes, keys, signatures, encodings and the symmetric cipher.
 7. `src/script/CLAUDE.md`: scripts, the interpreter and the templates.
 8. `src/block/CLAUDE.md`: block headers, proof of work and merkle roots.
