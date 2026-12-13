@@ -864,6 +864,23 @@ fn the_websocket_options_print_no_credential_in_their_url() {
     assert_url_hidden("WebSocketTransportOptions", &options, &secrets);
 }
 
+#[cfg(feature = "auth")]
+#[test]
+fn the_http_transport_redacts_its_base_url_in_debug_1624() {
+    use bsv_rs::auth::SimplifiedFetchTransport;
+    let (url, secrets) = credential_url("http transport");
+    let transport = SimplifiedFetchTransport::new(&url);
+    assert_url_hidden("SimplifiedFetchTransport", &transport, &secrets);
+}
+
+#[test]
+fn the_whatsonchain_tracker_redacts_its_base_url_override_in_debug_1624() {
+    use bsv_rs::transaction::{WhatsOnChainTracker, WocNetwork};
+    let (url, secrets) = credential_url("whatsonchain");
+    let tracker = WhatsOnChainTracker::with_base_url(&url, WocNetwork::Mainnet);
+    assert_url_hidden("WhatsOnChainTracker", &tracker, &secrets);
+}
+
 #[test]
 fn a_malformed_share_is_named_by_its_index_not_echoed() {
     use bsv_rs::primitives::bsv::KeyShares;

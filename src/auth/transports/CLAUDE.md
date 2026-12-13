@@ -20,14 +20,16 @@
    `signed_response_headers`: no other code selects, rewrites or orders a signed header, save
    `http/general.rs`, which picks the signed names to put on the wire, and a signed name
    given twice is refused; the list held by `tests/auth_signed_headers_1490.rs`.
+6. `Debug` prints `base_url` through `crate::util::debug_redact::Url`, so its user info, query
+   and fragment print `<redacted>`; held by `tests/secret_debug.rs`.
 
 ## WebSocket
 
-6. A frame or a message one byte past its bound is refused, the connection dropped and
+7. A frame or a message one byte past its bound is refused, the connection dropped and
    nothing dispatched; held by `websocket_bounds_1338_tests.rs`.
-7. A receive loop clears the stored sink only while it is still its own connection's; held by
+8. A receive loop clears the stored sink only while it is still its own connection's; held by
    `websocket_transport_tests.rs`.
-8. An upgrade answered 429, or 503 with `Retry-After`, is `RateLimited` with its wait; one
+9. An upgrade answered 429, or 503 with `Retry-After`, is `RateLimited` with its wait; one
    answered 502, 503 or 504, one stalled past the connect bound and a failed connect are
    `NeverSent`; any other status a host refuses with stays its own `TransportError`, never a
    fault of the way; held by `tests/transport_fault_websocket_98.rs`.

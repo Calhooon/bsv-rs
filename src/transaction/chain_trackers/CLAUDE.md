@@ -90,7 +90,8 @@ impl Default for WhatsOnChainTracker {
 }
 
 impl Debug for WhatsOnChainTracker {
-    // Custom impl: shows network, base_url_override and timeout_ms, omits reqwest::Client
+    // Custom impl: shows network, base_url_override (through crate::util::debug_redact::OptionUrl,
+    // so user info, a query and a fragment print <redacted>) and timeout_ms, omits reqwest::Client
 }
 ```
 

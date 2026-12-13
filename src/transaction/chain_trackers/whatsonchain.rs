@@ -220,7 +220,10 @@ impl std::fmt::Debug for WhatsOnChainTracker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WhatsOnChainTracker")
             .field("network", &self.network)
-            .field("base_url_override", &self.base_url_override)
+            .field(
+                "base_url_override",
+                &crate::util::debug_redact::OptionUrl(&self.base_url_override),
+            )
             .field("timeout_ms", &self.timeout_ms)
             .finish()
     }
