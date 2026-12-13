@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use super::{Result, Run, Settings, BENCHES, CORPUS_BENCH, SKIPPABLE};
+use super::{Result, Run, Settings, BENCHES, CORPUS_BENCH, NUMBERS_MIB_BENCH, SKIPPABLE};
 
 /// The benches whose ids carry no bench name as their prefix: an id of none of [`SKIPPABLE`]
 /// is looked for in these.
@@ -55,15 +55,28 @@ pub(crate) fn listed(stdout: &str) -> Vec<String> {
         .collect()
 }
 
-/// The benches that can hold `id`: its prefix's bench, or the four whose ids carry none.
+/// The benches that can hold `id`: its prefix's bench (and, for a row of `numbers`, the bench
+/// that holds its 1 MiB rows under that prefix), or the four whose ids carry none.
 pub(crate) fn candidates(id: &str) -> Vec<&'static str> {
     match SKIPPABLE
         .iter()
         .find(|b| id.strip_prefix(**b).is_some_and(|r| r.starts_with('/')))
     {
+        Some(&"numbers") => vec!["numbers", NUMBERS_MIB_BENCH],
         Some(bench) => vec![*bench],
         None => UNPREFIXED.to_vec(),
     }
+}
+
+/// Where a bench runs in a whole run: its place in [`BENCHES`], [`NUMBERS_MIB_BENCH`] at
+/// `numbers`' place (a stable sort leaves it after `numbers`).
+fn run_order(bench: &str) -> Option<usize> {
+    let listed = if bench == NUMBERS_MIB_BENCH {
+        "numbers"
+    } else {
+        bench
+    };
+    BENCHES.iter().position(|x| *x == listed)
 }
 
 fn distance(a: &str, b: &str) -> usize {
@@ -132,7 +145,12 @@ pub(crate) fn benches_for(
         }
     }
     // In the order the whole run runs them.
-    benches.sort_by_key(|b| BENCHES.iter().position(|x| x == b));
+    if let Some(at) = benches.iter().position(|b| *b == NUMBERS_MIB_BENCH) {
+        // After `numbers` where both are named, whichever id was named earlier.
+        let mib = benches.remove(at);
+        benches.push(mib);
+    }
+    benches.sort_by_key(|b| run_order(b));
     Ok(benches)
 }
 

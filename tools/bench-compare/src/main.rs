@@ -61,6 +61,11 @@ const CORPUS_BENCH: &str = "script_spend";
 /// The bench that prints the reader's memory line (#91). It times nothing, so it is none of
 /// [`BENCHES`]; it runs with `beef_stream` and is skipped with it.
 const MEMORY_BENCH: &str = "beef_stream_memory";
+/// The bench that holds the six rows of `numbers` at [`COUNT_MIB`] (#514), a target of their own
+/// for what they cost under the hosted counts. Its ids carry `numbers` as their prefix, not its
+/// own name, so it is none of [`BENCHES`] and none of [`SKIPPABLE`]: it runs with `numbers` and
+/// is skipped with it, and every reading of a run finds its rows as rows of `numbers`.
+const NUMBERS_MIB_BENCH: &str = "numbers_mib";
 const CALLS: [&str; 28] = [
     "createAction",
     "signAction",
@@ -99,8 +104,9 @@ const COUNT_SIZES: [usize; 3] = [4096, 65_536, COUNT_MIB];
 const COUNT_MIB: usize = 1 << 20;
 
 /// The rows `numbers` gained after its opening rows (#514): the product, the square and the
-/// quotient at [`COUNT_SIZES`]. A run holds all of them or none ([`validate_run`]); an entry
-/// recorded before them holds none and is named so ([`before_count_rows`]).
+/// quotient at [`COUNT_SIZES`], those at [`COUNT_MIB`] measured by [`NUMBERS_MIB_BENCH`] under
+/// the same ids. A run holds all of them or none ([`validate_run`]); an entry recorded before
+/// them holds none and is named so ([`before_count_rows`]).
 fn count_ids() -> Vec<String> {
     let mut ids = Vec::new();
     for op in ["mul", "sqr", "divrem"] {
@@ -182,7 +188,8 @@ fn absent_benches(run: &Run) -> Vec<&'static str> {
 }
 
 /// The fewest samples a row must hold: ten for a row of [`HOSTED_SKIP`] and for a row of
-/// `numbers` at [`COUNT_MIB`], whose groups set it, a hundred for every other.
+/// `numbers` at [`COUNT_MIB`] (the rows of [`NUMBERS_MIB_BENCH`]), whose groups set it, a
+/// hundred for every other.
 fn min_samples(id: &str) -> usize {
     let mib = format!("/{COUNT_MIB}");
     if of_bench(id, HOSTED_SKIP) || (of_bench(id, "numbers") && id.ends_with(&mib)) {
@@ -843,6 +850,12 @@ fn bench_targets(repo: &Path, skip: &[String], full: bool) -> Result<Vec<&'stati
     }
     if targets.is_empty() {
         return Err("no bench to run in this tree".into());
+    }
+    // The 1 MiB rows of `numbers` run with it: a base tree that has no such file holds them in
+    // `numbers` itself, under the same ids.
+    let mib = repo.join("benches").join(format!("{NUMBERS_MIB_BENCH}.rs"));
+    if targets.contains(&"numbers") && (full || mib.is_file()) {
+        targets.push(NUMBERS_MIB_BENCH);
     }
     let memory = repo.join("benches").join(format!("{MEMORY_BENCH}.rs"));
     if targets.contains(&"beef_stream") && (full || memory.is_file()) {

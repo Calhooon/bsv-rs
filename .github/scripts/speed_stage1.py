@@ -102,12 +102,17 @@ measured code, or only code that excluded targets alone reach, or only code of t
 map's sentence `No target reaches ...` names (`unreached_modules`); `every target` when it touches
 a subtree of `src/` the map's table does not name and that sentence does not name either
 (`src/util/`, `src/error.rs`, `src/lib.rs`, a module the section does not mention), as the map
-cannot place it. Outside `src/`:
+cannot place it. A target whose row of the map names paths below a subtree and no subtree
+(`bench_paths`: `numbers_mib`, the six number rows at 1 MiB, whose counts take a hosted runner
+half an hour a side) is named for a change to measured code under those paths or to its own
+sources, and for no other change: a change the map cannot place prints every other target by
+name in place of `every target`. A run with no `benches` input counts it with every other
+target (`selected_benches`), so a release's whole run reads its rows. Outside `src/`:
 
 - a change to an input of every build (`BUILD_INPUTS`: the manifest, the lock file, the build
   script, the toolchain file, cargo's configuration file `.cargo/config.toml` or `.cargo/config`)
-  reaches every target; the equivalent-mutants record under `.cargo/` (`mutants.toml`,
-  `mutants.d/`), which no build reads, reaches none;
+  reaches every target but one whose row names paths (`bench_paths`); the equivalent-mutants
+  record under `.cargo/` (`mutants.toml`, `mutants.d/`), which no build reads, reaches none;
 - a change to a file a bench target's build reads (its root, `benches/<name>.rs` or the manifest's
   `path`, and every module file the root declares, to every depth: `benches/support/`,
   `benches/wire_codec/`, a file under `tests/` a `#[path]` names), read at both commits, reaches
@@ -115,28 +120,37 @@ cannot place it. Outside `src/`:
 - a change to a file a bench target reads when it runs, as the map's third column lists it for
   that target (`bench_reads`: the file, or a file under a folder written with its `/`, read at
   both commits: `tests/fixtures/wire/`, the recordings `wire_codec` decodes), reaches that target;
-- any other file under `benches/` but a document and `BENCH_RECORDS` reaches every target, as the
-  script cannot tell which target reads it; any other path outside `src/` reaches none.
+- any other file under `benches/` but a document and `BENCH_RECORDS` reaches every target but
+  one whose row names paths (`bench_paths`), as the script cannot tell which target reads it; any
+  other path outside `src/` reaches none.
 
 The script's tests hold the third column to the sources (`unlisted_reads`): a path of the tree a
 bench target's source names in a string literal (a `CARGO_MANIFEST_DIR` join, an `include_str!`
 or `include_bytes!`, a path it opens) that the column does not list for it is refused.
 
-Measured code is a path under `src/` that the library build compiles, by these rules:
+Measured code is a path under `src/` that the counts' build compiles, by these rules, each read
+from the sources and the manifest at both commits and from no list:
 
 - a document under `src/` (a `.md` file) is not; any other file under `src/` is (a word list a
   module reads with `include_str!` among them);
-- a test module is not: a file holding `#![cfg(test)]`, a file a `#[cfg(test)]` declaration
-  names (`#[cfg(test)] #[path = "x_tests.rs"] mod x_tests;`, or by the module's default path),
-  and every file such a file declares, read at both commits; a file is test code only when
-  every declaration of it is, so one a measured file also declares plainly is measured;
+- a file the counts' build compiles out is not: a file holding an inner `cfg` that build makes
+  false (`#![cfg(test)]`), a file a declaration under such a `cfg` names (`#[cfg(test)]
+  #[path = "x_tests.rs"] mod x_tests;`, `#[cfg(feature = "a8-numbers")] mod number;`, or by the
+  module's default path), and every file such a file declares, to every depth; a file is out
+  only when every declaration of it is, so one a measured file also declares under no such
+  `cfg` is measured. A `cfg` is false in that build when `cfg_holds` says so: `test`; `feature =
+  "f"` for a feature the counts do not turn on (`counted_features`: `FEATURES`, `default`, and
+  every feature those name in the manifest's `[features]`); `all`, `any` and `not` over those.
+  A `cfg` it cannot decide (a target, a predicate written over several lines) is read as true;
 - inside a file that is measured, a hunk is not measured when every line it adds or removes is
-  blank or a comment (`//`, `///`, `//!`), or lies inside an inline `#[cfg(test)] mod name { .. }`
-  block of the side it is on, its `#[cfg(test)]` line apart (adding or removing that line is
-  measured); any other line is measured, a block comment among them; a mode change of a measured
-  file is measured.
+  blank or a comment (`//`, `///`, `//!`), or lies inside an item or a statement under such a
+  `cfg` on the side it is on (`uncounted_lines`: an inline `#[cfg(test)] mod name { .. }`, a
+  function, a `let` under `#[cfg(feature = "a8-numbers")]`), the `cfg` line apart (adding or
+  removing that line is measured); any other line is measured, a block comment among them; a
+  mode change of a measured file is measured.
 
-Four doubts the scan does not see: a line of a multi-line string literal that is blank or opens
+Five doubts the scan does not see: a `cfg` line inside a macro's body, which is read as the
+attribute of the item under it, a line of a multi-line string literal that is blank or opens
 with `//` is read as a comment, a block comment is read to its first `*/` (a nested one ends
 early), a bench that reads a file of the tree through a path built at run time from data or
 read from a variable of the environment, which no literal of its source names, and an
@@ -146,7 +160,8 @@ which is read from the repository's root. A path a format literal builds with a 
 
 A deleted file is judged by `<base>`'s text and an added one by `<head>`'s; a rename is read as
 the deletion and the addition. Every other doubt reads as measured, so the list is a bound but for
-those four: a target it leaves out cannot move.
+those five and for a target whose row names paths, whose bound is those paths: a target it
+leaves out cannot move.
 
 `verdict` reads a `stage1.json` and prints one line, `rows <n> moved <n> faster <n> slower <n>
 new <n> removed <n>`, then `SLOWER <row>: ...` for each slower row, `NOT EXACT <row>` for each
@@ -232,7 +247,7 @@ NO_TARGET = "none"
 MAP_HEADING = "## Which benches reach which modules (#1348)"
 
 # The inputs of every bench target's build outside `src/`: a change to one reaches every target
-# (`affected`). Under `.cargo/` cargo reads its configuration file alone, `config.toml` or the
+# but one whose row of the map names paths (`affected`, `bench_paths`). Under `.cargo/` cargo reads its configuration file alone, `config.toml` or the
 # older `config`; the rest of that folder is the equivalent-mutants record (`mutants.toml` and
 # `mutants.d/`), read by cargo-mutants and `mutants_entries.py`, never by a build.
 BUILD_INPUTS = (
@@ -250,7 +265,8 @@ BUILD_INPUTS = (
 UNREACHED_OPENING = "No target reaches "
 
 # The files under `benches/` that no bench build reads: the scoreboard's record, read by
-# `tools/bench-compare` alone. Any other file there that no target declares reaches every target.
+# `tools/bench-compare` alone. Any other file there that no target declares reaches every target
+# but one whose row of the map names paths.
 BENCH_RECORDS = {"benches/baseline.json"}
 
 # A string literal of a bench source that may name a path of the tree, and the macros whose
@@ -418,10 +434,9 @@ def as_module(token: str) -> str:
     return token.removesuffix(".rs")
 
 
-def bench_map(readme: str) -> dict[str, list[str]]:
-    """The map's table: each bench target with the top-level subtrees of `src/` it can reach, read
-    from the rows of the section `MAP_HEADING` (a row opens with "| `"). A README without the
-    section is refused (`ValueError`)."""
+def map_rows(readme: str) -> list[list[str]]:
+    """The rows of the map's table, each as its cells: the lines of the section `MAP_HEADING` that
+    open with "| `", split at `|`. A README without the section is refused (`ValueError`)."""
     readme = readme.replace("\r\n", "\n")
     start = readme.find(MAP_HEADING)
     if start < 0:
@@ -429,35 +444,57 @@ def bench_map(readme: str) -> dict[str, list[str]]:
     rest = readme[start + len(MAP_HEADING):]
     end = rest.find("\n| bench |")
     section = rest if end < 0 else rest[:end]
+    return [line.split("|") for line in section.splitlines() if line.startswith("| `")]
+
+
+def is_narrow(token: str) -> bool:
+    """Whether a name of the map's second column is a path below a top-level subtree of `src/`
+    (`src/x/y/`, `src/x/y.rs`, `src/x/y*.rs`), not the subtree itself."""
+    return "/" in as_module(token)
+
+
+def bench_map(readme: str) -> dict[str, list[str]]:
+    """The map's table: each bench target with the top-level subtrees of `src/` it can reach, read
+    from the rows of the section `MAP_HEADING` (a row opens with "| `"); a path below a subtree
+    (`bench_paths`) is read here as the subtree it stands in. A README without the section is
+    refused (`ValueError`)."""
     table: dict[str, list[str]] = {}
-    for line in section.splitlines():
-        if not line.startswith("| `"):
-            continue
-        cells = line.split("|")
+    for cells in map_rows(readme):
         if len(cells) < 4:
-            raise ValueError(f"a row of the map has no two cells: {line}")
-        subtrees = [as_module(t) for t in ticked(cells[2])]
+            raise ValueError(f"a row of the map has no two cells: {'|'.join(cells)}")
+        subtrees = list(dict.fromkeys(as_module(t).split("/", 1)[0] for t in ticked(cells[2])))
         for target in ticked(cells[1]):
             table[target] = subtrees
     return table
+
+
+def bench_paths(readme: str) -> dict[str, list[str]]:
+    """The bench targets whose row of the map names, in its second column, paths below a top-level
+    subtree and nothing else, each with those paths as the row writes them: a folder with its `/`
+    (`src/primitives/number/`) or a file, whose name may hold `*` for any run of characters
+    (`src/primitives/bignum*.rs`). A change reaches such a target by those paths alone
+    (`path_reaches`), never by its subtree, and never by a change `affected` cannot place."""
+    paths: dict[str, list[str]] = {}
+    for cells in map_rows(readme):
+        named = ticked(cells[2]) if len(cells) > 3 else []
+        if named and all(is_narrow(token) for token in named):
+            for target in ticked(cells[1]):
+                paths[target] = named
+    return paths
+
+
+def path_reaches(listed: str, path: str) -> bool:
+    """Whether a changed `path` is one a row of the map names (`bench_paths`): a file under a
+    listed folder, or a file whose path the listed pattern matches."""
+    return path.startswith(listed) if listed.endswith("/") else fnmatch.fnmatchcase(path, listed)
 
 
 def bench_reads(readme: str) -> dict[str, list[str]]:
     """The map's third column: each bench target with the files and folders of the tree it reads
     when it is built or when it runs, outside its declared modules (a folder ends with `/`). A row
     with no third cell, or an empty one, reads none."""
-    readme = readme.replace("\r\n", "\n")
-    start = readme.find(MAP_HEADING)
-    if start < 0:
-        raise ValueError(f"benches/README.md has no section `{MAP_HEADING}`")
-    rest = readme[start + len(MAP_HEADING):]
-    end = rest.find("\n| bench |")
-    section = rest if end < 0 else rest[:end]
     reads: dict[str, list[str]] = {}
-    for line in section.splitlines():
-        if not line.startswith("| `"):
-            continue
-        cells = line.split("|")
+    for cells in map_rows(readme):
         paths = ticked(cells[3]) if len(cells) > 4 else []
         for target in ticked(cells[1]):
             reads[target] = paths
@@ -538,17 +575,94 @@ def subtree_of(path: str) -> str:
     return as_module(rest.split("/", 1)[0])
 
 
-CFG_TEST = re.compile(r"^\s*#\[cfg\((?:test|all\(test\b[^]]*)\)\]\s*$")
-INNER_CFG_TEST = re.compile(r"^\s*#!\[cfg\((?:test|all\(test\b[^]]*)\)\]\s*$", re.MULTILINE)
+CFG = re.compile(r"^\s*#\[cfg\((.*)\)\]\s*$")
+INNER_CFG = re.compile(r"^\s*#!\[cfg\((.*)\)\]\s*$", re.MULTILINE)
+CFG_TOKEN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*|"[^"]*"|[(),=]')
 ATTRIBUTE = re.compile(r"^\s*#\[")
 PATH_ATTRIBUTE = re.compile(r'^\s*#\[path\s*=\s*"([^"]+)"\]\s*$')
 MOD_FILE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;")
-MOD_INLINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*\{")
 
 
-def declared_modules(path: str, text: str, root: bool = False) -> list[tuple[str, bool]]:
+def counted_features(manifest: str | None) -> frozenset[str] | None:
+    """The features the counts' build turns on (`cargo bench --features FEATURES`, the default
+    features with them): `FEATURES`, `default`, and every feature those name in the manifest's
+    `[features]` table, to every depth. `None`, no feature known on or off, where there is no
+    manifest to read."""
+    if manifest is None:
+        return None
+    try:
+        table = tomllib.loads(manifest).get("features", {})
+    except tomllib.TOMLDecodeError:
+        return None
+    on: set[str] = set()
+    todo = [name.strip() for name in FEATURES.split(",") if name.strip()] + ["default"]
+    while todo:
+        name = todo.pop()
+        if name in on:
+            continue
+        on.add(name)
+        # `dep:x`, `x/y` and `x?/y` name a dependency, not a feature of this crate.
+        todo += [str(entry) for entry in table.get(name, []) if ":" not in str(entry) and "/" not in str(entry)]
+    return frozenset(on)
+
+
+def cfg_holds(predicate: str, features: frozenset[str] | None) -> bool | None:
+    """Whether a `cfg` predicate holds in the counts' build: `test` does not; `feature = "f"` does
+    when `f` is one of `features` and does not otherwise; `all`, `any` and `not` as rustc reads
+    them over what is known. `None` where the build's answer is not known here: any other
+    predicate (a target, `debug_assertions`), a feature where `features` is `None`, a text this
+    does not parse."""
+    tokens: list[str] = CFG_TOKEN.findall(predicate)
+    if "".join(tokens) != re.sub(r"\s+", "", predicate):
+        return None
+    at = 0
+
+    def one() -> bool | None:
+        nonlocal at
+        name = tokens[at]
+        at += 1
+        if at < len(tokens) and tokens[at] == "(":
+            at += 1
+            parts: list[bool | None] = []
+            while tokens[at] != ")":
+                parts.append(one())
+                if tokens[at] == ",":
+                    at += 1
+            at += 1
+            if name == "all":
+                return False if False in parts else None if None in parts else True
+            if name == "any":
+                return True if True in parts else None if None in parts else False
+            if name == "not" and len(parts) == 1:
+                return None if parts[0] is None else not parts[0]
+            return None
+        if at < len(tokens) and tokens[at] == "=":
+            value = tokens[at + 1]
+            at += 2
+            if name == "feature" and features is not None and value.startswith('"'):
+                return value.strip('"') in features
+            return None
+        return False if name == "test" else None
+
+    try:
+        holds = one()
+    except IndexError:
+        return None
+    return holds if at == len(tokens) else None
+
+
+def compiled_out(line: str, features: frozenset[str] | None) -> bool:
+    """Whether `line` is a `#[cfg(..)]` attribute the counts' build makes false (`cfg_holds`):
+    `#[cfg(test)]`, or `#[cfg(feature = "f")]` for a feature the counts do not turn on. The item
+    under it is no part of any counted bench."""
+    found = CFG.match(line)
+    return found is not None and cfg_holds(found.group(1), features) is False
+
+
+def declared_modules(path: str, text: str, root: bool = False, features: frozenset[str] | None = None) -> list[tuple[str, bool]]:
     """The module files `path` declares (`mod x;`), each with whether its declaration is under
-    `#[cfg(test)]`, resolved as rustc resolves them: a `#[path]` from the declaring file's folder,
+    a `cfg` the counts' build makes false (`compiled_out`: `#[cfg(test)]`, a feature not among
+    `features`), resolved as rustc resolves them: a `#[path]` from the declaring file's folder,
     else `x.rs` or `x/mod.rs` under the folder the declaring file's own modules live in (its own
     folder for a crate's root file, `root`)."""
     folder = Path(path).parent
@@ -563,7 +677,7 @@ def declared_modules(path: str, text: str, root: bool = False) -> list[tuple[str
         where: str | None = None
         j = i - 1
         while j >= 0 and ATTRIBUTE.match(lines[j]):
-            test = test or bool(CFG_TEST.match(lines[j]))
+            test = test or compiled_out(lines[j], features)
             attr = PATH_ATTRIBUTE.match(lines[j])
             if attr:
                 where = attr.group(1)
@@ -599,12 +713,20 @@ def tree_files(repo: Path, commit: str) -> dict[str, str]:
     return texts
 
 
-def test_files(files: dict[str, str]) -> set[str]:
-    """The files of a tree that only a test build compiles: each holding `#![cfg(test)]`, each a
-    `#[cfg(test)]` declaration names, and each a test file declares, to every depth, less every
-    file a measured file also declares without `#[cfg(test)]`."""
-    tests = {path for path, text in files.items() if INNER_CFG_TEST.search(text)}
-    declared = {path: declared_modules(path, text) for path, text in files.items()}
+def inner_compiled_out(text: str, features: frozenset[str] | None) -> bool:
+    """Whether a file holds an inner `#![cfg(..)]` the counts' build makes false (`#![cfg(test)]`)."""
+    return any(cfg_holds(found.group(1), features) is False for found in INNER_CFG.finditer(text))
+
+
+def uncounted_files(files: dict[str, str], features: frozenset[str] | None = None) -> set[str]:
+    """The files of a tree that the counts' build does not compile, by the `mod` declarations
+    that lead to each: a file holding an inner `cfg` that build makes false (`#![cfg(test)]`), a
+    file a declaration under such a `cfg` names (`#[cfg(test)]`, or `#[cfg(feature = "f")]` for a
+    feature not among `features`, `compiled_out`), and each file such a file declares, to every
+    depth, less every file a measured file also declares under no such `cfg`."""
+    inner = {path for path, text in files.items() if inner_compiled_out(text, features)}
+    tests = set(inner)
+    declared = {path: declared_modules(path, text, features=features) for path, text in files.items()}
     for path in declared:
         for child, test in declared[path]:
             if test and child in files:
@@ -617,10 +739,10 @@ def test_files(files: dict[str, str]) -> set[str]:
                 if child in files and child not in tests:
                     tests.add(child)
                     grown = True
-    # A file is test code only when every declaration of it is: one a measured file declares
-    # without `#[cfg(test)]` is measured (a file declared plainly and again by a test oracle),
-    # and so is each file it declares plainly in turn. A file holding `#![cfg(test)]` stays test.
-    inner = {path for path, text in files.items() if INNER_CFG_TEST.search(text)}
+    # A file is out of the build only when every declaration of it is: one a measured file
+    # declares under no such `cfg` is measured (a file declared plainly and again by a test
+    # oracle, or under one feature and again under its absence), and so is each file it declares
+    # plainly in turn. A file holding such an inner `cfg` stays out.
     while True:
         plain = {child for path, decl in declared.items() if path not in tests for child, test in decl if not test}
         drop = {path for path in tests if path in plain and path not in inner}
@@ -656,28 +778,40 @@ def skip_literal(text: str, at: int) -> int:
     return char.end() if char else at + 1
 
 
-def inline_test_lines(text: str) -> set[int]:
-    """The line numbers (from 1) inside an inline `#[cfg(test)] mod name { .. }` block, its other
-    attribute lines and its closing brace included; the `#[cfg(test)]` line itself is not, as
-    adding or removing it moves the block into or out of the build. A block whose end is not found
-    holds none."""
+# An item that ends at its `;` whatever braces it holds: a `let` statement, a constant, a static,
+# a type alias, a `use` (`const fn` is a function, not a constant).
+ENDS_AT_SEMICOLON = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:let|static|type|use|const(?!\s+(?:fn|unsafe|async|extern)\b))\b")
+
+
+def uncounted_lines(text: str, features: frozenset[str] | None = None) -> set[int]:
+    """The line numbers (from 1) of each item or statement that stands under a `cfg` the counts'
+    build makes false (`compiled_out`: `#[cfg(test)]`, a feature not among `features`): an inline
+    `mod name { .. }` block, a function, an `impl`, a `let` statement, a declaration. Its other
+    attribute lines and its closing line are included; the `cfg` line itself is not, as adding or
+    removing it moves the item into or out of the build.
+
+    The item runs from the line after its attributes to its `;` outside every bracket or, but for
+    an item that ends at its `;` alone (`ENDS_AT_SEMICOLON`), to the `}` that closes its opening
+    block. An item whose end this cannot tell holds none, so its lines read as compiled: one that
+    meets a `,` or a closing bracket outside its own brackets before either (a field, a variant, a
+    match arm, a parameter, a type with two generic arguments), and one whose end is not found."""
     lines = text.splitlines(keepends=True)
     starts = [0]
     for line in lines:
         starts.append(starts[-1] + len(line))
     inside: set[int] = set()
     for i, line in enumerate(lines):
-        if not CFG_TEST.match(line):
+        if not compiled_out(line, features):
             continue
         j = i + 1
         while j < len(lines) and ATTRIBUTE.match(lines[j]):
             j += 1
-        if j >= len(lines) or not MOD_INLINE.match(lines[j]):
+        if j >= len(lines):
             continue
-        at = starts[j] + lines[j].index("{")
+        at_semicolon = ENDS_AT_SEMICOLON.match(lines[j]) is not None
         depth = 0
         end = None
-        k = at
+        k = starts[j]
         while k < len(text):
             c = text[k]
             if text.startswith("//", k):
@@ -691,13 +825,20 @@ def inline_test_lines(text: str) -> set[int]:
             if c == '"' or c == "'" or LITERAL_OPENS.match(text, k):
                 k = skip_literal(text, k)
                 continue
-            if c == "{":
+            if c in "([{":
                 depth += 1
-            elif c == "}":
-                depth -= 1
+            elif c in ")]}":
                 if depth == 0:
+                    break
+                depth -= 1
+                if depth == 0 and c == "}" and not at_semicolon:
                     end = k
                     break
+            elif depth == 0 and c == ";":
+                end = k
+                break
+            elif depth == 0 and c == ",":
+                break
             k += 1
         if end is None:
             continue
@@ -752,7 +893,8 @@ def measured_paths(repo: Path, base: str, head: str) -> list[str]:
     if not changes:
         return []
     sides = {"base": tree_files(repo, base), "head": tree_files(repo, head)}
-    tests = {side: test_files(files) for side, files in sides.items()}
+    features = {"base": counted_features(file_at(repo, base, "Cargo.toml")), "head": counted_features(file_at(repo, head, "Cargo.toml"))}
+    tests = {side: uncounted_files(files, features[side]) for side, files in sides.items()}
     measured = []
     for path, (removed, added) in sorted(changes.items()):
         if path.endswith(".md"):
@@ -769,8 +911,8 @@ def measured_paths(repo: Path, base: str, head: str) -> list[str]:
             measured.append(path)
             continue
         inline = {
-            "base": inline_test_lines(sides["base"].get(path, "")),
-            "head": inline_test_lines(sides["head"].get(path, "")),
+            "base": uncounted_lines(sides["base"].get(path, ""), features["base"]),
+            "head": uncounted_lines(sides["head"].get(path, ""), features["head"]),
         }
         lines = [("base", number, text) for number, text in removed] + [("head", number, text) for number, text in added]
         if any(not is_comment_or_blank(text) and number not in inline[side] for side, number, text in lines):
@@ -833,9 +975,12 @@ def affected(repo: Path, base: str, head: str) -> str:
     """The bench targets the change from `base` to `head` can reach, as `benches` takes them: the
     targets joined by `; `, `none` or `every target` (the module's doc: `affected`)."""
     changed = git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
-    if any(builds_every_target(path) for path in changed):
-        return EVERY_TARGET
+    # A change the script cannot place reaches every target but those whose row of the map names
+    # paths (`bench_paths`), which only a change to those paths, or to their own sources, reaches.
+    every = any(builds_every_target(path) for path in changed)
     order = chosen_benches(git(repo, "show", f"{head}:Cargo.toml"))
+    readme = file_at(repo, head, "benches/README.md")
+    narrow = bench_paths(readme) if readme is not None and MAP_HEADING in readme else {}
     reached: set[str] = set()
     outside = [path for path in changed if not path.startswith("src/")]
     if outside:
@@ -855,7 +1000,7 @@ def affected(repo: Path, base: str, head: str) -> str:
             if hit:
                 reached |= hit
             elif path.startswith("benches/") and not path.endswith(".md") and path not in BENCH_RECORDS:
-                return EVERY_TARGET
+                every = True
     paths = measured_paths(repo, base, head)
     if paths:
         readme = git(repo, "show", f"{head}:benches/README.md")
@@ -865,9 +1010,12 @@ def affected(repo: Path, base: str, head: str) -> str:
         # may reach any target.
         subtrees = {subtree_of(path) for path in paths} - (unreached_modules(readme) - vocabulary)
         if not subtrees <= vocabulary:
-            return EVERY_TARGET
-        reached |= {t for t in order if subtrees & set(table.get(t, []))}
-    targets = [t for t in order if t in reached]
+            every = True
+        reached |= {t for t in order if t not in narrow and subtrees & set(table.get(t, []))}
+        reached |= {t for t, listed in narrow.items() if any(path_reaches(entry, path) for entry in listed for path in paths)}
+    targets = [t for t in order if t in reached or (every and t not in narrow)]
+    if every and targets == order:
+        return EVERY_TARGET
     return "; ".join(targets) if targets else NO_TARGET
 
 

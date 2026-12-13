@@ -1,4 +1,4 @@
-//! The operands of `numbers` and `numbers_large` (#514): fixed seeds, so a run is the same
+//! The operands of `numbers`, `numbers_mib` and `numbers_large` (#514): fixed seeds, so a run is the same
 //! run every time. Each operand is `n` bytes of xorshift output whose most significant byte has
 //! `0x40` set and `0x80` clear: a positive number of exactly `n` bytes, minimally encoded as a
 //! script number, with no sign bit. Built outside every timed closure.

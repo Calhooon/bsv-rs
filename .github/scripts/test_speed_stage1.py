@@ -758,6 +758,55 @@ class ReleaseNewRows(StandInValgrind):
         self.assertEqual((written["removed"], written["refused"], written["verdict"]), ([], [], "read"))
         self.assertEqual(sorted(written["rows"]), sorted([ROW, OTHER]))
 
+    def test_a_row_that_moved_to_another_target_is_read_as_the_same_row(self) -> None:
+        # A release against the last one: A holds the 1 MiB number rows in `numbers`, B in a
+        # target of their own that A's manifest does not declare. The comparison keys a row on
+        # its id, whichever bench read it, so each is compared and none is new or removed.
+        moved = [f"numbers/{op}/{side}/1048576" for op in ("mul", "sqr", "divrem") for side in ("oracle", "engine")]
+        kept = "numbers/mul/engine/65536"
+        trees = {"base": self.root / "tree-a", "head": self.root / "tree-b"}
+        trees["again"] = trees["base"]
+        trees["base"].mkdir()
+        trees["head"].mkdir()
+        manifest = '[package]\nname = "x"\n\n[[bench]]\nname = "numbers"\n'
+        (trees["base"] / "Cargo.toml").write_text(manifest, encoding="utf-8")
+        (trees["head"] / "Cargo.toml").write_text(manifest + '\n[[bench]]\nname = "numbers_mib"\n', encoding="utf-8")
+        exes = {
+            (trees["base"], "numbers"): self.lister("numbers-a", [kept, *moved]),
+            (trees["head"], "numbers"): self.lister("numbers-b", [kept]),
+            (trees["head"], "numbers_mib"): self.lister("numbers_mib-b", moved),
+        }
+        cells = self.root / "cells"
+        with (
+            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units, layout: exes[(tree, bench)]),
+            mock.patch.object(speed_stage1, "build_shim"),
+            mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+            mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
+            redirect_stdout(io.StringIO()),
+        ):
+            for bench in ("numbers", "numbers_mib"):
+                for side in speed_stage1.SIDES:
+                    argv = ["measure", "--tree", str(trees[side]), "--bench", bench, "--side", side]
+                    argv += ["--sha", B if side == "head" else A, "--scratch", str(self.root / "scratch")]
+                    argv += ["--output", str(cells / f"{bench}-{side}.json")]
+                    self.assertEqual(speed_stage1.main(argv), 0)
+        self.assertTrue(json.loads((cells / "numbers_mib-base.json").read_text(encoding="utf-8"))["absent"])
+        output = self.root / "stage1.json"
+        argv = ["compare", "--cells", str(cells), "--base", A, "--head", B]
+        argv += ["--benches", '["numbers", "numbers_mib"]', "--output", str(output)]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = speed_stage1.main(argv)
+        self.assertEqual(code, 0, out.getvalue())
+        for word in ("NEW ", "REMOVED ", "::error::"):
+            self.assertNotIn(word, out.getvalue())
+        written = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual((written["new"], written["removed"], written["refused"], written["verdict"]), ([], [], [], "read"))
+        self.assertEqual(sorted(written["rows"]), sorted([kept, *moved]))
+        for row in moved:
+            self.assertEqual(set(written["rows"][row]["status"].values()), {"same"})
+        self.assertIn(f"rows {len(moved) + 1} moved 0 faster 0 slower 0 new 0 removed 0", out.getvalue())
+
 
 class ClaimedRows(unittest.TestCase):
     def test_an_id_holding_spaces_and_commas_is_one_row(self) -> None:
@@ -1191,6 +1240,26 @@ CARGO = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
 # the excluded ones, in the manifest's order.
 SCRIPT_TARGETS = "script_bench; beef_stream; beef_payment; beef_link; merkle_path; transaction_sign_verify; wire_codec; script_spend; numbers"
 
+# The targets whose row of the map names paths (`bench_paths`), and what `affected` prints for a
+# change it cannot place that touches none of those paths: every other target, by name.
+PATH_TARGETS = speed_stage1.bench_paths(README)
+EVERY_OTHER_TARGET = "; ".join(t for t in speed_stage1.chosen_benches(CARGO) if t not in PATH_TARGETS)
+# What a change under src/primitives/ outside those paths reaches: every target but those, as
+# every row of the map names `primitives`.
+ALL_TARGETS = "; ".join(speed_stage1.chosen_benches(CARGO))
+
+# The modules of a number engine behind a feature the counts do not turn on, as the tree
+# declares its own (`src/primitives/mod.rs`): the engine and a file it declares in turn.
+PRIMITIVES_MOD = """pub mod bignum;
+pub mod hash;
+#[cfg(feature = "a8-numbers")]
+pub(crate) mod number;
+"""
+NUMBER_MOD = "mod large;\n\npub fn int() -> u8 {\n    1\n}\n"
+NUMBER_LARGE = "pub fn limbs() -> u8 {\n    1\n}\n"
+BIGNUM = "pub fn mul() -> u8 {\n    1\n}\n"
+HASH = "pub fn sha() -> u8 {\n    1\n}\n"
+
 # The modules of the small tree the diffs are recorded in.
 SCRIPT_MOD = """//! The script module.
 pub mod chunk;
@@ -1221,9 +1290,9 @@ WALLET = "pub fn name() -> &'static str {\n    \"wallet\"\n}\n"
 AUTH = "pub fn peer() -> u8 {\n    1\n}\n"
 
 
-class Affected(unittest.TestCase):
-    """`affected` on diffs recorded in a small repository of the test's own, holding this
-    repository's map and manifest."""
+class RecordedDiffs(unittest.TestCase):
+    """A small repository of the test's own, holding this repository's map and manifest, in which
+    a diff is recorded and `affected` run on it."""
 
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()
@@ -1251,6 +1320,7 @@ class Affected(unittest.TestCase):
             "benches/baseline.json": "{}\n",
             "benches/script_bench.rs": SCRIPT_BENCH,
             "benches/numbers.rs": NUMBERS_BENCH,
+            "benches/numbers_mib.rs": NUMBERS_BENCH,
             "benches/numbers_large.rs": NUMBERS_BENCH,
             "benches/support/number_operands.rs": "pub fn operands() -> u8 {\n    1\n}\n",
             "tests/support/script_seed.rs": "pub fn seed() -> u8 {\n    1\n}\n",
@@ -1283,6 +1353,14 @@ class Affected(unittest.TestCase):
             self.assertEqual(speed_stage1.main(["affected", "--repo", str(self.repo), self.base, head]), 0)
         return out.getvalue().strip()
 
+    def from_base(self, files: dict[str, str]) -> str:
+        self.git("reset", "-q", "--hard", self.base)
+        return self.change(files)
+
+
+class Affected(RecordedDiffs):
+    """`affected` on diffs recorded in that repository."""
+
     def test_a_change_under_src_script_reaches_the_rows_that_name_script(self) -> None:
         got = self.change({"src/script/chunk.rs": CHUNK.replace(".first()", ".iter().next()")})
         self.assertEqual(got, SCRIPT_TARGETS)
@@ -1303,10 +1381,11 @@ class Affected(unittest.TestCase):
         self.assertEqual(got, "none")
 
     def test_a_subtree_the_map_names_nowhere_reaches_every_target(self) -> None:
-        # Unknown is not unreached: a subtree the section does not mention at all.
-        self.assertEqual(self.change({"src/fresh/mod.rs": "pub fn x() -> u8 {\n    1\n}\n"}), "every target")
+        # Unknown is not unreached: a subtree the section does not mention at all. Every target
+        # but the ones whose row names paths, which a change to those paths alone reaches.
+        self.assertEqual(self.change({"src/fresh/mod.rs": "pub fn x() -> u8 {\n    1\n}\n"}), EVERY_OTHER_TARGET)
         # `src/lib.rs` stands under every module, as the section says.
-        self.assertEqual(self.change({"src/lib.rs": "pub mod auth;\npub mod script;\npub mod wallet;\npub mod util;\n"}), "every target")
+        self.assertEqual(self.change({"src/lib.rs": "pub mod auth;\npub mod script;\npub mod wallet;\npub mod util;\n"}), EVERY_OTHER_TARGET)
 
     def test_a_change_inside_modules_the_map_says_no_target_reaches_counts_none(self) -> None:
         self.assertEqual(self.change({"src/auth/mod.rs": AUTH.replace("1", "2")}), "none")
@@ -1340,12 +1419,8 @@ class Affected(unittest.TestCase):
         text = SCRIPT_MOD.replace('#[cfg(test)]\n#[path = "chunk_tests.rs"]\nmod chunk_tests;', '#[path = "chunk_tests.rs"]\npub mod chunk_tests;')
         self.assertEqual(self.change({"src/script/mod.rs": text}), SCRIPT_TARGETS)
         head = self.git("rev-parse", "HEAD").strip()
-        self.assertIn("src/script/chunk_tests.rs", speed_stage1.test_files(speed_stage1.tree_files(self.repo, self.base)))
-        self.assertNotIn("src/script/chunk_tests.rs", speed_stage1.test_files(speed_stage1.tree_files(self.repo, head)))
-
-    def from_base(self, files: dict[str, str]) -> str:
-        self.git("reset", "-q", "--hard", self.base)
-        return self.change(files)
+        self.assertIn("src/script/chunk_tests.rs", speed_stage1.uncounted_files(speed_stage1.tree_files(self.repo, self.base)))
+        self.assertNotIn("src/script/chunk_tests.rs", speed_stage1.uncounted_files(speed_stage1.tree_files(self.repo, head)))
 
     def test_an_input_of_every_build_reaches_every_target(self) -> None:
         for name, text in (
@@ -1357,7 +1432,7 @@ class Affected(unittest.TestCase):
             (".cargo/config", "[build]\n"),
         ):
             with self.subTest(name=name):
-                self.assertEqual(self.from_base({name: text}), "every target")
+                self.assertEqual(self.from_base({name: text}), EVERY_OTHER_TARGET)
 
     def test_a_file_under_cargo_that_cargo_does_not_read_reaches_none(self) -> None:
         # The equivalent-mutants record: read by cargo-mutants and `mutants_entries.py`, never by a build.
@@ -1371,10 +1446,12 @@ class Affected(unittest.TestCase):
     def test_a_bench_source_reaches_the_targets_that_read_it(self) -> None:
         for files, want in (
             ({"benches/script_bench.rs": SCRIPT_BENCH + "// more\n"}, "script_bench"),
-            ({"benches/support/number_operands.rs": "pub fn operands() -> u8 {\n    2\n}\n"}, "numbers"),
+            ({"benches/support/number_operands.rs": "pub fn operands() -> u8 {\n    2\n}\n"}, "numbers; numbers_mib"),
+            ({"benches/numbers.rs": NUMBERS_BENCH + "// more\n"}, "numbers"),
+            ({"benches/numbers_mib.rs": NUMBERS_BENCH + "// more\n"}, "numbers_mib"),
             ({"tests/support/script_seed.rs": "pub fn seed() -> u8 {\n    2\n}\n"}, "script_bench"),
             ({"benches/numbers_large.rs": NUMBERS_BENCH + "// more\n"}, "none"),
-            ({"benches/support/unread.rs": "pub fn x() {}\n"}, "every target"),
+            ({"benches/support/unread.rs": "pub fn x() {}\n"}, EVERY_OTHER_TARGET),
             ({"benches/baseline.json": "{\"a\": 1}\n", "benches/CLAUDE.md": "# The benches\n"}, "none"),
             (
                 {"benches/script_bench.rs": SCRIPT_BENCH + "// more\n", "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')},
@@ -1464,6 +1541,393 @@ class Affected(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(speed_stage1.main(["affected", "--repo", str(self.repo), self.base, head]), 0)
         self.assertEqual(out.getvalue().strip(), SCRIPT_TARGETS)
+
+
+class CompiledOut(RecordedDiffs):
+    """A change the counts' build compiles out reaches no target: a file every `mod` declaration
+    of which stands under a `cfg` that build makes false (`#[cfg(test)]`, a feature the counts do
+    not turn on), followed from the declarations and read from no list. The two tests that name
+    the tree's own number engine fail the day its gate is lifted or the counts gain its feature."""
+
+    # The files of the tree that the unstable `a8-numbers` alone compiles, and files beside them
+    # that every build compiles.
+    GATED = (
+        "src/primitives/number/mod.rs",
+        "src/primitives/number/large.rs",
+        "src/primitives/bignum_engine_int.rs",
+        "src/script/spend/num_int.rs",
+    )
+    COMPILED = (
+        "src/primitives/bignum.rs",
+        "src/primitives/bignum_arith.rs",
+        "src/primitives/bignum_engine.rs",
+        "src/script/script_num.rs",
+        "src/script/spend/num.rs",
+    )
+
+    def gate(self) -> None:
+        self.write({
+            "src/lib.rs": "pub mod auth;\npub mod primitives;\npub mod script;\npub mod wallet;\n",
+            "src/primitives/mod.rs": PRIMITIVES_MOD,
+            "src/primitives/bignum.rs": BIGNUM,
+            "src/primitives/hash.rs": HASH,
+            "src/primitives/number/mod.rs": NUMBER_MOD,
+            "src/primitives/number/large.rs": NUMBER_LARGE,
+        })
+        self.base = self.commit()
+
+    def tree(self) -> dict[str, str]:
+        return {
+            str(path.relative_to(ROOT)): path.read_text(encoding="utf-8", errors="replace")
+            for path in sorted((ROOT / "src").rglob("*.rs"))
+        }
+
+    def test_a_cfg_predicate_is_read_as_the_counts_build_reads_it(self) -> None:
+        on = frozenset({"wallet", "script"})
+        for predicate, want in (
+            ("test", False),
+            ('feature = "wallet"', True),
+            ('feature = "a8-numbers"', False),
+            ('not(feature = "a8-numbers")', True),
+            ('all(test, feature = "wallet")', False),
+            ('all(feature = "wallet", feature = "script")', True),
+            ('all(feature = "a8-numbers", feature = "internal-test-doors")', False),
+            ('any(test, feature = "internal-test-doors")', False),
+            ('any(feature = "http", feature = "wallet")', True),
+            # One true part decides an `any` whatever the others are, as one false part an `all`.
+            ('any(feature = "wallet", target_arch = "wasm32")', True),
+            ('not(any(feature = "wallet", target_arch = "wasm32"))', False),
+            # What this cannot decide is unknown, and an unknown `cfg` reads as compiled.
+            ('target_arch = "wasm32"', None),
+            ('any(test, target_arch = "wasm32")', None),
+            ('all(feature = "wallet", not(target_arch = "wasm32"))', None),
+            ('all(test, target_arch = "wasm32")', False),
+            ("debug_assertions", None),
+            ('all(feature = "wallet"', None),
+            ("", None),
+            # A text that is no predicate: a `not` of two parts, a value that is no string, a
+            # character no token holds, text after the predicate.
+            ('not(test, feature = "wallet")', None),
+            ("feature = wallet", None),
+            ('all(test; feature = "wallet")', None),
+            ('test, feature = "wallet"', None),
+        ):
+            with self.subTest(predicate=predicate):
+                self.assertIs(speed_stage1.cfg_holds(predicate, on), want)
+        # With no manifest to read, no feature is known on or off; `test` still is.
+        self.assertIsNone(speed_stage1.cfg_holds('feature = "wallet"', None))
+        self.assertIs(speed_stage1.cfg_holds("test", None), False)
+        self.assertTrue(speed_stage1.compiled_out('    #[cfg(feature = "a8-numbers")]', on))
+        self.assertFalse(speed_stage1.compiled_out('#[cfg(feature = "wallet")]', on))
+        self.assertFalse(speed_stage1.compiled_out('#[cfg_attr(not(test), allow(dead_code))]', on))
+        # A `cfg_attr` is no `cfg`, with attributes after its predicate or with none.
+        self.assertFalse(speed_stage1.compiled_out("#[cfg_attr(test)]", on))
+
+    def test_the_counts_features_are_read_from_the_manifest(self) -> None:
+        manifest = '[features]\ndefault = ["primitives", "script"]\nprimitives = []\nscript = ["primitives"]\n'
+        manifest += 'wallet = ["transaction", "dep:url", "serde/derive"]\ntransaction = ["script"]\nother = ["wallet"]\n'
+        self.assertEqual(speed_stage1.counted_features(manifest), frozenset({"wallet", "default", "transaction", "script", "primitives"}))
+        self.assertIsNone(speed_stage1.counted_features(None))
+        self.assertIsNone(speed_stage1.counted_features("[features"))
+
+    def test_a_change_wholly_inside_a_module_the_counts_compile_out_reaches_none(self) -> None:
+        self.gate()
+        got = self.change({
+            "src/primitives/number/mod.rs": NUMBER_MOD.replace("1", "2"),
+            "src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "2"),
+        })
+        self.assertEqual(got, "none")
+
+    def test_a_compiled_out_file_beside_a_compiled_one_maps_as_the_compiled_one(self) -> None:
+        self.gate()
+        got = self.change({
+            "src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "3"),
+            "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"'),
+        })
+        self.assertEqual(got, "wire_codec")
+        self.assertEqual(self.from_base({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec")
+
+    def test_a_module_that_stops_being_gated_reaches_its_targets(self) -> None:
+        self.gate()
+        # The gate lifted: the declaration's line is itself a measured change, and from the next
+        # commit on the engine's files map as their paths do.
+        lifted = PRIMITIVES_MOD.replace('#[cfg(feature = "a8-numbers")]\n', "")
+        self.assertNotEqual(lifted, PRIMITIVES_MOD)
+        self.assertEqual(self.change({"src/primitives/mod.rs": lifted}), EVERY_OTHER_TARGET)
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.assertEqual(self.change({"src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "4")}), ALL_TARGETS)
+
+    def test_a_feature_the_counts_gain_ends_the_exclusion(self) -> None:
+        self.gate()
+        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-numbers"):
+            self.assertEqual(self.change({"src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "5")}), ALL_TARGETS)
+        # And so does the manifest's own word: a feature the counts turn on that names it.
+        gained = speed_stage1.counted_features(CARGO.replace('\nscript = ["primitives"]\n', '\nscript = ["primitives", "a8-numbers"]\n', 1))
+        assert gained is not None
+        self.assertIn("a8-numbers", gained)
+
+    def test_the_tree_s_number_engine_is_compiled_out_while_its_feature_gates_it(self) -> None:
+        # Fails the day a module of `GATED` stops being gated: from then on a change to it is
+        # counted, on every target its subtree reaches and on the target whose row names it.
+        features = speed_stage1.counted_features(CARGO)
+        assert features is not None
+        out = speed_stage1.uncounted_files(self.tree(), features)
+        for path in self.GATED:
+            with self.subTest(path=path):
+                self.assertIn(path, out)
+        for path in self.COMPILED:
+            with self.subTest(path=path):
+                self.assertNotIn(path, out)
+        # With the feature on, the same reading compiles each of them.
+        on = speed_stage1.uncounted_files(self.tree(), features | {"a8-numbers"})
+        for path in self.GATED:
+            with self.subTest(path=path, feature="on"):
+                self.assertNotIn(path, on)
+
+    def test_the_counts_do_not_turn_the_number_engine_s_feature_on(self) -> None:
+        # Fails the day the counts' feature set gains `a8-numbers` (the script's `FEATURES`, or
+        # the manifest's `default` or a feature those name): from then on the engine's files are
+        # counted, and no list here or in the script names them.
+        features = speed_stage1.counted_features(CARGO)
+        assert features is not None
+        self.assertEqual(speed_stage1.FEATURES, "wallet")
+        self.assertNotIn("a8-numbers", features)
+        self.assertLessEqual({"wallet", "transaction", "script", "block", "primitives", "default"}, features)
+        for off in ("http", "auth", "internal-test-doors", "a8-read-in-place"):
+            self.assertNotIn(off, features)
+
+    def test_a_file_holding_an_inner_cfg_of_a_feature_the_counts_leave_off_is_compiled_out(self) -> None:
+        on = frozenset({"wallet"})
+        files = {
+            "src/lib.rs": "pub mod engine;\npub mod wasm;\n",
+            "src/engine.rs": '#![cfg(feature = "a8-numbers")]\n\npub fn f() -> u8 {\n    1\n}\n',
+            "src/wasm.rs": '#![cfg(target_arch = "wasm32")]\n\npub fn g() -> u8 {\n    1\n}\n',
+        }
+        # Out though `src/lib.rs` declares it plainly; the `cfg` this cannot decide is compiled.
+        self.assertEqual(speed_stage1.uncounted_files(files, on), {"src/engine.rs"})
+        # With the feature on the file is compiled, and with no manifest read no feature is off.
+        self.assertEqual(speed_stage1.uncounted_files(files, on | {"a8-numbers"}), set())
+        self.assertEqual(speed_stage1.uncounted_files(files, None), set())
+
+    def test_each_commit_s_code_is_read_by_its_own_manifest_s_features(self) -> None:
+        # The features the counts turn on are read at each commit: where a change turns the
+        # engine's feature on by default, or off again, each side's lines are read as that side
+        # builds them, so code either side compiles is measured.
+        gained = CARGO.replace('default = ["primitives", "script"]', 'default = ["primitives", "script", "a8-numbers"]', 1)
+        self.assertNotEqual(gained, CARGO)
+
+        def room(operand: str) -> str:
+            text = "pub fn peak(lens: &[usize]) -> usize {\n    let peak = lens.len();\n"
+            text += '    #[cfg(feature = "a8-numbers")]\n    let peak = peak.saturating_add(tables(' + operand + "));\n"
+            return text + "    peak.max(2)\n}\n"
+
+        def head() -> str:
+            return self.git("rev-parse", "HEAD").strip()
+
+        self.gate()
+        self.write({"src/script/room.rs": room("lens"), "src/script/mod.rs": SCRIPT_MOD.replace("pub mod chunk;\n", "pub mod chunk;\npub mod room;\n")})
+        off = self.base = self.commit()
+        edit = {"src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "6"), "src/script/room.rs": room("operands")}
+        both = ["src/primitives/number/large.rs", "src/script/room.rs"]
+        # Off on both sides: a gated file and a gated statement, no measured path.
+        self.assertEqual(self.from_base(edit), "none")
+        self.assertEqual(speed_stage1.measured_paths(self.repo, off, head()), [])
+        # On at the head alone: the lines the head adds are compiled there.
+        self.assertEqual(self.from_base({"Cargo.toml": gained, **edit}), "every target")
+        self.assertEqual(speed_stage1.measured_paths(self.repo, off, head()), both)
+        # On at the base alone: the lines the head removes were compiled there.
+        self.assertEqual(self.from_base({"Cargo.toml": gained}), EVERY_OTHER_TARGET)
+        on = self.base = head()
+        self.assertEqual(self.change({"Cargo.toml": CARGO, **edit}), "every target")
+        self.assertEqual(speed_stage1.measured_paths(self.repo, on, head()), both)
+
+    def test_the_lines_of_an_item_under_a_false_cfg_are_found_or_read_as_compiled(self) -> None:
+        on = frozenset({"wallet"})
+        gate = '#[cfg(feature = "a8-numbers")]\n'
+        for name, text, want in (
+            # the statement of the tree's own `arithmetic_room.rs`
+            ("a let", "fn f() {\n    let peak = 1;\n    " + gate + "    let peak = peak.saturating_add(g(opcode, operands));\n    if peak > 2 {\n    }\n}\n", {4}),
+            ("a let of a struct", gate + "let x = Foo { a: 1 };\nlet y = 2;\n", {2}),
+            # a statement ends at its `;` whatever blocks it holds (`ENDS_AT_SEMICOLON`), and the
+            # one after it stays compiled: by each keyword, after a `pub` and after indentation
+            ("a let of two blocks", gate + "let x = if c {\n    1\n} else {\n    2\n};\nlet y = 3;\n", {2, 3, 4, 5, 6}),
+            ("an indented let of two blocks", "fn f() {\n    " + gate + "    let x = if c {\n        1\n    } else {\n        2\n    };\n    let y = 3;\n}\n", {3, 4, 5, 6, 7}),
+            ("an attribute before a let of two blocks", gate + "#[allow(unused)]\nlet x = if c {\n    1\n} else {\n    2\n};\nlet y = 3;\n", {2, 3, 4, 5, 6, 7}),
+            ("a public constant of two blocks", gate + "pub const X: u8 = if A {\n    1\n} else {\n    2\n};\nfn real() {}\n", {2, 3, 4, 5, 6}),
+            ("a scoped static of two blocks", gate + "pub(crate) static X: u8 = if A {\n    1\n} else {\n    2\n};\nfn real() {}\n", {2, 3, 4, 5, 6}),
+            ("a type alias over a block", gate + "type X = dyn Fn(u8) -> Foo<{ N }>\n    + Send;\ntype Y = u8;\n", {2, 3}),
+            ("a use that ends on the next line", gate + "use a::{b, c}\n    ;\nuse d;\n", {2, 3}),
+            ("a let of an array", gate + "let x = [1, 2];\nlet y = 3;\n", {2}),
+            ("a function", gate + "fn helper() {\n    1;\n}\nfn real() {}\n", {2, 3, 4}),
+            ("a const function", gate + "pub(crate) const fn helper() -> u8 {\n    1\n}\nfn real() {}\n", {2, 3, 4}),
+            ("a const unsafe function", gate + "const unsafe fn helper() -> u8 {\n    1\n}\nfn real() {}\n", {2, 3, 4}),
+            ("a const async function", gate + "const async fn helper() -> u8 {\n    1\n}\nfn real() {}\n", {2, 3, 4}),
+            ("a const extern function", gate + 'const extern "C" fn helper() -> u8 {\n    1\n}\nfn real() {}\n', {2, 3, 4}),
+            ("a constant", gate + "const X: Foo = Foo {\n    a: 1,\n};\nfn real() {}\n", {2, 3, 4}),
+            ("an impl", gate + "impl Foo for Bar {\n    fn a(&self) -> u8 { 1 }\n}\nfn f() {}\n", {2, 3, 4}),
+            ("a use", gate + "use a::{b, c};\nuse d;\n", {2}),
+            ("a module", "#[cfg(test)]\n#[allow(x)]\nmod tests {\n    use super::*;\n}\nfn f() {}\n", {2, 3, 4, 5}),
+            ("a declaration", '#[cfg(test)]\n#[path = "x.rs"]\nmod x;\nfn f() {}\n', {2, 3}),
+            ("a match arm's block", "match x {\n    " + gate + "    A => {\n        1\n    }\n    B => 2,\n}\n", {3, 4, 5}),
+            ("a comment between", gate + "// why; here, }\nfn helper() {\n}\nfn real() {}\n", {2, 3, 4}),
+            ("a brace in a string", gate + 'fn helper() {\n    a("}");\n    b();\n}\nfn real() {}\n', {2, 3, 4, 5}),
+            ("a brace in a char", gate + "fn helper() {\n    a('}');\n    b();\n}\nfn real() {}\n", {2, 3, 4, 5}),
+            # an item whose end the scan cannot tell holds no line: its lines read as compiled
+            ("a field", "struct S {\n    " + gate + "    a: u8,\n    b: u8,\n}\n", set()),
+            ("the last field", "struct S {\n    b: u8,\n    " + gate + "    a: u8\n}\nfn f() { g(); }\n", set()),
+            ("a match arm's expression", "match x {\n    " + gate + "    A => 1,\n    B => 2,\n}\n", set()),
+            ("a match arm's expression before a block arm", "match x {\n    " + gate + "    A => 1,\n    B => {\n        2\n    }\n}\n", set()),
+            ("a parameter", "fn f(\n    " + gate + "    a: u8,\n    b: u8,\n) {}\n", set()),
+            ("a variant", "enum E {\n    " + gate + "    A(u8, u8),\n    B,\n}\n", set()),
+            ("a block's last expression", "fn f() -> u8 {\n    " + gate + "    g()\n}\nfn h() { a; }\n", set()),
+            ("a let of two generic arguments", gate + "let x: Result<A, B> = f();\nlet y = 2;\n", set()),
+            ("no end", gate + "fn helper() {\n", set()),
+            ("no item", "fn real() {}\n" + gate, set()),
+            # a `cfg` that shares its line with its item is not read: the item under it is another
+            ("an item on the cfg's own line", "#[cfg(test)] fn helper() {}\nfn real() {\n    1;\n}\n", set()),
+            # a `cfg` the counts' build makes true, and one it cannot decide
+            ("a feature that is on", '#[cfg(feature = "wallet")]\nfn f() {}\n', set()),
+            ("a target", '#[cfg(target_arch = "wasm32")]\nfn f() {}\n', set()),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(speed_stage1.uncounted_lines(text, on), want)
+
+    def test_a_statement_under_a_false_cfg_alone_reaches_none(self) -> None:
+        def room(operand: str, floor: str = "2") -> str:
+            text = "pub fn peak(lens: &[usize]) -> usize {\n    let peak = lens.len();\n"
+            text += '    #[cfg(feature = "a8-numbers")]\n    let peak = peak.saturating_add(tables(' + operand + "));\n"
+            return text + "    peak.max(" + floor + ")\n}\n"
+
+        self.write({"src/script/room.rs": room("lens"), "src/script/mod.rs": SCRIPT_MOD.replace("pub mod chunk;\n", "pub mod chunk;\npub mod room;\n")})
+        self.base = self.commit()
+        self.assertEqual(self.from_base({"src/script/room.rs": room("operands")}), "none")
+        # The line beside it is compiled, and so is the statement once the `cfg` line is gone.
+        self.assertEqual(self.from_base({"src/script/room.rs": room("operands", "3")}), SCRIPT_TARGETS)
+        self.assertEqual(self.from_base({"src/script/room.rs": room("lens").replace('    #[cfg(feature = "a8-numbers")]\n', "")}), SCRIPT_TARGETS)
+        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-numbers"):
+            self.assertEqual(self.from_base({"src/script/room.rs": room("operands")}), SCRIPT_TARGETS)
+
+    def test_an_inline_module_the_counts_compile_out_alone_reaches_none(self) -> None:
+        gated = SCRIPT_MOD + '\n#[cfg(feature = "a8-numbers")]\nmod doors {\n    pub fn door() -> u8 {\n        1\n    }\n}\n'
+        self.write({"src/script/mod.rs": gated})
+        self.base = self.commit()
+        self.assertEqual(self.change({"src/script/mod.rs": gated.replace("        1\n    }\n}\n", "        2\n    }\n}\n")}), "none")
+        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-numbers"):
+            self.assertEqual(self.from_base({"src/script/mod.rs": gated.replace("        1\n    }\n}\n", "        3\n    }\n}\n")}), SCRIPT_TARGETS)
+
+
+class PathTargets(RecordedDiffs):
+    """A target whose row of the map names paths (`numbers_mib`, the six 1 MiB number rows) is
+    counted for a change to those paths or to its own sources, and for no other change."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write({
+            "src/lib.rs": "pub mod auth;\npub mod primitives;\npub mod script;\npub mod wallet;\n",
+            "src/primitives/mod.rs": PRIMITIVES_MOD.replace('#[cfg(feature = "a8-numbers")]\n', ""),
+            "src/primitives/bignum.rs": BIGNUM,
+            "src/primitives/hash.rs": HASH,
+            "src/primitives/number/mod.rs": NUMBER_MOD,
+            "src/primitives/number/large.rs": NUMBER_LARGE,
+        })
+        self.base = self.commit()
+
+    def test_the_row_s_paths_are_read_from_the_map(self) -> None:
+        self.assertEqual(PATH_TARGETS, {"numbers_mib": ["src/primitives/bignum*.rs", "src/primitives/number/"]})
+        self.assertEqual(speed_stage1.bench_map(README)["numbers_mib"], ["primitives"])
+        self.assertNotIn("numbers", PATH_TARGETS)
+        self.assertTrue(speed_stage1.path_reaches("src/primitives/bignum*.rs", "src/primitives/bignum_engine.rs"))
+        self.assertTrue(speed_stage1.path_reaches("src/primitives/number/", "src/primitives/number/large/ntt.rs"))
+        self.assertFalse(speed_stage1.path_reaches("src/primitives/bignum*.rs", "src/primitives/hash.rs"))
+        self.assertFalse(speed_stage1.path_reaches("src/primitives/number/", "src/primitives/number.rs"))
+        # A row that names a subtree beside a path is no such row: its subtree reaches it.
+        mixed = README.replace("| `src/primitives/bignum*.rs`, `src/primitives/number/` |", "| `primitives`, `src/primitives/number/` |", 1)
+        self.assertEqual(speed_stage1.bench_paths(mixed), {})
+
+    def test_a_change_to_the_number_engine_s_files_counts_the_target(self) -> None:
+        self.assertEqual(self.from_base({"src/primitives/bignum.rs": BIGNUM.replace("1", "2")}), ALL_TARGETS)
+        self.assertEqual(self.from_base({"src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "2")}), ALL_TARGETS)
+
+    def test_no_other_change_counts_the_target(self) -> None:
+        for files in (
+            {"src/primitives/hash.rs": HASH.replace("1", "2")},
+            {"src/script/chunk.rs": CHUNK.replace(".first()", ".iter().next()")},
+            {"benches/numbers.rs": NUMBERS_BENCH + "// more\n"},
+            {"Cargo.toml": CARGO + "\n# a comment\n"},
+            {"src/lib.rs": "pub mod auth;\npub mod primitives;\npub mod script;\npub mod wallet;\npub mod util;\n"},
+            # a comment alone in the engine's own file is no measured change
+            {"src/primitives/bignum.rs": "// the product\n" + BIGNUM},
+        ):
+            with self.subTest(files=sorted(files)):
+                self.assertNotIn("numbers_mib", self.from_base(files).split("; "))
+        self.assertEqual(self.from_base({"src/primitives/hash.rs": HASH.replace("1", "2")}), EVERY_OTHER_TARGET)
+
+    def test_a_change_no_rule_places_beside_the_engine_s_files_reaches_every_target(self) -> None:
+        got = self.from_base({"Cargo.toml": CARGO + "\n# a comment\n", "src/primitives/bignum.rs": BIGNUM.replace("1", "3")})
+        self.assertEqual(got, "every target")
+
+    def test_a_whole_run_counts_the_target_and_a_run_may_name_it(self) -> None:
+        chosen = speed_stage1.chosen_benches(CARGO)
+        self.assertIn("numbers_mib", chosen)
+        self.assertEqual(speed_stage1.selected_benches(CARGO, ""), (chosen, []))
+        self.assertEqual(speed_stage1.selected_benches(CARGO, "numbers_mib"), (["numbers_mib"], [t for t in chosen if t != "numbers_mib"]))
+        self.assertEqual(speed_stage1.selected_benches(CARGO, EVERY_OTHER_TARGET), ([t for t in chosen if t != "numbers_mib"], ["numbers_mib"]))
+
+    def test_the_row_names_the_files_bignumber_s_source_reaches(self) -> None:
+        # Derived from the code: `src/primitives/bignum.rs`, the files it declares, the modules of
+        # `src/primitives/` its files name through `super::` (the engine seam, by every
+        # declaration of that name, and from the engine the number modules), to every depth.
+        folder = "src/primitives"
+        mod = (ROOT / folder / "mod.rs").read_text(encoding="utf-8")
+        declared: dict[str, list[str]] = {}
+        for where, name in re.findall(r'(?:#\[path = "([^"]+)"\]\n)?(?:pub(?:\([a-z]+\))? )?mod (\w+);', mod):
+            declared.setdefault(name, []).append(f"{folder}/{where}" if where else f"{folder}/{name}.rs")
+        reached: set[str] = set()
+        todo = ["bignum"]
+        seen: set[str] = set()
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            for path in declared[name]:
+                if not (ROOT / path).is_file():
+                    self.assertTrue((ROOT / folder / name / "mod.rs").is_file(), path)
+                    reached.add(f"{folder}/{name}/")
+                    continue
+                files = [path]
+                while files:
+                    file = files.pop()
+                    reached.add(file)
+                    text = (ROOT / file).read_text(encoding="utf-8")
+                    files += [c for c, out in speed_stage1.declared_modules(file, text) if not out and (ROOT / c).is_file()]
+                    todo += [m for m in re.findall(r"\bsuper::(\w+)", text) if m in declared]
+        self.assertEqual(reached, {
+            "src/primitives/bignum.rs", "src/primitives/bignum_arith.rs", "src/primitives/bignum_inner.rs",
+            "src/primitives/bignum_engine.rs", "src/primitives/bignum_engine_int.rs", "src/primitives/number/",
+        })
+        listed = PATH_TARGETS["numbers_mib"]
+        for path in sorted(reached):
+            with self.subTest(path=path):
+                self.assertTrue(any(path == entry or speed_stage1.path_reaches(entry, path) for entry in listed))
+        for entry in listed:
+            with self.subTest(entry=entry):
+                self.assertTrue(any(path == entry or speed_stage1.path_reaches(entry, path) for path in reached))
+
+    def test_the_target_s_source_names_bignumber_and_no_other_module(self) -> None:
+        files = speed_stage1.bench_files(ROOT, None)["numbers_mib"]
+        self.assertEqual(files, {"benches/numbers_mib.rs", "benches/support/number_operands.rs"})
+        bench = (ROOT / "benches/numbers_mib.rs").read_text(encoding="utf-8")
+        self.assertNotIn("bsv_rs::", bench)
+        support = (ROOT / "benches/support/number_operands.rs").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"bsv_rs::[\w:]+", support), ["bsv_rs::primitives::BigNumber"])
+        # Its six rows, under the names they had in `numbers`, and no row of that size left there.
+        groups = re.findall(r'flat\(c, "([^"]+)"\)', bench)
+        self.assertEqual(groups, ["numbers/mul", "numbers/sqr", "numbers/divrem"])
+        self.assertEqual(bench.count('BenchmarkId::new("oracle", n)'), 3)
+        self.assertEqual(bench.count('BenchmarkId::new("engine", n)'), 3)
+        self.assertIn("const MIB: usize = 1 << 20;", bench)
+        self.assertNotIn("1 << 20", (ROOT / "benches/numbers.rs").read_text(encoding="utf-8"))
 
 
 class BenchMap(unittest.TestCase):
