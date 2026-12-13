@@ -86,7 +86,7 @@ impl Spend {
         // below (as the chunk path has cloned its `Arc` per step since #331).
         let handle = self.active_handle();
         #[cfg(feature = "a8-read-in-place")]
-        let mut next_bytes: Option<(usize, i32)> = None;
+        let mut next_bytes: Option<(usize, i64)> = None;
         let (current_opcode, data, is_truncated): (u8, Option<&[u8]>, bool) = match &handle {
             ActiveHandle::Chunks(chunks, truncated) => {
                 let operation = &chunks[self.program_counter];

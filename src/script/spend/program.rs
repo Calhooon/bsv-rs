@@ -110,7 +110,7 @@ pub(super) fn charge_bytes_headers(
     use crate::script::evaluation_error::{ScriptResource, ScriptResourceLimit};
     let mut header_mem = 0u64;
     let mut pos = 0usize;
-    let mut depth = 0i32;
+    let mut depth = 0i64;
     // The walk ends: its reads are charged against the script's length too,
     // in `u64`, so the bound holds on a 32-bit target too.
     let ceiling = walk_ceiling(bytes.len(), unit, budget);

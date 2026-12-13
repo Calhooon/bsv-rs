@@ -239,24 +239,27 @@ impl CachedKeyDeriver {
     }
 
     /// Generates a cache key for lookups.
+    ///
+    /// The key names the derivation by its validated invoice number: the
+    /// level, the normalised protocol name and the key ID that
+    /// [`KeyDeriver::compute_invoice_number`] checks and the derivation uses,
+    /// followed by the counterparty and `for_self`. Two requests share a key
+    /// only when they name the same derivation, and a request whose protocol,
+    /// level or key ID the derivation would refuse is refused here, before the
+    /// lookup, in the same words. The counterparty text (`self`, `anyone` or
+    /// the key's hex) and `for_self` (`true`, `false` or empty) hold no `:`,
+    /// so the invoice number's own `:` cannot shift the field boundaries.
     fn cache_key(
         method: &str,
         protocol: &Protocol,
         key_id: &str,
         counterparty: &Counterparty,
         for_self: Option<bool>,
-    ) -> String {
+    ) -> Result<String> {
+        let invoice_number = KeyDeriver::compute_invoice_number(protocol, key_id)?;
         let cp_str = Self::counterparty_key(counterparty);
         let for_self_str = for_self.map(|b| b.to_string()).unwrap_or_default();
-        format!(
-            "{}:{}:{}:{}:{}:{}",
-            method,
-            protocol.security_level.as_u8(),
-            protocol.protocol_name,
-            key_id,
-            cp_str,
-            for_self_str
-        )
+        Ok(format!("{method}:{invoice_number}:{cp_str}:{for_self_str}"))
     }
 
     /// The counterparty's part of a cache key: `self`, `anyone` or the key's hex.
@@ -291,7 +294,7 @@ impl KeyDeriverApi for CachedKeyDeriver {
         counterparty: &Counterparty,
         for_self: bool,
     ) -> Result<PublicKey> {
-        let cache_key = Self::cache_key("pub", protocol, key_id, counterparty, Some(for_self));
+        let cache_key = Self::cache_key("pub", protocol, key_id, counterparty, Some(for_self))?;
         LruCache::get_or_derive(&self.public_key_cache, cache_key, || {
             self.inner
                 .derive_public_key(protocol, key_id, counterparty, for_self)
@@ -304,7 +307,7 @@ impl KeyDeriverApi for CachedKeyDeriver {
         key_id: &str,
         counterparty: &Counterparty,
     ) -> Result<PrivateKey> {
-        let cache_key = Self::cache_key("priv", protocol, key_id, counterparty, None);
+        let cache_key = Self::cache_key("priv", protocol, key_id, counterparty, None)?;
         LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
             self.inner
                 .derive_private_key(protocol, key_id, counterparty)
@@ -335,7 +338,7 @@ impl KeyDeriverApi for CachedKeyDeriver {
         key_id: &str,
         counterparty: &Counterparty,
     ) -> Result<SymmetricKey> {
-        let cache_key = Self::cache_key("sym", protocol, key_id, counterparty, None);
+        let cache_key = Self::cache_key("sym", protocol, key_id, counterparty, None)?;
         LruCache::get_or_derive(&self.symmetric_key_cache, cache_key, || {
             self.inner
                 .derive_symmetric_key(protocol, key_id, counterparty)
@@ -575,14 +578,14 @@ mod tests {
             let mut public = deriver.public_key_cache.lock().unwrap();
             assert!(
                 public
-                    .get(&format!("pub:2:cache tests:k1:{name}:false"))
+                    .get(&format!("pub:2-cache tests-k1:{name}:false"))
                     .is_some(),
                 "{name}"
             );
             let mut private = deriver.private_key_cache.lock().unwrap();
             assert!(
                 private
-                    .get(&format!("priv:2:cache tests:k1:{name}:"))
+                    .get(&format!("priv:2-cache tests-k1:{name}:"))
                     .is_some(),
                 "{name}"
             );
@@ -595,7 +598,7 @@ mod tests {
             let mut symmetric = deriver.symmetric_key_cache.lock().unwrap();
             assert!(
                 symmetric
-                    .get(&format!("sym:2:cache tests:k1:{name}:"))
+                    .get(&format!("sym:2-cache tests-k1:{name}:"))
                     .is_some(),
                 "{name}"
             );
@@ -603,6 +606,50 @@ mod tests {
         assert_eq!(deriver.public_key_cache.lock().unwrap().len(), 3);
         assert_eq!(deriver.private_key_cache.lock().unwrap().len(), 6);
         assert_eq!(deriver.symmetric_key_cache.lock().unwrap().len(), 3);
+    }
+
+    /// A derivation request whose protocol name, level or key ID the inner
+    /// deriver would refuse is refused here too, before the cache is read, and
+    /// is never answered from a valid entry whose derivation happens to name
+    /// the same text once the fields are joined.
+    #[test]
+    fn a_malformed_request_is_refused_before_the_cache_is_read_1636() {
+        let deriver = CachedKeyDeriver::new(Some(PrivateKey::from_bytes(&[7; 32]).unwrap()), None);
+        // A valid request caches a symmetric key; its derivation names the
+        // protocol "payments" and the key ID "a:b".
+        let valid = Protocol::new(SecurityLevel::App, "payments");
+        deriver
+            .derive_symmetric_key(&valid, "a:b", &Counterparty::Self_)
+            .unwrap();
+        // A request whose protocol name carries a ':' is malformed: the inner
+        // deriver refuses it.
+        let malformed = Protocol::new(SecurityLevel::App, "payments:a");
+        let inner = KeyDeriver::new(Some(PrivateKey::from_bytes(&[7; 32]).unwrap()));
+        assert!(inner
+            .derive_symmetric_key(&malformed, "b", &Counterparty::Self_)
+            .is_err());
+        // So the cached deriver must refuse it too, rather than answer from the
+        // valid entry above.
+        assert!(
+            deriver
+                .derive_symmetric_key(&malformed, "b", &Counterparty::Self_)
+                .is_err(),
+            "a malformed protocol must be refused, not read from a valid cache entry"
+        );
+        // The private-key and public-key caches refuse it the same way, each
+        // after a valid request of its own has filled that cache.
+        deriver
+            .derive_private_key(&valid, "a:b", &Counterparty::Self_)
+            .unwrap();
+        assert!(deriver
+            .derive_private_key(&malformed, "b", &Counterparty::Self_)
+            .is_err());
+        deriver
+            .derive_public_key(&valid, "a:b", &Counterparty::Self_, true)
+            .unwrap();
+        assert!(deriver
+            .derive_public_key(&malformed, "b", &Counterparty::Self_, true)
+            .is_err());
     }
 
     #[test]

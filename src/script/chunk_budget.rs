@@ -203,7 +203,7 @@ fn parse_walk<const FOLD: bool>(
     let mut chunks: Vec<ScriptChunk> = Vec::new();
     let mut header_mem: u64 = 0;
     let mut pos = 0;
-    let mut depth = 0i32;
+    let mut depth = 0i64;
 
     loop {
         let read = if FOLD {
