@@ -10,8 +10,9 @@ src/transaction/beef/inherent.rs | merge_txid_only | 2 | each position is the on
 src/transaction/beef/merge_graph.rs | merge_transaction | 2 | the walk stored the root, so a BEEF that holds it has a position for it
 src/transaction/beef_stream/deferred.rs | input | 2 | the fold asks for positions below `input_count()` and `output_count()` alone; the fold asks for a position below `input_count()` alone
 src/transaction/beef_stream/deferred.rs | output | 1 | the fold asks for positions below `input_count()` and `output_count()` alone
-src/transaction/beef_stream/index.rs | finish | 1 | the streaming fold's indexes wait on the cut of its long functions (#1320)
-src/transaction/beef_stream/index.rs | fold_tx | 4 | the streaming fold's indexes wait on the cut of its long functions (#1320)
+src/transaction/beef_stream/index.rs | finish | 1 | `atomic_unreached` answers a txid it took from this table's keys, and nothing removes an entry before the read
+src/transaction/beef_stream/index.rs | refuse_p2sh_output | 3 | the three positions are below the length 23 the same condition reads before them (#1320)
+src/transaction/beef_stream/index.rs | retained_of | 1 | a proven entry's index was held below the BUMP count when its claim was read (#1320)
 src/transaction/beef_writable.rs | entries_in | 1 | an order is a permutation of the entries' positions (`written_order`)
 src/transaction/beef_writable.rs | merge_raw_tx | 1 | `store_raw_entry` answers the position it stored the entry at
 src/transaction/merkle_path_batch.rs | combine_many | 2 | its callers pass a block's proofs, never none, as its `# Panics` says

@@ -2457,6 +2457,44 @@ fn mining_row8f_no_tip_declines() {
     );
     assert!(structure(&bytes, &headers).is_valid());
 }
+
+/// The fold reads an unproven transaction's P2SH output rule ahead of its
+/// finality rule: one that breaks both is refused for the output at the
+/// output's offset, with no tip (where the lock time alone is declined) and
+/// with one (where the lock time alone is refused as not final) (#1320).
+#[test]
+fn an_unproven_p2sh_output_is_refused_ahead_of_the_finality_rule_1320() {
+    let mut p2sh = vec![0xa9, 0x14];
+    p2sh.extend([0; 20]);
+    p2sh.push(0x87);
+    let (p, bump, headers) = funded(&[(1000, OP_TRUE)]);
+    let mut c = tx_with(&[(txid(&p), 0, &[])], &[(1, &p2sh)]);
+    c[42..46].copy_from_slice(&0u32.to_le_bytes());
+    let end = c.len();
+    c[end - 4..].copy_from_slice(&800_001u32.to_le_bytes());
+    let (bytes, offsets) = wire(
+        V1,
+        None,
+        &[bump],
+        &[Entry::Raw(p, Some(0)), Entry::Raw(c, None)],
+    );
+    mining_spend(
+        scripts(&bytes, &headers),
+        offsets[1] + 47,
+        "P2shOutput { vout: 0 }",
+    );
+    assert!(structure(&bytes, &headers).is_valid());
+    // With a tip the lock time is judged and not final: the output is still
+    // the refusal.
+    let with_tip = verify_stream(
+        bytes.as_slice(),
+        mining_headers(headers, 800_000, 1_700_000_000),
+        None,
+    )
+    .unwrap();
+    mining_spend(with_tip, offsets[1] + 47, "P2shOutput { vout: 0 }");
+}
+
 struct MiningHeaders {
     roots: HashMap<u64, Hash32>,
     tip: bsv_rs::transaction::beef_stream::ChainTip,
