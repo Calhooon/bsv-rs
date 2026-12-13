@@ -158,8 +158,7 @@ fn the_named_subject_brc95_wire_atomic_beef_023_and_025() {
 /// stated: a [D] reading of this crate's own word, not a rule of the
 /// sibling's or a recording of the reference's. The line pinned is the
 /// public one on `Reason::SubjectMissing`
-/// (`src/transaction/beef_stream/reason.rs:268-271`, and
-/// `src/transaction/CLAUDE.md:21`): "a missing subject is named at the
+/// (`src/transaction/beef_stream/reason.rs:254-257`): "a missing subject is named at the
 /// prefix's 32 bytes; without a prefix, at the last raw transaction instead,
 /// or at the stream's end when there is none", promoted from
 /// `Judge::conclude`'s 0.8.1 comment by #645's fold under the keeper's word
@@ -291,7 +290,7 @@ fn the_first_pass_names_the_unproven_spends_wire_beef_023_and_001() {
 /// The rule: the entry an atomic refusal names is the least of the unreached
 /// in the trie order, the txid's bytes with each byte's bits reversed
 /// (bsv-stack-lean@5df1e0a3 `lean/BeefOfAnySize.lean:363-376` `failing`,
-/// :381-384 `key`; `src/transaction/CLAUDE.md`'s atomic paragraph). Beside a
+/// :381-384 `key`; `Kind::UnrelatedTransaction`'s rustdoc). Beside a
 /// proven subject, two txid-only entries its BUMP carries and nothing
 /// spends: `01 00..` on the wire before `02 00..`. `01` is the earlier by
 /// the bytes and by the wire, `02` (bits reversed `40`, against `80`) by the

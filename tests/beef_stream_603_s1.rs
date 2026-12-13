@@ -572,8 +572,7 @@ fn parent_flags_at(stored: &[u8]) -> usize {
 /// edge, and resumes: the documenting lines are `Cursor::to_binary`'s
 /// rustdoc ("[`from_binary`](Self::from_binary) reads a BSC2 cursor as BSC3
 /// with no edge for a transaction read before it: the walk reaches less, so
-/// it only refuses more, never accepts wrongly"), `src/transaction/CLAUDE.md`
-/// ("a BSC2 cursor reads as BSC3 with no edge") and the 0.8.1 entry of
+/// it only refuses more, never accepts wrongly") and the 0.8.1 entry of
 /// `CHANGELOG.md` ("A BSC2 cursor (0.5.0 to 0.8.0) reads as BSC3 with no
 /// edge"); a BSC2 index entry carries 0.8.0's spent flag (0.8.0's module
 /// documentation: "the transactions by txid with a spent flag", written as
@@ -619,7 +618,7 @@ fn a_bsc2_cursor_carrying_the_spent_bit_reads_and_resumes_wire_beef_023() {
 /// byte the writer never writes is refused: the documenting line is
 /// `Cursor::from_binary`'s rustdoc (bit 1 the raw bit, bit 0 the set-aside bit;
 /// a lone set-aside bit, or a bit above the two, is refused), with
-/// `Cursor::to_binary`'s and `src/transaction/CLAUDE.md`'s. Reachability
+/// `Cursor::to_binary`'s. Reachability
 /// decides (the keeper's word of 2026-11-03 01:1xZ): the writer never produces
 /// 1, 4, 5, 6, 7 or 255, but the parser is public and takes the bytes a caller
 /// stores. beef-023's cursor after the parent round-trips byte for byte; its
@@ -654,8 +653,7 @@ fn a_bsc3_cursor_with_flags_its_writer_never_writes_is_refused_wire_beef_023() {
 /// A cursor's edges name each raw transaction's parents (BSC3, 0.8.1; kept
 /// under a subject, for the atomic walk, `AtomicBEEF.lean:36-41`), and edges
 /// of a txid the index does not hold raw are refused: the documenting lines
-/// are `src/transaction/CLAUDE.md`'s ("a list out of order, or edges of a
-/// txid the index does not hold raw, is refused") and the 0.8.1 entry of
+/// are the 0.8.1 entry of
 /// `CHANGELOG.md` ("`Cursor::from_binary` refuses a list out of order, with a
 /// repeat, or naming a txid the index does not hold raw"), with
 /// `Cursor::to_binary`'s rustdoc ("the edges the atomic walk follows: each
@@ -668,8 +666,8 @@ fn a_bsc3_cursor_with_flags_its_writer_never_writes_is_refused_wire_beef_023() {
 /// holds a txid not raw with no edge for it reads back and resumes to the
 /// verdict of the whole, the documenting line `StreamVerifier::resume`'s
 /// rustdoc ("the verdict is the verdict of the whole"), with
-/// `src/transaction/CLAUDE.md`'s "every other entry, raw or txid-only, is
-/// reached" and `Element::TxidOnly`'s "A txid-only entry (V2)": a V2 BEEF of
+/// `Kind::UnrelatedTransaction`'s ("an entry outside the subject's
+/// dependency graph") and `Element::TxidOnly`'s "A txid-only entry (V2)": a V2 BEEF of
 /// beef-023's BUMP and its coinbase as a txid-only entry, which the BUMP
 /// proves, read past both, its cursor (BSC3, the entry's flags 0) read back
 /// and resumed. Crate-contract pin, no sibling rule, stated; the behaviour
@@ -860,9 +858,9 @@ fn a_cursor_inside_a_transaction_names_the_input_reached_and_resumes() {
 /// (bsv-rs#240). The documenting lines are `Cursor::input_reached`'s rustdoc
 /// ("The input a reading paused inside a transaction reached: the
 /// transaction starts at [`offset`](Self::offset)") and
-/// `src/transaction/CLAUDE.md`'s exception for a released held transaction
-/// ("under `step_until` its scripts run under the caller's budget and may
-/// pause inside it, the cursor naming it before the frame"). The paused
+/// `src/transaction/CLAUDE.md`'s rule for a released held transaction
+/// ("a pause names its transaction at the frame's offset, or before it only
+/// for a held transaction a step released"). The paused
 /// cursor of the three-input witness with its pause moved before the frame,
 /// to 0, names a transaction neither line allows and is refused.
 /// Crate-contract pin, no sibling rule, stated. Kills the pause offset
