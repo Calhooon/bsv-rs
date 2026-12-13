@@ -21,7 +21,8 @@
 //!   key (`PushDrop.ts:79-94`), never for its length;
 //! * two tokens are equal when the reference reads the same key (its
 //!   compressed text, `PublicKey.toString`) and the same fields at the same
-//!   position (the crate's `PartialEq`, `src/script/templates/CLAUDE.md`).
+//!   position (the crate's `impl PartialEq for PushDrop`,
+//!   `src/script/templates/pushdrop.rs`).
 //!
 //! The sibling `bsv-script-lean` (at `5dc337e`) has no PushDrop rule: its
 //! `corpus/`, `lean/` and `spec/` name no PushDrop. A full-corpus run of each
