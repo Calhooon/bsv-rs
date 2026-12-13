@@ -98,6 +98,20 @@ pub(crate) struct Op {
     pub truncated: bool,
 }
 
+impl Op {
+    /// An instruction that carries no data: its opcode alone, the next one at
+    /// `next`.
+    #[inline]
+    const fn plain(op: u8, next: usize) -> Self {
+        Self {
+            op,
+            data: None,
+            next,
+            truncated: false,
+        }
+    }
+}
+
 /// Reads the instruction at `pos`, advancing `depth` by the lexical conditional
 /// rule (up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/`OP_VERNOTIF`, down on `OP_ENDIF`,
 /// no floor), as `Script::parse_chunks` tracks `in_conditional_block`. Returns
@@ -117,6 +131,24 @@ pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i32) -> Opt
 
 /// The one instruction read both doors share. `fold` is the top-level
 /// `OP_RETURN` rule, on for [`next_op`] and off for [`next_op_unfolded`].
+///
+/// The lexical IF depth, with no floor: a stray `OP_ENDIF` drives it negative,
+/// so a later top-level `OP_RETURN` is not folded (`686a51` is three chunks).
+/// The six conditional opcodes (0x63 to 0x68: the four openers, `OP_ELSE`,
+/// `OP_ENDIF`) carry no data and are read under one range test, taken on the
+/// 32-bit value so a byte below `OP_IF` wraps past it; the depth's change is
+/// read from the offset with no branch (up for the openers, none for
+/// `OP_ELSE`, down for `OP_ENDIF`), so each reaches its chunk on one path.
+/// Tested opener by opener and `OP_ENDIF` apart, an `OP_ENDIF` took three taken
+/// branches back to back before its chunk, and the parse of alternating
+/// conditionals read about 10 percent slower than the hand-written loop it
+/// replaced; `OP_RETURN`, tested after this range, keeps the walks that cross
+/// it at an `OP_RETURN` below the top level on the path they had. A direct
+/// push is read by [`direct_push`] and an `OP_PUSHDATA1/2/4` by [`pushdata`],
+/// each called from an arm of its own, and every opcode that carries no data
+/// is answered here; a single call that read all three and was wrapped once
+/// here cost the walk one instruction for each opcode on `x86_64` (the walk's
+/// ceiling reloaded from the stack).
 #[inline(always)]
 fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> {
     let length = bytes.len();
@@ -137,18 +169,7 @@ fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> 
     }
     let body = pos + 1;
 
-    // The lexical IF depth, with no floor: a stray OP_ENDIF drives it negative,
-    // so a later top-level OP_RETURN is not folded (`686a51` is three chunks).
-    // The six conditional opcodes (0x63 to 0x68: the four openers, OP_ELSE,
-    // OP_ENDIF) carry no data and are read under one range test, taken on the
-    // 32-bit value so a byte below OP_IF wraps past it; the depth's change is
-    // read from the offset with no branch (up for the openers, none for
-    // OP_ELSE, down for OP_ENDIF), so each reaches its chunk on one path.
-    // Tested opener by opener and OP_ENDIF apart, an OP_ENDIF took three taken
-    // branches back to back before its chunk, and the parse of alternating
-    // conditionals read about 10 percent slower than the hand-written loop it
-    // replaced; OP_RETURN, tested after this range, keeps the walks that cross
-    // it at an OP_RETURN below the top level on the path they had.
+    // The conditionals' range test (the function's documentation says why).
     let k = u32::from(op).wrapping_sub(u32::from(OP_IF));
     if k <= u32::from(OP_ENDIF - OP_IF) {
         // Two signed bits an offset from the top, the lowest offset first:
@@ -159,12 +180,7 @@ fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> 
         // a one-instruction script pays in full).
         const DELTA: u32 = 0x5530_0000;
         *depth += (DELTA << (2 * k)).cast_signed() >> 30;
-        return Some(Op {
-            op,
-            data: None,
-            next: body,
-            truncated: false,
-        });
+        return Some(Op::plain(op, body));
     }
 
     // OP_RETURN carries no data. At lexical depth 0 it is the top-level fold
@@ -175,82 +191,94 @@ fn read_op(bytes: &[u8], pos: usize, depth: &mut i32, fold: bool) -> Option<Op> 
         if fold && *depth == 0 {
             return Some(fold_return(length, body));
         }
-        return Some(Op {
-            op,
-            data: None,
-            next: body,
-            truncated: false,
-        });
+        return Some(Op::plain(op, body));
     }
 
     if op > 0 && op < OP_PUSHDATA1 {
-        // A direct push: the opcode value is the byte count.
-        let declared = op as usize;
-        if push_overflows(length, body, declared) {
-            // Cut short by the end of the script: the data clamps to the end.
-            let end = cut_push_end(length, body, declared);
-            Some(Op {
-                op,
-                data: Some(body..end),
-                next: end,
-                truncated: true,
-            })
-        } else {
-            // A whole push: `declared` is at most the bytes left after `body`,
-            // so the sum lies inside the script and cannot wrap. The next
-            // position is formed from the opcode alone and does not wait on
-            // the clamp, which the truncated arm keeps.
-            let end = body + declared;
-            Some(Op {
-                op,
-                data: Some(body..end),
-                next: end,
-                truncated: false,
-            })
-        }
-    } else if op == OP_PUSHDATA1 || op == OP_PUSHDATA2 || op == OP_PUSHDATA4 {
-        // One, two or four little-endian length bytes, then the data. One
-        // branch on the two overflows: when the length bytes and the data are
-        // both whole, the length is read at its own width and the data's start
-        // and the next position are plain additions (each held inside the
-        // script by the check before it, so neither can wrap); every push the
-        // script's end cuts short takes the cold arm (`cut_pushdata`), so a
-        // walk over whole pushes waits on no clamp.
-        let whole = match op {
-            // `body` is at most the script's length, so `body + 4` cannot wrap.
-            OP_PUSHDATA1 => bytes.get(body).map(|&b| (body + 1, usize::from(b))),
-            OP_PUSHDATA2 => match bytes.get(body..body + 2) {
-                Some(&[b0, b1]) => Some((body + 2, usize::from(u16::from_le_bytes([b0, b1])))),
-                _ => None,
-            },
-            _ => match bytes.get(body..body + 4) {
-                Some(&[b0, b1, b2, b3]) => {
-                    Some((body + 4, u32::from_le_bytes([b0, b1, b2, b3]) as usize))
-                }
-                _ => None,
-            },
-        };
-        match whole {
-            Some((data_start, declared)) if !push_overflows(length, data_start, declared) => {
-                let end = data_start + declared;
-                Some(Op {
-                    op,
-                    data: Some(data_start..end),
-                    next: end,
-                    truncated: false,
-                })
-            }
-            _ => Some(cut_pushdata(bytes, op, body)),
+        return Some(direct_push(op, body, length));
+    }
+    if op == OP_PUSHDATA1 || op == OP_PUSHDATA2 || op == OP_PUSHDATA4 {
+        return Some(pushdata(bytes, op, body, length));
+    }
+    // An opcode that carries no data: OP_0, OP_1NEGATE, OP_1..=OP_16 and
+    // every non-push opcode but the conditionals and OP_RETURN, each
+    // answered by its own arm above.
+    Some(Op::plain(op, body))
+}
+
+/// The direct push at `body - 1`: the opcode value is the byte count, and the
+/// data clamps to the script's end when the script cuts it short.
+#[inline]
+fn direct_push(op: u8, body: usize, length: usize) -> Op {
+    // A direct push: the opcode value is the byte count.
+    let declared = op as usize;
+    if push_overflows(length, body, declared) {
+        // Cut short by the end of the script: the data clamps to the end.
+        let end = cut_push_end(length, body, declared);
+        Op {
+            op,
+            data: Some(body..end),
+            next: end,
+            truncated: true,
         }
     } else {
-        // An opcode that carries no data: OP_0, OP_1NEGATE, OP_1..=OP_16 and
-        // every non-push opcode (an OP_RETURN below the top level among them).
-        Some(Op {
+        // A whole push: `declared` is at most the bytes left after `body`,
+        // so the sum lies inside the script and cannot wrap. The next
+        // position is formed from the opcode alone and does not wait on
+        // the clamp, which the truncated arm keeps.
+        let end = body + declared;
+        Op {
             op,
-            data: None,
-            next: body,
+            data: Some(body..end),
+            next: end,
             truncated: false,
-        })
+        }
+    }
+}
+
+/// The `OP_PUSHDATA1/2/4` at `body - 1`: its length bytes, read by
+/// [`pushdata_length`], then the data.
+#[inline]
+fn pushdata(bytes: &[u8], op: u8, body: usize, length: usize) -> Op {
+    // One, two or four little-endian length bytes, then the data. One
+    // branch on the two overflows: when the length bytes and the data are
+    // both whole, the length is read at its own width and the data's start
+    // and the next position are plain additions (each held inside the
+    // script by the check before it, so neither can wrap); every push the
+    // script's end cuts short takes the cold arm (`cut_pushdata`), so a
+    // walk over whole pushes waits on no clamp.
+    let whole = pushdata_length(bytes, op, body);
+    match whole {
+        Some((data_start, declared)) if !push_overflows(length, data_start, declared) => {
+            let end = data_start + declared;
+            Op {
+                op,
+                data: Some(data_start..end),
+                next: end,
+                truncated: false,
+            }
+        }
+        _ => cut_pushdata(bytes, op, body),
+    }
+}
+
+/// The data's start and declared length of the `OP_PUSHDATA1/2/4` at
+/// `body - 1`, `None` when its length bytes are cut short by the script's end.
+#[inline]
+fn pushdata_length(bytes: &[u8], op: u8, body: usize) -> Option<(usize, usize)> {
+    match op {
+        // `body` is at most the script's length, so `body + 4` cannot wrap.
+        OP_PUSHDATA1 => bytes.get(body).map(|&b| (body + 1, usize::from(b))),
+        OP_PUSHDATA2 => match bytes.get(body..body + 2) {
+            Some(&[b0, b1]) => Some((body + 2, usize::from(u16::from_le_bytes([b0, b1])))),
+            _ => None,
+        },
+        _ => match bytes.get(body..body + 4) {
+            Some(&[b0, b1, b2, b3]) => {
+                Some((body + 4, u32::from_le_bytes([b0, b1, b2, b3]) as usize))
+            }
+            _ => None,
+        },
     }
 }
 
@@ -277,7 +305,7 @@ fn fold_return(length: usize, body: usize) -> Op {
 }
 
 /// The clamped end of a direct push the script's end cuts short. Cold, so the
-/// whole push's arm of [`read_op`] stays a branch of its own and its next
+/// whole push's arm of [`direct_push`] stays a branch of its own and its next
 /// position is one addition after the opcode's load: folded into the arm as a
 /// likely path, the clamp becomes a select that every push of a walk waits on.
 /// Cold and not kept out of line: a call made once a script, at the walk's
@@ -293,7 +321,7 @@ fn cut_push_end(length: usize, body: usize, declared: usize) -> usize {
 /// is the bytes after the length bytes the script holds (none when the length
 /// bytes are cut) and the walk ends there; the declared length is not read,
 /// since no answer depends on it. Cold, so the whole push's arm of
-/// [`read_op`] stays a branch of its own and forms its next position by
+/// [`pushdata`] stays a branch of its own and forms its next position by
 /// additions alone, with no select every push of a walk would wait on.
 #[cold]
 #[inline]
