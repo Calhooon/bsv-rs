@@ -39,6 +39,7 @@
 //! - `ts-stack@edf6e03` `packages/sdk/src/transaction/fee-models/LivePolicy.ts`
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use std::num::NonZeroU64;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
@@ -48,7 +49,7 @@ use crate::transaction::broadcasters::request;
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::transaction::endpoint_text::is_http_url;
 use crate::transaction::fee_model::FeeModel;
-use crate::transaction::fee_models::SatoshisPerKilobyte;
+use crate::transaction::fee_models::sats_per_kb::Rate;
 use crate::transaction::transaction::Transaction;
 use crate::Result;
 
@@ -164,9 +165,10 @@ impl LivePolicyConfig {
     }
 }
 
-/// Cached fee rate with timestamp.
+/// Cached fee rate with timestamp: the policy's ratio as the service stated
+/// it, or the whole rate [`LivePolicy::set_rate`] was given.
 struct CachedRate {
-    rate: u64,
+    rate: Rate,
     fetched_at: Instant,
 }
 
@@ -301,24 +303,50 @@ impl LivePolicy {
         self.config.cache_ttl
     }
 
-    /// Get the current cached rate, if any and not expired.
+    /// Get the current cached rate, if any and not expired, in whole
+    /// satoshis per kilobyte, rounded up.
+    ///
+    /// The number is a whole rate that pays the policy at every size, never
+    /// less: a policy of zero is 0, and a policy above zero is never 0 (1
+    /// satoshi for 2000 bytes is a rate of 1, 3 for 2000 a rate of 2). The
+    /// exact fee is the `LivePolicy`'s own: [`FeeModel::compute_fee`]
+    /// charges by the ratio the policy stated, not by this number.
     pub fn cached_rate(&self) -> Option<u64> {
+        self.cached().map(Rate::whole)
+    }
+
+    /// Get the effective fee rate (cached or fallback), in whole satoshis
+    /// per kilobyte, rounded up.
+    ///
+    /// The number is a whole rate that pays a cached policy at every size,
+    /// never less (see [`Self::cached_rate`]); the fallback rate is the
+    /// configured number. The exact fee is the `LivePolicy`'s own:
+    /// [`FeeModel::compute_fee`] charges by the ratio the policy stated.
+    pub fn effective_rate(&self) -> u64 {
+        self.effective().whole()
+    }
+
+    /// Manually set the cached rate, in whole satoshis per kilobyte (useful
+    /// for testing or offline use).
+    pub fn set_rate(&self, rate: u64) {
+        self.cache(Rate::per_kilobyte(rate));
+    }
+
+    /// The cached rate as held, if any and not expired.
+    fn cached(&self) -> Option<Rate> {
         let cache = self.cached_rate.read().ok()?;
         let cached = cache.as_ref()?;
-        if cached.fetched_at.elapsed() < self.config.cache_ttl {
-            Some(cached.rate)
-        } else {
-            None
-        }
+        (cached.fetched_at.elapsed() < self.config.cache_ttl).then_some(cached.rate)
     }
 
-    /// Get the effective fee rate (cached or fallback).
-    pub fn effective_rate(&self) -> u64 {
-        self.cached_rate().unwrap_or(self.config.fallback_rate)
+    /// The rate a fee is computed from: the cached one, else the fallback.
+    fn effective(&self) -> Rate {
+        self.cached()
+            .unwrap_or_else(|| Rate::per_kilobyte(self.config.fallback_rate))
     }
 
-    /// Manually set the cached rate (useful for testing or offline use).
-    pub fn set_rate(&self, rate: u64) {
+    /// Keeps `rate` in the cache, fetched now.
+    fn cache(&self, rate: Rate) {
         if let Ok(mut cache) = self.cached_rate.write() {
             *cache = Some(CachedRate {
                 rate,
@@ -336,8 +364,12 @@ impl LivePolicy {
     ///
     /// # Returns
     ///
-    /// The fetched fee rate in satoshis per kilobyte, or an error if the
-    /// request fails.
+    /// The fetched fee rate in whole satoshis per kilobyte, rounded up, or
+    /// an error if the request fails. The number is a whole rate that pays
+    /// the policy at every size, never less: a policy above zero is never 0
+    /// (see [`Self::cached_rate`]). The exact fee is the `LivePolicy`'s own:
+    /// the cache keeps the policy's exact ratio, and
+    /// [`FeeModel::compute_fee`] charges by that.
     ///
     /// # Errors
     ///
@@ -415,7 +447,8 @@ impl LivePolicy {
     }
 
     /// The fee rate a policy body states, kept in the cache: the body read as
-    /// the policy, its mining fee found, its rate judged.
+    /// the policy, its mining fee found, its rate judged; answered as the
+    /// whole rate that pays it ([`Rate::whole`]).
     #[cfg(feature = "http")]
     fn policy_rate_of(&self, bytes: &[u8]) -> Result<u64> {
         use serde::Deserialize;
@@ -450,21 +483,14 @@ impl LivePolicy {
                 crate::Error::FeeModelError("No mining fee found in policy response".to_string())
             })?;
 
-        // Convert satoshis/bytes to satoshis/kilobyte; a policy no service
-        // could hold is refused and the cache keeps what it held
+        // The policy's ratio, kept as stated; a policy no service could
+        // hold is refused and the cache keeps what it held
         let satoshis = mining_fee.satoshis.unwrap_or(1);
         let bytes = mining_fee.bytes.unwrap_or(1);
-        let rate_per_kb = policy_rate(satoshis, bytes)?;
+        let rate = policy_rate(satoshis, bytes)?;
+        self.cache(rate);
 
-        // Update the cache
-        if let Ok(mut cache) = self.cached_rate.write() {
-            *cache = Some(CachedRate {
-                rate: rate_per_kb,
-                fetched_at: Instant::now(),
-            });
-        }
-
-        Ok(rate_per_kb)
+        Ok(rate.whole())
     }
 
     /// Refresh the cached fee rate (no-op without HTTP feature).
@@ -491,25 +517,22 @@ const MAX_POLICY_BYTES: u64 = 1_000_000_000;
 /// The highest rate a policy may set, in satoshis per kilobyte.
 const MAX_POLICY_RATE: u64 = 1_000_000_000;
 
-/// A policy's `satoshis` per `bytes` as satoshis per kilobyte, floored, or
-/// the refusal of a policy no service could hold: `bytes` outside
-/// `1..=1_000_000_000`, `satoshis` above 21 million BSV, or a rate above
-/// 1,000,000,000 sat/kB, judged before the floor.
+/// A policy's `satoshis` per `bytes` as the exact ratio, or the refusal of a
+/// policy no service could hold: `bytes` outside `1..=1_000_000_000`,
+/// `satoshis` above 21 million BSV, or a rate above 1,000,000,000 sat/kB,
+/// judged on the exact ratio.
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
-fn policy_rate(satoshis: u64, bytes: u64) -> Result<u64> {
-    if bytes == 0 || bytes > MAX_POLICY_BYTES || satoshis > MAX_POLICY_SATOSHIS {
-        return Err(crate::Error::FeeModelError(
-            "Invalid policy response format".to_string(),
-        ));
-    }
+fn policy_rate(satoshis: u64, bytes: u64) -> Result<Rate> {
+    let stated = NonZeroU64::new(bytes)
+        .filter(|_| bytes <= MAX_POLICY_BYTES && satoshis <= MAX_POLICY_SATOSHIS)
+        .ok_or_else(|| crate::Error::FeeModelError("Invalid policy response format".to_string()))?;
     // The exact rate against the ceiling, in u128: no product overflows
     if u128::from(satoshis) * 1000 > u128::from(MAX_POLICY_RATE) * u128::from(bytes) {
         return Err(crate::Error::FeeModelError(
             "Invalid policy fee rate".to_string(),
         ));
     }
-    // At most 2.1e18 before the division: no overflow
-    Ok(satoshis * 1000 / bytes)
+    Ok(Rate::new(satoshis, stated))
 }
 
 impl FeeModel for LivePolicy {
@@ -517,6 +540,17 @@ impl FeeModel for LivePolicy {
     ///
     /// This method uses the currently cached fee rate if available and not expired,
     /// otherwise it falls back to the configured fallback rate (default: 100 sat/KB).
+    ///
+    /// A cached policy is held as the exact ratio its service stated,
+    /// `satoshis` for `bytes`: the fee is the transaction's size times the
+    /// satoshis, divided by the bytes and rounded down, at least one satoshi
+    /// where the satoshis are above zero and zero where they are zero. So a
+    /// policy below one satoshi a kilobyte (1 satoshi for 2000 bytes) charges
+    /// 1 satoshi up to 3999 bytes and 2 from 4000. A rate set by
+    /// [`LivePolicy::set_rate`] and the fallback rate are whole satoshis per
+    /// kilobyte and charge as [`crate::transaction::SatoshisPerKilobyte`]
+    /// does. The reference
+    /// rounds the same quotient up where this rounds down.
     ///
     /// To ensure you're using an up-to-date rate, call `refresh()` before
     /// computing fees.
@@ -528,9 +562,13 @@ impl FeeModel for LivePolicy {
     /// # Returns
     ///
     /// The fee in satoshis for the transaction.
+    ///
+    /// # Errors
+    ///
+    /// What [`crate::transaction::SatoshisPerKilobyte`]'s `compute_fee`
+    /// refuses.
     fn compute_fee(&self, tx: &Transaction) -> Result<u64> {
-        let rate = self.effective_rate();
-        SatoshisPerKilobyte::new(rate).compute_fee(tx)
+        self.effective().fee_of(tx)
     }
 }
 
@@ -586,7 +624,8 @@ mod tests {
     fn test_compute_fee_with_fallback() {
         let fee_model = LivePolicy::default();
         let tx = Transaction::new();
-        // Empty transaction: 10 bytes * 100 sat/KB / 1000 = 1 sat (ceiling)
+        // Empty transaction: 10 bytes * 100 sat/KB / 1000 rounds down to 0,
+        // raised to 1 sat: the minimum at a rate above zero
         let fee = fee_model.compute_fee(&tx).unwrap();
         assert_eq!(fee, 1);
     }
@@ -599,6 +638,61 @@ mod tests {
         // Empty transaction: 10 bytes * 1000 sat/KB / 1000 = 10 sats
         let fee = fee_model.compute_fee(&tx).unwrap();
         assert_eq!(fee, 10);
+    }
+
+    /// A cached policy is used while its age is below its time to live and
+    /// not from the moment its age reaches it: a policy AT its time to live
+    /// is not used, the fallback rate is. The age is met exactly with no
+    /// sleep and no reading of the clock's speed: an entry stamped ahead of
+    /// the clock has an age of exactly zero (`Instant::elapsed` saturates),
+    /// so a time to live of zero is the bound itself and one of a
+    /// nanosecond the side below it.
+    #[test]
+    fn a_cached_policy_is_not_used_from_the_moment_its_time_is_up() {
+        let held_at_age_zero = |cache_ttl: Duration| {
+            let fee_model = LivePolicy::holding(
+                LivePolicyConfig::default()
+                    .with_cache_ttl(cache_ttl)
+                    .with_fallback_rate(7),
+            );
+            let ahead = Instant::now() + Duration::from_secs(3600);
+            assert_eq!(ahead.elapsed(), Duration::ZERO, "the age is zero");
+            *fee_model.cached_rate.write().unwrap() = Some(CachedRate {
+                rate: Rate::per_kilobyte(200),
+                fetched_at: ahead,
+            });
+            fee_model
+        };
+        let tx = Transaction::new();
+
+        // At its time to live: not used
+        let at = held_at_age_zero(Duration::ZERO);
+        assert_eq!(at.cached_rate(), None);
+        assert_eq!(at.effective_rate(), 7);
+        assert_eq!(
+            at.compute_fee(&tx),
+            Ok(1),
+            "10 bytes at the fallback's 7 sat/kB"
+        );
+
+        // Below its time to live: used
+        let below = held_at_age_zero(Duration::from_nanos(1));
+        assert_eq!(below.cached_rate(), Some(200));
+        assert_eq!(below.effective_rate(), 200);
+        assert_eq!(below.compute_fee(&tx), Ok(2), "10 bytes at 200 sat/kB");
+
+        // Through the public doors alone: a rate set under a time to live
+        // of zero is never used
+        let public = LivePolicy::with_config(
+            LivePolicyConfig::default()
+                .with_policy_url("https://policy.example/v1/policy".to_string())
+                .with_cache_ttl(Duration::ZERO)
+                .with_fallback_rate(7),
+        )
+        .unwrap();
+        public.set_rate(200);
+        assert_eq!(public.cached_rate(), None);
+        assert_eq!(public.effective_rate(), 7);
     }
 
     #[cfg(feature = "http")]
