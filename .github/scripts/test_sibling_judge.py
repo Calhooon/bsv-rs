@@ -2721,6 +2721,18 @@ class MergeGroup(Base):
         self.assertIn("queue the pull request again", check.text)
         self.assertEqual(gh.writes, [])
 
+    def test_a_group_whose_base_lacks_the_tip_is_refused_with_the_queue_read_active(self):
+        """The judgement of a head behind main on its own change is a pull request's alone: a group
+        whose base lacks main's tip is refused as before, the queue's rules unread."""
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, on an older main, the queue active\n"}, base=w.tip)
+        answers = self.group(head)
+        answers[RULES_PATH] = RULES
+        check, gh, _ = self.group_judged(head, answers=answers)
+        self.assertCheck(check, "REFUSED", "behind main by 1 commits")
+        self.assertIn(f"the group's base {w.tip} does not hold main's tip {self.main_tip}", check.text)
+        self.assertNotIn(RULES_PATH, gh.reads)
+
     def test_the_class_is_the_pull_requests_own_commits_behind_a_group_queued_ahead(self):
         w = self.world
         ahead = w.head_on({"src/lib.rs": "//! crate, the group ahead\n"}, base=self.main_tip)
@@ -2819,6 +2831,230 @@ class MergeGroup(Base):
         # a group's head is never asked for the pull requests that carry it
         check, gh, _ = self.group_judged(head)
         self.assertNotIn(f"repos/{R}/commits/{head}/pulls", gh.reads)
+
+
+# the rules active on main as GitHub answered `GET rules/branches/main` on 2026-12-13 (the merge
+# queue rule and the required checks of main's merge queue ruleset), the judge's own read of the
+# queue before it judges a head behind main
+RULES = json.loads((FIXTURES / "rules_main_2026-12-13.json").read_text(encoding="utf-8"))
+RULES_PATH = f"repos/{R}/rules/branches/main"
+
+
+class BehindTheLine(Base):
+    """A pull request's head that does not hold main's tip is judged on its own change over its one
+    merge base with the tip, while the judgement's own read finds main's merge queue rule active;
+    refused as behind main otherwise. Each acceptance stands beside its refusal. Main's tip is moved
+    by each test from the world's tip (the merge base) and put back after it."""
+
+    def move_main(self, files):
+        w = self.world
+        tip = w.head_on(files, "main moved", base=w.tip)
+        git(w.upstream, "reset", "-q", "--hard", tip)
+        git(w.judge, "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+        git(w.judge, "checkout", "-q", "--detach", tip)
+
+        def back():
+            git(w.upstream, "reset", "-q", "--hard", w.tip)
+            git(w.judge, "checkout", "-q", "--detach", w.tip)
+        self.addCleanup(back)
+        return tip
+
+    def answers(self, head, rules=RULES):
+        answers = self.world.answers(head=head)
+        if rules is not None:
+            answers[RULES_PATH] = rules
+        return answers
+
+    def behind_judged(self, head, rules=RULES, kind=1, files=None, answers=None):
+        w = self.world
+        return self.judged(head=head, answers=answers or self.answers(head, rules),
+                           files=files or w.raw_files(kind=kind, head=head))
+
+    def test_a_behind_head_with_a_clean_change_is_judged_on_its_own_change_and_says_so(self):
+        w = self.world
+        tip = self.move_main({"src/lib.rs": "//! main moved\n"})
+        head = w.head_on({"src/other.rs": "//! the head's change\n"})
+        check, gh, log = self.behind_judged(head)
+        said = f"on its own change over {w.tip}, 1 commits behind main"
+        self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", f"GREEN {said}"), log + check.text)
+        self.assertIn(f"the head does not hold main's tip {tip}, so this is no verdict on main's tip", check.text)
+        self.assertIn("the merge queue judges the group built on main's tip again before it lands", check.text)
+        self.assertIn(RULES_PATH, gh.reads)
+        # `report` posts it a success, as it posts GREEN
+        code, gh, _ = Report.report(self, {**outputs(check), "JUDGED_RUN": str(check.run),
+                                           "JUDGED_ATTEMPT": str(check.attempt)}, self.answers(head))
+        self.assertEqual(code, 0)
+        self.assertEqual([(b["conclusion"], b["output"]["title"]) for _, b in gh.writes], [("success", f"GREEN {said}")])
+        # a head that holds the tip reads no rule and is titled GREEN alone
+        on_tip = w.head_on({"src/other.rs": "//! on the tip\n"}, base=tip)
+        check, gh, log = self.behind_judged(on_tip)
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
+        self.assertNotIn(RULES_PATH, gh.reads)
+
+    def test_a_behind_head_is_refused_when_the_queue_does_not_read_active(self):
+        w = self.world
+        self.move_main({"src/lib.rs": "//! main moved\n"})
+        head = w.head_on({"src/other.rs": "//! the head's change\n"})
+        no_check = [r if r["type"] != "required_status_checks" else
+                    {**r, "parameters": {**r["parameters"], "required_status_checks": [
+                        c for c in r["parameters"]["required_status_checks"] if c["context"] != "sibling-judge"]}}
+                    for r in RULES]
+        cases = {
+            "did not read (gh api": sj.GitHubError(403, f"gh api {RULES_PATH} exited 1 (HTTP 403)"),
+            "hold no active merge queue rule": [r for r in RULES if r["type"] != "merge_queue"],
+            "hold no active merge queue rule (REBASE": [
+                {**r, "parameters": {**r["parameters"], "grouping_strategy": "HEADGREEN"}} if r["type"] == "merge_queue" else r
+                for r in RULES],
+            "hold no active merge queue rule (REBASE, ALLGREEN)": [
+                {**r, "parameters": {**r["parameters"], "merge_method": "SQUASH"}} if r["type"] == "merge_queue" else r
+                for r in RULES],
+            "beside a rule of its ruleset requiring sibling-judge": no_check,
+            "did not read as a list": {"message": "Not Found"},
+        }
+        for needle, rules in cases.items():
+            with self.subTest(needle):
+                check, _, _ = self.behind_judged(head, rules=rules)
+                self.assertCheck(check, "REFUSED", "behind main by 1 commits")
+                self.assertIn(needle, check.text)
+                self.assertIn("so a head behind main is not judged on its own change", check.text)
+                self.assertIn("rebase it on main", check.text)
+        # no answer at all (the world's answers before this rule) is a refusal as before
+        check, _, _ = self.behind_judged(head, rules=None)
+        self.assertCheck(check, "REFUSED", "behind main by 1 commits")
+        # the rules of two rulesets, the queue in one and the check in the other, are not the queue's
+        split = [{**r, "ruleset_id": r["ruleset_id"] + (1 if r["type"] == "merge_queue" else 0)} for r in RULES]
+        check, _, _ = self.behind_judged(head, rules=split)
+        self.assertCheck(check, "REFUSED", "hold no active merge queue rule")
+
+    def test_the_class_rule_reads_the_heads_own_change_over_the_merge_base(self):
+        w = self.world
+        # main changed the crate since the merge base; the head changes the judge alone
+        self.move_main({"src/lib.rs": "//! main moved\n"})
+        head = w.head_on({".github/scripts/sibling_harness.py": "# the judge, changed\n"})
+        check, _, log = self.behind_judged(head)
+        self.assertEqual((check.conclusion, check.title),
+                         ("success", f"JUDGE CHANGE on its own change over {w.tip}, 1 commits behind main: "
+                                     ".github/scripts/sibling_harness.py"), log + check.text)
+        # its twin changes the judge and the crate itself: refused in the class rule's words
+        head = w.head_on({".github/scripts/sibling_harness.py": "# the judge, changed\n", "src/other.rs": "x\n"})
+        check, _, _ = self.behind_judged(head)
+        self.assertCheck(check, "REFUSED", "one pull request changes the judge and the crate")
+
+    def test_a_behind_judge_change_says_what_was_judged_and_how_far_behind(self):
+        w = self.world
+        tip = self.move_main({"src/lib.rs": "//! main moved\n"})
+        head = w.head_on({".github/scripts/sibling_harness.py": "# the judge, changed\n"})
+        check, _, log = self.behind_judged(head)
+        said = f"on its own change over {w.tip}, 1 commits behind main"
+        title = f"JUDGE CHANGE {said}: .github/scripts/sibling_harness.py"
+        self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", title), log + check.text)
+        self.assertIn(f"Judged {said}: the head does not hold main's tip {tip}, so this is no verdict on main's tip",
+                      check.text)
+        # `report` posts it a success, its summary the same words
+        code, gh, _ = Report.report(self, {**outputs(check), "JUDGED_RUN": str(check.run),
+                                           "JUDGED_ATTEMPT": str(check.attempt)}, self.answers(head))
+        self.assertEqual(code, 0)
+        self.assertEqual([(b["conclusion"], b["output"]["title"], b["output"]["summary"]) for _, b in gh.writes],
+                         [("success", title, title)])
+
+    def test_the_pin_is_read_against_the_merge_base(self):
+        w = self.world
+        # main moved the pin since the merge base; the head keeps the merge base's pin
+        self.move_main({"tests/sibling/PIN": f"{w.pins[2]}\n", "tests/sibling/column.json": sh.column_text(w.column(2))})
+        head = w.head_on({"src/other.rs": "//! the head's change\n"})
+        check, _, log = self.behind_judged(head)
+        self.assertEqual(check.conclusion, "success", log + check.text)
+        self.assertIn(f"pin {w.pin}", check.text)
+
+    def test_a_behind_pin_change_is_held_by_the_pins_rules(self):
+        w = self.world
+        self.move_main({"src/lib.rs": "//! main moved\n"})
+        head = w.head_on({"tests/sibling/PIN": f"{w.pins[2]}\n", "tests/sibling/column.json": sh.column_text(w.column(2))})
+        check, _, log = self.behind_judged(head, kind=2)
+        self.assertEqual((check.conclusion, check.title),
+                         ("success", f"GREEN on its own change over {w.tip}, 1 commits behind main"), log + check.text)
+        # its twin, a pin the sibling's main does not hold: refused in the pin rule's words
+        answers = self.answers(head)
+        answers[f"repos/Calhooon/bsv-script-lean/compare/{w.pins[2]}...main"] = {"behind_by": 1, "ahead_by": 0}
+        check, _, _ = self.behind_judged(head, kind=2, answers=answers)
+        self.assertCheck(check, "REFUSED", "the pin is not on the sibling's main")
+        # and a pin change with the crate: refused in the class rule's words
+        head = w.head_on({"src/other.rs": "x\n", "tests/sibling/PIN": f"{w.pins[2]}\n"})
+        check, _, _ = self.behind_judged(head, kind=2)
+        self.assertCheck(check, "REFUSED", "one pull request changes the pin and the crate")
+
+    def test_the_column_is_read_against_the_merge_base(self):
+        w = self.world
+        self.move_main({"src/lib.rs": "//! main moved\n"})
+        moved = w.column(1, seed={"agree_block": 0})
+        head = w.head_on({"src/other.rs": "x\n", "tests/sibling/column.json": sh.column_text(moved)})
+        check, _, _ = self.behind_judged(head)
+        self.assertCheck(check, "REFUSED", "the column moves more than words")
+        self.assertIn("equal to the merge base with main's", check.text)
+        # its twin rewords an entry alone: judged
+        words = w.words(1, {("seed", "seed-1"): ["valid", "reworded"]})
+        head = w.head_on({"src/other.rs": "x\n", "tests/sibling/column.json": sh.column_text(w.column(1, words=words))})
+        check, _, log = self.behind_judged(head, files=w.raw_files(head=head, words=words))
+        self.assertEqual(check.conclusion, "success", log + check.text)
+
+    def test_a_behind_head_with_an_older_copy_of_stage_rs_file_is_never_green(self):
+        w = self.world
+        # main changed stage R's file since the merge base; the head carries the older copy
+        tip = self.move_main({".github/workflows/sibling-run.yml": "name: sibling-run\n# moved on main\n"})
+        head = w.head_on({"src/other.rs": "//! the head's change\n"})
+        check, _, _ = self.behind_judged(head)
+        self.assertCheck(check, "REFUSED", "the head's .github/workflows/sibling-run.yml is not main's")
+        self.assertIn(f"other than main's tip {tip}", check.text)
+        self.assertIn("the judge cannot read which copy stage R ran, so it holds a head behind main to the tip's",
+                      check.text)
+        # a head that changes that file itself is the own stage R failure, never a success
+        head = w.head_on({".github/workflows/sibling-run.yml": "name: sibling-run\n# the head's own\n"})
+        check, _, _ = self.behind_judged(head)
+        self.assertEqual((check.post, check.conclusion), ("yes", "failure"), check.title)
+        self.assertTrue(check.title.startswith("JUDGE CHANGE (stage R ran this head's own file)"), check.title)
+        # its twin: the same change on main's tip, whose copy is the tip's, is judged
+        check, _, log = self.behind_judged(w.head_on({"src/other.rs": "//! the head's change\n"}, base=tip))
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
+
+    def test_a_behind_head_with_no_merge_base_is_refused(self):
+        w = self.world
+        self.move_main({"src/lib.rs": "//! main moved\n"})
+        orphan = git(w.upstream, "commit-tree", f"{w.tip}^{{tree}}", "-m", "no parent", text=True)
+        head = w.head_on({"src/other.rs": "//! unrelated\n"}, base=orphan)
+        check, _, _ = self.behind_judged(head)
+        self.assertCheck(check, "REFUSED", "behind main by 2 commits")
+        self.assertIn("have no merge bases, not one", check.text)
+        # its twin, the same change on the merge base: judged
+        check, _, log = self.behind_judged(w.head_on({"src/other.rs": "//! unrelated\n"}))
+        self.assertEqual(check.conclusion, "success", log + check.text)
+
+    def test_a_behind_head_with_two_merge_bases_is_refused(self):
+        w = self.world
+        # a criss-cross: main's tip merges a and b, the head's base merges b and a; both a and b are
+        # best common ancestors of the head and the tip
+        a = w.head_on({"src/a.rs": "//! a\n"}, "a")
+        b = w.head_on({"src/b.rs": "//! b\n"}, "b")
+        both = w.head_on({"src/a.rs": "//! a\n", "src/b.rs": "//! b\n"}, "both")
+        tree = git(w.upstream, "rev-parse", f"{both}^{{tree}}")
+        tip = git(w.upstream, "commit-tree", tree, "-p", a, "-p", b, "-m", "main merges a and b")
+        cross = git(w.upstream, "commit-tree", tree, "-p", b, "-p", a, "-m", "the head merges b and a")
+        head = w.head_on({"src/other.rs": "//! the head's change\n"}, base=cross)
+        git(w.upstream, "reset", "-q", "--hard", tip)
+        git(w.judge, "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+        git(w.judge, "checkout", "-q", "--detach", tip)
+
+        def back():
+            git(w.upstream, "reset", "-q", "--hard", w.tip)
+            git(w.judge, "checkout", "-q", "--detach", w.tip)
+        self.addCleanup(back)
+        self.assertEqual(len(git(w.upstream, "merge-base", "--all", tip, head).split()), 2)
+        check, gh, _ = self.behind_judged(head)
+        self.assertCheck(check, "REFUSED", "behind main by 1 commits")
+        self.assertIn("have 2 merge bases, not one", check.text)
+        self.assertNotIn(RULES_PATH, gh.reads)
+        # its twin, the same change on main's tip: judged
+        check, _, log = self.behind_judged(w.head_on({"src/other.rs": "//! the head's change\n"}, base=tip))
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
 
 
 if __name__ == "__main__":

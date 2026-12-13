@@ -39,6 +39,13 @@ not the line's tip (a `NOT JUDGED` failure, never a success and never silence).
           flag `strict` reported and no longer asked; then the key's environment, read back.
           `--record <file>` writes the repository, ruleset and protection answers read (a fixture).
 
+A pull request's head that does not hold the line's tip (every event but `merge_group`) is judged on
+its own change: every comparison is made against its one merge base with the tip, its copy of
+stage R's file must be the tip's, and it is judged so only while one GET with the judge's own token
+reads main's merge queue rule active (`queue_guard`); otherwise, or with no single merge base, it is
+refused as behind the line. Its verdict says so and is no verdict on the tip: the queue judges the
+group built on the tip again before anything lands.
+
 A group of `main`'s merge queue (event `merge_group`) is judged as a pull request is: its stage R
 run is the run of the group's head, the pull request is the one its branch names (read by its
 number, open, into the line, from this repository), and every rule is the pull request's, each
@@ -116,6 +123,19 @@ MEMBER_LIMIT = 16 << 20
 TEXT_LIMIT = 60000
 LINE_LIMIT = 500
 WHERE = "the artifact"
+
+# the words a successful check's title opens with: GREEN, alone for a head that holds the line's
+# tip; `JUDGE CHANGE: <paths>`; and, for a head behind the line, each followed by what was judged
+GREEN = "GREEN"
+JUDGE_CHANGE = "JUDGE CHANGE"
+BEHIND_TITLE = " on its own change over "
+
+
+def is_success_title(title):
+    """Whether a title is one a success is posted under (`report` posts any other a failure)."""
+    return (title == GREEN or title.startswith(f"{JUDGE_CHANGE}: ")
+            or any(title.startswith(word + BEHIND_TITLE) for word in (GREEN, JUDGE_CHANGE)))
+
 
 # the three words a failed check's title opens with
 RED = "RED"
@@ -282,6 +302,10 @@ class Git:
 
     def blob(self, obj):
         return self.run("cat-file", "blob", obj).stdout
+
+    def merge_bases(self, one, other):
+        """Every best common ancestor of two commits (`git merge-base --all`); none is an empty list."""
+        return self.run("merge-base", "--all", one, other, ok=(0, 1)).stdout.decode().split()
 
     def is_ancestor(self, older, newer):
         return self.run("merge-base", "--is-ancestor", older, newer, ok=(0, 1)).returncode == 0
@@ -514,18 +538,28 @@ class Judgment:
         # a merge group's base for its pull request (`group_base`), set by `read_head`; None for a
         # pull request's head, whose changes are read against the line's tip
         self.group_base = None
+        # a pull request's head behind the line's tip: its one merge base with the tip and the count
+        # of the tip's commits it lacks (`read_head`); None for a head that holds the tip
+        self.merge_base = self.behind = None
         self.judge_paths = []
 
     @property
     def base(self):
         """The commit the head's changes, pin and column are compared with: the line's tip for a
-        pull request's head, the group's base for its pull request for a merge group's."""
-        return self.group_base or self.beta
+        pull request's head that holds it, its merge base with the tip for one behind it, the
+        group's base for its pull request for a merge group's."""
+        return self.group_base or self.merge_base or self.beta
 
     @property
     def against(self):
         """The name of `base` in the judge's words."""
-        return "the group's base" if self.group_base else self.line
+        if self.group_base:
+            return "the group's base"
+        return f"the merge base with {self.line}" if self.merge_base else self.line
+
+    def behind_words(self):
+        """What a judgement of a head behind the line judged, in the words of its verdict."""
+        return f"on its own change over {self.merge_base}, {self.behind} commits behind {self.line}"
 
     # -- the run and the pull request ------------------------------------------------------
     def identity(self, run_id):
@@ -547,6 +581,9 @@ class Judgment:
             f"stage R run {self.run_id or 'not read'} attempt {self.attempt or 'not read'}",
             f"artifact {artifact.get('id', 'not read')} digest {artifact.get('digest', 'not read')}",
             f"pin {self.pin or 'not read'}",
+            *([f"Judged {self.behind_words()}: the head does not hold {self.line}'s tip {self.beta}, so this is no "
+               f"verdict on {self.line}'s tip; the merge queue judges the group built on {self.line}'s tip again "
+               "before it lands."] if self.merge_base else []),
             "",
         ]
 
@@ -583,12 +620,53 @@ class Judgment:
                                "the queue builds a new group once the pull request holds it"],
                               act=self.repush())
             return
-        if not self.git.is_ancestor(self.beta, self.head):
-            behind = self.git.count(f"{self.head}..{self.beta}")
+        if self.git.is_ancestor(self.beta, self.head):
+            return
+        # a head behind the line is judged on its own change over its one merge base with the tip,
+        # and only while the queue that judges its group on the tip is read active
+        behind = self.git.count(f"{self.head}..{self.beta}")
+        refused = [f"the head does not hold {self.line}'s tip {self.beta}: rebase it on {self.line} and push; "
+                   "the next push is judged"]
+        bases = self.git.merge_bases(self.beta, self.head)
+        if len(bases) != 1:
             raise Verdict(REFUSED, f"behind {self.line} by {behind} commits",
-                          [f"the head does not hold {self.line}'s tip {self.beta}: rebase it on {self.line} and push; "
-                           "the next push is judged"],
+                          refused + [f"the head and {self.line}'s tip have {len(bases) or 'no'} merge bases, not one: "
+                                     "its own change does not read"], act=self.repush())
+        unread = self.queue_guard()
+        if unread is not None:
+            raise Verdict(REFUSED, f"behind {self.line} by {behind} commits",
+                          refused + [f"{unread}, so a head behind {self.line} is not judged on its own change"],
                           act=self.repush())
+        self.merge_base, self.behind = bases[0], behind
+
+    def queue_guard(self):
+        """Whether the line's merge queue judges again what a head behind it lands: one GET of the
+        rules active on the line, with the judge's own token. None when an active merge queue rule
+        with the rebase method and all-green grouping stands with a rule of the same ruleset that
+        requires this check; the reason otherwise, a failed read among them. The sweep verifies the
+        ruleset field by field (`ground_lines`); this read is the judgement's own."""
+        what = f"the rules active on {self.line}"
+        if self.gh is None:
+            return f"{what} were not read (no GitHub read asked)"
+        try:
+            rules = self.gh.get(f"repos/{self.repository}/rules/branches/{self.line}")
+        except GitHubError as error:
+            return f"{what} did not read ({clean(error, LINE_LIMIT)})"
+        return queue_rules_refusal(rules, what)
+
+    def check_run_workflow(self):
+        """A head behind the line carries stage R's file as the tip holds it. On a pull request
+        GitHub runs the file of the merge ref it built, which the judge does not read; it reads the
+        head's copy and holds a head behind the line to the tip's, so a head whose merge base is
+        older than a change of that file is refused and a rebase answers it. A head that changes
+        that file itself is the own stage R failure, never a success."""
+        if self.merge_base is None or RUN_WORKFLOW in self.judge_paths:
+            return
+        if self.git.entry(self.head, RUN_WORKFLOW) != self.git.entry(self.beta, RUN_WORKFLOW):
+            raise Verdict(REFUSED, f"the head's {RUN_WORKFLOW} is not {self.line}'s",
+                          [f"the head carries a {RUN_WORKFLOW} other than {self.line}'s tip {self.beta}: the judge "
+                           f"cannot read which copy stage R ran, so it holds a head behind {self.line} to the tip's; "
+                           f"rebase it on {self.line} and push"], act=self.repush())
 
     def group_base_of(self):
         """The group's base for its pull request: the commit under the pull request's own commits
@@ -1000,6 +1078,7 @@ def _judge(args, gh, temp):
                 j.lines(args.workflow_sha)
             j.read_head()
             j.classify()
+            j.check_run_workflow()
             j.check_pin()
             pins = [j.pin] + ([j.beta_pin] if j.kind == "P" and j.beta_pin and j.beta_pin != j.pin else [])
             sibling = fetch_sibling(temp / "sibling", args.sibling_url, pins) if not args.sibling else Path(args.sibling)
@@ -1024,7 +1103,12 @@ def _judge(args, gh, temp):
                     "protection for its one merge after its reads, and restores it (RELEASING.md step 25).",
                     *j.notes, *[f"Not made in a dry run: {what}" for what in j.unmade]], lines, None)
             else:
-                check.title = f"JUDGE CHANGE: {', '.join(j.judge_paths)}" if j.judge_paths else "GREEN"
+                check.title = f"JUDGE CHANGE: {', '.join(j.judge_paths)}" if j.judge_paths else GREEN
+                if j.merge_base:
+                    # a head behind the line: what was judged opens the title, so the check's summary
+                    # never reads as a verdict on the tip
+                    check.title = (f"{GREEN} {j.behind_words()}" if not j.judge_paths else
+                                   f"{JUDGE_CHANGE} {j.behind_words()}: {', '.join(j.judge_paths)}")
                 check.title = clean(check.title, 240)
                 check.text = bounded(j.header() + ["Every entry's verdict is the node's and every word the column's.",
                                                    *j.notes, *[f"Not made in a dry run: {what}" for what in j.unmade]],
@@ -1241,7 +1325,7 @@ def command_report(args, gh=None, env=None):
         text = bounded([f"stage R run {target} attempt {attempt}", *called, why], [], redrive)
     else:
         post, conclusion, title, text = got
-        if conclusion == "success" and not (title == "GREEN" or title.startswith("JUDGE CHANGE: ")):
+        if conclusion == "success" and not is_success_title(title):
             conclusion = "failure"
         judged = judged_of(env)
         if post != "no" and (judged is False or (judged == () and conclusion == "success")):
@@ -1370,7 +1454,9 @@ def environment_line(gh, repository):
 # with the rebase method (a group is its pull request's commits each on one parent, as the judge
 # reads it) and all-green grouping (every entry's own group green), requires the classic
 # protection's contexts with their app ids, and lets no actor bypass it. The classic flag
-# `strict` (a head must hold the tip to merge) is read back and reported, never asked.
+# `strict` (a head must hold the tip to merge) is read back and reported, never asked. A green on a
+# pull request's head behind the tip is a verdict on its own change alone and rests on the same
+# queue: each such judgement reads the rules active on the line itself (`queue_guard`).
 QUEUE_METHOD = "REBASE"
 QUEUE_GROUPING = "ALLGREEN"
 
@@ -1419,6 +1505,30 @@ def reach(ruleset, line, default_branch):
                       f"cannot verify the ruleset's reach of {ref}")
     return None, (f"conditions.ref_name.include {clean(repr(include), 200)}: the sweep cannot verify the "
                   f"ruleset's reach of {ref} (it reads {ref}, ~ALL or ~DEFAULT_BRANCH alone, no pattern)")
+
+
+def queue_rules_refusal(rules, what):
+    """None when the rules active on a branch (`GET rules/branches/<branch>`) hold a merge queue
+    rule with the rebase method and all-green grouping and, of the same ruleset, a required
+    status checks rule naming this check; the reason otherwise. Only an active ruleset's rules are
+    answered there."""
+    if not isinstance(rules, list):
+        return f"{what} did not read as a list"
+    by_set = {}
+    for rule in rules:
+        if isinstance(rule, dict) and type(rule.get("ruleset_id")) is int:  # pylint: disable=unidiomatic-typecheck
+            by_set.setdefault(rule["ruleset_id"], []).append(rule)
+    for found in by_set.values():
+        queues = [r.get("parameters") or {} for r in found if r.get("type") == "merge_queue"]
+        checks = [r.get("parameters") or {} for r in found if r.get("type") == "required_status_checks"]
+        if any(isinstance(q, dict) and q.get("merge_method") == QUEUE_METHOD and q.get("grouping_strategy") == QUEUE_GROUPING
+               for q in queues) and any(
+                isinstance(c, dict) and isinstance(c.get("required_status_checks"), list)
+                and any(isinstance(e, dict) and e.get("context") == CHECK_NAME for e in c["required_status_checks"])
+                for c in checks):
+            return None
+    return (f"{what} hold no active merge queue rule ({QUEUE_METHOD}, {QUEUE_GROUPING}) beside a rule of its "
+            f"ruleset requiring {CHECK_NAME}")
 
 
 def checks_of(entries, key):
