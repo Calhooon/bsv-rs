@@ -22,6 +22,7 @@
 //! runs it again inside the evaluation of that era (`spend/pre_genesis.rs`).
 //!
 //! [`ScriptFlags::check`]: super::ScriptFlags::check
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::ops::Range;
 use std::sync::Arc;

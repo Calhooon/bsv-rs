@@ -43,6 +43,7 @@
 //! let unlock = Multisig::unlock(&signers, SignOutputs::All, false);
 //! let unlocking = unlock.sign(&context)?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::Error;
 use crate::primitives::bsv::TransactionSignature;

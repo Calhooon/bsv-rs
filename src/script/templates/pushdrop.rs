@@ -28,6 +28,7 @@
 //! let pushdrop = PushDrop::new(pubkey, fields);
 //! let script = pushdrop.lock();
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::pushdrop_reference_read::reference_fields;
 use super::signature_alone;
@@ -163,13 +164,12 @@ impl PushDrop {
     /// - Otherwise -> standard data push
     pub(super) fn create_minimally_encoded_chunk(data: &[u8]) -> ScriptChunk {
         // Empty or single zero byte -> OP_0
-        if data.is_empty() || (data.len() == 1 && data[0] == 0) {
+        if matches!(data, [] | [0]) {
             return ScriptChunk::new_opcode(OP_0);
         }
 
         // Single byte special cases
-        if data.len() == 1 {
-            let byte = data[0];
+        if let &[byte] = data {
             // Values 1-16 -> OP_1 through OP_16
             if (1..=16).contains(&byte) {
                 // OP_1 = 0x51, so OP_N = 0x50 + N
@@ -304,15 +304,21 @@ impl PushDrop {
     /// Decodes a lock-before pattern script.
     /// Pattern: `<pubkey> OP_CHECKSIG <fields...> OP_2DROP... OP_DROP`
     pub(crate) fn decode_lock_before(chunks: &[ScriptChunk]) -> Result<Self> {
+        let [first, second, ..] = chunks else {
+            return Err(Error::ScriptParseError(
+                "Script too short for PushDrop".into(),
+            ));
+        };
+
         // First chunk must be pubkey data
-        let pubkey_data = chunks[0]
+        let pubkey_data = first
             .data
             .as_ref()
             .ok_or_else(|| Error::ScriptParseError("Expected public key".into()))?;
         let locking_public_key = PublicKey::from_bytes(pubkey_data)?;
 
         // Second chunk must be OP_CHECKSIG
-        if chunks[1].op != OP_CHECKSIG {
+        if second.op != OP_CHECKSIG {
             return Err(Error::ScriptParseError(
                 "Expected OP_CHECKSIG after pubkey".into(),
             ));
@@ -328,21 +334,19 @@ impl PushDrop {
     /// Decodes a lock-after pattern script.
     /// Pattern: `<fields...> OP_2DROP... OP_DROP <pubkey> OP_CHECKSIG`
     pub(crate) fn decode_lock_after(chunks: &[ScriptChunk]) -> Result<Self> {
-        if chunks.len() < 2 {
+        let [.., second_to_last, last] = chunks else {
             return Err(Error::ScriptParseError("Script too short".into()));
-        }
-
-        let last_idx = chunks.len() - 1;
+        };
 
         // Last chunk must be OP_CHECKSIG
-        if chunks[last_idx].op != OP_CHECKSIG {
+        if last.op != OP_CHECKSIG {
             return Err(Error::ScriptParseError(
                 "Expected OP_CHECKSIG at end".into(),
             ));
         }
 
         // Second to last must be pubkey
-        let pubkey_data = chunks[last_idx - 1].data.as_ref().ok_or_else(|| {
+        let pubkey_data = second_to_last.data.as_ref().ok_or_else(|| {
             Error::ScriptParseError("Expected public key before OP_CHECKSIG".into())
         })?;
         let locking_public_key = PublicKey::from_bytes(pubkey_data)?;

@@ -2,6 +2,7 @@
 //!
 //! The `LockingScript` class represents a locking script in a Bitcoin SV transaction.
 //! It extends the Script class and is used specifically for output scripts that lock funds.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::address::Address;
 use super::chunk::ScriptChunk;

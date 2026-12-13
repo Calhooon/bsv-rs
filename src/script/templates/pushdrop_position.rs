@@ -1,5 +1,6 @@
 //! PushDrop's decode at the reference's default lock position (#537), and
 //! the reference's words where that read refuses a token.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::PushDrop;
 use crate::primitives::PublicKey;
@@ -21,12 +22,12 @@ impl PushDrop {
     pub(crate) fn decode_before(script: &LockingScript) -> Result<Self> {
         // Bounded: a many-opcode token declines before it allocates.
         let chunks = script.as_script().chunks_checked()?;
-        if chunks.len() < 2 {
+        let [first, _, ..] = chunks.as_slice() else {
             return Err(Error::ScriptParseError(
                 "Script too short for PushDrop".into(),
             ));
-        }
-        if chunks[0].data.is_none() {
+        };
+        if first.data.is_none() {
             return Err(Error::ScriptParseError(
                 "script.chunks[0].data must have value".into(),
             ));
@@ -104,8 +105,8 @@ pub(crate) fn canonical_refusal(
         return point_message(key);
     }
     let mut fields = Vec::new();
-    for index in 2..chunks.len() {
-        fields.push(reference_field_len(&chunks[index]));
+    for (index, chunk) in chunks.iter().enumerate().skip(2) {
+        fields.push(reference_field_len(chunk));
         if chunks
             .get(index + 1)
             .is_some_and(|chunk| matches!(chunk.op, op::OP_DROP | op::OP_2DROP))

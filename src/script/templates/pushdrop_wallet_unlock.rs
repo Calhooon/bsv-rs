@@ -39,6 +39,7 @@
 //! form by this crate's DER writer, where the reference pushes it as
 //! answered (`tests/vectors/pushdrop_wallet_unlock_803.json`,
 //! `answer_high_s`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::pushdrop::PushDrop;
 use crate::primitives::bsv::sighash::{parse_transaction, RawTransaction, SighashParams};

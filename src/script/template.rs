@@ -12,6 +12,7 @@
 //! let template = P2PKH::new();
 //! let locking_script = template.lock(&pubkey_hash)?;
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::bsv::sighash::{
     after_last_code_separator, compute_sighash_dispatched_for_signing, parse_transaction,

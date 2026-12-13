@@ -1,4 +1,5 @@
 //! The node's transaction flags combined with each coin's creation-era bits.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{NotJudgedCause, ProtocolEra, ScriptFlags, ScriptFlagsError};
 use crate::block::ChainParams;

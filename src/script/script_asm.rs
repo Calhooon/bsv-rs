@@ -2,6 +2,7 @@
 //! parser and chunk cache): the rest a folded `OP_RETURN` carries reads back
 //! byte for byte (#634); a non-minimal push or an undefined opcode before it
 //! does not, as before.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{Script, ScriptChunk};
 use crate::primitives::{from_hex, to_hex};
@@ -36,8 +37,7 @@ impl Script {
         let tokens: Vec<&str> = asm.split(' ').filter(|s| !s.is_empty()).collect();
         let mut i = 0;
 
-        while i < tokens.len() {
-            let token = tokens[i];
+        while let Some(&token) = tokens.get(i) {
             // "0" and "-1" before all else (the reference's literals, `Script.ts:91-92`,
             // and the text `to_asm` wrote before #723), then the raw rest
             // after an `OP_RETURN`, then hex data (no opcode of that name) or
@@ -62,8 +62,8 @@ impl Script {
                 Some(op) => {
                     if op == OP_PUSHDATA1 || op == OP_PUSHDATA2 || op == OP_PUSHDATA4 {
                         // Format: OP_PUSHDATA1 <length> <hex>
-                        if i + 2 < tokens.len() {
-                            let data = from_hex(tokens[i + 2])?;
+                        if let Some(hex) = tokens.get(i + 2) {
+                            let data = from_hex(hex)?;
                             chunks.push(ScriptChunk::new(op, Some(data)));
                             i += 3;
                         } else {

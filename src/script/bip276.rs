@@ -30,6 +30,7 @@
 //! assert_eq!(script_type, 1);
 //! assert_eq!(data, b"fake script");
 //! ```
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{from_hex, sha256d, to_hex};
 use crate::{Error, Result};
@@ -134,16 +135,10 @@ pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
     }
 
     // Parse network byte (first 2 hex chars after prefix)
-    let network_hex = after_prefix.get(..2).ok_or_else(not_ascii)?;
-    let network_bytes = from_hex(network_hex)
-        .map_err(|_| Error::Bip276Error(format!("invalid network hex: '{network_hex}'")))?;
-    let network = network_bytes[0];
+    let network = hex_byte(after_prefix.get(..2).ok_or_else(not_ascii)?, "network")?;
 
     // Parse script_type byte (next 2 hex chars)
-    let script_type_hex = after_prefix.get(2..4).ok_or_else(not_ascii)?;
-    let script_type_bytes = from_hex(script_type_hex)
-        .map_err(|_| Error::Bip276Error(format!("invalid script type hex: '{script_type_hex}'")))?;
-    let script_type = script_type_bytes[0];
+    let script_type = hex_byte(after_prefix.get(2..4).ok_or_else(not_ascii)?, "script type")?;
 
     // The remaining data is script_hex + 8-char checksum
     let data_and_checksum = after_prefix.get(4..).ok_or_else(not_ascii)?;
@@ -171,6 +166,15 @@ pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
     }
 
     Ok((network, script_type, script_data))
+}
+
+/// The one byte the two hex characters `hex` name, refused in the words
+/// `invalid <what> hex: '<hex>'` when they name none.
+fn hex_byte(hex: &str, what: &str) -> Result<u8> {
+    match from_hex(hex).as_deref() {
+        Ok(&[byte]) => Ok(byte),
+        _ => Err(Error::Bip276Error(format!("invalid {what} hex: '{hex}'"))),
+    }
 }
 
 /// The refusal of a string whose cut falls inside a character.

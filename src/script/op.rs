@@ -2,6 +2,7 @@
 //!
 //! This module defines all Bitcoin Script opcodes as constants, matching the
 //! TypeScript SDK's `OP.ts` for cross-SDK compatibility.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod names;
 pub use names::{name_to_opcode, opcode_to_name};

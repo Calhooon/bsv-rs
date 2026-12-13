@@ -24,6 +24,7 @@
 //! valid-hex text that is no key (`""`, a `05` tag) the reference signs and
 //! pushes; and (b) #545's odd-length opcode (the reference's truncated `0x20`
 //! before 33 bytes, written here as the 33 bytes' own push).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::pushdrop::{LockPosition, PushDrop};
 use super::pushdrop_key_bytes::read_wallet_key;

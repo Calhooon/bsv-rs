@@ -16,6 +16,7 @@
 //! Its getter lends a mutable array (`:195-198`) and finds an in-place edit at
 //! its next serialization (`:507-536`); here the lent slice is shared and an
 //! edit goes through `write`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::OnceLock;
 

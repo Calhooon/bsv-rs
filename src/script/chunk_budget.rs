@@ -10,6 +10,7 @@
 //! ceiling (they read the whole script), the bounded doors
 //! (`chunks_within`, `chunks_checked`, `Script::chunks_bounded`) with a
 //! ceiling, declining past it and never answering a shorter list.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::chunk::ScriptChunk;
 use super::cursor::{next_op, next_op_unfolded};

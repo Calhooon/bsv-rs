@@ -1,4 +1,5 @@
 //! The two lookup tables between the opcodes' names and their values, and the two readers over them.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{
     OP_0, OP_0NOTEQUAL, OP_1, OP_10, OP_11, OP_12, OP_13, OP_14, OP_15, OP_16, OP_1ADD, OP_1NEGATE,
