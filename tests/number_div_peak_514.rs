@@ -13,12 +13,16 @@
 //! stands for its encoding.
 //!
 //! Under the unstable `a8-numbers` feature both run this crate's own engine
-//! (the whole suite with the feature on, the features workflow's job, reads
-//! them there), and, where the quotient and the divisor both reach 16 KiB,
-//! the bridge to `num-bigint`; without it, `num-bigint`, for which the same
-//! figure was measured. Under the flag each reading below Newton's threshold
-//! is also held to `ENGINE_PEAK_DIV` (3), which `num-bigint`'s divide passes
-//! at these classes: the witness that the divide there is the engine's.
+//! at every length (the whole suite with the feature on, the features
+//! workflow's job, reads them there): the basecase, the recursive division
+//! and, where the quotient and the divisor both reach 32 KiB, Newton's
+//! reciprocal and Barrett's quotient over the transform, whose twiddle
+//! tables outlive a step, are charged beside its multiple and are not in a
+//! reading (the least of several: the tables are built in the earliest);
+//! without it, `num-bigint`, for which the same figure was measured. Under
+//! the flag each reading below Newton's threshold is also held to
+//! `ENGINE_PEAK_DIV` (3), which `num-bigint`'s divide passes at these
+//! classes: the witness that the divide there is the engine's.
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test assertions
 
@@ -63,10 +67,10 @@ const RECURSIVE: usize = 40 * 8 / LIMB;
 #[cfg(feature = "a8-numbers")]
 const ENGINE_PEAK_DIV: f64 = 3.0;
 
-/// The limbs where the quotient and the divisor both take the bridge: 16
+/// The limbs where the quotient and the divisor both take the top rung: 32
 /// KiB, the engine's `DIV_NEWTON_THRESHOLD`.
 #[cfg(feature = "a8-numbers")]
-const NEWTON: usize = 16 * 1024 / LIMB;
+const NEWTON: usize = 32 * 1024 / LIMB;
 
 /// A positive script number of exactly `len` bytes: its top byte `0x40` or,
 /// of all ones, `0x7f` (no sign bit, minimal), the rest from `seed`.
@@ -161,8 +165,8 @@ fn judge(
         );
         let most = multiple[0].max(multiple[1]);
         // the dividend is `quotient + divisor` limbs: the engine's quotient
-        // is one limb longer, and the bridge is taken where it and the
-        // divisor both reach Newton's threshold (`div.rs`'s `waits_for_newton`)
+        // is one limb longer, and the top rung, which holds more, is taken
+        // where it and the divisor both reach Newton's threshold
         #[cfg(feature = "a8-numbers")]
         assert!(
             (quotient + 1 >= NEWTON && divisor >= NEWTON) || most <= ENGINE_PEAK_DIV,
@@ -204,7 +208,7 @@ fn a_divide_step_under_the_floor_holds_at_most_step_peak_div_514() {
 fn a_divide_past_the_floor_holds_at_most_step_peak_div_514() {
     let _serial = serial();
     let kib = 1024 / LIMB;
-    let newton = 16 * kib;
+    let newton = 32 * kib;
     judge(
         &[
             // the recursion's classes: a short quotient, balanced, blocks
@@ -220,16 +224,124 @@ fn a_divide_past_the_floor_holds_at_most_step_peak_div_514() {
             // #374's worst shape for `num-bigint`: a dividend just past a
             // power of two of digits over a divisor just past 64 of them
             ((256 * kib) + 108, 512 / LIMB + 1),
-            // one limb below the bridge, at it and past it, and the same
-            // worst shape with the bridge's least divisor
+            // one limb below the top rung's threshold, at it and past it
             (newton - 2, newton),
             (newton + 1, newton - 1),
             (newton, newton),
             (newton + 2, newton + 1),
+            // the top rung by the divisor's top, over several blocks, and
+            // the same worst shape with its least divisor
+            (newton, 3 * newton + 1),
+            (3 * newton + 5, newton),
             (128 * kib - newton + 16, newton + 1),
             (256 * kib - newton + 16, newton + 1),
+            // a product's length just past a power of two (the peel) and a
+            // divisor of two blocks of the threshold
+            (2 * newton + 3, 2 * newton),
         ],
         false,
         number_peak,
     );
+}
+
+/// The top rung's long classes, run by hand in a release build with the
+/// unstable `a8-numbers` (`num-bigint`'s divide at these lengths takes
+/// minutes): from 256 KiB of divisor to 4 MiB under a dividend of 8, a
+/// balanced divide, a quotient under the divisor and one of several blocks.
+/// `cargo test --release --features "full,a8-numbers" --test number_div_peak_514 -- --ignored --nocapture`.
+#[cfg(feature = "a8-numbers")]
+#[test]
+#[ignore = "long operands, run in a release build"]
+fn a_long_divide_holds_at_most_step_peak_div_514() {
+    let _serial = serial();
+    let kib = 1024 / LIMB;
+    judge(
+        &[
+            (256 * kib, 256 * kib),
+            (256 * kib + 1, 256 * kib + 1),
+            (512 * kib, 1024 * kib),
+            (1024 * kib, 1024 * kib),
+            (3 * 1024 * kib, 1024 * kib),
+            (2 * 1024 * kib - 3, 2 * 1024 * kib + 5),
+            (4 * 1024 * kib, 4 * 1024 * kib),
+        ],
+        false,
+        number_peak,
+    );
+}
+
+/// `opcode` on `a` and `b` under a caller's `memory_limit`, its verdict.
+#[cfg(feature = "a8-numbers")]
+fn run_with_limit(
+    opcode: u8,
+    a: &[u8],
+    b: &[u8],
+    limit: u64,
+) -> Result<bool, Box<bsv_rs::script::ScriptEvaluationError>> {
+    let mut lock = Script::new();
+    lock.write_bin(a).write_bin(b).write_opcode(opcode);
+    lock.write_opcode(bsv_rs::script::op::OP_DROP)
+        .write_opcode(bsv_rs::script::op::OP_1);
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_script(lock),
+        transaction_version: 2,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::new(),
+        input_sequence: u32::MAX,
+        lock_time: 0,
+        memory_limit: Some(usize::try_from(limit).unwrap()),
+        work_limit: None,
+    });
+    spend.validate().map_err(Box::new)
+}
+
+/// The top rung's step on a divisor of 4,096 limbs, minimal and zero
+/// padded, measured in a thread of its own (the transform's tables are the
+/// thread's, so its first step builds them and the reading holds them; the
+/// reading is the larger of the step's reservation of its charge and what
+/// its arithmetic allocates, so a reading at the charge is arithmetic within
+/// it): a caller's budget one byte under the reading declines the step, and
+/// the charge the decline names admits it, one byte under it declining
+/// (#514).
+#[cfg(feature = "a8-numbers")]
+#[test]
+fn a_padded_divisors_top_rung_is_charged_what_it_allocates_514() {
+    let _serial = serial();
+    let dividend = number(2 * NEWTON * LIMB, 0x514_0012, true);
+    let minimal = number(NEWTON * LIMB, 0x514_0013, true);
+    let mut padded = minimal.clone();
+    padded.resize(2 * minimal.len(), 0);
+    for divisor in [minimal, padded] {
+        for opcode in [OP_DIV, OP_MOD] {
+            let (a, b) = (dividend.clone(), divisor.clone());
+            let peak = std::thread::spawn(move || step_peak(opcode, &a, &b))
+                .join()
+                .unwrap();
+            let over = run_with_limit(opcode, &dividend, &divisor, peak - 1).unwrap_err();
+            assert!(over.resource_limit.is_some(), "{}", over.message);
+            let charge: u64 = over
+                .message
+                .split("would hold ")
+                .nth(1)
+                .and_then(|rest| rest.split(' ').next())
+                .and_then(|figure| figure.parse().ok())
+                .unwrap_or_else(|| panic!("{}", over.message));
+            eprintln!(
+                "top rung, divisor of {} bytes: {peak} bytes read, {charge} charged",
+                divisor.len()
+            );
+            assert!(peak <= charge, "{peak} read over {charge} charged");
+            assert_eq!(
+                run_with_limit(opcode, &dividend, &divisor, charge).map_err(|e| e.message),
+                Ok(true)
+            );
+            let under = run_with_limit(opcode, &dividend, &divisor, charge - 1).unwrap_err();
+            assert!(under.resource_limit.is_some(), "{}", under.message);
+        }
+    }
 }

@@ -6,11 +6,14 @@
 //! witness beside them, and one all-ones operand beside a random one; and the
 //! 32-bit transform's lengths, product and square, its peel, its blocks and
 //! its split, through the door's bit for that form; and the divide and
-//! remainder (the same bit on the multiply's and the square's codes): at the
-//! recursive threshold and one limb either side, a block past it, Newton's
-//! threshold one limb short and at it, and the dividends whose remainder is
-//! the largest. Each seed is the door's input: the operation and signs, the
-//! two lengths in limbs, the two kinds, a seed.
+//! remainder (the same bit on the multiply's and the square's codes) at each
+//! of its rungs: the basecase, the recursion at its threshold and one limb
+//! either side, a block past it, a quotient under the divisor, Newton's
+//! threshold one limb short and at it, the top rung past it (the divisor one
+//! limb either side, by the divisor's top, over several blocks), and the
+//! dividends whose remainder is the largest and that leave none. Each seed
+//! is the door's input: the operation and signs, the two lengths in limbs,
+//! the two kinds, a seed.
 use super::Corpus;
 use std::path::Path;
 
@@ -21,8 +24,8 @@ const THRESHOLD: u16 = 512;
 const DIV_RECURSIVE: u16 = 40;
 
 /// Newton's threshold in limbs on a 64-bit target, where a divide whose
-/// quotient and divisor both reach it crosses to `num-bigint`.
-const NEWTON: u16 = 2048;
+/// quotient and divisor both reach it takes the top rung.
+const NEWTON: u16 = 4096;
 
 /// One input: the operation, the two lengths, the kinds (the low nibble the
 /// left operand's), the seed.
@@ -96,7 +99,7 @@ pub(crate) fn number_engine_corpus(base: &Path) {
     // the divide and remainder (bit 7 on code 0; on code 1 the dividend
     // `x y + |y| - 1`): the recursive threshold and one limb either side in
     // the quotient and the divisor, a block past it, each sign pair, Newton's
-    // threshold one limb short of the bridge and at it
+    // threshold one limb short of the top rung and at it
     let t = DIV_RECURSIVE;
     for d in [-1i32, 0, 1] {
         let n = (i32::from(t) + d) as u16;
@@ -117,5 +120,32 @@ pub(crate) fn number_engine_corpus(base: &Path) {
     );
     corpus.add("div-newton", &input(0x80, 2 * NEWTON - 1, NEWTON, 0x11, 13));
     corpus.add("div-full-newton", &input(0x81, NEWTON, NEWTON, 0x10, 14));
+    // the basecase, a quotient under the divisor (a step by the divisor's
+    // top) and a dividend that leaves no remainder (bit 6 on code 1)
+    corpus.add("div-basecase", &input(0x80, 50, 20, 0x00, 7));
+    corpus.add("div-by-the-top", &input(0x88, 360, 300, 0x02, 11));
+    corpus.add("div-exact", &input(0xc1, 200, 100, 0x12, 15));
+    // the top rung: all ones over all ones with the divisor one limb either
+    // side of Newton's threshold, a quotient under the divisor, several
+    // blocks from one reciprocal, and no remainder (its one correction)
+    for d in [-1i32, 1] {
+        let n = (i32::from(NEWTON) + d) as u16;
+        corpus.add(
+            &format!("div-top-rung{d:+}"),
+            &input(0x80, 2 * n, n, ALL_ONES, 9),
+        );
+    }
+    corpus.add(
+        "div-top-rung-by-the-top",
+        &input(0x80, 3 * NEWTON + 1, 2 * NEWTON + 1, 0x10, 12),
+    );
+    corpus.add(
+        "div-top-rung-blocks",
+        &input(0x8c, 3 * NEWTON + 1, NEWTON, 0x01, 13),
+    );
+    corpus.add(
+        "div-top-rung-exact",
+        &input(0xc1, NEWTON + 3, NEWTON + 1, 0x00, 14),
+    );
     corpus.report("fuzz_number_engine");
 }

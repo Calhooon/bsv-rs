@@ -170,4 +170,4 @@ EXPRESSIONS "jobs/source/steps/[9]/env/PROBE_SHARDS" "${{ inputs.probe_shards }}
 EXPRESSIONS "jobs/source/steps/[9]/if" "${{ steps.diff.outputs.skip != 'true' }}"
 HOLDERS "jobs/bench" "631262bcd6997126"
 HOLDERS "jobs/ci-full-main" "28646584ec217c4f"
-HOLDERS "jobs/fuzz" "2215e3a49a4a1363"
+HOLDERS "jobs/fuzz" "c7f5ffeb83bf74f4"

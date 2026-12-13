@@ -107,7 +107,7 @@ impl Spend {
         }
         let peak = step_peak(opcode, &lens);
         #[cfg(feature = "a8-numbers")]
-        let peak = peak.saturating_add(super::num_int::transform_tables(opcode, &lens));
+        let peak = peak.saturating_add(super::num_int::transform_tables(opcode, operands));
         if peak >= RESERVATION_FLOOR {
             // The step's working memory is charged against the step memory
             // budget before the allocator is asked (bsv-rs#1244). The budget

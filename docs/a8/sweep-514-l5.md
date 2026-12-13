@@ -62,8 +62,9 @@ With 40 in the tree, the whole divide (`mag_divrem`, the quotient and the remain
 copies of its operands) against `num-bigint` 0.4.8's quotient of the same operands. The ratio is
 `num-bigint`'s time over this engine's (above 1, the engine is faster); the columns are the
 quotient's length beside a divisor of `n` limbs: `n`, four times `n` and a quarter of `n`. Rows
-whose quotient and divisor both reach `DIV_NEWTON_THRESHOLD` (2,048 limbs of 64 bits) are past the
-rungs, as a divide there crosses the bridge, and are read for the record alone.
+whose quotient and divisor both reach 2,048 limbs of 64 bits (`DIV_NEWTON_THRESHOLD` when this
+table was read) were past the rungs then, a divide there crossing the bridge at that time, and are
+read for the record alone.
 
 | `n` limbs | `n`, 1 | `n`, 2 | `4n`, 1 | `4n`, 2 | `n/4`, 1 | `n/4`, 2 |
 |---|---|---|---|---|---|---|
@@ -84,5 +85,43 @@ From 32 limbs up no row reads below 1 on either attempt. Below it the readings l
 1 and part between the attempts: a divide of a few limbs is mostly its buffers, and the quiet host
 reads those rows before the switch.
 
-**`DIV_NEWTON_THRESHOLD`** stays at 16 KiB of the quotient and of the divisor, the design's native
-crossover of the prototypes' Newton division: the rung over the transform sets it by its own sweep.
+## The top rung
+
+Newton's reciprocal and Barrett's quotient (`src/primitives/number/large/div/newton.rs`) against
+the recursive division and against `num-bigint` 0.4.8, by the ignored test `sweep_514_l5_top`:
+
+```sh
+cargo test --release --lib --features "full,a8-numbers" sweep_514_l5_top -- --ignored --nocapture
+```
+
+rustc 1.100.1, the same host under the same load (a load average near 8), 64-bit limbs, two
+attempts. A balanced divide: a dividend of `2n` limbs over a divisor of `n`, the quotient and the
+remainder together. The recursive column holds the recursive division at every length (at 4,094
+limbs one level of it written out over its halves); the top rung's column holds Newton and Barrett
+at every length. Each cell is the two attempts' readings, the lesser and the greater, in
+microseconds; a length the column was not read at is `none`.
+
+| `n` limbs | recursive | top rung | `num-bigint` |
+|---|---|---|---|
+| 256 | 60 | 116 to 141 | 73 to 80 |
+| 512 | 185 | 342 to 389 | 220 |
+| 1024 | 558 | 833 to 956 | 630 |
+| 1536 | 1,000 to 1,020 | 1,840 to 2,130 | 1,250 |
+| 2046 | 1,670 to 1,700 | 1,780 to 2,500 | 1,800 |
+| 2048 | 1,710 | 1,890 to 2,040 | 1,890 to 1,970 |
+| 3072 | 3,050 to 3,080 | 4,190 to 5,000 | 3,560 to 3,870 |
+| 4094 | 5,120 to 5,220 | 3,790 to 4,900 | 5,060 to 5,280 |
+| 8192 | none | 8,700 to 8,900 | 15,000 to 15,300 |
+| 32768 | none | 44,000 to 49,000 | 123,000 to 139,000 |
+
+The top rung loses to the recursive division on both attempts at every length to 3,072 limbs and
+reads under it on both at 4,094; from 8,192 it is well under `num-bigint`. The reciprocal's base
+(the length below which the reciprocal is one recursive division of all ones) was read at 256, 512,
+1,024 and 2,048 limbs: the three shorter ones read alike, and 2,048 slower just above it.
+
+**`DIV_NEWTON_THRESHOLD`** is 32 KiB of the quotient and of the divisor (4,096 limbs of 64 bits,
+8,192 of 32). The step's earlier part held 16 KiB, the length where the prototypes' Newton division
+passed `num-bigint`; this engine's recursive division is ahead of both there, so the top rung
+starts where it passes the recursive division. **`RECIPROCAL_BASE`** is an eighth of it, 4 KiB.
+Both are provisional: the host was not quiet, and the sweep read 64-bit limbs alone (the 32-bit
+figures are the same bytes until a sweep runs there). The quiet host reads them before the switch.

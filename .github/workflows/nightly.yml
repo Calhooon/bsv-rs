@@ -1095,9 +1095,16 @@ jobs:
           # `BigNumber`'s readers on the same engine (#514), the same feature.
           - target: fuzz_bignumber_readers
             features: numbers
-          # The engine's multiply against `num-bigint` (#514), the same feature.
+          # The engine's multiply and divide against `num-bigint` (#514), the
+          # same feature, built without a sanitizer: AddressSanitizer's shadow
+          # and quarantine take a 240-second run of it past libFuzzer's 2,048 MB
+          # RSS limit (1,905 MB on the tree before the divide's top rung, an
+          # `oom` artifact at 2,061 MB with it), where the same run without one
+          # holds 57 MB. The engine forbids `unsafe`, so its subject is a wrong
+          # limb, which the differential catches with or without the sanitizer.
           - target: fuzz_number_engine
             features: numbers
+            sanitizer: none
     env:
       FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}
       FUZZ_FEATURES: ${{ matrix.features || 'shipped' }}

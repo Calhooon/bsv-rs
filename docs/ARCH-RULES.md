@@ -500,9 +500,10 @@ tests do not run) or when a unit-test file (`*_tests.rs`, `tests.rs`,
 under no `cfg(test)` (on itself, an inline module around it, a declaration
 above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
 (`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
-with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the three
-forms `all(test, feature = "http")`, `all(test, feature = "websocket")` and
-`all(test, feature = "a8-read-in-place")` the tree uses today, held to
+with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the four
+forms `all(test, feature = "http")`, `all(test, feature = "websocket")`,
+`all(test, feature = "a8-read-in-place")` and `all(test, feature = "a8-numbers")`
+the tree uses today, held to
 `TEST_CFGS`, in order, by the test. It replaces the one-file
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.

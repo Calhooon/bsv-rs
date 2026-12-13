@@ -124,6 +124,11 @@ fn an_input_names_a_square_and_its_form_514() {
     assert_eq!(form(0x80), Form::Divide);
     assert_eq!(form(0x81), Form::DivideFull);
     assert_eq!(form(0x8d), Form::DivideFull);
+    // bit 6 on the full dividend's code: no remainder; on the divide's own
+    // code it names nothing
+    assert_eq!(form(0xc1), Form::DivideExact);
+    assert_eq!(form(0xcd), Form::DivideExact);
+    assert_eq!(form(0xc0), Form::Divide);
     assert_eq!(
         form(0x02),
         Form::Transform(super::super::transform::NTT_MAX_LOG)
@@ -148,16 +153,49 @@ fn a_divide_names_its_two_operands_and_the_full_dividend_is_written_514() {
     // 3 * 5 + 4 = 19; of the left's sign, -19, whose remainder by 5 is -4
     let full = |x: i8, y: u8| {
         let v = |n: i8| Large::from_parts(n < 0, vec![Limb::from(n.unsigned_abs())]);
-        full_dividend(&v(x), &v(y as i8)).unwrap()
+        full_dividend(&v(x), &v(y as i8), true).unwrap()
     };
     assert_eq!(full(3, 5), Large::from_parts(false, vec![19]));
     assert_eq!(full(-3, 5), Large::from_parts(true, vec![19]));
     // a zero divisor: the product alone, and the door answers no case
     assert_eq!(full(3, 0).mag, Vec::<Limb>::new());
+    // no remainder asked: the product alone, 15 and -15
+    let v = |n: i8| Large::from_parts(n < 0, vec![Limb::from(n.unsigned_abs())]);
+    let exact = |x: i8| full_dividend(&v(x), &v(5), false).unwrap();
+    assert_eq!(exact(3), Large::from_parts(false, vec![15]));
+    assert_eq!(exact(-3), Large::from_parts(true, vec![15]));
     assert_eq!(
         number_engine_mul_agree_for_test(&input(0x80, 3, 0, 0x00, 9, &[])),
         Ok(())
     );
+}
+
+/// A divide's lengths are taken modulo its own cap, three times Newton's
+/// threshold and two limbs, the same bytes on both limb widths; every other
+/// form's modulo 4,097.
+#[test]
+fn a_divide_names_lengths_to_three_times_newtons_threshold_and_two_514() {
+    #[cfg(target_pointer_width = "64")]
+    const LONGEST: u16 = 12_290;
+    #[cfg(target_pointer_width = "32")]
+    const LONGEST: u16 = 24_578;
+    assert_eq!(DOOR_DIV_MAX_LIMBS, usize::from(LONGEST));
+    for op in [0x80, 0x81, 0xc1, 0x8c] {
+        // the cap itself, and one past it, which is zero
+        let case = decode(&input(op, LONGEST, 4_100, 0x11, 9, &[])).unwrap();
+        assert_eq!((case.la, case.lb), (usize::from(LONGEST), 4_100), "{op:#x}");
+        let case = decode(&input(op, LONGEST + 1, LONGEST + 4, 0x11, 9, &[])).unwrap();
+        assert_eq!((case.la, case.lb), (0, 3), "{op:#x}");
+    }
+    // the transforms' codes with the same bit keep the multiply's cap
+    for op in [0x00, 0x01, 0x82, 0x83, 0x40] {
+        let case = decode(&input(op, LONGEST, 4_100, 0x11, 9, &[])).unwrap();
+        assert_eq!(
+            (case.la, case.lb),
+            (usize::from(LONGEST) % 4_097, 3),
+            "{op:#x}"
+        );
+    }
 }
 
 #[test]
@@ -196,6 +234,7 @@ fn each_part_of_the_divides_judgment_refuses_a_wrong_answer_514() {
 #[test]
 fn the_divide_forms_agree_at_the_divides_thresholds_514() {
     let t = super::super::div::DIV_DC_THRESHOLD as u16;
+    let n = DIV_NEWTON_THRESHOLD as u16;
     for (op, la, lb, kinds) in [
         // the recursion's threshold and a block past it, every sign pair
         (0x80, 2 * t, t, 0x11),
@@ -205,11 +244,15 @@ fn the_divide_forms_agree_at_the_divides_thresholds_514() {
         // the full dividend: the largest remainder, each quotient limb given
         (0x81, t, t, 0x11),
         (0x85, 2 * t, t + 1, 0x12),
-        // on 64-bit limbs Newton's threshold (2,048 limbs): the quotient one
-        // limb short of it, then at it, where the bridge answers; on 32-bit
-        // limbs both below it
-        (0x80, 4094, 2048, 0x11),
-        (0x80, 4095, 2048, 0x11),
+        // no remainder: the quotient the left operand
+        (0xc1, t, t, 0x10),
+        (0xc5, 2 * t, t + 1, 0x02),
+        // Newton's threshold: the quotient one limb short of it, where the
+        // recursion answers, then at it, where the top rung does; and an
+        // exact multiple there, the top rung's one correction
+        (0x80, 2 * n - 2, n, 0x11),
+        (0x80, 2 * n - 1, n, 0x11),
+        (0xc1, n, n, 0x10),
     ] {
         assert_eq!(
             number_engine_mul_agree_for_test(&input(op, la, lb, kinds, 9, &[])),
