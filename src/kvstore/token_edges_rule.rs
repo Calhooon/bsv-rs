@@ -124,7 +124,7 @@ pub(super) const POINTS: &[&str] = &[
 pub(super) const CHECKS: &[Check] = &[
     Check {
         id: "envelope",
-        site: "canonical: decode_before, canonical_refusal, the lock compare",
+        site: "ENVELOPE.read: decode_before, canonical_refusal, the lock compare",
         fields: &["script"],
         edges: &[Edge::Forms(&[
             "all_drops_5_fields",
@@ -149,7 +149,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "field_count",
-        site: "token.fields.len(), 5 | 6",
+        site: "ENVELOPE.read: counts.contains(&token.fields.len()), [5, 6]",
         fields: &["fields"],
         edges: &[Edge::Bound {
             min: 5,
@@ -159,7 +159,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "field_bound",
-        site: "field.len() > MAX_VALUE_BYTES",
+        site: "ENVELOPE.read: field.len() > field_bytes, MAX_VALUE_BYTES",
         fields: &[
             "protocol",
             "key",
@@ -176,7 +176,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "payload",
-        site: "payload > MAX_PAYLOAD_BYTES",
+        site: "ENVELOPE.read: payload > payload_bytes, MAX_PAYLOAD_BYTES",
         fields: &["5_fields", "6_fields"],
         edges: &[Edge::Bound {
             min: PAYLOAD,
@@ -186,7 +186,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "utf8",
-        site: "strict_utf8",
+        site: "ENVELOPE.utf8",
         fields: &["protocol", "key", "value", "tags"],
         edges: &[Edge::Strip, Edge::Encoding],
     },

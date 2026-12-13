@@ -8,9 +8,9 @@
 //! reference's words, as `Error::OverlayError`.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::overlay::canonical_pushdrop::{wallet_words, CanonicalPushDrop};
 use crate::primitives::{PublicKey, Reader};
-use crate::script::templates::pushdrop_position::{canonical_refusal, point_message};
-use crate::script::templates::PushDrop;
+use crate::script::templates::pushdrop_position::point_message;
 use crate::script::LockingScript;
 use crate::wallet::{
     Counterparty, KeyDeriver, ProtoWallet, Protocol, SecurityLevel, VerifySignatureArgs,
@@ -20,6 +20,15 @@ use crate::{Error, Result};
 /// `MAX_UHRP_ADVERTISEMENT_URL_BYTES` (`:11`) and the payload bound (`:41-43`).
 const MAX_URL_BYTES: usize = 2048;
 const MAX_PAYLOAD_BYTES: usize = MAX_URL_BYTES + 256;
+
+/// The reader's canonical envelope (`decodeCanonicalPushDrop`).
+const ENVELOPE: CanonicalPushDrop<'static> = CanonicalPushDrop {
+    counts: &[6],
+    field_bytes: MAX_URL_BYTES,
+    payload_bytes: MAX_PAYLOAD_BYTES,
+    refused: Error::OverlayError,
+    unworded: None,
+};
 
 fn refused(words: impl Into<String>) -> Error {
     Error::OverlayError(words.into())
@@ -31,37 +40,6 @@ pub(crate) struct Advertisement {
     pub hash: Vec<u8>,
     pub hosted_file_location: String,
     pub expiry_time: u64,
-}
-
-/// `decodeCanonicalPushDrop(script, { fieldCount: 6, ... })` (`:40-44`).
-fn canonical(script: &LockingScript) -> Result<PushDrop> {
-    let token = PushDrop::decode_before(script).map_err(|error| {
-        // A resource decline keeps its own class and builds no refusal words,
-        // so the declined script is not walked a second time.
-        if matches!(error, Error::ScriptResourceLimit(_)) {
-            return error;
-        }
-        canonical_refusal(script, &[6], MAX_URL_BYTES, MAX_PAYLOAD_BYTES).map_or(error, refused)
-    })?;
-    if token.fields.len() != 6 {
-        return Err(refused("Unexpected PushDrop token field count"));
-    }
-    let mut payload = 0;
-    for field in &token.fields {
-        if field.len() > MAX_URL_BYTES {
-            return Err(refused("PushDrop token contains an oversized field"));
-        }
-        payload += field.len();
-        if payload > MAX_PAYLOAD_BYTES {
-            return Err(refused("PushDrop token payload is too large"));
-        }
-    }
-    if token.lock().to_binary() != script.to_binary() {
-        return Err(refused(
-            "PushDrop token must use the canonical PushDrop envelope",
-        ));
-    }
-    Ok(token)
 }
 
 /// The host's identity key (`:46-53`).
@@ -85,15 +63,13 @@ fn location(field: &[u8]) -> Result<String> {
     if field.is_empty() || field.len() > MAX_URL_BYTES {
         return Err(invalid());
     }
-    let text = std::str::from_utf8(field)
-        .map_err(|_| refused("The encoded data was not valid for encoding utf-8"))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = ENVELOPE.utf8(field)?;
     if text.chars().any(char::is_control) {
         return Err(refused(
             "UHRP advertisement URL contains control characters",
         ));
     }
-    let url = url::Url::parse(text).map_err(|_| invalid())?;
+    let url = url::Url::parse(&text).map_err(|_| invalid())?;
     if url.scheme() != "https"
         || url.host_str().is_none_or(str::is_empty)
         || !url.username().is_empty()
@@ -104,7 +80,7 @@ fn location(field: &[u8]) -> Result<String> {
             "UHRP advertisement must use a credential-free HTTPS URL",
         ));
     }
-    Ok(text.to_string())
+    Ok(text)
 }
 
 /// `readPositiveCompactSize` (`:23-30`): one canonical CompactSize, the
@@ -119,7 +95,7 @@ fn positive_compact_size(field: &[u8], name: &str) -> Result<u64> {
 
 /// `decodeAndVerifyUHRPAdvertisement` (`:37-115`).
 pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<Advertisement> {
-    let token = canonical(script)?;
+    let token = ENVELOPE.read(script)?;
     let [host_field, hash, location_field, expiry, size, signature] = token.fields.as_slice()
     else {
         return Err(refused("Unexpected PushDrop token field count"));
@@ -159,12 +135,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<Advertisement>
             counterparty: Some(counterparty),
             ..Default::default()
         })
-        .map_err(|error| match error {
-            Error::WalletError(words) | Error::WalletRefusal { message: words, .. } => {
-                refused(words)
-            }
-            other => other,
-        })?;
+        .map_err(|error| wallet_words(error, Error::OverlayError))?;
     if !verified.valid {
         return Err(refused("UHRP advertisement signature is invalid"));
     }
@@ -179,6 +150,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<Advertisement>
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
+    use crate::script::templates::PushDrop;
 
     /// The reader's verdicts and words on the storage cases of
     /// `tests/vectors/token_envelope_544.json`, each the reference's
@@ -285,4 +257,66 @@ mod tests {
             );
         }
     }
+
+    /// Each envelope refusal of the reader, a token at and past each bound and a
+    /// script no token, in its words and class: the answers the reader gave
+    /// before its envelope checks were written once (#1328), kept since.
+    #[test]
+    fn the_envelope_answers_are_kept_in_their_words_1328() {
+        use crate::overlay::canonical_pushdrop::cases::{answer, envelope_cases};
+        let answers: Vec<(&str, String)> = envelope_cases(&[6], MAX_URL_BYTES, MAX_PAYLOAD_BYTES)
+            .iter()
+            .map(|(name, script)| (*name, answer(decode_and_verify(script))))
+            .collect();
+        let expected: Vec<(&str, String)> = EXPECTED_1328
+            .iter()
+            .map(|(name, words)| (*name, (*words).to_string()))
+            .collect();
+        assert_eq!(answers, expected);
+    }
+
+    const EXPECTED_1328: &[(&str, &str)] = &[
+        (
+            "too_few_fields",
+            r#"OverlayError("Unexpected PushDrop token field count")"#,
+        ),
+        (
+            "too_many_fields",
+            r#"OverlayError("Unexpected PushDrop token field count")"#,
+        ),
+        (
+            "a_field_over_its_bound",
+            r#"OverlayError("PushDrop token contains an oversized field")"#,
+        ),
+        (
+            "a_field_at_its_bound",
+            r#"OverlayError("UHRP advertisement host identity key is invalid")"#,
+        ),
+        (
+            "the_payload_over_its_bound",
+            r#"OverlayError("PushDrop token payload is too large")"#,
+        ),
+        (
+            "the_payload_at_its_bound",
+            r#"OverlayError("UHRP advertisement host identity key is invalid")"#,
+        ),
+        (
+            "a_field_pushed_long",
+            r#"OverlayError("PushDrop token must use the canonical PushDrop envelope")"#,
+        ),
+        (
+            "no_checksig_second",
+            r#"OverlayError("PushDrop token must use the canonical PushDrop envelope")"#,
+        ),
+        (
+            "no_key_first",
+            r#"OverlayError("script.chunks[0].data must have value")"#,
+        ),
+        (
+            "a_hybrid_key",
+            r#"InvalidPublicKey("Invalid public key encoding: elliptic curve point encoding error")"#,
+        ),
+        ("a_tag_05_key", r#"OverlayError("Unknown point format")"#),
+        ("many_opcodes", r#"ScriptResourceLimit"#),
+    ];
 }

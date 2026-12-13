@@ -6,12 +6,11 @@
 //! operator's key linked to `anyone`.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::overlay::canonical_pushdrop::{wallet_words, CanonicalPushDrop};
 use crate::primitives::PublicKey;
 use crate::registry::types::DefinitionType;
 use crate::registry::REGISTRANT_KEY_ID;
-use crate::script::templates::pushdrop_position::{
-    canonical_refusal, key_text_refusal, point_message,
-};
+use crate::script::templates::pushdrop_position::key_text_refusal;
 use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;
 use crate::wallet::interface::WalletInterface;
@@ -68,31 +67,18 @@ pub fn decode_and_verify_registry_token(
     locking_script: &LockingScript,
 ) -> Result<Vec<String>> {
     let (data_fields, protocol) = shape(definition_type);
-    let count = data_fields + 1;
-    let token = PushDrop::decode_before(locking_script).map_err(|error| {
-        // A resource decline keeps its own class and builds no refusal words,
-        // so the declined script is not walked a second time.
-        if matches!(error, Error::ScriptResourceLimit(_)) {
-            return error;
-        }
-        canonical_refusal(locking_script, &[count], MAX_FIELD_BYTES, MAX_TOKEN_BYTES)
-            .map_or(error, refused)
-    })?;
-    // `Point.fromDER`'s read of the locking key (`PushDropValidation.ts:59`, `PushDrop.ts:74-75`):
-    // k256 reads a `05` prefix as a compact point the reference refuses.
-    let lock_key = locking_script.chunks().first().and_then(|c| c.data.clone());
-    if let Some(words) = lock_key.as_deref().and_then(point_message) {
-        return Err(refused(words));
-    }
-    check_envelope(&token, count, locking_script)?;
+    let envelope = CanonicalPushDrop {
+        counts: &[data_fields + 1],
+        field_bytes: MAX_FIELD_BYTES,
+        payload_bytes: MAX_TOKEN_BYTES,
+        refused: Error::RegistryError,
+        unworded: None,
+    };
+    let token = envelope.read(locking_script)?;
     let (data, signature) = token.fields.split_at(data_fields);
-    // `toUTF8Strict`: a fatal `TextDecoder`, which drops one leading BOM.
     let decoded = data
         .iter()
-        .map(|field| match std::str::from_utf8(field) {
-            Ok(text) => Ok(text.strip_prefix('\u{feff}').unwrap_or(text).to_string()),
-            Err(_) => Err(refused("The encoded data was not valid for encoding utf-8")),
-        })
+        .map(|field| envelope.utf8(field))
         .collect::<Result<Vec<_>>>()?;
     // `PublicKey.fromString(registryOperator)` (`registryTokenValidation.ts:36`):
     // its words first, as k256 reads a `05` prefix as a compact point the
@@ -118,30 +104,6 @@ pub fn decode_and_verify_registry_token(
     }
     verify_operator_signature(operator_text, data, signature, protocol, counterparty)?;
     Ok(decoded)
-}
-
-/// The token's field count, the bound on each field and on their sum, then
-/// its canonical envelope, each refused in the reference's words.
-fn check_envelope(token: &PushDrop, count: usize, locking_script: &LockingScript) -> Result<()> {
-    if token.fields.len() != count {
-        return Err(refused("Unexpected PushDrop token field count"));
-    }
-    let mut payload = 0;
-    for field in &token.fields {
-        if field.len() > MAX_FIELD_BYTES {
-            return Err(refused("PushDrop token contains an oversized field"));
-        }
-        payload += field.len();
-        if payload > MAX_TOKEN_BYTES {
-            return Err(refused("PushDrop token payload is too large"));
-        }
-    }
-    if token.lock().to_binary() != locking_script.to_binary() {
-        return Err(refused(
-            "PushDrop token must use the canonical PushDrop envelope",
-        ));
-    }
-    Ok(())
 }
 
 /// The operator's text judged as `verifySignature`'s counterparty, then the
@@ -173,12 +135,7 @@ fn verify_operator_signature(
         })
         // `validateVerifySignatureArgs`' words for a non-DER signature
         // (`ProtoWallet.ts:359`, `validationHelpers.ts:1801`) and the verdict's.
-        .map_err(|error| match error {
-            Error::WalletError(words) | Error::WalletRefusal { message: words, .. } => {
-                refused(words)
-            }
-            other => other,
-        })?;
+        .map_err(|error| wallet_words(error, Error::RegistryError))?;
     Ok(())
 }
 
@@ -220,4 +177,80 @@ pub(crate) async fn lock_definition<W: WalletInterface>(
         LockPosition::Before,
     )
     .await
+}
+
+#[cfg(test)]
+mod envelope_1328_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// Each envelope refusal of the reader, a token at and past each bound and a
+    /// script no token, in its words and class: the answers the reader gave
+    /// before its envelope checks were written once (#1328), kept since.
+    #[test]
+    fn the_envelope_answers_are_kept_in_their_words_1328() {
+        use crate::overlay::canonical_pushdrop::cases::{answer, envelope_cases};
+        let answers: Vec<(&str, String)> = envelope_cases(&[7], MAX_FIELD_BYTES, MAX_TOKEN_BYTES)
+            .iter()
+            .map(|(name, script)| {
+                (
+                    *name,
+                    answer(decode_and_verify_registry_token(
+                        DefinitionType::Basket,
+                        script,
+                    )),
+                )
+            })
+            .collect();
+        let expected: Vec<(&str, String)> = EXPECTED_1328
+            .iter()
+            .map(|(name, words)| (*name, (*words).to_string()))
+            .collect();
+        assert_eq!(answers, expected);
+    }
+
+    const EXPECTED_1328: &[(&str, &str)] = &[
+        (
+            "too_few_fields",
+            r#"RegistryError("Unexpected PushDrop token field count")"#,
+        ),
+        (
+            "too_many_fields",
+            r#"RegistryError("Unexpected PushDrop token field count")"#,
+        ),
+        (
+            "a_field_over_its_bound",
+            r#"RegistryError("PushDrop token contains an oversized field")"#,
+        ),
+        (
+            "a_field_at_its_bound",
+            r#"RegistryError("Unknown point format")"#,
+        ),
+        (
+            "the_payload_over_its_bound",
+            r#"RegistryError("PushDrop token payload is too large")"#,
+        ),
+        (
+            "the_payload_at_its_bound",
+            r#"RegistryError("Unknown point format")"#,
+        ),
+        (
+            "a_field_pushed_long",
+            r#"RegistryError("PushDrop token must use the canonical PushDrop envelope")"#,
+        ),
+        (
+            "no_checksig_second",
+            r#"RegistryError("PushDrop token must use the canonical PushDrop envelope")"#,
+        ),
+        (
+            "no_key_first",
+            r#"RegistryError("script.chunks[0].data must have value")"#,
+        ),
+        (
+            "a_hybrid_key",
+            r#"InvalidPublicKey("Invalid public key encoding: elliptic curve point encoding error")"#,
+        ),
+        ("a_tag_05_key", r#"RegistryError("Unknown point format")"#),
+        ("many_opcodes", r#"ScriptResourceLimit"#),
+    ];
 }

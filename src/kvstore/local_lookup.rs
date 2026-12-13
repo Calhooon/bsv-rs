@@ -2,8 +2,9 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::parser_words::{decode_pushdrop, parse_public_key};
 use super::LocalKVStore;
+use crate::overlay::canonical_pushdrop::CanonicalPushDrop;
 use crate::primitives::SeededHashSet;
-use crate::script::templates::{LockPosition, PushDrop};
+use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
 use crate::transaction::{Beef, TransactionOutput};
 use crate::wallet::{
@@ -19,6 +20,18 @@ pub(super) const MAX_LOCAL_TOKEN_BYTES: usize = 2 * 1024 * 1024;
 /// 1 MiB.
 pub(super) const MAX_LOCAL_VALUE_BYTES: usize = 1024 * 1024;
 const MAX_LOCAL_BEEF_BYTES: usize = 256 * 1024 * 1024;
+
+/// The local token's canonical envelope (`decodeCanonicalPushDrop` with two
+/// fields, `LocalKVStore.ts:278-283`): its checks after the decode and its
+/// strict UTF-8 read are the shared ones; its decode keeps its own words
+/// (`local_parser_words.rs`).
+pub(super) const ENVELOPE: CanonicalPushDrop<'static> = CanonicalPushDrop {
+    counts: &[2],
+    field_bytes: MAX_LOCAL_TOKEN_BYTES,
+    payload_bytes: MAX_LOCAL_TOKEN_BYTES + 1024,
+    refused: Error::KvStoreLocalError,
+    unworded: None,
+};
 
 /// Private lookup state, including the wallet's total for removal batches.
 #[derive(Debug, Clone)]
@@ -87,22 +100,20 @@ pub(super) fn refused(message: impl Into<String>) -> Error {
 /// leading byte-order mark dropped as the decoder does. The single-key read
 /// returns the error; the convenience listing skips the entry on it. One place
 /// for the rule, so the two reads cannot drift.
-pub(super) fn validated_value(value: Vec<u8>, encrypt: bool) -> Result<String> {
+pub(super) fn validated_value(value: &[u8], encrypt: bool) -> Result<String> {
     if encrypt && (value.is_empty() || value.len() > MAX_LOCAL_TOKEN_BYTES) {
         return Err(refused("Wallet KVStore plaintext is invalid"));
     }
-    let text = String::from_utf8(value)
-        .map_err(|_| refused("The encoded data was not valid for encoding utf-8"))?;
     // `toUTF8Strict`'s fatal `TextDecoder` drops one leading byte-order mark
     // before `validateKVStoreValue` measures the value (`ts-stack@edf6e03`
-    // `primitives/utils.ts:224-228`, `LocalKVStore.ts:366,368`), as the token
-    // reader already does (`token_validation.rs`). The length bound is the
-    // value's after the mark is dropped.
-    let value = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    // `primitives/utils.ts:224-228`, `LocalKVStore.ts:366,368`), the shared
+    // read the token readers use. The length bound is the value's after the
+    // mark is dropped.
+    let value = ENVELOPE.utf8(value)?;
     if value.is_empty() || value.len() > MAX_LOCAL_VALUE_BYTES {
         return Err(refused("KVStore value has an invalid length"));
     }
-    Ok(value.to_owned())
+    Ok(value)
 }
 
 impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
@@ -185,7 +196,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         } else {
             field.clone()
         };
-        let value = validated_value(value, self.config.encrypt)?;
+        let value = validated_value(&value, self.config.encrypt)?;
         let outpoints = outputs.iter().map(|o| o.outpoint.clone()).collect();
         let mut result = LookupValueResult::found(value, outpoints, listed.beef, outputs);
         result.total_outputs = listed.total_outputs;
@@ -305,33 +316,9 @@ pub(super) fn source_output<'a>(
 }
 
 fn decode_token(script: &LockingScript) -> Result<PushDrop> {
-    // Lock-before alone, as LocalKVStore.ts:278-282 decodes it (#499).
-    let token = decode_pushdrop(script)?;
-    if token.fields.len() != 2 {
-        return Err(refused("Unexpected PushDrop token field count"));
-    }
-    let mut total = 0;
-    for field in &token.fields {
-        if field.len() > MAX_LOCAL_TOKEN_BYTES {
-            return Err(refused("PushDrop token contains an oversized field"));
-        }
-        total += field.len();
-        if total > MAX_LOCAL_TOKEN_BYTES + 1024 {
-            return Err(refused("PushDrop token payload is too large"));
-        }
-    }
-    if token
-        .clone()
-        .with_position(LockPosition::Before)
-        .lock()
-        .to_binary()
-        != script.to_binary()
-    {
-        return Err(refused(
-            "PushDrop token must use the canonical PushDrop envelope",
-        ));
-    }
-    Ok(token)
+    // Lock-before alone, as LocalKVStore.ts:278-282 decodes it (#499); the
+    // decode in this store's words, then the shared checks after it.
+    ENVELOPE.check(decode_pushdrop(script)?, script)
 }
 
 // Local catches use Error.message, not these variants' display categories.
@@ -347,6 +334,10 @@ pub(super) fn original_error_message(error: &Error) -> String {
         _ => error.to_string(),
     }
 }
+
+#[cfg(test)]
+#[path = "local_lookup_1328_tests.rs"]
+mod envelope_1328_tests;
 
 #[cfg(test)]
 mod value_validity_tests {
@@ -378,7 +369,7 @@ mod value_validity_tests {
     /// The shared check and the independent oracle reach the same verdict, and
     /// the same text when it is valid, for these bytes under this store mode.
     fn agrees(bytes: Vec<u8>, encrypt: bool) {
-        let got = validated_value(bytes.clone(), encrypt);
+        let got = validated_value(&bytes, encrypt);
         match oracle(&bytes, encrypt) {
             Ok(text) => assert_eq!(
                 got.as_deref().ok(),

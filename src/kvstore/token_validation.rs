@@ -10,9 +10,9 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::interpreter::validate_tags;
+use crate::overlay::canonical_pushdrop::{wallet_words, CanonicalPushDrop};
 use crate::primitives::{to_hex, PublicKey};
-use crate::script::templates::pushdrop_position::{canonical_refusal, point_message};
-use crate::script::templates::PushDrop;
+use crate::script::templates::pushdrop_position::point_message;
 use crate::script::LockingScript;
 use crate::wallet::{
     Counterparty, KeyDeriver, ProtoWallet, Protocol, SecurityLevel, VerifySignatureArgs,
@@ -23,6 +23,15 @@ use crate::{Error, Result};
 /// the reader passes (`:89-91`).
 const MAX_VALUE_BYTES: usize = 1024 * 1024;
 const MAX_PAYLOAD_BYTES: usize = MAX_VALUE_BYTES + 64 * 1024;
+
+/// The reader's canonical envelope (`decodeCanonicalPushDrop`).
+const ENVELOPE: CanonicalPushDrop<'static> = CanonicalPushDrop {
+    counts: &[5, 6],
+    field_bytes: MAX_VALUE_BYTES,
+    payload_bytes: MAX_PAYLOAD_BYTES,
+    refused: Error::KvStoreError,
+    unworded: None,
+};
 
 fn refused(words: impl Into<String>) -> Error {
     Error::KvStoreError(words.into())
@@ -36,45 +45,6 @@ pub(crate) struct AuthenticatedToken {
     pub value: String,
     pub controller: String,
     pub tags: Option<Vec<String>>,
-}
-
-/// `toUTF8Strict`: a fatal `TextDecoder`, which drops one leading BOM.
-fn strict_utf8(field: &[u8]) -> Result<String> {
-    let text = std::str::from_utf8(field)
-        .map_err(|_| refused("The encoded data was not valid for encoding utf-8"))?;
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(text).to_string())
-}
-
-/// `decodeCanonicalPushDrop(script, { fieldCount: [5, 6], ... })`.
-fn canonical(script: &LockingScript) -> Result<PushDrop> {
-    let token = PushDrop::decode_before(script).map_err(|error| {
-        // A resource decline keeps its own class and builds no refusal words,
-        // so the declined script is not walked a second time.
-        if matches!(error, Error::ScriptResourceLimit(_)) {
-            return error;
-        }
-        canonical_refusal(script, &[5, 6], MAX_VALUE_BYTES, MAX_PAYLOAD_BYTES)
-            .map_or(error, refused)
-    })?;
-    if !matches!(token.fields.len(), 5 | 6) {
-        return Err(refused("Unexpected PushDrop token field count"));
-    }
-    let mut payload = 0;
-    for field in &token.fields {
-        if field.len() > MAX_VALUE_BYTES {
-            return Err(refused("PushDrop token contains an oversized field"));
-        }
-        payload += field.len();
-        if payload > MAX_PAYLOAD_BYTES {
-            return Err(refused("PushDrop token payload is too large"));
-        }
-    }
-    if token.lock().to_binary() != script.to_binary() {
-        return Err(refused(
-            "PushDrop token must use the canonical PushDrop envelope",
-        ));
-    }
-    Ok(token)
 }
 
 /// `validateKVStoreProtocol` and the canonical-text check
@@ -169,20 +139,20 @@ pub(crate) fn writable(
 
 /// `decodeAndVerifyKVStoreToken` (`kvStoreTokenValidation.ts:85-119`).
 pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedToken> {
-    let token = canonical(script)?;
+    let token = ENVELOPE.read(script)?;
     let Some((signature, data)) = token.fields.split_last() else {
         return Err(refused("Unexpected PushDrop token field count"));
     };
     let [protocol_field, key_field, value_field, controller, ..] = data else {
         return Err(refused("Unexpected PushDrop token field count"));
     };
-    let protocol_id_text = strict_utf8(protocol_field)?;
+    let protocol_id_text = ENVELOPE.utf8(protocol_field)?;
     let protocol = protocol(&protocol_id_text)?;
-    let key = strict_utf8(key_field)?;
+    let key = ENVELOPE.utf8(key_field)?;
     if !(1..=800).contains(&key.len()) {
         return Err(refused("KVStore key has an invalid length"));
     }
-    let value = strict_utf8(value_field)?;
+    let value = ENVELOPE.utf8(value_field)?;
     if !(1..=MAX_VALUE_BYTES).contains(&value.len()) {
         return Err(refused("KVStore value has an invalid length"));
     }
@@ -211,12 +181,7 @@ pub(crate) fn decode_and_verify(script: &LockingScript) -> Result<AuthenticatedT
             counterparty: Some(counterparty),
             ..Default::default()
         })
-        .map_err(|error| match error {
-            Error::WalletError(words) | Error::WalletRefusal { message: words, .. } => {
-                refused(words)
-            }
-            other => other,
-        })?;
+        .map_err(|error| wallet_words(error, Error::KvStoreError))?;
     if !verified.valid {
         return Err(refused("KVStore token signature is invalid"));
     }
@@ -235,7 +200,7 @@ fn read_tags(data: &[Vec<u8>]) -> Result<Option<Vec<String>>> {
     let tags = match data.get(4) {
         Some(field) => {
             let parsed: serde_json::Value =
-                serde_json::from_str(&strict_utf8(field)?).map_err(|e| refused(e.to_string()))?;
+                serde_json::from_str(&ENVELOPE.utf8(field)?).map_err(|e| refused(e.to_string()))?;
             Some(validate_tags(&parsed)?)
         }
         None => None,

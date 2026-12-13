@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
+use crate::script::templates::PushDrop;
 
 #[test]
 fn the_reader_gives_the_reference_verdict_in_its_words_544() {
@@ -327,3 +328,65 @@ fn each_refusal_ahead_of_the_lock_is_made_in_its_words() {
         "tags that are no JSON: {no_json:?}"
     );
 }
+
+/// Each envelope refusal of the reader, a token at and past each bound and a
+/// script no token, in its words and class: the answers the reader gave
+/// before its envelope checks were written once (#1328), kept since.
+#[test]
+fn the_envelope_answers_are_kept_in_their_words_1328() {
+    use crate::overlay::canonical_pushdrop::cases::{answer, envelope_cases};
+    let answers: Vec<(&str, String)> = envelope_cases(&[5, 6], MAX_VALUE_BYTES, MAX_PAYLOAD_BYTES)
+        .iter()
+        .map(|(name, script)| (*name, answer(decode_and_verify(script))))
+        .collect();
+    let expected: Vec<(&str, String)> = EXPECTED_1328
+        .iter()
+        .map(|(name, words)| (*name, (*words).to_string()))
+        .collect();
+    assert_eq!(answers, expected);
+}
+
+const EXPECTED_1328: &[(&str, &str)] = &[
+    (
+        "too_few_fields",
+        r#"KvStoreError("Unexpected PushDrop token field count")"#,
+    ),
+    (
+        "too_many_fields",
+        r#"KvStoreError("Unexpected PushDrop token field count")"#,
+    ),
+    (
+        "a_field_over_its_bound",
+        r#"KvStoreError("PushDrop token contains an oversized field")"#,
+    ),
+    (
+        "a_field_at_its_bound",
+        r#"KvStoreError("expected value at line 1 column 1")"#,
+    ),
+    (
+        "the_payload_over_its_bound",
+        r#"KvStoreError("PushDrop token payload is too large")"#,
+    ),
+    (
+        "the_payload_at_its_bound",
+        r#"KvStoreError("expected value at line 1 column 1")"#,
+    ),
+    (
+        "a_field_pushed_long",
+        r#"KvStoreError("PushDrop token must use the canonical PushDrop envelope")"#,
+    ),
+    (
+        "no_checksig_second",
+        r#"KvStoreError("PushDrop token must use the canonical PushDrop envelope")"#,
+    ),
+    (
+        "no_key_first",
+        r#"KvStoreError("script.chunks[0].data must have value")"#,
+    ),
+    (
+        "a_hybrid_key",
+        r#"InvalidPublicKey("Invalid public key encoding: elliptic curve point encoding error")"#,
+    ),
+    ("a_tag_05_key", r#"KvStoreError("Unknown point format")"#),
+    ("many_opcodes", r#"ScriptResourceLimit"#),
+];

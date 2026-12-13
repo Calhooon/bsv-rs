@@ -60,6 +60,7 @@ const DENYING: &[&str] = &[
     "messages/encrypted.rs",
     "messages/signed.rs",
     "overlay/admin_token_validation.rs",
+    "overlay/canonical_pushdrop.rs",
     "overlay/lookup_resolver/query.rs",
     "registry/definition_checks.rs",
     "registry/token.rs",

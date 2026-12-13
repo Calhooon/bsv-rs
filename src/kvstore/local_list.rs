@@ -131,7 +131,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         // the single-key read holds (`super::lookup::validated_value`), and
         // skips an output whose value it refuses, as it already skips one
         // whose script, fields or key it cannot read.
-        let value = super::lookup::validated_value(value, self.config.encrypt).ok()?;
+        let value = super::lookup::validated_value(&value, self.config.encrypt).ok()?;
         Some(
             KVStoreEntry::new(key, value, controller, &self.config.protocol_id)
                 .with_tags(output.tags.clone().unwrap_or_default()),

@@ -8,11 +8,12 @@
 //! locking key that key), each refusal in the reference's words.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use super::canonical_pushdrop::CanonicalPushDrop;
 use super::overlay_admin_token_template::OverlayAdminTokenData;
 use crate::overlay::types::Protocol;
 use crate::primitives::hash::sha256;
 use crate::primitives::{to_hex, PublicKey, Signature};
-use crate::script::templates::pushdrop_position::{canonical_refusal, point_message};
+use crate::script::templates::pushdrop_position::point_message;
 use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
 use crate::wallet::{Counterparty, KeyDeriver, Protocol as WalletProtocol, SecurityLevel};
@@ -31,56 +32,17 @@ const HTTPS_URI_PREFIXES: [&str; 5] = [
     "https+rtt://",
 ];
 
+/// The reader's canonical envelope (`decodeCanonicalPushDrop`).
+const ENVELOPE: CanonicalPushDrop<'static> = CanonicalPushDrop {
+    counts: &[5],
+    field_bytes: MAX_FIELD_BYTES,
+    payload_bytes: MAX_PAYLOAD_BYTES,
+    refused: Error::OverlayError,
+    unworded: Some("Script is not a valid PushDrop format"),
+};
+
 fn refused(words: impl Into<String>) -> Error {
     Error::OverlayError(words.into())
-}
-
-/// `toUTF8Strict`: a fatal `TextDecoder`, which drops one leading BOM.
-fn strict_utf8(field: &[u8]) -> Result<String> {
-    let text = std::str::from_utf8(field)
-        .map_err(|_| refused("The encoded data was not valid for encoding utf-8"))?;
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(text).to_string())
-}
-
-/// `decodeCanonicalPushDrop(script, { fieldCount: 5, ... })` (`:163-167`).
-fn canonical(script: &LockingScript) -> Result<PushDrop> {
-    let token = PushDrop::decode_before(script).map_err(|error| {
-        // A resource decline keeps its own class, never an invalid token.
-        if matches!(error, Error::ScriptResourceLimit(_)) {
-            return error;
-        }
-        refused(
-            canonical_refusal(script, &[5], MAX_FIELD_BYTES, MAX_PAYLOAD_BYTES)
-                .unwrap_or("Script is not a valid PushDrop format"),
-        )
-    })?;
-    if let Some(words) = script
-        .chunks()
-        .first()
-        .and_then(|chunk| chunk.data.as_deref())
-        .and_then(point_message)
-    {
-        return Err(refused(words));
-    }
-    if token.fields.len() != 5 {
-        return Err(refused("Unexpected PushDrop token field count"));
-    }
-    let mut payload = 0;
-    for field in &token.fields {
-        if field.len() > MAX_FIELD_BYTES {
-            return Err(refused("PushDrop token contains an oversized field"));
-        }
-        payload += field.len();
-        if payload > MAX_PAYLOAD_BYTES {
-            return Err(refused("PushDrop token payload is too large"));
-        }
-    }
-    if token.lock().to_binary() != script.to_binary() {
-        return Err(refused(
-            "PushDrop token must use the canonical PushDrop envelope",
-        ));
-    }
-    Ok(token)
 }
 
 /// `canonicalPublicKey` (`:57-64`) on the identity key's hex.
@@ -199,18 +161,18 @@ fn canonical_name(protocol: Protocol, name: &str) -> bool {
 
 /// `decodeAdvertisement` (`:159-197`): the advertisement and its fields.
 pub(super) fn decode(script: &LockingScript) -> Result<(OverlayAdminTokenData, PushDrop)> {
-    let token = canonical(script)?;
+    let token = ENVELOPE.read(script)?;
     let [protocol, identity, domain, topic_or_service, signature] = token.fields.as_slice() else {
         return Err(refused("Unexpected PushDrop token field count"));
     };
-    let protocol = match strict_utf8(protocol)?.as_str() {
+    let protocol = match ENVELOPE.utf8(protocol)?.as_str() {
         "SHIP" => Protocol::Ship,
         "SLAP" => Protocol::Slap,
         _ => return Err(refused("Advertisement protocol must be SHIP or SLAP")),
     };
     let identity_key = identity_key(identity)?;
-    let domain = advertisement_uri(&strict_utf8(domain)?)?;
-    let topic_or_service = strict_utf8(topic_or_service)?;
+    let domain = advertisement_uri(&ENVELOPE.utf8(domain)?)?;
+    let topic_or_service = ENVELOPE.utf8(topic_or_service)?;
     if !canonical_name(protocol, &topic_or_service) {
         return Err(refused(
             "Discovery advertisement topic or service name is invalid",
@@ -274,4 +236,72 @@ pub(super) fn decode_and_verify(
         ));
     }
     Ok(data)
+}
+
+#[cfg(test)]
+mod envelope_1328_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// Each envelope refusal of the reader, a token at and past each bound and a
+    /// script no token, in its words and class: the answers the reader gave
+    /// before its envelope checks were written once (#1328), kept since.
+    #[test]
+    fn the_envelope_answers_are_kept_in_their_words_1328() {
+        use crate::overlay::canonical_pushdrop::cases::{answer, envelope_cases};
+        let answers: Vec<(&str, String)> = envelope_cases(&[5], MAX_FIELD_BYTES, MAX_PAYLOAD_BYTES)
+            .iter()
+            .map(|(name, script)| (*name, answer(decode(script))))
+            .collect();
+        let expected: Vec<(&str, String)> = EXPECTED_1328
+            .iter()
+            .map(|(name, words)| (*name, (*words).to_string()))
+            .collect();
+        assert_eq!(answers, expected);
+    }
+
+    const EXPECTED_1328: &[(&str, &str)] = &[
+        (
+            "too_few_fields",
+            r#"OverlayError("Unexpected PushDrop token field count")"#,
+        ),
+        (
+            "too_many_fields",
+            r#"OverlayError("Unexpected PushDrop token field count")"#,
+        ),
+        (
+            "a_field_over_its_bound",
+            r#"OverlayError("PushDrop token contains an oversized field")"#,
+        ),
+        (
+            "a_field_at_its_bound",
+            r#"OverlayError("Advertisement protocol must be SHIP or SLAP")"#,
+        ),
+        (
+            "the_payload_over_its_bound",
+            r#"OverlayError("PushDrop token payload is too large")"#,
+        ),
+        (
+            "the_payload_at_its_bound",
+            r#"OverlayError("Advertisement protocol must be SHIP or SLAP")"#,
+        ),
+        (
+            "a_field_pushed_long",
+            r#"OverlayError("PushDrop token must use the canonical PushDrop envelope")"#,
+        ),
+        (
+            "no_checksig_second",
+            r#"OverlayError("PushDrop token must use the canonical PushDrop envelope")"#,
+        ),
+        (
+            "no_key_first",
+            r#"OverlayError("script.chunks[0].data must have value")"#,
+        ),
+        (
+            "a_hybrid_key",
+            r#"OverlayError("Script is not a valid PushDrop format")"#,
+        ),
+        ("a_tag_05_key", r#"OverlayError("Unknown point format")"#),
+        ("many_opcodes", r#"ScriptResourceLimit"#),
+    ];
 }
