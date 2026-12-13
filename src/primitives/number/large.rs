@@ -5,9 +5,11 @@
 //! multiply below the transform ([`mod@mul`]: the basecase, Karatsuba, the
 //! unbalanced form and the squares) and the transform above it (step L3 on
 //! 64-bit pointers, `ntt`; step L4 on 32-bit ones, `ntt32`). The divide
-//! (step L5) is [`mod@div`]'s: the basecase and the recursive division, one
-//! past Newton's threshold through [`bridge`] to `num-bigint` until that
-//! rung rides the transform.
+//! (step L5) is [`mod@div`]'s: the basecase, the recursive division and,
+//! from Newton's threshold, a reciprocal and Barrett's quotient over the
+//! transform, so no multiply and no divide of any length leaves the engine;
+//! [`bridge`] converts a value to `num-bigint`'s and back for `BigNumber`'s
+//! operations with no rung here.
 //!
 //! The value is a sign and a magnitude, the magnitude a vector of limbs,
 //! least significant first, with no zero limb at the top (zero is the empty
@@ -27,6 +29,8 @@
 mod bridge;
 mod bytes;
 mod div;
+#[cfg(test)]
+mod div_held_tests;
 #[cfg(feature = "internal-test-doors")]
 mod door;
 mod mul;
@@ -49,7 +53,15 @@ pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
     write_magnitude,
 };
+pub(crate) use div::{can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES};
+#[cfg(not(test))]
 pub(super) use div::{div, rem};
+// In the unit tests the two doors to the divide are held ones: each runs
+// the door above and holds its answer to `num-bigint`'s before a caller
+// sees it, so a wrong quotient fails the test that asked for it and never
+// reaches a loop that stands on it (`large/div_held_tests.rs`).
+#[cfg(test)]
+pub(super) use div_held_tests::{div, rem};
 pub(super) use mul::mul;
 #[cfg(test)]
 use text::{dec_chunk_room, dec_chunks};

@@ -1,12 +1,10 @@
 //! The bridge to `num-bigint` (#514, the design's section 5): the engine's
-//! value converted to `BigInt` and back, the engine's side of each
-//! conversion reserved first (`num-bigint`'s own buffers, here and in the
-//! operation, are allocated as it allocates them), so an operation whose
-//! rung is not yet built here (a divide past Newton's threshold) is today's
-//! engine's answer and holds what today's engine holds.
-//! Each operand is converted and dropped before the next, so a bridged step
-//! holds no more than one operand twice beside today's peak. `BigNumber`'s
-//! operations without a rung of their own cross here too.
+//! value converted to `BigInt` and back, each conversion's buffer reserved
+//! first. No operation of the interpreter's crosses it: the multiply (steps
+//! L2 to L4) and the divide with its remainder (step L5) are the engine's
+//! own at every length. `BigNumber`'s operations without a rung of their own
+//! cross here, and the engine's tests read `num-bigint`'s answers through
+//! it.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{with_room, Large, Limb};
@@ -46,26 +44,4 @@ pub(in crate::primitives::number) fn from_bigint(value: &BigInt) -> Result<Large
     let mut mag = with_room(digits.len())?;
     mag.extend(digits);
     Ok(Large::from_parts(value.sign() == Sign::Minus, mag))
-}
-
-/// `a / b` truncated toward zero, through `num-bigint` (`b` not zero: the
-/// caller refuses a zero divisor).
-pub(in crate::primitives::number) fn div(a: Large, b: Large) -> Result<Large, TryReserveError> {
-    let (x, y) = into_pair(a, b)?;
-    from_bigint(&(x / y))
-}
-
-/// `a % b` of the dividend's sign, through `num-bigint` (`b` not zero).
-pub(in crate::primitives::number) fn rem(a: Large, b: Large) -> Result<Large, TryReserveError> {
-    let (x, y) = into_pair(a, b)?;
-    from_bigint(&(x % y))
-}
-
-/// Both operands as `BigInt`s, each engine value dropped once converted.
-fn into_pair(a: Large, b: Large) -> Result<(BigInt, BigInt), TryReserveError> {
-    let x = to_bigint(&a)?;
-    drop(a);
-    let y = to_bigint(&b)?;
-    drop(b);
-    Ok((x, y))
 }

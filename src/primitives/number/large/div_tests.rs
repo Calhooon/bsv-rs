@@ -13,11 +13,11 @@
 //! #378's witness shape, a power of two, and dividends built from a quotient
 //! and a remainder at their ends (an exact multiple, the largest
 //! remainder), which is where a quotient's estimate is wrong. Beside the
-//! property: the correction's bound reached and not passed, the scratch
-//! exactly the recursion's and none below the recursive threshold at any
-//! depth, Newton's threshold at 16 KiB, the depth bound, the engine's own buffers,
-//! every refusal an `Err`, and the sweep of section 3.5 (an ignored test,
-//! run by hand in a release build).
+//! property: the scratch exactly the recursion's and none below the
+//! recursive threshold at any depth, Newton's threshold at 32 KiB and the top
+//! rung taken exactly there, the engine's own buffers, every refusal an
+//! `Err`, and the sweep of section 3.5 (an ignored test, run by hand in a
+//! release build); the bounds each loop states are `div_bounds_tests.rs`'s.
 #![cfg(test)]
 
 use super::super::mul::{mag_mul, MUL_KARATSUBA_THRESHOLD, MUL_NTT_THRESHOLD};
@@ -29,11 +29,11 @@ use crate::primitives::BigNumber;
 // The generator
 // ---------------------------------------------------------------------------
 
-struct Draw(u64);
+pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
     /// SplitMix64.
-    fn word(&mut self) -> u64 {
+    pub(super) fn word(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -41,12 +41,12 @@ impl Draw {
         z ^ (z >> 31)
     }
 
-    fn sign(&mut self) -> bool {
+    pub(super) fn sign(&mut self) -> bool {
         self.word() & 1 == 1
     }
 
     /// Exactly `len` limbs of `shape`, the top one not zero.
-    fn limbs(&mut self, len: usize, shape: Shape) -> Vec<Limb> {
+    pub(super) fn limbs(&mut self, len: usize, shape: Shape) -> Vec<Limb> {
         let mut v: Vec<Limb> = (0..len)
             .map(|i| match shape {
                 Shape::Random => self.word() as Limb,
@@ -69,7 +69,7 @@ impl Draw {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Shape {
+pub(super) enum Shape {
     Random,
     AllOnes,
     /// #378's witness: every bit but the lowest.
@@ -88,13 +88,13 @@ const SHAPES: [Shape; 5] = [
     Shape::LowOnes,
 ];
 
-fn value(negative: bool, mag: &[Limb]) -> Large {
+pub(super) fn value(negative: bool, mag: &[Limb]) -> Large {
     Large::from_parts(negative, mag.to_vec())
 }
 
 /// `q b + r`, by the engine's multiply and add (held by their own tests; a
 /// fault there is a dividend of another value, still judged by every path).
-fn dividend(q: &[Limb], b: &[Limb], r: &[Limb]) -> Vec<Limb> {
+pub(super) fn dividend(q: &[Limb], b: &[Limb], r: &[Limb]) -> Vec<Limb> {
     let mut a = mag_mul(q, b).unwrap();
     a.push(0);
     add_at(&mut a, r);
@@ -102,7 +102,7 @@ fn dividend(q: &[Limb], b: &[Limb], r: &[Limb]) -> Vec<Limb> {
 }
 
 /// `b - 1` (`b` not zero).
-fn less_one(b: &[Limb]) -> Vec<Limb> {
+pub(super) fn less_one(b: &[Limb]) -> Vec<Limb> {
     let mut r = b.to_vec();
     sub_at(&mut r, &[1]);
     r
@@ -169,7 +169,7 @@ fn is_prime(p: u64) -> bool {
 }
 
 /// A prime of 61 bits.
-fn prime(draw: &mut Draw) -> u64 {
+pub(super) fn prime(draw: &mut Draw) -> u64 {
     loop {
         let p = (draw.word() >> 3) | (1 << 60) | 1;
         if is_prime(p) {
@@ -204,7 +204,7 @@ fn big_number(v: &Large) -> BigNumber {
 /// The plain path runs below this many bytes multiplied together.
 const PLAIN_CELLS: usize = 1 << 21;
 
-fn case(primes: &[u64], a: &Large, b: &Large) {
+pub(super) fn case(primes: &[u64], a: &Large, b: &Large) {
     let ctx = || {
         format!(
             "{}{} over {}{} limbs",
@@ -372,51 +372,127 @@ fn around_the_products_transform_threshold_is_num_bigints_514() {
     assert_eq!(cases, 3 * 6 * 20);
 }
 
-/// Newton's threshold, where a divide leaves the file: one limb either side,
-/// in the divisor and in the quotient, and the two long shapes that stay (a
-/// long divisor under a short quotient, a short divisor under a long one).
+fn rungs() -> [u64; 3] {
+    RUNGS.with(|c| c.replace([0; 3]))
+}
+
+/// Newton's threshold through the engine's doors: one limb either side in
+/// the divisor and in the quotient, each against `num-bigint`, `BigNumber`
+/// and the residues; the top rung where both reach the threshold, and the
+/// long shapes that stay below it (a long divisor under a short quotient, a
+/// short divisor under a long one).
 #[test]
 fn around_newtons_threshold_is_num_bigints_514() {
     let t = DIV_NEWTON_THRESHOLD;
     let mut draw = Draw(0x514_0006);
     let primes = [prime(&mut draw), prime(&mut draw), prime(&mut draw)];
-    let mut crossed = 0;
     for n in [t - 1, t, t + 1] {
-        for m in [t - 1, t, t + 1] {
+        for m in [t - 2, t, t + 1] {
+            rungs();
             let b = draw.limbs(n, Shape::LowOnes);
             let q = draw.limbs(m, Shape::AllOnes);
             let a = dividend(&q, &b, &less_one(&b));
-            crossed += usize::from(waits_for_newton(a.len(), b.len()));
-            case(&primes, &value(draw.sign(), &a), &value(draw.sign(), &b));
-            let a = draw.limbs(m + n - 1, Shape::Random);
             case(&primes, &value(draw.sign(), &a), &value(draw.sign(), &b));
             let (a, b) = (
                 draw.limbs(m + n - 1, Shape::AllOnes),
                 draw.limbs(n, Shape::AllOnes),
             );
             case(&primes, &value(draw.sign(), &a), &value(draw.sign(), &b));
+            // a quotient of `t - 2` limbs is below the threshold whatever
+            // the shift adds
+            let top = rungs()[2];
+            assert_eq!(top > 0, m >= t && n >= t, "{m} by {n}: {top}");
         }
     }
-    assert!(crossed >= 4, "{crossed} divides crossed the bridge");
+    rungs();
     for (m, n) in [(3, 3 * t), (100, 2 * t), (3 * t, 2), (2 * t, 100)] {
         every_shape(&mut draw, &primes, m, n);
     }
+    assert_eq!(rungs()[2], 0, "a short quotient or a short divisor");
 }
 
+/// The rungs by the lengths, on operands as the recursion takes them, each
+/// against the basecase: the top rung exactly where the quotient and the
+/// divisor both reach Newton's threshold, a quotient shorter than the
+/// divisor by the divisor's top, a longer one block by block.
 #[test]
-fn the_bridge_is_taken_where_quotient_and_divisor_both_reach_newtons_threshold_514() {
+fn the_top_rung_is_taken_where_quotient_and_divisor_both_reach_newtons_threshold_514() {
     let t = DIV_NEWTON_THRESHOLD;
-    // `m + n - 1` limbs over `n`: a quotient of at most `m`
-    assert!(waits_for_newton(t + t - 1, t));
-    assert!(!waits_for_newton(t + t - 2, t));
-    assert!(!waits_for_newton(9 * t, t - 1));
-    assert!(!waits_for_newton(t - 1, t));
-    assert!(waits_for_newton(9 * t, 2 * t));
+    let mut draw = Draw(0x514_000c);
+    let mut run = |m: usize, n: usize| {
+        let (a, b) = normalized(&mut draw, m, n);
+        let (mut want, mut left) = (vec![0; m], a.clone());
+        divide_basecase(&mut want, &mut left, &b).unwrap();
+        rungs();
+        let need = div_scratch(m, n).unwrap();
+        let (mut q, mut rest) = (vec![0x5a; m], a);
+        divide_blocks(&mut q, &mut rest, &b, &mut vec![0x5a; need]).unwrap();
+        assert_eq!((&q, &rest), (&want, &left), "{m} by {n}");
+        (rungs(), need)
+    };
+    for n in [t - 1, t, t + 1] {
+        for m in [t - 1, t, t + 1] {
+            let ([.., top], need) = run(m, n);
+            assert_eq!(top > 0, m >= t && n >= t, "{m} by {n}");
+            // no scratch at the top rung: it reserves its own buffers
+            assert_eq!(need == 0, top > 0, "{m} by {n}");
+        }
+    }
+    // far apart: a quotient well under the divisor (a step by the divisor's
+    // top, its division the top rung's), and several blocks from one
+    // reciprocal
+    assert_eq!((run(t + 3, 2 * t + 1).0[2], run(2 * t + 5, t).0[2]), (1, 1));
+}
+
+/// A divide at the top rung reserves no scratch whatever its last block is:
+/// a quotient whose length past a whole number of the divisor's lengths is a
+/// block the recursion would take (at least the recursive threshold, under
+/// Newton's) asks none, the top rung reserving its own buffers, and the
+/// divide is right with none.
+#[test]
+fn a_top_rung_divide_reserves_no_scratch_whatever_its_last_block_514() {
+    let (t, d) = (DIV_NEWTON_THRESHOLD, DIV_DC_THRESHOLD);
+    let mut draw = Draw(0x514_0010);
+    for (m, n) in [(t + d, t), (2 * t - 1, t), (t + 1 + d, t + 1)] {
+        // the last block is one the recursion would ask scratch for
+        assert!((d..t).contains(&(m % n)), "{m} by {n}");
+        assert!(divide_scratch(m % n, n, 0).unwrap() > 0, "{m} by {n}");
+        assert_eq!(div_scratch(m, n), Some(0), "{m} by {n}");
+        let (a, b) = normalized(&mut draw, m, n);
+        let (mut want, mut left) = (vec![0; m], a.clone());
+        divide_basecase(&mut want, &mut left, &b).unwrap();
+        rungs();
+        let (mut q, mut rest) = (vec![0x5a; m], a);
+        divide_blocks(&mut q, &mut rest, &b, &mut []).unwrap();
+        assert_eq!((&q, &rest), (&want, &left), "{m} by {n}");
+        assert!(rungs()[2] > 0, "{m} by {n}: the top rung");
+    }
+}
+
+/// `BigNumber`'s divide and remainder of a quotient and a divisor at Newton's
+/// threshold are this engine's top rung, each call entering it once: a
+/// divide sent across the bridge to `num-bigint` enters no rung here.
+#[test]
+fn a_bignumbers_divide_at_newtons_threshold_enters_the_top_rung_once_514() {
+    let t = DIV_NEWTON_THRESHOLD;
+    let mut draw = Draw(0x514_000e);
+    let a = big_number(&value(false, &draw.limbs(2 * t + 1, Shape::Random)));
+    let b = big_number(&value(false, &draw.limbs(t, Shape::AllOnes)));
+    rungs();
+    let quotient = a.div(&b);
+    assert_eq!(rungs()[2], 1, "the quotient");
+    let rest = a.mod_floor(&b);
+    assert_eq!(rungs()[2], 1, "the remainder");
+    assert_eq!(quotient.mul(&b).add(&rest), a);
+    // one limb short in the divisor: the recursion's, no top rung
+    let short = big_number(&value(false, &draw.limbs(t - 1, Shape::AllOnes)));
+    let _ = (a.div(&short), a.mod_floor(&short));
+    assert_eq!(rungs()[2], 0, "a divisor under the threshold");
 }
 
 #[test]
-fn newtons_threshold_is_16_kib_on_every_limb_width_514() {
-    assert_eq!(DIV_NEWTON_THRESHOLD * LIMB_BYTES, 16 * 1024);
+fn newtons_threshold_is_32_kib_on_every_limb_width_514() {
+    assert_eq!(DIV_NEWTON_THRESHOLD * LIMB_BYTES, 32 * 1024);
 }
 
 /// A block below the recursive threshold is the basecase's and asks no
@@ -490,75 +566,12 @@ fn a_zero_divisor_reaching_the_engine_is_an_err_514() {
 }
 
 // ---------------------------------------------------------------------------
-// The correction
-// ---------------------------------------------------------------------------
-
-fn corrections() -> [[u64; 3]; 2] {
-    CORRECTIONS.with(|c| c.replace([[0; 3]; 2]))
-}
-
-/// The bound is the arithmetic's: the recursion's quotient is wrong by two
-/// on a divisor whose top says least (a lone top bit over ones) under the
-/// largest remainder, by one under none, and a digit by one the same way.
-/// A bound of one fewer answers an `Err` here.
-#[test]
-fn the_correction_reaches_its_bound_and_never_passes_it_514() {
-    let mut draw = Draw(0x514_0009);
-    corrections();
-    let t = DIV_DC_THRESHOLD;
-    for (m, n) in [(t, 2 * t), (t, 2 * t + 3), (2 * t, 4 * t), (3 * t, 6 * t)] {
-        // ones under the top `m` limbs, which are a lone top bit
-        let mut b = vec![Limb::MAX; n - m];
-        b.resize(n - 1, 0);
-        b.push(1 << (Limb::BITS - 1));
-        let mut q = draw.limbs(m, Shape::AllOnes);
-        sub_at(&mut q, &[3]);
-        for (r, want) in [(less_one(&b), 2), (vec![], 1)] {
-            let a = dividend(&q, &b, &r);
-            let (got, rest) = mag_divrem(a, b.clone()).unwrap();
-            assert_eq!(value(false, &got), value(false, &q), "{m} by {n}");
-            assert_eq!(value(false, &rest), value(false, &r), "{m} by {n}");
-            let seen = corrections()[1];
-            assert!(seen[want] >= 1, "{m} by {n}: {seen:?}, not {want}");
-        }
-    }
-    // a digit: the divisor's third limb is what its top two do not say
-    let b = [Limb::MAX, 0, 1 << (Limb::BITS - 1)];
-    let q = [Limb::MAX - 3, Limb::MAX - 3];
-    let (got, _) = mag_divrem(dividend(&q, &b, &less_one(&b)), b.to_vec()).unwrap();
-    assert_eq!(value(false, &got), value(false, &q));
-    let seen = corrections()[0];
-    assert!(seen[1] >= 1 && seen[2] == 0, "{seen:?}");
-}
-
-/// A remainder below zero by `k` divisors takes `k` corrections: `limit` of
-/// them are made, and one more is the engine's refusal.
-#[test]
-fn a_correction_past_the_bound_is_an_err_514() {
-    let b: [Limb; 2] = [5, 1 << (Limb::BITS - 1)];
-    let run = |k: u32, limit: u32| {
-        let (mut q, mut rest) = ([9 as Limb], [0 as Limb; 4]);
-        for _ in 0..k {
-            sub_at(&mut rest, &b);
-        }
-        correct(&mut q, &mut rest, &b, k > 0, limit).map(|()| (q[0], rest))
-    };
-    for limit in [DIGIT_CORRECTION_LIMIT, DIV_CORRECTION_LIMIT] {
-        for k in 0..=limit {
-            assert_eq!(run(k, limit).unwrap(), (9 - k as Limb, [0; 4]));
-        }
-        assert!(run(limit + 1, limit).is_err(), "past {limit}");
-    }
-    assert_eq!((DIGIT_CORRECTION_LIMIT, DIV_CORRECTION_LIMIT), (1, 2));
-}
-
-// ---------------------------------------------------------------------------
 // The scratch, the depth, the buffers, the refusals
 // ---------------------------------------------------------------------------
 
 /// The operands as the recursion takes them: the divisor's top bit set, the
 /// dividend's top limbs below it.
-fn normalized(draw: &mut Draw, m: usize, n: usize) -> (Vec<Limb>, Vec<Limb>) {
+pub(super) fn normalized(draw: &mut Draw, m: usize, n: usize) -> (Vec<Limb>, Vec<Limb>) {
     let mut b = draw.limbs(n, Shape::Random);
     b[n - 1] |= 1 << (Limb::BITS - 1);
     let mut a = draw.limbs(m + n, Shape::Random);
@@ -611,7 +624,8 @@ fn the_divides_buffers_hold_at_most_twice_the_operands_514() {
     let mut worst = (0f64, 0, 0);
     let mut classes = 0;
     let mut n = 1;
-    while n <= 2 * DIV_NEWTON_THRESHOLD {
+    // below Newton's threshold: the top rung's buffers are the peak test's
+    while n < DIV_NEWTON_THRESHOLD {
         for n in [n.max(2) - 1, n, n + 1] {
             for m in quotients(n) {
                 let limbs = m + n - 1 + n;
@@ -664,7 +678,7 @@ fn every_divide_reservation_refused_is_an_err_514() {
     with_engine_ceiling(need * LIMB_BYTES, || {
         assert!(div(spare(&a), b.clone()).is_ok(), "each granted");
     });
-    // past Newton's threshold the bridge's refusal is an `Err` too
+    // at Newton's threshold the top rung's refusal is an `Err` too
     let t = DIV_NEWTON_THRESHOLD;
     let a = value(false, &draw.limbs(2 * t, Shape::Random));
     let b = value(false, &draw.limbs(t, Shape::Random));
@@ -681,6 +695,14 @@ fn every_divide_reservation_refused_is_an_err_514() {
 /// A timing of `reps` runs, in nanoseconds a run.
 fn per_run(time: std::time::Duration, reps: usize) -> f64 {
     time.as_nanos() as f64 / reps as f64
+}
+
+/// The least of seven timings of `reps` runs of `f`, in nanoseconds a run
+/// (`least_time_ratio`'s, beside an empty run).
+pub(super) fn least(reps: usize, mut f: impl FnMut()) -> f64 {
+    use crate::util::growth_tests::least_time_ratio;
+    let (_, time, _) = least_time_ratio(7, || {}, || (0..reps).for_each(|_| f()));
+    per_run(time, reps)
 }
 
 /// One level of the recursion at a quotient of the divisor's length, its two
@@ -770,3 +792,6 @@ fn sweep_514_l5() {
         }
     }
 }
+
+#[path = "div_bounds_tests.rs"]
+mod bounds;

@@ -6,11 +6,13 @@
 //! the `fuzz/corpus/` directories (nothing else; no network, no environment)
 //! and refuses, naming it, a target the matrix does not dispatch, a matrix
 //! entry no `[[bin]]` builds, and a target without a checked-in seed corpus;
-//! and it pins the two targets built without a sanitizer
+//! and it pins the three targets built without a sanitizer
 //! (`fuzz_script_spend_default`, whose legitimate runs under a 128 MiB budget
-//! AddressSanitizer takes past libFuzzer's RSS limit, and
+//! AddressSanitizer takes past libFuzzer's RSS limit,
 //! `fuzz_script_read_in_place`, two evaluations per mode under the node's
-//! 100 MB policy figure, #601 step 3).
+//! 100 MB policy figure, #601 step 3, and `fuzz_number_engine`, whose
+//! operands to three times Newton's threshold AddressSanitizer's accounting
+//! takes past the same limit, #514 step L5).
 //! It also holds that the fuzz job builds from source: no step of it restores
 //! or saves a build cache, since the job needs no saved state between runs.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -119,10 +121,17 @@ fn the_default_mode_spend_target_is_fuzzed_without_a_sanitizer() {
         "the nightly's fuzz matrix builds fuzz_script_read_in_place with `sanitizer: none` \
          (#601 step 3: two evaluations per mode under the node's 100 MB policy figure)"
     );
+    assert!(
+        job.contains(
+            "          - target: fuzz_number_engine\n            features: numbers\n            sanitizer: none\n"
+        ),
+        "the nightly's fuzz matrix builds fuzz_number_engine with `sanitizer: none` \
+         (#514 step L5: ASan's accounting passes libFuzzer's RSS limit on a legitimate run)"
+    );
     assert_eq!(
         job.matches("sanitizer: none\n").count(),
-        2,
-        "two targets alone are built without a sanitizer"
+        3,
+        "three targets alone are built without a sanitizer"
     );
     assert!(
         job.contains("      FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}\n"),

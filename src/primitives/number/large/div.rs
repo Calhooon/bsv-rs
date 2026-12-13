@@ -1,14 +1,14 @@
-//! The divide below Newton's reciprocal (#514, the design's step L5,
+//! The divide (#514, the design's step L5,
 //! `docs/a8/design-514-large-form.md`, section 1.2): a schoolbook basecase
 //! (Knuth, TAOCP vol. 2, 4.3.1, Algorithm D: each quotient digit estimated
-//! from the remainder's top two limbs, refined by the third, corrected) and
+//! from the remainder's top two limbs, refined by the third, corrected),
 //! the recursive division of Burnikel and Ziegler ("Fast recursive
 //! division", 1998; Brent and Zimmermann, *Modern Computer Arithmetic*,
-//! 1.4.3), its products on this engine's multiply (`mul.rs`). A divide
-//! whose quotient and divisor both reach [`DIV_NEWTON_THRESHOLD`] limbs goes
-//! through the bridge to `num-bigint`: the rung it waits for, Newton's
-//! reciprocal and Barrett's quotient, rides the transform of the design's
-//! step L3.
+//! 1.4.3), its products on this engine's multiply (`mul.rs`), and, where
+//! the quotient and the divisor both reach [`DIV_NEWTON_THRESHOLD`] limbs,
+//! Newton's reciprocal and Barrett's quotient over the transform
+//! ([`newton`]). No divide and no remainder of any length leaves the
+//! engine.
 //!
 //! The shape. The divisor is shifted until its top bit is set and the
 //! dividend by as much, each in its own buffer. The quotient is cut into
@@ -18,7 +18,12 @@
 //! `2m` limbs are divided by the divisor's top `m` limbs and the quotient's
 //! product with the rest of the divisor is taken away ([`divide_by_top`]);
 //! where `m = n` the quotient's two halves are computed so, one after the
-//! other. The remainder is left in the dividend's buffer.
+//! other. The remainder is left in the dividend's buffer. From Newton's
+//! threshold the same shape holds with the top rung in the recursion's
+//! place: a quotient at least as long as the divisor is computed block by
+//! block from one reciprocal ([`newton::divide`]), and a shorter one by the
+//! divisor's top as here, its inner division that rung's and its product
+//! the whole ladder's ([`newton::product`]).
 //!
 //! The correction. `divide_by_top`'s quotient `e` is that of the dividend's
 //! top by the divisor's top, so it is at least the true quotient `q` and may
@@ -43,26 +48,62 @@
 //! computed; the scratch's length is computed beforehand by [`div_scratch`],
 //! which follows the recursion, and the recursion only splits that buffer.
 //! Every split is checked: a length the scratch does not hold is an `Err`,
-//! never a panic.
+//! never a panic. The top rung takes no scratch: it reserves its reciprocal
+//! and each product fallibly as it goes ([`newton`]'s docs).
 //!
 //! Depth: each level halves the quotient, and the recursion is entered only
 //! for a quotient below [`DIV_NEWTON_THRESHOLD`] limbs;
 //! [`DIV_DEPTH_LIMIT`] bounds it whatever the lengths, a block past it
-//! computed by the basecase, and a `const` assertion holds the threshold
-//! inside that bound.
+//! computed by the basecase, and a `const` assertion holds the halvings from
+//! that threshold down to the recursive one inside the bound. A digit's
+//! estimate is taken down at most [`ESTIMATE_STEPS`] times, a count the loop
+//! states: no loop of the divide stands on its operands being as the caller
+//! promised.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::mul::{add_at, high, low, mul_scratch, mul_slices, split, sub_at, zeroed, Wide};
-use super::{bridge, mag_cmp, reserve, too_large, with_room, Large, Limb, LIMB_BYTES};
+use super::{mag_cmp, reserve, too_large, with_room, Large, Limb, LIMB_BYTES};
+
+mod newton;
 use std::cmp::Ordering;
 use std::collections::TryReserveError;
 
-/// The limbs the quotient and the divisor both reach where a divide leaves
-/// this file's rungs: through the bridge to `num-bigint` until the Newton
-/// and Barrett rung is built over the transform, which sets this constant by
-/// its own sweep. 16 KiB, the native length where the prototypes' Newton
-/// division passed `num-bigint` (the design, section 1.2).
-pub(in crate::primitives::number) const DIV_NEWTON_THRESHOLD: usize = 16384 / LIMB_BYTES;
+/// The limbs the quotient and the divisor both reach where a divide takes
+/// Newton's reciprocal and Barrett's quotient ([`newton`]) rather than the
+/// recursive division: 32 KiB of each. Set by the sweep of section 3.5
+/// (`docs/a8/sweep-514-l5.md`: the recursive division is the faster at 24
+/// KiB and the slower at 32), provisional: the host was not quiet, and the
+/// sweep ran on 64-bit limbs alone, so a 32-bit target takes the same bytes
+/// until it runs there.
+pub(in crate::primitives::number) const DIV_NEWTON_THRESHOLD: usize = 32768 / LIMB_BYTES;
+
+/// [`DIV_NEWTON_THRESHOLD`] in bytes of magnitude.
+pub(crate) const DIV_NEWTON_THRESHOLD_BYTES: usize = DIV_NEWTON_THRESHOLD * LIMB_BYTES;
+
+/// Whether a quotient of `m` limbs by a divisor of `n` limbs takes the top
+/// rung ([`newton`]): both at least [`DIV_NEWTON_THRESHOLD`]. The one rule
+/// the divide routes by ([`divide_blocks`] for a quotient at least as long as
+/// the divisor; a shorter one reaches the rung through [`divide_by_top`]
+/// exactly when its own length reaches the threshold, the divisor then
+/// longer still), and the one the interpreter's charge of the transform's
+/// tables reads, through [`can_take_top_rung`].
+const fn takes_top_rung(m: usize, n: usize) -> bool {
+    m >= DIV_NEWTON_THRESHOLD && n >= DIV_NEWTON_THRESHOLD
+}
+
+/// Whether a divide of a magnitude of `dividend` bits by one of `divisor`
+/// bits can take the top rung: [`takes_top_rung`] on the divisor's limbs and
+/// the longest quotient [`mag_divrem`] forms from them, the dividend's limbs
+/// and the one its shift may add, less the divisor's. The magnitudes as the
+/// divide reads them, never the length of an encoding: a divisor's zero
+/// padding makes its encoding longer and its quotient no shorter.
+pub(crate) fn can_take_top_rung(dividend: u64, divisor: u64) -> bool {
+    use crate::primitives::saturating_usize;
+    let limb_bits = LIMB_BYTES as u64 * 8;
+    let (a, n) = (dividend.div_ceil(limb_bits), divisor.div_ceil(limb_bits));
+    let m = a.saturating_add(1).saturating_sub(n);
+    takes_top_rung(saturating_usize(m), saturating_usize(n))
+}
 
 /// The limbs of the quotient block and of the divisor from which a divide
 /// takes the recursive form rather than the basecase. Set by the sweep of
@@ -83,8 +124,15 @@ const DIV_CORRECTION_LIMIT: u32 = 2;
 const DIGIT_CORRECTION_LIMIT: u32 = 1;
 
 /// The deepest the recursion goes: past it a block is computed by the
-/// basecase. A bound the code states whatever the lengths.
-const DIV_DEPTH_LIMIT: u32 = 32;
+/// basecase. A bound the code states whatever the lengths, a few levels
+/// past the halvings from Newton's threshold down to the recursive one, and
+/// no further: each level splits in two, so the bound is also the most a
+/// walk of the recursion (the scratch's length, [`div_scratch`]) can cost,
+/// whatever its lengths are taken to be.
+const DIV_DEPTH_LIMIT: u32 = 12;
+
+/// The most steps down a digit's estimate takes ([`estimate`]'s docs).
+const ESTIMATE_STEPS: u32 = 2;
 
 // The rungs' order and the depth bound, held by the compiler: a half of a
 // block at the threshold still holds the two limbs the basecase's divisor
@@ -95,9 +143,14 @@ const _: () = assert!(DIV_DC_THRESHOLD >= 4);
 // `tests/number_div_peak_514.rs` writes its lengths from.
 const _: () = assert!(DIV_DC_THRESHOLD * LIMB_BYTES == 40 * 8);
 const _: () = assert!(DIV_DC_THRESHOLD < DIV_NEWTON_THRESHOLD);
+// Newton's threshold is the same bytes on both limb widths too: the figure
+// the interpreter's charge, the peak file and the fuzz seeds are written
+// from, and the length the unit tests take their longest operands from.
+const _: () = assert!(DIV_NEWTON_THRESHOLD * LIMB_BYTES == 32 * 1024);
+const _: () = assert!(DIV_NEWTON_THRESHOLD_BYTES == 32 * 1024);
 const _: () = assert!(
-    DIV_NEWTON_THRESHOLD.ilog2() + 4 < DIV_DEPTH_LIMIT,
-    "the threshold's depth must sit inside the depth bound"
+    (DIV_NEWTON_THRESHOLD / DIV_DC_THRESHOLD).ilog2() + 4 < DIV_DEPTH_LIMIT,
+    "the halvings from Newton's threshold to the recursive one must sit inside the depth bound"
 );
 
 // How many corrections each step of the basecase (the array's one half) and
@@ -106,14 +159,24 @@ const _: () = assert!(
 #[cfg(test)]
 thread_local! {
     static CORRECTIONS: std::cell::Cell<[[u64; 3]; 2]> = const { std::cell::Cell::new([[0; 3]; 2]) };
+    // The rungs entered on this thread: the basecase, a recursive step by
+    // the divisor's top, the top rung.
+    static RUNGS: std::cell::Cell<[u64; 3]> = const { std::cell::Cell::new([0; 3]) };
+}
+
+/// Counts an entry of rung `at` for the tests.
+#[cfg(test)]
+fn entered(at: usize) {
+    RUNGS.with(|c| {
+        let mut seen = c.get();
+        seen[at] += 1;
+        c.set(seen);
+    });
 }
 
 /// `a / b` truncated toward zero. The caller has refused a zero divisor; one
 /// reaching here is an `Err`, never a panic.
 pub(in crate::primitives::number) fn div(a: Large, b: Large) -> Result<Large, TryReserveError> {
-    if waits_for_newton(a.mag.len(), b.mag.len()) {
-        return bridge::div(a, b);
-    }
     let negative = a.negative != b.negative;
     let (quotient, _) = mag_divrem(a.mag, b.mag)?;
     Ok(Large::from_parts(negative, quotient))
@@ -122,17 +185,8 @@ pub(in crate::primitives::number) fn div(a: Large, b: Large) -> Result<Large, Tr
 /// `a % b`, of the dividend's sign. The caller has refused a zero divisor.
 pub(in crate::primitives::number) fn rem(a: Large, b: Large) -> Result<Large, TryReserveError> {
     let negative = a.negative;
-    if waits_for_newton(a.mag.len(), b.mag.len()) {
-        return bridge::rem(a, b);
-    }
     let (_, remainder) = mag_divrem(a.mag, b.mag)?;
     Ok(Large::from_parts(negative, remainder))
-}
-
-/// Whether the quotient of an `a`-limb by a `b`-limb magnitude and the
-/// divisor both reach [`DIV_NEWTON_THRESHOLD`].
-fn waits_for_newton(a: usize, b: usize) -> bool {
-    b >= DIV_NEWTON_THRESHOLD && a.saturating_sub(b) + 1 >= DIV_NEWTON_THRESHOLD
 }
 
 /// The quotient and the remainder of two magnitudes, computed in their own
@@ -231,6 +285,10 @@ fn div_scratch(m: usize, n: usize) -> Option<usize> {
     if m < n {
         return divide_scratch(m, n, 0);
     }
+    if n >= DIV_NEWTON_THRESHOLD {
+        // the top rung reserves its own buffers
+        return Some(0);
+    }
     Some(divide_scratch(n, n, 0)?.max(divide_scratch(m % n, n, 0)?))
 }
 
@@ -242,13 +300,20 @@ fn divide_scratch(m: usize, n: usize, depth: u32) -> Option<usize> {
     if m < n {
         return by_top_scratch(m, n, depth);
     }
+    if m >= DIV_NEWTON_THRESHOLD {
+        return Some(0);
+    }
     let k = m / 2;
     Some(by_top_scratch(m - k, n, depth)?.max(by_top_scratch(k, n, depth)?))
 }
 
 /// The scratch limbs [`divide_by_top`] uses: the division by the top, or the
-/// product after it (`n` limbs) beside the multiply's own scratch.
+/// product after it (`n` limbs) beside the multiply's own scratch; none for
+/// a quotient at Newton's threshold, whose product is the ladder's.
 fn by_top_scratch(m: usize, n: usize, depth: u32) -> Option<usize> {
+    if m >= DIV_NEWTON_THRESHOLD {
+        return Some(0);
+    }
     let product = mul_scratch(m, n - m, 0)?.checked_add(n)?;
     Some(divide_scratch(m, m, depth + 1)?.max(product))
 }
@@ -272,10 +337,32 @@ fn divide_blocks(
     if q.len().min(n) < DIV_DC_THRESHOLD {
         return divide_basecase(q, a, b);
     }
+    if q.len() >= n && takes_top_rung(q.len(), n) {
+        return newton::divide(q, a, b);
+    }
+    each_block(q, a, n, |block, window| {
+        divide(block, window, b, scratch, 0)
+    })
+}
+
+/// The blocks of a quotient from the top, each with its window of the
+/// dividend: `step(block, window)` for each block of `n` limbs of `q` (the
+/// top one the shorter where `n` does not divide the quotient's length), the
+/// window the dividend's limbs from the block's place, the block's length and
+/// `n` of them, where the step leaves its remainder for the block below.
+fn each_block(
+    q: &mut [Limb],
+    a: &mut [Limb],
+    n: usize,
+    mut step: impl FnMut(&mut [Limb], &mut [Limb]) -> Result<(), TryReserveError>,
+) -> Result<(), TryReserveError> {
+    if n == 0 {
+        return Err(too_large());
+    }
     for (i, block) in q.chunks_mut(n).enumerate().rev() {
         let (_, from) = split(a, i * n)?;
         let (window, _) = split(from, block.len() + n)?;
-        divide(block, window, b, scratch, 0)?;
+        step(block, window)?;
     }
     Ok(())
 }
@@ -293,6 +380,9 @@ fn divide(
     }
     if q.len() < b.len() {
         return divide_by_top(depth, scratch, q, a, b);
+    }
+    if q.len() >= DIV_NEWTON_THRESHOLD {
+        return newton::divide(q, a, b);
     }
     // the quotient's high half, then its low half from what is left
     let half = q.len() / 2;
@@ -313,6 +403,8 @@ fn divide_by_top(
     a: &mut [Limb],
     b: &[Limb],
 ) -> Result<(), TryReserveError> {
+    #[cfg(test)]
+    entered(1);
     let m = q.len();
     let (b0, b1) = b
         .split_at_checked(b.len().saturating_sub(m))
@@ -329,16 +421,24 @@ fn divide_by_top(
         q.fill(Limb::MAX);
         add_at(upper, b1);
     }
-    let (product, rest) = split(scratch, b.len())?;
-    mul_slices(product, q, b0, rest, 0)?;
-    let below = sub_at(a, product);
+    let below = if m >= DIV_NEWTON_THRESHOLD {
+        // the top rung's product, on the whole ladder
+        let product = newton::product(q, b0)?;
+        sub_at(a, &product)
+    } else {
+        let (product, rest) = split(scratch, b.len())?;
+        mul_slices(product, q, b0, rest, 0)?;
+        sub_at(a, product)
+    };
     correct(q, a, b, below, DIV_CORRECTION_LIMIT)
 }
 
 /// Takes an estimated quotient down to the true one: while the remainder is
 /// below zero (`below`, its limbs wrapped), the quotient less one and the
 /// divisor added back. At most `limit` times: a correction past it is the
-/// engine's refusal.
+/// engine's refusal. The corrections still allowed are counted down and the
+/// count refuses at zero, so the loop ends within `limit` turns whatever
+/// remainder it is handed.
 fn correct(
     q: &mut [Limb],
     rest: &mut [Limb],
@@ -346,12 +446,9 @@ fn correct(
     mut below: bool,
     limit: u32,
 ) -> Result<(), TryReserveError> {
-    let mut made = 0;
+    let mut left = limit;
     while below {
-        if made == limit {
-            return Err(too_large());
-        }
-        made += 1;
+        left = left.checked_sub(1).ok_or_else(too_large)?;
         sub_at(q, &[1]);
         // the carry out is the wrapped remainder back at or above zero
         below = !add_at(rest, b);
@@ -359,7 +456,7 @@ fn correct(
     #[cfg(test)]
     CORRECTIONS.with(|c| {
         let mut seen = c.get();
-        seen[limit as usize - 1][made as usize] += 1;
+        seen[limit as usize - 1][(limit - left) as usize] += 1;
         c.set(seen);
     });
     Ok(())
@@ -375,6 +472,8 @@ fn divide_basecase(q: &mut [Limb], a: &mut [Limb], b: &[Limb]) -> Result<(), Try
     let [.., second, first] = *b else {
         return Err(too_large());
     };
+    #[cfg(test)]
+    entered(0);
     for (j, digit) in q.iter_mut().enumerate().rev() {
         let (_, from) = split(a, j)?;
         let (window, _) = split(from, b.len() + 1)?;
@@ -397,7 +496,10 @@ fn divide_basecase(q: &mut [Limb], a: &mut [Limb], b: &[Limb]) -> Result<(), Try
 /// first; its highest at most `first`) and the divisor's top two: the top
 /// two over `first`, taken down while its product with `second` passes what
 /// is left. `first` is at least half a limb's range, so what is left passes
-/// a limb after two steps down and the loop ends.
+/// a limb after [`ESTIMATE_STEPS`] steps down; the loop takes that many and
+/// no more, so a divisor whose top bit is not set (none comes from
+/// [`mag_divrem`]'s shift) cannot keep it turning: its digit is judged by
+/// the correction's bound like any other.
 fn estimate([u2, u1, u0]: [Limb; 3], first: Limb, second: Limb) -> Limb {
     let (mut digit, left) = if u2 < first {
         divide_wide(u2, u1, first)
@@ -409,7 +511,10 @@ fn estimate([u2, u1, u0]: [Limb; 3], first: Limb, second: Limb) -> Limb {
         }
     };
     let mut left = Some(left);
-    while let Some(r) = left {
+    for _ in 0..ESTIMATE_STEPS {
+        let Some(r) = left else {
+            break;
+        };
         let rest = (Wide::from(r) << Limb::BITS) | Wide::from(u0);
         if Wide::from(digit) * Wide::from(second) <= rest {
             break;

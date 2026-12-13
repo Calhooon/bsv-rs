@@ -56,7 +56,9 @@ pub(crate) use large::{with_engine_ceiling, with_engine_grants};
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use large::number_engine_mul_agree_for_test;
-pub(crate) use large::{MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES};
+pub(crate) use large::{
+    can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES, MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES,
+};
 
 /// An engine refusal reaching an operation that cannot return one (the
 /// infallible forms `BigNumber` and the interpreter's `Number` trait keep):
@@ -321,8 +323,8 @@ impl Int {
         self.try_bridged(other, i128::checked_mul, large::mul)
     }
 
-    /// `self / other`, truncated toward zero: the engine's divide below
-    /// Newton's threshold (step L5), the bridge past it. The caller has
+    /// `self / other`, truncated toward zero: the engine's divide at every
+    /// length (step L5). The caller has
     /// refused a zero divisor (`i128::MIN / -1` cannot arise: `i128::MIN` is not small).
     pub(crate) fn try_div(self, other: Self) -> Result<Self, TryReserveError> {
         self.try_bridged(other, i128::checked_div, large::div)
@@ -334,10 +336,9 @@ impl Int {
         self.try_bridged(other, i128::checked_rem, large::rem)
     }
 
-    /// A binary operation with a small form: the small form's where both
-    /// operands are small and its result stays in the small range, else
-    /// `bridged` on the large forms (the engine's multiply, the bridge's
-    /// divide and remainder).
+    /// A binary operation of the large form's engine: the small form's
+    /// where both operands are small and its result stays in the small
+    /// range.
     fn try_bridged(
         self,
         other: Self,

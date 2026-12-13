@@ -282,11 +282,12 @@ fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514()
     {
         let cap: u64 = if limb == 8 { 1_572_864 } else { 786_432 };
         let charge = super::super::num_int::transform_tables;
-        assert_eq!(charge(OP_MUL, &[last_rung, 9_000]), 0);
-        assert_eq!(charge(OP_MUL, &[9_000, last_rung]), 0);
-        assert_eq!(charge(OP_MUL, &[last_rung + 1, last_rung + 1]), cap);
-        assert_eq!(charge(OP_ADD, &[last_rung + 1, last_rung + 1]), 0);
-        assert_eq!(charge(OP_MUL, &[last_rung + 1]), 0);
+        let (last, past, long) = (widest(last_rung), widest(last_rung + 1), widest(9_000));
+        assert_eq!(charge(OP_MUL, &[&last, &long]), 0);
+        assert_eq!(charge(OP_MUL, &[&long, &last]), 0);
+        assert_eq!(charge(OP_MUL, &[&past, &past]), cap);
+        assert_eq!(charge(OP_ADD, &[&past, &past]), 0);
+        assert_eq!(charge(OP_MUL, &[&past]), 0);
     }
 }
 
@@ -734,3 +735,41 @@ fn the_largest_readable_product_is_declined_under_a_512_mib_ceiling() {
 
 #[path = "arithmetic_room_tests_705.rs"]
 mod survivors_705;
+
+/// Under the unstable `a8-numbers` a divide or a remainder that can take the
+/// top rung is charged the transform's tables beside its multiple, one limb
+/// either side of each bound of the engine's rule on the magnitudes (a
+/// divisor of 4,096 limbs, a quotient of as many); a divide that cannot reach
+/// it, and every other opcode, is charged none (#514, the design's step L5).
+/// The figures here are `widest`'s, whose magnitude is one bit under its
+/// bytes'.
+#[cfg(feature = "a8-numbers")]
+#[test]
+fn a_divide_that_can_reach_the_transform_is_charged_its_tables_514() {
+    use crate::primitives::number::{DIV_NEWTON_THRESHOLD_BYTES, NTT_TABLE_BYTES};
+    let (t, limb) = (DIV_NEWTON_THRESHOLD_BYTES, std::mem::size_of::<usize>());
+    let tables = NTT_TABLE_BYTES as u64;
+    let charge = |opcode: u8, lens: &[usize]| {
+        let operands: Vec<Vec<u8>> = lens.iter().map(|&len| widest(len)).collect();
+        let operands: Vec<&[u8]> = operands.iter().map(Vec::as_slice).collect();
+        super::super::num_int::transform_tables(opcode, &operands)
+    };
+    for opcode in [OP_DIV, OP_MOD] {
+        // the divisor's last byte of the limb below the threshold, and one more
+        assert_eq!(charge(opcode, &[4 * t, t - limb]), 0);
+        assert_eq!(charge(opcode, &[4 * t, t - limb + 1]), tables);
+        // the quotient: a dividend of 8,190 limbs and of 8,191 over 4,096
+        assert_eq!(charge(opcode, &[2 * t - 2 * limb, t]), 0);
+        assert_eq!(charge(opcode, &[2 * t - 2 * limb + 1, t]), tables);
+        assert_eq!(charge(opcode, &[2 * t, t]), tables);
+        // a long dividend over a short divisor, and a short quotient
+        assert_eq!(charge(opcode, &[64 * t, t / 2]), 0);
+        assert_eq!(charge(opcode, &[8 * t, 8 * t]), 0);
+    }
+    assert_eq!(charge(OP_ADD, &[4 * t, 2 * t]), 0);
+    assert_eq!(charge(OP_MUL, &[2 * t, t]), tables);
+}
+
+#[cfg(all(test, feature = "a8-numbers"))]
+#[path = "arithmetic_room_tests_514.rs"]
+mod padded_514;

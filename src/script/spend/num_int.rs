@@ -14,6 +14,7 @@ use crate::script::script_num::ScriptNum;
 use std::collections::TryReserveError;
 
 use super::num::{Num, Number};
+use super::reference_read::magnitude_bits;
 use super::Spend;
 use crate::script::evaluation_error::ScriptEvaluationError;
 
@@ -167,25 +168,46 @@ fn truth(holds: bool) -> Int {
     Int::from_i64(i64::from(holds))
 }
 
-/// The transform's twiddle tables, charged once beside a product's multiple
-/// where its shorter operand can reach the transform (#514, the design's
-/// section 2.2: the tables outlive the step, bounded by their own figure
-/// whatever the operands: `NTT_TABLE_BYTES`, the target's). Under the
-/// unstable `a8-numbers` alone, the engine that builds them; the step's
-/// charge (`arithmetic_room.rs`) adds it to its multiple. The cap is charged
-/// whatever the transform's length, so under a caller's `memory_limit` an
-/// `OP_MUL` whose shorter operand reaches the threshold is declined under the
+/// The transform's twiddle tables, charged once beside a step's multiple
+/// where the step can reach the transform (#514, the design's section 2.2:
+/// the tables outlive the step, bounded by their own figure whatever the
+/// operands: `NTT_TABLE_BYTES`, the target's): a product whose shorter
+/// operand can reach the transform's threshold, and a divide or a remainder
+/// that can take the top rung (the design's step L5: the reciprocal's and
+/// Barrett's products ride the transform), judged by the engine's own rule
+/// on the operands' magnitudes as the divide reads them
+/// (`can_take_top_rung`), so a divisor's zero padding, which lengthens its
+/// encoding and not its quotient, is charged what the divide builds. Under
+/// the unstable `a8-numbers` alone, the engine that builds them; the step's
+/// charge (`arithmetic_room.rs`) adds it to its multiple, before any operand
+/// is decoded. The cap is charged whatever the transform's length, so under
+/// a caller's `memory_limit` an `OP_MUL` whose shorter operand reaches the
+/// threshold, or a divide that can take the top rung, is declined under the
 /// flag where the default engine's step fits: a decline, never a verdict.
-pub(super) fn transform_tables(opcode: u8, lens: &[usize]) -> u64 {
-    use crate::primitives::number::{MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES};
+pub(super) fn transform_tables(opcode: u8, operands: &[&[u8]]) -> u64 {
+    use crate::primitives::number::{
+        can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES, MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES,
+    };
     // a magnitude of `len` bytes holds at most `len` over a limb's bytes
     // rounded up limbs, a limb a pointer's width: a product whose shorter
-    // operand is at most the threshold's bytes less a limb's never reaches
-    // the transform
+    // encoding is at most the threshold's bytes less a limb's never reaches
+    // the transform, and its padding only adds to the charge
     let limb = std::mem::size_of::<usize>();
-    let shorter = lens.iter().copied().min().unwrap_or(0);
-    if opcode == OP_MUL && lens.len() == 2 && shorter.saturating_add(limb) > MUL_NTT_THRESHOLD_BYTES
-    {
+    let reaches = match (opcode, operands) {
+        (OP_MUL, &[a, b]) => a.len().min(b.len()).saturating_add(limb) > MUL_NTT_THRESHOLD_BYTES,
+        (OP_DIV | OP_MOD, &[dividend, divisor]) => {
+            // the encodings first, a magnitude no longer than its own: with
+            // the divisor's taken at its longest that can shorten the
+            // quotient no further, operands that cannot hold the rung's
+            // least shape are not read
+            let bits = |len: usize| (len as u64).saturating_mul(8);
+            let least = bits(DIV_NEWTON_THRESHOLD_BYTES);
+            can_take_top_rung(bits(dividend.len()), bits(divisor.len()).min(least))
+                && can_take_top_rung(magnitude_bits(dividend), magnitude_bits(divisor))
+        }
+        _ => false,
+    };
+    if reaches {
         NTT_TABLE_BYTES as u64
     } else {
         0
@@ -212,6 +234,26 @@ mod agree {
     /// unbounded result.
     const SHIFT_COUNT_MAX: u64 = 1 << 16;
 
+    /// The longest value whose decimal text the door compares, in bits (16
+    /// KiB): every result of operands of at most 255 bytes, a shift by
+    /// [`SHIFT_COUNT_MAX`] among them, is under it. The text is quadratic in
+    /// the value's length; past the figure the encodings alone say the two
+    /// values are one, and the engine's text has its own tests
+    /// (`src/primitives/number/large_tests.rs`).
+    pub(super) const DECIMAL_BITS_MAX: u64 = 1 << 17;
+
+    const _: () = assert!(SHIFT_COUNT_MAX + 255 * 8 <= DECIMAL_BITS_MAX);
+
+    /// `text()` for a value of at most [`DECIMAL_BITS_MAX`] bits, the empty
+    /// text for a longer one.
+    pub(super) fn decimal_within(bits: u64, text: impl FnOnce() -> String) -> String {
+        if bits <= DECIMAL_BITS_MAX {
+            text()
+        } else {
+            String::new()
+        }
+    }
+
     /// Runs operation `op` (taken modulo 11: add, sub, mul, div, rem, neg, abs,
     /// left shift, right shift toward zero, compare, read alone) on the script
     /// numbers `a` and `b` through both engines, `require_minimal` the read's
@@ -220,9 +262,9 @@ mod agree {
     /// agrees, the read's refusal in its words as `Ok(Err(..))` where both refuse
     /// alike, and `Err` naming the first difference: the encoding, the
     /// fallible encoding, the bit length, the byte length, the bits, the sign,
-    /// the zero test, `to_i64`, `to_u64`, the decimal text, the form, a
-    /// refusal's words or the ordering. NO PART OF THE API: the repository's own
-    /// tests and fuzz crate alone.
+    /// the zero test, `to_i64`, `to_u64`, the decimal text (of a value to
+    /// [`DECIMAL_BITS_MAX`] bits), the form, a refusal's words or the ordering.
+    /// NO PART OF THE API: the repository's own tests and fuzz crate alone.
     #[doc(hidden)]
     pub fn number_engine_agree_for_test(
         op: u8,
@@ -330,7 +372,7 @@ mod agree {
                 zero: v.is_zero(),
                 to_i64: v.to_i64(),
                 to_u64: v.to_u64(),
-                decimal: v.to_string(),
+                decimal: decimal_within(bits, || v.to_string()),
                 // the canonical rule: small exactly when the magnitude is below 2^127
                 small: bits <= 127,
             }
@@ -348,7 +390,7 @@ mod agree {
                 zero: y.is_zero(),
                 to_i64: y.to_i64(),
                 to_u64: y.to_u64(),
-                decimal: y.to_dec_string(),
+                decimal: decimal_within(Number::bits(y), || y.to_dec_string()),
                 small: y.is_small(),
             }
         }
@@ -408,6 +450,32 @@ mod agree {
             let int = Readings::of_int(&Num::from_i64(5));
             assert_eq!(compare(&today, &int), Ok(()));
             (today, int)
+        }
+
+        // The decimal text is compared to the door's figure and no further:
+        // a value of exactly that many bits has its text on both sides, one
+        // bit more has none on either, and its bytes still decide.
+        #[test]
+        fn the_decimal_text_is_compared_to_its_bound_and_no_further_514() {
+            use super::{decimal_within, Number, DECIMAL_BITS_MAX};
+            let seven = || String::from("7");
+            assert_eq!(DECIMAL_BITS_MAX, 16 * 1024 * 8);
+            assert_eq!(decimal_within(DECIMAL_BITS_MAX, seven), "7");
+            assert_eq!(decimal_within(DECIMAL_BITS_MAX + 1, seven), "");
+            assert_eq!(decimal_within(0, seven), "7");
+            for (bits, has_text) in [(DECIMAL_BITS_MAX, true), (DECIMAL_BITS_MAX + 1, false)] {
+                let value = (BigInt::from(1) << bits) - 1;
+                let today = Readings::of_big(&value);
+                let int =
+                    Readings::of_int(&Num::decode(&script_bytes_of_big(&value), true).unwrap());
+                assert_eq!(today.bits, bits);
+                assert_eq!(compare(&today, &int), Ok(()));
+                assert_eq!(
+                    (today.decimal.is_empty(), int.decimal.is_empty()),
+                    (!has_text, !has_text)
+                );
+                assert_eq!(today.encoding, int.encoding);
+            }
         }
 
         /// The two sides agree but for the one reading `change` moves on the `Int`
