@@ -176,10 +176,12 @@ async fn the_policies_a_service_holds_read_as_before() {
         (json!({"miningFee": {"satoshis": 1}}), 1000),
         (json!({"miningFee": {"bytes": 1000}}), 1),
         (json!({"miningFee": {"satoshis": 0, "bytes": 1000}}), 0),
-        (json!({"miningFee": {"satoshis": 1, "bytes": 2000}}), 0),
+        // a policy above zero and below one satoshi a kilobyte: the whole
+        // rate reported is rounded up, so it is 1 where it was 0
+        (json!({"miningFee": {"satoshis": 1, "bytes": 2000}}), 1),
         (
             json!({"miningFee": {"satoshis": 1, "bytes": 1_000_000_000u64}}),
-            0,
+            1,
         ),
     ] {
         let (answer, held) = refresh_after_500(body.clone()).await;
@@ -231,10 +233,33 @@ impl Respond for HonestPolicies {
     }
 }
 
+/// The policy an honest body states, an absent member read as 1.
+fn stated(body: &Value) -> (u64, u64) {
+    let fee = body
+        .get("miningFee")
+        .or_else(|| body["policy"].get("miningFee"))
+        .expect("an honest body holds a mining fee");
+    let member = |name: &str| fee.get(name).and_then(Value::as_u64).unwrap_or(1);
+    (member("satoshis"), member("bytes"))
+}
+
 /// The differential: 20,000 honest policies through `refresh` (one model,
 /// so one pooled connection), and 20,000 honest rates through the fee model
 /// on transactions of random size; the answers' digest equals the one the
-/// code before this change gives.
+/// code before this change gives, but for one answer since the fee at a rate
+/// of zero is zero: of the 20,000 rates one is 0 (draw 8097, 376 bytes),
+/// whose fee was 1 and is 0. Every other answer is the one it was: the
+/// digest until then, `62d87256...52f914`, is this transcript's with that
+/// one answer `Ok(1)`.
+///
+/// Since `refresh` hands out the policy's rate rounded up (the least whole
+/// rate that pays the policy at every size, where it rounded down), each
+/// policy that is not a whole number of satoshis a kilobyte answers one
+/// more than it did: 18,956 of the 20,000, 1,815 of them above zero and
+/// below one satoshi a kilobyte, which answered 0 and answer 1. Each answer
+/// is held to the policy rounded up in this file's integers, and the
+/// transcript with every answer rounded down instead gives the digest held
+/// until then, `ccf6384f...c1286b`: nothing but the rounding moved.
 #[tokio::test]
 async fn twenty_thousand_honest_policies_and_fees_answer_as_before() {
     const N: u64 = 20_000;
@@ -247,10 +272,26 @@ async fn twenty_thousand_honest_policies_and_fees_answer_as_before() {
     let model = LivePolicy::with_url(&format!("{}/v1/policy", server.uri()))
         .expect("a policy URL with a host");
     let mut transcript = String::new();
+    let mut rounded_down = String::new();
+    let (mut moved, mut below_one) = (0u64, 0u64);
     for i in 0..N {
         let answer = model.refresh().await;
+        let (satoshis, bytes) = stated(&honest_body(i));
+        let (floor, ceiling) = (satoshis * 1000 / bytes, (satoshis * 1000).div_ceil(bytes));
+        assert_eq!(answer, Ok(ceiling), "policy {i}: {satoshis} for {bytes}");
+        if ceiling != floor {
+            moved += 1;
+            below_one += u64::from(floor == 0);
+        }
         transcript.push_str(&format!("{i}:{answer:?};"));
+        rounded_down.push_str(&format!("{i}:{:?};", Ok::<u64, Error>(floor)));
     }
+    assert_eq!(
+        (moved, below_one),
+        (18_956, 1_815),
+        "the answers the rounding moved"
+    );
+    let mut fees = String::new();
     let mut rng = Rng(0x0123_4567_89ab_cdef);
     for i in 0..N {
         let mut tx = Transaction::new();
@@ -264,11 +305,16 @@ async fn twenty_thousand_honest_policies_and_fees_answer_as_before() {
         }
         let rate = rng.below(1_000_001);
         let answer = SatoshisPerKilobyte::new(rate).compute_fee(&tx);
-        transcript.push_str(&format!("f{i}:{answer:?};"));
+        fees.push_str(&format!("f{i}:{answer:?};"));
     }
     assert_eq!(
-        to_hex(&sha256(transcript.as_bytes())),
-        "62d87256d5d4da3fc2de8694a391a89f274954862415d01c57a987183552f914",
+        to_hex(&sha256(format!("{rounded_down}{fees}").as_bytes())),
+        "ccf6384f284eeee9583b0c496a4fed7f966bd5c9a05f8318ac5231c0a4c1286b",
+        "an honest policy or fee answers otherwise than before, the rounding aside"
+    );
+    assert_eq!(
+        to_hex(&sha256(format!("{transcript}{fees}").as_bytes())),
+        "44030db14b1edcb56afc85bc4dd8ea2ccdf0558b9ee635c1c0de28e52622e05c",
         "an honest policy or fee answers otherwise than before"
     );
 }

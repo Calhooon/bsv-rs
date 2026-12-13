@@ -87,7 +87,7 @@ const SLACK: usize = 32 * 1024;
 const LARGER: &[(&str, usize, &str)] = &[
     (
         DIVERGENCES,
-        402_783 + 8_192,
+        412_099 + 8_192,
         "the list of every stated cross-SDK divergence, one row a matter",
     ),
     (
