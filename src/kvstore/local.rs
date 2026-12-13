@@ -379,6 +379,10 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// as a token of the store, whose value does not decrypt, or whose value is
     /// not UTF-8 text of 1 byte to 1 MiB (the rule the single-key read holds), is
     /// left out, never an error.
+    ///
+    /// The query's `skip` is the wallet's listing offset; a skip above
+    /// `i32::MAX` is sent as `i32::MAX`, so it still skips past every output,
+    /// never a negative offset that the wallet reads as newest-first.
     pub async fn list(&self, query: Option<KVStoreQuery>) -> Result<Vec<KVStoreEntry>> {
         self.list_entries(query.unwrap_or_default()).await
     }
