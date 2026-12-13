@@ -143,28 +143,18 @@ pub fn validate_integer_u32(
     min: Option<u32>,
     max: Option<u32>,
 ) -> Result<u32> {
-    let value = match value {
-        Some(v) => v,
-        None => default.ok_or_else(|| {
-            Error::WalletError(format!("Invalid {name}: a valid integer is required"))
-        })?,
-    };
-
-    if let Some(min_val) = min {
-        if value < min_val {
-            return Err(Error::WalletError(format!(
-                "Invalid {name}: must be at least {min_val}"
-            )));
-        }
-    }
-    if let Some(max_val) = max {
-        if value > max_val {
-            return Err(Error::WalletError(format!(
-                "Invalid {name}: must be no more than {max_val}"
-            )));
-        }
-    }
-    Ok(value)
+    // The i64 check, whose words print a u32 bound as the u32 prints, and
+    // whose answer is the value or the default, both u32s.
+    let value = validate_integer(
+        value.map(i64::from),
+        name,
+        default.map(i64::from),
+        min.map(i64::from),
+        max.map(i64::from),
+    )?;
+    u32::try_from(value).map_err(|_| {
+        Error::WalletError(format!("Invalid {name}: must be no more than {}", u32::MAX))
+    })
 }
 
 /// Validates a non-negative integer (zero allowed).
@@ -788,3 +778,7 @@ mod tests {
         assert!(!is_hex_string("ghijkl")); // Invalid chars
     }
 }
+
+#[cfg(test)]
+#[path = "validation/integer_1328_tests.rs"]
+mod integer_1328_tests;

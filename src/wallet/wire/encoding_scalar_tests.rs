@@ -448,4 +448,108 @@ mod tests {
         let read = reader.read_sign_action_spends().unwrap();
         assert!(read.is_empty());
     }
+
+    /// Every answer and refusal of the string, string map and protocol ID
+    /// readers, and where each leaves the cursor, over the writer's bytes for
+    /// each value, every prefix of them, and the bytes a peer may send instead
+    /// (a name that is not UTF-8, a level other than 0, 1, 2 or 255, a count
+    /// past the bytes left), one line a reading.
+    fn string_and_protocol_readers_transcript() -> String {
+        let mut map = SeededIndexMap::<String, String>::default();
+        map.insert("k\u{e9}".to_string(), "v".to_string());
+        map.insert("a".to_string(), String::new());
+        map.insert("k\u{e9}".to_string(), "later".to_string());
+        let protocol = Protocol::new(SecurityLevel::Counterparty, "wire tests");
+        let mut inputs: Vec<Vec<u8>> = Vec::new();
+        for value in [Some("ab\u{e9}"), Some(""), None] {
+            let mut writer = WireWriter::new();
+            writer.write_optional_string(value);
+            inputs.push(writer.as_bytes().to_vec());
+        }
+        let mut writer = WireWriter::new();
+        writer.write_string_map(&map);
+        inputs.push(writer.as_bytes().to_vec());
+        for value in [Some(&protocol), None] {
+            let mut writer = WireWriter::new();
+            writer.write_optional_protocol_id(value);
+            inputs.push(writer.as_bytes().to_vec());
+        }
+        let mut writer = WireWriter::new();
+        writer.write_protocol_id(&protocol);
+        inputs.push(writer.as_bytes().to_vec());
+        inputs.push(vec![0x02, 0xff, 0xfe]);
+        inputs.push(vec![0x01, 0x01, 0x80]);
+        inputs.push(vec![0x07, 0x00]);
+        inputs.push(vec![0xff, 0x02, 0xff, 0xfe]);
+        inputs.push(vec![0xfd, 0xff, 0xff, 0x00]);
+        let mut writer = WireWriter::new();
+        writer.write_var_int(NIL_SENTINEL);
+        inputs.push(writer.as_bytes().to_vec());
+        let mut lines = String::new();
+        for input in &inputs {
+            for end in 0..=input.len() {
+                let bytes = &input[..end];
+                let mut reader = WireReader::new(bytes);
+                let answer = format!("{:?}", reader.read_string());
+                lines.push_str(&format!(
+                    "{bytes:02x?} string {answer} rest {}\n",
+                    reader.remaining()
+                ));
+                let mut reader = WireReader::new(bytes);
+                let answer = format!("{:?}", reader.read_optional_string());
+                lines.push_str(&format!(
+                    "{bytes:02x?} optional string {answer} rest {}\n",
+                    reader.remaining()
+                ));
+                let mut reader = WireReader::new(bytes);
+                let answer = format!("{:?}", reader.read_string_map());
+                lines.push_str(&format!(
+                    "{bytes:02x?} map {answer} rest {}\n",
+                    reader.remaining()
+                ));
+                let mut reader = WireReader::new(bytes);
+                let answer = format!("{:?}", reader.read_optional_string_map());
+                lines.push_str(&format!(
+                    "{bytes:02x?} optional map {answer} rest {}\n",
+                    reader.remaining()
+                ));
+                let mut reader = WireReader::new(bytes);
+                let answer = format!("{:?}", reader.read_protocol_id());
+                lines.push_str(&format!(
+                    "{bytes:02x?} protocol {answer} rest {}\n",
+                    reader.remaining()
+                ));
+                let mut reader = WireReader::new(bytes);
+                let answer = format!("{:?}", reader.read_optional_protocol_id());
+                lines.push_str(&format!(
+                    "{bytes:02x?} optional protocol {answer} rest {}\n",
+                    reader.remaining()
+                ));
+            }
+        }
+        lines
+    }
+
+    /// #1328: the string, string map and protocol ID readers, each written
+    /// once, give the answer, the refusal in its words and the cursor that
+    /// the readers before the change gave, for every input of the transcript
+    /// (its digest pinned on the code before the change).
+    #[test]
+    fn the_string_map_and_protocol_readers_answer_as_before_1328() {
+        let transcript = string_and_protocol_readers_transcript();
+        let digest = to_hex(&crate::primitives::sha256(transcript.as_bytes()));
+        assert_eq!(
+            digest, "fe47b9ec4a7a73e3b984ebe0570fb423f5f1c683a234dc70ad40cdb7201160f1",
+            "{transcript}"
+        );
+        for (bytes, words) in [
+            (&[0x02, 0xff, 0xfe][..], "invalid UTF-8"),
+            (
+                &[0x07, 0x00][..],
+                "Invalid security level: expected 0, 1, or 2, received 7",
+            ),
+        ] {
+            assert!(transcript.lines().any(|line| line.starts_with(&format!("{bytes:02x?} ")) && line.contains(words)), "{words}");
+        }
+    }
 }

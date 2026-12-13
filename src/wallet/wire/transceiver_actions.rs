@@ -7,6 +7,7 @@ use super::transceiver::frame_error;
 use super::{WalletCall, WalletWire, WalletWireTransceiver};
 use crate::primitives::bounded_capacity;
 use crate::primitives::{from_base64, from_hex};
+use crate::transaction::Txid;
 use crate::wallet::{
     AbortActionArgs, AbortActionResult, CreateActionArgs, CreateActionResult,
     InternalizeActionArgs, InternalizeActionResult, ListActionsArgs, ListActionsResult,
@@ -109,14 +110,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             writer.write_optional_bool(options.return_txid_only);
             writer.write_optional_bool(options.no_send);
 
-            if let Some(txids) = &options.send_with {
-                writer.write_var_int(txids.len() as u64);
-                for txid in txids {
-                    writer.write_txid(txid);
-                }
-            } else {
-                writer.write_var_int(u64::MAX);
-            }
+            write_optional_txids(&mut writer, options.send_with.as_deref());
         } else {
             writer.write_i8(0);
         }
@@ -471,14 +465,7 @@ fn write_create_action_options(writer: &mut WireWriter, args: &CreateActionArgs)
         }
 
         // Known txids
-        if let Some(txids) = &options.known_txids {
-            writer.write_var_int(txids.len() as u64);
-            for txid in txids {
-                writer.write_txid(txid);
-            }
-        } else {
-            writer.write_var_int(u64::MAX);
-        }
+        write_optional_txids(writer, options.known_txids.as_deref());
 
         writer.write_optional_bool(options.return_txid_only);
         writer.write_optional_bool(options.no_send);
@@ -494,18 +481,24 @@ fn write_create_action_options(writer: &mut WireWriter, args: &CreateActionArgs)
         }
 
         // Send with
-        if let Some(txids) = &options.send_with {
-            writer.write_var_int(txids.len() as u64);
-            for txid in txids {
-                writer.write_txid(txid);
-            }
-        } else {
-            writer.write_var_int(u64::MAX);
-        }
+        write_optional_txids(writer, options.send_with.as_deref());
 
         writer.write_optional_bool(options.randomize_outputs);
     } else {
         writer.write_i8(0); // Options not present
+    }
+}
+
+/// Writes an optional list of txids: its count then each txid, or the
+/// absent count (`VarInt(MaxUint64)`) for none.
+fn write_optional_txids(writer: &mut WireWriter, txids: Option<&[Txid]>) {
+    if let Some(txids) = txids {
+        writer.write_var_int(txids.len() as u64);
+        for txid in txids {
+            writer.write_txid(txid);
+        }
+    } else {
+        writer.write_var_int(u64::MAX);
     }
 }
 
@@ -552,3 +545,7 @@ fn read_signable_transaction(
     };
     Ok(signable_transaction)
 }
+
+#[cfg(test)]
+#[path = "transceiver_actions_1328_tests.rs"]
+mod options_1328_tests;
