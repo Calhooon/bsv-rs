@@ -32,9 +32,11 @@ before you change the crate.
    apostrophe: reword it. A name is the hardest text to change once
    it has landed.
 4. **Main's protection requires six checks**: `Test Suite (ubuntu-latest, stable)`, `lint`,
-   `checks`, `dependents`, `semver` and `sibling-judge`, on a branch that is up to date
-   with `main`. `sibling-judge` refuses a head that is behind `main`; on a pull request
-   that is expected, and the rebase before landing answers it. It is a required check,
+   `checks`, `dependents`, `semver` and `sibling-judge`, and every landing goes through
+   main's merge queue, which runs them again on the group's head, the very tree that
+   merges (`RELEASING.md` step 25; the judge's sweep verifies the queue's ruleset).
+   `sibling-judge` refuses a head that is behind `main` at the moment it is judged; the
+   rebase answers it. It is a required check,
    never an optional one. What each event runs is the root guide's rule 7; the two
    checks a machine cannot run here are named by `tools/gates/run --list`.
 

@@ -30,7 +30,14 @@ not the line's tip (a `NOT JUDGED` failure, never a success and never silence).
           file, `no` exactly where `report` would post nothing, `yes` when a read fails.
   sweep   for every open pull request owed a check (into the line): its head, its newest stage R run, whether a
           verdict of the App stands on it (a `NOT JUDGED` failure is none), or a judge of it is
-          running, and the act for each gap; then the key's environment, read back.
+          running, and the act for each gap; then what the judge's soundness rests on, read by GETs:
+          main's merge queue ruleset verified field by field (active; on main by an exact form,
+          no pattern: an include of `refs/heads/main`, `~ALL`, or `~DEFAULT_BRANCH` with the
+          repository's default branch read as main, and no exclude; the queue's rebase method
+          and all-green grouping; the classic protection's checks with their app ids; no bypass
+          actor; a difference is a refusal naming the field, and the exit status 1), the classic
+          flag `strict` reported and no longer asked; then the key's environment, read back.
+          `--record <file>` writes the repository, ruleset and protection answers read (a fixture).
 
 A group of `main`'s merge queue (event `merge_group`) is judged as a pull request is: its stage R
 run is the run of the group's head, the pull request is the one its branch names (read by its
@@ -47,7 +54,8 @@ judged, never on the run that called.
   pack    zip a raw tree's allowlisted files, as stage R's upload would.
 
 Exit status: 0 whenever a verdict was reached and written or posted, whatever the verdict, or
-nothing was posted on purpose; 1 when `report` could not report, or a usage error.
+nothing was posted on purpose; 1 when `report` could not report, when `sweep` could not read or
+refused main's merge queue ruleset (`merge queue of main: REFUSED: ...`), or a usage error.
 """
 
 import argparse
@@ -1355,6 +1363,172 @@ def environment_line(gh, repository):
     return f"{head}: can_admins_bypass {bypass}; deployment branches: {branches}{note}"
 
 
+# What the judge's soundness rests on (RELEASING.md step 25): main's merge queue ruleset. A green
+# check is on the tree it judged; the queue builds every landing on the tip, the judge judges the
+# group's head (event `merge_group`) and the queue fast-forwards main to that commit, so the tree
+# that lands is the tree judged. That holds while the ruleset is active on main, requires the queue
+# with the rebase method (a group is its pull request's commits each on one parent, as the judge
+# reads it) and all-green grouping (every entry's own group green), requires the classic
+# protection's contexts with their app ids, and lets no actor bypass it. The classic flag
+# `strict` (a head must hold the tip to merge) is read back and reported, never asked.
+QUEUE_METHOD = "REBASE"
+QUEUE_GROUPING = "ALLGREEN"
+
+
+class Recorder:
+    """A GitHub whose answers to reads are kept by path, so the sweep can write the ground it read
+    (`sweep --record`): a test's fixture made from the GETs themselves, never typed."""
+
+    def __init__(self, gh):
+        self.gh = gh
+        self.answers = {}
+
+    def get(self, path):
+        answer = self.gh.get(path)
+        self.answers[path] = answer
+        return answer
+
+
+def reach(ruleset, line, default_branch):
+    """Which exact form of the ruleset's ref condition puts refs/heads/<line> in its reach, or None
+    with the reason. No pattern is matched: GitHub matches a pattern as `File::FNM_PATHNAME` does
+    (its `*` does not cross `/`), and this sweep verifies no matcher of its own against it. The
+    reach is read only when the include list holds `refs/heads/<line>` exactly, `~ALL`, or
+    `~DEFAULT_BRANCH` with the repository's default branch read as <line>, and the exclude list is
+    empty; anything else is a refusal naming the field. Gives (form, None) or (None, reason)."""
+    ref = f"refs/heads/{line}"
+    conditions = ruleset.get("conditions")
+    names = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    if not isinstance(names, dict):
+        return None, "conditions.ref_name not read"
+    include, exclude = names.get("include"), names.get("exclude")
+    if not isinstance(include, list) or not isinstance(exclude, list):
+        return None, "conditions.ref_name.include or .exclude not read"
+    if exclude:
+        return None, (f"conditions.ref_name.exclude {clean(repr(exclude), 200)}: the sweep cannot verify the "
+                      f"ruleset's reach (it verifies an empty exclude list alone)")
+    if ref in include:
+        return ref, None
+    if "~ALL" in include:
+        return "~ALL", None
+    if "~DEFAULT_BRANCH" in include:
+        if default_branch == line:
+            return f"~DEFAULT_BRANCH (the default branch read as {line})", None
+        read = "not read" if default_branch is None else f"read as {clean(repr(default_branch), 100)}"
+        return None, (f"conditions.ref_name.include ~DEFAULT_BRANCH: the default branch {read}, so the sweep "
+                      f"cannot verify the ruleset's reach of {ref}")
+    return None, (f"conditions.ref_name.include {clean(repr(include), 200)}: the sweep cannot verify the "
+                  f"ruleset's reach of {ref} (it reads {ref}, ~ALL or ~DEFAULT_BRANCH alone, no pattern)")
+
+
+def checks_of(entries, key):
+    """A list of required checks as a set of (context, app id); None when it does not read."""
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        return None
+    return {(e.get("context"), e.get(key)) for e in entries}
+
+
+def queue_refusals(ruleset, classic, app_id, line, default_branch=None):
+    """The fields of one merge queue ruleset that differ from what the judge's soundness needs,
+    each a phrase naming the field, and the form of its reach read: (wrong, form), `wrong` empty
+    when the ruleset holds."""
+    wrong = []
+    if ruleset.get("target") != "branch":
+        wrong.append(f"target {clean(repr(ruleset.get('target')), 40)} (must be 'branch')")
+    if ruleset.get("enforcement") != "active":
+        wrong.append(f"enforcement {clean(repr(ruleset.get('enforcement')), 40)} (must be 'active')")
+    form, unread = reach(ruleset, line, default_branch)
+    if unread is not None:
+        wrong.append(unread)
+    rules = [r for r in ruleset.get("rules") or [] if isinstance(r, dict)]
+    queue = next((r.get("parameters") or {} for r in rules if r.get("type") == "merge_queue"), None)
+    if queue is None:
+        wrong.append("no merge_queue rule")
+    else:
+        if queue.get("merge_method") != QUEUE_METHOD:
+            wrong.append(f"merge_queue.merge_method {clean(repr(queue.get('merge_method')), 40)} (must be {QUEUE_METHOD!r})")
+        if queue.get("grouping_strategy") != QUEUE_GROUPING:
+            wrong.append(f"merge_queue.grouping_strategy {clean(repr(queue.get('grouping_strategy')), 40)} "
+                         f"(must be {QUEUE_GROUPING!r})")
+    status = next((r.get("parameters") or {} for r in rules if r.get("type") == "required_status_checks"), None)
+    found = checks_of(status.get("required_status_checks"), "integration_id") if status is not None else None
+    if found is None:
+        wrong.append("no required_status_checks rule that reads")
+    else:
+        if (CHECK_NAME, app_id) not in found:
+            wrong.append(f"required_status_checks lacks {{{CHECK_NAME}, {app_id}}}")
+        if classic is not None and found != classic:
+            missing = sorted(f"{c}@{i}" for c, i in classic - found)
+            extra = sorted(f"{c}@{i}" for c, i in found - classic)
+            wrong.append("required_status_checks differ from the classic protection's"
+                         + (f": missing {clean(', '.join(missing), 300)}" if missing else "")
+                         + (f"; not in the classic protection {clean(', '.join(extra), 300)}" if extra else ""))
+    bypass = ruleset.get("bypass_actors")
+    if not isinstance(bypass, list):
+        wrong.append("bypass_actors not read")
+    elif bypass:
+        actors = ", ".join(f"{clean(a.get('actor_type'), 40)} {clean(a.get('actor_id'), 20)}" for a in bypass if isinstance(a, dict))
+        wrong.append(f"bypass_actors {clean(actors, 200) or len(bypass)} (must be none)")
+    return wrong, form
+
+
+def ground_lines(gh, repository, app_id, line=MAIN):
+    """What the judge's soundness rests on, read by GETs: (lines, holds). The classic protection's
+    `strict` is reported; the merge queue ruleset on the line is verified field by field, and any
+    difference is a refusal naming the field. A read that fails is a refusal too."""
+    out = []
+    classic = None
+    try:
+        protection = gh.get(f"repos/{repository}/branches/{line}/protection/required_status_checks")
+        if not isinstance(protection, dict):
+            raise GitHubError(0, "the answer is no object")
+        classic = checks_of(protection.get("checks"), "app_id")
+        strict = protection.get("strict")
+        strict = str(strict).lower() if isinstance(strict, bool) else "not read"
+        out.append(f"classic protection of {line}: strict {strict} (reported; the judge's soundness rests on "
+                   "the merge queue ruleset, not on this flag)")
+    except GitHubError as error:
+        out.append(f"classic protection of {line}: not read ({clean(error, LINE_LIMIT)})")
+    head = f"merge queue of {line}"
+    try:
+        # the default branch, read for a ruleset whose reach is `~DEFAULT_BRANCH` (None when it does not read)
+        found = gh.get(f"repos/{repository}")
+        default_branch = found.get("default_branch") if isinstance(found, dict) else None
+    except GitHubError:
+        default_branch = None
+    if classic is None:
+        return out + [f"{head}: REFUSED: the classic protection's required checks do not read, so the "
+                      "ruleset's cannot be compared with them"], False
+    try:
+        listed = gh.get(f"repos/{repository}/rulesets?per_page=100")
+        if not isinstance(listed, list):
+            raise GitHubError(0, "the answer is no list")
+        candidates = []
+        for entry in listed:
+            if not isinstance(entry, dict) or entry.get("target") != "branch" or type(entry.get("id")) is not int:  # pylint: disable=unidiomatic-typecheck
+                continue
+            ruleset = gh.get(f"repos/{repository}/rulesets/{entry['id']}")
+            if not isinstance(ruleset, dict):
+                raise GitHubError(0, f"ruleset {entry['id']}: the answer is no object")
+            if any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in ruleset.get("rules") or []):
+                candidates.append(ruleset)
+    except GitHubError as error:
+        return out + [f"{head}: REFUSED: the rulesets do not read ({clean(error, LINE_LIMIT)})"], False
+    if not candidates:
+        return out + [f"{head}: REFUSED: absent (no ruleset of {repository} requires a merge queue)"], False
+    judged = [(r, *queue_refusals(r, classic, app_id, line, default_branch)) for r in candidates]
+    for ruleset, wrong, form in judged:
+        if not wrong:
+            out.append(f"{head}: holds: ruleset {ruleset.get('id')} {clean(repr(ruleset.get('name')), 100)} active on "
+                       f"refs/heads/{line} by its include {form}, {QUEUE_METHOD} {QUEUE_GROUPING}, the classic protection's {len(classic)} "
+                       "checks, no bypass actor: the judge's soundness rests on it")
+            return out, True
+    for ruleset, wrong, _ in judged:
+        out.append(f"{head}: REFUSED: ruleset {ruleset.get('id')} {clean(repr(ruleset.get('name')), 100)}: "
+                   + "; ".join(wrong))
+    return out, False
+
+
 def judging(gh, repository):
     """The titles of the trampoline's runs not yet completed (queued, waiting or in progress):
     `sibling-judge <head>` for an event's judgement, `sibling-judge of run <id>` for a re-judge
@@ -1427,8 +1601,18 @@ def command_sweep(args, gh=None):
     except GitHubError as error:
         print(f"sibling_judge: the sweep could not read ({error})", file=sys.stderr)
         return 1
+    recorder = Recorder(gh)
+    lines, holds = ground_lines(recorder, repository, args.app_id)
+    for line in lines:
+        print(line)
+    if args.record:
+        try:
+            Path(args.record).write_text(json.dumps(recorder.answers, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        except OSError as error:
+            print(f"sibling_judge: the record could not be written ({type(error).__name__})", file=sys.stderr)
+            return 1
     print(environment_line(gh, repository))
-    return 0
+    return 0 if holds else 1
 
 
 def parser():
@@ -1470,6 +1654,8 @@ def parser():
     s = sub.add_parser("sweep", help="every open pull request owed a check (into the line) and the act for each gap")
     s.add_argument("--repository", default="Calhooon/bsv-rs")
     s.add_argument("--app-id", type=int, required=True)
+    s.add_argument("--record", help="write the GET answers of the repository, ruleset and protection reads to this file "
+                                    "(a test's fixture, made by the script from the reads)")
     m = sub.add_parser("members", help="the artifact's allowlist")
     m.add_argument("--required", action="store_true")
     p = sub.add_parser("pack", help="zip a raw tree's allowlisted files")
