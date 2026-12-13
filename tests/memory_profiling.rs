@@ -1137,8 +1137,11 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
 /// `a8-numbers`, and beside it the transform's twiddle tables, 1,572,864
 /// bytes on 64-bit pointers and 786,432 on 32-bit ones, where the shorter
 /// operand can reach the transform's threshold of 512 limbs), 12 for
-/// `OP_DIV` and `OP_MOD`, 2 for the rest.
+/// `OP_DIV` and `OP_MOD` (6 under the unstable `a8-numbers` on 64-bit
+/// pointers, #514, the design's step L6; the cases here reach no tables),
+/// 2 for the rest.
 fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
+    let limb_bytes = || std::mem::size_of::<usize>();
     use bsv_rs::script::op::{OP_DIV, OP_MOD, OP_MUL};
     let operands = lens.iter().sum::<usize>() as u64;
     let flag = cfg!(feature = "a8-numbers");
@@ -1158,6 +1161,7 @@ fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
             7 * operands + tables
         }
         OP_MUL => 6 * operands,
+        OP_DIV | OP_MOD if flag && limb_bytes() == 8 => 6 * operands,
         OP_DIV | OP_MOD => 12 * operands,
         _ => 2 * operands,
     }
@@ -1168,7 +1172,8 @@ fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
 /// operands' bytes times 6 for `OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for
 /// the rest (`src/script/spend/arithmetic_room.rs`, `STEP_PEAK_*`; under the
 /// unstable `a8-numbers` 7 for `OP_MUL` and the transform's tables beside
-/// it, `guard_room`). Each case
+/// it, and 6 for `OP_DIV` and `OP_MOD` on 64-bit pointers, `guard_room`).
+/// Each case
 /// is the worst shape found for its opcode: `OP_MUL` where the shorter operand
 /// is just over half the longer (5.1 times the operands), `OP_DIV` a dividend
 /// just past a power of two of digits over a divisor just past

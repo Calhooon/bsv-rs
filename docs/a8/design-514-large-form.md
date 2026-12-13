@@ -247,7 +247,8 @@ constants (today's stay for the default engine until the switch):
   transform length, one limb either side), rounded up to the next whole number, and the twiddle
   constant beside it. The measurements above predict it at 6 once the non-power-of-two form is
   built; if a length still reads above 6, the constant moves up, and the step says so.
-- `STEP_PEAK_DIV`: the same rule over the divide's lengths; the measurements say 12 holds.
+- `STEP_PEAK_DIV`: the same rule over the divide's lengths; the measurements say 12 holds
+  (L6 reads this engine's divide at 5.001 and sets 6 under the flag on 64-bit pointers).
 - `STEP_PEAK_LINEAR`: unchanged by the engine unless the conversions are rewritten to hold more
   (they hold less: a chunk loop with no intermediate).
 
@@ -514,6 +515,27 @@ and in the unit tests the divide's two doors hold each answer to `num-bigint`'s 
 sees it (`src/primitives/number/large/div_held_tests.rs`), so a fault planted in the divide fails
 the tests that reach it and leaves no caller's loop turning on a wrong quotient: the mutation pass
 of section 3.7 gets a verdict on each.
+L6: the budget's multiples read again under the flag through the interpreter's own step, on a
+scratch copy whose reservation floor was lifted so that the step's probe is not the reading, at
+every length class of the multiply's and the divide's rungs (the transform's to 2^18 limbs, the
+divide's to a dividend of 8 MiB): `OP_MUL` at most 6.62 times its operands' bytes, so
+`STEP_PEAK_MUL` stays 7; `OP_DIV` and `OP_MOD` at most 5.001, the worst a balanced divide at the
+top rung's least length, so under the flag on 64-bit pointers `STEP_PEAK_DIV` is 6 in a `cfg`
+arm of its own (`src/script/spend/arithmetic_room.rs`), 12 kept without the flag and on 32-bit
+pointers, where the engine's divide has not been read on a 32-bit target; the linear opcodes at
+2.0 and a few bytes, inside the guard's bookkeeping that `tests/memory_profiling.rs` allows
+beside every multiple; `NTT_TABLE_BYTES` unchanged, the tables held to it by
+`src/primitives/number/large/ntt_tests.rs` and `tests/number_mul_peak_ntt_514.rs`. Proven by
+`tests/number_div_peak_514.rs` (each reading at most the build's `STEP_PEAK_DIV`), the divide's
+charge at both of its edges through the interpreter, under the floor's lowest shape, the
+recursive division and the top rung with its tables
+(`src/script/spend/arithmetic_room_div_tests.rs`), the same edges with a zero-padded dividend,
+divisor and both, which read no more than the minimal operands of the same magnitudes, 5.001 for a
+divide and 6.615 for a product at the classes read (`src/script/spend/arithmetic_room_tests_514.rs`,
+`tests/number_div_peak_514.rs`), the counting allocator's pin of a small
+product under the flag (`tests/script_arithmetic_allocations_378.rs`: the result's one block
+alone), and an engine refusal at each arithmetic opcode's own step, one `Err` path an opcode,
+each a decline where a swallowed refusal is a wrong answer (`src/script/spend/num_int_tests.rs`).
 
 **The scope.** The steps build the engine the prototypes measured, made whole: the three-prime
 transform in its two forms, the square and the unbalanced path, the lengths that are not a power
@@ -533,7 +555,7 @@ is marked `after the issue's exit` and is not a step of this plan.
 | L3 (built). The 64-bit transform: balanced, square, unbalanced blocks, the non-power-of-two form of section 1.1 (packing, the peel), the split above its longest length, every buffer and table fallible, `NTT_TABLE_BYTES` bounded and charged; wired above `MUL_NTT_THRESHOLD` on 64-bit pointers | architecture | the bound's `const` assertions and the residue checks of section 3.3 at every transform length and one limb either side, the all-ones cases among them; `fuzz_number_engine` with its all-ones seeds; the memory measured at each length class (section 2.3), the flag's `STEP_PEAK_MUL` set in this step if any length reads above 6; the three mutants of section 3.3 planted by hand and watched fail | L2 | on 64-bit pointers, the whole multiply ladder; on 32-bit pointers the multiply below the transform, the bridge above |
 | L4 (built). The 32-bit transform for 32-bit pointers, its block path and the split above its longest length (2^23) | architecture | section 3.3 on wasm32 under Node and on the hosted 32-bit job, the all-ones cases at 2^23 and one limb either side among them; the split above 2^23 pinned, no `assert` on the path; the peak measured on those targets (ntt32's 9.32 on `unbal` is what the block path must bring under the constant), the flag's `STEP_PEAK_MUL` raised in this step if any reads above it | L3 | on 32-bit pointers too, the whole multiply ladder |
 | L5 (built). The divide: basecase, Burnikel-Ziegler, Newton and Barrett with the peel | architecture | section 3.3's division checks at every length class; the correction loop's count bounded and pinned; the peak measured at each length class, the flag's `STEP_PEAK_DIV` raised in this step if any reads above 12 | L2 (L3 for its top rung) | the divide and the remainder on the engine; nothing on the bridge but what L7 removes |
-| L6. The budget's figures confirmed under the flag: every multiple of section 2.3 measured again over the whole ladder and written in `cfg` arms, the allocator-ceiling tests | architecture: no step allocates past what is charged | the counting allocator and `dhat` pins under the flag; each `Err` path killed by a test (section 3.7) | L3, L4, L5 | nothing new: the same rungs, their constants confirmed |
+| L6 (built). The budget's figures confirmed under the flag: every multiple of section 2.3 measured again over the whole ladder and written in `cfg` arms, the allocator-ceiling tests | architecture: no step allocates past what is charged | the counting allocator and `dhat` pins under the flag; each `Err` path killed by a test (section 3.7) | L3, L4, L5 | nothing new: the same rungs, their constants confirmed |
 | L7. The bridge removed: no operation of the engine reaches `num-bigint` outside the tests; the quiet host's confirmation of the rows against the prototypes' figures above (an `OPEN` entry of `docs/SPEED-LOOP.md`, no claim) | the engine complete behind the flag | the whole suite with the flag on (`tests-a8-numbers`), the wasm32 slices with the flag, the mutation pass on the hosted runners (section 3.7), the residue checks for hours on the quiet host | L1 to L6 | the whole engine; `num-bigint` reached by the tests alone |
 | After the issue's exit (not a step of this plan) | none here | each its own design and its own measurement: the wrap-around product for the Barrett step's `q * b` and the middle product for the reciprocal's correction (section 1.2); anything else that would close the distance of section 7 | the issue's exit | nothing |
 

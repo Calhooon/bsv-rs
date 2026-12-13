@@ -1,7 +1,8 @@
 //! #514, the design's step L5 (`docs/a8/design-514-large-form.md`, sections
 //! 2.3 and 5): the peak a divide holds past its operands' own bytes,
 //! measured by `dhat` at each length class of the divide and read as a
-//! multiple of the operands' bytes beside `STEP_PEAK_DIV` (12).
+//! multiple of the operands' bytes beside `STEP_PEAK_DIV` (12, and under the
+//! unstable `a8-numbers` on 64-bit pointers 6, the design's step L6).
 //!
 //! Two readings. An `OP_DIV` and an `OP_MOD` step of the interpreter, at the
 //! classes whose step stays under the interpreter's reservation floor (64
@@ -41,8 +42,15 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     PROFILER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The flag's `STEP_PEAK_DIV` (`src/script/spend/arithmetic_room.rs`).
-const STEP_PEAK_DIV: u64 = 12;
+/// The build's `STEP_PEAK_DIV` (`src/script/spend/arithmetic_room.rs`): 6
+/// under the unstable `a8-numbers` on 64-bit pointers, where the engine's
+/// divide reads at most 5.001 times its operands at every class here, 12
+/// without it (`num-bigint`'s 10.0) and on 32-bit pointers.
+const STEP_PEAK_DIV: u64 = if cfg!(all(feature = "a8-numbers", target_pointer_width = "64")) {
+    6
+} else {
+    12
+};
 
 /// The interpreter's reservation floor, in bytes of a step's peak.
 const RESERVATION_FLOOR: u64 = 1 << 16;
@@ -300,23 +308,33 @@ fn run_with_limit(
     spend.validate().map_err(Box::new)
 }
 
-/// The top rung's step on a divisor of 4,096 limbs, minimal and zero
-/// padded, measured in a thread of its own (the transform's tables are the
-/// thread's, so its first step builds them and the reading holds them; the
-/// reading is the larger of the step's reservation of its charge and what
-/// its arithmetic allocates, so a reading at the charge is arithmetic within
-/// it): a caller's budget one byte under the reading declines the step, and
-/// the charge the decline names admits it, one byte under it declining
-/// (#514).
+/// The top rung's step on a divisor of 4,096 limbs under a dividend of
+/// twice that, each minimal and zero padded to twice its length (the
+/// divisor alone, the dividend alone, both), measured in a thread of its own
+/// (the transform's tables are the thread's, so its first step builds them
+/// and the reading holds them; the reading is the larger of the step's
+/// reservation of its charge and what its arithmetic allocates, so a reading
+/// at the charge is arithmetic within it): a caller's budget one byte under
+/// the reading declines the step, and the charge the decline names admits
+/// it, one byte under it declining (#514).
 #[cfg(feature = "a8-numbers")]
 #[test]
-fn a_padded_divisors_top_rung_is_charged_what_it_allocates_514() {
+fn a_padded_operands_top_rung_is_charged_what_it_allocates_514() {
     let _serial = serial();
-    let dividend = number(2 * NEWTON * LIMB, 0x514_0012, true);
+    let minimal_dividend = number(2 * NEWTON * LIMB, 0x514_0012, true);
     let minimal = number(NEWTON * LIMB, 0x514_0013, true);
-    let mut padded = minimal.clone();
-    padded.resize(2 * minimal.len(), 0);
-    for divisor in [minimal, padded] {
+    let pad = |v: &Vec<u8>| {
+        let mut padded = v.clone();
+        padded.resize(2 * v.len(), 0);
+        padded
+    };
+    let shapes = [
+        (minimal_dividend.clone(), minimal.clone()),
+        (minimal_dividend.clone(), pad(&minimal)),
+        (pad(&minimal_dividend), minimal.clone()),
+        (pad(&minimal_dividend), pad(&minimal)),
+    ];
+    for (dividend, divisor) in shapes {
         for opcode in [OP_DIV, OP_MOD] {
             let (a, b) = (dividend.clone(), divisor.clone());
             let peak = std::thread::spawn(move || step_peak(opcode, &a, &b))
@@ -332,7 +350,8 @@ fn a_padded_divisors_top_rung_is_charged_what_it_allocates_514() {
                 .and_then(|figure| figure.parse().ok())
                 .unwrap_or_else(|| panic!("{}", over.message));
             eprintln!(
-                "top rung, divisor of {} bytes: {peak} bytes read, {charge} charged",
+                "top rung, {} by {} bytes: {peak} bytes read, {charge} charged",
+                dividend.len(),
                 divisor.len()
             );
             assert!(peak <= charge, "{peak} read over {charge} charged");
