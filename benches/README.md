@@ -37,6 +37,7 @@ broadcasters, trackers and fee policy); the table does not name it, so
 | `numbers_mib` | `src/primitives/bignum*.rs`, `src/primitives/number/` | |
 | `beef_stream`, `beef_stream_memory`, `beef_payment`, `beef_link`, `merkle_path`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
 | `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |
+| `sign_paths` | `wallet`, `transaction`, `script`, `block`, `primitives` | |
 | `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use | |
 
 No target reaches `auth`, `messages`, `overlay`, `storage`, `registry`,
@@ -218,6 +219,7 @@ comparison prints the layout it read under its heading.
 | `merkle_path` | Compute and check 10,000 distinct depth-20 paths against one synthetic block root |
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
+| `sign_paths` | `Transaction::sign` or `Transaction::verify` for 100 P2PKH inputs each under a key of its own; `public_key()` of a key just read from bytes; `derive_private_key` of a `CachedKeyDeriver` asked again (a hit) or with a new key ID for a counterparty it has met; `ProtoWallet::create_signature` of a given digest with a new key ID; 100 key IDs derived for one counterparty by `KeyDeriver` (#92); outside the comparison |
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
 | `numbers` | One script number operation from its operands' bytes to its result's; a loop of 1,000 arithmetic opcodes through `Spend::validate`; a multiplication, a square, a division and a remainder of operands of 1 KiB to 256 KiB, through `num-bigint` called directly and through `BigNumber` ("The number rows" below) |
 | `numbers_mib` | The multiplication, the square and the division at 1 MiB, six rows of `numbers`' groups under their names (`numbers/{mul,sqr,divrem}/{oracle,engine}/1048576`); the timing tool runs it with `numbers`, the hosted counts on a whole run and on a change to `BigNumber`'s files alone ("The number rows" below) |
