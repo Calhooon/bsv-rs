@@ -57,16 +57,16 @@ large form; the engine provides each, and nothing more:
 
 | Operation | Called from | Size class it meets | Rung needed |
 |---|---|---|---|
-| `a + b`, `a - b` | `Int::add`, `Int::sub` (and `OP_1ADD`, `OP_1SUB` through them) | any | linear, in place on the owned operand |
-| `a * b` | `Int::mul` (`OP_MUL`; `OP_2MUL` is a shift) | any, to the default mode's element bound | the ladder of section 1.1 |
-| `a / b` truncated, `a % b` of the dividend's sign | `Int::div`, `Int::rem` (`OP_DIV`, `OP_MOD`, `OP_2DIV`) | any | the ladder of section 1.2 |
+| `a + b`, `a - b` | `Int::try_add`, `Int::try_sub` (`OP_ADD`, `OP_SUB`, `OP_1ADD`, `OP_1SUB`; `Int::add`, `Int::sub` are their infallible forms) | any | linear, in place on the owned operand |
+| `a * b` | `Int::try_mul` (`OP_MUL`; `OP_2MUL` is a shift) | any, to the default mode's element bound | the ladder of section 1.1 |
+| `a / b` truncated, `a % b` of the dividend's sign | `Int::try_div`, `Int::try_rem` (`OP_DIV`, `OP_MOD`, `OP_2DIV`) | any | the ladder of section 1.2 |
 | `-a`, `abs(a)` | `Int::neg`, `Int::abs` | any | sign flip, no copy |
-| `a << k`, `|a| >> k` toward zero | `Int::shl_bits`, `Int::shr_bits_toward_zero` (`OP_LSHIFTNUM`, `OP_RSHIFTNUM`) | any | linear |
+| `a << k`, `|a| >> k` toward zero | `Int::try_shl_bits`, `Int::try_shr_bits_toward_zero` (`OP_LSHIFTNUM`, `OP_RSHIFTNUM`, `OP_2MUL`) | any | linear |
 | compare, equality | `Ord for Int`, the derived `Eq` | any | linear (length, then limbs from the top) |
 | `to_i128`, `from_i128`, `bits`, `is_negative` | the canonical rule (`from_large`), `Int::bits` | any | constant or linear |
-| bytes in (`from_script_bytes`) | `Int::from_script_bytes`, through `bignum::script_bytes_to_bigint` today | above 16 bytes | linear: little-endian bytes into limbs, the sign bit cleared |
+| bytes in (`from_script_bytes`) | `Int::from_script_bytes`, through `large::from_script_bytes` (`number/large/bytes.rs`) | above 16 bytes | linear: little-endian bytes into limbs, the sign bit cleared |
 | bytes out (`write_magnitude`) | `Int::write_script` | any | linear: limbs into little-endian bytes |
-| decimal text | `Int::to_dec_string` (the `Debug` impl and the differential tests) | the interpreter writes the text of at most `NUMBER_TEXT_BYTES` of magnitude (`src/script/spend/num.rs`) | quadratic basecase only (repeated division by the largest power of ten in a limb); no divide-and-conquer rung |
+| decimal text | `Int::to_dec_string` (the interpreter's `number_text`, the `Debug` impl, `BigNumber::to_dec_string` under the flag, and the differential tests) | the interpreter writes the text of at most `NUMBER_TEXT_BYTES` of magnitude (`src/script/spend/num.rs`) | quadratic basecase only (repeated division by the largest power of ten in a limb); no divide-and-conquer rung |
 | `Clone` | `Int` is `Clone` | any | a copy; where the engine's own code copies a large magnitude it reserves the copy fallibly (section 2.2) |
 
 `BigNumber` on `Int` (the issue's third pull request) adds `mod_pow`, `mod_inverse`, `gcd` and

@@ -316,3 +316,47 @@ pub(crate) fn to_u64(a: &E) -> Option<u64> {
 pub(crate) fn hash<H: std::hash::Hasher>(a: &E, state: &mut H) {
     std::hash::Hash::hash(a, state);
 }
+
+/// A script number's bytes as the value: the magnitude little-endian, the
+/// sign bit of the last byte cleared in place, no copy of the operand
+/// (bsv-rs#374). `ScriptNum::from_bytes`'s reading.
+#[cfg(feature = "script")]
+pub(crate) fn from_script_bytes(bytes: &[u8]) -> E {
+    let negative = bytes.last().is_some_and(|last| last & 0x80 != 0);
+    let mut magnitude = BigUint::from_bytes_le(bytes);
+    if negative {
+        magnitude.set_bit(bytes.len() as u64 * 8 - 1, false);
+    }
+    let sign = if negative { Sign::Minus } else { Sign::Plus };
+    BigInt::from_biguint(sign, magnitude)
+}
+
+/// The minimal script encoding's length: one byte for each 8 bits of the
+/// magnitude and the sign's room (0 for zero).
+#[cfg(feature = "script")]
+pub(crate) fn script_len(a: &E) -> usize {
+    match a.bits() {
+        0 => 0,
+        bits => crate::primitives::saturating_usize(bits / 8 + 1),
+    }
+}
+
+/// Writes the minimal script encoding into the empty `bytes`, whose capacity
+/// is already [`script_len`]: the sign byte's room is reserved before the
+/// magnitude is written, so nothing grows.
+#[cfg(feature = "script")]
+pub(crate) fn write_script(a: &E, bytes: &mut Vec<u8>) {
+    let len = script_len(a);
+    bytes.resize(len, 0);
+    for (chunk, digit) in bytes.chunks_mut(8).zip(a.iter_u64_digits()) {
+        // A chunk of `chunks_mut(8)` holds at most a digit's eight bytes.
+        let digit = digit.to_le_bytes();
+        let (digit, _) = digit.split_at(chunk.len());
+        chunk.copy_from_slice(digit);
+    }
+    if a.is_negative() {
+        if let Some(last) = bytes.last_mut() {
+            *last |= 0x80;
+        }
+    }
+}

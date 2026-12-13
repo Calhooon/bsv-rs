@@ -4889,10 +4889,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `number/large/mul.rs`, joined it,
         # and once more when its two transforms joined it,
         # and once more when its divide below Newton's threshold joined it,
-        # and once more when the divide's top rung joined it.
+        # and once more when the divide's top rung joined it,
+        # and once more when its readers of text joined it (59 more in the same 17 files),
+        # and once more when the script number's byte doors joined the engine (4 more).
         self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1511, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
-                                               "numbers": 1909})
+                                               "numbers": 1972})
 
     def test_705_the_gate_paths_are_the_three_surfaces_files(self):
         measured = nightly.measured_files()
@@ -5195,7 +5197,9 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
                          "reserved, 1511 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
-        # number surface's three shards are its listing's (1,909 since the divide's top rung
+        # number surface's three shards are its listing's (1,972 since the engine's readers of
+        # text and the script number's byte doors joined it; 199.6 minutes at its 1,909 before,
+        # since the divide's top rung
         # joined it; 190.8 minutes at its 1,804 before, since the engine's divide below
         # Newton's threshold joined it; 181.6 minutes at its 1,693 before, since the engine's two transforms
         # joined it; one shard at its 705 since the engine's multiply below the transform,
@@ -5206,7 +5210,7 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
                          {"script": (24, 237.9), "beef": (11, 239.7), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
-                          "numbers": (3, 199.6)})
+                          "numbers": (3, 204.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
         # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
         self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],

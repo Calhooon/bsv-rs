@@ -51,11 +51,11 @@ impl ScriptNum {
             ));
         }
 
-        // The magnitude is read from the element itself, the sign bit cleared
-        // in place: no copy of the operand (bsv-rs#374)
-        Ok(BigNumber::from_bigint(
-            crate::primitives::bignum::script_bytes_to_bigint(bytes),
-        ))
+        // The engine reads the element itself, the sign bit cleared in place,
+        // no copy of the operand (bsv-rs#374); under the UNSTABLE
+        // `a8-numbers` sixteen bytes or fewer with no allocation, a longer
+        // number's limbs from the element (#514)
+        Ok(BigNumber::from_script_bytes(bytes))
     }
 
     /// Converts a `BigNumber` to stack bytes (minimal encoding).
@@ -84,31 +84,17 @@ impl ScriptNum {
     }
 
     /// The minimal encoding's length: one byte for each 8 bits of the
-    /// magnitude and the sign's room (0 for zero).
+    /// magnitude and the sign's room (0 for zero), the engine's count.
     fn encoded_len(value: &BigNumber) -> usize {
-        match value.as_bigint().bits() {
-            0 => 0,
-            bits => crate::primitives::saturating_usize(bits / 8 + 1),
-        }
+        value.script_len()
     }
 
-    /// Writes the minimal encoding into `bytes`, whose capacity is already
-    /// [`encoded_len`](Self::encoded_len): the sign byte's room is reserved
-    /// before the magnitude is written, so nothing grows.
+    /// Writes the minimal encoding into the empty `bytes`, whose capacity is
+    /// already [`encoded_len`](Self::encoded_len): the sign byte's room is
+    /// reserved before the magnitude is written, so nothing grows; the
+    /// engine's own digits (#514).
     fn write(value: &BigNumber, bytes: &mut Vec<u8>) {
-        let len = Self::encoded_len(value);
-        bytes.resize(len, 0);
-        for (chunk, digit) in bytes.chunks_mut(8).zip(value.as_bigint().iter_u64_digits()) {
-            // A chunk of `chunks_mut(8)` holds at most a digit's eight bytes.
-            let digit = digit.to_le_bytes();
-            let (digit, _) = digit.split_at(chunk.len());
-            chunk.copy_from_slice(digit);
-        }
-        if value.is_negative() {
-            if let Some(last) = bytes.last_mut() {
-                *last |= 0x80;
-            }
-        }
+        value.write_script(bytes);
     }
 
     /// Checks if bytes are minimally encoded as a script number.
@@ -265,6 +251,56 @@ mod tests {
         }
     }
 
+    /// The three byte doors at each boundary, in every build (the engine
+    /// `num-bigint`'s, or the number type's under the UNSTABLE `a8-numbers`):
+    /// zero and negative zero, one byte, a full limb, one bit past it, a
+    /// megabyte and the largest script number a coin after Chronicle reads,
+    /// both signs, against bytes written here from the magnitude alone; each
+    /// encoding in one allocation of exactly its length (#514).
+    #[test]
+    fn every_byte_door_answers_each_boundary_in_exact_bytes_and_one_exact_allocation_514() {
+        // negative zero reads as zero, which writes no byte
+        for bytes in [&[0x80][..], &[0x00, 0x80], &[0x00, 0x00, 0x00, 0x80]] {
+            let value = ScriptNum::from_bytes(bytes, false).unwrap();
+            assert!(value.is_zero() && !value.is_negative(), "{bytes:02x?}");
+            assert!(ScriptNum::to_bytes(&value).is_empty());
+        }
+        let lens = (1..=17).chain([31, 32, 33, 63, 64, 65, 1 << 20, 32_000_000]);
+        let mut seen = 0u32;
+        for len in lens {
+            for high in [0x01u8, 0x7f, 0x80, 0xff] {
+                let mut magnitude = vec![0xa5u8; len];
+                if let Some(top) = magnitude.last_mut() {
+                    *top = high;
+                }
+                for negative in [false, true] {
+                    // the minimal encoding, written from the magnitude alone
+                    let mut expected = magnitude.clone();
+                    if high & 0x80 != 0 {
+                        expected.push(0);
+                    }
+                    if negative {
+                        if let Some(last) = expected.last_mut() {
+                            *last |= 0x80;
+                        }
+                    }
+                    let unsigned = BigNumber::from_bytes_le(&magnitude);
+                    let value = if negative { unsigned.neg() } else { unsigned };
+                    let written = ScriptNum::to_bytes(&value);
+                    assert!(written == expected, "{len} bytes, {high:#x}, {negative}");
+                    assert_eq!(written.capacity(), expected.len(), "{len} bytes");
+                    let tried = ScriptNum::try_to_bytes(&value).unwrap();
+                    assert!(tried == expected, "{len} bytes, {high:#x}, {negative}");
+                    assert_eq!(tried.capacity(), expected.len(), "{len} bytes");
+                    let read = ScriptNum::from_bytes(&expected, true).unwrap();
+                    assert!(read == value, "{len} bytes, {high:#x}, {negative}");
+                    seen += 1;
+                }
+            }
+        }
+        assert_eq!(seen, 25 * 4 * 2);
+    }
+
     #[test]
     fn test_minimal_encoding() {
         // Minimally encoded
@@ -305,5 +341,79 @@ mod tests {
         // But should succeed with require_minimal=false
         let bn = ScriptNum::from_bytes(&[0x00], false).unwrap();
         assert!(bn.is_zero());
+    }
+
+    /// How many values `f` carried to `num-bigint` or back (#514).
+    #[cfg(feature = "a8-numbers")]
+    fn crossed_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
+        use crate::primitives::number::CROSSINGS;
+        CROSSINGS.with(|n| n.set(0));
+        let out = f();
+        (out, CROSSINGS.with(std::cell::Cell::get))
+    }
+
+    #[cfg(feature = "a8-numbers")]
+    #[test]
+    fn the_byte_doors_read_and_write_on_the_number_engine_with_no_value_carried_across_514() {
+        use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};
+        // the count reads a crossing: a value lent as `num-bigint`'s is one
+        let (_, crossed) = crossed_by(|| BigNumber::from_i64(5).as_bigint().bits());
+        assert_eq!(crossed, 1);
+        let mut seed = 0x5eed_0514_0007_0002u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let lens = (0..=40).chain([63, 64, 65, 255, 256, 257, 4095, 4096, 4097]);
+        let (mut small, mut large, mut negative) = (0u32, 0u32, 0u32);
+        for len in lens {
+            for kind in 0..6 {
+                let mut bytes: Vec<u8> = (0..len).map(|_| next().to_le_bytes()[0]).collect();
+                if let Some(top) = bytes.last_mut() {
+                    match kind {
+                        // a sign byte alone on top, a clear top byte, a negative zero's shape
+                        0 => *top = 0x80,
+                        1 => *top = 0x00,
+                        2 => *top |= 0x80,
+                        3 => *top &= 0x7f,
+                        _ => {}
+                    }
+                }
+                if kind == 5 {
+                    bytes.iter_mut().for_each(|b| *b = 0xff);
+                }
+                // the first engine's reading and writing, with no `BigNumber` between
+                let first = big_of_script_bytes(&bytes);
+                let (value, crossed) = crossed_by(|| ScriptNum::from_bytes(&bytes, false));
+                let value = value.expect("no rule asked");
+                assert_eq!(crossed, 0, "from_bytes of {len} bytes crossed");
+                assert_eq!(value.to_dec_string(), first.to_string(), "{len} bytes");
+                let (written, crossed) = crossed_by(|| ScriptNum::to_bytes(&value));
+                assert_eq!(crossed, 0, "to_bytes of {len} bytes crossed");
+                assert_eq!(written, script_bytes_of_big(&first), "{len} bytes");
+                assert_eq!(written.capacity(), written.len(), "{len} bytes");
+                let (tried, crossed) = crossed_by(|| ScriptNum::try_to_bytes(&value));
+                assert_eq!(crossed, 0, "try_to_bytes of {len} bytes crossed");
+                assert_eq!(tried.expect("room"), written, "{len} bytes");
+                // the minimal rule's verdict is the bytes' own, before any read
+                assert_eq!(
+                    ScriptNum::from_bytes(&bytes, true).is_ok(),
+                    ScriptNum::is_minimally_encoded(&bytes),
+                    "{len} bytes"
+                );
+                if ScriptNum::is_minimally_encoded(&bytes) {
+                    assert_eq!(written, bytes, "{len} minimal bytes written back");
+                }
+                small += u32::from(written.len() <= 16);
+                large += u32::from(written.len() > 16);
+                negative += u32::from(value.is_negative());
+            }
+        }
+        assert!(
+            small >= 90 && large >= 150 && negative >= 60,
+            "{small} {large} {negative}"
+        );
     }
 }

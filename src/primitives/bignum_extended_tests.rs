@@ -372,3 +372,48 @@ mod tests {
         assert_eq!(set.len(), 2);
     }
 }
+
+#[test]
+fn a_refused_text_is_refused_in_the_same_words_on_either_engine_514() {
+    // The words `num-bigint`'s reader displays, which the decimal door writes
+    // into its error: the number engine's reader keeps them.
+    let refusal = |text: &str| match BigNumber::from_dec_str(text) {
+        Err(crate::Error::InvalidHex(words)) => words,
+        other => panic!("from_dec_str({text:?}): {other:?}"),
+    };
+    for text in ["-", "+", " - "] {
+        assert_eq!(
+            refusal(text),
+            "Invalid decimal string: cannot parse integer from empty string"
+        );
+    }
+    for text in ["x", "1x", "_1", "++1", "-+1", "1 2", "0x1", "1.5"] {
+        assert_eq!(
+            refusal(text),
+            "Invalid decimal string: invalid digit found in string"
+        );
+    }
+    for (text, digits) in [
+        ("g", "g"),
+        ("-0x_1", "_1"),
+        (" 1 2 ", "1 2"),
+        ("0x-1", "-1"),
+    ] {
+        assert_eq!(
+            BigNumber::from_hex(text),
+            Err(crate::Error::InvalidHex(format!(
+                "Invalid hex string: {digits}"
+            )))
+        );
+    }
+    // and the forms the reader takes: a `_` after a digit, one leading `+`
+    for (text, value) in [("1_0_", 10), ("+7", 7), ("-0", 0), ("-1_2", -12)] {
+        assert_eq!(
+            BigNumber::from_dec_str(text),
+            Ok(BigNumber::from_i64(value))
+        );
+    }
+    for (text, value) in [("f_f_", 255), ("+f", 15), ("-0x+a", -10), ("0X1_0", 16)] {
+        assert_eq!(BigNumber::from_hex(text), Ok(BigNumber::from_i64(value)));
+    }
+}

@@ -11,8 +11,18 @@ use super::{with_room, Large, Limb};
 use num_bigint::{BigInt, BigUint, Sign};
 use std::collections::TryReserveError;
 
+#[cfg(test)]
+thread_local! {
+    /// How many values crossed to `num-bigint` or back on this thread: a
+    /// test's witness that a door reads, computes and writes on the engine
+    /// alone (#514, step L7).
+    pub(crate) static CROSSINGS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The value as `num-bigint`'s `BigInt`.
 pub(in crate::primitives::number) fn to_bigint(value: &Large) -> Result<BigInt, TryReserveError> {
+    #[cfg(test)]
+    CROSSINGS.with(|crossed| crossed.set(crossed.get() + 1));
     let mut digits: Vec<u32> = with_room(value.mag.len() * (Limb::BITS / 32) as usize)?;
     for &limb in &value.mag {
         #[cfg(target_pointer_width = "64")]
@@ -36,6 +46,8 @@ fn low_half(limb: Limb) -> u32 {
 
 /// A `BigInt` in the engine's form.
 pub(in crate::primitives::number) fn from_bigint(value: &BigInt) -> Result<Large, TryReserveError> {
+    #[cfg(test)]
+    CROSSINGS.with(|crossed| crossed.set(crossed.get() + 1));
     let magnitude = value.magnitude();
     #[cfg(target_pointer_width = "64")]
     let digits = magnitude.iter_u64_digits();
