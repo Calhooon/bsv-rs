@@ -885,7 +885,8 @@ scoreboard. No branch push and no pull request runs it: it judges the runner's l
 as much as the commit (beta's push run went red on it alone, and the owner's
 word of 2026-10-27 took it off the push run). It runs on a dispatch
 (`gh workflow run bench.yml --ref <line>`). Every version tag's `release.yml`
-calls the workflow beside the publish, which it does not hold, but only builds
+calls the workflow beside the publish, which it does not hold, after `features.yml`,
+so the scoreboard reads that run's `wasm-sizes-*` artifacts (#1352), but only builds
 the benchmarks and collects the scoreboard: comparisons reject tag refs,
 including a tag selected for manual dispatch (#515).
 A dispatch can ask for the same on a branch

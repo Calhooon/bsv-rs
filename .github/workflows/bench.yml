@@ -774,8 +774,9 @@ jobs:
                               "artifact": artifact,
                               "file": relative.as_posix(),
                           })
-              # the ratchet's record is one file for the tree and one per module, under docs/ratchets/
-              baselines = [("benchmarks", "benches/baseline.json")] + [
+              # the ratchet's record is one file for the tree and one per module, under docs/ratchets/;
+              # the wasm32 slices' sizes and ceilings are docs/wasm-budgets.json (#1352)
+              baselines = [("benchmarks", "benches/baseline.json"), ("wasm_sizes", "docs/wasm-budgets.json")] + [
                   ("ratchets", path.as_posix()) for path in sorted(Path("docs/ratchets").rglob("*.json")) if not path.name.startswith(".")
               ]
               for key, filename in baselines:

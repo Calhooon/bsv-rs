@@ -59,5 +59,5 @@ EXPRESSIONS "jobs/publish/steps/[1]/with/toolchain" "${{ needs.checks.outputs.to
 EXPRESSIONS "jobs/served/steps/[0]/with/path" "${{ runner.temp }}"
 SECRETS "jobs/bench/secrets/BSV_SCRIPT_CORPUS_TOKEN" "${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}"
 SECRETS "jobs/ci/secrets/DEPENDENTS_READ_TOKEN" "${{ secrets.DEPENDENTS_READ_TOKEN }}"
-HOLDERS "jobs/bench" "e2c55c663dffc2f5"
+HOLDERS "jobs/bench" "91c3657ae9db7f5e"
 HOLDERS "jobs/ci" "66b0d55aa2fdcd5a"
