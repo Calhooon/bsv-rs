@@ -323,9 +323,12 @@ also held for every workflow by
 `no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1340`), vectors, fixtures, front page
 (`tests/front_page.rs`), secrets, landing commit (a group of `main`'s merge
 queue held to one commit, `.github/scripts/landing_commit.py`), Documentation,
-wasm32 (combined) and package size (#1458: the `.crate` file `cargo package`
+wasm32 (combined), package size (#1458: the `.crate` file `cargo package`
 writes from a clean copy of the commit is at most the ceiling
-`.github/scripts/package_size.py` keeps below the registry's upload limit).
+`.github/scripts/package_size.py` keeps below the registry's upload limit) and msrv
+(the library checked as `msrv.yml` checks it, on the compiler whose number the step reads
+from `Cargo.toml`'s `rust-version` when it runs, installed beside `stable`, which stays every
+other step's default; held by `tests/arch_ci_pr_runs_the_required_set.rs`).
 `semver` and the dependents jobs stay jobs of their own, on their own
 events. The guard refuses, naming the job and the gate:
 

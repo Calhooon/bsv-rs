@@ -1032,6 +1032,8 @@ const BUNDLES: &[(&str, &[(&str, &str)])] = &[
             ("wasm32", "wasm32 (combined)"),
             // the package's size under the registry's upload limit (package_size.py, #1458)
             ("package-size", "package size"),
+            // the library on the minimum compiler, the number read from `rust-version`
+            ("msrv", "msrv"),
         ],
     ),
 ];
@@ -2792,9 +2794,141 @@ const RELEASE_CHECKS_GROUP_1340: &str =
 
 /// Why the toolchain action stands where zizmor would have `rustup` lines.
 const TOOLCHAIN_ACTION_1340: &str =
-    "one pinned action installs Rust in each job that needs it, and the tests that hold a job's \
+    "one pinned action installs each job's default Rust, and the tests that hold a job's \
      toolchain read the action's `toolchain` input; `rustup` lines in each job would restate \
-     what the action does";
+     what the action does. One compiler is installed by a `rustup` line instead \
+     (`RUSTUP_INSTALLS`): the minimum compiler of `checks`' `msrv` step, because its number is \
+     `Cargo.toml`'s `rust-version`, read when the step runs, which the action's input cannot \
+     read, and it is never made a default";
+
+/// The one line of every workflow that installs a compiler by `rustup` rather than by the
+/// pinned action (see [`TOOLCHAIN_ACTION_1340`]): its file, its job, and the line. A second
+/// such line, in this job or any other, is refused until it has a row here and a reason above.
+const RUSTUP_INSTALLS: &[(&str, &str, &str)] = &[(
+    ".github/workflows/ci.yml",
+    "checks",
+    "rustup toolchain install \"$msrv\" --profile minimal --target wasm32-unknown-unknown --no-self-update",
+)];
+
+/// Whether `line` installs a compiler (or makes one a default) by `rustup`: a run line naming
+/// `rustup` with `install`, `toolchain add`, `update`, `default` or `override`. `rustup target
+/// add` adds a target to a compiler already there and is no install.
+fn rustup_installs_on(line: &str) -> bool {
+    let t = line.trim();
+    if t.starts_with('#') {
+        return false;
+    }
+    t.match_indices("rustup ").any(|(at, _)| {
+        let words: Vec<&str> = t[at + "rustup ".len()..]
+            .split_whitespace()
+            .filter(|w| !w.starts_with('+') && !w.starts_with('-'))
+            .take(2)
+            .collect();
+        matches!(
+            words.as_slice(),
+            ["install", ..]
+                | ["toolchain", "install" | "add", ..]
+                | ["update", ..]
+                | ["default", ..]
+                | ["override", ..]
+        )
+    })
+}
+
+/// Every `rustup` install in `workflows` against `pinned`: each found that no row names (by
+/// file, job and line), and each row not found exactly once.
+fn rustup_install_refusals(
+    workflows: &[(String, String)],
+    pinned: &[(&str, &str, &str)],
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut found: Vec<(String, String, String)> = Vec::new();
+    for (path, text) in workflows {
+        for id in job_ids(text) {
+            for line in block(text, 2, &format!("{id}:")).unwrap_or_default() {
+                if rustup_installs_on(line) {
+                    found.push((path.clone(), id.to_owned(), line.trim().to_owned()));
+                }
+            }
+        }
+    }
+    for (path, job, line) in &found {
+        if !pinned
+            .iter()
+            .any(|(f, j, l)| f == path && j == job && l == line)
+        {
+            errors.push(format!(
+                "{path}: job `{job}` installs a compiler by `rustup` with no row in RUSTUP_INSTALLS: `{line}`"
+            ));
+        }
+    }
+    for (file, job, line) in pinned {
+        let n = found
+            .iter()
+            .filter(|(f, j, l)| f == file && j == job && l == line)
+            .count();
+        if n != 1 {
+            errors.push(format!(
+                "{file}: job `{job}` carries the pinned `rustup` install {n} times, not once: `{line}`"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn every_compiler_is_installed_by_the_action_but_the_one_pinned_rustup_line() {
+    let workflows = every_workflow_1340();
+    assert_eq!(RUSTUP_INSTALLS.len(), 1);
+    let errors = rustup_install_refusals(&workflows, RUSTUP_INSTALLS);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // what is no install
+    assert!(!rustup_installs_on(
+        "          rustup target add wasm32-unknown-unknown"
+    ));
+    assert!(!rustup_installs_on(
+        "          # rustup toolchain install 1.88"
+    ));
+    let with = |old: &str, new: &str| -> Vec<(String, String)> {
+        workflows
+            .iter()
+            .map(|(p, t)| {
+                if p == ".github/workflows/ci.yml" {
+                    assert_eq!(t.matches(old).count(), 1, "the edit's site: {old}");
+                    (p.clone(), t.replacen(old, new, 1))
+                } else {
+                    (p.clone(), t.clone())
+                }
+            })
+            .collect()
+    };
+    let pinned = RUSTUP_INSTALLS[0].2;
+    // a second install in the same job, after the pinned one
+    let second = with(
+        &format!("          {pinned}\n"),
+        &format!("          {pinned}\n          rustup toolchain install 1.89 --profile minimal\n"),
+    );
+    assert_eq!(
+        rustup_install_refusals(&second, RUSTUP_INSTALLS),
+        [".github/workflows/ci.yml: job `checks` installs a compiler by `rustup` with no row in RUSTUP_INSTALLS: `rustup toolchain install 1.89 --profile minimal`"]
+    );
+    // a default made by `rustup` in another job
+    let default = with(
+        "          rustup target add wasm32-unknown-unknown\n",
+        "          rustup default 1.89\n          rustup target add wasm32-unknown-unknown\n",
+    );
+    let refused = rustup_install_refusals(&default, RUSTUP_INSTALLS);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].ends_with("with no row in RUSTUP_INSTALLS: `rustup default 1.89`"));
+    // the pinned install gone
+    let gone = with(&format!("          {pinned}\n"), "");
+    assert_eq!(
+        rustup_install_refusals(&gone, RUSTUP_INSTALLS),
+        [format!(
+            ".github/workflows/ci.yml: job `checks` carries the pinned `rustup` install 0 times, not once: `{pinned}`"
+        )]
+    );
+}
 
 /// Why a called workflow is named by its local path.
 const LOCAL_CALL_1340: &str =
@@ -2810,7 +2944,7 @@ const JUDGE_TRIGGER_1340: &str =
 /// Why stage R keeps the toolchain action.
 const JUDGE_TOOLCHAIN_1340: &str =
     "the toolchain the harness names is installed by the one pinned action every workflow here \
-     installs Rust with";
+     installs its default Rust with";
 
 /// A row of the pinned suppressions: a workflow, an audit, the number of lines of the workflow
 /// that carry the audit's suppression, and the reason.

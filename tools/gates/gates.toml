@@ -342,6 +342,18 @@ step = "package size"
 cargo = true
 source = "ci"
 
+[[gate]]
+name = "msrv"
+job = "checks"
+step = "msrv"
+cargo = true
+source = "ci"
+# the step installs the minimum compiler by the number it reads; here the machine has it, with
+# its wasm32 target, or the gate is not run, naming what is missing; rustup installs nothing
+drop = ["rustup toolchain install "]
+needs = ["target wasm32-unknown-unknown"]
+env = ["RUSTUP_AUTO_INSTALL=0"]
+
 # -- semver ------------------------------------------------------------------------------------
 
 [[gate]]

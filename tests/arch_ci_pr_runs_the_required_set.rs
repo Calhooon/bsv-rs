@@ -43,6 +43,13 @@
 //! `docs/wasm-budgets.json` was taken under, and installs it before `stable`, which stays the
 //! default of every other gate (`probe_pin_refusals`).
 //!
+//! The library on the minimum compiler in `checks`, so on every pull request: the step `msrv`
+//! reads the compiler's number from `Cargo.toml`'s `rust-version` when it runs, names no other,
+//! installs it beside `stable` without making it a default, resolves as msrv.yml resolves and
+//! runs each of msrv.yml's `cargo check` lines under it (`msrv_step_refusals`); its lines are
+//! `MSRV_STEP` byte for byte, so any edit of the step moves that pin in the same diff
+//! (`msrv_step_pin_refusals`).
+//!
 //! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -1584,6 +1591,396 @@ fn with_unrequired_job(ci: &str, condition: Option<&str>) -> String {
             "\njobs:\n  extra:\n    name: Unrequired check\n{condition}    runs-on: ubuntu-latest\n"
         ),
     )
+}
+
+/// The line of `checks`' `msrv` step that reads the minimum compiler's number from the
+/// manifest when the step runs, so `rust-version` is the one place the number is written.
+const MSRV_READ: &str =
+    "          msrv=$(sed -n 's/^rust-version = \"\\([0-9][0-9.]*\\)\"$/\\1/p' Cargo.toml)\n";
+
+/// The number of the minimum compiler: the one `rust-version = "<number>"` line of
+/// `Cargo.toml`, the form [`MSRV_READ`] reads.
+fn manifest_rust_version(manifest: &str) -> Result<String, String> {
+    let found: Vec<&str> = manifest
+        .lines()
+        .filter_map(|l| l.strip_prefix("rust-version = \""))
+        .filter_map(|l| l.strip_suffix('"'))
+        .filter(|n| {
+            n.split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    match found.as_slice() {
+        [one] => Ok((*one).to_owned()),
+        _ => Err(format!(
+            "Cargo.toml: {} `rust-version = \"<number>\"` lines, not one: the step reads none",
+            found.len()
+        )),
+    }
+}
+
+/// What holds the minimum compiler's build to every pull request: `checks` (a context of every
+/// pull request, [`REQUIRED_ON_MAIN`]) has the step `msrv`, which reads its compiler's number
+/// from `rust-version` ([`MSRV_READ`]) and names no other, installs it beside `stable` without
+/// making it any step's default, resolves the dependencies as msrv.yml does, and runs each
+/// `cargo check` line of msrv.yml under that compiler; msrv.yml's own compiler is that number.
+fn msrv_step_refusals(ci: &str, manifest: &str, msrv_yml: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let number = match manifest_rust_version(manifest) {
+        Ok(n) => n,
+        Err(e) => {
+            errors.push(e);
+            String::new()
+        }
+    };
+    let Some(job) = job_text(ci, "checks") else {
+        return vec!["ci.yml: no `checks` job".to_owned()];
+    };
+    let Some(open) = job.find("      - name: msrv\n        id: msrv\n") else {
+        errors.push("checks: no step `msrv` builds the library on the minimum compiler".to_owned());
+        return errors;
+    };
+    let rest = &job[open + 1..];
+    let step = &rest[..rest.find("\n      - ").map_or(rest.len(), |at| at + 1)];
+    if !step.contains(MSRV_READ) {
+        errors.push("checks: `msrv` does not read its compiler from `rust-version`".to_owned());
+    }
+    if !step.contains("          test -n \"$msrv\"\n") {
+        errors.push("checks: `msrv` runs on with no number read".to_owned());
+    }
+    for line in step.lines().map(str::trim) {
+        let names_other = line
+            .match_indices("cargo +")
+            .any(|(at, _)| !line[at..].starts_with("cargo +$msrv "))
+            || (line.contains("cargo \"+") && !line.contains("cargo \"+$msrv\" "))
+            || line.contains("RUSTUP_TOOLCHAIN")
+            || line.starts_with("toolchain:")
+            || line.starts_with("rustup default")
+            || line.starts_with("rustup override")
+            || (line.starts_with("rustup toolchain install ")
+                && !line.starts_with("rustup toolchain install \"$msrv\" "))
+            || (line.starts_with("msrv=") && line != MSRV_READ.trim());
+        if names_other {
+            errors.push(format!(
+                "checks: `msrv` names a compiler other than `rust-version`'s, or a default: `{line}`"
+            ));
+        }
+    }
+    if !step.contains(
+        "          rustup toolchain install \"$msrv\" --profile minimal --target wasm32-unknown-unknown --no-self-update\n",
+    ) {
+        errors.push("checks: `msrv` does not install the number it reads, with wasm32".to_owned());
+    }
+    if !msrv_yml.contains("      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback\n")
+        || !step.contains("          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback\n")
+    {
+        errors.push("checks: `msrv` does not resolve as msrv.yml resolves".to_owned());
+    }
+    let checks: Vec<&str> = msrv_yml
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("run: cargo check "))
+        .collect();
+    if checks.is_empty() {
+        errors.push("msrv.yml: no `cargo check` line".to_owned());
+    }
+    for args in checks {
+        if !step.contains(&format!(
+            "          cargo \"+$msrv\" check {args} || verdict=1\n"
+        )) {
+            errors.push(format!(
+                "checks: `msrv` does not run msrv.yml's `cargo check {args}`"
+            ));
+        }
+    }
+    if !step.trim_end().ends_with("\n          exit \"$verdict\"") {
+        errors.push("checks: `msrv` does not end on its builds' verdict".to_owned());
+    }
+    let installs: Vec<&str> = msrv_yml
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("toolchain: "))
+        .map(|t| t.trim_matches('"'))
+        .collect();
+    if !number.is_empty()
+        && !installs.iter().all(|t| {
+            *t == number
+                || t.strip_prefix(number.as_str())
+                    .is_some_and(|r| r.starts_with('.'))
+        })
+    {
+        errors.push(format!(
+            "msrv.yml: its compiler {installs:?} is not `rust-version` {number}"
+        ));
+    }
+    errors
+}
+
+/// The `msrv` step of `checks`, byte for byte, from the first line of the comment above it to
+/// its last line: what it installs, how it resolves, what it builds and how it reaches its
+/// verdict. Any edit of these lines is red until this pin moves with it in the same diff, so
+/// a planted reset of the verdict, a looser `RUSTFLAGS` or a build changed by a word is read
+/// here; [`msrv_step_refusals`] holds the pin's relations to `Cargo.toml` and msrv.yml.
+const MSRV_STEP: &str = r##"      # The library on the minimum compiler, on every event: the number is `rust-version` of
+      # Cargo.toml, read here when the step runs, so a change of the minimum is that one line.
+      # The compiler is installed by its number beside the job's (stable stays every other
+      # step's default) and builds what msrv.yml checks before a tag, with every feature, native
+      # and wasm32. Its dependencies are resolved as msrv.yml resolves them (to versions that
+      # name a `rust-version` this compiler meets; the job's lock is resolved for stable), and
+      # the job's lock is put back after, pass or fail; a lock the tree commits is used unchanged.
+      - name: msrv
+        id: msrv
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS msrv"; else echo "FAIL msrv"; fi' EXIT
+          msrv=$(sed -n 's/^rust-version = "\([0-9][0-9.]*\)"$/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal --target wasm32-unknown-unknown --no-self-update
+          tracked=false
+          git ls-files --error-unmatch Cargo.lock > /dev/null 2>&1 && tracked=true
+          rm -f "$RUNNER_TEMP/Cargo.lock.job"
+          if [ "$tracked" = false ] && [ -f Cargo.lock ]; then mv Cargo.lock "$RUNNER_TEMP/Cargo.lock.job"; fi
+          verdict=0
+          cargo "+$msrv" check --lib --all-features || verdict=1
+          cargo "+$msrv" check --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm" || verdict=1
+          if [ "$tracked" = false ]; then rm -f Cargo.lock; fi
+          if [ -f "$RUNNER_TEMP/Cargo.lock.job" ]; then mv "$RUNNER_TEMP/Cargo.lock.job" Cargo.lock; fi
+          exit "$verdict"
+"##;
+
+/// The `msrv` step of `checks` as it stands: the comment lines directly above its `- name:`
+/// line, the step, and every line up to the next step or comment at the steps' indent, the
+/// trailing blank lines left out. `None` when the job has no such step or has it twice.
+fn msrv_step_text(job: &str) -> Option<&str> {
+    let key = "\n      - name: msrv\n";
+    if job.matches(key).count() != 1 {
+        return None;
+    }
+    let name = job.find(key)? + 1;
+    let mut open = name;
+    while let Some(prev) = job[..open - 1].rfind('\n') {
+        if job[prev + 1..open].starts_with("      # ") {
+            open = prev + 1;
+        } else {
+            break;
+        }
+    }
+    let after = name + key.len() - 1;
+    let close = ["\n      - ", "\n      #"]
+        .iter()
+        .filter_map(|n| job[after..].find(n).map(|at| after + at + 1))
+        .min()
+        .unwrap_or(job.len());
+    Some(job[open..close].trim_end_matches('\n'))
+}
+
+/// What is wrong with `checks`' `msrv` step against [`MSRV_STEP`]: no such step, or the first
+/// line where the two differ, the pin's and the workflow's.
+fn msrv_step_pin_refusals(ci: &str) -> Vec<String> {
+    let Some(job) = job_text(ci, "checks") else {
+        return vec!["ci.yml: no `checks` job".to_owned()];
+    };
+    let Some(found) = msrv_step_text(job) else {
+        return vec!["checks: not one step `msrv`".to_owned()];
+    };
+    let pin = MSRV_STEP.trim_end_matches('\n');
+    if found == pin {
+        return Vec::new();
+    }
+    let at = found
+        .lines()
+        .zip(pin.lines())
+        .position(|(a, b)| a != b)
+        .unwrap_or_else(|| found.lines().count().min(pin.lines().count()));
+    vec![format!(
+        "checks: the `msrv` step is not `MSRV_STEP` byte for byte (a change to it is a change to this test in the same diff); line {} of the pin is `{}`, found `{}`",
+        at + 1,
+        pin.lines().nth(at).unwrap_or("<end>"),
+        found.lines().nth(at).unwrap_or("<end>"),
+    )]
+}
+
+#[test]
+fn every_pull_request_builds_the_library_on_the_compiler_rust_version_names() {
+    assert!(REQUIRED_ON_MAIN.contains(&"checks"));
+    let ci = read(".github/workflows/ci.yml");
+    let pinned = msrv_step_pin_refusals(&ci);
+    assert!(pinned.is_empty(), "{}", pinned.join("\n"));
+    let errors = msrv_step_refusals(
+        &ci,
+        &read("Cargo.toml"),
+        &read(".github/workflows/msrv.yml"),
+    );
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // the pin itself holds what the step must, so a pin moved to a looser step is red too
+    let pin_alone = msrv_step_refusals(
+        &format!("jobs:\n  checks:\n    steps:\n{MSRV_STEP}\n      - name: Every gate passed\n"),
+        &read("Cargo.toml"),
+        &read(".github/workflows/msrv.yml"),
+    );
+    assert!(pin_alone.is_empty(), "{}", pin_alone.join("\n"));
+}
+
+#[test]
+fn an_msrv_step_edited_by_one_line_is_refused() {
+    let ci = read(".github/workflows/ci.yml");
+    let refused = |planted: &str, line: usize| {
+        let errors = msrv_step_pin_refusals(planted);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with(&format!(
+                "checks: the `msrv` step is not `MSRV_STEP` byte for byte (a change to it is a change to this test in the same diff); line {line} of the pin is "
+            )),
+            "{errors:?}"
+        );
+    };
+    let line_of = |needle: &str| {
+        MSRV_STEP
+            .lines()
+            .position(|l| l.contains(needle))
+            .expect("the pin's line")
+            + 1
+    };
+    // the verdict reset after the builds, so a failed build exits 0
+    let exit = "          exit \"$verdict\"\n";
+    refused(
+        &edited(&ci, exit, &format!("          verdict=0\n{exit}")),
+        line_of("exit \"$verdict\""),
+    );
+    // the warnings msrv.yml denies let through by a step-level `RUSTFLAGS`
+    let resolver = "          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback\n";
+    refused(
+        &edited(
+            &ci,
+            resolver,
+            &format!("{resolver}          RUSTFLAGS: \"\"\n"),
+        ),
+        line_of("run: |"),
+    );
+    // the native build without `--all-features`
+    let native = "cargo \"+$msrv\" check --lib --all-features ||";
+    refused(
+        &edited(&ci, native, "cargo \"+$msrv\" check --lib ||"),
+        line_of("--all-features"),
+    );
+    // the wasm32 build of another feature set
+    let wasm = "--no-default-features --features \"full,wasm\" || verdict=1";
+    refused(
+        &edited(
+            &ci,
+            wasm,
+            "--no-default-features --features \"wasm\" || verdict=1",
+        ),
+        line_of("full,wasm"),
+    );
+    // a key of the step added after its name, and the step gone
+    refused(
+        &edited(
+            &ci,
+            "        id: msrv\n",
+            "        id: msrv\n        continue-on-error: true\n",
+        ),
+        line_of("if: ${{"),
+    );
+    let open = ci.find("      - name: msrv\n").expect("the step");
+    let close = open
+        + ci[open..]
+            .find("\n\n      - name: Every gate passed\n")
+            .expect("the next");
+    assert_eq!(
+        msrv_step_pin_refusals(&format!("{}{}", &ci[..open], &ci[close + 2..])),
+        ["checks: not one step `msrv`"]
+    );
+}
+
+#[test]
+fn a_minimum_compiler_step_gone_or_apart_from_rust_version_is_refused() {
+    let ci = read(".github/workflows/ci.yml");
+    let manifest = read("Cargo.toml");
+    let msrv_yml = read(".github/workflows/msrv.yml");
+    let number = manifest_rust_version(&manifest).expect("the manifest's rust-version");
+    // the step gone
+    let open = ci.find("      - name: msrv\n").expect("the step");
+    let close = open
+        + ci[open..]
+            .find("\n\n      - name: Every gate passed\n")
+            .expect("the next");
+    let without = format!("{}{}", &ci[..open], &ci[close + 2..]);
+    assert_eq!(
+        msrv_step_refusals(&without, &manifest, &msrv_yml),
+        ["checks: no step `msrv` builds the library on the minimum compiler"]
+    );
+    // a number written in the step, apart from `rust-version`: on the read, the install, a build
+    let read_line = MSRV_READ.trim_start();
+    assert_eq!(
+        msrv_step_refusals(&edited(&ci, read_line, "msrv=1.89\n"), &manifest, &msrv_yml),
+        [
+            "checks: `msrv` does not read its compiler from `rust-version`".to_owned(),
+            "checks: `msrv` names a compiler other than `rust-version`'s, or a default: `msrv=1.89`"
+                .to_owned(),
+        ]
+    );
+    let install = "rustup toolchain install \"$msrv\" ";
+    assert_eq!(
+        msrv_step_refusals(&edited(&ci, install, "rustup toolchain install 1.89.0 "), &manifest, &msrv_yml),
+        [
+            "checks: `msrv` names a compiler other than `rust-version`'s, or a default: `rustup toolchain install 1.89.0 --profile minimal --target wasm32-unknown-unknown --no-self-update`",
+            "checks: `msrv` does not install the number it reads, with wasm32",
+        ]
+    );
+    let build = "cargo \"+$msrv\" check --lib --all-features";
+    let refused = msrv_step_refusals(
+        &edited(&ci, build, "cargo +1.89.0 check --lib --all-features"),
+        &manifest,
+        &msrv_yml,
+    );
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(refused[0].starts_with("checks: `msrv` names a compiler other than"));
+    assert_eq!(
+        refused[1],
+        "checks: `msrv` does not run msrv.yml's `cargo check --lib --all-features`"
+    );
+    // the compiler made the default of every step after
+    assert_eq!(
+        msrv_step_refusals(&edited(&ci, install, &format!("rustup default \"$msrv\"\n          {install}")), &manifest, &msrv_yml),
+        ["checks: `msrv` names a compiler other than `rust-version`'s, or a default: `rustup default \"$msrv\"`"]
+    );
+    // the dependencies resolved for stable, which a minimum compiler cannot build
+    assert_eq!(
+        msrv_step_refusals(&edited(&ci, "          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback\n        run: |\n          trap 'if [ $? -eq 0 ]; then echo \"PASS msrv\"", "        run: |\n          trap 'if [ $? -eq 0 ]; then echo \"PASS msrv\""), &manifest, &msrv_yml),
+        ["checks: `msrv` does not resolve as msrv.yml resolves"]
+    );
+    // a build of msrv.yml left out of the step
+    let wasm = "          cargo \"+$msrv\" check --lib --target wasm32-unknown-unknown --no-default-features --features \"full,wasm\" || verdict=1\n";
+    assert_eq!(
+        msrv_step_refusals(&edited(&ci, wasm, ""), &manifest, &msrv_yml),
+        ["checks: `msrv` does not run msrv.yml's `cargo check --lib --target wasm32-unknown-unknown --no-default-features --features \"full,wasm\"`"]
+    );
+    // `rust-version` moved, msrv.yml's compiler left; and a manifest the step cannot read
+    let line = format!("rust-version = \"{number}\"\n");
+    assert_eq!(
+        msrv_step_refusals(
+            &ci,
+            &edited(&manifest, &line, "rust-version = \"1.89\"\n"),
+            &msrv_yml
+        ),
+        [format!(
+            "msrv.yml: its compiler [\"{}\"] is not `rust-version` 1.89",
+            msrv_yml
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("toolchain: "))
+                .expect("toolchain")
+                .trim_matches('"')
+        )]
+    );
+    assert_eq!(
+        msrv_step_refusals(
+            &ci,
+            &edited(&manifest, &line, "rust-version = '1.89'\n"),
+            &msrv_yml
+        ),
+        ["Cargo.toml: 0 `rust-version = \"<number>\"` lines, not one: the step reads none"]
+    );
 }
 
 /// Replaces `old` in `text` once, asserting it is there.
