@@ -621,14 +621,22 @@ edge that no door's chain walks fail, as `check_sites` holds every list.
 
 `.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
 guide says against the tree: every file and item a `CLAUDE.md`,
-`docs/DIVERGENCES.md`, `docs/LAYOUT.md`, `docs/CONTRACTS.md` or `docs/GLOSSARY.md` names exists, and no table states a line count.
+`docs/DIVERGENCES.md`, `docs/LAYOUT.md`, `docs/CONTRACTS.md`, `docs/RULES.md` or `docs/GLOSSARY.md` names exists, and no table states a line count.
+A guide below the root that opens with the line `# Rules` is in the rules form (#1330): its
+`## ` headings, its numbered rules and one `Reference:` line alone, no table, fenced block,
+issue number or line count, each rule naming in a code span a file of the tree that holds a
+test, or saying `no test:` and why, and at most 6,144 bytes (`RULES_CEILING`). A guide in the
+older form keeps the older checks until every guide has taken the rules form; until then an
+entry of `ELSEWHERE` no guide names is not refused.
 `tests/arch_guides_1331.rs` holds the guides as a set, read by the script's
 rule: the files git lists for the checkout (a host's own ignore file not read,
 so every host lists one set), or where git does not list them a walk that
 leaves out a folder holding its own `.git` entry, so a second repository a job
 checks out inside the tree is no part of it. Every `CLAUDE.md` of the
 repository, `docs/ARCHITECTURE.md`, `docs/DIVERGENCES.md`, `docs/LAYOUT.md`,
-`docs/CONTRACTS.md` and `docs/GLOSSARY.md` is within its ceiling in bytes, `GUIDE_CEILING` or the ceiling of its row in `LARGER`; a
+`docs/CONTRACTS.md`, `docs/RULES.md` and `docs/GLOSSARY.md` is within its ceiling in bytes: `ROOT_CEILING`
+(16,384) for the root guide, `RULES_CEILING` (the script's, held equal) for a guide in the
+rules form, whose row of `LARGER` is not read, and `GUIDE_CEILING` or the ceiling of its row in `LARGER` for the others; a
 commit that takes a document past it moves history to the changelog or raises
 the row beside the text that needs it. The pages the script reads as guides
 are `PAGES` of the test less `docs/ARCHITECTURE.md`, so one list does not gain
@@ -637,9 +645,9 @@ order`, a list numbered from 1 with no gap, each item opening with a code span
 that names a file of the tree. Every top-level module of `src/lib.rs` has a
 guide at `src/<module>/CLAUDE.md` that stands in the reading order after the
 guides of the modules it may use (as `ORDER` of rule 10 gives them), or is a
-row of `NO_GUIDE`. Every other guide is named, in a code span holding its
-path, by the nearest guide in a folder above it, or by the reading order where
-that guide is the root's.
+row of `NO_GUIDE`. Every guide whose nearest guide above it is the root's
+stands in the reading order; a deeper guide is found by its folder. The root
+guide names `docs/LAYOUT.md` and `docs/CONTRACTS.md` and holds no row of either.
 **Allowlist:** `LARGER`, each `(path, ceiling, reason)`: the list of
 cross-SDK divergences `docs/DIVERGENCES.md`, the
 transaction module's guide `src/transaction/CLAUDE.md` and the integration
