@@ -9,8 +9,10 @@
 //! hexadecimal texts and the multiply (the rungs below the transform's
 //! threshold and the transform above it) are `Int`'s own engine's
 //! (`number/large.rs`, `number/large/mul.rs`, `number/large/ntt.rs` and
-//! `number/large/ntt32.rs`); every other operation (divide, `pow`,
-//! `modpow`, `gcd`, the text readers) is the
+//! `number/large/ntt32.rs`), the divide (`number/large/div.rs`)
+//! and the text readers (`number/large/text.rs`,
+//! `num-bigint`'s leniency and its refusals' words kept); every other
+//! operation (`pow`, `modpow`, `gcd`) is the
 //! first engine's function on the values as `BigInt`, its result put back
 //! in `Int`'s canonical form. The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`
@@ -18,8 +20,8 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::bignum_engine_big as big;
-use super::number::Int;
-use num_bigint::{BigInt, ParseBigIntError};
+use super::number::{Int, TextRefusal};
+use num_bigint::BigInt;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
@@ -93,14 +95,16 @@ pub(crate) fn from_u64(value: u64) -> E {
 }
 
 /// Hexadecimal digits read as an unsigned value, `None` for a text that is
-/// not hex.
+/// not hex (the engine's reader, the first engine's leniency kept: a `_`
+/// between digits skipped, one leading `+` taken).
 pub(crate) fn parse_hex_unsigned(digits: &str) -> Option<E> {
-    big::parse_hex_unsigned(digits).map(from_big)
+    Int::from_hex_magnitude_text(digits).ok()
 }
 
-/// A decimal text, its sign included.
-pub(crate) fn parse_dec(text: &str) -> Result<E, ParseBigIntError> {
-    big::parse_dec(text).map(from_big)
+/// A decimal text, its sign included (the engine's reader, the first
+/// engine's leniency kept, and a refusal in the first engine's words).
+pub(crate) fn parse_dec(text: &str) -> Result<E, &'static str> {
+    Int::from_dec_text(text).map_err(TextRefusal::words)
 }
 
 /// Big-endian bytes, unsigned (the engine's reader).
@@ -297,3 +301,28 @@ pub(crate) fn to_u64(a: &E) -> Option<u64> {
 pub(crate) fn hash<H: std::hash::Hasher>(a: &E, state: &mut H) {
     <Int as std::hash::Hash>::hash(a, state);
 }
+
+/// A script number's bytes as the value, read by the number type itself:
+/// sixteen bytes or fewer with no allocation, a longer number's limbs from
+/// the element (#514, step L7).
+#[cfg(feature = "script")]
+pub(crate) fn from_script_bytes(bytes: &[u8]) -> E {
+    Int::from_script_bytes(bytes)
+}
+
+/// The minimal script encoding's length, the number type's own count.
+#[cfg(feature = "script")]
+pub(crate) fn script_len(a: &E) -> usize {
+    a.script_len()
+}
+
+/// Writes the minimal script encoding into the empty `bytes`, whose capacity
+/// is already [`script_len`], from the number type's own limbs.
+#[cfg(feature = "script")]
+pub(crate) fn write_script(a: &E, bytes: &mut Vec<u8>) {
+    a.write_script(bytes);
+}
+
+#[cfg(test)]
+#[path = "bignum_engine_int_tests.rs"]
+mod tests;

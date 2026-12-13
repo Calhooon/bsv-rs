@@ -49,8 +49,9 @@ thread_local! {
     pub(crate) static BIG_FROM_SMALL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+pub(crate) use large::TextRefusal;
 #[cfg(test)]
-pub(crate) use large::{with_engine_ceiling, with_engine_grants};
+pub(crate) use large::{with_engine_ceiling, with_engine_grants, CROSSINGS};
 // The engine's differential door (#514): NO PART OF THE API, built only with
 // `internal-test-doors` beside the unstable flag.
 #[cfg(feature = "internal-test-doors")]
@@ -218,6 +219,8 @@ impl Int {
             Repr::Small { .. } => {
                 #[cfg(test)]
                 BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
+                #[cfg(test)]
+                CROSSINGS.with(|crossed| crossed.set(crossed.get() + 1));
                 BigInt::from(self.as_small().unwrap_or_default())
             }
         };
@@ -535,6 +538,34 @@ impl Int {
         }
     }
 
+    /// A hexadecimal text's unsigned value, read on the engine as
+    /// `BigUint::from_str_radix` reads it: a `_` between or after digits
+    /// skipped, one leading `+` taken.
+    ///
+    /// # Errors
+    ///
+    /// [`TextRefusal::Empty`] where no digit is left after the `+`;
+    /// [`TextRefusal::InvalidDigit`] for a character that is no hexadecimal
+    /// digit, a sign among them, and for a `_` before the first digit.
+    pub(crate) fn from_hex_magnitude_text(text: &str) -> Result<Self, TextRefusal> {
+        let digits = large::unsigned_digits(text, large::Radix::Hex)?;
+        Ok(Self::from_large(refused(large::from_digits(&digits))))
+    }
+
+    /// A decimal text's value, its sign included, read on the engine as
+    /// `BigInt`'s `FromStr` reads it: a leading `-` or one leading `+`, a `_`
+    /// between or after digits skipped.
+    ///
+    /// # Errors
+    ///
+    /// [`TextRefusal::Empty`] where no digit is left after the sign;
+    /// [`TextRefusal::InvalidDigit`] for a character that is no decimal
+    /// digit, a second sign among them, and for a `_` before the first digit.
+    pub(crate) fn from_dec_text(text: &str) -> Result<Self, TextRefusal> {
+        let digits = large::signed_digits(text, large::Radix::Dec)?;
+        Ok(Self::from_large(refused(large::from_digits(&digits))))
+    }
+
     // ------------------------------------------------------------------
     // Unsigned and two's complement bytes (`BigNumber`'s byte forms)
     // ------------------------------------------------------------------
@@ -624,8 +655,8 @@ impl Int {
     }
 
     /// Writes the minimal encoding into `bytes`, whose capacity is already
-    /// [`script_len`](Self::script_len).
-    fn write_script(&self, bytes: &mut Vec<u8>) {
+    /// [`script_len`](Self::script_len); `ScriptNum`'s writer under the flag.
+    pub(crate) fn write_script(&self, bytes: &mut Vec<u8>) {
         let len = self.script_len();
         match &self.0 {
             // A small magnitude is below 2^127: its length is at most 16.

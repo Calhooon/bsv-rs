@@ -548,6 +548,19 @@ fn every_text_the_readers_take_is_read_as_the_first_engine_reads_it_514() {
         "\t-1\n",
         "0x0x1",
         "1_000",
+        "_1",
+        "1_",
+        "1__0",
+        "+",
+        "++1",
+        "+-1",
+        "+_1",
+        "-_1",
+        "0x+1",
+        "0x_1",
+        "1é",
+        "123456789012345678901234567890123456789012345678901234567890",
+        "-123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     ];
     for t in texts {
         let new = BigNumber::from_hex(t);

@@ -9,24 +9,6 @@
 use super::{engine, BigNumber};
 use num_bigint::BigInt;
 
-/// A script number's bytes as an integer: the magnitude little-endian, the
-/// sign bit of the last byte cleared in place, no copy of the operand
-/// (bsv-rs#374). The one reading `ScriptNum::from_bytes` and the large form of
-/// the interpreter's `Int` (#514) share.
-pub(crate) fn script_bytes_to_bigint(bytes: &[u8]) -> BigInt {
-    let negative = bytes.last().is_some_and(|last| last & 0x80 != 0);
-    let mut magnitude = num_bigint::BigUint::from_bytes_le(bytes);
-    if negative {
-        magnitude.set_bit(bytes.len() as u64 * 8 - 1, false);
-    }
-    let sign = if negative {
-        num_bigint::Sign::Minus
-    } else {
-        num_bigint::Sign::Plus
-    };
-    BigInt::from_biguint(sign, magnitude)
-}
-
 impl BigNumber {
     /// The internal `BigInt`, borrowed (built for the call where the value is
     /// held in `Int`'s small form, under the UNSTABLE `a8-numbers`, #514).
@@ -48,5 +30,28 @@ impl BigNumber {
         Self {
             inner: engine::from_big(inner),
         }
+    }
+
+    /// A script number's bytes as a `BigNumber`, read by the engine with no
+    /// value carried between engines: `ScriptNum::from_bytes`'s reading
+    /// (bsv-rs#374; the number type's own under the UNSTABLE `a8-numbers`,
+    /// #514, step L7). Crate-private.
+    pub(crate) fn from_script_bytes(bytes: &[u8]) -> Self {
+        Self {
+            inner: engine::from_script_bytes(bytes),
+        }
+    }
+
+    /// The minimal script encoding's length, the engine's count.
+    /// Crate-private.
+    pub(crate) fn script_len(&self) -> usize {
+        engine::script_len(&self.inner)
+    }
+
+    /// Writes the minimal script encoding into the empty `bytes`, whose
+    /// capacity is already [`script_len`](Self::script_len), from the
+    /// engine's own digits. Crate-private.
+    pub(crate) fn write_script(&self, bytes: &mut Vec<u8>) {
+        engine::write_script(&self.inner, bytes);
     }
 }

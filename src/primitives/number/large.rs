@@ -48,6 +48,8 @@ mod ntt32;
 mod plan;
 mod text;
 
+#[cfg(test)]
+pub(crate) use bridge::CROSSINGS;
 pub(super) use bridge::{from_bigint, to_bigint};
 pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
@@ -76,7 +78,10 @@ pub(crate) use mul::MUL_NTT_THRESHOLD_BYTES;
 use ntt as transform;
 #[cfg(target_pointer_width = "32")]
 use ntt32 as transform;
-pub(super) use text::{magnitude_hex, to_dec_string};
+pub(crate) use text::TextRefusal;
+pub(super) use text::{
+    from_digits, magnitude_hex, signed_digits, to_dec_string, unsigned_digits, Radix,
+};
 pub(crate) use transform::NTT_TABLE_BYTES;
 
 use std::cmp::Ordering;

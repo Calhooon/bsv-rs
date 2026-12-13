@@ -2,10 +2,15 @@
 //! basecase (repeated division by the largest power of ten a limb holds,
 //! Knuth, TAOCP vol. 2, 4.4, Method 1a; no divide-and-conquer rung: the
 //! interpreter writes at most `NUMBER_TEXT_BYTES` of magnitude in decimal),
-//! and the magnitude in hexadecimal. Every buffer reserved first, through
-//! the engine's one fallible helper.
+//! and the magnitude in hexadecimal; and the readers of both texts (step L7):
+//! the digits judged first with no allocation, by `num-bigint`'s rule word
+//! for word (a `_` between or after digits skipped, one leading `+` taken,
+//! its two refusals in its words), then a hexadecimal text packed into limbs
+//! and a decimal one folded in a limb's largest power of ten at a time. Every
+//! buffer reserved first, through the engine's one fallible helper.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use super::mul::{high, low};
 use super::{bits, reserve, text_with_room, too_large, with_room, Large, Limb, LIMB_BITS};
 use std::collections::TryReserveError;
 use std::fmt::Write;
@@ -121,3 +126,206 @@ pub(in crate::primitives::number) fn magnitude_hex(
     }
     Ok(text)
 }
+
+// ----------------------------------------------------------------------------
+// The readers (step L7)
+// ----------------------------------------------------------------------------
+
+/// Why a text is no number: `num-bigint`'s two refusals, each with its
+/// words ([`words`](Self::words)), which `BigNumber::from_dec_str` writes
+/// into its error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextRefusal {
+    /// No digit: the text, or what follows its sign, is empty.
+    Empty,
+    /// A character that is no digit of the radix, or a `_` before the first
+    /// digit.
+    InvalidDigit,
+}
+
+impl TextRefusal {
+    /// The refusal in `num-bigint`'s words.
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Self::Empty => "cannot parse integer from empty string",
+            Self::InvalidDigit => "invalid digit found in string",
+        }
+    }
+}
+
+/// The radix of a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::primitives::number) enum Radix {
+    /// Ten.
+    Dec,
+    /// Sixteen, either case.
+    Hex,
+}
+
+impl Radix {
+    /// The radix as a digit's bound.
+    fn base(self) -> u8 {
+        match self {
+            Self::Dec => 10,
+            Self::Hex => 16,
+        }
+    }
+}
+
+/// A text judged to be a number: made by [`unsigned_digits`] and
+/// [`signed_digits`] alone, so [`from_digits`] reads no text that was not
+/// judged.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::primitives::number) struct Digits<'a> {
+    /// The digits, a `_` among them or after them.
+    body: &'a str,
+    /// How many digits `body` holds, at least one.
+    count: usize,
+    /// Their radix.
+    radix: Radix,
+    /// Whether a `-` stood before them.
+    negative: bool,
+}
+
+/// The value of a digit character of `radix`, `None` for any other byte (a
+/// `_` among them).
+fn digit(byte: u8, radix: Radix) -> Option<u8> {
+    let value = match byte {
+        b'0'..=b'9' => byte - b'0',
+        b'a'..=b'z' => byte - b'a' + 10,
+        b'A'..=b'Z' => byte - b'A' + 10,
+        _ => return None,
+    };
+    (value < radix.base()).then_some(value)
+}
+
+/// An unsigned text judged as `BigUint::from_str_radix` judges it: one
+/// leading `+` is taken, what is left must not be empty nor open with `_`, and every byte is a digit of the radix or a `_`,
+/// which is skipped. No allocation.
+pub(in crate::primitives::number) fn unsigned_digits(
+    text: &str,
+    radix: Radix,
+) -> Result<Digits<'_>, TextRefusal> {
+    // a second `+` is refused as a digit below, as the first reader refuses
+    // it by leaving both in place
+    let body = text.strip_prefix('+').unwrap_or(text);
+    if body.is_empty() {
+        return Err(TextRefusal::Empty);
+    }
+    if body.starts_with('_') {
+        return Err(TextRefusal::InvalidDigit);
+    }
+    let mut count = 0usize;
+    for byte in body.bytes().filter(|byte| *byte != b'_') {
+        if digit(byte, radix).is_none() {
+            return Err(TextRefusal::InvalidDigit);
+        }
+        count += 1;
+    }
+    Ok(Digits {
+        body,
+        count,
+        radix,
+        negative: false,
+    })
+}
+
+/// A signed text judged as `BigInt::from_str_radix` judges it: a leading `-`
+/// is the sign, and is taken off the text unless a `+` follows it (so `-+5`
+/// is refused by its `-`); the rest is [`unsigned_digits`]'s.
+pub(in crate::primitives::number) fn signed_digits(
+    text: &str,
+    radix: Radix,
+) -> Result<Digits<'_>, TextRefusal> {
+    let (negative, rest) = match text.strip_prefix('-') {
+        Some(tail) if tail.starts_with('+') => (true, text),
+        Some(tail) => (true, tail),
+        None => (false, text),
+    };
+    Ok(Digits {
+        negative,
+        ..unsigned_digits(rest, radix)?
+    })
+}
+
+/// The limbs that hold `count` digits of a radix whose limb takes
+/// `per_limb` of them, at most.
+fn limb_room(count: usize, per_limb: usize) -> usize {
+    count.div_ceil(per_limb.max(1))
+}
+
+/// `mag = mag * factor + addend` in place, a carry out pushed on top.
+fn mul_add_limb(mag: &mut Vec<Limb>, factor: Limb, addend: Limb) -> Result<(), TryReserveError> {
+    let mut carry = addend;
+    let wide = Wide::from(factor);
+    for limb in mag.iter_mut() {
+        // at most (B - 1)^2 + (B - 1) = B (B - 1)
+        let t = Wide::from(*limb) * wide + Wide::from(carry);
+        *limb = low(t);
+        carry = high(t);
+    }
+    if carry != 0 {
+        // the room the reader reserved holds every limb (`limb_room`), so
+        // this asks nothing; it keeps the push off the infallible growth
+        reserve(mag, 1)?;
+        mag.push(carry);
+    }
+    Ok(())
+}
+
+/// The value of a judged text, its limbs reserved before the first digit is
+/// read: a hexadecimal text's digits packed from the last one up, a decimal
+/// text's folded from the first one down, a limb's largest power of ten at a
+/// time (quadratic in the text's length, as [`dec_chunks`] is in the
+/// magnitude's). A `-` before a zero is zero.
+pub(in crate::primitives::number) fn from_digits(
+    digits: &Digits<'_>,
+) -> Result<Large, TryReserveError> {
+    let read = digits
+        .body
+        .bytes()
+        .filter_map(|byte| digit(byte, digits.radix));
+    let mag = match digits.radix {
+        Radix::Hex => {
+            let mut mag = with_room(limb_room(digits.count, LIMB_BITS as usize / 4))?;
+            let (mut limb, mut shift): (Limb, u32) = (0, 0);
+            for value in read.rev() {
+                limb |= Limb::from(value) << shift;
+                shift += 4;
+                if shift == LIMB_BITS {
+                    mag.push(limb);
+                    (limb, shift) = (0, 0);
+                }
+            }
+            if limb != 0 {
+                mag.push(limb);
+            }
+            mag
+        }
+        Radix::Dec => {
+            let (chunk, per_limb) = DEC_CHUNK;
+            let mut mag = with_room(limb_room(digits.count, per_limb))?;
+            // the first chunk takes the digits past a whole number of chunks
+            let mut left = match digits.count % per_limb {
+                0 => per_limb,
+                short => short,
+            };
+            let mut part: Limb = 0;
+            for value in read {
+                // below the chunk: at most `per_limb` digits
+                part = part * 10 + Limb::from(value);
+                left -= 1;
+                if left == 0 {
+                    mul_add_limb(&mut mag, chunk, part)?;
+                    (part, left) = (0, per_limb);
+                }
+            }
+            mag
+        }
+    };
+    Ok(Large::from_parts(digits.negative, mag))
+}
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod tests;

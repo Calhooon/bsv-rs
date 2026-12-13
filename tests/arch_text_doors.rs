@@ -186,6 +186,8 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("identity/client_record_lenient.rs", 1),
     // at a `find`: an edge
     ("overlay/admin_token_validation.rs", 1),
+    // a digit's eight little-endian bytes, at its chunk's length: no text
+    ("primitives/bignum_engine.rs", 1),
     // a split of a slice of limbs (the transform's split above its longest
     // length), no text
     ("primitives/number/large/ntt.rs", 1),
@@ -193,8 +195,6 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("primitives/symmetric.rs", 1),
     // a `Vec` of fields
     ("registry/token.rs", 1),
-    // a digit's eight little-endian bytes, at its chunk's length: no text
-    ("script/script_num.rs", 1),
     // a reader's bytes
     ("transaction/beef_stream/decoder.rs", 1),
     // at a `find` of an ASCII byte: an edge
