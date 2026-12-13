@@ -16,6 +16,7 @@
 use super::*;
 use crate::primitives::{sha256, PrivateKey};
 use crate::script::op::{OP_1, OP_CHECKSIG, OP_DROP, OP_PUSHDATA1};
+use crate::script::templates::PushDrop;
 use crate::script::ScriptChunk;
 use crate::wallet::CreateSignatureArgs;
 
