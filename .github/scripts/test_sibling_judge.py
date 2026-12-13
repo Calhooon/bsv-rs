@@ -25,6 +25,10 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "sibling_judge.py"
 FIXTURES = HERE / "fixtures" / "sibling_judge"
+# main's merge queue ruleset, the classic protection and the repository (its default branch) as GitHub
+# answered them on 2026-12-12, written by `sibling_judge.py sweep --record` from its own GETs (never
+# typed): what the judge's soundness rests on. A planted fault is a mutation of it in a test.
+GROUND = json.loads((FIXTURES / "ground_2026-12-12.json").read_text(encoding="utf-8"))
 
 
 def _load(name):
@@ -1772,7 +1776,7 @@ class Sweep(unittest.TestCase):
                 "workflow_runs": [sweep_run(sha=sha, **r) for r in made.get("runs", [])]}
             answers[f"repos/{R}/commits/{sha}/check-runs?check_name=sibling-judge&app_id={APP}&per_page=100"] = {
                 "check_runs": made.get("checks", [{"status": "completed", "app": {"id": APP}}] if made.get("stands") else [])}
-        gh = GitHubFake(answers)
+        gh = GitHubFake({**GROUND, **answers})
         code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
         self.assertEqual((code, gh.writes), (0, []), log)
         return log
@@ -1915,7 +1919,7 @@ class SweepEnvironment(unittest.TestCase):
             answers[self.ENV] = environment
         if branches is not None:
             answers[self.ENV + "/deployment-branch-policies?per_page=100"] = branches
-        gh = GitHubFake(answers)
+        gh = GitHubFake({**GROUND, **answers})
         code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
         self.assertEqual((code, gh.writes), (0, []), log)
         return log.splitlines()[-1]
@@ -1961,6 +1965,201 @@ class SweepEnvironment(unittest.TestCase):
                           {"branch_policies": [{"name": "ma`in\nx", "type": "branch"}]})
         self.assertIn("deployment branches: ma'in?x (NOT main alone", line)
         self.assertTrue(self.sweep(["not", "an", "object"]).startswith("environment sibling-judge: not read"))
+
+
+class Ground(unittest.TestCase):
+    """The sweep verifies, by GETs, the ruleset the judge's soundness rests on (main's merge queue,
+    RELEASING.md step 25): each field the soundness needs, refused by name when it differs, the
+    exit status 1; the classic flag `strict` reported and never asked. Green on the answers of
+    2026-12-12 (`GROUND`, recorded by the sweep itself)."""
+
+    PROTECTION = f"repos/{R}/branches/main/protection/required_status_checks"
+    LIST = f"repos/{R}/rulesets?per_page=100"
+    QUEUE = f"repos/{R}/rulesets/29233328"
+    REPO = f"repos/{R}"
+
+    def sweep(self, plant=None):
+        answers = json.loads(json.dumps(GROUND))
+        if plant:
+            plant(answers)
+        answers.update({f"repos/{R}/pulls?state=open&base=main&per_page=100": [],
+                        f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []}})
+        gh = GitHubFake(answers)
+        code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
+        self.assertEqual(gh.writes, [])
+        return code, [line for line in log.splitlines() if line.startswith(("merge queue of main", "classic protection"))]
+
+    def rule(self, answers, kind):
+        return next(r["parameters"] for r in answers[self.QUEUE]["rules"] if r["type"] == kind)
+
+    def test_the_recorded_ground_is_todays_ruleset(self):
+        """The fixture is the sweep's own record of the GETs: the ruleset and the protection."""
+        self.assertEqual(set(GROUND), {self.PROTECTION, self.LIST, self.QUEUE, self.REPO})
+        self.assertEqual(GROUND[self.QUEUE]["name"], "main: merge queue")
+        self.assertEqual(GROUND[self.REPO]["default_branch"], "main")
+        self.assertEqual(GROUND[self.QUEUE]["conditions"]["ref_name"], {"exclude": [], "include": ["refs/heads/main"]})
+
+    def test_todays_ruleset_holds_and_the_flag_is_reported_not_asked(self):
+        code, lines = self.sweep()
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[0], "classic protection of main: strict true (reported; the judge's soundness rests on "
+                                   "the merge queue ruleset, not on this flag)")
+        self.assertTrue(lines[1].startswith("merge queue of main: holds: ruleset 29233328 'main: merge queue' active on "
+                                            "refs/heads/main by its include refs/heads/main, REBASE ALLGREEN, the classic protection's 6 checks, "
+                                            "no bypass actor"), lines)
+
+    def test_the_flag_off_changes_nothing_but_its_report(self):
+        def off(a):
+            a[self.PROTECTION]["strict"] = False
+        code, lines = self.sweep(off)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("strict false (reported;", lines[0])
+        self.assertIn("merge queue of main: holds:", lines[1])
+
+    def assertRefused(self, plant, needle):
+        code, lines = self.sweep(plant)
+        self.assertEqual(code, 1, lines)
+        refused = [line for line in lines if line.startswith("merge queue of main: REFUSED: ")]
+        self.assertEqual(len(refused), 1, lines)
+        self.assertIn(needle, refused[0])
+        self.assertFalse(any("holds" in line for line in lines), lines)
+
+    def test_each_field_is_refused_by_name_when_it_differs(self):
+        def drop_from_list(a):
+            a[self.LIST] = [r for r in a[self.LIST] if r["id"] != 29233328]
+
+        def queue_rule_gone(a):
+            a[self.QUEUE]["rules"] = [r for r in a[self.QUEUE]["rules"] if r["type"] != "merge_queue"]
+
+        def field(*path, value):
+            def plant(a):
+                target = a[self.QUEUE]
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+            return plant
+
+        def queue(key, value):
+            return lambda a: self.rule(a, "merge_queue").__setitem__(key, value)
+
+        def checks(edit):
+            return lambda a: edit(self.rule(a, "required_status_checks")["required_status_checks"])
+
+        cases = (
+            ("the ruleset absent", drop_from_list, "absent (no ruleset of Calhooon/bsv-rs requires a merge queue)"),
+            ("the queue rule removed", queue_rule_gone, "absent (no ruleset"),
+            ("disabled", field("enforcement", value="disabled"), "enforcement 'disabled' (must be 'active')"),
+            ("evaluate only", field("enforcement", value="evaluate"), "enforcement 'evaluate' (must be 'active')"),
+            ("a tag ruleset", field("target", value="tag"), "target 'tag' (must be 'branch')"),
+            ("another branch", field("conditions", "ref_name", "include", value=["refs/heads/beta"]),
+             "conditions.ref_name.include ['refs/heads/beta']: the sweep cannot verify the ruleset's reach"),
+            ("main excluded", field("conditions", "ref_name", "exclude", value=["refs/heads/m*"]),
+             "conditions.ref_name.exclude ['refs/heads/m*']: the sweep cannot verify the ruleset's reach"),
+            ("the merge method", queue("merge_method", "MERGE"), "merge_queue.merge_method 'MERGE' (must be 'REBASE')"),
+            ("squash", queue("merge_method", "SQUASH"), "merge_queue.merge_method 'SQUASH'"),
+            ("the grouping", queue("grouping_strategy", "HEADGREEN"), "merge_queue.grouping_strategy 'HEADGREEN' (must be 'ALLGREEN')"),
+            ("a missing context", checks(lambda c: c.pop(next(i for i, e in enumerate(c) if e["context"] == "semver"))),
+             "required_status_checks differ from the classic protection's: missing semver@15368"),
+            ("the judge's context missing", checks(lambda c: c.pop(next(i for i, e in enumerate(c) if e["context"] == "sibling-judge"))),
+             "required_status_checks lacks {sibling-judge, 5700082}"),
+            ("the judge's app id another", checks(lambda c: next(e for e in c if e["context"] == "sibling-judge").__setitem__("integration_id", 15368)),
+             "required_status_checks lacks {sibling-judge, 5700082}"),
+            ("the judge's app id none", checks(lambda c: next(e for e in c if e["context"] == "sibling-judge").pop("integration_id")),
+             "missing sibling-judge@5700082"),
+            ("an extra context", checks(lambda c: c.append({"context": "raw", "integration_id": 15368})),
+             "not in the classic protection raw@15368"),
+            ("the status rule removed", lambda a: a[self.QUEUE].__setitem__(
+                "rules", [r for r in a[self.QUEUE]["rules"] if r["type"] != "required_status_checks"]),
+             "no required_status_checks rule that reads"),
+            ("a bypass actor", field("bypass_actors", value=[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]),
+             "bypass_actors RepositoryRole 5 (must be none)"),
+            ("a bypass for pull requests", field("bypass_actors", value=[{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "pull_request"}]),
+             "bypass_actors OrganizationAdmin 1 (must be none)"),
+            ("bypass not read", lambda a: a[self.QUEUE].pop("bypass_actors"), "bypass_actors not read"),
+        )
+        for name, plant, needle in cases:
+            with self.subTest(name):
+                self.assertRefused(plant, needle)
+
+    def ref_name(self, include=None, exclude=None, default_branch=None, repo_gone=False):
+        """A plant: the ruleset's include or exclude list, the repository's default branch, or its
+        read failing, set on the recorded answers."""
+        def plant(a):
+            names = a[self.QUEUE]["conditions"]["ref_name"]
+            if include is not None:
+                names["include"] = include
+            if exclude is not None:
+                names["exclude"] = exclude
+            if default_branch is not None:
+                a[self.REPO]["default_branch"] = default_branch
+            if repo_gone:
+                a.pop(self.REPO)
+        return plant
+
+    def holds_by(self, plant, form):
+        code, lines = self.sweep(plant)
+        self.assertEqual(code, 0, lines)
+        self.assertIn(f"merge queue of main: holds: ruleset 29233328 'main: merge queue' active on refs/heads/main "
+                      f"by its include {form}, ", lines[1])
+
+    def test_an_include_of_refs_heads_main_holds(self):
+        self.holds_by(None, "refs/heads/main")
+
+    def test_an_include_of_all_holds(self):
+        self.holds_by(self.ref_name(include=["~ALL"]), "~ALL")
+
+    def test_an_include_of_the_default_branch_holds_when_it_is_main(self):
+        self.holds_by(self.ref_name(include=["~DEFAULT_BRANCH"]), "~DEFAULT_BRANCH (the default branch read as main)")
+
+    def test_an_include_of_refs_star_is_refused(self):
+        """GitHub's `*` does not cross `/`: `refs/*` reaches no branch; no pattern is matched here."""
+        self.assertRefused(self.ref_name(include=["refs/*"]),
+                           "conditions.ref_name.include ['refs/*']: the sweep cannot verify the ruleset's reach of "
+                           "refs/heads/main (it reads refs/heads/main, ~ALL or ~DEFAULT_BRANCH alone, no pattern)")
+
+    def test_an_include_of_refs_heads_star_is_refused(self):
+        self.assertRefused(self.ref_name(include=["refs/heads/*"]),
+                           "conditions.ref_name.include ['refs/heads/*']: the sweep cannot verify")
+
+    def test_an_exclude_of_refs_heads_double_star_main_is_refused(self):
+        self.assertRefused(self.ref_name(exclude=["refs/heads/**/main"]),
+                           "conditions.ref_name.exclude ['refs/heads/**/main']: the sweep cannot verify the ruleset's reach")
+
+    def test_an_exclude_of_any_literal_is_refused(self):
+        self.assertRefused(self.ref_name(exclude=["refs/heads/beta"]),
+                           "conditions.ref_name.exclude ['refs/heads/beta']: the sweep cannot verify the ruleset's reach")
+
+    def test_the_default_branch_word_is_refused_when_the_default_branch_is_not_main(self):
+        self.assertRefused(self.ref_name(include=["~DEFAULT_BRANCH"], default_branch="beta"),
+                           "conditions.ref_name.include ~DEFAULT_BRANCH: the default branch read as 'beta', so the "
+                           "sweep cannot verify the ruleset's reach of refs/heads/main")
+
+    def test_the_default_branch_word_is_refused_when_the_repository_does_not_read(self):
+        self.assertRefused(self.ref_name(include=["~DEFAULT_BRANCH"], repo_gone=True),
+                           "conditions.ref_name.include ~DEFAULT_BRANCH: the default branch not read")
+
+    def test_a_read_that_fails_is_a_refusal(self):
+        for name, path in (("the rulesets", self.LIST), ("the ruleset", self.QUEUE), ("the protection", self.PROTECTION)):
+            with self.subTest(name):
+                code, lines = self.sweep(lambda a, p=path: a.pop(p))
+                self.assertEqual(code, 1, lines)
+                self.assertTrue(any(line.startswith("merge queue of main: REFUSED: ") for line in lines), lines)
+
+    def test_the_classic_contexts_moving_alone_is_a_refusal(self):
+        """The ruleset is compared with the classic protection as it stands: a context the classic
+        protection gains that the queue does not require is named."""
+        def gain(a):
+            a[self.PROTECTION]["checks"].append({"context": "raw", "app_id": 15368})
+        self.assertRefused(gain, "missing raw@15368")
+
+    def test_record_writes_the_reads_it_made(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "ground.json"
+            answers = {**json.loads(json.dumps(GROUND)), f"repos/{R}/pulls?state=open&base=main&per_page=100": [],
+                       f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []}}
+            code, log = quiet(sj.main, ["sweep", "--app-id", str(APP), "--record", str(out)], GitHubFake(answers))
+            self.assertEqual(code, 0, log)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")), GROUND)
 
 
 class DryRun(Base):
@@ -2130,7 +2329,7 @@ class Quoting(unittest.TestCase):
             f"repos/{R}/commits/{sha}/check-runs?check_name=sibling-judge&app_id={APP}&per_page=100": {"check_runs": []},
             f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []},
         }
-        code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], GitHubFake(answers))
+        code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], GitHubFake({**GROUND, **answers}))
         self.assertEqual(code, 0)
         act = log.split("act: ", 1)[1].splitlines()[0]
         self.assertEqual(shlex.split(act)[-1], self.BRANCH)
@@ -2343,7 +2542,7 @@ class OneLine1357(Base):
                    f"repos/{R}/actions/workflows/sibling-run.yml/runs?head_sha={sha}&per_page=100": {"workflow_runs": []},
                    f"repos/{R}/commits/{sha}/check-runs?check_name=sibling-judge&app_id={APP}&per_page=100": {"check_runs": []},
                    f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []}}
-        gh = GitHubFake(answers)
+        gh = GitHubFake({**GROUND, **answers})
         code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
         self.assertEqual((code, gh.writes), (0, []), log)
         self.assertIn(f"#1 {sha}: no stage R run; check absent; act: rebase on main (a conflict)", log)

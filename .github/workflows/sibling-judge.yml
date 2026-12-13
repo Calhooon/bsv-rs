@@ -31,7 +31,7 @@ permissions:
 # one group per judged head for an event's judgement, and one per run id for a dispatch (a hand
 # re-judge, the sequencer's, the sync's): an event's judgements of a head run one at a time; a
 # dispatch may run beside them, which is safe because every judgement judges the newest stage R run
-# of its head (one verdict per head), and the line's strict protection bounds a slower one posting
+# of its head (one verdict per head), and main's merge queue bounds a slower one posting
 # last. GitHub keeps one pending run per group, and a newer pending run replaces (cancels) an older
 # one, so a judgement can be dropped; what recovers it: every judgement judges the newest stage R
 # run of its head (sibling_judge.py's `resolve`), so the one that runs posts the verdict a dropped

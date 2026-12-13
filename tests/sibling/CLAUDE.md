@@ -426,6 +426,18 @@ re-judge; a conflict with main; a fork's head). Its last line reads back the key
 (#958): `environment sibling-judge: can_admins_bypass <true|false>; deployment branches: <names>
 (main alone)`, or `(NOT main alone: ...)`, or `not read (...)` for a setting GitHub did not
 answer; the line is a read-back for whoever runs the sweep and moves no exit status.
+Before it, the sweep verifies by GETs what the judge's soundness rests on (`RELEASING.md` step
+25): main's merge queue ruleset, active on `refs/heads/main` by an exact form and no pattern (an
+include of `refs/heads/main`, `~ALL`, or `~DEFAULT_BRANCH` with the repository's default branch,
+read by `GET repos/{repo}`, being `main`; and an empty exclude list: any other entry is a refusal
+saying the sweep cannot verify the ruleset's reach), the queue's method `REBASE` and
+grouping `ALLGREEN`, the classic protection's required checks with their app ids
+(`sibling-judge` with the App's), no bypass actor. It prints `merge queue of main: holds: ...` naming the form of the include it read, or
+`merge queue of main: REFUSED: ruleset <id> '<name>': <each field that differs>` (an absent
+ruleset or a read that fails is a refusal too) and then ends with exit status 1; the line before
+it reports the classic protection's `strict`, which it no longer asks. `sweep --record <file>`
+writes the answers of those reads (the repository's among them), the tests' fixture
+(`.github/scripts/fixtures/sibling_judge/ground_2026-12-12.json`).
 
 `sibling_judge.py owed --run-id <run> --repository <owner/name> --repository-id <id>` answers, with
 no key, whether a check is owed for a run: one line, `owed=yes` or `owed=no`, to the output file.
@@ -519,7 +531,10 @@ held by the reads of the change, no machine: review's to catch. The same holds o
 that edits `sibling-run.yml` (class J): GitHub runs that pull request's own stage R, so its
 artifact is whatever its file writes, and so the judge posts it no success: its best check is the
 failure `JUDGE CHANGE (stage R ran this head's own file)`, and a repository administrator's lift of
-the context for its one merge is what lands it, after its reads.
+the context for its one merge is what lands it, after its reads. While the merge queue's ruleset
+is switched off for such a change, the classic protection without the flag `strict` does not ask
+that a head hold the tip, so the one pull request merged in that window must itself hold `main`'s
+tip, and the sweep is run right after the ruleset is back.
 
 The `report` job's reads (the run, `commits/<sha>/pulls`, the trampoline's runs, the check runs)
 go through the App's token, which holds `checks: write` alone: they work only while the
@@ -535,8 +550,9 @@ the trampoline's concurrency group keeps one pending judgement per head, a newer
 replacing the older (GitHub's documented rule), recovered by every judgement judging the newest
 stage R run of its head and by the sweep. The group is the head's for an event's
 judgement and the run id's for a dispatch, so a dispatch may run beside an event's judgement of
-the same head: both judge the head's newest stage R run, and main's strict protection bounds a
-slower one posting last (the file's comment says so since fix-97-trampoline2).
+the same head: both judge the head's newest stage R run, and main's merge queue bounds a slower
+one posting last: what lands is a group's head, judged on its own tree (the file's comment says so;
+before the queue it named the strict protection that bounded it then).
 
 A RED on a dispatch's run of `sibling` (a dependency's release: no `Cargo.lock` is tracked, so
 each run resolves afresh) turns every pull request RED with no change of its own at fault, and
