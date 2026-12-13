@@ -16,6 +16,9 @@ use super::{
     Stop, TxEntry,
 };
 
+/// A transaction's unspent outputs by index, as its entry holds them.
+type RetainedOutputs = Option<Box<[Option<Retained>]>>;
+
 impl BeefIndex {
     /// An empty index that checks spends.
     #[must_use]
@@ -268,56 +271,7 @@ impl BeefIndex {
                 if !scripts_lie_inside(body) {
                     return Err(Refusal::new(*offset, Reason::ElementDisagrees).into());
                 }
-                // CVE-2017-12842 (the fourth way): a transaction whose
-                // serialized length equals a merkle inner node's (two
-                // concatenated child hashes) has a txid that cannot be told
-                // from one, so its BUMP is not used as proof. The claim's
-                // consistency is judged through the one shared order
-                // (`classify_proof_claim`): the as-written index, WHATEVER the
-                // entry's length, so a 64-byte entry's false claim is refused
-                // here as any entry's is (`BumpIndexNamesNoBump`,
-                // `TxidNotInBump`), BEFORE the ambiguous-length rule sets a
-                // consistent 64-byte entry aside. The entry set aside is judged
-                // as an unproven transaction, exactly as if it carried no BUMP
-                // index: its inputs must name transactions of this BEEF (held
-                // until they are in, refused at the end if they never are) and
-                // its spends are checked. The structure reader applies the same
-                // rule, so both readers agree. The verify folds the as-written
-                // index (`BeefDecoder::next_raw`); the index external element
-                // readers see answers through the rule.
-                let as_written = *bump_index;
-                // An index past `usize` names no BUMP, saturated so the range
-                // check refuses it, as the collecting reader reads it
-                // (`beef/collect.rs`).
-                let bump_index: Option<u64> = match classify_proof_claim(
-                    as_written.map(saturating_usize),
-                    self.bumps.len(),
-                    body.raw.len(),
-                    |index| self.bump_carries(index as u64, txid),
-                ) {
-                    ProofClaim::IndexOutOfRange => {
-                        return Err(Refusal::new(
-                            *offset,
-                            Reason::BumpIndexNamesNoBump {
-                                index: as_written.unwrap_or(0),
-                            },
-                        )
-                        .into());
-                    }
-                    ProofClaim::NotCarried => {
-                        return Err(Refusal::new(
-                            *offset,
-                            Reason::TxidNotInBump {
-                                index: as_written.unwrap_or(0),
-                                txid: *txid,
-                            },
-                        )
-                        .into());
-                    }
-                    ProofClaim::SetAside => None,
-                    ProofClaim::Unclaimed => None,
-                    ProofClaim::Proven => as_written,
-                };
+                let bump_index = self.proven_claim(*offset, txid, *bump_index, body)?;
                 // Hand-built elements obey the decoder's mining byte checks
                 // in the same order, even when the index has seen this txid.
                 check_transaction(*offset, &body.inputs, &body.outputs, bump_index)?;
@@ -338,6 +292,69 @@ impl BeefIndex {
                 )
             }
         }
+    }
+
+    /// The BUMP index a raw transaction's proof claim stands on: `None` when it
+    /// claims none or its path is set aside, and a refusal when the claim is
+    /// false.
+    fn proven_claim(
+        &self,
+        offset: u64,
+        txid: &Hash32,
+        bump_index: Option<u64>,
+        body: &super::TxBody,
+    ) -> Result<Option<u64>, Stop> {
+        // CVE-2017-12842 (the fourth way): a transaction whose
+        // serialized length equals a merkle inner node's (two
+        // concatenated child hashes) has a txid that cannot be told
+        // from one, so its BUMP is not used as proof. The claim's
+        // consistency is judged through the one shared order
+        // (`classify_proof_claim`): the as-written index, WHATEVER the
+        // entry's length, so a 64-byte entry's false claim is refused
+        // here as any entry's is (`BumpIndexNamesNoBump`,
+        // `TxidNotInBump`), BEFORE the ambiguous-length rule sets a
+        // consistent 64-byte entry aside. The entry set aside is judged
+        // as an unproven transaction, exactly as if it carried no BUMP
+        // index: its inputs must name transactions of this BEEF (held
+        // until they are in, refused at the end if they never are) and
+        // its spends are checked. The structure reader applies the same
+        // rule, so both readers agree. The verify folds the as-written
+        // index (`BeefDecoder::next_raw`); the index external element
+        // readers see answers through the rule.
+        let as_written = bump_index;
+        // An index past `usize` names no BUMP, saturated so the range
+        // check refuses it, as the collecting reader reads it
+        // (`beef/collect.rs`).
+        let bump_index: Option<u64> = match classify_proof_claim(
+            as_written.map(saturating_usize),
+            self.bumps.len(),
+            body.raw.len(),
+            |index| self.bump_carries(index as u64, txid),
+        ) {
+            ProofClaim::IndexOutOfRange => {
+                return Err(Refusal::new(
+                    offset,
+                    Reason::BumpIndexNamesNoBump {
+                        index: as_written.unwrap_or(0),
+                    },
+                )
+                .into());
+            }
+            ProofClaim::NotCarried => {
+                return Err(Refusal::new(
+                    offset,
+                    Reason::TxidNotInBump {
+                        index: as_written.unwrap_or(0),
+                        txid: *txid,
+                    },
+                )
+                .into());
+            }
+            ProofClaim::SetAside => None,
+            ProofClaim::Unclaimed => None,
+            ProofClaim::Proven => as_written,
+        };
+        Ok(bump_index)
     }
 
     /// A txid-only entry: a BUMP of the BEEF proves it.
@@ -364,10 +381,6 @@ impl BeefIndex {
     /// in from its fields: read in order ([`TxBody`](super::TxBody)) or released from the
     /// held set ([`HeldTx`](super::deferred::HeldTx)), one fold for both.
     #[allow(clippy::too_many_arguments)] // The element's frame fields and its resumed spend.
-    #[allow(
-        clippy::indexing_slicing,
-        reason = "the streaming fold's indexes wait on the cut of its long functions (#1320)"
-    )]
     pub(super) fn fold_tx<T: TxFields>(
         &mut self,
         offset: u64,
@@ -386,64 +399,8 @@ impl BeefIndex {
         let n_inputs = body.input_count();
         if self.check_spends && !seen {
             if bump_index.is_none() {
-                // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
-                // chain parameters the default path reads the tip's Genesis
-                // height, mainnet's without a tip.
-                let genesis_height = evaluation.chain.as_ref().map_or_else(
-                    || {
-                        tip.map_or(crate::block::ChainParams::mainnet().genesis_height, |t| {
-                            t.genesis_height
-                        })
-                    },
-                    |chain| chain.genesis_height,
-                );
-                if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
-                    for vout in 0..body.output_count() {
-                        let (at, _, script) = body.output(vout);
-                        if script.len() == 23
-                            && script[0] == 0xa9
-                            && script[1] == 0x14
-                            && script[22] == 0x87
-                        {
-                            return Err(Stop::Spend {
-                                offset: at,
-                                txid: *txid,
-                                input: None,
-                                why: SpendRefusal::P2shOutput {
-                                    vout: u32::try_from(vout).unwrap_or(u32::MAX),
-                                },
-                            });
-                        }
-                    }
-                }
-                // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
-                // node@879fc8b42 validation.cpp:228-248 as cited there.
-                let lock_time = body.lock_time();
-                if lock_time != 0 && (0..n_inputs).any(|i| body.input(i).sequence != u32::MAX) {
-                    let unavailable = || Stop::Unverifiable {
-                        offset,
-                        txid: *txid,
-                        input: None,
-                        check: MiningCheck::Finality,
-                    };
-                    let context = tip.ok_or_else(unavailable)?;
-                    let next_height = u64::from(context.height) + 1;
-                    let limit = if lock_time < 500_000_000 {
-                        next_height
-                    } else if next_height >= u64::from(context.csv_height) {
-                        u64::from(context.median_time_past)
-                    } else {
-                        u64::from(context.next_block_time.ok_or_else(unavailable)?)
-                    };
-                    if u64::from(lock_time) >= limit {
-                        return Err(Stop::Spend {
-                            offset,
-                            txid: *txid,
-                            input: None,
-                            why: SpendRefusal::NonFinal { lock_time },
-                        });
-                    }
-                }
+                refuse_p2sh_output(txid, body, evaluation, tip)?;
+                refuse_non_final(offset, txid, body, n_inputs, tip)?;
                 if let Some(next) =
                     self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)?
                 {
@@ -461,6 +418,34 @@ impl BeefIndex {
         } else {
             Box::default()
         };
+        let (outputs, coinbase_height) = self.retained_of(txid, bump_index, coinbase, body, seen);
+        let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
+        self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside);
+        self.note_raw(
+            txid,
+            offset,
+            body.wire_len(),
+            RawProof::Recorded(bump_index),
+        );
+        self.count_fold(body.wire_len().saturating_add(5 + 2 * n_inputs as u64));
+        Ok(Folded::In { txid: *txid, new })
+    }
+
+    /// The outputs kept for the spends of later transactions, when spends are
+    /// checked and the transaction was not read before, and a proven
+    /// coinbase's height.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "a proven entry's index was held below the BUMP count when its claim was read (#1320)"
+    )]
+    fn retained_of<T: TxFields>(
+        &self,
+        txid: &Hash32,
+        bump_index: Option<u64>,
+        coinbase: bool,
+        body: &T,
+        seen: bool,
+    ) -> (RetainedOutputs, Option<u64>) {
         let keep = |vout: usize| match &self.wanted {
             Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
             None => true,
@@ -485,6 +470,18 @@ impl BeefIndex {
         } else {
             None
         };
+        (outputs, coinbase_height)
+    }
+
+    /// Whether the entry's proof is set aside and whether its txid is new to
+    /// the index, with the repeat of the last raw transaction marked.
+    fn marks_of<T: TxFields>(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        bump_index: Option<u64>,
+        body: &T,
+    ) -> (bool, bool) {
         // A set-aside 64-byte source (CVE-2017-12842): its path proves nothing,
         // so the era read reads no height from it, judging a spend of it as an
         // unproven source's. The entry reads no proof here (`bump_index` is
@@ -507,6 +504,20 @@ impl BeefIndex {
                 self.last_raw_repeat = Some(*txid);
             }
         }
+        (set_aside, new)
+    }
+
+    /// The raw transaction's entry written: over a txid-only entry of it, or
+    /// new; an entry already raw stays as it was read.
+    fn write_entry(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        prevs: Box<[Hash32]>,
+        coinbase_height: Option<u64>,
+        outputs: RetainedOutputs,
+        set_aside: bool,
+    ) {
         match self.txs.get_mut(txid) {
             Some(entry) => {
                 if !entry.raw {
@@ -534,14 +545,6 @@ impl BeefIndex {
                 );
             }
         }
-        self.note_raw(
-            txid,
-            offset,
-            body.wire_len(),
-            RawProof::Recorded(bump_index),
-        );
-        self.count_fold(body.wire_len().saturating_add(5 + 2 * n_inputs as u64));
-        Ok(Folded::In { txid: *txid, new })
     }
 
     /// The last raw transaction on the wire, a held one included, with its
@@ -667,7 +670,7 @@ impl BeefIndex {
     /// [`Kind::InputNamesNoElement`](super::Kind::InputNamesNoElement).
     #[allow(
         clippy::indexing_slicing,
-        reason = "the streaming fold's indexes wait on the cut of its long functions (#1320)"
+        reason = "`atomic_unreached` answers a txid it took from this table's keys, and nothing removes an entry before the read"
     )]
     pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
         if let Some((at, txid)) = self.deferred.unresolved(|t| self.txs.contains_key(t)) {
@@ -696,4 +699,85 @@ impl Default for BeefIndex {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The P2SH output rule of an unproven transaction: an output of the P2SH
+/// form is refused from the Genesis height on.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "the three positions are below the length 23 the same condition reads before them (#1320)"
+)]
+fn refuse_p2sh_output<T: TxFields>(
+    txid: &Hash32,
+    body: &T,
+    evaluation: &Evaluation,
+    tip: Option<ChainTip>,
+) -> Result<(), Stop> {
+    // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
+    // chain parameters the default path reads the tip's Genesis
+    // height, mainnet's without a tip.
+    let genesis_height = evaluation.chain.as_ref().map_or_else(
+        || {
+            tip.map_or(crate::block::ChainParams::mainnet().genesis_height, |t| {
+                t.genesis_height
+            })
+        },
+        |chain| chain.genesis_height,
+    );
+    if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
+        for vout in 0..body.output_count() {
+            let (at, _, script) = body.output(vout);
+            if script.len() == 23 && script[0] == 0xa9 && script[1] == 0x14 && script[22] == 0x87 {
+                return Err(Stop::Spend {
+                    offset: at,
+                    txid: *txid,
+                    input: None,
+                    why: SpendRefusal::P2shOutput {
+                        vout: u32::try_from(vout).unwrap_or(u32::MAX),
+                    },
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The finality rule of an unproven transaction: a lock time the next block
+/// does not meet is refused, and one no chain tip can judge is unverifiable.
+fn refuse_non_final<T: TxFields>(
+    offset: u64,
+    txid: &Hash32,
+    body: &T,
+    n_inputs: usize,
+    tip: Option<ChainTip>,
+) -> Result<(), Stop> {
+    // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
+    // node@879fc8b42 validation.cpp:228-248 as cited there.
+    let lock_time = body.lock_time();
+    if lock_time != 0 && (0..n_inputs).any(|i| body.input(i).sequence != u32::MAX) {
+        let unavailable = || Stop::Unverifiable {
+            offset,
+            txid: *txid,
+            input: None,
+            check: MiningCheck::Finality,
+        };
+        let context = tip.ok_or_else(unavailable)?;
+        let next_height = u64::from(context.height) + 1;
+        let limit = if lock_time < 500_000_000 {
+            next_height
+        } else if next_height >= u64::from(context.csv_height) {
+            u64::from(context.median_time_past)
+        } else {
+            u64::from(context.next_block_time.ok_or_else(unavailable)?)
+        };
+        if u64::from(lock_time) >= limit {
+            return Err(Stop::Spend {
+                offset,
+                txid: *txid,
+                input: None,
+                why: SpendRefusal::NonFinal { lock_time },
+            });
+        }
+    }
+    Ok(())
 }
