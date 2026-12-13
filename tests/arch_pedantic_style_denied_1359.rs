@@ -2,8 +2,9 @@
 //! `doc_markdown` (#1360), sixteen lints rewritten by hand (#1363), and `must_use_candidate` and
 //! `return_self_not_must_use` (#1361), each answered by `#[must_use]`, five whose fix a caller
 //! or a test can see (#1364): `missing_fields_in_debug`, `missing_panics_doc`,
-//! `large_stack_arrays`, `maybe_infinite_iter` and `float_cmp`, and `missing_errors_doc`
-//! (#1362), answered by an `# Errors` section. `src/lib.rs` carries one
+//! `large_stack_arrays`, `maybe_infinite_iter` and `float_cmp`, `missing_errors_doc`
+//! (#1362), answered by an `# Errors` section, and three that read a signature (#1368):
+//! `needless_pass_by_value`, `unused_async` and `ref_option`. `src/lib.rs` carries one
 //! `#![cfg_attr(not(test), deny(..))]` naming them, and the Clippy step of `ci.yml` runs with
 //! `-D warnings`, so a new site in the library fails the build.
 //!
@@ -30,7 +31,7 @@ use std::path::{Path, PathBuf};
 /// The lints the library denies, in the order `src/lib.rs` names them: the twelve style lints
 /// of #1359, then `doc_markdown` (#1360), then the sixteen of #1363, then `must_use_candidate`
 /// and `return_self_not_must_use` (#1361), then the five of #1364, then `missing_errors_doc`
-/// (#1362).
+/// (#1362), then the three of #1368.
 const DENIED: &[&str] = &[
     "uninlined_format_args",
     "cast_lossless",
@@ -69,20 +70,59 @@ const DENIED: &[&str] = &[
     "maybe_infinite_iter",
     "float_cmp",
     "missing_errors_doc",
+    "needless_pass_by_value",
+    "unused_async",
+    "ref_option",
 ];
 
 /// The allowances of a denied lint the library keeps, each a file and the lint its allowance
 /// names, the reason written beside the allowance: a `Result` kept where its lint's rewrite
 /// would change the function's return type and so its mutants (#1363), a switch whose fold
 /// reads `self` (#660), and the wordlists' array built by a `const fn` the statics alone
-/// evaluate, which has no heap and never runs on a stack (#1364).
+/// evaluate, which has no heap and never runs on a stack (#1364); a public signature a fix
+/// would retype, the `serialize` of a serde adapter whose signature serde's `with` fixes, the
+/// private constructor of each wallet HTTP substrate, to which the public `new` and
+/// `with_client` pass their values, and an `async` function that awaits only under a feature,
+/// in the builds without it (#1368).
 const ALLOWED: &[(&str, &str)] = &[
+    ("src/auth/certificates/certificate_json.rs", "ref_option"),
+    ("src/auth/certificates/certificate_json.rs", "ref_option"),
+    ("src/auth/clients/fallback.rs", "unused_async"),
     ("src/compat/bip39/mnemonic.rs", "unnecessary_wraps"),
     ("src/compat/bip39/wordlists/mod.rs", "large_stack_arrays"),
     ("src/compat/ecies.rs", "unnecessary_wraps"),
     ("src/compat/ecies.rs", "unnecessary_wraps"),
+    ("src/primitives/bsv/polynomial.rs", "needless_pass_by_value"),
     ("src/script/spend/key_point.rs", "unused_self"),
+    ("src/script/template.rs", "unused_async"),
+    (
+        "src/script/templates/pushdrop_wallet_unlock.rs",
+        "needless_pass_by_value",
+    ),
+    ("src/storage/downloader.rs", "unused_async"),
+    ("src/storage/uploader.rs", "needless_pass_by_value"),
+    ("src/storage/uploader.rs", "unused_async"),
+    ("src/storage/uploader.rs", "unused_async"),
+    ("src/storage/uploader.rs", "unused_async"),
+    ("src/storage/uploader.rs", "unused_async"),
+    ("src/transaction/fee_models/live_policy.rs", "unused_async"),
+    ("src/transaction/transaction/sign_fee.rs", "unused_async"),
+    ("src/wallet/client.rs", "unused_async"),
     ("src/wallet/key_deriver.rs", "unnecessary_wraps"),
+    ("src/wallet/proto_wallet.rs", "needless_pass_by_value"),
+    (
+        "src/wallet/substrates/http_json.rs",
+        "needless_pass_by_value",
+    ),
+    (
+        "src/wallet/substrates/http_wire.rs",
+        "needless_pass_by_value",
+    ),
+    ("src/wallet/types.rs", "ref_option"),
+    ("src/wallet/types.rs", "ref_option"),
+    ("src/wallet/types/json_forms.rs", "ref_option"),
+    ("src/wallet/types/json_forms.rs", "ref_option"),
+    ("src/wallet/types/json_forms.rs", "ref_option"),
     ("src/wallet/wire/processor.rs", "unnecessary_wraps"),
 ];
 
@@ -262,6 +302,9 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "fn f() {\n    #[allow(clippy::items_after_statements)]\n    const X: u8 = 1;\n}",
         "fn f(a: f64) -> bool {\n    #[allow(clippy::float_cmp, reason = \"exact\")]\n    let b = a == 1.0;\n    b\n}",
         "#[allow(\n    clippy::large_stack_arrays,\n    reason = \"a reason\"\n)]\nfn f() {}",
+        "#[allow(\n    clippy::ref_option,\n    reason = \"serde's signature\"\n)]\nfn serialize() {}",
+        "#[cfg_attr(not(feature = \"http\"), allow(clippy::unused_async))]\npub async fn f() {}",
+        "#[expect(clippy::needless_pass_by_value, reason = \"public\")]\npub fn f(s: String) {}",
     ];
     for text in refused {
         assert_eq!(lowerings(text).len(), 1, "a lowering not found in {text:?}");
@@ -270,6 +313,7 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "// #[allow(clippy::if_not_else)]\nfn f() {}",
         "#[allow(clippy::cast_lossless_other)]\nfn f() {}",
         "#[allow(clippy::float_cmp_const)]\nfn f() {}",
+        "#[allow(clippy::needless_pass_by_ref_mut)]\nfn f() {}",
         "#![cfg_attr(not(test), deny(clippy::if_not_else))]",
         "#[allow(clippy::cast_possible_truncation, reason = \"bounded\")]\nfn f() {}",
     ];

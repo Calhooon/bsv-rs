@@ -59,6 +59,10 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
     }
 
     #[cfg(not(feature = "http"))]
+    #[allow(
+        clippy::unused_async,
+        reason = "the `http` build of `fallback` awaits, and its signature is the same under every feature (#1368)"
+    )]
     pub(super) async fn fallback(
         &self,
         _url: &str,

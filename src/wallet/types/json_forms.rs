@@ -18,6 +18,10 @@ pub(crate) mod hex_txid_option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the id as one hex string, or none.
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `hex_txid_option::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(crate) fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
@@ -51,6 +55,10 @@ pub(crate) mod review_txid {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the id as one hex string, or the empty text for none.
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `review_txid::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(crate) fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
@@ -140,6 +148,10 @@ pub(crate) mod byte_array_option {
     use std::fmt;
 
     /// Serializes the bytes as one array of byte numbers, or none.
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `byte_array_option::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(crate) fn serialize<S: Serializer>(
         value: &Option<Vec<u8>>,
         to: S,

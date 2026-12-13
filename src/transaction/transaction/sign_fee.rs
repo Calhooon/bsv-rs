@@ -160,6 +160,10 @@ impl Transaction {
     /// source (`CryptoError`, `the platform random source failed: ...`), drawn before
     /// any change output is written.
     /// The transaction is unchanged on `Err`.
+    #[allow(
+        clippy::unused_async,
+        reason = "a public signature, which dropping `async` would retype (#1368)"
+    )]
     pub async fn fee(
         &mut self,
         fee_sats: Option<u64>,

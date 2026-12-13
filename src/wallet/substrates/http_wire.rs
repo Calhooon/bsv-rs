@@ -130,6 +130,10 @@ impl HttpWalletWire {
     /// The wire on `client`, the originator validated and then the base URL
     /// normalized, with no deadline (a wallet call waits on its user by
     /// default).
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "`HttpWalletWire::new` and `HttpWalletWire::with_client` take these by value, so a borrow in `validated` moves the warning onto them (#1368)"
+    )]
     fn validated(
         originator: Option<String>,
         base_url: Option<String>,

@@ -402,6 +402,13 @@ pub(crate) enum Signing {
 #[cfg(feature = "transaction")]
 impl Signing {
     /// The unlocking script, awaiting the future where there is one.
+    #[cfg_attr(
+        not(feature = "wallet"),
+        allow(
+            clippy::unused_async,
+            reason = "it awaits only when `wallet` is on, and its callers await it under every feature (#1368)"
+        )
+    )]
     pub(crate) async fn finish(self) -> Result<UnlockingScript> {
         match self {
             Self::Done(answer) => answer,

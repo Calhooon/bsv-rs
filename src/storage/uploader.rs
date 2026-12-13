@@ -234,6 +234,10 @@ impl StorageUploader {
     /// must not target a private or special address.`). The URL is held as
     /// its origin (the host lower-cased, a default port and a trailing `/`
     /// dropped), which [`StorageUploader::base_url`] answers.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "a public signature, which a borrow would retype (#1368)"
+    )]
     pub fn new(config: StorageUploaderConfig) -> Result<Self> {
         let origin = super::storage_host::storage_origin(&config.storage_url)?;
         Ok(Self::holding(StorageUploaderConfig {
@@ -409,6 +413,7 @@ impl StorageUploader {
     /// Always `Error::OverlayError`: this build has no `http` feature, so no
     /// request is made.
     #[cfg(not(feature = "http"))]
+    #[allow(clippy::unused_async, reason = "it awaits under `http` (#1368)")]
     pub async fn publish_file(
         &self,
         _file: &UploadableFile,
@@ -489,6 +494,7 @@ impl StorageUploader {
     /// Always `Error::OverlayError`: this build has no `http` feature, so no
     /// request is made.
     #[cfg(not(feature = "http"))]
+    #[allow(clippy::unused_async, reason = "it awaits under `http` (#1368)")]
     pub async fn find_file(&self, _uhrp_url: &str) -> Result<Option<FindFileData>> {
         Err(Error::OverlayError(
             "HTTP feature not enabled. Enable the 'http' feature to use find functionality."
@@ -557,6 +563,7 @@ impl StorageUploader {
     /// Always `Error::OverlayError`: this build has no `http` feature, so no
     /// request is made.
     #[cfg(not(feature = "http"))]
+    #[allow(clippy::unused_async, reason = "it awaits under `http` (#1368)")]
     pub async fn list_uploads(&self) -> Result<serde_json::Value> {
         Err(Error::OverlayError(
             "HTTP feature not enabled. Enable the 'http' feature to use list functionality."
@@ -650,6 +657,7 @@ impl StorageUploader {
     /// Always `Error::OverlayError`: this build has no `http` feature, so no
     /// request is made.
     #[cfg(not(feature = "http"))]
+    #[allow(clippy::unused_async, reason = "it awaits under `http` (#1368)")]
     pub async fn renew_file(
         &self,
         _uhrp_url: &str,

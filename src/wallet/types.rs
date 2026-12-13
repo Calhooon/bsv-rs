@@ -52,6 +52,10 @@ pub(crate) mod hex_bytes_option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string, or none.
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `hex_bytes_option::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(super) fn serialize<S>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
@@ -118,6 +122,10 @@ pub(crate) mod hex_txid_vec_option {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     /// Serializes each id as a hex string, or none.
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `hex_txid_vec_option::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(super) fn serialize<S>(txids: &Option<Vec<Txid>>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
