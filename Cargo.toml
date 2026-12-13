@@ -359,6 +359,14 @@ name = "wire_codec"
 harness = false
 required-features = ["wallet"]
 
+# The signing paths of #92: distinct keys, a fresh key's public key, the cached deriver and
+# the wallet's signing; outside tools/bench-compare's inventory, counted by speed-stage1.yml
+# (benches/README.md).
+[[bench]]
+name = "sign_paths"
+harness = false
+required-features = ["wallet"]
+
 [[bench]]
 name = "script_spend"
 harness = false

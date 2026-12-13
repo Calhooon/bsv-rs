@@ -1238,7 +1238,7 @@ CARGO = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
 
 # A change under src/script/ reaches the targets of the map's second, third and fourth rows, less
 # the excluded ones, in the manifest's order.
-SCRIPT_TARGETS = "script_bench; beef_stream; beef_payment; beef_link; merkle_path; transaction_sign_verify; wire_codec; script_spend; numbers"
+SCRIPT_TARGETS = "script_bench; beef_stream; beef_payment; beef_link; merkle_path; transaction_sign_verify; wire_codec; sign_paths; script_spend; numbers"
 
 # The targets whose row of the map names paths (`bench_paths`), and what `affected` prints for a
 # change it cannot place that touches none of those paths: every other target, by name.
@@ -1367,8 +1367,8 @@ class Affected(RecordedDiffs):
         for excluded in ("numbers_large", "beef_stream_memory", "wallet_http"):
             self.assertNotIn(excluded, got.split("; "))
 
-    def test_a_change_under_src_wallet_reaches_wire_codec(self) -> None:
-        self.assertEqual(self.change({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec")
+    def test_a_change_under_src_wallet_reaches_wire_codec_and_sign_paths(self) -> None:
+        self.assertEqual(self.change({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec; sign_paths")
 
     def test_a_document_alone_reaches_none(self) -> None:
         self.assertEqual(self.change({"README.md": "# another tree\n", "src/script/CLAUDE.md": "# Scripts\n"}), "none")
@@ -1393,7 +1393,7 @@ class Affected(RecordedDiffs):
 
     def test_an_unreached_and_a_measured_module_reach_the_measured_one_s_targets(self) -> None:
         got = self.change({"src/auth/mod.rs": AUTH.replace("1", "3"), "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')})
-        self.assertEqual(got, "wire_codec")
+        self.assertEqual(got, "wire_codec; sign_paths")
 
     def test_the_unreached_modules_are_read_from_the_map_s_own_sentence(self) -> None:
         unreached = speed_stage1.unreached_modules(README)
@@ -1455,7 +1455,7 @@ class Affected(RecordedDiffs):
             ({"benches/baseline.json": "{\"a\": 1}\n", "benches/CLAUDE.md": "# The benches\n"}, "none"),
             (
                 {"benches/script_bench.rs": SCRIPT_BENCH + "// more\n", "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')},
-                "script_bench; wire_codec",
+                "script_bench; wire_codec; sign_paths",
             ),
         ):
             with self.subTest(files=sorted(files)):
@@ -1644,8 +1644,8 @@ class CompiledOut(RecordedDiffs):
             "src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "3"),
             "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"'),
         })
-        self.assertEqual(got, "wire_codec")
-        self.assertEqual(self.from_base({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec")
+        self.assertEqual(got, "wire_codec; sign_paths")
+        self.assertEqual(self.from_base({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec; sign_paths")
 
     def test_a_module_that_stops_being_gated_reaches_its_targets(self) -> None:
         self.gate()
