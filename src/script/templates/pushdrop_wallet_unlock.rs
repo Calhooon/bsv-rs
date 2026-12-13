@@ -359,6 +359,10 @@ impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
     /// is_send(sign_tokens(wallet, raw_tx, tokens));
     /// # }
     /// ```
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "a public signature, which a borrow would retype (#1368)"
+    )]
     pub fn sign(
         &self,
         context: SigningContext<'_>,

@@ -477,6 +477,10 @@ impl StorageDownloader {
     /// Always `Error::OverlayError`: this build has no `http` feature, so no
     /// request is made.
     #[cfg(not(feature = "http"))]
+    #[allow(
+        clippy::unused_async,
+        reason = "the `http` build of `download` awaits, and its signature is the same under every feature (#1368)"
+    )]
     pub async fn download(&self, _uhrp_url: &str) -> Result<DownloadResult> {
         Err(Error::OverlayError(
             "HTTP feature not enabled. Enable the 'http' feature to use download functionality."

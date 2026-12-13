@@ -513,6 +513,10 @@ impl LivePolicy {
     /// Always `Error::FeeModelError`: a build without the `http` feature has no
     /// client to ask.
     #[cfg(not(feature = "http"))]
+    #[allow(
+        clippy::unused_async,
+        reason = "the `http` build of `refresh` awaits, and its signature is the same under every feature (#1368)"
+    )]
     pub async fn refresh(&self) -> Result<u64> {
         Err(crate::Error::FeeModelError(
             "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),

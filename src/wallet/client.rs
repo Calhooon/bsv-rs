@@ -261,6 +261,13 @@ impl WalletClient {
     }
 
     /// Ensures a substrate is connected, serializing discovery only.
+    #[cfg_attr(
+        not(feature = "http"),
+        allow(
+            clippy::unused_async,
+            reason = "it awaits only when `http` is on, and its callers await it under every feature (#1368)"
+        )
+    )]
     async fn connect(&self) -> Result<&ConnectedSubstrate, Error> {
         if let Some(connected) = self.connected.get() {
             return Ok(connected);

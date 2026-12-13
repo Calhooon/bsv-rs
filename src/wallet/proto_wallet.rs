@@ -166,6 +166,10 @@ impl ProtoWallet {
     /// [`KeyDeriver::derive_public_key`] gives them,
     /// [`Error::ProtocolValidationError`] for a protocol name outside BRC-43's
     /// form among them.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "a public signature, which a borrow would retype (#1368)"
+    )]
     pub fn get_public_key(&self, args: GetPublicKeyArgs) -> Result<GetPublicKeyResult> {
         let Some((protocol_id, key_id)) = crypto::get_public_key_args(&args)? else {
             return Ok(GetPublicKeyResult {

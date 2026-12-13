@@ -103,6 +103,10 @@ impl PointInFiniteField {
     /// );
     /// ```
     #[must_use]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "a public signature, which a borrow would retype (#1368)"
+    )]
     pub fn new(x: BigNumber, y: BigNumber) -> Self {
         let p = BigNumber::secp256k1_prime();
         Self {

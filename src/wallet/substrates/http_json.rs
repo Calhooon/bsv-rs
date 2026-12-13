@@ -147,6 +147,10 @@ impl HttpWalletJson {
     /// The substrate on `client`, the base URL normalized and then the
     /// originator validated, with no deadline (a wallet call waits on its
     /// user by default).
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "`HttpWalletJson::new` and `HttpWalletJson::with_client` take these by value, so a borrow in `on` moves the warning onto them (#1368)"
+    )]
     fn on(
         client: CallClient,
         originator: Option<String>,

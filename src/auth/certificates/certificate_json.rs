@@ -211,6 +211,10 @@ mod revocation_outpoint_json {
     /// The binary form's sentinel as text: the null txid at index 0.
     const NO_OUTPOINT: &str = "0000000000000000000000000000000000000000000000000000000000000000.0";
 
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `revocation_outpoint_json::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(super) fn serialize<S>(
         outpoint: &Option<Outpoint>,
         serializer: S,
@@ -237,6 +241,10 @@ mod revocation_outpoint_json {
 mod signature_hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
+    #[allow(
+        clippy::ref_option,
+        reason = "serde's `with` fixes the signature of `signature_hex::serialize`, `fn(&Option<T>, S)` (#1368)"
+    )]
     pub(super) fn serialize<S>(
         signature: &Option<Vec<u8>>,
         serializer: S,
