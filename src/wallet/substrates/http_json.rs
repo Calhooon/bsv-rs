@@ -61,7 +61,9 @@ use review_actions::ReviewRequest;
 ///   word of the wallet: a connection refused or reset, a name that does
 ///   not resolve, a timeout (`status` `None`), or a 502, 503 or 504 whose
 ///   body carries no wallet code (`status` set); a failure of the request
-///   that is not the way's is [`Error::WalletError`].
+///   that is not the way's is [`Error::WalletError`]. A 503 whose
+///   `Retry-After` names a wait is answered so too, and that wait is not
+///   carried: the variant holds no wait.
 /// - [`Error::WalletBusy`] for an error answer whose body says the wallet
 ///   is busy, at any status; [`Error::TransportFault`] for any other 429,
 ///   with its wait; [`Error::WalletRefusal`] for an error body that names a

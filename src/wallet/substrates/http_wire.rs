@@ -44,6 +44,27 @@ use std::time::Duration;
 /// follows no redirect (`redirect: 'error'`); a client given to
 /// `with_client` is used as given.
 ///
+/// # The errors of a call
+///
+/// - Before a request is made, [`Error::WalletError`] for a frame over the
+///   wire's byte bound, one too short for its header, an unknown call code,
+///   an originator over 250 bytes or not UTF-8, a frame originator other
+///   than the configured one, and a default client that cannot be built;
+///   [`Error::WalletRefusal`] for a frame originator `validate_originator`
+///   refuses.
+/// - [`Error::WalletTransport`] when the way to the wallet fails: a
+///   connection refused or reset, a name that does not resolve, a timeout, a
+///   body cut (`status` `None`), or a 502, 503 or 504 (`status` set). A 503
+///   whose `Retry-After` names a wait is answered so too, and that wait is
+///   not carried: the variant holds no wait.
+/// - [`Error::TransportFault`] for a 429, rate limited, with its wait.
+/// - [`Error::WalletError`] for a redirect, for every other error status
+///   with the answer's text, for a success body over the byte bound or with
+///   an unreadable `Content-Length`, and for a failure of the request that is
+///   not the way's.
+/// - [`Error::WalletDeadlineExceeded`] when a deadline set with
+///   [`HttpWalletWire::with_deadline`] passes before the answer.
+///
 /// # Example
 ///
 /// ```rust,ignore
