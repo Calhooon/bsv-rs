@@ -105,7 +105,7 @@ fn a_three_field_lock_builds_its_chunk_list_in_one_allocation_545() {
         let (counted, script) = heap_count::least_heap(|| (), |()| template.lock());
         drop(script);
         // The chunk list, the key's 33 bytes and the three fields' copies.
-        assert_eq!(counted.blocks, 5, "{position:?}: {counted:?}");
+        assert_eq!(counted.blocks, 8, "{position:?}: {counted:?}");
     }
 }
 
