@@ -7,10 +7,12 @@
 //! (`tests/arch_ef_one_reader.rs` pins the one reader).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use super::reader::{read_input, read_outputs};
 use super::{read_amount, refuse_trailing, Transaction, EF_TRAILING_DATA};
 use crate::primitives::{bounded_capacity, Reader};
-use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{TransactionInput, TransactionOutput, Txid};
+use crate::script::LockingScript;
+use crate::transaction::amount::AmountRule;
+use crate::transaction::{TransactionInput, TransactionOutput};
 use crate::Result;
 
 impl Transaction {
@@ -39,24 +41,8 @@ impl Transaction {
             inputs.push(read_ef_input(&mut reader)?);
         }
 
-        // Parse outputs
-        let output_count = reader.read_var_int_num()?;
-        // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
-        // pre-allocation so a bogus count cannot OOM-abort before any read.
-        let mut outputs = Vec::with_capacity(bounded_capacity(output_count, reader.remaining(), 9));
-
-        for _ in 0..output_count {
-            let satoshis = read_amount(&mut reader)?;
-            let script_len = reader.read_var_int_num()?;
-            let script_bytes = reader.read_bytes(script_len)?;
-            let locking_script = LockingScript::from_binary(script_bytes)?;
-
-            outputs.push(TransactionOutput {
-                satoshis: Some(satoshis),
-                locking_script,
-                change: false,
-            });
-        }
+        // Parse outputs, each amount under the reference's rule
+        let outputs = read_outputs(&mut reader, &mut AmountRule::Reference)?;
 
         let lock_time = reader.read_u32_le()?;
         // The reference's words for a byte after the EF frame
@@ -69,19 +55,8 @@ impl Transaction {
 
 /// One EF input, its one spent output held aside on the input.
 fn read_ef_input(reader: &mut Reader) -> Result<TransactionInput> {
-    // Read TXID (reversed in EF format)
-    let mut txid_wire = [0u8; 32];
-    txid_wire.copy_from_slice(reader.read_bytes(32)?);
-    let source_txid = Txid::from_wire_bytes(txid_wire);
-
-    let source_output_index = reader.read_u32_le()?;
-
-    // Read unlocking script
-    let script_len = reader.read_var_int_num()?;
-    let script_bytes = reader.read_bytes(script_len)?;
-    let unlocking_script = UnlockingScript::from_binary(script_bytes)?;
-
-    let sequence = reader.read_u32_le()?;
+    // The outpoint, unlocking script and sequence, as every reader reads them
+    let mut input = read_input(reader)?;
 
     // Read source satoshis
     let source_satoshis = read_amount(reader)?;
@@ -92,19 +67,10 @@ fn read_ef_input(reader: &mut Reader) -> Result<TransactionInput> {
     let locking_script = LockingScript::from_binary(locking_script_bytes)?;
 
     // Hold the one spent output aside; no stand-in source transaction is built.
-    let spent = TransactionOutput {
+    input.source_output = Some(TransactionOutput {
         satoshis: Some(source_satoshis),
         locking_script,
         change: false,
-    };
-
-    Ok(TransactionInput {
-        source_transaction: None,
-        source_txid: Some(source_txid),
-        source_output_index,
-        source_output: Some(spent),
-        unlocking_script: Some(unlocking_script),
-        unlocking_script_template: None,
-        sequence,
-    })
+    });
+    Ok(input)
 }

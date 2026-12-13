@@ -54,11 +54,7 @@ impl Beef {
     /// [`BeefLinkLimits::unbounded`], for instance), whose answer also carries the BEEF's merkle
     /// paths.
     pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>> {
-        let Some(mut tx) = self
-            .find_txid(txid)
-            .and_then(BeefTx::parsed)
-            .map(std::borrow::Cow::into_owned)
-        else {
+        let Some(mut tx) = self.held_transaction(txid) else {
             return Ok(None);
         };
         // Each input that names a held parent is handed a FULL clone of that parent; a parent of

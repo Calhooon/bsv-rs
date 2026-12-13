@@ -184,47 +184,10 @@ impl Transaction {
         let mut inputs = Vec::with_capacity(bounded_capacity(input_count, reader.remaining(), 41));
 
         for _ in 0..input_count {
-            // Read TXID (stored reversed)
-            let mut txid_wire = [0u8; 32];
-            txid_wire.copy_from_slice(reader.read_bytes(32)?);
-            let source_txid = Txid::from_wire_bytes(txid_wire);
-
-            let source_output_index = reader.read_u32_le()?;
-
-            let script_len = reader.read_var_int_num()?;
-            let script_bytes = reader.read_bytes(script_len)?;
-            let unlocking_script = UnlockingScript::from_binary(script_bytes)?;
-
-            let sequence = reader.read_u32_le()?;
-
-            inputs.push(TransactionInput {
-                source_transaction: None,
-                source_txid: Some(source_txid),
-                source_output_index,
-                source_output: None,
-                unlocking_script: Some(unlocking_script),
-                unlocking_script_template: None,
-                sequence,
-            });
+            inputs.push(read_input(reader)?);
         }
 
-        let output_count = reader.read_var_int_num()?;
-        // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
-        // pre-allocation so a bogus count cannot OOM-abort before any read.
-        let mut outputs = Vec::with_capacity(bounded_capacity(output_count, reader.remaining(), 9));
-
-        for _ in 0..output_count {
-            let satoshis = amounts.read(reader)?;
-            let script_len = reader.read_var_int_num()?;
-            let script_bytes = reader.read_bytes(script_len)?;
-            let locking_script = LockingScript::from_binary(script_bytes)?;
-
-            outputs.push(TransactionOutput {
-                satoshis: Some(satoshis),
-                locking_script,
-                change: false,
-            });
-        }
+        let outputs = read_outputs(reader, amounts)?;
 
         let lock_time = reader.read_u32_le()?;
 
@@ -309,6 +272,60 @@ impl Transaction {
             outputs: output_offsets,
         })
     }
+}
+
+/// One input as every transaction reader reads it, in wire order: the
+/// outpoint (the txid stored reversed, then the index), the unlocking script
+/// and the sequence. No spent output is held; the EF reader reads its own
+/// after these fields.
+pub(super) fn read_input(reader: &mut Reader) -> Result<TransactionInput> {
+    let mut txid_wire = [0u8; 32];
+    txid_wire.copy_from_slice(reader.read_bytes(32)?);
+    let source_txid = Txid::from_wire_bytes(txid_wire);
+
+    let source_output_index = reader.read_u32_le()?;
+
+    let script_len = reader.read_var_int_num()?;
+    let script_bytes = reader.read_bytes(script_len)?;
+    let unlocking_script = UnlockingScript::from_binary(script_bytes)?;
+
+    let sequence = reader.read_u32_le()?;
+
+    Ok(TransactionInput {
+        source_transaction: None,
+        source_txid: Some(source_txid),
+        source_output_index,
+        source_output: None,
+        unlocking_script: Some(unlocking_script),
+        unlocking_script_template: None,
+        sequence,
+    })
+}
+
+/// The output count and the outputs, each amount read under `amounts`: the
+/// part of a transaction both the binary and the EF readers read alike.
+pub(super) fn read_outputs(
+    reader: &mut Reader,
+    amounts: &mut AmountRule,
+) -> Result<Vec<TransactionOutput>> {
+    let count = reader.read_var_int_num()?;
+    // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
+    // pre-allocation so a bogus count cannot OOM-abort before any read.
+    let mut outputs = Vec::with_capacity(bounded_capacity(count, reader.remaining(), 9));
+
+    for _ in 0..count {
+        let satoshis = amounts.read(reader)?;
+        let script_len = reader.read_var_int_num()?;
+        let script_bytes = reader.read_bytes(script_len)?;
+        let locking_script = LockingScript::from_binary(script_bytes)?;
+
+        outputs.push(TransactionOutput {
+            satoshis: Some(satoshis),
+            locking_script,
+            change: false,
+        });
+    }
+    Ok(outputs)
 }
 
 #[cfg(test)]

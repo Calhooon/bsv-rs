@@ -242,8 +242,9 @@ pub(super) fn parse_evidence(
 
 /// `loadEvidenceTransaction` (`:110-128`). `Beef::from_binary` reads a
 /// whole frame, refusing a byte after it, as `Beef.fromBinaryStrict` does
-/// (`Beef.ts:1286-1309`); the target is `Transaction::from_beef`'s rule
-/// with no txid, read here directly to bound the count first.
+/// (`Beef.ts:1286-1309`); after the count's bound the target is the BEEF's
+/// subject rule with no txid (`Beef::subject_txid`, which
+/// `Transaction::from_beef` reads), its refusal in this door's words.
 fn load_evidence_transaction(
     bytes: &[u8],
     output_index: u32,
@@ -259,14 +260,9 @@ fn load_evidence_transaction(
     if beef.txs().len() > TRANSACTIONS {
         return Err(limit("TransactionEvidence.ts:117"));
     }
-    let target = match beef.atomic_txid {
-        Some(atomic) => atomic,
-        None => beef
-            .txs()
-            .last()
-            .map(BeefTx::txid)
-            .ok_or(invalid("TransactionEvidence.ts:119"))?,
-    };
+    let target = beef
+        .subject_txid(None)
+        .map_err(|_| invalid("TransactionEvidence.ts:119"))?;
     let subject = beef
         .find_txid(target)
         .and_then(BeefTx::tx)
@@ -386,3 +382,7 @@ mod tests_818;
 #[cfg(test)]
 #[path = "evidence_sixty_four_byte_bump_tests.rs"]
 mod tests_sixty_four_byte_bump;
+
+#[cfg(test)]
+#[path = "evidence_subject_1328_tests.rs"]
+mod tests_subject_1328;

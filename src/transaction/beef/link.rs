@@ -309,6 +309,39 @@ fn hand_back(stack: &mut [Frame], tx: &mut Transaction, done: Transaction) {
 }
 
 impl Beef {
+    /// The subject a BEEF door reads: `txid` when given, else the Atomic
+    /// header's txid, else the last entry's (the reference's
+    /// `txid ?? beef.atomicTxid ?? lastTx.txid`, `Transaction.fromAnyBeef`).
+    ///
+    /// # Errors
+    ///
+    /// `Error::TransactionError("No transactions in BEEF")` when no txid is
+    /// given and the BEEF has neither an Atomic header nor an entry.
+    pub(crate) fn subject_txid(&self, txid: Option<Txid>) -> Result<Txid> {
+        match txid {
+            Some(id) => Ok(id),
+            None => match self.atomic_txid {
+                Some(atomic) => Ok(atomic),
+                None => self.txs().last().map(BeefTx::txid).ok_or_else(|| {
+                    crate::Error::TransactionError("No transactions in BEEF".to_string())
+                }),
+            },
+        }
+    }
+
+    /// The refusal of a BEEF door whose subject `target` the BEEF does not
+    /// hold as a transaction.
+    pub(crate) fn subject_not_found(target: Txid) -> crate::Error {
+        crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
+    }
+
+    /// An owned copy of the transaction held for `txid`, or `None` when no
+    /// entry holds it or the entry is txid-only: where a link starts, the
+    /// source a link reaches, and the signing door's subject.
+    pub(super) fn held_transaction(&self, txid: Txid) -> Option<Transaction> {
+        self.find_txid(txid)?.parsed().map(Cow::into_owned)
+    }
+
     /// Builds the proof tree rooted at a specific transaction, under the
     /// [default](BeefLinkLimits::default) link bound: `Ok(None)` when this
     /// BEEF holds no transaction for `txid` (absent, or a txid-only entry),
@@ -367,10 +400,7 @@ impl Beef {
         txid: Txid,
         limits: &BeefLinkLimits,
     ) -> Result<Option<Transaction>> {
-        let Some(beef_tx) = self.find_txid(txid) else {
-            return Ok(None);
-        };
-        let Some(mut tx) = beef_tx.parsed().map(Cow::into_owned) else {
+        let Some(mut tx) = self.held_transaction(txid) else {
             return Ok(None);
         };
         let mut meter = LinkMeter::per_link(
@@ -401,10 +431,7 @@ impl Beef {
         txid: Txid,
         budget: &BeefLinkBudget,
     ) -> Result<Option<LinkedTransaction>> {
-        let Some(beef_tx) = self.find_txid(txid) else {
-            return Ok(None);
-        };
-        let Some(mut tx) = beef_tx.parsed().map(Cow::into_owned) else {
+        let Some(mut tx) = self.held_transaction(txid) else {
             return Ok(None);
         };
         match &budget.0 {
@@ -586,11 +613,7 @@ impl Beef {
             };
             let src = match own {
                 Some(own) => *own,
-                None => match self
-                    .find_txid(src_txid)
-                    .and_then(BeefTx::parsed)
-                    .map(Cow::into_owned)
-                {
+                None => match self.held_transaction(src_txid) {
                     Some(found) => found,
                     None => continue, // not in this BEEF: left unlinked, as before
                 },
@@ -729,19 +752,9 @@ impl Transaction {
         budget: &BeefLinkBudget,
     ) -> Result<LinkedTransaction> {
         let parsed = Beef::from_binary(beef)?;
-        let target = match txid {
-            Some(id) => id,
-            None => match parsed.atomic_txid {
-                Some(atomic) => atomic,
-                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
-                    crate::Error::TransactionError("No transactions in BEEF".to_string())
-                })?,
-            },
-        };
+        let target = parsed.subject_txid(txid)?;
         parsed
             .find_atomic_transaction_with_budget(target, budget)?
-            .ok_or_else(|| {
-                crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
-            })
+            .ok_or_else(|| Beef::subject_not_found(target))
     }
 }
