@@ -260,11 +260,23 @@ def find_step(workflow: Dict[str, Any], job: str, name: str) -> Optional[Dict[st
     return None
 
 
-def named_toolchains(lines: List[str], env: Dict[str, str]) -> Set[str]:
-    """The toolchains a block names beside its job's: each `cargo +N`, and each
-    `RUSTUP_TOOLCHAIN=` a line sets, a value or a variable of the gate's environment."""
+def named_toolchains(lines: List[str], env: Dict[str, str],
+                     manifest: Optional[str] = None) -> Set[str]:
+    """The toolchains a block names beside its job's: each `cargo +N`; each `cargo "+$V"` whose
+    variable a line of the block reads from `Cargo.toml`'s `rust-version` (`manifest`, the
+    minimum compiler's step); and each `RUSTUP_TOOLCHAIN=` a line sets, a value or a variable
+    of the gate's environment."""
     text = "\n".join(lines)
     names = set(re.findall(r"cargo \+([0-9][0-9.]*)", text))
+    for variable in sorted(set(re.findall(r'cargo "?\+\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', text))):
+        reads = re.search(rf"^\s*{variable}=\$\(sed -n '[^']*rust-version[^']*' Cargo\.toml\)\s*$",
+                          text, re.M)
+        if not reads:
+            raise Refusal(f"cargo +${variable} names no toolchain here")
+        found = re.search(r'^rust-version = "([0-9][0-9.]*)"$', manifest or "", re.M)
+        if not found:
+            raise Refusal(f"Cargo.toml names no rust-version for cargo +${variable}")
+        names.add(found.group(1))
     for value in re.findall(r'RUSTUP_TOOLCHAIN="?([^"\s]+)"?\s', text):
         variable = re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", value)
         name = env.get(variable.group(1), "") if variable else value
@@ -557,9 +569,12 @@ class Runner:
 
     def toolchain_ready(self, toolchain: str, lines: List[str], env: Dict[str, str]) -> List[str]:
         """Refuse the gate unless every toolchain its block names is installed: the job's,
-        each `cargo +N`, and each a line selects by `RUSTUP_TOOLCHAIN=` (the combined wasm32
-        slice's probe, #1354). The toolchains, sorted."""
-        wanted = {toolchain} | named_toolchains(lines, env)
+        each `cargo +N`, the minimum compiler a `cargo "+$msrv"` names by `rust-version`, and
+        each a line selects by `RUSTUP_TOOLCHAIN=` (the combined wasm32 slice's probe, #1354).
+        The toolchains, sorted."""
+        manifest = self.root / "Cargo.toml"
+        wanted = {toolchain} | named_toolchains(
+            lines, env, manifest.read_text() if manifest.is_file() else None)
         for name in sorted(wanted):
             try:
                 shown = subprocess.run(["rustup", "run", name, "rustc", "--version"],
@@ -567,7 +582,10 @@ class Runner:
             except OSError:
                 raise Refusal("rustup is not on PATH; the gates of cargo name their toolchain "
                               "through it") from None
-            if shown.returncode != 0 or not shown.stdout.startswith(f"rustc {name} "):
+            # `rustc 1.88.0` answers for the toolchain `1.88` as for `1.88.0`
+            words = shown.stdout.split()
+            if shown.returncode != 0 or words[:1] != ["rustc"] or len(words) < 2 or \
+                    not (words[1] == name or words[1].startswith(name + ".")):
                 raise Refusal(f"the toolchain {name} is not installed (rustup toolchain install "
                               f"{name}); this tool installs none and changes no default")
         return sorted(wanted)

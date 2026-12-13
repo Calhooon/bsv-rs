@@ -1511,6 +1511,34 @@ jobs:
           trap 'if [ $? -eq 0 ]; then echo "PASS package size"; else echo "FAIL package size"; fi' EXIT
           python3 -B .github/scripts/package_size.py check
 
+      # The library on the minimum compiler, on every event: the number is `rust-version` of
+      # Cargo.toml, read here when the step runs, so a change of the minimum is that one line.
+      # The compiler is installed by its number beside the job's (stable stays every other
+      # step's default) and builds what msrv.yml checks before a tag, with every feature, native
+      # and wasm32. Its dependencies are resolved as msrv.yml resolves them (to versions that
+      # name a `rust-version` this compiler meets; the job's lock is resolved for stable), and
+      # the job's lock is put back after, pass or fail; a lock the tree commits is used unchanged.
+      - name: msrv
+        id: msrv
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS msrv"; else echo "FAIL msrv"; fi' EXIT
+          msrv=$(sed -n 's/^rust-version = "\([0-9][0-9.]*\)"$/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal --target wasm32-unknown-unknown --no-self-update
+          tracked=false
+          git ls-files --error-unmatch Cargo.lock > /dev/null 2>&1 && tracked=true
+          rm -f "$RUNNER_TEMP/Cargo.lock.job"
+          if [ "$tracked" = false ] && [ -f Cargo.lock ]; then mv Cargo.lock "$RUNNER_TEMP/Cargo.lock.job"; fi
+          verdict=0
+          cargo "+$msrv" check --lib --all-features || verdict=1
+          cargo "+$msrv" check --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm" || verdict=1
+          if [ "$tracked" = false ]; then rm -f Cargo.lock; fi
+          if [ -f "$RUNNER_TEMP/Cargo.lock.job" ]; then mv "$RUNNER_TEMP/Cargo.lock.job" Cargo.lock; fi
+          exit "$verdict"
+
       - name: Every gate passed
         if: ${{ !cancelled() }}
         env:
@@ -1529,6 +1557,7 @@ jobs:
             ${{ steps.docs.outcome }} Documentation
             ${{ steps.wasm32.outcome }} wasm32 (combined)
             ${{ steps.package-size.outcome }} package size
+            ${{ steps.msrv.outcome }} msrv
         run: |
           # One line per gate, "<outcome> <gate>", no line skipped: the block's own final
           # newline is cut, so a blank line, an empty outcome or an empty gate name is a FAIL

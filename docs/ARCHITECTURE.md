@@ -45,8 +45,9 @@ through `primitives`, `script`, `block`, `transaction`, `wallet`, `messages`,
 `wasm32-unknown-unknown` ([ARCH-RULES.md](ARCH-RULES.md), "Feature and wasm
 builds") are drawn from those eight. Every module, the four above `overlay`
 and `auth` and the two side modules included, is type-checked on wasm32 by
-the `msrv` job of `msrv.yml`, on dispatch and before every tag (`cargo check --lib --target wasm32-unknown-unknown
---no-default-features --features "full,wasm"` on 1.88); only the eight
+the `msrv` step of `ci.yml`'s `checks` on every pull request, and by the `msrv` job of
+`msrv.yml` on dispatch and before every tag (`cargo check --lib --target wasm32-unknown-unknown
+--no-default-features --features "full,wasm"` on the compiler `Cargo.toml`'s `rust-version` names); only the eight
 marked are built and linked as a consumer's slice. Every network client
 lives in one of the four transport directories or the overlay facilitator
 file, and nowhere else. Every path from one module into another keeps the

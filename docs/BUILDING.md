@@ -20,8 +20,8 @@ change"); the required checks it cannot run, `dependents` and
 the only workflow a push or a pull request starts: the tests, `lint`
 (formatting, clippy, deny, the ratchet and the Python scripts' ruff and
 mypy as steps), `checks` (vectors, the
-fixtures, the front page, the Release page script's tests, the secrets scan, Documentation and the combined wasm32 slice as
-steps) and the line checks, exactly the contexts the line's protection
+fixtures, the front page, the Release page script's tests, the secrets scan, Documentation, the combined wasm32 slice and the library on the
+minimum compiler, the number `Cargo.toml`'s `rust-version`, as steps) and the line checks, exactly the contexts the line's protection
 requires; each gate step prints its own `PASS` or `FAIL` line and the job's
 last step names every gate that failed. The checks that judge something other than the commit
 run on dispatch and before every tag, each in its own workflow: [bench.yml](../.github/workflows/bench.yml) (the benchmark

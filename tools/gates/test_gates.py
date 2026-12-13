@@ -294,6 +294,14 @@ class TheWorkflow(unittest.TestCase):
                          {"1.99.0"})
         with self.assertRaises(gates.Refusal):
             gates.named_toolchains([line], {})
+        read = "msrv=$(sed -n 's/^rust-version = \"\\([0-9.]*\\)\"$/\\1/p' Cargo.toml)"
+        build = 'cargo "+$msrv" check --lib'
+        manifest = '[package]\nrust-version = "1.88"\n'
+        self.assertEqual(gates.named_toolchains([read, build], {}, manifest), {"1.88"})
+        with self.assertRaises(gates.Refusal):
+            gates.named_toolchains([read, build], {}, "[package]\n")
+        with self.assertRaises(gates.Refusal):
+            gates.named_toolchains(["msrv=1.89", build], {}, manifest)
 
 class Conditions(unittest.TestCase):
     def test_the_forms_ci_writes(self):
@@ -500,6 +508,11 @@ MORE_CI = CI + textwrap.indent(textwrap.dedent("""\
         "$RUNNER_TEMP/bin/stubtool" --version
     - name: Toolchain
       run: test "$RUSTUP_TOOLCHAIN" = 0.0.0
+    - name: Minimum
+      run: |
+        msrv=$(sed -n 's/^rust-version = "\\([0-9][0-9.]*\\)"$/\\1/p' Cargo.toml)
+        test "$msrv" = 1.88
+        : cargo "+$msrv" check --lib
     """), "      ")
 
 MORE_TABLE = TABLE + textwrap.dedent("""\
@@ -581,6 +594,14 @@ MORE_TABLE = TABLE + textwrap.dedent("""\
     source = "ci"
 
     [[gate]]
+    name = "minimum"
+    job = "lint"
+    step = "Minimum"
+    cargo = true
+    source = "ci"
+    needs = ["target wasm32-unknown-unknown"]
+
+    [[gate]]
     name = "gone"
     job = "lint"
     step = "Gone"
@@ -644,12 +665,17 @@ class MoreRunning(Scratch):
         self.bin.mkdir()
         for name, body in (
                 ("stubtool", 'echo "stubtool 1.2.3"\n'),
-                ("rustup", 'echo "rustc ${STUB_RUSTC:-$2} (a stub)"\n')):
+                ("rustup", 'case "$1" in\n'
+                           '  run) [ "$2" = "$STUB_ABSENT" ] && exit 1\n'
+                           '       echo "rustc ${STUB_RUSTC:-$2} (a stub)" ;;\n'
+                           '  target) [ "$5" = "$STUB_NO_WASM" ] || echo wasm32-unknown-unknown ;;\n'
+                           'esac\n')):
             (self.bin / name).write_text("#!/bin/sh\n" + body)
             (self.bin / name).chmod(0o755)
         os.environ["PATH"] = f"{self.bin}{os.pathsep}{os.environ['PATH']}"
         os.environ.pop("WHAT", None)
         os.environ.pop("STUB_RUSTC", None)
+        os.environ["STUB_ABSENT"] = os.environ["STUB_NO_WASM"] = "none"
 
     def runner(self):
         table, workflow = gates.load(self.repo, self.table)
@@ -693,6 +719,35 @@ class MoreRunning(Scratch):
         code, lines = self.run_tool("--only", "toolchain")
         self.assertEqual(code, 3)
         self.assertIn("the toolchain 0.0.0 is not installed", lines[0])
+
+    def test_the_minimum_compiler_absent_or_without_wasm32_is_not_run_and_never_ok(self):
+        manifest = self.repo / "Cargo.toml"
+        manifest.write_text('[package]\nrust-version = "1.88"\n')
+        self.assertEqual(self.run_tool("--only", "minimum"), (0, ["minimum ok"]))
+        os.environ["STUB_ABSENT"] = "1.88"
+        code, lines = self.run_tool("--only", "minimum")
+        self.assertEqual(code, 3)
+        self.assertEqual(lines, ["minimum not run: the toolchain 1.88 is not installed "
+                                 "(rustup toolchain install 1.88); this tool installs none and "
+                                 "changes no default"])
+        os.environ["STUB_ABSENT"] = "none"
+        os.environ["STUB_NO_WASM"] = "1.88"
+        code, lines = self.run_tool("--only", "minimum")
+        self.assertEqual(code, 3)
+        self.assertEqual(lines, ["minimum not run: the target wasm32-unknown-unknown is not "
+                                 "installed for 1.88: rustup target add wasm32-unknown-unknown "
+                                 "--toolchain 1.88"])
+        manifest.write_text("[package]\n")
+        code, lines = self.run_tool("--only", "minimum")
+        self.assertEqual(code, 3)
+        self.assertEqual(lines, ["minimum not run: Cargo.toml names no rust-version for "
+                                 "cargo +$msrv"])
+
+    def test_a_toolchain_a_newer_patch_answers_for_is_installed(self):
+        os.environ["STUB_RUSTC"] = "0.0.0"
+        self.assertEqual(self.run_tool("--only", "toolchain"), (0, ["toolchain ok"]))
+        os.environ["STUB_RUSTC"] = "0.0.01"
+        self.assertEqual(self.run_tool("--only", "toolchain")[0], 3)
 
     def test_a_tool_whose_version_ci_does_not_name_is_not_run(self):
         os.environ.pop("GATES_TEST_VERSION_NOT_SET", None)
