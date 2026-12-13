@@ -481,20 +481,40 @@ fn the_chunk_parse_and_the_truncated_push_hold_no_walk_of_their_own_601() {
     );
     // A whole direct push's next position is the body plus the declared
     // length; the clamp is the cut push's alone, in a cold arm.
+    // The pushes are read by `direct_push` and `pushdata`, each called from
+    // an arm of `read_op` of its own since #1323 cut it by extraction in
+    // place, and an `OP_PUSHDATA1/2/4`'s length bytes by `pushdata_length`;
+    // the four are the one instruction read.
     let cursor = read("src/script/cursor.rs");
     let read_op = function_body(&cursor, "read_op");
-    assert!(read_op.contains("let end = body + declared;"));
-    assert!(read_op.contains("let end = cut_push_end(length, body, declared);"));
+    let direct = function_body(&cursor, "direct_push");
+    let pushdata = function_body(&cursor, "pushdata");
+    let length_bytes = function_body(&cursor, "pushdata_length");
+    assert!(
+        read_op.contains("return Some(direct_push(op, body, length));")
+            && read_op.contains("return Some(pushdata(bytes, op, body, length));"),
+        "read_op does not hand every push to its reader: {read_op}"
+    );
+    assert!(direct.contains("let end = body + declared;"));
+    assert!(direct.contains("let end = cut_push_end(length, body, declared);"));
     assert!(cursor.contains("#[cold]\n#[inline]\nfn cut_push_end("));
     // The same for a whole OP_PUSHDATA1/2/4: one branch on the two
     // overflows, the next position formed by additions; the clamps are the
     // cut push's alone, in a cold arm.
-    assert!(read_op.contains("let end = data_start + declared;"));
-    assert!(read_op.contains("_ => Some(cut_pushdata(bytes, op, body)),"));
-    assert!(
-        !read_op.contains("= push_end("),
-        "read_op clamps a push in line: a walk over whole pushes waits on it"
-    );
+    assert!(pushdata.contains("let whole = pushdata_length(bytes, op, body);"));
+    assert!(pushdata.contains("let end = data_start + declared;"));
+    assert!(pushdata.contains("_ => cut_pushdata(bytes, op, body),"));
+    for (name, body) in [
+        ("read_op", read_op),
+        ("direct_push", direct),
+        ("pushdata", pushdata),
+        ("pushdata_length", length_bytes),
+    ] {
+        assert!(
+            !body.contains("= push_end("),
+            "{name} clamps a push in line: a walk over whole pushes waits on it"
+        );
+    }
     assert!(cursor.contains("#[cold]\n#[inline]\nfn cut_pushdata("));
 
     // `truncated_push_index` lives in `script_bytes.rs` since #1187 moved it.
