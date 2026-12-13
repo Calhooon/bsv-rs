@@ -150,6 +150,21 @@ async fn a_503_without_a_busy_code_is_a_wallet_transport_fault() {
     }
 }
 
+/// #94: a 503 whose `Retry-After` names a wait, in delta seconds or as an
+/// HTTP date, and whose body carries no busy code, is the way's failure on
+/// both substrates: `WalletTransport` with its status, the class a 503
+/// without the header has, and no `TransportFault` carrying the wait (the
+/// classifier reads that wait; the variant holds none). One request each.
+#[tokio::test]
+async fn a_503_with_retry_after_and_no_busy_code_is_a_wallet_transport_fault_without_its_wait() {
+    for wait in ["5", "Fri, 31 Dec 2100 23:59:59 GMT"] {
+        let answer = ResponseTemplate::new(503).insert_header("Retry-After", wait);
+        for (name, err) in both_answered(answer).await {
+            assert_transport(&format!("{name}, Retry-After {wait}"), &err, Some(503));
+        }
+    }
+}
+
 #[tokio::test]
 async fn store_busy_on_a_503_is_wallet_busy_where_the_substrate_reads_one() {
     let server = MockServer::start().await;

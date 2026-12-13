@@ -334,8 +334,12 @@ pub enum Error {
     /// way it differs from [`Error::WalletBusy`]. `HttpWalletJson` answers it
     /// for a 502, 503 or 504 whose body carries no busy code and no numeric
     /// wallet code, a connection error (refused, reset, DNS) and a timeout;
-    /// every other failure, and every refusal, stays [`Error::WalletError`].
-    /// The crate never retries by itself.
+    /// every other failure, and every refusal, stays [`Error::WalletError`];
+    /// `HttpWalletWire` answers it for a 502, 503 or 504 and the same
+    /// connection errors and timeout. A 503 whose `Retry-After` names a wait
+    /// is answered here on both substrates, and that wait is not carried:
+    /// this variant holds no wait (a 429's wait is carried by
+    /// [`Error::TransportFault`]). The crate never retries by itself.
     #[cfg(feature = "wallet")]
     #[error("wallet transport fault: {detail}")]
     WalletTransport {
