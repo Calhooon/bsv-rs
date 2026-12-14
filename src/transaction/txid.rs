@@ -123,13 +123,14 @@ fn nibble(digit: u8) -> Option<u8> {
     }
 }
 
-/// The display text: 64 lower-case hex digits.
+/// The display text: 64 lower-case hex digits, written to the formatter in
+/// one piece from a buffer on the stack, so `to_string` is one allocation
+/// (#93). No width or fill is honoured, as before.
 impl fmt::Display for Txid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0.iter().rev() {
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
+        let mut text = [0_u8; 64];
+        hex::encode_to_slice(self.to_display_bytes(), &mut text).map_err(|_| fmt::Error)?;
+        f.write_str(std::str::from_utf8(&text).map_err(|_| fmt::Error)?)
     }
 }
 
