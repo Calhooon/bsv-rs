@@ -2,8 +2,62 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{ChangeDistribution, Transaction};
-use crate::script::SigningContext;
+use crate::primitives::bsv::sighash::{parse_transaction, TxSighashCache};
+use crate::script::template::{with_lent_sighash, Signing};
+use crate::script::{ScriptTemplateUnlock, SigningContext};
 use crate::Result;
+use std::cell::OnceCell;
+use std::sync::Arc;
+
+/// The bytes one signing signs, and the midstates every input's digest
+/// shares (#92): read from one parse of the bytes on the earliest input that
+/// asks, in place of a parse an input. Bytes that do not parse leave each
+/// context to parse and refuse them as before.
+struct SigningBytes {
+    raw_tx: Vec<u8>,
+    shared: OnceCell<Option<Arc<TxSighashCache>>>,
+}
+
+impl SigningBytes {
+    fn new(raw_tx: Vec<u8>) -> Self {
+        Self {
+            raw_tx,
+            shared: OnceCell::new(),
+        }
+    }
+
+    /// The context that signs input `input_index` of these bytes.
+    fn context<'a>(
+        &'a self,
+        input_index: usize,
+        source_satoshis: u64,
+        locking_script: &'a crate::script::Script,
+    ) -> SigningContext<'a> {
+        SigningContext::new(&self.raw_tx, input_index, source_satoshis, locking_script)
+    }
+
+    /// Begins `template`'s signing from `context`, a context over these
+    /// bytes, with the midstates lent while it begins: a template that signs
+    /// at once reads them, and the lend ends before anything is awaited.
+    fn begin(&self, template: &ScriptTemplateUnlock, context: &SigningContext<'_>) -> Signing {
+        let shared = self.shared.get_or_init(|| {
+            parse_transaction(&self.raw_tx).ok().map(|tx| {
+                Arc::new(TxSighashCache::new(
+                    tx.version,
+                    tx.inputs,
+                    tx.outputs,
+                    tx.locktime,
+                ))
+            })
+        });
+        match shared {
+            Some(cache) => {
+                with_lent_sighash(&self.raw_tx, Arc::clone(cache), || template.begin(context))
+            }
+            None => template.begin(context),
+        }
+    }
+}
 
 impl Transaction {
     /// Signs the transaction by hydrating unlocking scripts from templates.
@@ -46,7 +100,7 @@ impl Transaction {
         super::source_link::refuse_at_sign(self.inputs())?;
 
         // Sign each input with a template
-        let raw_tx = self.to_binary();
+        let bytes = SigningBytes::new(self.to_binary());
 
         for i in 0..self.inputs().len() {
             let Some(input) = self.inputs().get(i) else {
@@ -73,9 +127,8 @@ impl Transaction {
             // The template stays on its input: it begins the signing
             // from the context, and what it answers is awaited after the
             // borrow ends, one input after another (a wallet's signature).
-            let context =
-                SigningContext::new(&raw_tx, i, source_satoshis, locking_script.as_script());
-            let unlocking = template.begin(&context).finish().await?;
+            let context = bytes.context(i, source_satoshis, locking_script.as_script());
+            let unlocking = bytes.begin(template, &context).finish().await?;
             if let Some(input) = self.inputs_mut().get_mut(i) {
                 input.unlocking_script = Some(unlocking);
             }
@@ -368,3 +421,7 @@ impl Transaction {
             .fold(0, u64::saturating_add)
     }
 }
+
+#[cfg(test)]
+#[path = "sign_shared_sighash_92_tests.rs"]
+mod sign_shared_sighash_92_tests;

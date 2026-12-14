@@ -161,6 +161,14 @@ pub struct RawTransaction {
 // Transaction Parsing
 // ============================================================================
 
+#[cfg(test)]
+thread_local! {
+    /// How many times [`parse_transaction`] ran on this thread: every parse
+    /// of a transaction's signing passes here, so a test of the signing
+    /// counts them all (#92).
+    pub(crate) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Parses a raw transaction from bytes.
 ///
 /// # Arguments
@@ -179,6 +187,8 @@ pub struct RawTransaction {
 /// it needs; `Error::CryptoError` for bytes after the transaction, and for a
 /// count or a script length that does not fit a `usize` (on a 32-bit target).
 pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
+    #[cfg(test)]
+    PARSES.with(|count| count.set(count.get() + 1));
     let mut reader = Reader::new(raw);
 
     // Version (4 bytes, signed LE)
