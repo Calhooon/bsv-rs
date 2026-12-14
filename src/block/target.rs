@@ -1,6 +1,8 @@
 //! Compact targets: bitcoin-sv@6504a3af `src/arith_uint256.cpp:182-224`,
 //! through bsv-script-lean@50d437b `lean/BsvChain/Header.lean:71-96` (#63).
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use crate::primitives::{Hash32, U256};
 
 /// A decoded compact target, retaining the node's independent flags.

@@ -2,6 +2,8 @@
 //! `block.cpp:16-18`, through bsv-script-lean@50d437b
 //! `lean/BsvChain/Header.lean:24-67` (#63).
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use super::{check_proof_of_work, ChainWork, CompactTarget, PowError};
 use crate::primitives::encoding::fixed_bytes;
 use crate::primitives::{from_hex, sha256d, Hash32, Reader, Writer, U256};

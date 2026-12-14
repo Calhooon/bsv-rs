@@ -13,6 +13,8 @@
 //! assert!(ChainWork::from_bits(0x1d00ffff) > ChainWork::ZERO);
 //! ```
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 mod activation;
 pub mod difficulty;
 pub mod header;

@@ -5,6 +5,8 @@
 //! `src/consensus.rs`; header validity and proof of work are sibling #63's
 //! (`check_proof_of_work`), checkpoints the host's.
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use super::{ChainParams, ChainWork, CompactTarget};
 use crate::primitives::U256;
 
@@ -170,7 +172,11 @@ pub fn median_time_past<C: HeaderAncestry + ?Sized>(
         times.push(i64::from(get(chain, h)?.time));
     }
     times.sort_unstable();
-    Ok(times[times.len() / 2])
+    // Never empty: the walk read `height` itself or returned its refusal.
+    times
+        .get(times.len() / 2)
+        .copied()
+        .ok_or(DifficultyError::MissingAncestor { height })
 }
 
 /// `GetNextWorkRequired(pindexPrev, pblock)` (src/pow.cpp:95-117): the bits a

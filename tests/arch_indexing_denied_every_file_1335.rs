@@ -1,4 +1,4 @@
-//! Every file of the wallet, compat, TOTP and script modules denies
+//! Every file of the wallet, compat, TOTP, script and block modules denies
 //! `clippy::indexing_slicing` outside the unit tests (#1335), so the required
 //! Clippy step (`cargo clippy --all-targets --all-features -- -D warnings`)
 //! refuses a new index or slice that can panic on a peer's bytes there.
@@ -25,7 +25,13 @@ const DENY: &str = "#![cfg_attr(not(test), deny(clippy::indexing_slicing))]";
 
 /// Each module whose every library file denies the lint, under `src/`, with
 /// the least count of its library files (a tree that loses its files fails).
-const MODULES: &[(&str, usize)] = &[("wallet", 80), ("compat", 13), ("totp", 3), ("script", 61)];
+const MODULES: &[(&str, usize)] = &[
+    ("wallet", 80),
+    ("compat", 13),
+    ("totp", 3),
+    ("script", 61),
+    ("block", 8),
+];
 
 /// The library files that do not carry the attribute yet, relative to
 /// `src/`, each with its reason: a path ending in `/` names every file under

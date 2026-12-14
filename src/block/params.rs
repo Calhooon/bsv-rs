@@ -4,6 +4,8 @@
 //! hash and other unused chain parameters belong to the host. Script activation
 //! heights are the defaults at bitcoin-sv@879fc8b `src/chainparams.cpp:18-26`.
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use super::{POW_LIMIT_MAIN, POW_LIMIT_REGTEST, POW_LIMIT_TEST};
 use crate::primitives::U256;
 
