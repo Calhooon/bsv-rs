@@ -13,6 +13,23 @@ impl Spend {
     /// # Returns
     ///
     /// `Ok(true)` if execution should continue, `Ok(false)` if the script is complete.
+    ///
+    /// # Errors
+    ///
+    /// A [`ScriptEvaluationError`] at the instruction in hand. Its
+    /// `resource_limit` is `Some` for a decline, the script not judged: the
+    /// chunk headers past the memory budget at construction, the work budget
+    /// spent, a stack past its memory budget, or an element or a stack slot
+    /// the budget or the allocator refuses. It is `None` for a verdict on the
+    /// script: an `OP_IF`, `OP_NOTIF` or `OP_ELSE` left open at the end of the
+    /// unlocking script, a push that declares more bytes than the script
+    /// holds, a push over `MAX_SCRIPT_ELEMENT_SIZE`, a disabled opcode, a push
+    /// not minimally encoded where the rules ask it, a rule of a coin judged
+    /// as one from before Genesis, under a flag word the node's stack memory
+    /// policy or consensus limit passed, or the opcode's own failure. It is
+    /// `None` too for a defect of the interpreter, failed closed: a script
+    /// whose chunk walk stalled at construction, a script it cannot read in
+    /// place, or a step past the most its scripts allow.
     pub fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
         if let Some(stop) = self.construction_stop {
             return Err(self.construction_error(stop));

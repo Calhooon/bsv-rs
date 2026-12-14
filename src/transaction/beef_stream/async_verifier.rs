@@ -22,6 +22,11 @@ use super::{
 /// Worker implements this over its body.
 pub trait AsyncByteSource {
     /// The next chunk, or `None` at the stream's end.
+    ///
+    /// # Errors
+    ///
+    /// An [`std::io::Error`] when the source fails before its end; the reader
+    /// stops there and answers it as `AsyncVerifyError::Source`.
     fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>>;
 }
 

@@ -275,6 +275,13 @@ pub trait Broadcaster: Send + Sync {
     /// # Returns
     ///
     /// A [`BroadcastResponse`] on success or [`BroadcastFailure`] on error.
+    ///
+    /// # Errors
+    ///
+    /// A [`BroadcastFailure`] when the service refuses the transaction or
+    /// cannot be reached, its `code` and `description` in the implementor's
+    /// words; [`BroadcastFailure::transport_fault`] reads the class of a fault
+    /// of the way.
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult;
 
     /// Broadcasts multiple transactions to the network asynchronously.

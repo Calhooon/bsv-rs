@@ -1,8 +1,9 @@
 //! The library denies pedantic lints, each fixed by one rewrite: twelve style lints (#1359),
 //! `doc_markdown` (#1360), sixteen lints rewritten by hand (#1363), and `must_use_candidate` and
-//! `return_self_not_must_use` (#1361), each answered by `#[must_use]`, and five whose fix a caller
+//! `return_self_not_must_use` (#1361), each answered by `#[must_use]`, five whose fix a caller
 //! or a test can see (#1364): `missing_fields_in_debug`, `missing_panics_doc`,
-//! `large_stack_arrays`, `maybe_infinite_iter` and `float_cmp`. `src/lib.rs` carries one
+//! `large_stack_arrays`, `maybe_infinite_iter` and `float_cmp`, and `missing_errors_doc`
+//! (#1362), answered by an `# Errors` section. `src/lib.rs` carries one
 //! `#![cfg_attr(not(test), deny(..))]` naming them, and the Clippy step of `ci.yml` runs with
 //! `-D warnings`, so a new site in the library fails the build.
 //!
@@ -14,6 +15,13 @@
 //! refusal holds there too. The one exception is `ALLOWED`: each site it names carries an
 //! allowance with its reason, and the list holds exactly the allowances the tree carries.
 //! Read at the string level.
+//!
+//! The lint does not read a method of an `#[async_trait]` trait, whose return the macro
+//! rewrites to a boxed future, nor a trait method returning `impl Future`, so it cannot hold a
+//! public trait's methods. The last test holds them: every method of a public trait in
+//! `docs/public-surface.txt` (the public surface tool's lines, held to the sources by
+//! `tests/arch_public_surface_843.rs`, every feature's) that returns a `Result`, an alias of one,
+//! or a future of one carries an `# Errors` section in its doc comment.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 use std::fs;
@@ -21,7 +29,8 @@ use std::path::{Path, PathBuf};
 
 /// The lints the library denies, in the order `src/lib.rs` names them: the twelve style lints
 /// of #1359, then `doc_markdown` (#1360), then the sixteen of #1363, then `must_use_candidate`
-/// and `return_self_not_must_use` (#1361), then the five of #1364.
+/// and `return_self_not_must_use` (#1361), then the five of #1364, then `missing_errors_doc`
+/// (#1362).
 const DENIED: &[&str] = &[
     "uninlined_format_args",
     "cast_lossless",
@@ -59,6 +68,7 @@ const DENIED: &[&str] = &[
     "large_stack_arrays",
     "maybe_infinite_iter",
     "float_cmp",
+    "missing_errors_doc",
 ];
 
 /// The allowances of a denied lint the library keeps, each a file and the lint its allowance
@@ -245,6 +255,7 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
         "/// A doc comment.\n#[allow(clippy::doc_markdown)]\nfn f() {}",
         "#[allow(clippy::must_use_candidate)]\npub fn f() -> u8 {\n    0\n}",
         "#[cfg_attr(not(test), expect(clippy::return_self_not_must_use))]\npub fn g(self) -> Self {\n    self\n}",
+        "#[allow(clippy::missing_errors_doc)]\npub fn h() -> Result<(), ()> {\n    Ok(())\n}",
         "fn f() {\n    #[allow(clippy::semicolon_if_nothing_returned)]\n    let x = 1;\n}",
         "#[allow(\n    clippy::cast_possible_truncation, // see [the guard]\n    clippy::if_not_else\n)]\nfn f() {}",
         "#[allow(clippy::manual_let_else, reason = \"a match\")]\nfn f() {}",
@@ -270,5 +281,169 @@ fn the_scanner_finds_each_form_of_a_lowering_1359() {
     assert_eq!(
         listed(&denials(one_taken_out)[0]),
         ["cast_lossless", "if_not_else"]
+    );
+}
+
+/// The return type a surface item's signature names: the text after its last `->` outside
+/// brackets, up to a `where`. `None` for an item returning nothing.
+fn return_type(item: &str) -> Option<&str> {
+    let bytes = item.as_bytes();
+    let mut depth: i64 = 0;
+    let mut arrow = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'-' if bytes.get(i + 1) == Some(&b'>') => {
+                if depth == 0 {
+                    arrow = Some(i + 2);
+                }
+                i += 1;
+            }
+            b'(' | b'<' | b'[' => depth += 1,
+            b')' | b'>' | b']' => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    let ret = item[arrow?..].trim();
+    Some(ret.split(" where ").next().unwrap_or(ret).trim())
+}
+
+/// The last segment of the path a type opens with, after a future's `Output = ` if it names one.
+fn head_name(ty: &str) -> &str {
+    let ty = ty.rsplit("Future<Output = ").next().unwrap_or(ty);
+    let path: &str = ty
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+        .next()
+        .unwrap_or("");
+    path.rsplit("::").next().unwrap_or(path)
+}
+
+/// The surface's cells of an item line: file under `src/`, container, item.
+fn surface_rows() -> Vec<(String, String, String)> {
+    let text = fs::read_to_string("docs/public-surface.txt").expect("docs/public-surface.txt");
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.split('\t').collect();
+            (cells.len() == 4).then(|| (cells[0].into(), cells[1].into(), cells[3].into()))
+        })
+        .collect()
+}
+
+/// The names that stand for a `Result`: `Result` and each public alias whose type is one.
+fn result_names(rows: &[(String, String, String)]) -> Vec<String> {
+    let mut out = vec!["Result".to_string()];
+    for (_, _, item) in rows {
+        if let Some(rest) = item.strip_prefix("pub type ") {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let value = rest.split_once(" = ").map_or("", |(_, value)| value);
+            if head_name(value) == "Result" {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
+/// The identifier a text opens with.
+fn ident(text: &str) -> &str {
+    let end = text
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
+/// Whether a method's doc comment in a source text carries `# Errors`: the trait is found by its
+/// head, the method by `fn <name>` after it, and the doc lines and attributes above it read.
+fn method_documents_errors(text: &str, trait_name: &str, method: &str) -> Option<bool> {
+    let lines: Vec<&str> = text.lines().collect();
+    let opens = |line: &str, word: &str, name: &str| {
+        let code = line.split("//").next().unwrap_or("");
+        let needle = format!("{word} ");
+        code.match_indices(&needle).any(|(at, _)| {
+            !code[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                && ident(&code[at + needle.len()..]) == name
+        })
+    };
+    let head = lines
+        .iter()
+        .position(|line| opens(line, "trait", trait_name))?;
+    let at = head
+        + lines[head..]
+            .iter()
+            .position(|line| opens(line, "fn", method))?;
+    let mut errors = false;
+    for line in lines[..at].iter().rev() {
+        let line = line.trim();
+        if line.starts_with("///") {
+            errors |= line == "/// # Errors";
+        } else if line.is_empty()
+            || line.starts_with("//")
+            || line.ends_with(';')
+            || line.ends_with('{')
+            || line.ends_with('}')
+        {
+            break;
+        }
+    }
+    Some(errors)
+}
+
+/// Each public trait method of the surface that returns a `Result`, as `file`, trait, method.
+fn fallible_trait_methods(rows: &[(String, String, String)]) -> Vec<(String, String, String)> {
+    let names = result_names(rows);
+    rows.iter()
+        .filter_map(|(file, container, item)| {
+            let trait_name = ident(container.strip_prefix("trait ")?);
+            let signature = item.strip_prefix("async ").unwrap_or(item);
+            let method = ident(signature.strip_prefix("fn ")?);
+            let ret = return_type(item)?;
+            names.iter().any(|name| name == head_name(ret)).then(|| {
+                (
+                    format!("src/{file}"),
+                    trait_name.to_string(),
+                    method.to_string(),
+                )
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn every_fallible_public_trait_method_documents_its_errors_1362() {
+    let rows = surface_rows();
+    let methods = fallible_trait_methods(&rows);
+    for (trait_name, method) in [
+        ("WalletInterface", "get_public_key"),
+        ("Broadcaster", "broadcast"),
+        ("ChainTracker", "mining_tip"),
+        ("AsyncByteSource", "next_chunk"),
+        ("SocketIoSink", "send_socketio"),
+    ] {
+        assert!(
+            methods
+                .iter()
+                .any(|(_, t, m)| t == trait_name && m == method),
+            "{trait_name}::{method} is read as a fallible trait method"
+        );
+    }
+    let mut missing = Vec::new();
+    for (file, trait_name, method) in &methods {
+        let text = fs::read_to_string(file).expect("a surface file");
+        match method_documents_errors(&text, trait_name, method) {
+            Some(true) => {}
+            Some(false) => missing.push(format!("{file}: {trait_name}::{method}")),
+            None => missing.push(format!("{file}: {trait_name}::{method} not found")),
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "a public trait method that returns a Result carries `# Errors` (#1362), the lint does \
+         not read it:\n{}",
+        missing.join("\n")
     );
 }

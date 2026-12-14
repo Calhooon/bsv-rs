@@ -69,7 +69,10 @@
 // (`missing_fields_in_debug`), a public function that can panic says when under `# Panics`
 // (`missing_panics_doc`), no local array of more than 16 KiB (`large_stack_arrays`), no open
 // range searched without a bound (`maybe_infinite_iter`) and no `==` between floats
-// (`float_cmp`). The unit tests' own code (`cfg(test)`) is outside the denial.
+// (`float_cmp`). And `missing_errors_doc` (#1362): each public function that returns a
+// `Result` says under `# Errors` which errors it returns and when; the lint does not read a
+// method of an `#[async_trait]` trait or one returning `impl Future`, so the test below holds
+// every public trait's. The unit tests' own code (`cfg(test)`) is outside the denial.
 // The denial and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also
 // refuses an allowance of any of them, or of `clippy::pedantic`, under `src/`, but the sites its
 // list names with their reasons.
@@ -111,7 +114,8 @@
         clippy::missing_panics_doc,
         clippy::large_stack_arrays,
         clippy::maybe_infinite_iter,
-        clippy::float_cmp
+        clippy::float_cmp,
+        clippy::missing_errors_doc
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:
