@@ -18,7 +18,7 @@ use std::time::Instant;
 /// The reference's hint test at the merge (`ts-stack@edf6e03`
 /// `LookupResolver.ts:2229`, `:2235`): a hint present that, ASCII
 /// lower-cased, is not the BEEF subject's txid. The reference drops such an
-/// output; this crate keeps and counts it (#796, the owner's word on #735).
+/// output; this crate keeps and counts it (#796, decided on #735).
 fn hint_disagrees(hint: Option<&str>, tx_id: &str) -> bool {
     hint.is_some_and(|hint| hint.to_ascii_lowercase() != tx_id)
 }
@@ -29,7 +29,7 @@ impl LookupResolver {
     /// the answer or not, counted as the host's fault for the caller to log
     /// or act on. The reference drops such an output at its merge
     /// (`ts-stack@edf6e03` `LookupResolver.ts:1104-1105`, `:2223-2240`;
-    /// ts-stack #1482); here it is kept, by the owner's word on #735, unless
+    /// ts-stack #1482); here it is kept, as decided on #735, unless
     /// a copy of the same output whose hint agrees (or is absent) arrives,
     /// which displaces it and stands where it arrived, so the answer less
     /// its kept lying outputs is the reference's copies, and its order while

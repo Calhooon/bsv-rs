@@ -14,7 +14,7 @@
 //!   below 2^32 - 1 in its shortest decimal form): `4294967295`, `01` and
 //!   `+1` keep the place they were inserted at.
 //!
-//! The fold's five (the strength read's S1 to S5: a mutation of each step
+//! The fold's five (the mutation pass's S1 to S5: a mutation of each step
 //! passed every test above), recorded the same way:
 //! - the cursor moves by the token's length (`:156`): `ab bc` is not in `abc`;
 //! - a lone CR ends a line and takes no unit after it (`:147`, `\r\n?`);
@@ -137,7 +137,7 @@ fn two_index_names_are_walked_in_ascending_numeric_order_818() {
     assert_eq!(kept, reference);
 }
 
-/// #907: the inputs the strength read of #897 left, each recorded since and
+/// #907: the inputs the mutation pass of #897 left, each recorded since and
 /// read here by name. A token three times needs three occurrences, each
 /// searched from where the last ended (`a a a` keeps `a a a`, `aaa` and
 /// `a b a x a`, never `a a` or `aa`).

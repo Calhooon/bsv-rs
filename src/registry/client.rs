@@ -479,8 +479,8 @@ fn read_definitions<T>(
 ) -> Vec<T> {
     let read = |output: &OutputListItem| {
         // Reads only this output's own locking script below; the input ancestry
-        // is never used, so link nothing (#749 fold2 ruling 1, carried to the
-        // release's relocated registry reader — fold3 ruling 5b). A linking
+        // is never used, so link nothing (#749 fold2 point 1, carried to the
+        // release's relocated registry reader, fold3 point 5b). A linking
         // `from_beef` here would drop an honest high-fan registry answer for a
         // byte budget it never had to meet, and re-open the #749 door at this site.
         let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(

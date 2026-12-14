@@ -291,7 +291,7 @@ impl AtomicBatch<'_> {
 /// and the position map's, both gone with the hand-edit window); a scan
 /// spelled where no turn is counted (a `filter` on the iterator ahead of
 /// the loop's body, `BeefTx::amount_refusal` called directly) is not seen
-/// (the fold of the strength read: until it the counts were of
+/// (the fold after a mutation pass: until it the counts were of
 /// `atomic_batch` calls and of the entries a closure kept, which read the
 /// same under a full scan). A count, never a time; no item of it exists
 /// outside `cfg(test)`, so a build that is not the unit tests' holds no

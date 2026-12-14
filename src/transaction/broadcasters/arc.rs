@@ -356,7 +356,7 @@ mod verdict {
 /// ARC broadcaster configuration.
 #[deprecated(
     since = "0.9.0",
-    note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27)"
+    note = "ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster)"
 )]
 #[derive(Clone)] // Debug redacts the key (credential_debug.rs)
 pub struct ArcConfig {
@@ -409,7 +409,7 @@ impl Default for ArcConfig {
 /// ```
 #[deprecated(
     since = "0.9.0",
-    note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27)"
+    note = "ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster)"
 )]
 pub struct ArcBroadcaster {
     config: ArcConfig,
@@ -445,7 +445,7 @@ impl ArcBroadcaster {
     /// given, a text that is no URL among them, as the reference holds it.
     #[deprecated(
         since = "0.9.0",
-        note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27)"
+        note = "ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster)"
     )]
     pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self> {
         Self::with_config(ArcConfig {
@@ -463,7 +463,7 @@ impl ArcBroadcaster {
     /// it, and then its `api_key` as `new` judges its key (#1066).
     #[deprecated(
         since = "0.9.0",
-        note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27)"
+        note = "ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster)"
     )]
     pub fn with_config(config: ArcConfig) -> crate::Result<Self> {
         bounded_endpoint_text(&config.url, BAD_ARC_URL)?;

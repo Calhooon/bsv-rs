@@ -391,7 +391,7 @@ fn parsed_with_trailing_cache(raw: &[u8]) -> Transaction {
         .with_cached_bytes_for_test(doubled)
 }
 
-/// The cold read's state (#621's fold): a parsed entry whose cached bytes
+/// The state a second reading found (#621's fold): a parsed entry whose cached bytes
 /// are a transaction and more, put in a source by `merge_transaction` and by
 /// a hand push of `BeefTx::from_tx`. The writers' check judges the bytes the
 /// writer writes for a parsed entry too, so the pre-pass and the oracle

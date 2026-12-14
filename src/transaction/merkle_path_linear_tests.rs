@@ -163,7 +163,7 @@ mod linear_root_equivalence_tests {
         let l = offset << 1;
 
         // The reference's walk (#167), as `expected_after_lone_leaf_ruling`
-        // carries the offset-0 ruling: a duplicate on the left is no hash to
+        // carries the offset-0 rule: a duplicate on the left is no hash to
         // pair; 0.3.34 hashed an empty left hash, and a path's walks could
         // disagree.
         let Some(left) = legacy_find_or_compute_leaf(mp, h, l)?.hash() else {
@@ -415,8 +415,8 @@ mod linear_root_equivalence_tests {
             .collect()
     }
 
-    // The legacy routines above remain verbatim. The owner's L2-offset0
-    // ruling intentionally changes their successful nonzero lone-leaf answer,
+    // The legacy routines above remain verbatim. The L2-offset0
+    // rule intentionally changes their successful nonzero lone-leaf answer,
     // and #631 lists the legal offsets after their offset refusal; every
     // other answer, including a missing requested txid, stays identical.
     fn expected_after_lone_leaf_ruling<T>(

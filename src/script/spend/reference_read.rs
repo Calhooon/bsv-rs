@@ -1,6 +1,6 @@
 //! The default mode's read limit: a script number the reference cannot read
-//! is invalid there, and so invalid here in that mode (bsv-rs#331, the
-//! keeper's word of 2026-10-27). The figures are V8's longest string under
+//! is invalid there, and so invalid here in that mode (bsv-rs#331,
+//! decided on 2026-10-27). The figures are V8's longest string under
 //! Node 22 at the reference's pin (`ts-stack@edf6e03`), not a BRC's rule:
 //! `BigNumber.fromSm` writes the operand's bytes as hex text and parses
 //! `'0x' + hex` (`BigNumber.ts:1518-1527`), then `#_finishInitialization`
@@ -18,7 +18,7 @@
 //! the node's rules alone apply.
 //!
 //! The same figure bounds a result where the reference builds it through
-//! `toString(2)` (the keeper's word of 2026-10-27, the symmetric reading: a
+//! `toString(2)` (decided on 2026-10-27, the symmetric reading: a
 //! number the reference cannot encode is one it never judges valid): `add`
 //! and `sub` (`OP_ADD`, `OP_SUB`, `OP_1ADD`, `OP_1SUB`) set their result
 //! with `#_setValueFromSigned` (`BigNumber.ts:771-781`, `:912-924`), and

@@ -4,7 +4,7 @@
 //! X coordinate as minimal-length unsigned big-endian bytes, without another
 //! hash. Zero retains one zero octet. This is the issuance and strict
 //! verification of ts-stack PR 1423 (`9a2787b8c`). AES-GCM retains 32 bytes.
-//! By the owner's 19.5 (a) of 2026-10-28, this crate also accepts a tag under
+//! Since a decision of 2026-10-28, this crate also accepts a tag under
 //! the former 32-byte key on a miss, named and counted as legacy. A store
 //! without pre-amendment tags should use [`HmacVerifyPolicy::MinimalLengthOnly`].
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
@@ -59,7 +59,7 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 #[non_exhaustive]
 pub enum HmacVerifyPolicy {
     /// The standard minimal-length key's tag, then the legacy 32-byte key's
-    /// tag on a miss (the default, the owner's 19.5 (a)).
+    /// tag on a miss (the default, since 2026-10-28).
     #[default]
     BothEncodings,
     /// The amended BRC-56 and ts-stack PR 1423 verifier. Use for a store

@@ -34,14 +34,14 @@
 //! (`TransactionEvidence.ts:123-124`, lower-cased), but a disagreement does
 //! not refuse the evidence here: the subject is read and the contradiction
 //! counted as the host's fault ([`HintContradictions`], read by
-//! `IdentityClient::txid_hint_contradictions`), by the owner's word of
-//! 2026-11-04 13:5xZ, where the reference refuses it as `invalid-evidence`
+//! `IdentityClient::txid_hint_contradictions`), as decided on
+//! 2026-11-04, where the reference refuses it as `invalid-evidence`
 //! and skips the output (ts-stack #1482). The reference's `timeout` code
 //! comes from the coordinator's tracker verify, unported: this check has no
 //! timeout path.
 //!
 //! Three consequences of reading and counting, stated (#735's fold, the
-//! strength read of 2026-11-04):
+//! mutation pass of 2026-11-04):
 //!
 //! - The limit order. The reference tests the hint inside
 //!   `loadEvidenceTransaction` (`:123-124`), before `assertUnconfirmedGraph`

@@ -119,7 +119,7 @@ fn the_varint_rules_are_read_strict_s_817() {
         READ_EXCEEDS
     );
     assert_eq!(one_transaction(&with_count(&[])).unwrap_err(), READ_EXCEEDS);
-    // Each side of each bound (#817's fold, the strength read's survivors
+    // Each side of each bound (#817's fold, the mutants that survived
     // `:67`, `<` to `<=`, and `:70`, `>` to `>=`): the minimal long forms
     // `fd fd00`, `fe 00000100` and `ff 0000000001000000` read, and so is
     // 2^53 - 1, each count then cut inside its leading input, as the

@@ -189,8 +189,8 @@ fn push_only_is_derived_from_the_word_and_the_version() {
     let lock = "OP_1 OP_EQUAL";
     let unlock = "OP_0 OP_1ADD";
     // The default mode reads the reference's `#shouldEnforceSigPushOnly()`:
-    // required at version 1, not above (#816, the owner's word of
-    // 2026-11-09 23:5xZ; required at every version until then).
+    // required at version 1, not above (#816, decided on
+    // 2026-11-09; required at every version until then).
     assert!(
         spend(lock, unlock, 1).validate().is_err(),
         "the default mode requires push-only at version 1"
