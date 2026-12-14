@@ -26,13 +26,8 @@ fn case(name: &str) -> (Vec<u8>, Value) {
 }
 
 fn assert_reference_verdict(name: &str) {
-    assert_verdict(name, true);
-}
-
-/// As [`assert_reference_verdict`], the reference's "ok" taken only where `read`.
-fn assert_verdict(name: &str, read: bool) {
     let (bytes, case) = case(name);
-    let ok = case["parse"] == "ok" && read;
+    let ok = case["parse"] == "ok";
     let parsed = parse(&bytes);
     assert_eq!(
         parsed.is_ok(),
@@ -56,11 +51,11 @@ fn assert_verdict(name: &str, read: bool) {
 /// bound; the reference refuses a varint above 2^53 - 1 (`:84`).
 #[test]
 fn a_bump_height_past_the_safe_integer_is_refused_and_at_it_read_603() {
-    assert_reference_verdict("height_2_53");
-    // The reader holds the height in this target's `usize`: 2^53 - 1 is read where
-    // `usize` holds it.
-    let held = usize::try_from((1u64 << 53) - 1).is_ok();
-    assert_verdict("height_2_53_minus_1", held);
+    // The reader holds the height at its full width, so a 32-bit target reads
+    // 2^53 - 1 as a 64-bit one does: each case at both index widths.
+    for name in ["height_2_53", "height_2_53_minus_1"] {
+        crate::primitives::at_both_widths(|| assert_reference_verdict(name));
+    }
 }
 
 /// K2 (`88:36`): 18 bytes after the output count, a multiple of 9.

@@ -95,7 +95,10 @@ pub enum Error {
     /// Reader underflow (not enough bytes to read).
     #[error("reader underflow: need {needed} bytes, only {available} available")]
     ReaderUnderflow {
-        /// The bytes the read asked for.
+        /// The bytes the read asked for. A length read from the bytes that
+        /// is above `u32::MAX` is named here as `usize::MAX` on a 32-bit
+        /// target, the largest figure it holds; the variant is the same on
+        /// every target.
         needed: usize,
         /// The bytes left in the reader.
         available: usize,

@@ -168,7 +168,8 @@ impl<T: TxFields> InputCheck<'_, T> {
             index
                 .proven
                 .get(&input.prev)
-                .and_then(|i| index.bumps.get(*i as usize))
+                .and_then(|i| crate::primitives::to_index(*i).ok())
+                .and_then(|i| index.bumps.get(i))
                 .map(|b| b.0)
         };
         let flags = self

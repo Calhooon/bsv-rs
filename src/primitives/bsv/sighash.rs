@@ -212,12 +212,12 @@ pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
 /// [`parse_transaction`] reads them.
 fn read_inputs(reader: &mut Reader<'_>) -> Result<Vec<TxInput>> {
     // Input count (varint)
-    let input_count = reader.read_var_int_num()?;
+    let count = reader.read_count()?;
     // Each input is >= 41 bytes (txid 32 + vout 4 + script len 1 + sequence 4);
     // bound the pre-allocation so a bogus count varint cannot OOM-abort here.
-    let mut inputs = Vec::with_capacity(bounded_capacity(input_count, reader.remaining(), 41));
+    let mut inputs = Vec::with_capacity(bounded_capacity(count, reader.remaining(), 41));
 
-    for _ in 0..input_count {
+    for _ in 0..count {
         // Previous transaction ID (32 bytes)
         let txid_bytes = reader.read_bytes(32)?;
         let mut txid = [0u8; 32];
@@ -227,7 +227,7 @@ fn read_inputs(reader: &mut Reader<'_>) -> Result<Vec<TxInput>> {
         let output_index = reader.read_u32_le()?;
 
         // Script (varint length + bytes)
-        let script = reader.read_var_bytes()?.to_vec();
+        let script = reader.read_counted_bytes()?.to_vec();
 
         // Sequence (4 bytes LE)
         let sequence = reader.read_u32_le()?;
@@ -247,7 +247,7 @@ fn read_inputs(reader: &mut Reader<'_>) -> Result<Vec<TxInput>> {
 /// [`parse_transaction`] reads them.
 fn read_outputs(reader: &mut Reader<'_>) -> Result<Vec<TxOutput>> {
     // Output count (varint)
-    let output_count = reader.read_var_int_num()?;
+    let output_count = reader.read_count()?;
     // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
     // pre-allocation so a bogus count cannot OOM-abort before any read.
     let mut outputs = Vec::with_capacity(bounded_capacity(output_count, reader.remaining(), 9));
@@ -257,7 +257,7 @@ fn read_outputs(reader: &mut Reader<'_>) -> Result<Vec<TxOutput>> {
         let satoshis = reader.read_u64_le()?;
 
         // Script (varint length + bytes)
-        let script = reader.read_var_bytes()?.to_vec();
+        let script = reader.read_counted_bytes()?.to_vec();
 
         outputs.push(TxOutput { satoshis, script });
     }

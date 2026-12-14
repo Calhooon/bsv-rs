@@ -362,7 +362,7 @@ impl super::BeefIndex {
                 if place >= self.bumps.len() as u64 || !self.bump_carries(place, &entry.txid) {
                     return Err("a proof word's place");
                 }
-                if usize::try_from(entry.length).is_ok_and(is_ambiguous_merkle_leaf) {
+                if crate::primitives::to_index(entry.length).is_ok_and(is_ambiguous_merkle_leaf) {
                     return Err("a vouched word at 64 bytes");
                 }
             }

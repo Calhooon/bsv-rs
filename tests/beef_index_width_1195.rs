@@ -103,10 +103,14 @@ fn a_streaming_proof_index_above_the_platform_range_names_no_proof_1195() {
         }
     }
 
-    let mut held = bsv_rs::transaction::Beef::from_binary(&mutated)
-        .expect("the collecting reader reads the frame");
+    // The collecting reader refuses it at the read, in the stream's words, on
+    // every target: a kept index above `u32::MAX` is refused, never narrowed
+    // (#1650).
+    let held = bsv_rs::transaction::Beef::from_binary(&mutated)
+        .expect_err("the collecting reader refuses an index past a 32-bit index");
     assert!(
-        !held.verify_valid(false).valid,
-        "the in-memory reader names no proof either"
+        held.to_string()
+            .contains("BumpIndexNamesNoBump { index: 4294967296 }"),
+        "the in-memory reader names no proof either, got {held}"
     );
 }

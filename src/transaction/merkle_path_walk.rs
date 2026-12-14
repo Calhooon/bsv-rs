@@ -271,7 +271,7 @@ pub(super) fn decodes_as_transaction(bytes: &[u8; 64]) -> bool {
         for _ in 0..inputs {
             take(b, &mut at, 32)?; // source txid
             take(b, &mut at, 4)?; // source index
-            let script_len = usize::try_from(var_int(b, &mut at)?).ok()?;
+            let script_len = crate::primitives::to_index(var_int(b, &mut at)?).ok()?;
             take(b, &mut at, script_len)?;
             take(b, &mut at, 4)?; // sequence
         }
@@ -289,7 +289,7 @@ pub(super) fn decodes_as_transaction(bytes: &[u8; 64]) -> bool {
             if sum > MAX_VALUE {
                 return None;
             }
-            let script_len = usize::try_from(var_int(b, &mut at)?).ok()?;
+            let script_len = crate::primitives::to_index(var_int(b, &mut at)?).ok()?;
             take(b, &mut at, script_len)?;
         }
         take(b, &mut at, 4)?; // lock time

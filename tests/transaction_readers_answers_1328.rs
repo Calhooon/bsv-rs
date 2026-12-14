@@ -148,42 +148,86 @@ fn the_transaction_readers_answer_as_before_their_steps_were_shared_1328() {
     );
 }
 
-/// The count and digest of the transaction readers' answers on the target
-/// built. Both targets refuse the same inputs, but four refusals differ in
-/// class, because a count's read narrows to `usize` before the bytes are
-/// checked, and on a 32-bit target a count above `u32::MAX` fails that
-/// narrowing first. The four lines, each a variant of `child-ef` (the
-/// child's Extended Format, 142 bytes) with one byte xored with 0xff:
-///
-/// - `child-ef binary 152` and `child-ef reader 152` (byte 4): 64-bit
-///   `ReaderUnderflow { needed: 32, available: 5 }`, 32-bit
-///   `CryptoError("varint value 10087784915853639680 exceeds maximum usize")`;
-/// - `child-ef binary 154` and `child-ef reader 154` (byte 5): 64-bit
-///   `TransactionError("Number can only safely store up to 53 bits")`, 32-bit
-///   `CryptoError("varint value 12145081208199446528 exceeds maximum usize")`.
-///
-/// The two pins become one when the readers answer alike on every target
-/// (Serves #1650).
-#[cfg(target_pointer_width = "64")]
+/// The count and digest of the transaction readers' answers: one pin on
+/// every target, since each reader answers a count or a length past a 32-bit
+/// index alike at every pointer width.
 const TRANSACTION_READERS_PIN: (usize, &str) = (
     2_988,
     "e3fc83fbf69a04cd8aade1025ce767553bec073eef3b5afaefbecffd49c6e8c5",
 );
-/// The 32-bit target's count and digest: see the 64-bit pin above.
-#[cfg(target_pointer_width = "32")]
-const TRANSACTION_READERS_PIN: (usize, &str) = (
-    2_988,
-    "dcc503752998de744527fbb84c59fc94a0884b47db2731ea080f3a962b702585",
-);
-#[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
-compile_error!(
-    "the transaction readers' answers are pinned for 64-bit and 32-bit targets alone: \
-     take a pin for this pointer width first"
-);
-// What the two pins share, proved by `cargo check --tests --target <t>`: the
-// count is the same on every target and a digest is 64 hex digits.
+// Proved by `cargo check --tests --target <t>`: the count and a digest of 64
+// hex digits.
 const _: () = assert!(TRANSACTION_READERS_PIN.0 == 2_988);
 const _: () = assert!(TRANSACTION_READERS_PIN.1.len() == 64);
+
+/// One line for a refusal, with an underflow's `needed` at or past
+/// `u32::MAX` written as that and not as its figure: the largest figure a
+/// 32-bit index holds is `u32::MAX`, so a 32-bit target names every such
+/// length by it, where a 64-bit target names the length itself.
+fn width_free(error: &bsv_rs::Error) -> String {
+    match error {
+        bsv_rs::Error::ReaderUnderflow { needed, available }
+            if u64::try_from(*needed).unwrap() >= u64::from(u32::MAX) =>
+        {
+            format!("ReaderUnderflow {{ needed: past a 32-bit index, available: {available} }}")
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+/// Every count and every script length of the three readers' inputs at
+/// 2^32 (#1650): each byte of each input is replaced in turn by the nine
+/// bytes of the varint 2^32, so a count, an unlocking script's length and a
+/// locking script's length each carry a value past a 32-bit index. The one
+/// digest holds on every target: each reader reads its counts and lengths at
+/// the varint's 64-bit width and narrows them by saturating, so a 32-bit
+/// target refuses each in the class a 64-bit one does, and the one figure a
+/// 32-bit index cannot hold, an underflow's `needed` past `u32::MAX`, is
+/// written as that (`width_free`).
+#[test]
+fn the_transaction_readers_answer_a_count_or_length_past_a_32_bit_index_alike_1650() {
+    let (parent, child) = family();
+    let past_32 = [0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
+    let mut out = Vec::new();
+    for (name, bytes) in [
+        ("child", child.to_binary()),
+        ("parent", parent.to_binary()),
+        ("child-ef", child.to_ef().unwrap()),
+    ] {
+        for at in 0..bytes.len() {
+            let input = [&bytes[..at], &past_32, &bytes[at + 1..]].concat();
+            let line = |result: Result<String>| match result {
+                Ok(line) => format!("{name} {at} {line}"),
+                Err(error) => format!("{name} {at} err {}", width_free(&error)),
+            };
+            out.push(line(
+                Transaction::from_binary(&input).map(|tx| line_of(&tx)),
+            ));
+            let mut reader = Reader::new(&input);
+            out.push(line(Transaction::from_reader(&mut reader).map(|tx| {
+                format!("{} left={}", line_of(&tx), reader.remaining())
+            })));
+            out.push(line(Transaction::from_ef(&input).map(|tx| line_of(&tx))));
+            out.push(line(
+                Transaction::parse_script_offsets(&input).map(|offsets| format!("{offsets:?}")),
+            ));
+        }
+    }
+    let past = out
+        .iter()
+        .filter(|line| line.contains("past a 32-bit index"))
+        .count();
+    assert!(past > 0, "no script length past a 32-bit index was read");
+    assert_eq!(
+        (out.len(), past, digest(&out).as_str()),
+        (
+            1_320,
+            27,
+            "dacd4045ee2ff2fa51fe13f0e0fb2ead28799ad48ce177a7b6a6b3396caaa2e8"
+        ),
+        "a transaction reader's answer to a value past a 32-bit index moved"
+    );
+}
 
 #[test]
 fn the_beef_subject_doors_answer_as_before_the_lookup_was_shared_1328() {

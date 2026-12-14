@@ -416,6 +416,8 @@ fn left_not_valid(
 }
 
 #[cfg(test)]
+mod bump_index_width_1650_tests;
+#[cfg(test)]
 mod equivalence_tests;
 #[cfg(test)]
 use equivalence_tests::iterative_equivalence_tests;

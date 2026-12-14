@@ -555,7 +555,7 @@ pub(super) fn write_held(w: &mut Writer, deferred: &Deferred) {
 /// the bytes left.
 fn count(r: &mut Reader, min: usize) -> Result<usize, &'static str> {
     let n = r.read_var_int().map_err(|_| "bytes cut short")?;
-    let n = usize::try_from(n).map_err(|_| "a count past the bytes")?;
+    let n = crate::primitives::to_index(n).map_err(|_| "a count past the bytes")?;
     if n == 0 {
         return Err("an empty list");
     }
@@ -655,7 +655,7 @@ fn read_held_spends(
             let lock_time = r.read_u32_le().map_err(underflow)?;
             let mut unlocking = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 1));
             for _ in 0..n_inputs {
-                unlocking.push(r.read_var_bytes().map_err(underflow)?.into());
+                unlocking.push(r.read_counted_bytes().map_err(underflow)?.into());
             }
             let n_outputs = count(r, 17)?;
             let mut outputs = Vec::with_capacity(bounded_capacity(n_outputs, r.remaining(), 17));
@@ -669,7 +669,7 @@ fn read_held_spends(
                     return Err("an output value outside MoneyRange");
                 }
                 total += satoshis;
-                let script = r.read_var_bytes().map_err(underflow)?.into();
+                let script = r.read_counted_bytes().map_err(underflow)?.into();
                 outputs.push(HeldOutput {
                     at,
                     satoshis,
@@ -687,3 +687,7 @@ fn read_held_spends(
     };
     Ok(held_spends)
 }
+
+#[cfg(test)]
+#[path = "deferred_width_1650_tests.rs"]
+mod width_1650_tests;

@@ -31,7 +31,7 @@ impl Transaction {
         }
 
         // Parse inputs with source data
-        let input_count = reader.read_var_int_num()?;
+        let input_count = reader.read_count()?;
         // Bound the pre-allocation by what the buffer can actually hold: a bogus
         // count varint must never trigger a capacity-overflow / OOM abort before
         // any input is read. Each EF input is >= 50 bytes (txid 32 + vout 4 +
@@ -62,7 +62,7 @@ fn read_ef_input(reader: &mut Reader) -> Result<TransactionInput> {
     let source_satoshis = read_amount(reader)?;
 
     // Read source locking script
-    let locking_script_len = reader.read_var_int_num()?;
+    let locking_script_len = reader.read_count()?;
     let locking_script_bytes = reader.read_bytes(locking_script_len)?;
     let locking_script = LockingScript::from_binary(locking_script_bytes)?;
 
