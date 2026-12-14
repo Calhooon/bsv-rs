@@ -2023,6 +2023,8 @@ class BenchReads(unittest.TestCase):
             ('\nconst P: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/sighash.json"));\n', "tests/vectors/sighash.json"),
             ('\nconst P: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/drbg.json"));\n', "tests/vectors/drbg.json"),
             ('\nfn p() -> std::path::PathBuf { std::path::Path::new("tests/fixtures/wire").join("x") }\n', "tests/fixtures/wire/"),
+            # A join earlier on the line does not take the folder from a later `include_bytes!`.
+            ('\nconst R: &str = env!("CARGO_MANIFEST_DIR"); const P: &[u8] = include_bytes!("../tests/vectors/drbg.json");\n', "tests/vectors/drbg.json"),
         ):
             with self.subTest(read=read):
                 self.assertEqual(

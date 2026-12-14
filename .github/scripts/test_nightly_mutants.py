@@ -3490,6 +3490,18 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
         self.assertEqual(planned["files"], {"script": ["src/script/script.rs",
                                                        "src/script/spend/flow.rs"]})
 
+    def test_a_diff_that_meets_no_mutant_still_judges_its_runner_hours_1183(self):
+        self.change()
+        self.diff.listed = {"script": 0}
+        with self.assertRaisesRegex(SystemExit, "probe_runner_hours: `11` is not an integer "
+                                                "from 12 to 96"):
+            self.diff.plan("beta", hours="11")
+        planned = self.diff.plan("beta", hours="24")
+        self.assertEqual(planned["shards"], 0)
+        self.assertEqual((planned["probe_runner_minutes"]["bound"],
+                          planned["probe_runner_minutes"]["bound_reason"]),
+                         (1440, "the dispatch input probe_runner_hours=24"))
+
     def test_the_listing_is_the_shard_s_command_on_the_diff_1183(self):
         seen = []
 
@@ -4254,6 +4266,21 @@ class ProbeShardStageOneFirst1183(unittest.TestCase):
                          ["its unmutated baseline failed: `util::clock::tests::a_flaky_one`"])
         self.assertIn("- NOT JUDGED `wire` shard 0/1: it did not finish (its unmutated baseline "
                       "failed: `util::clock::tests::a_flaky_one`)", markdown)
+
+    def test_a_stage_two_pass_whose_baseline_failed_is_named_1183(self):
+        # Stage one judges every mutant; stage two's one pass (on a2 and b1) fails its
+        # unmutated baseline, the tool's own exit code for it.
+        status, calls, metadata = self.w.run_night(
+            night_plan=self.shard.diff_plan(),
+            exit_of=lambda stage, code: nightly.BASELINE_FAILED_EXIT if stage == 2 else code)
+        self.assertEqual([s["stage"] for s in metadata["stages"]].count(2), 1)
+        self.assertEqual([(f["stage"], f["index"]) for f in metadata["baseline_failed"]],
+                         [(2, 0)])
+        self.assertEqual(status, nightly.BASELINE_FAILED_EXIT)
+        status, summary, markdown = self.shard.report(self.packaged())
+        self.assertEqual(status, 1)
+        self.assertEqual([row["why"].split(":")[0] for row in summary["unfinished"]],
+                         ["its unmutated baseline failed"])
 
     def test_the_score_carries_the_plan_s_runner_minutes_and_what_it_left_out_1183(self):
         self.w.run_night(night_plan=self.shard.diff_plan())

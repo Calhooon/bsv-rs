@@ -100,6 +100,8 @@ class Entries(unittest.TestCase):
         status, out, _ = run(CONFIG, listing)
         self.assertEqual(status, 0, out)
         self.assertNotIn("DOUBLE match", out)
+        # The summary counts it once too: five mutants, as the listing without the twice-listed lines.
+        self.assertIn("(3 files, 5 mutants listed)", out)
 
     def test_a_shift_under_entries_of_one_text_pairs_them_in_line_order(self):
         listing = {**LISTING, "src/b.rs": ["src/b.rs:23:9: replace | with ^ in g",

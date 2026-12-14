@@ -536,12 +536,14 @@ def tree_reads(path: str, text: str, exists: Callable[[str], bool]) -> list[str]
     for line in text.splitlines():
         if PATH_ATTRIBUTE.match(line):
             continue
-        included = INCLUDE_MACRO.search(line)
-        manifest = MANIFEST_DIR.search(line)
+        # Each literal is judged by the nearest macro before it on the line: an
+        # `include_str!` after a `CARGO_MANIFEST_DIR` join reads from the source's folder.
+        marks = sorted([(m.start(), True) for m in INCLUDE_MACRO.finditer(line)]
+                       + [(m.start(), False) for m in MANIFEST_DIR.finditer(line)])
         for found in PATH_LITERAL.finditer(line):
             literal = found.group(1)
-            joined = manifest is not None and found.start() > manifest.start()
-            if included and found.start() > included.start() and not joined:
+            nearest = [included for at, included in marks if at < found.start()]
+            if nearest and nearest[-1]:
                 name = os.path.normpath(str(folder / literal))
             else:
                 name = os.path.normpath(literal.lstrip("/"))
