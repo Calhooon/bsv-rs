@@ -505,7 +505,7 @@ fn read_body(payload: &[u8], cursor: &mut usize, short: &str) -> Result<Vec<u8>>
 /// (wasm32) a length near `u32::MAX` wrapped that sum past the check, and an
 /// `i64` cast to `usize` truncated a longer length to a shorter one (#108).
 fn take(payload: &[u8], cursor: usize, len: i64) -> Option<&[u8]> {
-    let len = usize::try_from(len).ok()?;
+    let len = crate::primitives::to_index(u64::try_from(len).ok()?).ok()?;
     if len > payload.len().checked_sub(cursor)? {
         return None;
     }

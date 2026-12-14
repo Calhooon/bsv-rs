@@ -33,7 +33,7 @@ pub(super) fn fit(value: u64, width_bits: u32) -> Option<usize> {
     if width_bits < u64::BITS && value >> width_bits != 0 {
         return None;
     }
-    usize::try_from(value).ok()
+    crate::primitives::to_index(value).ok()
 }
 
 /// A length-prefixed byte string of the cursor. A length past the bytes left is

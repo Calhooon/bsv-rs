@@ -221,8 +221,10 @@ impl<'a> ResponseReader<'a> {
         if length <= 0 {
             return Ok(Vec::new());
         }
-        let length = usize::try_from(length)
-            .map_err(|_| words("Authenticated response body exceeds the configured limit."))?;
+        let length = u64::try_from(length)
+            .ok()
+            .and_then(|length| crate::primitives::to_index(length).ok())
+            .ok_or_else(|| words("Authenticated response body exceeds the configured limit."))?;
         Ok(self.read(length, "response body")?.to_vec())
     }
 
@@ -255,11 +257,14 @@ impl<'a> ResponseReader<'a> {
     }
 
     fn bounded(&mut self, max: usize, min: usize, field: &str) -> Result<usize> {
-        let value = usize::try_from(self.varint(field, false)?).map_err(|_| {
-            words(&format!(
-                "Authenticated response contains an invalid {field}."
-            ))
-        })?;
+        let value = u64::try_from(self.varint(field, false)?)
+            .ok()
+            .and_then(|value| crate::primitives::to_index(value).ok())
+            .ok_or_else(|| {
+                words(&format!(
+                    "Authenticated response contains an invalid {field}."
+                ))
+            })?;
         if value < min || value > max {
             return Err(words(&format!(
                 "Authenticated response contains an invalid {field}."

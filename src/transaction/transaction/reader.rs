@@ -177,7 +177,7 @@ impl Transaction {
     pub(crate) fn read_one(reader: &mut Reader, amounts: &mut AmountRule) -> Result<Self> {
         let version = reader.read_u32_le()?;
 
-        let input_count = reader.read_var_int_num()?;
+        let input_count = reader.read_count()?;
         // Each input is >= 41 bytes (txid 32 + vout 4 + script len 1 +
         // sequence 4); bound the pre-allocation so a bogus count varint cannot
         // OOM-abort before any input is read.
@@ -223,12 +223,12 @@ impl Transaction {
         reader.read_u32_le()?;
 
         // Parse input offsets
-        let input_count = reader.read_var_int_num()?;
+        let input_count = reader.read_count()?;
         for i in 0..input_count {
             // Skip txid and vout (36 bytes)
             reader.read_bytes(36)?;
 
-            let script_len = reader.read_var_int_num()?;
+            let script_len = reader.read_count()?;
             let offset = reader.position();
 
             input_offsets.push(ScriptOffset {
@@ -243,13 +243,13 @@ impl Transaction {
         }
 
         // Parse output offsets
-        let output_count = reader.read_var_int_num()?;
+        let output_count = reader.read_count()?;
         for i in 0..output_count {
             // Skip satoshis, unread as the reference's `br.read(8)` skips
             // them (`Transaction.ts:456`): no amount refused here (#844).
             reader.read_u64_le()?;
 
-            let script_len = reader.read_var_int_num()?;
+            let script_len = reader.read_count()?;
             let offset = reader.position();
 
             output_offsets.push(ScriptOffset {
@@ -285,7 +285,7 @@ pub(super) fn read_input(reader: &mut Reader) -> Result<TransactionInput> {
 
     let source_output_index = reader.read_u32_le()?;
 
-    let script_len = reader.read_var_int_num()?;
+    let script_len = reader.read_count()?;
     let script_bytes = reader.read_bytes(script_len)?;
     let unlocking_script = UnlockingScript::from_binary(script_bytes)?;
 
@@ -308,14 +308,14 @@ pub(super) fn read_outputs(
     reader: &mut Reader,
     amounts: &mut AmountRule,
 ) -> Result<Vec<TransactionOutput>> {
-    let count = reader.read_var_int_num()?;
+    let count = reader.read_count()?;
     // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
     // pre-allocation so a bogus count cannot OOM-abort before any read.
     let mut outputs = Vec::with_capacity(bounded_capacity(count, reader.remaining(), 9));
 
     for _ in 0..count {
         let satoshis = amounts.read(reader)?;
-        let script_len = reader.read_var_int_num()?;
+        let script_len = reader.read_count()?;
         let script_bytes = reader.read_bytes(script_len)?;
         let locking_script = LockingScript::from_binary(script_bytes)?;
 
@@ -327,6 +327,10 @@ pub(super) fn read_outputs(
     }
     Ok(outputs)
 }
+
+#[cfg(test)]
+#[path = "index_width_1650_tests.rs"]
+mod index_width_1650_tests;
 
 #[cfg(test)]
 mod tests {

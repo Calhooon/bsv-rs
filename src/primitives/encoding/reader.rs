@@ -303,15 +303,17 @@ impl<'a> Reader<'a> {
     /// Reads a Bitcoin varint as a usize, for use as a length.
     ///
     /// This is a convenience method that converts the u64 result to usize.
-    /// It will return an error if the value exceeds `usize::MAX` on 32-bit platforms.
+    /// A value up to `u32::MAX` is returned on every target. A value above it
+    /// is returned on a 64-bit target and refused on a 32-bit one.
     ///
     /// # Errors
     ///
-    /// The refusals of [`read_var_int`](Self::read_var_int); `Error::CryptoError`
-    /// for a value that does not fit a `usize` (on a 32-bit target), read past.
+    /// The refusals of [`read_var_int`](Self::read_var_int); on a 32-bit target
+    /// alone, `Error::CryptoError` for a value above `u32::MAX`, the varint
+    /// read past.
     pub fn read_var_int_num(&mut self) -> Result<usize> {
         let val = self.read_var_int()?;
-        usize::try_from(val)
+        crate::primitives::to_index(val)
             .map_err(|_| Error::CryptoError(format!("varint value {val} exceeds maximum usize")))
     }
 
@@ -351,9 +353,31 @@ impl<'a> Reader<'a> {
     ///
     /// The refusals of [`read_var_int_num`](Self::read_var_int_num) for the length,
     /// then of [`read_bytes`](Self::read_bytes) for the bytes; on the second the
-    /// length stays read.
+    /// length stays read. For a length above `u32::MAX` the two targets part: a
+    /// 32-bit target refuses it as `Error::CryptoError`, the length read past;
+    /// a 64-bit target returns that many bytes when they remain, and refuses
+    /// with `Error::ReaderUnderflow`, the length as its `needed`, when they do
+    /// not.
     pub fn read_var_bytes(&mut self) -> Result<&'a [u8]> {
         let len = self.read_var_int_num()?;
+        self.read_bytes(len)
+    }
+
+    /// A count or a length of outside bytes: the varint at its own 64-bit
+    /// width, narrowed by `saturating_usize` (through `to_index`, the one
+    /// conversion of a wire integer to an index). A value past the target's index
+    /// reads as the largest index, so the read or the bound that follows
+    /// refuses it in the class it refuses it on a 64-bit target. Every reader
+    /// of this crate reads its counts and lengths here, never through
+    /// [`read_var_int_num`](Self::read_var_int_num).
+    pub(crate) fn read_count(&mut self) -> Result<usize> {
+        self.read_var_int().map(crate::primitives::saturating_usize)
+    }
+
+    /// A length read by [`read_count`](Self::read_count), then that many bytes:
+    /// the refusals of the two, the length read on the second.
+    pub(crate) fn read_counted_bytes(&mut self) -> Result<&'a [u8]> {
+        let len = self.read_count()?;
         self.read_bytes(len)
     }
 

@@ -528,11 +528,11 @@ mod linear_root_equivalence_tests {
             // width, so the comparison is the same on a narrower target.
             let legacy_read = || -> Result<Vec<Vec<MerklePathLeaf>>> {
                 let mut reader = Reader::new(&bytes);
-                let _ = reader.read_var_int_num()?;
+                let _ = reader.read_var_int()?;
                 let height = reader.read_u8()? as usize;
                 let mut path = vec![Vec::new(); height];
                 for level in path.iter_mut() {
-                    for _ in 0..reader.read_var_int_num()? {
+                    for _ in 0..reader.read_count()? {
                         let offset = reader.read_var_int()?;
                         let flags = reader.read_u8()?;
                         if flags & 1 != 0 {

@@ -20,7 +20,7 @@ use crate::primitives::SeededHashSet;
 
 // The writer and its check (#817), in the nightly's `beef*.rs` mutation selection.
 #[path = "beef_tx_bump_index.rs"]
-mod bump_index;
+pub(crate) mod bump_index;
 #[path = "beef_tx_writer.rs"]
 mod writer;
 
@@ -424,7 +424,7 @@ impl BeefTx {
             // The input count is the varint after the four bytes of version.
             Some(ref raw_tx) => {
                 let mut reader = Reader::new(raw_tx);
-                reader.read_bytes(4).is_ok() && matches!(reader.read_var_int_num(), Ok(0))
+                reader.read_bytes(4).is_ok() && matches!(reader.read_var_int(), Ok(0))
             }
             None => false,
         }
@@ -480,8 +480,9 @@ impl BeefTx {
     ///
     /// # Errors
     ///
-    /// `Error::ReaderUnderflow` when the bytes end inside the entry, and what
-    /// [`Transaction::from_reader`] refuses of its transaction.
+    /// `Error::ReaderUnderflow` when the bytes end inside the entry; what
+    /// [`Transaction::from_reader`] refuses of its transaction; `Error::BeefError`
+    /// for a BUMP index above `u32::MAX`, on every target (it names no BUMP).
     pub fn from_reader(reader: &mut Reader, version: u32) -> Result<Self> {
         if version == BEEF_V2 {
             let format = reader.read_u8()?;
@@ -494,7 +495,7 @@ impl BeefTx {
                     Ok(Self::from_txid(Txid::from_wire_bytes(wire)))
                 }
                 Some(TxDataFormat::RawTxAndBumpIndex) => {
-                    let bump_index = reader.read_var_int_num()?;
+                    let bump_index = bump_index::read_bump_index(reader)?;
                     let (tx, raw_tx) = read_tx(reader)?;
                     Ok(Self::from_parts(tx, raw_tx, Some(bump_index)))
                 }
@@ -504,11 +505,10 @@ impl BeefTx {
                 }
             }
         } else {
-            // V1 format
             let (tx, raw_tx) = read_tx(reader)?;
             let has_bump = reader.read_u8()? != 0;
             let bump_index = if has_bump {
-                Some(reader.read_var_int_num()?)
+                Some(bump_index::read_bump_index(reader)?)
             } else {
                 None
             };

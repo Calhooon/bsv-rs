@@ -62,6 +62,8 @@ mod writer;
 #[cfg(test)]
 mod binary_tests;
 #[cfg(test)]
+mod narrow_door_guard_tests;
+#[cfg(test)]
 mod text_tests;
 
 #[cfg(any(feature = "block", feature = "compat"))]

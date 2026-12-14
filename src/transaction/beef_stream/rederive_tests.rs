@@ -157,3 +157,14 @@ fn a_script_range_past_the_body_is_refused_on_the_trusted_path_1335() {
         index.fold_decoded(&elements[2], &roots).unwrap();
     }
 }
+
+/// A script length past a 32-bit index is no range at a 64-bit width and at a
+/// 32-bit one alike (#1650): the length is read by `Reader::read_count`, and
+/// the bytes that follow cannot hold it on either.
+#[test]
+fn a_script_length_past_a_32_bit_index_is_no_range_at_both_widths_1650() {
+    let bytes = [0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xab];
+    let range = || super::script_range(&mut crate::primitives::Reader::new(&bytes));
+    assert_eq!(range(), None);
+    assert_eq!(crate::primitives::at_index_width(32, range), None);
+}

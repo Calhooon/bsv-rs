@@ -323,8 +323,8 @@ impl BeefIndex {
         // readers see answers through the rule.
         let as_written = bump_index;
         // An index past `usize` names no BUMP, saturated so the range
-        // check refuses it, as the collecting reader reads it
-        // (`beef/collect.rs`).
+        // check refuses it; the collecting reader refuses one above
+        // `u32::MAX` at the read, in this refusal's words (`beef/collect.rs`).
         let bump_index: Option<u64> = match classify_proof_claim(
             as_written.map(saturating_usize),
             self.bumps.len(),
@@ -491,7 +491,7 @@ impl BeefIndex {
         // the era read consults the mark. A held transaction released here is
         // unproven, so this names it the same way from its retained wire length.
         let set_aside = bump_index.is_none()
-            && usize::try_from(body.wire_len()).is_ok_and(is_ambiguous_merkle_leaf)
+            && crate::primitives::to_index(body.wire_len()).is_ok_and(is_ambiguous_merkle_leaf)
             && self.proven.contains_key(txid);
         let new = !self.txs.contains_key(txid);
         // The last raw transaction's txid folded where an entry of it exists,

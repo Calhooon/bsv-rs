@@ -156,7 +156,7 @@ impl<'a> WireReader<'a> {
     /// (#192); a length past `2^53 - 1` uses the precision refusal (#458).
     pub(crate) fn wire_length(&self, length: u64) -> Result<usize, Error> {
         Self::wire_number(length)?;
-        match usize::try_from(length) {
+        match crate::primitives::to_index(length) {
             Ok(needed) if needed <= self.remaining() => Ok(needed),
             _ => Err(underflow()),
         }

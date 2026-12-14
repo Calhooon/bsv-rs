@@ -147,7 +147,7 @@ fn read_matches(offset: u64, body: &TxBody) -> Option<bool> {
 
 /// A script's place in the raw bytes: after its length varint, that long.
 fn script_range(reader: &mut Reader<'_>) -> Option<std::ops::Range<usize>> {
-    let length = reader.read_var_int_num().ok()?;
+    let length = reader.read_count().ok()?;
     let start = reader.position();
     reader.read_bytes(length).ok()?;
     Some(start..reader.position())

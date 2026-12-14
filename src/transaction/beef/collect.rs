@@ -225,8 +225,12 @@ fn collect_element(
             body,
             ..
         } => {
-            // An index past `usize` names no BUMP, as the stream reads it.
-            let bump_index = bump_index.map(crate::primitives::saturating_usize);
+            // The index is kept as the entry reader keeps it: at full width,
+            // or refused alike on every target above `u32::MAX`. One that
+            // names no BUMP is refused by verification, not here.
+            let bump_index = bump_index
+                .map(crate::transaction::beef_tx::bump_index::kept_bump_index)
+                .transpose()?;
             // The bytes the decoder read, kept once as the transaction's own,
             // and the txid it hashed from them (its hash is theirs, not a
             // serialization's, and computed once): the decoder's hash is

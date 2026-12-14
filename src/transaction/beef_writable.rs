@@ -177,6 +177,13 @@ impl Beef {
     ///   reader's (`Beef.ts:1251-1254`), whose writer writes the word;
     /// - a BUMP [`MerklePath::to_writer`](crate::transaction::MerklePath::to_writer) refuses
     ///   (more than 255 levels), in its words;
+    /// - in held order, an entry that writes a BUMP index above `u32::MAX`
+    ///   (only a 64-bit target holds one; a txid-only entry writes none):
+    ///   `BUMP index N is above u32::MAX`, the entry reader's words (the
+    ///   whole-bundle readers refuse the same bytes as
+    ///   `BumpIndexNamesNoBump`, the streaming reader's words), where the
+    ///   reference writes it (#1650); met in each
+    ///   entry ahead of the next class;
     /// - in held order, an
     ///   entry whose written bytes are not exactly one transaction (held
     ///   raw, or a parsed transaction caching a transaction and more, as

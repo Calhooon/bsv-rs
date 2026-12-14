@@ -32,9 +32,65 @@ fn saturate_to_index_width(value: u64, index_bits: u32) -> u64 {
 /// full-width value to the index by hand.
 #[inline]
 pub(crate) fn saturating_usize(value: u64) -> usize {
-    // `saturate_to_index_width` already holds the result within the platform's
-    // index, so the conversion that follows never discards a bit.
-    usize::try_from(saturate_to_index_width(value, usize::BITS)).unwrap_or(usize::MAX)
+    // `saturate_to_index_width` already holds the result within the index, so
+    // the conversion that follows never refuses it.
+    to_index(saturate_to_index_width(value, index_bits())).unwrap_or(usize::MAX)
+}
+
+/// A value read from outside bytes that the target's index cannot hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PastIndex;
+
+/// The one conversion of an integer read from outside bytes to an index: the
+/// value as a `usize`, or [`PastIndex`] when the target's index cannot hold it.
+/// Every door that turns such a value into an index goes through here
+/// ([`saturating_usize`] and `Reader::read_var_int_num` among them), so a unit
+/// test that sets a 32-bit index (`at_index_width`) narrows every one of them
+/// as a 32-bit target does.
+#[inline]
+pub(crate) fn to_index(value: u64) -> Result<usize, PastIndex> {
+    if value > saturate_to_index_width(u64::MAX, index_bits()) {
+        return Err(PastIndex);
+    }
+    usize::try_from(value).map_err(|_| PastIndex)
+}
+
+/// The index width [`to_index`] narrows to: the platform's own.
+#[cfg(not(test))]
+#[inline]
+const fn index_bits() -> u32 {
+    usize::BITS
+}
+
+/// The index width [`to_index`] narrows to in a unit test: the
+/// platform's own, or the width [`at_index_width`] sets on this thread, so a
+/// 64-bit host reads every reader as a 32-bit target narrows it.
+#[cfg(test)]
+fn index_bits() -> u32 {
+    INDEX_BITS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+thread_local! {
+    static INDEX_BITS: std::cell::Cell<u32> = const { std::cell::Cell::new(usize::BITS) };
+}
+
+/// Runs `f` with [`to_index`] narrowing to an index of `bits` bits on
+/// this thread, then puts the platform's width back. Built with the tests of
+/// the readers that use it, the transaction module's.
+#[cfg(all(test, feature = "transaction"))]
+pub(crate) fn at_index_width<R>(bits: u32, f: impl FnOnce() -> R) -> R {
+    INDEX_BITS.with(|width| width.set(bits));
+    let answer = f();
+    INDEX_BITS.with(|width| width.set(usize::BITS));
+    answer
+}
+
+/// The answer of `read` at the platform's index width and at a 32-bit one:
+/// how a 64-bit target and a 32-bit target read the same bytes.
+#[cfg(all(test, feature = "transaction"))]
+pub(crate) fn at_both_widths<R>(read: impl Fn() -> R) -> [R; 2] {
+    [read(), at_index_width(32, &read)]
 }
 
 /// The bytes a magnitude of `bits` bits needs, dividing the full-width bit count

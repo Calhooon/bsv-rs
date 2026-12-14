@@ -26,7 +26,9 @@ impl BeefTx {
     /// an entry whose written bytes
     /// are not one transaction, held raw or parsed with a cache holding a
     /// transaction and more (#621's fold; [`from_raw_tx`](Self::from_raw_tx)'s
-    /// words). Until #817 a txid-only entry
+    /// words), an entry that writes a BUMP index above `u32::MAX` (`BUMP index
+    /// N is above u32::MAX`, the entry reader's words, #1650; a txid-only entry
+    /// writes no index and is not judged by one). Until #817 a txid-only entry
     /// under a word other than V2 panicked. A txid-only entry's txid is a
     /// [`Txid`](crate::transaction::Txid) since #843b, so the three refusals
     /// of a text that is no txid (empty, a non-hex character, another
@@ -107,7 +109,21 @@ impl BeefTx {
     /// fold a parsed entry was not scanned, so one holding a transaction
     /// followed by more bytes was written as a frame the reader refuses and
     /// merged by `merge_beef`. Linear, no allocation.
+    ///
+    /// Ahead of the scan, a BUMP index above `u32::MAX` the entry writes,
+    /// which only a 64-bit target can hold (`from_tx`, `set_bump_index` and
+    /// `merge_raw_tx` store an index as given): every reader refuses it, so it
+    /// is refused here in the readers' class and the entry reader's words (the
+    /// whole-bundle readers refuse the same bytes as `BumpIndexNamesNoBump`,
+    /// the streaming reader's words), and no writer writes bytes its readers
+    /// refuse. No BEEF holds that many BUMPs,
+    /// so no valid BEEF is refused. A txid-only entry writes no index (V2's form is its
+    /// txid alone; outside V2 [`reference_refusal`](Self::reference_refusal)
+    /// refuses it first), so an index it holds is not judged.
     pub(crate) fn own_refusal(&self) -> Result<()> {
+        if let Some(index) = self.bump_index.filter(|_| !self.is_txid_only()) {
+            super::bump_index::kept_bump_index(u64::try_from(index).unwrap_or(u64::MAX))?;
+        }
         if let Some(ref raw_tx) = self.raw_tx {
             super::super::beef_raw_frame::one_transaction(raw_tx)
                 .map_err(crate::Error::BeefError)?;

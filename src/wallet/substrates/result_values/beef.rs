@@ -12,7 +12,7 @@ pub(super) struct Envelope {
     pub atomic: Option<String>,
     pub transactions: SeededIndexMap<String, Option<Transaction>>,
     bumps: Vec<SeededHashSet<String>>,
-    bump_indexes: SeededHashMap<String, Option<usize>>,
+    bump_indexes: SeededHashMap<String, Option<u64>>,
 }
 
 #[derive(Clone)]
@@ -49,12 +49,21 @@ fn malformed() -> crate::Error {
     crate::Error::WalletError("invalid result BEEF".into())
 }
 
-fn count(reader: &mut Reader<'_>) -> Result<usize> {
+/// A varint at its full width, refused past 2^53 - 1.
+fn number(reader: &mut Reader<'_>) -> Result<u64> {
     let n = reader.read_var_int()?;
     if n > 9_007_199_254_740_991 {
         return Err(malformed());
     }
-    usize::try_from(n).map_err(|_| malformed())
+    Ok(n)
+}
+
+/// A count or a length, checked against the bytes remaining before any use:
+/// [`number`] narrowed by saturating, so a value past the target's index is
+/// refused by that check or read as a 64-bit target refuses it. A value kept
+/// (a leaf's offset, a BUMP index) is read by [`number`] and never narrowed.
+fn count(reader: &mut Reader<'_>) -> Result<usize> {
+    number(reader).map(crate::primitives::saturating_usize)
 }
 
 fn reversed(reader: &mut Reader<'_>) -> Result<String> {
@@ -117,7 +126,7 @@ fn raw_transaction(reader: &mut Reader<'_>) -> Result<Transaction> {
 }
 
 fn bump(reader: &mut Reader<'_>) -> Result<SeededHashSet<String>> {
-    count(reader)?; // The result reader validates framing, not a chain's height.
+    number(reader)?; // The result reader validates framing, not a chain's height.
     let height = reader.read_u8()?;
     if !(1..=32).contains(&height) {
         return Err(malformed());
@@ -131,7 +140,7 @@ fn bump(reader: &mut Reader<'_>) -> Result<SeededHashSet<String>> {
         let mut leaves = Vec::new();
         let mut seen = SeededHashSet::default();
         for _ in 0..length {
-            let offset = count(reader)? as u64;
+            let offset = number(reader)?;
             if offset > (u64::from(u32::MAX) >> level) || !seen.insert(offset) {
                 return Err(malformed());
             }
@@ -213,7 +222,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Envelope> {
 fn entry(
     reader: &mut Reader<'_>,
     version: u32,
-) -> Result<(String, Option<Transaction>, Option<usize>)> {
+) -> Result<(String, Option<Transaction>, Option<u64>)> {
     let format = if version == 0xefbe_0002 {
         reader.read_u8()?
     } else {
@@ -223,13 +232,13 @@ fn entry(
         (reversed(reader)?, None, None)
     } else {
         let mut index = if version == 0xefbe_0002 && format == 1 {
-            Some(count(reader)?)
+            Some(number(reader)?)
         } else {
             None
         };
         let tx = raw_transaction(reader)?;
         if version == 0xefbe_0001 && reader.read_u8()? != 0 {
-            index = Some(count(reader)?);
+            index = Some(number(reader)?);
         }
         (tx.txid.clone(), Some(tx), index)
     };
@@ -268,8 +277,11 @@ impl Envelope {
             if !seen.insert(id) {
                 continue;
             }
+            // An index past the target's index names no BUMP, as one past
+            // the BUMPs read names none.
             let index = self.bump_indexes.get(id).copied().flatten();
             if index
+                .and_then(|i| crate::primitives::to_index(i).ok())
                 .and_then(|i| self.bumps.get(i))
                 .is_some_and(|b| b.contains(id))
             {
@@ -336,3 +348,7 @@ pub(super) fn transaction(
 #[cfg(test)]
 #[path = "beef_flag_843_tests.rs"]
 mod flag_843_tests;
+
+#[cfg(test)]
+#[path = "beef_width_1650_tests.rs"]
+mod width_1650_tests;
