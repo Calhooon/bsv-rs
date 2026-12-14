@@ -12,6 +12,10 @@ use crate::script::Script;
 use super::limits::MAX_MULTISIG_KEY_COUNT;
 use super::Spend;
 
+/// A count `OP_CHECKMULTISIG` reads from the stack and the elements it
+/// counted, popped from the last pushed.
+type Counted = Result<(usize, Vec<Vec<u8>>), ScriptEvaluationError>;
+
 /// Whether a signature's hash type carries `SIGHASH_FORKID`; an empty
 /// signature has no hash type (`GetHashType`, interpreter.cpp:246-252).
 #[allow(clippy::cast_possible_truncation, reason = "sighash flag byte mask")]
@@ -209,11 +213,60 @@ impl Spend {
     // OP_CHECKMULTISIG Implementation
     // ========================================================================
 
+    pub(super) fn op_checkmultisig(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
+        let (n_keys, pubkeys) = self.multisig_keys(opcode)?;
+
+        let (n_sigs, sigs) = self.multisig_signatures(opcode, n_keys)?;
+
+        let success = self.multisig_verify(n_keys, n_sigs, &sigs, &pubkeys)?;
+
+        // NULLFAIL (interpreter.cpp:1640-1646, under the version gate): when
+        // the operation fails, every signature must be the empty vector.
+        if !success && self.require_null_fail && sigs.iter().any(|s| !s.is_empty()) {
+            return Err(self.error(&format!(
+                "{} requires failing signatures to be empty.",
+                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
+            )));
+        }
+
+        // Pop the dummy element. NULLDUMMY (interpreter.cpp:1664-1670, under
+        // the version gate) requires it to be empty.
+        if self.stack.is_empty() {
+            return Err(self.error(&format!(
+                "{} requires an extra item (dummy) to be on the stack.",
+                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
+            )));
+        }
+        let dummy = self.pop_stack()?;
+        if self.require_null_dummy && !dummy.is_empty() {
+            return Err(self.error(&format!(
+                "{} requires the extra stack item (dummy) to be empty.",
+                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
+            )));
+        }
+
+        self.push_stack(if success { vec![1] } else { vec![] })?;
+
+        if opcode == OP_CHECKMULTISIGVERIFY {
+            if !success {
+                return Err(self.error(
+                    "OP_CHECKMULTISIGVERIFY requires that a sufficient number of valid signatures are provided.",
+                ));
+            }
+            self.pop_stack()?;
+        }
+
+        Ok(())
+    }
+
+    /// The key count, judged at full width, then the keys, popped from the
+    /// last pushed: the first two stretches of `OP_CHECKMULTISIG`.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "key count bounded above here"
     )]
-    pub(super) fn op_checkmultisig(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
+    #[inline]
+    fn multisig_keys(&mut self, opcode: u8) -> Counted {
         // Get number of public keys
         if self.stack.is_empty() {
             return Err(self.error(&format!(
@@ -251,6 +304,13 @@ impl Spend {
             pubkeys.push(self.pop_stack()?);
         }
 
+        Ok((n_keys, pubkeys))
+    }
+
+    /// The signature count, judged against the key count, then the
+    /// signatures: the third and fourth stretches of `OP_CHECKMULTISIG`.
+    #[inline]
+    fn multisig_signatures(&mut self, opcode: u8, n_keys: usize) -> Counted {
         // Get number of signatures
         if self.stack.is_empty() {
             return Err(self.error(&format!(
@@ -291,6 +351,19 @@ impl Spend {
             sigs.push(self.pop_stack()?);
         }
 
+        Ok((n_sigs, sigs))
+    }
+
+    /// The scriptCode, then each signature checked against the keys in
+    /// order: whether enough of them verified, before NULLFAIL and the dummy.
+    #[inline]
+    fn multisig_verify(
+        &mut self,
+        n_keys: usize,
+        n_sigs: usize,
+        sigs: &[Vec<u8>],
+        pubkeys: &[Vec<u8>],
+    ) -> Result<bool, ScriptEvaluationError> {
         // The scriptCode from the bytes, every signature without FORKID
         // deleted, as the node builds it (script_code.rs, #654).
         let sig_refs: Vec<&[u8]> = sigs.iter().map(Vec::as_slice).collect();
@@ -332,43 +405,7 @@ impl Spend {
             }
         }
 
-        // NULLFAIL (interpreter.cpp:1640-1646, under the version gate): when
-        // the operation fails, every signature must be the empty vector.
-        if !success && self.require_null_fail && sigs.iter().any(|s| !s.is_empty()) {
-            return Err(self.error(&format!(
-                "{} requires failing signatures to be empty.",
-                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
-            )));
-        }
-
-        // Pop the dummy element. NULLDUMMY (interpreter.cpp:1664-1670, under
-        // the version gate) requires it to be empty.
-        if self.stack.is_empty() {
-            return Err(self.error(&format!(
-                "{} requires an extra item (dummy) to be on the stack.",
-                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
-            )));
-        }
-        let dummy = self.pop_stack()?;
-        if self.require_null_dummy && !dummy.is_empty() {
-            return Err(self.error(&format!(
-                "{} requires the extra stack item (dummy) to be empty.",
-                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
-            )));
-        }
-
-        self.push_stack(if success { vec![1] } else { vec![] })?;
-
-        if opcode == OP_CHECKMULTISIGVERIFY {
-            if !success {
-                return Err(self.error(
-                    "OP_CHECKMULTISIGVERIFY requires that a sufficient number of valid signatures are provided.",
-                ));
-            }
-            self.pop_stack()?;
-        }
-
-        Ok(())
+        Ok(success)
     }
 
     // ========================================================================

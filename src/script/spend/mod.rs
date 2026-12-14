@@ -524,6 +524,21 @@ impl Spend {
         ))
     }
 
+    /// Builds the `Spend` of one input in the default mode, then charges each
+    /// program's chunk headers under the budget in force (`materialise`,
+    /// `limits.rs`: the `Chunks` program parses, the `Bytes` program walks) and
+    /// sets the run's state (`reset`).
+    ///
+    /// The default mode's rules are the reference's, derived from the
+    /// transaction's version:
+    /// - ts-sdk `isRelaxed()`: a version above 1 (read as a `u32`; #418, #816)
+    ///   relaxes push-only, minimal push, low S, clean stack and `NULLDUMMY`; a
+    ///   word reads the version as the node's `i32` instead;
+    /// - ts-sdk: `NULLFAIL`, `MINIMALIF` and `DISCOURAGE_UPGRADABLE_NOPS` only under
+    ///   explicit `verifyFlags`; here they are derived from a word by
+    ///   `set_flags`, and off in the default mode;
+    /// - ts-sdk parity: `isAfterChronicle()` is `isRelaxed()` without explicit
+    ///   flags (`utxo_after_chronicle`).
     #[allow(clippy::too_many_arguments)]
     fn from_parts(
         transaction: Arc<TxSighashCache>,
@@ -559,21 +574,17 @@ impl Spend {
             stack_mem: 0,
             alt_stack_mem: 0,
             node_mem: 0,
-            // ts-sdk isRelaxed(): version > 1 (u32; #418, #816) relaxes these; a word: node's i32.
             require_push_only: REQUIRE_PUSH_ONLY_UNLOCKING
                 && !relaxed_by_default(transaction_version),
             require_minimal: REQUIRE_MINIMAL_PUSH && !relaxed_by_default(transaction_version),
             require_low_s: REQUIRE_LOW_S_SIGNATURES && !relaxed_by_default(transaction_version),
             require_clean_stack: REQUIRE_CLEAN_STACK && !relaxed_by_default(transaction_version),
             require_null_dummy: !relaxed_by_default(transaction_version),
-            // ts-sdk: NULLFAIL, MINIMALIF, DISCOURAGE_UPGRADABLE_NOPS only under
-            // explicit verifyFlags; here derived from a word by `set_flags`.
             require_null_fail: false,
             require_minimal_if: false,
             require_compressed_pubkey: false,
             discourage_upgradable_nops: false,
             flags: None,
-            // ts-sdk parity: isAfterChronicle() is isRelaxed() without explicit flags
             utxo_after_chronicle: relaxed_by_default(transaction_version),
             chronicle_opcodes: true,
             script_num_length_policy: DEFAULT_SCRIPT_NUM_LENGTH_POLICY,
@@ -593,8 +604,6 @@ impl Spend {
             construction_stop: None,
             steps_left: 0,
         };
-        // Each program's chunk-header charge under the budget in force
-        // (`limits.rs`): the `Chunks` program parses, the `Bytes` program walks.
         spend.materialise(memory_limit);
         spend.reset();
         spend
