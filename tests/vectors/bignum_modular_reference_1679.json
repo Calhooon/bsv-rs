@@ -1,0 +1,335 @@
+{
+  "recorder": "tests/support/bignum_modular_reference_1679.mjs",
+  "reference": {
+    "repository": "ts-stack",
+    "commit": "0eb7779e792bfe724a8ec5c7076c59704eccc414",
+    "package": "@bsv/sdk",
+    "version": "4.2.3",
+    "node": "v22.18.0"
+  },
+  "inverse": [
+    {
+      "call": "new BigNumber(3).invm(new BigNumber(7))",
+      "operand": 3,
+      "modulus": 7,
+      "ok": true,
+      "answer": "5"
+    },
+    {
+      "call": "new BigNumber(17).invm(new BigNumber(7))",
+      "operand": 17,
+      "modulus": 7,
+      "ok": true,
+      "answer": "5"
+    },
+    {
+      "call": "new BigNumber(-3).invm(new BigNumber(7))",
+      "operand": -3,
+      "modulus": 7,
+      "ok": true,
+      "answer": "2"
+    },
+    {
+      "call": "new BigNumber(-10).invm(new BigNumber(7))",
+      "operand": -10,
+      "modulus": 7,
+      "ok": true,
+      "answer": "2"
+    },
+    {
+      "call": "new BigNumber(-1).invm(new BigNumber(7))",
+      "operand": -1,
+      "modulus": 7,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(-8).invm(new BigNumber(7))",
+      "operand": -8,
+      "modulus": 7,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(-6).invm(new BigNumber(7))",
+      "operand": -6,
+      "modulus": 7,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(1).invm(new BigNumber(2))",
+      "operand": 1,
+      "modulus": 2,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(-1).invm(new BigNumber(2))",
+      "operand": -1,
+      "modulus": 2,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(3).invm(new BigNumber(1))",
+      "operand": 3,
+      "modulus": 1,
+      "ok": true,
+      "answer": "0"
+    },
+    {
+      "call": "new BigNumber(0).invm(new BigNumber(1))",
+      "operand": 0,
+      "modulus": 1,
+      "ok": true,
+      "answer": "0"
+    },
+    {
+      "call": "new BigNumber(-5).invm(new BigNumber(1))",
+      "operand": -5,
+      "modulus": 1,
+      "ok": true,
+      "answer": "0"
+    },
+    {
+      "call": "new BigNumber(0).invm(new BigNumber(7))",
+      "operand": 0,
+      "modulus": 7,
+      "ok": false,
+      "error": "Inverse does not exist (numbers are not coprime)."
+    },
+    {
+      "call": "new BigNumber(7).invm(new BigNumber(7))",
+      "operand": 7,
+      "modulus": 7,
+      "ok": false,
+      "error": "Inverse does not exist (numbers are not coprime)."
+    },
+    {
+      "call": "new BigNumber(-7).invm(new BigNumber(7))",
+      "operand": -7,
+      "modulus": 7,
+      "ok": false,
+      "error": "Inverse does not exist (numbers are not coprime)."
+    },
+    {
+      "call": "new BigNumber(6).invm(new BigNumber(9))",
+      "operand": 6,
+      "modulus": 9,
+      "ok": false,
+      "error": "Inverse does not exist (numbers are not coprime)."
+    },
+    {
+      "call": "new BigNumber(-6).invm(new BigNumber(9))",
+      "operand": -6,
+      "modulus": 9,
+      "ok": false,
+      "error": "Inverse does not exist (numbers are not coprime)."
+    },
+    {
+      "call": "new BigNumber(3).invm(new BigNumber(0))",
+      "operand": 3,
+      "modulus": 0,
+      "ok": false,
+      "error": "Modulus for invm must be positive and non-zero"
+    },
+    {
+      "call": "new BigNumber(0).invm(new BigNumber(0))",
+      "operand": 0,
+      "modulus": 0,
+      "ok": false,
+      "error": "Modulus for invm must be positive and non-zero"
+    },
+    {
+      "call": "new BigNumber(3).invm(new BigNumber(-7))",
+      "operand": 3,
+      "modulus": -7,
+      "ok": false,
+      "error": "Modulus for invm must be positive and non-zero"
+    },
+    {
+      "call": "new BigNumber(-3).invm(new BigNumber(-7))",
+      "operand": -3,
+      "modulus": -7,
+      "ok": false,
+      "error": "Modulus for invm must be positive and non-zero"
+    },
+    {
+      "call": "new BigNumber(3).invm(new BigNumber(-1))",
+      "operand": 3,
+      "modulus": -1,
+      "ok": false,
+      "error": "Modulus for invm must be positive and non-zero"
+    },
+    {
+      "call": "new BigNumber(0).invm(new BigNumber(-1))",
+      "operand": 0,
+      "modulus": -1,
+      "ok": false,
+      "error": "Modulus for invm must be positive and non-zero"
+    }
+  ],
+  "power": [
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(5)).fromRed()",
+      "base": 3,
+      "exponent": 5,
+      "modulus": 7,
+      "ok": true,
+      "answer": "5"
+    },
+    {
+      "call": "new BigNumber(-3).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(5)).fromRed()",
+      "base": -3,
+      "exponent": 5,
+      "modulus": 7,
+      "ok": false,
+      "error": "toRed works only with positives"
+    },
+    {
+      "call": "new BigNumber(-3).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(4)).fromRed()",
+      "base": -3,
+      "exponent": 4,
+      "modulus": 7,
+      "ok": false,
+      "error": "toRed works only with positives"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(-7))).redPow(new BigNumber(5)).fromRed()",
+      "base": 3,
+      "exponent": 5,
+      "modulus": -7,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(-3).toRed(new ReductionContext(new BigNumber(-7))).redPow(new BigNumber(5)).fromRed()",
+      "base": -3,
+      "exponent": 5,
+      "modulus": -7,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(-3).toRed(new ReductionContext(new BigNumber(-7))).redPow(new BigNumber(4)).fromRed()",
+      "base": -3,
+      "exponent": 4,
+      "modulus": -7,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(0)).fromRed()",
+      "base": 3,
+      "exponent": 0,
+      "modulus": 7,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(-3).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(0)).fromRed()",
+      "base": -3,
+      "exponent": 0,
+      "modulus": 7,
+      "ok": false,
+      "error": "toRed works only with positives"
+    },
+    {
+      "call": "new BigNumber(0).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(0)).fromRed()",
+      "base": 0,
+      "exponent": 0,
+      "modulus": 7,
+      "ok": true,
+      "answer": "1"
+    },
+    {
+      "call": "new BigNumber(0).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(5)).fromRed()",
+      "base": 0,
+      "exponent": 5,
+      "modulus": 7,
+      "ok": true,
+      "answer": "0"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(-7))).redPow(new BigNumber(0)).fromRed()",
+      "base": 3,
+      "exponent": 0,
+      "modulus": -7,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(1))).redPow(new BigNumber(0)).fromRed()",
+      "base": 3,
+      "exponent": 0,
+      "modulus": 1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(1))).redPow(new BigNumber(5)).fromRed()",
+      "base": 3,
+      "exponent": 5,
+      "modulus": 1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(0).toRed(new ReductionContext(new BigNumber(1))).redPow(new BigNumber(0)).fromRed()",
+      "base": 0,
+      "exponent": 0,
+      "modulus": 1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(-3).toRed(new ReductionContext(new BigNumber(1))).redPow(new BigNumber(0)).fromRed()",
+      "base": -3,
+      "exponent": 0,
+      "modulus": 1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(-1))).redPow(new BigNumber(0)).fromRed()",
+      "base": 3,
+      "exponent": 0,
+      "modulus": -1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(3).toRed(new ReductionContext(new BigNumber(-1))).redPow(new BigNumber(5)).fromRed()",
+      "base": 3,
+      "exponent": 5,
+      "modulus": -1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(-2).toRed(new ReductionContext(new BigNumber(-1))).redPow(new BigNumber(3)).fromRed()",
+      "base": -2,
+      "exponent": 3,
+      "modulus": -1,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    },
+    {
+      "call": "new BigNumber(-10).toRed(new ReductionContext(new BigNumber(7))).redPow(new BigNumber(3)).fromRed()",
+      "base": -10,
+      "exponent": 3,
+      "modulus": 7,
+      "ok": false,
+      "error": "toRed works only with positives"
+    },
+    {
+      "call": "new BigNumber(10).toRed(new ReductionContext(new BigNumber(-7))).redPow(new BigNumber(3)).fromRed()",
+      "base": 10,
+      "exponent": 3,
+      "modulus": -7,
+      "ok": false,
+      "error": "modulus must be greater than 1"
+    }
+  ]
+}

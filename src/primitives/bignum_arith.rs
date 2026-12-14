@@ -217,7 +217,12 @@ impl BigNumber {
 
     /// Computes the modular inverse: self^(-1) mod modulus.
     ///
-    /// Returns None if the inverse does not exist (i.e., gcd(self, modulus) != 1).
+    /// The answer is in `[0, modulus)`, for an operand of either sign (a
+    /// negative operand is first reduced into that range). Returns `None` if
+    /// the inverse does not exist (gcd(self, modulus) != 1), and `None` for a
+    /// modulus that is zero or negative, which the reference's `invm` refuses
+    /// ("Modulus for invm must be positive and non-zero"). Modulo one, every
+    /// operand's inverse is `0`.
     ///
     /// # Examples
     ///
@@ -229,15 +234,20 @@ impl BigNumber {
     /// let inv = a.mod_inverse(&m).unwrap();
     /// // 3 * 5 = 15 = 1 (mod 7)
     /// assert_eq!(inv, BigNumber::from_i64(5));
+    /// // -1 = 6 (mod 7), and 6 * 6 = 36 = 1 (mod 7)
+    /// assert_eq!(BigNumber::from_i64(-1).mod_inverse(&m), Some(BigNumber::from_i64(6)));
+    /// assert_eq!(a.mod_inverse(&BigNumber::from_i64(-7)), None);
     /// ```
     #[must_use]
     pub fn mod_inverse(&self, modulus: &BigNumber) -> Option<BigNumber> {
-        if modulus.is_zero() {
+        if !modulus.is_positive() {
             return None;
         }
 
-        // Extended Euclidean algorithm
-        let mut old_r = self.inner.clone();
+        // Extended Euclidean algorithm over the operand reduced into
+        // [0, modulus), so every remainder is non-negative and the last
+        // non-zero one is the gcd itself, never its negation.
+        let mut old_r = self.reduced_into(modulus).into_owned().inner;
         let mut r = modulus.inner.clone();
         let mut old_s = engine::one();
         let mut s = engine::zero();
@@ -254,12 +264,12 @@ impl BigNumber {
         }
 
         // gcd must be 1 for inverse to exist
-        let one = engine::one();
-        if old_r != one && old_r != engine::neg(&one) {
+        if old_r != engine::one() {
             return None;
         }
 
-        // Ensure positive result
+        // The coefficient is in (-modulus, modulus) (0 modulo one): one
+        // correction takes it into [0, modulus).
         let result = if engine::is_negative(&old_s) {
             engine::add_owned(old_s, &modulus.inner)
         } else {
@@ -269,9 +279,14 @@ impl BigNumber {
         Some(Self { inner: result })
     }
 
-    /// Computes modular exponentiation: self^exp mod modulus.
+    /// Computes modular exponentiation: self^exp mod |modulus|.
     ///
-    /// Uses the square-and-multiply algorithm.
+    /// The answer is the residue in `[0, |modulus|)` for a base and a modulus
+    /// of either sign: the sign of the modulus is ignored, as Go's
+    /// `big.Int.Exp` ignores it, so a modulus of one or minus one answers `0`,
+    /// even for a zero exponent. (The TypeScript SDK's reduction context
+    /// refuses a modulus below two and a negative base; this function answers
+    /// those instead of refusing them.)
     ///
     /// # Panics
     ///
@@ -281,19 +296,28 @@ impl BigNumber {
         assert!(!modulus.is_zero(), "Modulus cannot be zero");
         assert!(!exp.is_negative(), "Exponent cannot be negative");
 
-        if exp.is_zero() {
-            return BigNumber::one();
-        }
-
-        let result = engine::modpow(&self.inner, &exp.inner, &modulus.inner);
-
-        // Ensure non-negative result
-        if engine::is_negative(&result) {
-            Self {
-                inner: engine::add_owned(result, &modulus.inner),
-            }
+        // Both operands non-negative, so every engine answers in [0, |m|).
+        let modulus = if modulus.is_negative() {
+            std::borrow::Cow::Owned(modulus.abs())
         } else {
-            Self { inner: result }
+            std::borrow::Cow::Borrowed(modulus)
+        };
+        if exp.is_zero() {
+            return BigNumber::one().modulo(&modulus);
+        }
+        let base = self.reduced_into(&modulus);
+        Self {
+            inner: engine::modpow(&base.inner, &exp.inner, &modulus.inner),
+        }
+    }
+
+    /// `self` in `[0, modulus)` for a positive `modulus`: borrowed when it is
+    /// there already (no allocation), else its residue.
+    fn reduced_into(&self, modulus: &BigNumber) -> std::borrow::Cow<'_, BigNumber> {
+        if self.is_negative() || self >= modulus {
+            std::borrow::Cow::Owned(self.modulo(modulus))
+        } else {
+            std::borrow::Cow::Borrowed(self)
         }
     }
 

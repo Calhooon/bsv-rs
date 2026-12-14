@@ -1,5 +1,8 @@
 //! `BigNumber`'s modular arithmetic allocates the same heap blocks and bytes as
-//! the code before its engine seam (#514), counted by `dhat` on fixed inputs.
+//! the same steps written on `num-bigint`, counted by `dhat` on fixed inputs:
+//! the code before its engine seam (#514) for the inverse, the remainder and
+//! the hex text, and for `mod_pow` under a negative modulus the power by the
+//! modulus's magnitude, the code that answers now.
 //!
 //! The seam (`src/primitives/bignum_engine.rs`), as it landed, gave every operation two
 //! borrowed operands, so five places that had handed `num-bigint` an owned
@@ -21,6 +24,10 @@
 //!   both owned before, one block more when built from borrowed operands.
 //! - `mod_pow`'s correction of a negative answer (a negative modulus),
 //!   `answer + modulus`: owned plus borrowed before, one block more after.
+//!   That correction gave a wrong answer (a negative number below the
+//!   modulus) and is gone: `mod_pow` now works modulo `|modulus|` on a base
+//!   already in `[0, |modulus|)`, and the case here holds its cost to that
+//!   code written on `num-bigint`.
 //! - `from_hex` of a negative text: the value read was negated in place, so a
 //!   negative text cost what its magnitude's text costs; a borrowed negation
 //!   clones, one block more.
@@ -166,24 +173,20 @@ fn a_negative_dividends_positive_remainder_allocates_what_it_allocated_before() 
     assert!(blocks_borrowed > blocks_before);
 }
 
-fn a_negative_modulus_answer_of_mod_pow_allocates_what_it_allocated_before() {
+fn mod_pow_of_a_negative_modulus_allocates_what_the_power_by_its_magnitude_allocates() {
     let (a, e, m) = (big(A_HEX), BigInt::from(3), -big(N_HEX));
     let (a_n, e_n, m_n) = (number(A_HEX), BigNumber::from_i64(3), number(N_HEX).neg());
     let (blocks, bytes, answer) = heap(|| a_n.mod_pow(&e_n, &m_n));
-    // `mod_pow` before the seam: `modpow`, then `answer + modulus` taking
-    // the answer's buffer.
+    // `mod_pow` of a negative modulus: the modulus's magnitude, then
+    // `modpow` of the base (already in [0, |m|)) by it; the answer is the
+    // residue in [0, |m|), not the old `answer + modulus`, which was negative.
     let (blocks_before, bytes_before, expected) = heap(|| {
-        let result = a.modpow(&e, &m);
-        assert!(result.is_negative());
-        result + &m
+        let magnitude = m.abs();
+        a.modpow(&e, &magnitude)
     });
-    let (blocks_borrowed, _, _) = heap(|| {
-        let result = a.modpow(&e, &m);
-        &result + &m
-    });
+    assert!(!expected.is_negative() && expected < m.abs());
     same_value(&answer, &expected);
     assert_eq!((blocks, bytes), (blocks_before, bytes_before));
-    assert!(blocks_borrowed > blocks_before);
 }
 
 fn a_negative_hex_text_allocates_what_its_magnitudes_text_allocates() {
@@ -200,10 +203,10 @@ fn a_negative_hex_text_allocates_what_its_magnitudes_text_allocates() {
 /// the whole process; `tests/arch_heap_measuring_tests_take_the_guard.rs`);
 /// the harness's own thread still can, so each count is the least of several.
 #[test]
-fn bignumber_modular_arithmetic_allocates_what_it_allocated_before_the_seam() {
+fn bignumber_modular_arithmetic_allocates_what_its_steps_on_num_bigint_allocate() {
     inverse_costs_what_it_cost_before(A_HEX, false);
     inverse_costs_what_it_cost_before(B_HEX, true);
     a_negative_dividends_positive_remainder_allocates_what_it_allocated_before();
-    a_negative_modulus_answer_of_mod_pow_allocates_what_it_allocated_before();
+    mod_pow_of_a_negative_modulus_allocates_what_the_power_by_its_magnitude_allocates();
     a_negative_hex_text_allocates_what_its_magnitudes_text_allocates();
 }
