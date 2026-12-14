@@ -62,7 +62,7 @@ tools/gates/run --all           # every gate
 tools/gates/run --only clippy   # one gate; --list names them
 ```
 
-Two required checks are not run here, each a row of the table with its reason that `--list` prints: `dependents` and `sibling-judge`. `--quiet` prints only what did not pass; the exit status is 1 on a failure, 3 when a gate could not run here, and 2 when the tool itself cannot start.
+Four required checks are not run here, each a row of the table with its reason that `--list` prints: `dependents`, `tests (32-bit, affected)`, `fuzz corpus replay` and `sibling-judge`. `--quiet` prints only what did not pass; the exit status is 1 on a failure, 3 when a gate could not run here, and 2 when the tool itself cannot start.
 
 ## Downstreams to keep in mind
 

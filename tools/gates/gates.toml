@@ -392,6 +392,14 @@ check = "dependents"
 reason = "builds other repositories at their locked revisions on hosted runners"
 
 [[left-to-ci]]
+check = "tests (32-bit, affected)"
+reason = "runs the tests a change reaches on i686 in three shards on hosted runners; a 32-bit target is no part of a contributor's toolchain"
+
+[[left-to-ci]]
+check = "fuzz corpus replay"
+reason = "builds the reached fuzz targets with the nightly's toolchain, sanitizers and cargo-fuzz, which a contributor's machine need not hold"
+
+[[left-to-ci]]
 check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 

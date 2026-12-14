@@ -50,9 +50,10 @@
 //! `MSRV_STEP` byte for byte, so any edit of the step moves that pin in the same diff
 //! (`msrv_step_pin_refusals`).
 //!
-//! Beside the set, a pull request and a group of the merge queue run the jobs of
-//! [`BESIDE_THE_SET`], each proven to run on both events and reporting no required context
-//! (decided on 2026-12-14).
+//! Two of the set's contexts judge what a change reaches, `tests (32-bit, affected)` and
+//! `fuzz corpus replay` (required since both were green on `main`'s tip, decided on
+//! 2026-12-14); beside the set, a pull request and a group of the merge queue run the jobs of
+//! [`BESIDE_THE_SET`], the shards the first of the two reads, each proven to run on both events.
 //!
 //! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
@@ -78,17 +79,25 @@ use std::path::PathBuf;
 /// (#1357): ci.yml's triggers name no other branch and no condition reads another line's ref
 /// (`tests/arch_ci_lines.rs`). The speed cut's five: `lint` carries Rustfmt, Clippy, deny and
 /// ratchet, `checks` carries vectors, fixtures, front page, secrets, Documentation and wasm32
-/// (combined), each a step with its own `PASS`/`FAIL` line.
+/// (combined), each a step with its own `PASS`/`FAIL` line. The two after them judge what a
+/// change reaches where the five do not (what the north star asks: one implementation on native
+/// and wasm32, a 32-bit target, every public behaviour pinned by a test): the tests on i686, one
+/// context for the three shards of [`BESIDE_THE_SET`], and the checked-in corpus of each fuzz
+/// target; a dispatch and a tag's call run neither ([`NOT_ON_THE_FULL_SET`]).
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
     "checks",
     "dependents",
     "semver",
+    "tests (32-bit, affected)",
+    "fuzz corpus replay",
 ];
 
 /// Required contexts a push cannot run, with the reason: (context, reason).
-/// A push to a line runs every other required context of the line, nothing else.
+/// A push to a line runs every other required context of the line, nothing else: so
+/// `tests (32-bit, affected)` and `fuzz corpus replay` are no entries, since a push to main and
+/// the scheduled run run both on the whole tree and save the caches a pull request restores.
 const PULL_REQUEST_ONLY: &[(&str, &str)] = &[(
     "semver",
     "it reads the pull request's base; no push has one",
@@ -163,8 +172,9 @@ const SCHEDULE_ABSENT: &[(&str, &str)] = &[(
 /// Jobs a push to main and the scheduled run on main run beside the required set, with the
 /// reason: (job id, reason). Each saves a cache under the key a pull request's job restores, in
 /// the line's scope, since a pull request's own cache is read by that pull request's re-runs
-/// alone; `semver-tool-seed` judges nothing, and the jobs also in [`BESIDE_THE_SET`] judge the
-/// whole tree as they save. None reports a required context. Each is proven to run on a push to
+/// alone; `semver-tool-seed` judges nothing, and the shards, also in [`BESIDE_THE_SET`], run
+/// the whole suite as they save. None reports a required context (`fuzz corpus replay` saves its
+/// two caches as the required context it is). Each is proven to run on a push to
 /// main and the scheduled run (an entry whose job does not is refused as stale), stays off a
 /// pull request unless it is also in [`BESIDE_THE_SET`], and off the full set by
 /// [`NOT_ON_THE_FULL_SET`].
@@ -177,38 +187,26 @@ const PUSH_SEEDS: &[(&str, &str)] = &[
         "tests-32-bit-shards",
         "its whole run on main saves the 32-bit build under the key its pull requests' shards restore",
     ),
-    (
-        "tests-32-bit-affected",
-        "the one context of the shards' run on main, which reports whether the 32-bit run is green on main's tip",
-    ),
-    (
-        "fuzz-corpus",
-        "its replay of every target on main saves cargo-fuzz and the targets' build under the keys its pull requests restore",
-    ),
 ];
 
 /// Jobs a pull request into main and a group of its merge queue run beside main's required set,
-/// with the reason: (job id, reason). Each reads the change's own diff and judges what it reaches
-/// on a target or a tool the required set does not (decided on 2026-12-14: what the
-/// north star asks, one implementation on native and wasm32, a 32-bit target, every public
-/// behaviour pinned by a test); none reports a context main requires until its protection names
-/// it, which a change of this constant's entry into [`REQUIRED_ON_MAIN`] follows. Each is proven
-/// to run on both events (an entry whose job does not is refused), runs on a push to main and
-/// the scheduled run only as a [`PUSH_SEEDS`] entry, and stays off the full set by
+/// with the reason: (job id, reason). The shards report no context main requires: the required
+/// `tests (32-bit, affected)` reads their result and is red unless every one is green. Each is
+/// proven to run on both events (an entry whose job does not is refused), runs on a push to main
+/// and the scheduled run as a [`PUSH_SEEDS`] entry, and stays off the full set by
 /// [`NOT_ON_THE_FULL_SET`].
-const BESIDE_THE_SET: &[(&str, &str)] = &[
-    (
-        "tests-32-bit-shards",
-        "the tests the change reaches on i686, a third each: a test whose answer depends on the width of `usize` passes on every 64-bit runner",
-    ),
-    (
-        "tests-32-bit-affected",
-        "the one context of the 32-bit run, green only when every shard is",
-    ),
-    (
-        "fuzz-corpus",
-        "the checked-in corpus of each fuzz target the change reaches, run once: a seed that crashes or a target's stale expectation",
-    ),
+const BESIDE_THE_SET: &[(&str, &str)] = &[(
+    "tests-32-bit-shards",
+    "the tests the change reaches on i686, a third each: a test whose answer depends on the width of `usize` passes on every 64-bit runner",
+)];
+
+/// The jobs that judge what a change reaches, by id: the two that report the contexts of
+/// [`REQUIRED_ON_MAIN`] and the shards of [`BESIDE_THE_SET`]. None may pass on a failure
+/// (`soft_refusals`).
+const REACH_JOBS: &[&str] = &[
+    "tests-32-bit-shards",
+    "tests-32-bit-affected",
+    "fuzz-corpus",
 ];
 
 /// Jobs a dispatch or a tag's call does not run, with the reason: (job id,
@@ -1010,6 +1008,8 @@ fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
         ("checks", "checks"),
         ("dependents", "dependents"),
         ("semver", "semver"),
+        ("tests-32-bit-affected", "tests (32-bit, affected)"),
+        ("fuzz-corpus", "fuzz corpus replay"),
     ] {
         assert_eq!(
             group_refusals(&off(job), REQUIRED_ON_MAIN),
@@ -1393,31 +1393,29 @@ fn a_job_beside_the_set_kept_off_a_pull_request_or_a_group_is_refused() {
     }
 }
 
-/// A job beside the set that may pass on a failure judges nothing: none carries
+/// A job of [`REACH_JOBS`] that may pass on a failure judges nothing: none carries
 /// `continue-on-error`, at the job or at a step.
-fn beside_soft_refusals(ci: &str) -> Vec<String> {
-    BESIDE_THE_SET
+fn soft_refusals(ci: &str) -> Vec<String> {
+    REACH_JOBS
         .iter()
-        .filter(|(id, _)| job_text(ci, id).is_some_and(|job| job.contains("continue-on-error")))
-        .map(|(id, _)| format!("job beside the set `{id}` carries continue-on-error"))
+        .filter(|id| job_text(ci, id).is_some_and(|job| job.contains("continue-on-error")))
+        .map(|id| format!("job `{id}` carries continue-on-error"))
         .collect()
 }
 
 #[test]
-fn no_job_beside_the_set_passes_on_a_failure() {
+fn no_job_that_judges_what_a_change_reaches_passes_on_a_failure() {
     let ci = read(".github/workflows/ci.yml");
-    assert_eq!(beside_soft_refusals(&ci), Vec::<String>::new());
-    for (id, _) in BESIDE_THE_SET {
+    assert_eq!(soft_refusals(&ci), Vec::<String>::new());
+    for id in REACH_JOBS {
         let soft = ci.replacen(
             &format!("\n  {id}:\n"),
             &format!("\n  {id}:\n    continue-on-error: true\n"),
             1,
         );
         assert_eq!(
-            beside_soft_refusals(&soft),
-            [format!(
-                "job beside the set `{id}` carries continue-on-error"
-            )]
+            soft_refusals(&soft),
+            [format!("job `{id}` carries continue-on-error")]
         );
     }
     let step = ci.replacen(
@@ -1426,8 +1424,297 @@ fn no_job_beside_the_set_passes_on_a_failure() {
         1,
     );
     assert_eq!(
-        beside_soft_refusals(&step),
-        ["job beside the set `fuzz-corpus` carries continue-on-error"]
+        soft_refusals(&step),
+        ["job `fuzz-corpus` carries continue-on-error"]
+    );
+}
+
+/// The step of `fuzz-corpus` that answers which targets a change reaches, whole: its outputs
+/// are what every step after it is conditioned on, so a line added to it could say that
+/// nothing is reached.
+const FUZZ_PLAN_STEP: &str = r##"      - name: Plan the fuzz targets the change reaches
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          every=()
+          if [ "$EVENT" = merge_group ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE"
+            base="$GROUP_BASE"
+            head="$GROUP_HEAD"
+          else
+            base="$(git rev-parse HEAD^1)"
+            head="$(git rev-parse HEAD)"
+            if [ "$EVENT" != pull_request ]; then every=(--every); fi
+          fi
+          echo "reach=$RUNNER_TEMP/fuzz-reach.json" >> "$GITHUB_OUTPUT"
+          python3 -B .github/scripts/speed_guards.py reach --base "$base" --head "$head" \
+            --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" | tee -a "$GITHUB_OUTPUT"
+"##;
+
+/// The step of `fuzz-corpus` that replays the corpora, whole: every reached target is built
+/// and run, the count of the targets run is held to the count reached, and the step ends
+/// with a failure when a target did.
+const FUZZ_REPLAY_STEP: &str = r##"      - name: Replay the corpus of each reached target
+        if: steps.plan.outputs.fuzz_count != '0'
+        env:
+          REACH: ${{ steps.plan.outputs.reach }}
+        run: |
+          set -uo pipefail
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          # by sanitizer and feature set, so the library is built once for each
+          rows="$(python3 -B -c 'import json, sys; [print(e["target"], e["sanitizer"], e["features"]) for e in json.load(open(sys.argv[1], encoding="utf-8"))["fuzz"]]' "$REACH" < /dev/null | sort -k2,3 -k1,1)"
+          red=()
+          replayed=0
+          while read -r target sanitizer features <&3; do
+            echo "::group::$target ($sanitizer, $features)"
+            mkdir -p "fuzz/corpus/$target" < /dev/null
+            if cargo fuzz build -O -s "$sanitizer" --features "$features" "$target" < /dev/null \
+              && cargo fuzz run -O -s "$sanitizer" --features "$features" "$target" "fuzz/corpus/$target" -- \
+                -runs=0 -artifact_prefix="$RUNNER_TEMP/artifacts/" < /dev/null; then
+              echo "$target: every seed of its corpus passed"
+            else
+              red+=("$target")
+            fi
+            replayed=$((replayed + 1))
+            echo "::endgroup::"
+          done 3<<< "$rows"
+          reached="$(grep -c . <<< "$rows")"
+          echo "replayed: $replayed of $reached reached targets"
+          if [ "$replayed" -ne "$reached" ]; then
+            echo "::error::$replayed of $reached reached targets were replayed"
+            exit 1
+          fi
+          if [ "${#red[@]}" -ne 0 ]; then
+            echo "::error::the checked-in corpus failed on: ${red[*]}"
+            exit 1
+          fi
+"##;
+
+/// The condition of every step of `fuzz-corpus` after its plan but the last.
+const FUZZ_REACHED: &str = "steps.plan.outputs.fuzz_count != '0'";
+
+/// The steps of a job, each from its `- ` at six spaces to the next, less the comments and
+/// blank lines that close it (they open the step after it).
+fn job_steps(job: &str) -> Vec<String> {
+    job.split("\n      - ")
+        .skip(1)
+        .map(|chunk| {
+            let mut lines: Vec<&str> = chunk.lines().collect();
+            while lines
+                .last()
+                .is_some_and(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
+            {
+                lines.pop();
+            }
+            format!("      - {}\n", lines.join("\n"))
+        })
+        .collect()
+}
+
+/// Whether a condition's text holds an `||` outside every pair of parentheses: `a && b || c`
+/// is true on `c` alone, whatever `a` says.
+fn or_outside_parentheses(condition: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut last = ' ';
+    for c in condition.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            '|' if last == '|' && depth == 0 => return true,
+            _ => {}
+        }
+        last = c;
+    }
+    false
+}
+
+/// The refusals of the `fuzz-corpus` job, whose context is one of [`REQUIRED_ON_MAIN`]: a
+/// replay that cannot run or cannot fail would report that context green on its own. The
+/// plan's step and the replay's step are [`FUZZ_PLAN_STEP`] and [`FUZZ_REPLAY_STEP`] byte for
+/// byte (so no exit status is absorbed and the loop runs every reached target), every step
+/// after the plan runs on the plan's count, the replay on exactly [`FUZZ_REACHED`] and
+/// `Nothing to replay` on its negation, and the job sets no default shell.
+fn fuzz_corpus_refusals(ci: &str) -> Vec<String> {
+    let Some(job) = job_text(ci, "fuzz-corpus") else {
+        return vec!["ci.yml has no job `fuzz-corpus`".to_owned()];
+    };
+    let steps = job_steps(job);
+    let named = |name: &str| {
+        let open = format!("      - name: {name}\n");
+        steps.iter().filter(move |s| s.starts_with(&open))
+    };
+    let mut errors = Vec::new();
+    if job.contains("\n    defaults:") {
+        errors.push("job `fuzz-corpus` sets a default shell".to_owned());
+    }
+    for (name, pin, label) in [
+        (
+            "Plan the fuzz targets the change reaches",
+            FUZZ_PLAN_STEP,
+            "FUZZ_PLAN_STEP",
+        ),
+        (
+            "Replay the corpus of each reached target",
+            FUZZ_REPLAY_STEP,
+            "FUZZ_REPLAY_STEP",
+        ),
+    ] {
+        if named(name).map(String::as_str).collect::<Vec<_>>() != [pin] {
+            errors.push(format!("the step `{name}` is not {label} byte for byte"));
+        }
+    }
+    let Some(plan) = steps
+        .iter()
+        .position(|s| s.contains("\n        id: plan\n"))
+    else {
+        errors.push("job `fuzz-corpus` has no step `id: plan`".to_owned());
+        return errors;
+    };
+    for step in steps.iter().skip(plan + 1) {
+        let name = step
+            .lines()
+            .next()
+            .and_then(|l| l.strip_prefix("      - name: "))
+            .unwrap_or("(unnamed)");
+        let conditions: Vec<&str> = step
+            .lines()
+            .filter_map(|l| l.strip_prefix("        if: "))
+            .collect();
+        let held = match (name, conditions.as_slice()) {
+            ("Nothing to replay", [c]) => *c == "steps.plan.outputs.fuzz_count == '0'",
+            ("Replay the corpus of each reached target", [c]) => *c == FUZZ_REACHED,
+            (_, [c]) => {
+                *c == FUZZ_REACHED
+                    || c.strip_prefix(FUZZ_REACHED).is_some_and(|rest| {
+                        rest.starts_with(" && ") && !or_outside_parentheses(rest)
+                    })
+            }
+            _ => false,
+        };
+        if !held {
+            errors.push(format!(
+                "the step `{name}` of `fuzz-corpus` does not run on the plan's count"
+            ));
+        }
+    }
+    errors
+}
+
+/// The ways a red replay of the corpora could still report its required context green, each
+/// planted and refused.
+#[test]
+fn a_fuzz_corpus_replay_that_cannot_run_or_cannot_fail_is_refused() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(fuzz_corpus_refusals(&ci), Vec::<String>::new());
+    let job = job_text(&ci, "fuzz-corpus").expect("the job").to_owned();
+    let planted = |from: &str, to: &str| {
+        assert_eq!(job.matches(from).count(), 1, "{from}");
+        fuzz_corpus_refusals(&ci.replacen(&job, &job.replacen(from, to, 1), 1))
+    };
+    let replay =
+        "the step `Replay the corpus of each reached target` is not FUZZ_REPLAY_STEP byte for byte";
+    let plan =
+        "the step `Plan the fuzz targets the change reaches` is not FUZZ_PLAN_STEP byte for byte";
+    let off =
+        |name: &str| format!("the step `{name}` of `fuzz-corpus` does not run on the plan's count");
+    let replay_if = "      - name: Replay the corpus of each reached target\n        if: steps.plan.outputs.fuzz_count != '0'\n";
+    // a condition that is never true, one that is true when nothing is reached, none at all
+    for condition in [
+        "        if: steps.plan.outputs.fuzz_count != 'never'\n",
+        "        if: steps.plan.outputs.fuzz_count != '0' && false\n",
+        "        if: steps.plan.outputs.fuzz_count == '0'\n",
+        "",
+    ] {
+        assert_eq!(
+            planted(
+                replay_if,
+                &format!("      - name: Replay the corpus of each reached target\n{condition}")
+            ),
+            [
+                replay.to_owned(),
+                off("Replay the corpus of each reached target")
+            ],
+            "{condition}"
+        );
+    }
+    // a failure absorbed: at the step, at the command, at the exits, by the shell's options
+    for (from, to) in [
+        (
+            replay_if,
+            "      - name: Replay the corpus of each reached target\n        continue-on-error: true\n        if: steps.plan.outputs.fuzz_count != '0'\n",
+        ),
+        (
+            "-runs=0 -artifact_prefix=\"$RUNNER_TEMP/artifacts/\" < /dev/null; then",
+            "-runs=0 -artifact_prefix=\"$RUNNER_TEMP/artifacts/\" < /dev/null || true; then",
+        ),
+        (
+            "            echo \"::error::the checked-in corpus failed on: ${red[*]}\"\n            exit 1\n",
+            "            echo \"::error::the checked-in corpus failed on: ${red[*]}\"\n            exit 0\n",
+        ),
+        ("              red+=(\"$target\")\n", "              true\n"),
+        // the loop made to run no target, and the count that would say so made to agree
+        ("          done 3<<< \"$rows\"\n", "          done 3< /dev/null\n"),
+        (
+            "          reached=\"$(grep -c . <<< \"$rows\")\"\n",
+            "          reached=\"$replayed\"\n",
+        ),
+        (
+            "            echo \"$target: every seed of its corpus passed\"\n",
+            "            echo \"$target: every seed of its corpus passed\"\n            break\n",
+        ),
+    ] {
+        assert_eq!(planted(from, to), [replay], "{to}");
+    }
+    // the plan made to answer that nothing is reached
+    assert_eq!(
+        planted(
+            "\"${every[@]}\" | tee -a \"$GITHUB_OUTPUT\"\n",
+            "\"${every[@]}\" | tee -a \"$GITHUB_OUTPUT\"\n          echo \"fuzz_count=0\" >> \"$GITHUB_OUTPUT\"\n",
+        ),
+        [plan]
+    );
+    // a step the replay stands on kept from running, or run when nothing is reached
+    assert_eq!(
+        planted(
+            "      - name: Cache the fuzz targets' build\n        if: steps.plan.outputs.fuzz_count != '0'\n",
+            "      - name: Cache the fuzz targets' build\n        if: steps.plan.outputs.fuzz_count != '0' || always()\n",
+        ),
+        [off("Cache the fuzz targets' build")]
+    );
+    assert_eq!(
+        planted(
+            " && steps.cargo-fuzz.outputs.cache-hit != 'true'\n        env:\n",
+            " && steps.cargo-fuzz.outputs.cache-hit != 'true' || (always())\n        env:\n",
+        ),
+        [off("Install cargo-fuzz")]
+    );
+    assert_eq!(
+        planted(
+            "        if: steps.plan.outputs.fuzz_count == '0'\n        run: echo",
+            "        if: always()\n        run: echo",
+        ),
+        [off("Nothing to replay")]
+    );
+    assert_eq!(
+        planted(
+            "    timeout-minutes: 60\n",
+            "    timeout-minutes: 60\n    defaults:\n      run:\n        shell: bash {0} || true\n",
+        ),
+        ["job `fuzz-corpus` sets a default shell"]
+    );
+    // the plan's step gone: the steps after it are no longer read as conditioned on it
+    assert_eq!(
+        planted("        id: plan\n", ""),
+        [
+            plan.to_owned(),
+            "job `fuzz-corpus` has no step `id: plan`".to_owned()
+        ]
     );
 }
 

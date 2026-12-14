@@ -34,9 +34,13 @@ other constants (the found set must equal the list).
 `arch_ci_pr_runs_the_required_set.rs`'s full-set exceptions
 (`NOT_ON_THE_FULL_SET`) refuse an entry naming no job of `ci.yml`, or a job
 that runs (or may) on an event the entry covers (#347's review); its jobs beside the set
-(`BESIDE_THE_SET`: `tests-32-bit-shards`, `tests-32-bit-affected` and `fuzz-corpus`, run on a
-pull request and a group of the merge queue and reporting no context `main` requires) refuse an
-entry whose job is not proven to run on both events, or that carries `continue-on-error`. Two stale entries of
+(`BESIDE_THE_SET`: `tests-32-bit-shards`, run on a pull request and a group of the merge queue
+and reporting no context `main` requires, the required `tests (32-bit, affected)` reading its
+result) refuse an entry whose job is not proven to run on both events, and none of the three
+jobs that judge what a change reaches (`REACH_JOBS`) may carry `continue-on-error`, and the
+required `fuzz corpus replay` is held as the 32-bit run is (`fuzz_corpus_refusals`): its plan's
+step and its replay's step are pinned whole, every step after the plan runs on the plan's count
+and `Nothing to replay` on its negation, so a replay that cannot run or cannot fail is refused. Two stale entries of
 rule 3 (`http_json.rs:912`, `http_wire.rs:209` at `953d9c00`) outlived their
 lines until #323's fold removed them by hand; that is what this refuses.
 
@@ -444,8 +448,9 @@ a finding; and the tag's job is bounded at 15 minutes, as a gating job that
 hangs would hold the release.
 
 The required contexts become `lint` and `checks` in place of the nine;
-`tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_MAIN` (five)
-carries them, the contexts `ci.yml` reports. The gates above and this count
+`tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_MAIN` (seven)
+carries them, the contexts `ci.yml` reports, with `tests (32-bit, affected)` and
+`fuzz corpus replay` since each was green on `main`'s tip. The gates above and this count
 are held to `BUNDLES` and to the constant by `tests/arch_ci_lines.rs` and
 that file.
 
