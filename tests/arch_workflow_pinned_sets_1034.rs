@@ -33,7 +33,8 @@
 //! or changed anywhere fails by the set's name, and a deliberate change edits the workflow's pin
 //! file in the same commit, where a reviewer reads it; two changes of two workflows edit two pin
 //! files. The pin files and the workflows are one to one: a workflow with no pin file, and a pin
-//! file with no workflow, fail by name. The paths are read by `support/workflow_style.rs`'s `key_paths`, sound on the plain style
+//! file with no workflow, fail by name. The node oracle's judge's two workflows have no pin file
+//! ([`JUDGE_WORKFLOWS`]): the judge's own test pins each whole. The paths are read by `support/workflow_style.rs`'s `key_paths`, sound on the plain style
 //! (`arch_workflow_plain_style_1034.rs`), whose pairs equal a real parser's on every workflow
 //! and on every respelled copy the style lets through (the lane record's differential).
 //!
@@ -477,14 +478,29 @@ fn pins() -> Vec<PinFile> {
     pins
 }
 
-fn files() -> Vec<(String, String)> {
+/// The node oracle's judge's two workflows, which no pin file of this test holds: the judge's
+/// own test pins each whole, byte for byte (`arch_ci_sibling_judge_97.rs`,
+/// `the_two_workflows_of_the_judge_are_pinned_whole_97`), and a pin file here is the crate's,
+/// so a change of either workflow would need a pull request of each class.
+const JUDGE_WORKFLOWS: [&str; 2] = ["sibling-judge.yml", "sibling-run.yml"];
+
+/// Every workflow, each action's commit id and version masked.
+fn every_workflow() -> Vec<(String, String)> {
     let (files, errors) = workflow_folder();
     assert!(errors.is_empty(), "{errors:?}");
-    assert!(files.len() >= 13, "{} workflows", files.len());
+    assert!(files.len() >= 15, "{} workflows", files.len());
     // An action's commit id and version are the workflow's alone (`support/action_pins.rs`).
     files
         .into_iter()
         .map(|(name, text)| (name, action_pins::masked(&text)))
+        .collect()
+}
+
+/// The workflows the pin files hold: every one but [`JUDGE_WORKFLOWS`].
+fn files() -> Vec<(String, String)> {
+    every_workflow()
+        .into_iter()
+        .filter(|(name, _)| !JUDGE_WORKFLOWS.contains(&name.as_str()))
         .collect()
 }
 
@@ -524,27 +540,287 @@ fn every_set_equals_its_pin_on_the_tree_1034() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
-/// The judge's two changes are held in their one form: a stage R without the merge queue's
-/// event is refused by `TRIGGERS`, and a token step naming `app-id` again by `EXPRESSIONS` and
-/// by the report job's digest in `HOLDERS`.
+/// The judge's two workflows are pinned by their own class alone: no pin file here holds a row
+/// of either, a pin file written for one is refused as pinning no workflow of the sets, and the
+/// judge's test pins both whole: the list its test asserts empty (`judge_pins`) holds a
+/// byte-for-byte comparison of each, against a constant equal to the workflow's text.
 #[test]
-fn the_judges_earlier_forms_are_refused_1034() {
+fn the_judges_two_workflows_are_pinned_by_their_own_test_alone_1034() {
+    let every = every_workflow();
     let files = files();
     let pins = pins();
-    let no_group = planted(&files, "sibling-run.yml", |t| {
-        t.replacen("  merge_group:\n    branches: [main]\n", "", 1)
-    });
-    refused_by(&set_errors(&pins, &no_group), "TRIGGERS");
-    let app_id = planted(&files, "sibling-judge.yml", |t| {
-        t.replacen(
-            "client-id: ${{ vars.SIBLING_JUDGE_CLIENT_ID }}",
-            "app-id: ${{ vars.SIBLING_JUDGE_APP_ID }}",
+    for judge in JUDGE_WORKFLOWS {
+        assert!(every.iter().any(|(n, _)| n == judge), "{judge}");
+        assert!(!files.iter().any(|(n, _)| n == judge), "{judge}");
+        assert!(!pins.iter().any(|(w, _)| w == judge), "{judge}");
+        let mut planted = pins.clone();
+        planted.push((judge.to_owned(), Vec::new()));
+        refused_by(&set_errors(&planted, &files), "PIN FILES");
+    }
+    let root = env!("CARGO_MANIFEST_DIR");
+    let judge_test = std::fs::read_to_string(format!("{root}/tests/arch_ci_sibling_judge_97.rs"))
+        .expect("the judge's test");
+    let workflow = |path: &str| {
+        std::fs::read_to_string(format!("{root}/{path}"))
+            .map(|t| t.replace("\r\n", "\n"))
+            .ok()
+    };
+    // The pinned paths in the order of `JUDGE_WORKFLOWS`, so a member twice is no set's equal.
+    let pinned = |text: &str| {
+        judge_pins(text, &workflow).map(|mut paths| {
+            paths.sort();
+            paths
+        })
+    };
+    let whole: Vec<String> = JUDGE_WORKFLOWS
+        .iter()
+        .map(|judge| format!(".github/workflows/{judge}"))
+        .collect();
+    assert_eq!(pinned(&judge_test), Ok(whole.clone()));
+    // The pin weakened three ways, each refused: a member taken out of the list, a member's
+    // comparison replaced by a mention of its name, and a member left only in a comment.
+    let run =
+        "        first_difference(\".github/workflows/sibling-run.yml\", SIBLING_RUN, &run),\n";
+    let judge = "first_difference(\".github/workflows/sibling-judge.yml\", SIBLING_JUDGE, &judge)";
+    for planted in [
+        judge_test.replacen(run, "", 1),
+        judge_test.replacen(
+            judge,
+            "judge.contains(\"sibling-judge\").then(String::new)",
             1,
-        )
+        ),
+        judge_test.replacen(run, &format!("        // {}", run.trim_start()), 1),
+    ] {
+        assert_ne!(planted, judge_test, "a plant that changes nothing");
+        assert_ne!(pinned(&planted), Ok(whole.clone()));
+    }
+}
+
+/// A token of Rust's text as `judge_pins` reads it: a comment is no token, so a name in one is
+/// never read as code, and a string's value is one token, so a name in one is never a call.
+#[derive(Debug, PartialEq)]
+enum Token {
+    Word(String),
+    Text(String),
+    Mark(char),
+}
+
+/// The tokens of `source`, comments dropped and each string literal (plain or raw) its value.
+fn tokens(source: &str) -> Vec<Token> {
+    let chars: Vec<char> = source.chars().collect();
+    let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = at(i);
+        if c.is_whitespace() {
+            i += 1;
+        } else if c == '/' && at(i + 1) == '/' {
+            while i < chars.len() && at(i) != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && at(i + 1) == '*' {
+            let mut depth = 0;
+            loop {
+                if at(i) == '/' && at(i + 1) == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if at(i) == '*' && at(i + 1) == '/' {
+                    depth -= 1;
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else if i >= chars.len() {
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if c == 'r' && (at(i + 1) == '"' || (at(i + 1) == '#' && "#\"".contains(at(i + 2))))
+        {
+            let hashes = chars[i + 1..].iter().take_while(|&&h| h == '#').count();
+            let close: String = std::iter::once('"')
+                .chain("#".repeat(hashes).chars())
+                .collect();
+            let start = i + 2 + hashes;
+            let rest: String = chars[start..].iter().collect();
+            let end = rest.find(&close).unwrap_or(rest.len());
+            out.push(Token::Text(rest[..end].to_owned()));
+            i = start + rest[..end].chars().count() + close.chars().count();
+        } else if c == '"' {
+            let mut value = String::new();
+            i += 1;
+            while i < chars.len() && at(i) != '"' {
+                if at(i) == '\\' {
+                    value.push(match at(i + 1) {
+                        'n' => '\n',
+                        other => other,
+                    });
+                    i += 2;
+                } else {
+                    value.push(at(i));
+                    i += 1;
+                }
+            }
+            out.push(Token::Text(value));
+            i += 1;
+        } else if c == '\'' && (at(i + 1) == '\\' || at(i + 2) == '\'') {
+            i += if at(i + 1) == '\\' { 3 } else { 2 };
+            while i < chars.len() && at(i) != '\'' {
+                i += 1;
+            }
+            out.push(Token::Mark('\''));
+            i += 1;
+        } else if c.is_alphanumeric() || c == '_' {
+            let start = i;
+            while at(i).is_alphanumeric() || at(i) == '_' {
+                i += 1;
+            }
+            out.push(Token::Word(chars[start..i].iter().collect()));
+        } else {
+            out.push(Token::Mark(c));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The workflows the judge's test pins whole, read from its code: in its test
+/// `the_two_workflows_of_the_judge_are_pinned_whole_97`, the list it asserts empty, `let errors:
+/// Vec<String> = [..].into_iter().flatten().collect(); assert!(errors.is_empty()`, each of whose
+/// members is `first_difference("<path>", <CONST>, &<var>)`, with `let <var> = read("<path>");`
+/// before it in the test and a top-level `const <CONST>: &str = "..";` whose value is the file
+/// at `<path>` as `workflow` reads it. Any other member, a list of any other shape or a pin that
+/// is not the file's text is an `Err`; the members' paths are returned in their order. What
+/// `first_difference` does with the two texts is held by the judge's test itself, which asserts
+/// the difference it gives for a planted line.
+fn judge_pins(
+    source: &str,
+    workflow: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<String>, String> {
+    use Token::{Mark, Text, Word};
+    let word = |w: &str| Word(w.to_owned());
+    let marks = |s: &str| s.chars().map(Mark).collect::<Vec<_>>();
+    let find =
+        |hay: &[Token], needle: &[Token]| hay.windows(needle.len()).position(|w| w == needle);
+    let all = tokens(source);
+    let head: Vec<Token> = [
+        marks("#["),
+        vec![word("test")],
+        marks("]"),
+        vec![word("fn")],
+    ]
+    .into_iter()
+    .flatten()
+    .chain([word("the_two_workflows_of_the_judge_are_pinned_whole_97")])
+    .chain(marks("(){"))
+    .collect();
+    let open = find(&all, &head)
+        .ok_or("no test `the_two_workflows_of_the_judge_are_pinned_whole_97`")?
+        + head.len();
+    let mut depth = 1;
+    let close = all[open..]
+        .iter()
+        .position(|t| {
+            depth += match t {
+                Mark('{') => 1,
+                Mark('}') => -1,
+                _ => 0,
+            };
+            depth == 0
+        })
+        .ok_or("the test has no end")?;
+    let body = &all[open..open + close];
+    let list_head: Vec<Token> = [
+        word("let"),
+        word("errors"),
+        Mark(':'),
+        word("Vec"),
+        Mark('<'),
+    ]
+    .into_iter()
+    .chain([word("String"), Mark('>'), Mark('='), Mark('[')])
+    .collect();
+    let start = find(body, &list_head).ok_or("no `let errors: Vec<String> = [` in the test")?
+        + list_head.len();
+    let end = start + find(&body[start..], &[Mark(']')]).ok_or("the list has no end")?;
+    let tail: Vec<Token> = [
+        marks("]."),
+        vec![word("into_iter")],
+        marks("()."),
+        vec![word("flatten")],
+    ]
+    .into_iter()
+    .flatten()
+    .chain(marks("()."))
+    .chain([word("collect")])
+    .chain(marks("();"))
+    .chain([
+        word("assert"),
+        Mark('!'),
+        Mark('('),
+        word("errors"),
+        Mark('.'),
+    ])
+    .chain([word("is_empty"), Mark('('), Mark(')')])
+    .collect();
+    if body.get(end..end + tail.len()) != Some(&tail[..]) {
+        return Err("the list is not collected and asserted empty".to_owned());
+    }
+    let mut paths = Vec::new();
+    let mut level = 0;
+    let members = body[start..end].split(|t| {
+        level += match t {
+            Mark('(') => 1,
+            Mark(')') => -1,
+            _ => 0,
+        };
+        level == 0 && *t == Mark(',')
     });
-    let errors = set_errors(&pins, &app_id);
-    refused_by(&errors, "EXPRESSIONS");
-    refused_by(&errors, "HOLDERS");
+    for member in members.filter(|m| !m.is_empty()) {
+        let [Word(call), Mark('('), Text(path), Mark(','), Word(pin), Mark(','), Mark('&'), Word(var), Mark(')')] =
+            member
+        else {
+            return Err(format!(
+                "a member of the list is no byte-for-byte pin: {member:?}"
+            ));
+        };
+        if call != "first_difference" {
+            return Err(format!("a member of the list calls `{call}`"));
+        }
+        let binding = [word("let"), word(var), Mark('='), word("read"), Mark('(')]
+            .into_iter()
+            .chain([Text(path.clone()), Mark(')'), Mark(';')])
+            .collect::<Vec<_>>();
+        if find(&body[..start], &binding).is_none() {
+            return Err(format!("`{var}` is not `read(\"{path}\")` in the test"));
+        }
+        let constant = [
+            word("const"),
+            word(pin),
+            Mark(':'),
+            Mark('&'),
+            word("str"),
+            Mark('='),
+        ];
+        let value = find(&all, &constant)
+            .and_then(|at| {
+                match (
+                    all.get(at + constant.len()),
+                    all.get(at + constant.len() + 1),
+                ) {
+                    (Some(Text(value)), Some(Mark(';'))) => Some(value),
+                    _ => None,
+                }
+            })
+            .ok_or(format!("no `const {pin}: &str` in the judge's test"))?;
+        if workflow(path).as_ref() != Some(value) {
+            return Err(format!("`{pin}` is not the text of {path}"));
+        }
+        paths.push(path.clone());
+    }
+    Ok(paths)
 }
 
 #[test]
@@ -708,8 +984,12 @@ fn head(value: &str) -> &str {
 
 #[test]
 fn no_two_files_groups_can_meet_whatever_their_expressions_give_1034() {
-    let pinned_groups = pinned(&pins(), "GROUPS");
-    let groups: Vec<(&str, &str)> = pinned_groups
+    // Every workflow's groups, the judge's two read from their text as the pinned ones are.
+    let read_groups: Vec<Row> = every_workflow()
+        .iter()
+        .flat_map(|(file, text)| groups(file, &key_paths(text)))
+        .collect();
+    let groups: Vec<(&str, &str)> = read_groups
         .iter()
         .filter(|(_, p, _)| p.ends_with("concurrency") || p.ends_with("concurrency/group"))
         .map(|(f, _, v)| (f.as_str(), v.as_str()))

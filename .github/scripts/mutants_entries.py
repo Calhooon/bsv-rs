@@ -395,7 +395,7 @@ def main(argv=None, listing_of=cargo_listing, out=sys.stdout):
     if failures or faults:
         return 1
     print(f"PASS mutants-entries: {len(entries)} entries, each one listed mutant "
-          f"({files} files, {len(listing)} mutants listed)", file=out)
+          f"({files} files, {len(dict.fromkeys(listing))} mutants listed)", file=out)
     return 0
 
 

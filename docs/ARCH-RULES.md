@@ -402,7 +402,7 @@ the fourth and fifth folds; its reader `key_paths`, `tests/support/workflow_styl
 What another workflow can do to the alarm or the tag's gate (share their
 concurrency group, call a reusable workflow, react to or start another
 workflow, hold `actions: write` or `issues: write`, name an expression) is
-pinned as six sets over those paths, every row of every file today written
+pinned as six sets over those paths, every row of every file today but the judge's two written
 down once (`GROUPS`, a group's name folded for case as the platform compares
 it; `CALLS`; `TRIGGERS`; `PERMISSIONS`; `EXPRESSIONS`, every expression of
 every workflow as written, the whole value of each `if` and each `${{ ... }}`
@@ -414,7 +414,12 @@ rows are written one file a workflow, `tests/workflow_pins/<stem>.pins` for
 `.github/workflows/<stem>.yml`, with no count of rows anywhere, so two
 changes of two workflows edit two pin files and each change's rows stand in
 its own diff; a workflow with no pin file and a pin file with no workflow
-are refused by name.
+are refused by name. The node oracle's judge's two workflows have no pin
+file: the judge's own test pins each whole, read here from that test's code
+(the list it asserts empty holds a byte-for-byte comparison of each, against
+a constant equal to the workflow's text; a member taken out, replaced by a
+looser check or left only in a comment is refused), and their concurrency
+groups are read from their text beside the pinned ones.
 Nothing about what an expression names is read from its spelling: the set
 of expressions is pinned, and a change of it is deliberate and seen; what a
 pinned expression may reach at run time (a secret's own rights, the
