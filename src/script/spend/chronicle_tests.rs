@@ -286,6 +286,41 @@ fn an_undefined_opcode_is_refused_only_when_executed() {
     assert!(message(s.validate()).starts_with("Invalid opcode 186"));
 }
 
+/// The two-level dispatch (#1323) refuses a byte as an undefined opcode
+/// exactly when it names none (`OP_RESERVED`, `OP_RESERVED1`, `OP_RESERVED2`,
+/// 0xba-0xff), as the single `match` did: a defined opcode sent to the wrong
+/// family's `match` would fall to that family's `_` and read as undefined here.
+/// Each byte runs executed after six pushes, before and after Chronicle.
+#[test]
+fn every_byte_is_refused_as_undefined_exactly_when_it_names_no_opcode() {
+    use crate::script::op::{OP_1, OP_RESERVED, OP_RESERVED1, OP_RESERVED2};
+    let mut checked = 0;
+    for version in [1, 2] {
+        for byte in 0..=u8::MAX {
+            let mut bytes = vec![OP_1; 6];
+            bytes.push(byte);
+            let mut s = Spend::new(SpendParams {
+                locking_script: LockingScript::from_binary(&bytes).unwrap(),
+                ..params_of(&spend("OP_1", "", version))
+            });
+            let undefined = matches!(
+                byte,
+                OP_RESERVED | OP_RESERVED1 | OP_RESERVED2 | 0xba..=0xff
+            );
+            let refused_as_undefined = s.validate().err().is_some_and(|e| {
+                e.message
+                    .starts_with(&format!("Invalid opcode {byte} (pc="))
+            });
+            assert_eq!(
+                refused_as_undefined, undefined,
+                "byte {byte:#04x}, version {version}"
+            );
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 512);
+}
+
 #[test]
 fn a_truncated_push_is_refused_where_the_walk_reaches_it_even_unexecuted() {
     // OP_0 OP_IF <push 3 with 1 byte>: the branch does not execute, the parse still fails there

@@ -3,10 +3,10 @@
   "metrics": {
     "files_over_800": 0,
     "unwrap_expect": 0,
-    "functions_over_60": 5,
+    "functions_over_60": 0,
     "cognitive_complexity_over_25": 0,
     "missing_docs": 0,
-    "duplicate_windows_40": 397,
-    "pedantic_warnings": 65
+    "duplicate_windows_40": 395,
+    "pedantic_warnings": 62
   }
 }

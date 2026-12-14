@@ -1,6 +1,8 @@
 //! The interpreter's step: `Spend::step`, one instruction of the walk. Split out of
-//! `mod.rs` to keep that file under the 800-line ratchet ceiling (#1319); the method
-//! is unchanged.
+//! `mod.rs` to keep that file under the 800-line ratchet ceiling (#1319), and cut by
+//! extraction in place into its stages, in the order they run (#1323): the stops, the
+//! switch to the locking script, the work charge, the fetch, the instruction's checks
+//! and its run, the byte position's commit, the step count.
 use super::{
     is_minimal_push, is_opcode_disabled, opcode_to_name, ActiveHandle, ExecutionContext,
     ScriptEvaluationError, ScriptResource, Spend, MAX_SCRIPT_ELEMENT_SIZE, OP_ENDIF, OP_IF,
@@ -31,17 +33,44 @@ impl Spend {
     /// whose chunk walk stalled at construction, a script it cannot read in
     /// place, or a step past the most its scripts allow.
     pub fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
+        self.refuse_a_stopped_run()?;
+        self.switch_to_the_locking_script()?;
+
+        // Are we done with the script in force? (The chunk index past the list,
+        // or the byte cursor at the end: `program.rs`.)
+        if self.at_script_end() {
+            return Ok(false);
+        }
+
+        self.charge_work(1)?;
+        #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+        {
+            self.step_marker += 1;
+        }
+        #[cfg(feature = "a8-read-in-place")]
+        {
+            self.bytes_jumped = false;
+        }
+
+        self.fetch_and_run()?;
+        self.count_step()
+    }
+
+    /// The stops before any instruction: a walk stalled at construction, the
+    /// work already declined, then the memory limits.
+    ///
+    /// The memory check is a LOCAL budget, reported as a resource limit (the
+    /// reference's `ScriptResourceLimitError`), never as a verdict on the
+    /// script. The default mode's, each stack apart; under a word every growth
+    /// is charged to the node's count before it happens instead (`charge`).
+    #[inline]
+    fn refuse_a_stopped_run(&self) -> Result<(), ScriptEvaluationError> {
         if let Some(stop) = self.construction_stop {
             return Err(self.construction_error(stop));
         }
         if let Some(attempted) = self.work_declined {
             return Err(self.work_error(attempted));
         }
-        // Check memory limits — a LOCAL budget, reported as a resource limit
-        // (the reference's `ScriptResourceLimitError`), never as a verdict on
-        // the script. The default mode's, each stack apart; under a word every
-        // growth is charged to the node's count before it happens instead
-        // (`charge`).
         if self.flags.is_none() {
             let limit = self.memory_limit();
             if self.stack_mem > limit {
@@ -51,13 +80,19 @@ impl Spend {
                 return Err(self.resource_error(ScriptResource::AltStack, self.alt_stack_mem));
             }
         }
+        Ok(())
+    }
 
-        // Switch from unlocking to locking script when unlocking is complete.
-        // ts-sdk parity: conditionals must be terminated, the alt stack is
-        // cleared, and the last code separator does not carry across scripts.
-        // Under a word the node's count keeps the cleared alt stack's charge
-        // (`node_mem`): the reference drops the unlocking script's alt stack
-        // without releasing it.
+    /// Switches from the unlocking to the locking script when the unlocking
+    /// script is complete.
+    ///
+    /// ts-sdk parity: conditionals must be terminated, the alt stack is
+    /// cleared, and the last code separator does not carry across scripts.
+    /// Under a word the node's count keeps the cleared alt stack's charge
+    /// (`node_mem`): the reference drops the unlocking script's alt stack
+    /// without releasing it.
+    #[inline]
+    fn switch_to_the_locking_script(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.context == ExecutionContext::UnlockingScript && self.at_script_end() {
             if !self.conditionals.is_empty() {
                 return Err(self.error(
@@ -79,28 +114,19 @@ impl Spend {
                 self.codesep_byte = 0;
             }
         }
+        Ok(())
+    }
 
-        // Are we done with the script in force? (The chunk index past the list,
-        // or the byte cursor at the end: `program.rs`.)
-        if self.at_script_end() {
-            return Ok(false);
-        }
-
-        self.charge_work(1)?;
-        #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
-        {
-            self.step_marker += 1;
-        }
-        #[cfg(feature = "a8-read-in-place")]
-        {
-            self.bytes_jumped = false;
-        }
-
-        // Fetch the instruction from the program in force: the chunk at
-        // `program_counter` (the `Chunks` program), or the cursor's read at
-        // `byte_pos` (the `Bytes` program; design row 4). The handle is an `Arc`
-        // clone so `data` borrows it, not `self`, for the `&mut self` calls
-        // below (as the chunk path has cloned its `Arc` per step since #331).
+    /// Fetches the instruction of the program in force, runs it, and commits
+    /// the byte position of the `Bytes` program.
+    ///
+    /// The fetch reads the chunk at `program_counter` (the `Chunks` program),
+    /// or the cursor's read at `byte_pos` (the `Bytes` program; design row 4).
+    /// The handle is an `Arc` clone so `data` borrows it, not `self`, for the
+    /// `&mut self` calls of the run (as the chunk path has cloned its `Arc` per
+    /// step since #331).
+    #[inline]
+    fn fetch_and_run(&mut self) -> Result<(), ScriptEvaluationError> {
         let handle = self.active_handle();
         #[cfg(feature = "a8-read-in-place")]
         let mut next_bytes: Option<(usize, i64)> = None;
@@ -142,6 +168,33 @@ impl Spend {
             }
         };
 
+        self.run_instruction(current_opcode, data, is_truncated)?;
+        // Commit the byte position and the lexical depth of a successful step
+        // (design row 25), unless a top-level `OP_RETURN` already moved the byte
+        // position to the script's end (`bytes_jumped`, design row 14).
+        #[cfg(feature = "a8-read-in-place")]
+        if let ActiveHandle::Bytes(_) = handle {
+            if let Some((next, depth)) = next_bytes {
+                if !self.bytes_jumped {
+                    self.byte_pos = next;
+                    self.lex_depth = depth;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs one fetched instruction: the checks made whether it executes or
+    /// not (the truncated push, the era's check before it, the oversized push,
+    /// the disabled opcodes), then the push or the opcode, then the era's check
+    /// after it and the instruction counter.
+    #[inline]
+    fn run_instruction(
+        &mut self,
+        current_opcode: u8,
+        data: Option<&[u8]>,
+        is_truncated: bool,
+    ) -> Result<(), ScriptEvaluationError> {
         // A push that declares more bytes than the script holds: the reference's
         // GetOp fails and the script is SCRIPT_ERR_BAD_OPCODE when the walk
         // reaches it, executed or not (script.h:190-191, interpreter.cpp:450-451).
@@ -195,19 +248,7 @@ impl Spend {
 
         self.pre_genesis_after()?;
         self.program_counter += 1;
-        // Commit the byte position and the lexical depth of a successful step
-        // (design row 25), unless a top-level `OP_RETURN` already moved the byte
-        // position to the script's end (`bytes_jumped`, design row 14).
-        #[cfg(feature = "a8-read-in-place")]
-        if let ActiveHandle::Bytes(_) = handle {
-            if let Some((next, depth)) = next_bytes {
-                if !self.bytes_jumped {
-                    self.byte_pos = next;
-                    self.lex_depth = depth;
-                }
-            }
-        }
-        self.count_step()
+        Ok(())
     }
 
     /// Counts one step that ran an instruction, and refuses the step past the

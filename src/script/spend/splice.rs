@@ -204,10 +204,6 @@ impl Spend {
     /// does (`Spend.ts:1058-1060`, `1084-1086`; bsv-rs#383), and refuses a
     /// result that alone would exceed the local budget before computing it
     /// (a resource limit).
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "offsets bounded by element size"
-    )]
     pub(super) fn op_chronicle_splice(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         let name = match opcode {
             OP_NOP4 => "OP_SUBSTR",
@@ -227,176 +223,237 @@ impl Spend {
             |s: &Self, bytes: &[u8]| -> Result<Num, ScriptEvaluationError> { s.read_number(bytes) };
         match opcode {
             OP_NOP4 => {
-                // (data offset len -- data[offset..offset+len])
-                let len_bytes = self.pop_stack()?;
-                let off_bytes = self.pop_stack()?;
-                let len = self.read_splice_operand(&len_bytes)?;
-                let offset = self.read_splice_operand(&off_bytes)?;
-                let data = self.pop_stack()?;
-                let size = data.len() as i64;
-                if offset < 0 || offset >= size || len < 0 || len > size - offset {
-                    return Err(self.error(&format!(
-                        "OP_SUBSTR offset ({offset}) must be in range [0, {size}) and length ({len}) must be in range [0, {}]",
-                        size - offset
-                    )));
-                }
-                let (o, l) = (offset as usize, len as usize);
-                let in_hand = (data.len() + len_bytes.len() + off_bytes.len()) as u64;
-                let out = self.copy_element_holding(in_hand, &data[o..o + l])?;
-                self.push_stack(out)?;
+                self.op_substr()?;
             }
             OP_NOP5 | OP_NOP6 => {
-                // (data len -- the first / last len bytes)
-                let len_bytes = self.pop_stack()?;
-                let len = self.read_splice_operand(&len_bytes)?;
-                let data = self.pop_stack()?;
-                let size = data.len() as i64;
-                if len < 0 || len > size {
-                    return Err(self.error(&format!(
-                        "{name} length ({len}) must be in range [0, {size}]"
-                    )));
-                }
-                let l = len as usize;
-                let in_hand = (data.len() + len_bytes.len()) as u64;
-                let out = if opcode == OP_NOP5 {
-                    self.copy_element_holding(in_hand, &data[..l])?
-                } else {
-                    self.copy_element_holding(in_hand, &data[data.len() - l..])?
-                };
-                self.push_stack(out)?;
+                self.op_left_right(opcode, name)?;
             }
             _ => {
-                // (x n -- x << n) / (x n -- x >> n), on script numbers
-                let n_bytes = self.pop_stack()?;
-                let n_bn = num(self, &n_bytes)?;
-                if n_bn.is_negative() {
-                    return Err(self.error(&format!("{name} bits to shift must not be negative.")));
-                }
-                // The default mode: a count above INT_MAX is the reference's
-                // verdict before the value is read (`Spend.ts:1058-1060`,
-                // `1084-1086`), never a decline (bsv-rs#383). Under a word the
-                // node's check follows the value's read, below.
-                if self.flags.is_none() && n_bn.to_i64().is_none_or(|n| n > i64::from(i32::MAX)) {
-                    return Err(self.error(&format!("{name} shift count exceeds INT_MAX.")));
-                }
-                let x_bytes = self.pop_stack()?;
-                let x = num(self, &x_bytes)?;
-                // the two operands, held off the stack to the push
-                let in_hand = (x_bytes.len() + n_bytes.len()) as u64;
-                if let Some(max) = self.max_script_num_length() {
-                    // Under a word, the reference's bounds (Calhooon/bsv-rs#21).
-                    // A left shift first tests the result's size, the value's
-                    // serialized size plus count / 8 bytes, against the era's
-                    // maximum number length, before any shift or allocation
-                    // (`CScriptNum::operator<<=`, `script_num.cpp:305-308`); a
-                    // right shift has no size test (`363-367`).
-                    if opcode == OP_NOP7 {
-                        let current = encoded_len_of(&x);
-                        match n_bn.to_u64().and_then(|n| current.checked_add(n / 8)) {
-                            Some(size) if size <= max as u64 => {}
-                            Some(size) => return Err(self.overflow_error(size, max)),
-                            None => {
-                                return Err(self.error(&format!(
-                                    "Script number overflow: a shift by {} bits, the limit is {max} bytes.",
-                                    number_text(&n_bn)
-                                )))
-                            }
-                        }
-                    }
-                    // Then, on both shifts, a count above INT_MAX is the
-                    // reference's `big_int_error` (`bint::operator<<=` and
-                    // `operator>>=` on a `bint` count, `big_int.cpp:359-369`,
-                    // `383-393`), caught as `SCRIPT_ERR_BIG_INT`
-                    // (`interpreter.cpp:1819-1821`).
-                    if n_bn.to_i64().is_none_or(|n| n > i64::from(i32::MAX)) {
-                        return Err(self.error(&format!(
-                            "{name} count ({}) does not fit an int.",
-                            number_text(&n_bn)
-                        )));
-                    }
-                }
-                let n = n_bn.to_i64().map_or(u64::MAX, |v| v as u64);
-                let out = if opcode == OP_NOP7 {
-                    if x.is_zero() {
-                        x
-                    } else {
-                        // the result's bits, the magnitude's plus the count; then the
-                        // room the shift's step asks first, by the mode
-                        let bits = (x.bit_length() as u64).saturating_add(n);
-                        let room = if let Some(max) = self.max_script_num_length() {
-                            // Under a word the size test above bounds the result, and
-                            // its exact length is known before the shift: the
-                            // magnitude's bits plus the count, one byte for each 8
-                            // bits and one for the sign's room. The reference's size
-                            // test after the shift (`script_num.cpp:315-316`,
-                            // SCRIPTNUM_OVERFLOW) and the node's charge of the pushed
-                            // result (`limitedstack.h:171`) are decided on it before
-                            // anything is allocated.
-                            let len = bits / 8 + 1;
-                            if len > max as u64 {
-                                return Err(self.overflow_error(len, max));
-                            }
-                            self.check_node_budget(
-                                self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64,
-                            )?;
-                            2 * len + 16
-                        } else {
-                            // the default mode: the result's size, before allocating
-                            // it, against the LOCAL budget, then the 1 GiB element
-                            // bound (OP_CAT's and OP_NUM2BIN's, the only bound an
-                            // uncapped budget leaves, bsv-rs#331; the exact length
-                            // is the word branch's)
-                            let bytes = bits / 8 + 2;
-                            if bytes > self.memory_limit() as u64 {
-                                return Err(self.resource_error(
-                                    ScriptResource::ElementSize,
-                                    crate::primitives::saturating_usize(bytes),
-                                ));
-                            }
-                            // Unreachable since #383 and pinned by no test: a readable
-                            // value (536,870,888 bits) shifted by at most INT_MAX is
-                            // 335 MB, and `shift_refusal` below refuses past 2^30 bits;
-                            // the word branch above never comes here. Kept as the
-                            // element bound's guard should either figure move.
-                            if bits / 8 + 1 > MAX_SCRIPT_ELEMENT_SIZE as u64 {
-                                return Err(self.error(&format!(
-                                "It's not currently possible to push data larger than {MAX_SCRIPT_ELEMENT_SIZE} bytes."
-                            )));
-                            }
-                            // the reference's `new BigNumber(value << bits)`
-                            // (`Spend.ts:1066`) past V8's largest `BigInt` or its
-                            // longest string, its words before the shift
-                            // allocates; the budget's decline first
-                            if let Some(words) = reference_read::shift_refusal(bits) {
-                                self.ensure_stack_mem(crate::primitives::saturating_usize(
-                                    bits / 8 + 1,
-                                ))?;
-                                return Err(self.error(words));
-                            }
-                            2 * bytes + 16
-                        };
-                        self.number_room(in_hand, room)?;
-                        #[cfg(not(feature = "a8-numbers"))]
-                        let x = x.shl_bits(n);
-                        // the engine's refusal a decline (#514, the design's section 2.2)
-                        #[cfg(feature = "a8-numbers")]
-                        let x = self.shl_result(&x, n, in_hand)?;
-                        x
-                    }
-                } else if n >= x.bit_length() as u64 {
-                    Num::zero()
-                } else {
-                    self.number_room(in_hand, 2 * x_bytes.len() as u64 + 16)?;
-                    #[cfg(not(feature = "a8-numbers"))]
-                    let x = x.shr_bits_toward_zero(n);
-                    #[cfg(feature = "a8-numbers")]
-                    let x = self.shr_result(&x, n, in_hand)?;
-                    x
-                };
-                self.push_number(out)?;
+                self.op_shift_num(opcode, name, &num)?;
             }
         }
         Ok(())
+    }
+
+    /// `OP_SUBSTR`'s arm of [`op_chronicle_splice`](Self::op_chronicle_splice):
+    /// the operands read, the range judged, then the slice pushed.
+    #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "offsets bounded by element size"
+    )]
+    fn op_substr(&mut self) -> Result<(), ScriptEvaluationError> {
+        // (data offset len -- data[offset..offset+len])
+        let len_bytes = self.pop_stack()?;
+        let off_bytes = self.pop_stack()?;
+        let len = self.read_splice_operand(&len_bytes)?;
+        let offset = self.read_splice_operand(&off_bytes)?;
+        let data = self.pop_stack()?;
+        let size = data.len() as i64;
+        if offset < 0 || offset >= size || len < 0 || len > size - offset {
+            return Err(self.error(&format!(
+                "OP_SUBSTR offset ({offset}) must be in range [0, {size}) and length ({len}) must be in range [0, {}]",
+                size - offset
+            )));
+        }
+        let (o, l) = (offset as usize, len as usize);
+        let in_hand = (data.len() + len_bytes.len() + off_bytes.len()) as u64;
+        let out = self.copy_element_holding(in_hand, &data[o..o + l])?;
+        self.push_stack(out)?;
+        Ok(())
+    }
+
+    /// `OP_LEFT`'s and `OP_RIGHT`'s arm of
+    /// [`op_chronicle_splice`](Self::op_chronicle_splice): the length read and
+    /// judged, then the first or last bytes pushed.
+    #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "offsets bounded by element size"
+    )]
+    fn op_left_right(&mut self, opcode: u8, name: &str) -> Result<(), ScriptEvaluationError> {
+        // (data len -- the first / last len bytes)
+        let len_bytes = self.pop_stack()?;
+        let len = self.read_splice_operand(&len_bytes)?;
+        let data = self.pop_stack()?;
+        let size = data.len() as i64;
+        if len < 0 || len > size {
+            return Err(self.error(&format!(
+                "{name} length ({len}) must be in range [0, {size}]"
+            )));
+        }
+        let l = len as usize;
+        let in_hand = (data.len() + len_bytes.len()) as u64;
+        let out = if opcode == OP_NOP5 {
+            self.copy_element_holding(in_hand, &data[..l])?
+        } else {
+            self.copy_element_holding(in_hand, &data[data.len() - l..])?
+        };
+        self.push_stack(out)?;
+        Ok(())
+    }
+
+    /// The two shifts' arm of [`op_chronicle_splice`](Self::op_chronicle_splice):
+    /// the count read and its bounds by the mode, the value read, then the
+    /// result made by [`shift_num_result`](Self::shift_num_result) and pushed.
+    #[inline]
+    fn op_shift_num(
+        &mut self,
+        opcode: u8,
+        name: &str,
+        num: &NumberRead,
+    ) -> Result<(), ScriptEvaluationError> {
+        // (x n -- x << n) / (x n -- x >> n), on script numbers
+        let n_bytes = self.pop_stack()?;
+        let n_bn = num(self, &n_bytes)?;
+        if n_bn.is_negative() {
+            return Err(self.error(&format!("{name} bits to shift must not be negative.")));
+        }
+        // The default mode: a count above INT_MAX is the reference's
+        // verdict before the value is read (`Spend.ts:1058-1060`,
+        // `1084-1086`), never a decline (bsv-rs#383). Under a word the
+        // node's check follows the value's read, below.
+        if self.flags.is_none() && n_bn.to_i64().is_none_or(|n| n > i64::from(i32::MAX)) {
+            return Err(self.error(&format!("{name} shift count exceeds INT_MAX.")));
+        }
+        let x_bytes = self.pop_stack()?;
+        let x = num(self, &x_bytes)?;
+        // the two operands, held off the stack to the push
+        let in_hand = (x_bytes.len() + n_bytes.len()) as u64;
+        if let Some(max) = self.max_script_num_length() {
+            // Under a word, the reference's bounds (Calhooon/bsv-rs#21).
+            // A left shift first tests the result's size, the value's
+            // serialized size plus count / 8 bytes, against the era's
+            // maximum number length, before any shift or allocation
+            // (`CScriptNum::operator<<=`, `script_num.cpp:305-308`); a
+            // right shift has no size test (`363-367`).
+            if opcode == OP_NOP7 {
+                let current = encoded_len_of(&x);
+                match n_bn.to_u64().and_then(|n| current.checked_add(n / 8)) {
+                    Some(size) if size <= max as u64 => {}
+                    Some(size) => return Err(self.overflow_error(size, max)),
+                    None => {
+                        return Err(self.error(&format!(
+                            "Script number overflow: a shift by {} bits, the limit is {max} bytes.",
+                            number_text(&n_bn)
+                        )))
+                    }
+                }
+            }
+            // Then, on both shifts, a count above INT_MAX is the
+            // reference's `big_int_error` (`bint::operator<<=` and
+            // `operator>>=` on a `bint` count, `big_int.cpp:359-369`,
+            // `383-393`), caught as `SCRIPT_ERR_BIG_INT`
+            // (`interpreter.cpp:1819-1821`).
+            if n_bn.to_i64().is_none_or(|n| n > i64::from(i32::MAX)) {
+                return Err(self.error(&format!(
+                    "{name} count ({}) does not fit an int.",
+                    number_text(&n_bn)
+                )));
+            }
+        }
+        let n = n_bn.to_i64().map_or(u64::MAX, |v| v as u64);
+        let out = self.shift_num_result(opcode, x, n, &x_bytes, in_hand)?;
+        self.push_number(out)?;
+        Ok(())
+    }
+
+    /// A shift's result: a left shift's room asked first
+    /// ([`shift_left_room`](Self::shift_left_room)), a right shift's after its
+    /// zero case, each computed only once its room is granted.
+    #[inline]
+    fn shift_num_result(
+        &self,
+        opcode: u8,
+        x: Num,
+        n: u64,
+        x_bytes: &[u8],
+        in_hand: u64,
+    ) -> Result<Num, ScriptEvaluationError> {
+        let out = if opcode == OP_NOP7 {
+            if x.is_zero() {
+                x
+            } else {
+                // the room the shift's step asks first, by the mode
+                let room = self.shift_left_room(&x, n)?;
+                self.number_room(in_hand, room)?;
+                #[cfg(not(feature = "a8-numbers"))]
+                let x = x.shl_bits(n);
+                // the engine's refusal a decline (#514, the design's section 2.2)
+                #[cfg(feature = "a8-numbers")]
+                let x = self.shl_result(&x, n, in_hand)?;
+                x
+            }
+        } else if n >= x.bit_length() as u64 {
+            Num::zero()
+        } else {
+            self.number_room(in_hand, 2 * x_bytes.len() as u64 + 16)?;
+            #[cfg(not(feature = "a8-numbers"))]
+            let x = x.shr_bits_toward_zero(n);
+            #[cfg(feature = "a8-numbers")]
+            let x = self.shr_result(&x, n, in_hand)?;
+            x
+        };
+        Ok(out)
+    }
+
+    /// The room a left shift of `x` by `n` bits asks before it is computed, by
+    /// the mode: under a word the exact length, judged against the era's
+    /// number length and the node's stack memory count; in the default mode
+    /// the local budget, the element bound and the reference's own refusal.
+    #[inline]
+    fn shift_left_room(&self, x: &Num, n: u64) -> Result<u64, ScriptEvaluationError> {
+        // the result's bits, the magnitude's plus the count
+        let bits = (x.bit_length() as u64).saturating_add(n);
+        let room = if let Some(max) = self.max_script_num_length() {
+            // Under a word the size test of `op_shift_num` bounds the result, and
+            // its exact length is known before the shift: the
+            // magnitude's bits plus the count, one byte for each 8
+            // bits and one for the sign's room. The reference's size
+            // test after the shift (`script_num.cpp:315-316`,
+            // SCRIPTNUM_OVERFLOW) and the node's charge of the pushed
+            // result (`limitedstack.h:171`) are decided on it before
+            // anything is allocated.
+            let len = bits / 8 + 1;
+            if len > max as u64 {
+                return Err(self.overflow_error(len, max));
+            }
+            self.check_node_budget(self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64)?;
+            2 * len + 16
+        } else {
+            // the default mode: the result's size, before allocating
+            // it, against the LOCAL budget, then the 1 GiB element
+            // bound (OP_CAT's and OP_NUM2BIN's, the only bound an
+            // uncapped budget leaves, bsv-rs#331; the exact length
+            // is the word branch's)
+            let bytes = bits / 8 + 2;
+            if bytes > self.memory_limit() as u64 {
+                return Err(self.resource_error(
+                    ScriptResource::ElementSize,
+                    crate::primitives::saturating_usize(bytes),
+                ));
+            }
+            // Unreachable since #383 and pinned by no test: a readable
+            // value (536,870,888 bits) shifted by at most INT_MAX is
+            // 335 MB, and `shift_refusal` below refuses past 2^30 bits;
+            // the word branch above never comes here. Kept as the
+            // element bound's guard should either figure move.
+            if bits / 8 + 1 > MAX_SCRIPT_ELEMENT_SIZE as u64 {
+                return Err(self.error(&format!(
+                "It's not currently possible to push data larger than {MAX_SCRIPT_ELEMENT_SIZE} bytes."
+            )));
+            }
+            // the reference's `new BigNumber(value << bits)`
+            // (`Spend.ts:1066`) past V8's largest `BigInt` or its
+            // longest string, its words before the shift
+            // allocates; the budget's decline first
+            if let Some(words) = reference_read::shift_refusal(bits) {
+                self.ensure_stack_mem(crate::primitives::saturating_usize(bits / 8 + 1))?;
+                return Err(self.error(words));
+            }
+            2 * bytes + 16
+        };
+        Ok(room)
     }
 
     /// The `OP_SPLIT` position check, separate from slicing so its boundary can
@@ -474,6 +531,9 @@ impl Spend {
         Ok(value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)))
     }
 }
+
+/// The number reader `op_chronicle_splice` lends its shift arm, `op_shift_num`.
+type NumberRead = dyn Fn(&Spend, &[u8]) -> Result<Num, ScriptEvaluationError>;
 
 /// The length [`Number::encode`] would write for `x`, from the magnitude's
 /// bits alone (`ScriptNum::encoded_len`: one byte for each 8 bits and the
