@@ -175,6 +175,11 @@ unreachable_pub = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 # every public item says what it is (#135)
 missing_docs = "deny"
+# every public type implements `Debug`, so a caller's own type that holds one can derive
+# it; a type holding a secret or a credential writes it by hand, printing neither, and a
+# type holding a script, a transaction or a frame from outside prints its indexes and
+# counts and none of those bytes (`tests/secret_debug.rs`, #1336)
+missing_debug_implementations = "deny"
 
 [lints.clippy]
 unwrap_used = "deny"

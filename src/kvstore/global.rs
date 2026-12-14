@@ -12,6 +12,7 @@ use crate::transaction::Transaction;
 use crate::transaction::Txid;
 use crate::wallet::{GetPublicKeyArgs, WalletInterface};
 use crate::{Error, Result};
+use std::fmt;
 
 use super::action_options::ActionOptions;
 #[path = "global_actions.rs"]
@@ -60,6 +61,16 @@ pub struct GlobalKVStore<W: WalletInterface> {
     /// Serialises operations per key; releases on drop (see
     /// [`super::key_lock::KeyLock`]).
     key_lock: Arc<super::key_lock::KeyLock>,
+}
+
+// The configuration; the wallet, the resolver and the locks are not printed.
+impl<W: WalletInterface> fmt::Debug for GlobalKVStore<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GlobalKVStore")
+            .field("config", &self.config)
+            .field("network_preset", &self.network_preset)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface> GlobalKVStore<W> {

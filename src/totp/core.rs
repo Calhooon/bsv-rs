@@ -60,6 +60,7 @@ pub enum Algorithm {
 /// // Validate the code
 /// assert!(Totp::validate(secret, &code, None).unwrap());
 /// ```
+#[derive(Debug)]
 pub struct Totp;
 
 impl Totp {

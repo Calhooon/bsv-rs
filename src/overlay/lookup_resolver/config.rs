@@ -10,6 +10,7 @@ use crate::overlay::{
 };
 use crate::primitives::SeededHashMap;
 use crate::transaction::BeefParseBudget;
+use std::fmt;
 use std::sync::Arc;
 
 /// Configuration for the lookup resolver.
@@ -82,6 +83,21 @@ crate::util::non_exhaustive::assert_no_drop!(
     LookupResolverConfig,
     bsv_rs::overlay::LookupResolverConfig
 );
+
+// The settings; the hosts (a URL can carry a credential) and the facilitator are not printed.
+impl fmt::Debug for LookupResolverConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookupResolverConfig")
+            .field("network_preset", &self.network_preset)
+            .field("hosts_cache_ttl_ms", &self.hosts_cache_ttl_ms)
+            .field("hosts_cache_max_entries", &self.hosts_cache_max_entries)
+            .field("tx_memo_ttl_ms", &self.tx_memo_ttl_ms)
+            .field("tx_memo_max_entries", &self.tx_memo_max_entries)
+            .field("limits", &self.limits)
+            .field("beef_parse_budget", &self.beef_parse_budget)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Default for LookupResolverConfig {
     fn default() -> Self {

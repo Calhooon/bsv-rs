@@ -6,6 +6,7 @@
 
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::wallet::validation::validate_originator;
+use std::fmt;
 
 use crate::transaction::broadcasters::fault_class::delta_seconds_ms;
 use crate::transaction::broadcasters::transport_fault as fault;
@@ -96,6 +97,18 @@ pub struct HttpWalletJson {
     /// (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a read is
     /// unchanged unless a caller sets a budget.
     beef_parse_budget: BeefParseBudget,
+}
+
+// The endpoint with its user info, query and fragment redacted, the
+// originator and the deadline; the client is not printed (#1336).
+impl fmt::Debug for HttpWalletJson {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpWalletJson")
+            .field("base_url", &crate::util::debug_redact::Url(&self.base_url))
+            .field("originator", &self.originator)
+            .field("deadline", &self.deadline)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The reference's `MAX_WALLET_JSON_REQUEST_BYTES` (`HTTPWalletJSON.ts:60`),

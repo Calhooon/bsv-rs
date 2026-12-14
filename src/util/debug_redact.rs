@@ -127,6 +127,19 @@ impl Debug for OptionUrl<'_> {
     }
 }
 
+/// A map keyed by a host's URL (the topic broadcaster's per-host
+/// requirements) for `Debug`, as `[(<url>, value), ..]`: each key as [`Url`]
+/// prints it, beside its value.
+#[cfg_attr(not(feature = "overlay"), allow(dead_code))] // used by `overlay`
+pub(crate) fn host_pairs<'a, M, V: 'a>(map: &'a M) -> Vec<(Url<'a>, &'a V)>
+where
+    &'a M: IntoIterator<Item = (&'a String, &'a V)>,
+{
+    map.into_iter()
+        .map(|(host, value)| (Url(host), value))
+        .collect()
+}
+
 /// A byte payload for `Debug`: its length alone as `<N bytes>`, never its
 /// bytes. The caller's cryptographic content (a `plaintext`, a `ciphertext`,
 /// the `data` of an HMAC or a signature) prints its size and nothing of
@@ -305,6 +318,21 @@ mod tests {
 
     fn url(text: &str) -> String {
         format!("{:?}", Url(text))
+    }
+
+    #[test]
+    fn host_pairs_print_each_host_redacted_beside_its_value() {
+        let hosts: std::collections::BTreeMap<String, u8> = [
+            ("https://u:p@a.invalid/x?q=1#f".to_owned(), 1),
+            ("https://b.invalid".to_owned(), 2),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            format!("{:?}", host_pairs(&hosts)),
+            "[(\"https://b.invalid\", 2), \
+             (\"https://<redacted>@a.invalid/x?<redacted>#<redacted>\", 1)]"
+        );
     }
 
     #[test]

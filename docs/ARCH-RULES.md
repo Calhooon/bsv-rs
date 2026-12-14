@@ -588,6 +588,17 @@ without those features too, each door allowed in the unit-test build alone.
 A listed allowance gone from its file, or written there another number of
 times than its row says, fails.
 
+Every public type implements `Debug` (#1336): `missing_debug_implementations`
+is denied by the same table in every target. A type that holds a secret or a
+credential writes its `Debug` by hand, printing neither, and so does a type
+that holds a script, a transaction or a frame from outside (`WireReader`,
+`WireWriter`, `BeefDecoder`, `BeefStream`, the stream verifiers, `Spend`,
+`SpendParams`, `TxSpendParams`), printing where it stands, its indexes and
+its counts and none of those bytes (`tests/secret_debug.rs`). The same test
+holds that table's line
+(once, at `deny`) and refuses the lint's name in any source the package's
+targets build, with no allowance. **Allowlist:** none.
+
 ## 13. The `Error` enum grows by typed payloads
 
 `tests/arch_error_variants_1331.rs` reads the variants of `Error` in

@@ -6,9 +6,10 @@
 //! with every interested host (`:511-512`) in the reference's order and
 //! with its three failure codes (`:538-546`, `:555-622`).
 
-use super::{RequireAck, TopicBroadcaster};
+use super::{RequireAck, TopicBroadcaster, TopicBroadcasterConfig};
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::{Error, Result};
+use std::fmt;
 
 /// `MAX_SHIP_TOPICS` (`:95`): the topics a broadcast, a requirement or a
 /// STEAK may name.
@@ -207,6 +208,37 @@ impl TopicBroadcaster {
             }
         }
         Ok(())
+    }
+}
+
+// The settings and the requirements, each host's URL with its user info, query and
+// fragment redacted; the facilitator and the resolver are not printed.
+impl fmt::Debug for TopicBroadcasterConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TopicBroadcasterConfig")
+            .field("network_preset", &self.network_preset)
+            .field(
+                "require_ack_from_all_hosts",
+                &self.require_ack_from_all_hosts,
+            )
+            .field("require_ack_from_any_host", &self.require_ack_from_any_host)
+            .field(
+                "require_ack_from_specific_hosts",
+                &crate::util::debug_redact::host_pairs(&self.require_ack_from_specific_hosts),
+            )
+            .field("beef_parse_budget", &self.beef_parse_budget)
+            .finish_non_exhaustive()
+    }
+}
+
+// The topics and the network; the requirements are the configuration's, and the
+// facilitator, the resolver and the cache are not printed.
+impl fmt::Debug for TopicBroadcaster {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TopicBroadcaster")
+            .field("topics", &self.topics)
+            .field("network_preset", &self.network_preset)
+            .finish_non_exhaustive()
     }
 }
 

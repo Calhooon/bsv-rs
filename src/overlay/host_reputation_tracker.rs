@@ -28,6 +28,7 @@ use super::rank_change_receiver::RankChangeReceiver;
 pub use super::reputation_config::ReputationConfig;
 use crate::primitives::SeededHashMap;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::sync::{PoisonError, RwLock};
 use tokio::sync::broadcast;
 
@@ -132,6 +133,15 @@ pub struct HostReputationTracker {
     config: ReputationConfig,
     storage: Option<Box<dyn ReputationStorage>>,
     rank_change_tx: broadcast::Sender<RankChangeEvent>,
+}
+
+// The configuration; the entries (behind a lock) and the storage are not printed.
+impl fmt::Debug for HostReputationTracker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostReputationTracker")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for HostReputationTracker {

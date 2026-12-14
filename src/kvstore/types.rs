@@ -482,6 +482,7 @@ use super::local::lookup::LookupValueResult;
 /// - Field 3: Controller (public key, 33 bytes compressed)
 /// - Field 4: Tags (JSON array, optional)
 /// - Field 5: Signature (controller signs fields 0-4)
+#[derive(Debug)]
 pub struct KvProtocolFields;
 
 impl KvProtocolFields {

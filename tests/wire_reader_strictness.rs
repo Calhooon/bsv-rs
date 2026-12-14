@@ -924,8 +924,7 @@ fn an_identity_certificate_with_a_trust_outside_1_to_10_is_refused_before_a_byte
         let mut w = WireWriter::new();
         let error = message(
             w.write_identity_certificate(&identity_certificate(certifier(trust)))
-                .err()
-                .expect("refused"),
+                .expect_err("refused"),
         );
         assert_eq!(
             error,

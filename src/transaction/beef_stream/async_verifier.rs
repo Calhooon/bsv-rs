@@ -1,4 +1,4 @@
-//! [`AsyncByteSource`], [`AsyncVerifyError`], `impl AsyncStreamVerifier` and [`verify_stream_async`], moved unchanged from `beef_stream.rs` (#1187).
+//! [`AsyncByteSource`], [`AsyncVerifyError`], `impl AsyncStreamVerifier` and [`verify_stream_async`], moved unchanged from `beef_stream.rs` (#1187); `AsyncStreamVerifier`'s `Debug`, which prints no byte read (#1336).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
@@ -438,4 +438,14 @@ pub async fn verify_stream_async<S: AsyncByteSource>(
     subject: Option<Hash32>,
 ) -> Result<Verdict, AsyncVerifyError> {
     AsyncStreamVerifier::new(subject).run(source, tracker).await
+}
+
+// The decoder and the verdict once reached, never a chunk's bytes.
+impl fmt::Debug for AsyncStreamVerifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsyncStreamVerifier")
+            .field("decoder", &self.decoder)
+            .field("verdict", &self.verdict)
+            .finish_non_exhaustive()
+    }
 }

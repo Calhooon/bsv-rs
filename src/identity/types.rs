@@ -147,6 +147,7 @@ impl KnownCertificateType {
 // ============================================================================
 
 /// Default identity values for unverified or unknown identities.
+#[derive(Debug)]
 pub struct DefaultIdentityValues;
 
 impl DefaultIdentityValues {
@@ -653,6 +654,7 @@ pub use super::config::{ContactsManagerConfig, IdentityClientConfig};
 // ============================================================================
 
 /// Static avatar URLs for certificate types without user avatars.
+#[derive(Debug)]
 pub struct StaticAvatarUrls;
 
 impl StaticAvatarUrls {

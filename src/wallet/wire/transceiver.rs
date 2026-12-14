@@ -14,6 +14,7 @@ use crate::wallet::{
     VerifyHmacArgs, VerifyHmacResult, VerifySignatureArgs, VerifySignatureResult,
 };
 use crate::{Error, WalletRefusalClass};
+use std::fmt;
 
 /// The key-related parameters of an args value with a protocol and a key ID
 /// (`super::write_key_related_params`, #193).
@@ -85,6 +86,14 @@ pub(super) fn frame_error(code: u8, message: String) -> Error {
 /// ```
 pub struct WalletWireTransceiver<T: WalletWire> {
     wire: T,
+}
+
+// The wire is not bound by `Debug`: the name alone.
+impl<T: WalletWire> fmt::Debug for WalletWireTransceiver<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WalletWireTransceiver")
+            .finish_non_exhaustive()
+    }
 }
 
 impl<T: WalletWire> WalletWireTransceiver<T> {

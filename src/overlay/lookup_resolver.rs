@@ -15,6 +15,7 @@ use crate::overlay::{
 use crate::primitives::SeededHashMap;
 use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
+use std::fmt;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{watch, RwLock};
 
@@ -82,6 +83,17 @@ pub struct LookupResolver {
     /// The in-memory parse budget applied to a lookup output's BEEF
     /// (bsv-rs#1244), the configuration's; `unbounded` by default.
     beef_parse_budget: BeefParseBudget,
+}
+
+// The network and the limits; the hosts (a URL can carry a credential), the caches and
+// the facilitator are not printed.
+impl fmt::Debug for LookupResolver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookupResolver")
+            .field("network_preset", &self.network_preset)
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A preset's own SLAP trackers, as text.

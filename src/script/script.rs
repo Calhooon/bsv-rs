@@ -376,6 +376,14 @@ impl Script {
         self.cache.bytes().len()
     }
 
+    /// The script's size as it is held, for a spend's `Debug` (#1336): its
+    /// bytes' length when it holds them, else its chunks' count. Constant
+    /// work: it serializes, parses and fills nothing. The count and its unit,
+    /// `"bytes"` or `"chunks"`.
+    pub(crate) fn held_size(&self) -> (usize, &'static str) {
+        self.cache.held_size()
+    }
+
     /// Removes all `OP_CODESEPARATOR` opcodes from the script.
     pub fn remove_codeseparators(&mut self) -> &mut Self {
         self.cache

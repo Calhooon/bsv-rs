@@ -103,8 +103,9 @@ use super::flags::{
     ScriptFlags, DEFAULT_SCRIPT_NUM_LENGTH_POLICY, DEFAULT_STACK_MEMORY_USAGE_POLICY,
 };
 use super::op::*;
-use super::{script_num::ScriptNum, LockingScript, UnlockingScript};
+use super::{script_num::ScriptNum, LockingScript, Script, UnlockingScript};
 use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
+use std::fmt;
 use std::sync::Arc;
 
 mod arithmetic;
@@ -246,6 +247,77 @@ pub struct TxSpendParams {
     pub work_limit: Option<u64>,
 }
 
+// The outpoint, the indexes, the counts and the budgets, never a script's or an
+// output's bytes: a script can run to megabytes. A script is printed by a length
+// it already holds, `<N bytes>` when it holds its bytes and `<N chunks>` when it
+// holds its chunks alone: a `{:?}` serializes, parses and fills nothing, so its
+// work is the same for a script of any size and the script is left as it was.
+// A script by the length it holds: `<N bytes>` or `<N chunks>`.
+fn held(script: &Script) -> String {
+    let (count, unit) = script.held_size();
+    format!("<{count} {unit}>")
+}
+
+impl fmt::Debug for SpendParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpendParams")
+            .field("source_txid", &crate::primitives::to_hex(&self.source_txid))
+            .field("source_output_index", &self.source_output_index)
+            .field("source_satoshis", &self.source_satoshis)
+            .field(
+                "locking_script",
+                &format_args!("{}", held(self.locking_script.as_script())),
+            )
+            .field("transaction_version", &self.transaction_version)
+            .field(
+                "other_inputs",
+                &format_args!("<{} inputs>", self.other_inputs.len()),
+            )
+            .field("outputs", &format_args!("<{} outputs>", self.outputs.len()))
+            .field("input_index", &self.input_index)
+            .field(
+                "unlocking_script",
+                &format_args!("{}", held(self.unlocking_script.as_script())),
+            )
+            .field("input_sequence", &self.input_sequence)
+            .field("lock_time", &self.lock_time)
+            .field("memory_limit", &self.memory_limit)
+            .field("work_limit", &self.work_limit)
+            .finish_non_exhaustive()
+    }
+}
+
+// As `SpendParams`: the transaction's shape, the index, the counts, each script's
+// held length and the budgets.
+impl fmt::Debug for TxSpendParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TxSpendParams")
+            .field(
+                "transaction",
+                &format_args!(
+                    "TxSighashCache {{ version: {}, inputs: <{} inputs>, outputs: <{} outputs>, locktime: {}, .. }}",
+                    self.transaction.version(),
+                    self.transaction.inputs().len(),
+                    self.transaction.outputs().len(),
+                    self.transaction.locktime(),
+                ),
+            )
+            .field("input_index", &self.input_index)
+            .field("source_satoshis", &self.source_satoshis)
+            .field(
+                "locking_script",
+                &format_args!("{}", held(self.locking_script.as_script())),
+            )
+            .field(
+                "unlocking_script",
+                &format_args!("{}", held(self.unlocking_script.as_script())),
+            )
+            .field("memory_limit", &self.memory_limit)
+            .field("work_limit", &self.work_limit)
+            .finish_non_exhaustive()
+    }
+}
+
 // ============================================================================
 // Spend Struct
 // ============================================================================
@@ -369,6 +441,22 @@ pub struct Spend {
     construction_stop: Option<super::chunk_budget::WalkStop>,
     // The steps this run may still take (`Spend::count_step`).
     steps_left: usize,
+}
+
+// Where the run stands and how deep its stacks are, never a stack's bytes or a script:
+// a stack can hold up to the memory limit.
+impl fmt::Debug for Spend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Spend")
+            .field("input_index", &self.input_index)
+            .field("source_output_index", &self.source_output_index)
+            .field("source_satoshis", &self.source_satoshis)
+            .field("program_counter", &self.program_counter)
+            .field("stack_depth", &self.stack.len())
+            .field("alt_stack_depth", &self.alt_stack.len())
+            .field("work_spent", &self.work_spent)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Spend {

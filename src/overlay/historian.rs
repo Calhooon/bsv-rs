@@ -10,6 +10,7 @@
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{BeefLinkLimits, BeefParseBudget, Transaction, Txid};
 use crate::Result;
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -67,6 +68,16 @@ crate::util::non_exhaustive::assert_no_drop!(
     HistorianConfig<u8, u8>,
     bsv_rs::overlay::HistorianConfig<u8, u8>
 );
+
+// The settings; the cache and the key function are not printed.
+impl<T, C> fmt::Debug for HistorianConfig<T, C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HistorianConfig")
+            .field("debug", &self.debug)
+            .field("interpreter_version", &self.interpreter_version)
+            .finish_non_exhaustive()
+    }
+}
 
 // Written out so that neither `T` nor `C` needs `Default` (#843d8c); the values
 // are the derive's.
@@ -155,6 +166,16 @@ pub struct Historian<T, C> {
     ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
     link_limits: BeefLinkLimits,
     beef_parse_budget: BeefParseBudget,
+}
+
+// The settings; the interpreter and the cache are not printed.
+impl<T, C> fmt::Debug for Historian<T, C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Historian")
+            .field("debug", &self.debug)
+            .field("interpreter_version", &self.interpreter_version)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C> {
@@ -379,6 +400,16 @@ pub struct SyncHistorian<T, C> {
     interpreter_version: String,
     link_limits: BeefLinkLimits,
     beef_parse_budget: BeefParseBudget,
+}
+
+// The settings; the interpreter is not printed.
+impl<T, C> fmt::Debug for SyncHistorian<T, C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncHistorian")
+            .field("debug", &self.debug)
+            .field("interpreter_version", &self.interpreter_version)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {

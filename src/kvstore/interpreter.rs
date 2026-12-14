@@ -139,6 +139,7 @@ fn composite_cache_key(parts: &[&str]) -> String {
 ///
 /// Extracts key-value data from transaction outputs to build
 /// the history of an entry.
+#[derive(Debug)]
 pub struct KVStoreInterpreter;
 
 impl KVStoreInterpreter {

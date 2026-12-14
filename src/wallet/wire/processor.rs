@@ -33,6 +33,7 @@ use super::{header_result, originator};
 use crate::wallet::interface::WalletInterface;
 use crate::wallet::substrates::result_values::wire_request_length;
 use crate::Error;
+use std::fmt;
 use std::marker::PhantomData;
 
 mod handlers;
@@ -72,6 +73,14 @@ type Answer = Result<Vec<u8>, Refusal>;
 pub struct WalletWireProcessor<W: WalletInterface> {
     wallet: W,
     _marker: PhantomData<W>,
+}
+
+// The wallet is not bound by `Debug`: the name alone.
+impl<W: WalletInterface> fmt::Debug for WalletWireProcessor<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WalletWireProcessor")
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface> WalletWireProcessor<W> {

@@ -1,6 +1,7 @@
-//! [`StreamError`], the chunk size and `impl BeefStream`, moved unchanged from `beef_stream.rs` (#1187).
+//! [`StreamError`], the chunk size and `impl BeefStream`, moved unchanged from `beef_stream.rs` (#1187); the `Debug` of `BeefDecoder` and `BeefStream`, which print no byte read (#1336).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use std::fmt;
 use std::io::Read;
 
 use super::{BeefDecoder, BeefStream, Element, Hash32, Refusal};
@@ -79,3 +80,24 @@ impl<R: Read> Iterator for BeefStream<R> {
 /// transport [`Io`](StreamError::Io) error is not terminal; the read may be
 /// retried.
 impl<R: Read> std::iter::FusedIterator for BeefStream<R> {}
+
+// The offset reached and whether a refusal ended the read, never a byte read.
+impl fmt::Debug for BeefDecoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BeefDecoder")
+            .field("field_at", &self.field_at)
+            .field("refused", &self.poison.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+// The decoder and how many bytes of the chunk are held, never the bytes or the source.
+impl<R> fmt::Debug for BeefStream<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BeefStream")
+            .field("decoder", &self.decoder)
+            .field("buffered", &self.end.saturating_sub(self.start))
+            .field("ended", &self.ended)
+            .finish_non_exhaustive()
+    }
+}

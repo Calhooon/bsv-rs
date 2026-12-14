@@ -70,6 +70,7 @@ pub struct SchnorrProof {
 }
 
 /// Schnorr ZK proof generation and verification.
+#[derive(Debug)]
 pub struct Schnorr;
 
 impl Schnorr {

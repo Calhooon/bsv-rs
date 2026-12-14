@@ -6,10 +6,12 @@
 
 use super::origin::CallClient;
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::util::debug_redact::Url;
 use crate::wallet::validation::validate_originator;
 use crate::wallet::wire::{WalletCall, WalletWire};
 use crate::{Error, TransportFault};
 use reqwest::{Client, RequestBuilder, StatusCode};
+use std::fmt;
 use std::time::Duration;
 
 /// HTTP transport for the `WalletWire` binary protocol.
@@ -80,6 +82,18 @@ pub struct HttpWalletWire {
     base_url: String,
     originator: Option<String>,
     deadline: Option<Duration>,
+}
+
+// The endpoint with its user info, query and fragment redacted, the
+// originator and the deadline; the client is not printed (#1336).
+impl fmt::Debug for HttpWalletWire {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpWalletWire")
+            .field("base_url", &Url(&self.base_url))
+            .field("originator", &self.originator)
+            .field("deadline", &self.deadline)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The reference's `MAX_WALLET_WIRE_FRAME_BYTES` (`WalletWire.ts:9`): the

@@ -39,6 +39,7 @@
 //! - `ts-stack@edf6e03` `packages/sdk/src/transaction/fee-models/LivePolicy.ts`
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use std::fmt;
 use std::num::NonZeroU64;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
@@ -200,6 +201,16 @@ pub struct LivePolicy {
     /// buffered (default 8 MiB); changed with [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
     max_response_bytes: usize,
+}
+
+// The configuration through its redacting `Debug` (`credential_debug.rs`); the HTTP
+// client is not printed.
+impl fmt::Debug for LivePolicy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LivePolicy")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 /// No policy URL: [`LivePolicy::refresh`] refuses until one is configured,

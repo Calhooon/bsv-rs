@@ -20,6 +20,7 @@ use std::collections::TryReserveError;
 ///
 /// Provides conversion between stack byte arrays and `BigNumber` values,
 /// following Bitcoin's sign-magnitude little-endian encoding.
+#[derive(Debug)]
 pub struct ScriptNum;
 
 impl ScriptNum {

@@ -18,6 +18,7 @@ use crate::Error;
     reason = "a public shape released on the standard hasher"
 )]
 use std::collections::HashMap;
+use std::fmt;
 
 #[path = "reader.rs"]
 mod reader;
@@ -36,6 +37,16 @@ pub(super) const NIL_SENTINEL: u64 = u64::MAX;
 /// change or vanish in any release (`wallet::wire`'s module docs).
 pub struct WireReader<'a> {
     inner: Reader<'a>,
+}
+
+// Where the read stands, never a byte of the frame.
+impl fmt::Debug for WireReader<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WireReader")
+            .field("position", &self.inner.position())
+            .field("remaining", &self.inner.remaining())
+            .finish_non_exhaustive()
+    }
 }
 
 impl WireReader<'_> {
@@ -511,6 +522,15 @@ impl WireReader<'_> {
 /// change or vanish in any release (`wallet::wire`'s module docs).
 pub struct WireWriter {
     pub(super) inner: Writer,
+}
+
+// How many bytes are written, never the bytes (a frame can carry a plaintext).
+impl fmt::Debug for WireWriter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WireWriter")
+            .field("len", &self.inner.len())
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

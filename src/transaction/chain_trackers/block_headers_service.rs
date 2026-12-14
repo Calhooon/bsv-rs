@@ -31,6 +31,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use async_trait::async_trait;
+use std::fmt;
 
 #[cfg(feature = "http")]
 use super::request::{read_answer, response_cap};
@@ -135,6 +136,16 @@ pub struct BlockHeadersServiceTracker {
     /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
     max_response_bytes: usize,
+}
+
+// The configuration through its redacting `Debug` (`credential_debug.rs`); the HTTP
+// client is not printed.
+impl fmt::Debug for BlockHeadersServiceTracker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BlockHeadersServiceTracker")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl BlockHeadersServiceTracker {

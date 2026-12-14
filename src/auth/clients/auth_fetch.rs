@@ -15,6 +15,7 @@ use crate::primitives::{SeededHashMap, SeededIndexMap};
 use crate::wallet::WalletInterface;
 use crate::{Error, Result};
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
@@ -232,6 +233,17 @@ pub struct AuthFetch<W: WalletInterface, T: Transport = SimplifiedFetchTransport
     /// client (`with_client`), whose own bounds are used as given.
     #[cfg(feature = "http")]
     fallback_idle_gap: Option<std::time::Duration>,
+}
+
+// The client's settings; the wallet, the transport and the peers are not printed.
+impl<W: WalletInterface, T: Transport> fmt::Debug for AuthFetch<W, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthFetch")
+            .field("originator", &self.originator)
+            .field("response_timeout_ms", &self.response_timeout_ms)
+            .field("max_response_bytes", &self.max_response_bytes)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface + 'static> AuthFetch<W> {

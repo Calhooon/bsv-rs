@@ -4,6 +4,7 @@
 //! Requires wallet authentication for secure operations.
 
 use crate::{Error, Result};
+use std::fmt;
 
 use super::types::{FindFileData, RenewFileResult, UploadFileResult, UploadableFile};
 
@@ -61,6 +62,20 @@ crate::util::non_exhaustive::assert_no_drop!(
     StorageUploaderConfig,
     bsv_rs::storage::StorageUploaderConfig
 );
+
+// The URL with its user info, query and fragment redacted.
+impl fmt::Debug for StorageUploaderConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StorageUploaderConfig")
+            .field(
+                "storage_url",
+                &crate::util::debug_redact::Url(&self.storage_url),
+            )
+            .field("default_retention_minutes", &self.default_retention_minutes)
+            .field("allow_http", &self.allow_http)
+            .finish_non_exhaustive()
+    }
+}
 
 impl StorageUploaderConfig {
     /// Create a new uploader configuration.
@@ -148,6 +163,19 @@ pub struct StorageUploader {
     /// buffered (default 1 MiB); changed with [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
     max_response_bytes: usize,
+}
+
+// The URL with its user info, query and fragment redacted; the HTTP client is not printed.
+impl fmt::Debug for StorageUploader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StorageUploader")
+            .field("base_url", &crate::util::debug_redact::Url(&self.base_url))
+            .field("default_retention_minutes", &self.default_retention_minutes)
+            .field("timeout_ms", &self.timeout_ms)
+            .field("idle_timeout_ms", &self.idle_timeout_ms)
+            .field("allow_http", &self.allow_http)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Builds the uploader's HTTP client with a connect timeout (the idle bound)

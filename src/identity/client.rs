@@ -20,6 +20,7 @@ use crate::wallet::{
     WalletCertificate, WalletInterface,
 };
 use crate::{Error, Result};
+use std::fmt;
 
 use super::badge;
 use super::contacts::ContactsManager;
@@ -63,6 +64,15 @@ pub struct IdentityClient<W: WalletInterface> {
     contacts_manager: ContactsManager<W>,
     broadcast_facilitator: Option<Arc<dyn OverlayBroadcastFacilitator>>,
     pub(super) hint_contradictions: super::evidence::HintContradictions,
+}
+
+// The configuration; the wallet, the resolver and the contacts are not printed.
+impl<W: WalletInterface> fmt::Debug for IdentityClient<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IdentityClient")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface + Clone> IdentityClient<W> {
