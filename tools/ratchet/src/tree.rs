@@ -67,7 +67,7 @@ pub fn baseline_at(root: &Path, revision: &str) -> Result<Option<crate::model::S
         }
         let read = Record::from_contents(&tree, modules)
             .map_err(|error| format!("the record at {commit}: {error}"))?;
-        read.validate()
+        read.validate_at_line()
             .map_err(|error| format!("the record at {commit}: {error}"))?;
         return Ok(Some(read.totals()));
     }
@@ -1054,8 +1054,9 @@ mod tests {
         Ok(String::from_utf8(output.stdout)?.trim().into())
     }
 
-    /// `--against` reads the record a commit holds in either form, the one file of before the
-    /// split or the files by module, as the same totals.
+    /// `--against` reads the record a commit holds in each of its forms as the same totals: the
+    /// one file of before the split (schema 1), the files by module with their inventory of
+    /// files over 800 lines (schema 2), and the files by module of today (schema 3).
     #[test]
     fn the_record_at_a_commit_is_read_in_either_form() -> Result<()> {
         let repository = new_repository(None)?;
@@ -1070,13 +1071,7 @@ mod tests {
         by_module.module("auth").metrics.duplicate_windows_40 = 3;
         by_module.module("crate").metrics.pedantic_warnings = 5;
         by_module.module("wallet").metrics.files_over_800 = 1;
-        by_module
-            .module("wallet")
-            .files_over_800
-            .push(crate::model::LargeFile {
-                path: "src/wallet/big.rs".into(),
-                lines: 900,
-            });
+        let inventory = serde_json::json!([{"path": "src/wallet/big.rs", "lines": 900}]);
         by_module.tree.duplicate_windows_40_across_modules = 4;
         let expected = by_module.totals();
         assert_eq!(expected.metrics.duplicate_windows_40, 7);
@@ -1087,7 +1082,7 @@ mod tests {
             "source_commit": "a".repeat(40),
             "toolchain": TOOLCHAIN,
             "metrics": serde_json::to_value(&expected.metrics)?,
-            "files_over_800": serde_json::to_value(&expected.files_over_800)?,
+            "files_over_800": inventory.clone(),
         });
         std::fs::create_dir_all(dir.join("docs"))?;
         std::fs::write(
@@ -1108,14 +1103,41 @@ mod tests {
             "a one-file record of schema 2"
         );
 
-        // The files by module replace the one file.
+        // The files by module of schema 2, each with its inventory, replace the one file.
         fixture_git(dir, &["rm", "--quiet", record::LEGACY_FILE])?;
-        by_module.write(&dir.join(record::DIR))?;
+        let record_dir = dir.join(record::DIR);
+        std::fs::create_dir_all(record_dir.join(record::MODULES_DIR))?;
+        let mut tree = serde_json::to_value(&by_module.tree)?;
+        tree["schema"] = serde_json::json!(2);
+        std::fs::write(record_dir.join(record::TREE_FILE), tree.to_string())?;
+        for (name, module) in &by_module.modules {
+            let mut module = serde_json::to_value(module)?;
+            module["files_over_800"] = if name == "wallet" {
+                inventory.clone()
+            } else {
+                serde_json::json!([])
+            };
+            std::fs::write(
+                record_dir
+                    .join(record::MODULES_DIR)
+                    .join(format!("{name}.json")),
+                module.to_string(),
+            )?;
+        }
+        fixture_git(dir, &["add", "--all"])?;
+        fixture_git(dir, &["commit", "--quiet", "--message", "schema 2"])?;
+        assert_eq!(baseline_at(dir, "HEAD")?.as_ref(), Some(&expected));
+
+        // The files by module of today, with no inventory, replace them.
+        by_module.write(&record_dir)?;
         fixture_git(dir, &["add", "--all"])?;
         fixture_git(dir, &["commit", "--quiet", "--message", "by module"])?;
+        let written = std::fs::read_to_string(record_dir.join(record::TREE_FILE))?;
+        assert!(written.contains("\"schema\": 3"), "{written}");
         assert_eq!(baseline_at(dir, "HEAD")?.as_ref(), Some(&expected));
-        // And the older commit is still read in its own form.
-        assert_eq!(baseline_at(dir, "HEAD~2")?.as_ref(), Some(&expected));
+        // And the older commits are still read in their own forms.
+        assert_eq!(baseline_at(dir, "HEAD~1")?.as_ref(), Some(&expected));
+        assert_eq!(baseline_at(dir, "HEAD~3")?.as_ref(), Some(&expected));
 
         // A module file that names another module is refused in words, never read as totals.
         let auth = dir

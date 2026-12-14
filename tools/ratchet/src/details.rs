@@ -11,7 +11,7 @@
 //! claim), nor that two sites in two trees are the same site (a line moves when code above it
 //! moves; the per-lint cell check reads (lint, file) cells for that reason, never lines).
 
-use crate::model::{Metrics, Snapshot};
+use crate::model::{LargeFile, Metrics, Snapshot, HARD_LIMITS};
 use crate::Result;
 use serde::Serialize;
 use std::path::Path;
@@ -54,6 +54,7 @@ pub struct Diagnostic {
 
 #[derive(Debug, Default)]
 pub struct Details {
+    pub files_over_800: Vec<LargeFile>,
     pub functions_over_60: Vec<Function>,
     pub unwrap_expect: Vec<Call>,
     pub duplicate_windows_40: Vec<Repeat>,
@@ -66,6 +67,11 @@ impl Details {
     /// Each list's length against its counter; every difference named.
     pub fn disagreements(&self, metrics: &Metrics) -> Vec<String> {
         let pairs = [
+            (
+                "files_over_800",
+                self.files_over_800.len(),
+                metrics.files_over_800,
+            ),
             (
                 "functions_over_60",
                 self.functions_over_60.len(),
@@ -108,14 +114,7 @@ impl Details {
 
     /// One `<counter>.json` per counter in `dir`, after the lengths are checked.
     pub fn write(&self, dir: &Path, snapshot: &Snapshot) -> Result<()> {
-        let mut disagreements = self.disagreements(&snapshot.metrics);
-        if snapshot.files_over_800.len() != snapshot.metrics.files_over_800 {
-            disagreements.push(format!(
-                "details: files_over_800 lists {} files but counts {}",
-                snapshot.files_over_800.len(),
-                snapshot.metrics.files_over_800
-            ));
-        }
+        let disagreements = self.disagreements(&snapshot.metrics);
         if !disagreements.is_empty() {
             return Err(disagreements.join("\n").into());
         }
@@ -126,7 +125,7 @@ impl Details {
         };
         write(
             "files_over_800",
-            serde_json::to_value(&snapshot.files_over_800)?,
+            serde_json::to_value(&self.files_over_800)?,
         )?;
         write(
             "functions_over_60",
@@ -147,6 +146,52 @@ impl Details {
         )?;
         write("missing_docs", serde_json::to_value(&self.missing_docs)?)?;
         Ok(())
+    }
+
+    /// The refusal of a counter on the hard list (`HARD_LIMITS`) above 0 in `metrics`: for each
+    /// such counter its count, then each of its sites by path and line. Read from the count, so
+    /// a count with no site listed is refused too. Empty when every hard counter reads 0.
+    pub fn hard_limit_failures(&self, metrics: &Metrics) -> Vec<String> {
+        let mut failures = Vec::new();
+        for (name, count) in metrics.counters() {
+            if count == 0 || !HARD_LIMITS.contains(&name) {
+                continue;
+            }
+            failures.push(format!(
+                "{name}: {count} > 0 (+{count}); a hard limit, which no record can raise"
+            ));
+            failures.extend(
+                self.hard_sites(name)
+                    .into_iter()
+                    .map(|site| format!("{name}: {site}")),
+            );
+        }
+        failures
+    }
+
+    /// The sites of the hard counter `name`, each by its path and line.
+    fn hard_sites(&self, name: &str) -> Vec<String> {
+        let diagnostics = |sites: &[Diagnostic]| {
+            sites
+                .iter()
+                .map(|site| {
+                    format!(
+                        "{}:{}:{}: {}: {}",
+                        site.file, site.line, site.column, site.lint, site.message
+                    )
+                })
+                .collect()
+        };
+        match name {
+            "files_over_800" => self
+                .files_over_800
+                .iter()
+                .map(|file| format!("{}: {} lines > 800", file.path, file.lines))
+                .collect(),
+            "cognitive_complexity_over_25" => diagnostics(&self.cognitive_complexity_over_25),
+            "missing_docs" => diagnostics(&self.missing_docs),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -179,5 +224,88 @@ mod tests {
         );
         std::fs::remove_dir_all(&dir)?;
         Ok(())
+    }
+
+    /// Details holding one site of every counter, with `metrics` counting each.
+    fn one_site_each() -> (Details, Metrics) {
+        let diagnostic = |lint: &str| Diagnostic {
+            lint: lint.into(),
+            file: "src/a.rs".into(),
+            line: 3,
+            column: 1,
+            message: "words".into(),
+        };
+        let details = Details {
+            files_over_800: vec![LargeFile {
+                path: "src/a.rs".into(),
+                lines: 801,
+            }],
+            functions_over_60: vec![Function {
+                path: "src/a.rs".into(),
+                name: "f".into(),
+                line: 1,
+                lines: 61,
+            }],
+            unwrap_expect: vec![Call {
+                path: "src/a.rs".into(),
+                line: 2,
+                call: "unwrap".into(),
+            }],
+            duplicate_windows_40: vec![Repeat {
+                path: "src/a.rs".into(),
+                line: 4,
+                first_path: "src/b.rs".into(),
+                first_line: 1,
+            }],
+            pedantic_warnings: vec![diagnostic("clippy::cast_sign_loss")],
+            cognitive_complexity_over_25: vec![diagnostic("clippy::cognitive_complexity")],
+            missing_docs: vec![diagnostic("missing_docs")],
+        };
+        let metrics = Metrics {
+            files_over_800: 1,
+            unwrap_expect: 1,
+            functions_over_60: 1,
+            cognitive_complexity_over_25: 1,
+            missing_docs: 1,
+            duplicate_windows_40: 1,
+            pedantic_warnings: 1,
+        };
+        assert!(details.disagreements(&metrics).is_empty());
+        (details, metrics)
+    }
+
+    /// Each counter of the hard list is refused by its count and named by its site; a counter
+    /// off the list is not refused here (the record's rules hold it).
+    #[test]
+    fn a_hard_counter_above_zero_is_refused_naming_each_site() {
+        let (details, metrics) = one_site_each();
+        let failures = details.hard_limit_failures(&metrics);
+        for name in HARD_LIMITS {
+            let words: Vec<&String> = failures
+                .iter()
+                .filter(|line| line.starts_with(&format!("{name}: ")))
+                .collect();
+            assert_eq!(words.len(), 2, "{name}: count and site: {failures:?}");
+            assert_eq!(
+                *words[0],
+                format!("{name}: 1 > 0 (+1); a hard limit, which no record can raise")
+            );
+            assert!(words[1].contains("src/a.rs"), "{}", words[1]);
+        }
+        assert_eq!(failures.len(), 2 * HARD_LIMITS.len(), "{failures:?}");
+        assert!(details.hard_limit_failures(&Metrics::default()).is_empty());
+    }
+
+    /// A count with no site listed (a walk that dropped it) is still refused by its count.
+    #[test]
+    fn a_hard_count_without_its_site_is_refused_by_the_count() {
+        let metrics = Metrics {
+            missing_docs: 2,
+            ..Metrics::default()
+        };
+        assert_eq!(
+            Details::default().hard_limit_failures(&metrics),
+            ["missing_docs: 2 > 0 (+2); a hard limit, which no record can raise"]
+        );
     }
 }

@@ -15,21 +15,13 @@ fn slot(metrics: &mut Metrics, index: usize) -> &mut usize {
 }
 
 /// A record of the modules `auth` and `wallet`, the counter `index` of `module` at `value` and
-/// every other counter 0; `files_over_800` comes with as many oversized files as it counts.
+/// every other counter 0.
 fn one_counter(module: &str, index: usize, value: usize) -> Record {
     let mut record = Record::default();
     record.module("auth");
     record.module("wallet");
     let entry = record.module(module);
     *slot(&mut entry.metrics, index) = value;
-    if index == 0 {
-        entry.files_over_800 = (0..value)
-            .map(|n| LargeFile {
-                path: format!("src/{module}/file_{n}.rs"),
-                lines: 900,
-            })
-            .collect();
-    }
     record
 }
 
@@ -60,9 +52,7 @@ fn a_module_record_above_the_measurement_is_refused_naming_the_module_and_counte
              to what the tree measures",
             name(index)
         );
-        assert!(failures.contains(&expected), "{index}: {failures:?}");
-        // An oversized file the record lists and the tree no longer holds is named too.
-        assert_eq!(failures.len(), 1 + usize::from(index == 0), "{failures:?}");
+        assert_eq!(failures, [expected], "{index}");
     }
 }
 
@@ -170,29 +160,31 @@ fn the_check_against_the_line_reads_the_totals() {
     );
 }
 
+/// A file over 800 lines is refused by its count against its module's record and against the
+/// line's; and where the record and the line hold it, the hard limit refuses it
+/// (`Details::hard_limit_failures`; `main.rs`, the 801-line test), so no record admits one.
 #[test]
 fn a_new_file_over_800_lines_is_refused_in_its_module_and_against_the_line() {
     let measured = one_counter("auth", 0, 1);
     let record = one_counter("auth", 0, 0);
-    let failures = measured.verdict(&record, None);
-    assert!(
-        failures.contains(&"module auth: src/auth/file_0.rs: 900 lines > 800 (+100)".to_string()),
-        "{failures:?}"
-    );
-    let failures = measured.verdict(&measured, Some(&record.totals()));
-    assert!(
-        failures
-            .contains(&"recorded baseline: src/auth/file_0.rs: 900 lines > 800 (+100)".to_string()),
-        "{failures:?}"
-    );
-    // A file recorded above its measured lines is refused as room.
-    let mut shorter = measured.clone();
-    shorter.module("auth").files_over_800[0].lines = 899;
     assert_eq!(
-        shorter.verdict(&measured, None),
+        measured.verdict(&record, None),
+        ["module auth: files_over_800: 1 > 0 (+1)"]
+    );
+    assert_eq!(
+        measured.verdict(&measured, Some(&record.totals())),
+        ["recorded baseline: files_over_800: 1 > 0 (+1)"]
+    );
+    let mut details = crate::details::Details::default();
+    details.files_over_800.push(LargeFile {
+        path: "src/auth/file_0.rs".into(),
+        lines: 900,
+    });
+    assert_eq!(
+        details.hard_limit_failures(&measured.totals().metrics),
         [
-            "module auth: src/auth/file_0.rs: the record 900 lines stands above the measured \
-             899 (-1); lower the record to what the tree measures"
+            "files_over_800: 1 > 0 (+1); a hard limit, which no record can raise",
+            "files_over_800: src/auth/file_0.rs: 900 lines > 800",
         ]
     );
 }
@@ -234,21 +226,81 @@ fn the_totals_sum_the_modules_and_add_the_cross_module_part() {
 }
 
 #[test]
-fn a_module_file_that_names_another_module_or_holds_its_file_is_refused() -> crate::Result<()> {
+fn a_module_file_that_names_another_module_or_another_schema_is_refused() -> crate::Result<()> {
     let record = one_counter("auth", 0, 1);
     record.validate()?;
     let mut renamed = record.clone();
     renamed.module("auth").module = "wallet".into();
     assert!(renamed.validate().is_err());
-    let mut foreign = record.clone();
-    foreign.module("auth").files_over_800[0].path = "src/wallet/file_0.rs".into();
-    assert!(foreign.validate().is_err());
-    let mut uncounted = record.clone();
-    uncounted.module("auth").metrics.files_over_800 = 2;
-    assert!(uncounted.validate().is_err());
-    let mut schema = record.clone();
-    schema.tree.schema = 1;
-    assert!(schema.validate().is_err());
+    assert!(renamed.validate_at_line().is_err());
+    for old in [1, 2, 4] {
+        let mut schema = record.clone();
+        schema.tree.schema = old;
+        assert!(schema.validate().is_err(), "schema {old}");
+    }
+    Ok(())
+}
+
+/// The bytes of a record of schema 2: the tree file, and the module `auth` holding `counted`
+/// files over 800 lines in its counter and `files` in its inventory.
+fn schema_2(counted: usize, files: &serde_json::Value) -> (Vec<u8>, Vec<(String, Vec<u8>)>) {
+    let mut tree = serde_json::to_value(TreeRecord::default()).unwrap_or_default();
+    tree["schema"] = serde_json::json!(2);
+    let metrics = Metrics {
+        files_over_800: counted,
+        ..Metrics::default()
+    };
+    let module = serde_json::json!({
+        "module": "auth",
+        "metrics": serde_json::to_value(metrics).unwrap_or_default(),
+        "files_over_800": files,
+    });
+    (
+        tree.to_string().into_bytes(),
+        vec![("auth.json".into(), module.to_string().into_bytes())],
+    )
+}
+
+/// A record of schema 2 is read at the line, its inventory found well formed and set aside;
+/// never as the record of today, and an inventory out of its rule is refused as before.
+#[test]
+fn a_record_of_schema_2_is_read_at_the_line_with_its_inventory_set_aside() -> crate::Result<()> {
+    let big = serde_json::json!([{"path": "src/auth/big.rs", "lines": 900}]);
+    let (tree, modules) = schema_2(1, &big);
+    let read = Record::from_contents(&tree, modules)?;
+    read.validate_at_line()?;
+    assert!(read.validate().is_err(), "schema 2 read as today's record");
+    assert_eq!(read.totals().metrics.files_over_800, 1);
+    let words = |counted, files: serde_json::Value| {
+        let (tree, modules) = schema_2(counted, &files);
+        Record::from_contents(&tree, modules)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        words(2, big.clone()),
+        "modules/auth.json: invalid oversized-file inventory"
+    );
+    assert_eq!(
+        words(
+            1,
+            serde_json::json!([{"path": "src/auth/big.rs", "lines": 800}])
+        ),
+        "modules/auth.json: invalid oversized-file inventory"
+    );
+    assert_eq!(
+        words(
+            1,
+            serde_json::json!([{"path": "src/wallet/big.rs", "lines": 900}])
+        ),
+        "modules/auth.json: src/wallet/big.rs is no file of the module auth"
+    );
+    // A module file of today carries no inventory.
+    let mut today = serde_json::to_value(TreeRecord::default())?;
+    today["schema"] = serde_json::json!(3);
+    let (_, modules) = schema_2(0, &serde_json::json!([]));
+    assert!(Record::from_contents(today.to_string().as_bytes(), modules).is_err());
     Ok(())
 }
 
