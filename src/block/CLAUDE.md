@@ -18,3 +18,7 @@ Reference: the BSV node, not the TypeScript SDK (which has no block module): bit
 ## wasm32
 
 8. `block` builds alone on `wasm32-unknown-unknown` with warnings denied, so anything added to `primitives` for this module is used here, and anything needed only under a sibling feature is gated on it. No time, no threads, no new dependency (`tests/arch_wasm32_consumer_cells.rs`, and the Clippy step of `ci.yml` runs `block` alone with `-D warnings`).
+
+## Panics
+
+9. No index or slice that can panic. Every library file carries `#![cfg_attr(not(test), deny(clippy::indexing_slicing))]` after its docs; a position is read through `get` or a slice pattern, with no allowance of the lint (`tests/arch_indexing_denied_every_file_1335.rs`).

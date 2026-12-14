@@ -28,11 +28,8 @@ const DENY: &str = "#![cfg_attr(not(test), deny(clippy::indexing_slicing))]";
 
 /// The library files that do not carry the attribute yet, relative to
 /// `src/transaction/`, each with its reason. The list only shrinks: a file
-/// leaves it in the change that denies the lint in it.
-const WAITING: &[(&str, &str)] = &[(
-    "beef_stream/index.rs",
-    "the streaming fold's indexes wait on the cut of its long functions (#1320)",
-)];
+/// leaves it in the change that denies the lint in it, and none waits now.
+const WAITING: &[(&str, &str)] = &[];
 
 /// The library files whose first item is public, which carry no attribute of
 /// their own: `docs/public-surface.txt`'s writer reads a file's inner

@@ -2,6 +2,8 @@
 //! `src/block_index.h:349,663-664`, through bsv-script-lean@50d437b
 //! `lean/BsvChain/Header.lean:100-108` (#64).
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use super::CompactTarget;
 use crate::primitives::U256;
 use crate::Result;

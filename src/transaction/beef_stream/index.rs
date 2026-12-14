@@ -1,5 +1,7 @@
 //! `impl BeefIndex`: the constructors, the sizes and the folds, moved unchanged from `beef_stream.rs` (#1187).
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use crate::primitives::{saturating_usize, SeededHashMap, SeededHashSet};
 use crate::transaction::proof_ambiguity::{
     classify_proof_claim, is_ambiguous_merkle_leaf, ProofClaim,
@@ -418,7 +420,8 @@ impl BeefIndex {
         } else {
             Box::default()
         };
-        let (outputs, coinbase_height) = self.retained_of(txid, bump_index, coinbase, body, seen);
+        let (outputs, coinbase_height) =
+            self.retained_of(offset, txid, bump_index, coinbase, body, seen)?;
         let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
         self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside);
         self.note_raw(
@@ -434,18 +437,19 @@ impl BeefIndex {
     /// The outputs kept for the spends of later transactions, when spends are
     /// checked and the transaction was not read before, and a proven
     /// coinbase's height.
-    #[allow(
-        clippy::indexing_slicing,
-        reason = "a proven entry's index was held below the BUMP count when its claim was read (#1320)"
-    )]
+    ///
+    /// A proven entry's BUMP index was held below the BUMP count when its claim
+    /// was read ([`proven_claim`](Self::proven_claim)); one the table does not
+    /// hold is refused as that read refuses it.
     fn retained_of<T: TxFields>(
         &self,
+        offset: u64,
         txid: &Hash32,
         bump_index: Option<u64>,
         coinbase: bool,
         body: &T,
         seen: bool,
-    ) -> (RetainedOutputs, Option<u64>) {
+    ) -> Result<(RetainedOutputs, Option<u64>), Stop> {
         let keep = |vout: usize| match &self.wanted {
             Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
             None => true,
@@ -465,12 +469,16 @@ impl BeefIndex {
                     .collect::<Box<[_]>>()
             })
             .filter(|outputs| outputs.iter().any(Option::is_some));
-        let coinbase_height = if coinbase {
-            bump_index.map(|index| self.bumps[saturating_usize(index)].0)
-        } else {
-            None
+        let coinbase_height = match bump_index {
+            Some(index) if coinbase => match self.bumps.get(saturating_usize(index)) {
+                Some(bump) => Some(bump.0),
+                None => {
+                    return Err(Refusal::new(offset, Reason::BumpIndexNamesNoBump { index }).into())
+                }
+            },
+            _ => None,
         };
-        (outputs, coinbase_height)
+        Ok((outputs, coinbase_height))
     }
 
     /// Whether the entry's proof is set aside and whether its txid is new to
@@ -677,10 +685,6 @@ impl BeefIndex {
     /// no raw transaction of the index, then `Reason::UnrelatedTransaction`
     /// at the offset of the earliest entry, by the trie order, the walk from
     /// the subject does not reach.
-    #[allow(
-        clippy::indexing_slicing,
-        reason = "`atomic_unreached` answers a txid it took from this table's keys, and nothing removes an entry before the read"
-    )]
     pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
         if let Some((at, txid)) = self.deferred.unresolved(|t| self.txs.contains_key(t)) {
             return Err(Refusal::new(at, Reason::InputNamesNoElement { txid }));
@@ -691,10 +695,11 @@ impl BeefIndex {
         let unreached = atomic_unreached(subject, &mut self.txs)
             .map_err(|_| Refusal::new(subject_at, Reason::SubjectMissing { subject: *subject }))?;
         if let Some(txid) = unreached {
-            return Err(Refusal::new(
-                self.txs[&txid].at,
-                Reason::UnrelatedTransaction { txid },
-            ));
+            // `atomic_unreached` answers a txid it took from this table's
+            // keys, and nothing removes an entry before this read, so the
+            // subject's offset stands for an entry the table no longer holds.
+            let at = self.txs.get(&txid).map_or(subject_at, |entry| entry.at);
+            return Err(Refusal::new(at, Reason::UnrelatedTransaction { txid }));
         }
         // The pass over the table and the walk's fuel three times (one per
         // entry, one per edge, two for the subject).
@@ -712,10 +717,6 @@ impl Default for BeefIndex {
 
 /// The P2SH output rule of an unproven transaction: an output of the P2SH
 /// form is refused from the Genesis height on.
-#[allow(
-    clippy::indexing_slicing,
-    reason = "the three positions are below the length 23 the same condition reads before them (#1320)"
-)]
 fn refuse_p2sh_output<T: TxFields>(
     txid: &Hash32,
     body: &T,
@@ -737,7 +738,7 @@ fn refuse_p2sh_output<T: TxFields>(
     if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
         for vout in 0..body.output_count() {
             let (at, _, script) = body.output(vout);
-            if script.len() == 23 && script[0] == 0xa9 && script[1] == 0x14 && script[22] == 0x87 {
+            if matches!(script, [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20) {
                 return Err(Stop::Spend {
                     offset: at,
                     txid: *txid,

@@ -1,6 +1,8 @@
 //! List roots: bitcoin-sv@6504a3af `src/consensus/merkle.cpp:247-282,312-319`,
 //! through bsv-script-lean@50d437b `lean/BsvChain/Merkle.lean:19-52` (#63, #65).
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use crate::primitives::{sha256d, Hash32};
 
 /// A list root and the equal-sibling indication.
@@ -45,25 +47,24 @@ pub fn merkle_root(leaves: &[Hash32]) -> MerkleRoot {
 }
 
 fn reduce(mut level: Vec<Hash32>) -> MerkleRoot {
-    if level.is_empty() {
-        return MerkleRoot {
-            root: [0; 32],
-            mutated: false,
-        };
-    }
     let mut mutated = false;
     while level.len() > 1 {
-        let width = level.len();
-        for i in 0..width.div_ceil(2) {
-            let left = level[2 * i];
-            let right = level.get(2 * i + 1).copied().unwrap_or(left);
-            mutated |= 2 * i + 1 < width && left == right;
-            level[i] = merkle_parent(&left, &right);
+        // The parent of the pair at `2 * i` is written at `i`, a position at
+        // or below the pair's, so no pair is overwritten before it is read.
+        let mut i = 0;
+        while let Some(&left) = level.get(2 * i) {
+            let right = level.get(2 * i + 1).copied();
+            mutated |= right == Some(left);
+            let parent = merkle_parent(&left, &right.unwrap_or(left));
+            if let Some(slot) = level.get_mut(i) {
+                *slot = parent;
+            }
+            i += 1;
         }
-        level.truncate(width.div_ceil(2));
+        level.truncate(i);
     }
     MerkleRoot {
-        root: level[0],
+        root: level.first().copied().unwrap_or([0; 32]),
         mutated,
     }
 }

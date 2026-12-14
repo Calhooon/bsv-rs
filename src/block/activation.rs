@@ -1,5 +1,7 @@
 //! Network names and checked script activation overrides.
 
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use std::fmt;
 
 use super::ChainParams;
