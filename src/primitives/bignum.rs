@@ -511,3 +511,7 @@ mod base_tests;
 #[cfg(test)]
 #[path = "bignum_extended_tests.rs"]
 mod extended_tests;
+
+#[cfg(test)]
+#[path = "bignum_modular_tests.rs"]
+mod modular_tests;

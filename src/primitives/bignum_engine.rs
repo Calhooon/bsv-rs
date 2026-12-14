@@ -170,8 +170,8 @@ pub(crate) fn sub(a: &E, b: &E) -> E {
     a - b
 }
 
-/// `a + b`, `a`'s buffer taken for the sum (the sign corrections of
-/// `mod_inverse` and `mod_pow`).
+/// `a + b`, `a`'s buffer taken for the sum (the sign correction of
+/// `mod_inverse`).
 #[inline]
 pub(crate) fn add_owned(a: E, b: &E) -> E {
     a + b
