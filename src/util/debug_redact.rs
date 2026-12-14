@@ -127,6 +127,82 @@ impl Debug for OptionUrl<'_> {
     }
 }
 
+/// A byte payload for `Debug`: its length alone as `<N bytes>`, never its
+/// bytes. The caller's cryptographic content (a `plaintext`, a `ciphertext`,
+/// the `data` of an HMAC or a signature) prints its size and nothing of
+/// itself.
+#[allow(dead_code)] // the content types that use it are gated on `wallet`
+pub(crate) struct Bytes<'a>(pub(crate) &'a [u8]);
+
+impl Debug for Bytes<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        write!(f, "<{} bytes>", self.0.len())
+    }
+}
+
+/// An optional byte payload for `Debug`: `None`, or `Some(<N bytes>)` for a
+/// value present, as the derive would shape the `Option`.
+#[allow(dead_code)] // the content types that use it are gated on `wallet`
+pub(crate) struct OptBytes<'a>(pub(crate) &'a Option<Vec<u8>>);
+
+impl Debug for OptBytes<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self.0 {
+            Some(bytes) => f.debug_tuple("Some").field(&Bytes(bytes)).finish(),
+            None => f.write_str("None"),
+        }
+    }
+}
+
+/// A map of named content for `Debug`: every key printed, every value
+/// `<redacted>`, as `{name: <redacted>, ..}`. A certificate's decrypted
+/// fields print their names (public on the certificate) and nothing of their
+/// values. Generic over the map so `util` names no feature-gated map type.
+#[allow(dead_code)] // the content types that use it are gated on `wallet`
+pub(crate) struct RedactedMap<'a, M>(pub(crate) &'a M);
+
+impl<'a, M> Debug for RedactedMap<'a, M>
+where
+    &'a M: IntoIterator<Item = (&'a String, &'a String)>,
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        let mut shown = f.debug_map();
+        for (name, _) in self.0 {
+            shown.key(name).value(&Redacted);
+        }
+        shown.finish()
+    }
+}
+
+/// An optional map of named content for `Debug`: `None`, or `Some({name:
+/// <redacted>, ..})` for a value present, as the derive would shape the
+/// `Option`. A certificate's optional decrypted fields print through one
+/// whole call, every name shown and every value `<redacted>`.
+#[allow(dead_code)] // the content types that use it are gated on `wallet`
+pub(crate) struct OptionRedactedMap<'a, M>(pub(crate) &'a Option<M>);
+
+impl<'a, M> Debug for OptionRedactedMap<'a, M>
+where
+    RedactedMap<'a, M>: Debug,
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self.0 {
+            Some(map) => f.debug_tuple("Some").field(&RedactedMap(map)).finish(),
+            None => f.write_str("None"),
+        }
+    }
+}
+
+/// A value whose `Debug` is `<redacted>` and nothing else.
+#[allow(dead_code)] // the content types that use it are gated on `wallet`
+struct Redacted;
+
+impl Debug for Redacted {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        f.write_str("<redacted>")
+    }
+}
+
 /// `scheme://[<redacted>@]host[:port][path][?<redacted>][#<redacted>]`, or
 /// `None` for text that is not such a URL. Never fails, never panics.
 fn redacted_url(text: &str) -> Option<String> {
@@ -304,6 +380,49 @@ mod tests {
             format!("{:?}", OptionUrl(&Some("https://u@h.invalid/".into()))),
             "Some(\"https://<redacted>@h.invalid/\")"
         );
+    }
+
+    #[test]
+    fn a_byte_payload_prints_its_length_and_nothing_of_itself() {
+        assert_eq!(format!("{:?}", Bytes(b"")), "<0 bytes>");
+        assert_eq!(format!("{:?}", Bytes(b"PLAINTEXT_SECRET")), "<16 bytes>");
+        assert!(!format!("{:?}", Bytes(b"PLAINTEXT_SECRET")).contains("PLAINTEXT"));
+    }
+
+    #[test]
+    fn an_optional_byte_payload_prints_as_the_derive_would_shape_it() {
+        assert_eq!(format!("{:?}", OptBytes(&None)), "None");
+        assert_eq!(
+            format!("{:?}", OptBytes(&Some(b"abcd".to_vec()))),
+            "Some(<4 bytes>)"
+        );
+        assert!(!format!("{:?}", OptBytes(&Some(b"SECRET".to_vec()))).contains("SECRET"));
+    }
+
+    #[test]
+    fn a_content_map_prints_its_names_and_redacts_its_values() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("name".to_owned(), "PLAINTEXT_NAME".to_owned());
+        map.insert("email".to_owned(), "PLAINTEXT_EMAIL".to_owned());
+        let printed = format!("{:?}", RedactedMap(&map));
+        assert_eq!(printed, "{\"email\": <redacted>, \"name\": <redacted>}");
+        assert!(!printed.contains("PLAINTEXT"));
+    }
+
+    #[test]
+    fn an_optional_content_map_prints_as_the_derive_would_shape_it() {
+        assert_eq!(
+            format!(
+                "{:?}",
+                OptionRedactedMap::<std::collections::BTreeMap<String, String>>(&None)
+            ),
+            "None"
+        );
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("name".to_owned(), "PLAINTEXT_NAME".to_owned());
+        let printed = format!("{:?}", OptionRedactedMap(&Some(map)));
+        assert_eq!(printed, "Some({\"name\": <redacted>})");
+        assert!(!printed.contains("PLAINTEXT"));
     }
 
     #[test]

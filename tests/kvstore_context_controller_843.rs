@@ -25,7 +25,10 @@ use bsv_rs::transaction::{Transaction, TransactionOutput};
 use bsv_rs::wallet::{
     Counterparty, CreateSignatureArgs, KeyDeriverApi, ProtoWallet, Protocol, SecurityLevel,
 };
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// The reference's own test's other controller.
 fn other_controller() -> String {
@@ -134,7 +137,7 @@ fn a_context_reads_its_own_controllers_token_alone_843() {
         ),
         ("k1", "kvstore", "02AB")
     );
-    assert_eq!(ctx.cache_key(), "kvstore:k1:02ab");
+    assert_eq!(ctx.cache_key(), "7:kvstore2:k14:02ab");
     assert_ne!(
         context("k1", "kvstore", &ours).cache_key(),
         context("k1", "kvstore", &theirs).cache_key()
@@ -145,4 +148,89 @@ fn a_context_reads_its_own_controllers_token_alone_843() {
         KVStoreInterpreter::interpret_script(&script, None).map(|entry| entry.value),
         Some("v".to_string())
     );
+}
+
+#[test]
+fn two_distinct_contexts_do_not_share_one_cache_key_1669() {
+    // The cache key holds each member whole: two contexts whose members differ
+    // produce two keys, so one entry's history cannot be read for another. The
+    // key is composed as the reference composes its history key, each part
+    // written as its length, a colon, then the part (`Historian.ts:239` and the
+    // string branch of `stableContextKey`, `:76`, at `ts-stack@edf6e03`), so a
+    // member that carries the colon still cannot shift into a neighbour.
+    let a = KVStoreContext::new("user", "app:storage", "02ab");
+    let b = KVStoreContext::new("storage:user", "app", "02ab");
+    assert_ne!(a.protocol_id, b.protocol_id);
+    assert_ne!(a.key, b.key);
+    assert_ne!(a.cache_key(), b.cache_key());
+
+    // The controller still decides, read in lower case either way.
+    let upper = KVStoreContext::new("k1", "kvstore", "02AB");
+    let lower = KVStoreContext::new("k1", "kvstore", "02ab");
+    assert_eq!(upper.cache_key(), lower.cache_key());
+    let other = KVStoreContext::new("k1", "kvstore", "03ab");
+    assert_ne!(upper.cache_key(), other.cache_key());
+}
+
+/// Reads the cache key's composition back, sharing no code with
+/// [`KVStoreContext::cache_key`]: a decimal byte length, a colon, then that many
+/// bytes, three times, and nothing left over.
+fn decode_three_parts(key: &str) -> Option<[String; 3]> {
+    let mut rest: &[u8] = key.as_bytes();
+    let mut parts: Vec<String> = Vec::with_capacity(3);
+    for _ in 0..3 {
+        let colon = rest.iter().position(|&b| b == b':')?;
+        let (digits, after_colon) = rest.split_at(colon);
+        let len: usize = std::str::from_utf8(digits).ok()?.parse().ok()?;
+        let body = after_colon.get(1..)?;
+        if body.len() < len {
+            return None;
+        }
+        let (part, tail) = body.split_at(len);
+        parts.push(String::from_utf8(part.to_vec()).ok()?);
+        rest = tail;
+    }
+    if rest.is_empty() {
+        parts.try_into().ok()
+    } else {
+        None
+    }
+}
+
+#[test]
+fn the_cache_key_reads_back_to_its_members_1669() {
+    // Draw contexts whose members carry the colon, a space and digits (the
+    // length prefix's own alphabet), then read each key back with a reader that
+    // shares no code with the writer: it recovers the three members every time,
+    // so two members can never be read as one. The controller comes back in
+    // lower case, as the match reads it.
+    let mut rng = StdRng::seed_from_u64(0x7999_1669_1669_1669);
+    let alphabet = b"ab:019 A";
+    let draw = |rng: &mut StdRng| -> String {
+        let n = rng.random_range(0..=6);
+        (0..n)
+            .map(|_| *alphabet.get(rng.random_range(0..alphabet.len())).unwrap() as char)
+            .collect()
+    };
+    let mut by_key: HashMap<String, (String, String, String)> = HashMap::new();
+    for _ in 0..50_000 {
+        let key = draw(&mut rng);
+        let protocol_id = draw(&mut rng);
+        let controller = draw(&mut rng);
+        let cache_key = KVStoreContext::new(&key, &protocol_id, &controller).cache_key();
+        let members = [
+            protocol_id.clone(),
+            key.clone(),
+            controller.to_ascii_lowercase(),
+        ];
+        assert_eq!(decode_three_parts(&cache_key).as_ref(), Some(&members));
+        // Distinct members never share a key; equal keys name equal members.
+        let normalized = (protocol_id, key, controller.to_ascii_lowercase());
+        if let Some(previous) = by_key.insert(cache_key.clone(), normalized.clone()) {
+            assert_eq!(
+                previous, normalized,
+                "two contexts shared one key: {cache_key}"
+            );
+        }
+    }
 }

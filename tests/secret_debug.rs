@@ -1025,3 +1025,83 @@ fn a_handed_back_payment_prints_no_header_1060() {
         assert_eq!(shown.matches("<redacted>").count(), 1, "{shown}");
     }
 }
+
+/// The wallet's key-related content prints its length, never its bytes
+/// (#1669): the six key-argument types' `plaintext`, `ciphertext` and `data`,
+/// and the two single-field results, print `<N bytes>`, so a `{:?}` in a log
+/// line or a panic never writes the caller's cryptographic content. The
+/// `Default` fills the rest; the content is a run of one distinctive byte,
+/// absent from every form.
+#[test]
+fn the_wallet_key_content_prints_lengths_not_bytes_1669() {
+    use bsv_rs::wallet::{
+        CreateHmacArgs, CreateSignatureArgs, DecryptArgs, DecryptResult, EncryptArgs,
+        EncryptResult, VerifyHmacArgs, VerifySignatureArgs,
+    };
+    // Twenty bytes of `0xDE`; its decimal form `222` must appear in no `Debug`.
+    let content = vec![0xDEu8; 20];
+    let sentinel = "222";
+    let shapes: Vec<(&str, [String; 2])> = vec![
+        (
+            "EncryptArgs.plaintext",
+            both(&EncryptArgs {
+                plaintext: content.clone(),
+                ..Default::default()
+            }),
+        ),
+        (
+            "DecryptArgs.ciphertext",
+            both(&DecryptArgs {
+                ciphertext: content.clone(),
+                ..Default::default()
+            }),
+        ),
+        (
+            "CreateHmacArgs.data",
+            both(&CreateHmacArgs {
+                data: content.clone(),
+                ..Default::default()
+            }),
+        ),
+        (
+            "VerifyHmacArgs.data",
+            both(&VerifyHmacArgs {
+                data: content.clone(),
+                ..Default::default()
+            }),
+        ),
+        (
+            "CreateSignatureArgs.data",
+            both(&CreateSignatureArgs {
+                data: Some(content.clone()),
+                ..Default::default()
+            }),
+        ),
+        (
+            "VerifySignatureArgs.data",
+            both(&VerifySignatureArgs {
+                data: Some(content.clone()),
+                ..Default::default()
+            }),
+        ),
+        (
+            "EncryptResult.ciphertext",
+            both(&EncryptResult {
+                ciphertext: content.clone(),
+            }),
+        ),
+        (
+            "DecryptResult.plaintext",
+            both(&DecryptResult { plaintext: content }),
+        ),
+    ];
+    for (label, outputs) in &shapes {
+        for shown in outputs {
+            assert!(shown.contains("<20 bytes>"), "{label}: no length: {shown}");
+            assert!(
+                !shown.contains(sentinel),
+                "{label}: content leaked: {shown}"
+            );
+        }
+    }
+}

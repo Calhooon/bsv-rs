@@ -215,7 +215,7 @@ pub struct IdentityCertifier {
 }
 
 /// An identity certificate with certifier information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityCertificate {
     /// The base certificate; its fields flat on the entry in JSON (#105).
@@ -228,6 +228,22 @@ pub struct IdentityCertificate {
     pub publicly_revealed_keyring: crate::primitives::SeededIndexMap<String, String>,
     /// Decrypted field values; an empty map when none.
     pub decrypted_fields: crate::primitives::SeededIndexMap<String, String>,
+}
+
+// Hand-written so the decrypted field values print their names and never their
+// plaintext.
+impl std::fmt::Debug for IdentityCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentityCertificate")
+            .field("certificate", &self.certificate)
+            .field("certifier_info", &self.certifier_info)
+            .field("publicly_revealed_keyring", &self.publicly_revealed_keyring)
+            .field(
+                "decrypted_fields",
+                &crate::util::debug_redact::RedactedMap(&self.decrypted_fields),
+            )
+            .finish()
+    }
 }
 
 /// Arguments for discovering certificates by identity key.

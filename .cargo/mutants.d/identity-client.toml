@@ -4,7 +4,7 @@
 exclude_re = [
   # src/identity/client.rs:138:21, 139:21 and 140:21, `protocol_id`, `key_id` and
   # `counterparty` deleted from `get_identity_key`'s `GetPublicKeyArgs` (#705): each is written
-  # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:52-66),
+  # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:90-104),
   # so the request is the same value either way. Three independent reads accept it as equivalent.
   # cargo-mutants 27.1.0 does not apply `exclude_re` to a field deletion: it listed and ran
   # these three in the measuring run of 2026-12-03 (47105249331 at 83b68c4e, where they stood

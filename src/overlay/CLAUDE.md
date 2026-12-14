@@ -16,23 +16,28 @@
 5. A lookup limit reached is `OverlayResourceLimit`, and a decline is neutral for the host's
    reputation; held by `tests/lookup_limits_775.rs` and
    `tests/lookup_decline_neutral_merge_1606.rs`.
+6. A discovery holds its service only while it leads, freed by a guard that removes its own
+   registration when it is dropped, so a dropped leader leaves no waiter waiting and a later
+   query for that service leads afresh; a completed discovery sends its result to the waiters;
+   held by `tests/overlay_lookup_coalescing_cancel_1669.rs` and
+   `tests/arch_overlay_in_flight_guard_1669.rs`.
 
 ## Topic broadcast
 
-6. A topic is a canonical `tm_` name under one rule with the advertisement's name; held by
+7. A topic is a canonical `tm_` name under one rule with the advertisement's name; held by
    `tests/overlay_topic_names_1077.rs`.
-7. A STEAK the reference's `validateSTEAK` refuses fails its host; held by
+8. A STEAK the reference's `validateSTEAK` refuses fails its host; held by
    `tests/overlay_ship_steak_815.rs`.
-8. An acknowledgment list naming a topic outside the broadcast's refuses `new`, nothing sent;
+9. An acknowledgment list naming a topic outside the broadcast's refuses `new`, nothing sent;
    held by `tests/overlay_ship_requirements_tb.rs`.
-9. Off-chain values are an array of integers from 0 to 255, any other value failing the
-   broadcast; held by `tests/overlay_broadcast_off_chain_815.rs`.
+10. Off-chain values are an array of integers from 0 to 255, any other value failing the
+    broadcast; held by `tests/overlay_broadcast_off_chain_815.rs`.
 
 ## Faults and retries
 
-10. The HTTPS facilitators' faults of the way answer `Error::TransportFault` by the one
+11. The HTTPS facilitators' faults of the way answer `Error::TransportFault` by the one
     classifier; held by `tests/transport_fault_overlay_98.rs`.
-11. Only structured `WalletReviewActions` evidence qualifies for the shared double-spend retry,
+12. Only structured `WalletReviewActions` evidence qualifies for the shared double-spend retry,
     at most five attempts, each competing transaction acknowledged before another; held by
     `wallet_retry_tests.rs`.
 

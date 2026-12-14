@@ -25,6 +25,7 @@ use crate::error::{Error, Result};
 use crate::primitives::bsv::shamir::is_base58_field;
 use crate::primitives::encoding::{from_base58, to_base58};
 use crate::primitives::BigNumber;
+use subtle::ConstantTimeEq;
 
 /// The longest point text, in UTF-16 code units (`ts-stack@edf6e03`
 /// `Polynomial.ts:8`).
@@ -37,12 +38,49 @@ const MAX_POINT_STRING_LENGTH: usize = 129;
 /// Its `Debug` shows `x` (the share's index) and redacts `y` (the share's
 /// value); `Display` and [`to_point_string`](Self::to_point_string) are the
 /// explicit conversions to the share's text.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq)]
 pub struct PointInFiniteField {
     /// The x-coordinate of the point.
     pub x: BigNumber,
     /// The y-coordinate of the point.
     pub y: BigNumber,
+}
+
+impl PartialEq for PointInFiniteField {
+    /// Both coordinates carry a Shamir share's secret `y`, so the two points
+    /// are compared in constant time, as the crate's other comparisons of
+    /// secret values are. Each coordinate's sign byte and big-endian magnitude
+    /// are left-padded with leading zeros to the longer of the two magnitudes,
+    /// one common width, and the two encodings are compared through `ct_eq`, so
+    /// the comparison takes the same course for every pair of values. Two
+    /// points are equal exactly when both coordinates are, for every value the
+    /// fields hold, as the derived comparison held.
+    fn eq(&self, other: &Self) -> bool {
+        let encode = |negative: bool, magnitude: &[u8], width: usize| {
+            let mut bytes = Vec::with_capacity(1 + width);
+            bytes.push(u8::from(negative));
+            bytes.resize(1 + width - magnitude.len(), 0);
+            bytes.extend_from_slice(magnitude);
+            bytes
+        };
+        let x_self = self.x.to_bytes_be_min();
+        let x_other = other.x.to_bytes_be_min();
+        let x_width = x_self.len().max(x_other.len());
+        let y_self = self.y.to_bytes_be_min();
+        let y_other = other.y.to_bytes_be_min();
+        let y_width = y_self.len().max(y_other.len());
+        let x = encode(self.x.is_negative(), &x_self, x_width).ct_eq(&encode(
+            other.x.is_negative(),
+            &x_other,
+            x_width,
+        ));
+        let y = encode(self.y.is_negative(), &y_self, y_width).ct_eq(&encode(
+            other.y.is_negative(),
+            &y_other,
+            y_width,
+        ));
+        bool::from(x & y)
+    }
 }
 
 impl PointInFiniteField {
@@ -487,5 +525,106 @@ mod tests {
         // Evaluate at x=0 should give the same secret
         let y0 = poly.value_at(&BigNumber::zero());
         assert_eq!(y0, secret);
+    }
+
+    /// Coordinates spanning every byte length from empty (zero, length 0) to
+    /// past the field prime's 32 bytes, positive and negative, and values equal
+    /// up to a shorter one's low bytes and differing only above, so the
+    /// equality below is exercised over pairs of every magnitude length the
+    /// public fields can hold.
+    fn coordinate_samples() -> Vec<BigNumber> {
+        let p = BigNumber::secp256k1_prime();
+        let mut out = vec![
+            BigNumber::zero(),
+            BigNumber::one(),
+            BigNumber::from_i64(-1),
+            BigNumber::from_u64(2),
+            BigNumber::from_i64(-2),
+            p.clone(),
+            p.sub(&BigNumber::one()),
+            p.add(&BigNumber::one()),
+        ];
+        // Every magnitude byte length from 1 to 34, both signs (length 0 is
+        // zero, above), so a pair of any two lengths from 0 to 34 is compared.
+        for len in 1..=34usize {
+            let value = BigNumber::from_bytes_be(&vec![0xabu8; len]);
+            out.push(value.clone());
+            out.push(BigNumber::zero().sub(&value));
+        }
+        // Values equal up to the shorter's low byte and differing only above
+        // it (`0xab`, `0x01ab`, `0x0101ab`, ...), so a length difference is
+        // folded into the compared bytes, never an early exit.
+        let mut prefix = vec![0xabu8];
+        for _ in 0..34usize {
+            out.push(BigNumber::from_bytes_be(&prefix));
+            prefix.insert(0, 0x01);
+        }
+        out
+    }
+
+    #[test]
+    fn point_equality_matches_structural_equality_1669() {
+        let coords = coordinate_samples();
+        let anchor = BigNumber::from_u64(7);
+        let mut points = Vec::new();
+        for c in &coords {
+            points.push(PointInFiniteField {
+                x: c.clone(),
+                y: anchor.clone(),
+            });
+            points.push(PointInFiniteField {
+                x: anchor.clone(),
+                y: c.clone(),
+            });
+        }
+        let mut compared = 0usize;
+        let mut differing = 0usize;
+        for a in &points {
+            for b in &points {
+                // The derived structural equality is the comparison before this
+                // change; the hand-written `eq` answers it for every pair.
+                let structural = a.x == b.x && a.y == b.y;
+                if (*a == *b) != structural {
+                    differing += 1;
+                }
+                compared += 1;
+            }
+        }
+        assert!(compared > 0, "a run of zero comparisons proves nothing");
+        assert_eq!(differing, 0, "pairs {compared}; differing {differing}");
+        println!("pairs {compared}; differing {differing}");
+    }
+
+    #[test]
+    fn a_sign_difference_is_not_erased_1669() {
+        let negative = PointInFiniteField {
+            x: BigNumber::from_i64(-1),
+            y: BigNumber::one(),
+        };
+        let positive = PointInFiniteField {
+            x: BigNumber::one(),
+            y: BigNumber::one(),
+        };
+        assert_ne!(negative, positive);
+        assert_eq!(negative, negative.clone());
+    }
+
+    #[test]
+    fn a_coordinate_past_thirty_two_bytes_compares_without_aborting_1669() {
+        let wide = BigNumber::from_bytes_be(&[0x01u8; 33]);
+        let a = PointInFiniteField {
+            x: wide.clone(),
+            y: BigNumber::zero(),
+        };
+        let b = PointInFiniteField {
+            x: wide,
+            y: BigNumber::zero(),
+        };
+        assert_eq!(a, b);
+        let c = PointInFiniteField {
+            x: BigNumber::zero(),
+            y: BigNumber::zero(),
+        };
+        assert_ne!(a, c);
     }
 }

@@ -13,6 +13,7 @@ use crate::primitives::bsv::polynomial::PointInFiniteField;
 use crate::primitives::encoding::to_base58;
 use crate::primitives::hash::sha256;
 use crate::primitives::PrivateKey;
+use subtle::ConstantTimeEq;
 
 /// The most shares the legacy reader takes (the old writer's threshold
 /// bound; a holder needs only `threshold` of them).
@@ -144,7 +145,13 @@ pub fn recover_private_key_from_legacy_backup(shares: &[String]) -> Result<Priva
     };
     let failed = || crypto("Legacy integrity check failed");
     let key = interpolate(&points, threshold, words)?.ok_or_else(failed)?;
-    if legacy_integrity(&key) != integrity {
+    // The tag is derived from the recovered key, so it is compared in constant
+    // time, as the crate's other comparisons of secret values are. Both tags
+    // are 4 base58 characters here (`legacy_integrity` returns 4;
+    // `is_legacy_integrity` admitted `integrity`), so the comparison runs over
+    // equal-length byte strings.
+    let computed = legacy_integrity(&key);
+    if !bool::from(computed.as_bytes().ct_eq(integrity.as_bytes())) {
         return Err(failed());
     }
     Ok(key)

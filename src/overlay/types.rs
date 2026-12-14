@@ -357,7 +357,7 @@ pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct HostResponse {
     /// Host URL.
@@ -371,6 +371,19 @@ pub struct HostResponse {
 }
 
 crate::util::non_exhaustive::assert_no_drop!(HostResponse, bsv_rs::overlay::HostResponse);
+
+// Hand-written so the host URL prints with its user info, query and fragment
+// redacted.
+impl std::fmt::Debug for HostResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostResponse")
+            .field("host", &crate::util::debug_redact::Url(&self.host))
+            .field("success", &self.success)
+            .field("steak", &self.steak)
+            .field("error", &self.error)
+            .finish()
+    }
+}
 
 impl HostResponse {
     /// Create a successful response.

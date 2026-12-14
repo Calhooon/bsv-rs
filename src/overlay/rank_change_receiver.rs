@@ -26,7 +26,7 @@ use tokio::sync::broadcast::{
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct RankChangeEvent {
     /// The host whose rank changed.
@@ -40,6 +40,19 @@ pub struct RankChangeEvent {
 }
 
 crate::util::non_exhaustive::assert_no_drop!(RankChangeEvent, bsv_rs::overlay::RankChangeEvent);
+
+// Hand-written so the host URL prints with its user info, query and fragment
+// redacted.
+impl std::fmt::Debug for RankChangeEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RankChangeEvent")
+            .field("host", &crate::util::debug_redact::Url(&self.host))
+            .field("old_rank", &self.old_rank)
+            .field("new_rank", &self.new_rank)
+            .field("reason", &self.reason)
+            .finish()
+    }
+}
 
 impl RankChangeEvent {
     /// The change of `host`'s score from `old_rank` to `new_rank` for `reason`.

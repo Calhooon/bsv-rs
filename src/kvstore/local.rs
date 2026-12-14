@@ -30,9 +30,7 @@ use super::types::{
 };
 use lookup::LookupValueResult;
 
-use crate::primitives::SeededHashMap;
 use std::sync::Arc;
-use tokio::sync::Mutex;
 
 /// Private key-value store backed by wallet transactions.
 ///
@@ -56,8 +54,9 @@ pub struct LocalKVStore<W: WalletInterface + std::fmt::Debug> {
     wallet: W,
     config: KVStoreConfig,
     action_options: ActionOptions,
-    /// Mutex for atomic operations.
-    state: Arc<Mutex<LocalKVStoreState>>,
+    /// Serialises operations per key; releases on drop (see
+    /// [`super::key_lock::KeyLock`]).
+    key_lock: Arc<super::key_lock::KeyLock>,
 }
 
 impl<W: WalletInterface + std::fmt::Debug> std::fmt::Debug for LocalKVStore<W> {
@@ -67,12 +66,6 @@ impl<W: WalletInterface + std::fmt::Debug> std::fmt::Debug for LocalKVStore<W> {
             .field("config", &self.config)
             .finish_non_exhaustive()
     }
-}
-
-#[derive(Default)]
-struct LocalKVStoreState {
-    /// Lock queue for atomic key operations.
-    key_locks: SeededHashMap<String, Vec<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
@@ -100,7 +93,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
             wallet,
             config,
             action_options: ActionOptions::default(),
-            state: Arc::new(Mutex::new(LocalKVStoreState::default())),
+            key_lock: Arc::default(),
         })
     }
 
@@ -286,13 +279,12 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
             .as_ref()
             .unwrap_or(&self.config.protocol_id);
 
-        // Queue this operation atomically
-        self.acquire_key_lock(key).await;
-
+        // Serialise operations on this key. `lock` frees the key when it drops:
+        // here after the work, and on an unwind if this future is cancelled --
+        // which is the point, a cancelled operation must not wedge the key.
+        let lock = self.key_lock.acquire(key).await;
         let result = self.set_internal(key, value, protocol_id, &options).await;
-
-        self.release_key_lock(key).await;
-
+        drop(lock);
         result
     }
 
@@ -338,9 +330,12 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         }
 
         let options = options.unwrap_or_default();
-        self.acquire_key_lock(key).await;
+        // Serialise operations on this key. `lock` frees the key when it drops:
+        // here after the work, and on an unwind if this future is cancelled --
+        // which is the point, a cancelled operation must not wedge the key.
+        let lock = self.key_lock.acquire(key).await;
         let result = self.remove_internal(key, &options).await;
-        self.release_key_lock(key).await;
+        drop(lock);
         result
     }
 
@@ -601,30 +596,6 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
                 .map(|output| output.outpoint.clone()),
             "Previous key-value token",
         )
-    }
-
-    async fn acquire_key_lock(&self, key: &str) {
-        let mut state = self.state.lock().await;
-        if let Some(waiters) = state.key_locks.get_mut(key) {
-            // Create a oneshot channel and wait
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            waiters.push(tx);
-            drop(state);
-            let _ = rx.await;
-        } else {
-            state.key_locks.insert(key.to_string(), Vec::new());
-        }
-    }
-
-    async fn release_key_lock(&self, key: &str) {
-        let mut state = self.state.lock().await;
-        if let Some(queue) = state.key_locks.get_mut(key) {
-            if let Some(tx) = queue.pop() {
-                let _ = tx.send(());
-            } else {
-                state.key_locks.remove(key);
-            }
-        }
     }
 }
 

@@ -175,6 +175,15 @@ fn fields(tokens: &[arch_support::Token<'_>], open: usize) -> Vec<Field> {
     let mut at = open + 1;
     let mut position = 0;
     while at < close {
+        // Skip a `key_args!` content marker (`redact bytes` / `redact opt`, two
+        // bare idents before the field's `pub`).
+        if tokens[at].text == "redact"
+            && tokens
+                .get(at + 1)
+                .is_some_and(|t| matches!(t.text, "bytes" | "opt"))
+        {
+            at += 2;
+        }
         let public = visibility(tokens, &mut at);
         let name = if tuple {
             position.to_string()

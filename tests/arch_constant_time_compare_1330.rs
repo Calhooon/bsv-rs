@@ -9,7 +9,11 @@
 //! `src/totp/core.rs`, through its `constant_time_eq`), and the equality of a
 //! private key, a P-256 private key, a symmetric key and a shared secret (the
 //! `PartialEq` of `src/primitives/ec/private_key.rs`, `src/primitives/p256.rs`,
-//! `src/primitives/symmetric.rs` and `src/primitives/ec/shared_secret.rs`).
+//! `src/primitives/symmetric.rs` and `src/primitives/ec/shared_secret.rs`), the
+//! legacy Shamir backup reader's integrity tag
+//! (`recover_private_key_from_legacy_backup` of
+//! `src/primitives/bsv/shamir_legacy.rs`) and the finite-field point's
+//! coordinates (the `PartialEq` of `src/primitives/bsv/polynomial.rs`) (#1669).
 //! Each row of [`SITES`] names a file, a function and the names its secret
 //! values carry there; read from the source with the shared scanner
 //! (`tests/arch_support/mod.rs`, comments and literals no code), the rule is:
@@ -96,6 +100,18 @@ const SITES: &[(&str, &str, &[&str], &[&str])] = &[
     ),
     (
         "src/primitives/ec/shared_secret.rs",
+        "eq",
+        &["self", "other"],
+        &["ct_eq"],
+    ),
+    (
+        "src/primitives/bsv/shamir_legacy.rs",
+        "recover_private_key_from_legacy_backup",
+        &["computed"],
+        &["ct_eq"],
+    ),
+    (
+        "src/primitives/bsv/polynomial.rs",
         "eq",
         &["self", "other"],
         &["ct_eq"],
@@ -296,9 +312,94 @@ fn faults_of(text_of: &dyn Fn(&str) -> String) -> Vec<String> {
         .collect()
 }
 
+/// The point's `eq` compares its two coordinate encodings over one common
+/// width, so the comparison takes no course a length difference decides, which
+/// the scan above (a `ct_eq` on a secret value) cannot read: its body holds no
+/// `return` and no `?` before its result, no branch (`if`, `else`, `match`,
+/// `while`, `loop`) and no short-circuit (`&&`, `||`), computes for each
+/// coordinate the longer of its two magnitudes (`max`), and pads each to it
+/// (`resize(1 + width - magnitude.len(), ..)`) before `ct_eq`.
+fn point_equality_over_a_common_width(text: &str) -> Vec<String> {
+    let file = "src/primitives/bsv/polynomial.rs";
+    let tokens = code_tokens(text, false);
+    let body = match body(&tokens, file, "eq") {
+        Ok(body) => body,
+        Err(fault) => return vec![fault],
+    };
+    let mut faults = Vec::new();
+    if let Some(t) = body
+        .iter()
+        .find(|t| !t.literal && (t.text == "return" || t.text == "?"))
+    {
+        faults.push(format!(
+            "{file}:{}: `eq` reads `{}` before its result, a course a value decides",
+            t.line, t.text
+        ));
+    }
+    if let Some(t) = body
+        .iter()
+        .find(|t| !t.literal && matches!(t.text, "if" | "else" | "match" | "while" | "loop"))
+    {
+        faults.push(format!(
+            "{file}:{}: `eq` reads `{}`, a course a value decides",
+            t.line, t.text
+        ));
+    }
+    if let Some(pair) = body.windows(2).find(|w| {
+        !w[0].literal && !w[1].literal && w[0].text == w[1].text && matches!(w[0].text, "&" | "|")
+    }) {
+        faults.push(format!(
+            "{file}:{}: `eq` reads `{}{}`, a course a value decides",
+            pair[0].line, pair[0].text, pair[1].text
+        ));
+    }
+    let padding = [
+        "resize",
+        "(",
+        "1",
+        "+",
+        "width",
+        "-",
+        "magnitude",
+        ".",
+        "len",
+        "(",
+        ")",
+    ];
+    let pads = body.windows(padding.len()).any(|w| {
+        w.iter()
+            .zip(padding)
+            .all(|(t, text)| !t.literal && t.text == text)
+    });
+    if !pads {
+        faults.push(format!(
+            "{file}: `eq` pads no coordinate to the common width: `resize(1 + width - magnitude.len(), 0)` before its magnitude"
+        ));
+    }
+    // one common width for each of the two coordinates
+    let common_widths = body
+        .iter()
+        .enumerate()
+        .filter(|&(at, t)| {
+            !t.literal && t.text == "max" && body.get(at + 1).is_some_and(|n| n.text == "(")
+        })
+        .count();
+    if common_widths < 2 {
+        faults.push(format!(
+            "{file}: `eq` computes no common width (`max`) for each of its two coordinates' encodings: pad each to the longer of the two before `ct_eq`"
+        ));
+    }
+    faults
+}
+
 #[test]
 fn every_secret_comparison_is_constant_time_1330() {
-    let found = faults_of(&|file| arch_support::read(file));
+    let mut found = faults_of(&|file| arch_support::read(file));
+    // The point's equality additionally pads its two coordinate encodings to
+    // one common width before the constant-time comparison.
+    found.extend(point_equality_over_a_common_width(&arch_support::read(
+        "src/primitives/bsv/polynomial.rs",
+    )));
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
@@ -495,4 +596,54 @@ fn a_length_or_a_public_value_compared_by_value_is_no_fault_1330() {
         ),
         Vec::<String>::new()
     );
+}
+
+/// The faults of the point's `eq` with `from` replaced by `to`.
+fn point_planted(from: &str, to: &str) -> Vec<String> {
+    let text = arch_support::read("src/primitives/bsv/polynomial.rs");
+    let changed = text.replace(from, to);
+    assert_ne!(changed, text, "the plant `{from}` found nothing");
+    point_equality_over_a_common_width(&changed)
+}
+
+#[test]
+fn a_point_equality_whose_course_a_length_decides_is_refused_1669() {
+    let mut missed = Vec::new();
+    for (from, to, needle) in [
+        // the padding removed, the common width still computed
+        (
+            "bytes.resize(1 + width - magnitude.len(), 0);",
+            "bytes.resize(1 + 0 * width, 0);",
+            "pads no coordinate to the common width",
+        ),
+        // the comparison skipped when the lengths differ, by a branch
+        (
+            "        bool::from(x & y)\n",
+            "        if x_self.len() != x_other.len() {\n            false\n        } else {\n            bool::from(x & y)\n        }\n",
+            "reads `if`",
+        ),
+        (
+            "        bool::from(x & y)\n",
+            "        match x_self.len() == x_other.len() {\n            true => bool::from(x & y),\n            false => false,\n        }\n",
+            "reads `match`",
+        ),
+        // ... or by a short-circuit
+        (
+            "        bool::from(x & y)\n",
+            "        x_self.len() == x_other.len() && bool::from(x & y)\n",
+            "reads `&&`",
+        ),
+        // the common width gone
+        (
+            "let x_width = x_self.len().max(x_other.len());",
+            "let x_width = x_self.len();",
+            "computes no common width",
+        ),
+    ] {
+        let found = point_planted(from, to);
+        if !found.iter().any(|f| f.contains(needle)) {
+            missed.push(format!("`{to}`: `{needle}` not in {found:?}"));
+        }
+    }
+    assert!(missed.is_empty(), "{}", missed.join("\n"));
 }
