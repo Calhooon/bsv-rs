@@ -34,7 +34,11 @@ use std::time::Duration;
 /// so call sites that previously used `unwrap_or_default()` keep the same
 /// behavior).
 #[allow(dead_code)] // Not used by every feature combination.
-#[allow(clippy::cast_possible_truncation, reason = "Date millis fit u64")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Date millis fit u64: finite and non-negative, checked before the cast"
+)]
 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 pub(crate) fn duration_since_unix_epoch() -> Duration {
     let ms = js_sys::Date::now();

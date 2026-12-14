@@ -228,13 +228,13 @@ impl WireReader<'_> {
     pub(crate) fn read_action_satoshis(&mut self) -> Result<i64, Error> {
         const BOUND: i64 = 2_100_000_000_000_000;
         let raw = self.read_var_int()?;
-        let value = raw as i64;
+        let value = raw.cast_signed();
         if value >= 0 && raw > MAX_SAFE_INTEGER {
             return Err(refused(
                 "number too large to retain precision - use readVarIntBn",
             ));
         }
-        if value < -(MAX_SAFE_INTEGER as i64) {
+        if value < -MAX_SAFE_INTEGER.cast_signed() {
             return Err(refused("Number can only safely store up to 53 bits"));
         }
         if !(-BOUND..=BOUND).contains(&value) {

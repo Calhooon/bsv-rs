@@ -232,7 +232,9 @@ impl Transaction {
     /// Until #868 it divided by `log10(1)`, zero.
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "scaled float within u64 range"
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss,
+        reason = "scaled float within u64 range: the reference's arithmetic in a double, and the factor is in 0..=log10(2), so the floor is in 0..=max"
     )]
     fn benford_number(max: u64, digit: u8) -> u64 {
         let d: f64 = f64::from(digit);

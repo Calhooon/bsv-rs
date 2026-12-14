@@ -216,7 +216,11 @@ pub fn next_work_required<C: HeaderAncestry + ?Sized>(
 
 /// `GetNextEDAWorkRequired` (src/pow.cpp:22-93): the legacy retarget every
 /// interval, testnet's minimum-difficulty rule, and the emergency adjustment.
-#[allow(clippy::cast_possible_truncation, reason = "block height fits u32")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "block height fits u32: a positive multiple of a positive interval, at most `prev.height + 1`, less one interval is in 0..=u32::MAX"
+)]
 fn next_eda_work_required<C: HeaderAncestry + ?Sized>(
     params: &ChainParams,
     chain: &C,
@@ -283,7 +287,11 @@ fn next_eda_work_required<C: HeaderAncestry + ?Sized>(
 /// let prev = HeaderLink { height: 32255, time: 1262152739, bits: 0x1d00ffff };
 /// assert_eq!(calculate_next_work_required(&ChainParams::main(), prev, 1261130161), 0x1d00d86a);
 /// ```
-#[allow(clippy::cast_possible_truncation, reason = "clamped timespan fits u32")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped timespan fits u32: the timespan is clamped to timespan/4..=timespan*4, non-negative for a non-negative parameter, and narrowed as the node's `operator*=(uint32_t)` and `arith_uint256(uint64_t)` take it"
+)]
 #[must_use]
 pub fn calculate_next_work_required(
     params: &ChainParams,
@@ -334,7 +342,11 @@ fn suitable_block<C: HeaderAncestry + ?Sized>(
 }
 
 /// `ComputeTarget` (src/pow.cpp:177-208).
-#[allow(clippy::cast_possible_truncation, reason = "clamped spacing fits u32")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped spacing fits u32: the spacing and the span clamped to spacing*72..=spacing*288 are non-negative for a non-negative parameter, and narrowed as the node's `operator*=(uint32_t)` and `arith_uint256(uint64_t)` take them"
+)]
 fn compute_target<C: HeaderAncestry + ?Sized>(
     params: &ChainParams,
     chain: &C,

@@ -792,7 +792,7 @@ pub(crate) fn sighash_of(tx: &Transaction) -> crate::Result<Arc<TxSighashCache>>
         })
         .collect::<crate::Result<_>>()?;
     Ok(Arc::new(TxSighashCache::new(
-        tx.version() as i32,
+        tx.version().cast_signed(),
         inputs,
         outputs,
         tx.lock_time(),

@@ -276,7 +276,7 @@ fn shared_sighash(body: &impl TxFields) -> Arc<TxSighashCache> {
         })
         .collect();
     Arc::new(TxSighashCache::new(
-        body.version() as i32,
+        body.version().cast_signed(),
         inputs,
         outputs,
         body.lock_time(),

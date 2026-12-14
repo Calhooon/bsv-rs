@@ -128,7 +128,7 @@ impl HttpRequest {
 
         // Write method (varint length + string)
         let method_bytes = self.method.as_bytes();
-        payload.extend(write_varint(method_bytes.len() as i64));
+        payload.extend(write_varint(len_field(method_bytes.len())));
         payload.extend_from_slice(method_bytes);
 
         // Write path (varint length + string, or -1 if empty)
@@ -136,7 +136,7 @@ impl HttpRequest {
             payload.extend(write_varint(-1));
         } else {
             let path_bytes = self.path.as_bytes();
-            payload.extend(write_varint(path_bytes.len() as i64));
+            payload.extend(write_varint(len_field(path_bytes.len())));
             payload.extend_from_slice(path_bytes);
         }
 
@@ -145,26 +145,17 @@ impl HttpRequest {
             payload.extend(write_varint(-1));
         } else {
             let search_bytes = self.search.as_bytes();
-            payload.extend(write_varint(search_bytes.len() as i64));
+            payload.extend(write_varint(len_field(search_bytes.len())));
             payload.extend_from_slice(search_bytes);
         }
 
-        // Write headers (varint count, then pairs)
-        payload.extend(write_varint(self.headers.len() as i64));
-        for (key, value) in &self.headers {
-            let key_bytes = key.as_bytes();
-            payload.extend(write_varint(key_bytes.len() as i64));
-            payload.extend_from_slice(key_bytes);
-            let val_bytes = value.as_bytes();
-            payload.extend(write_varint(val_bytes.len() as i64));
-            payload.extend_from_slice(val_bytes);
-        }
+        write_headers(&mut payload, &self.headers);
 
         // Write body (varint length + bytes, or -1 if empty)
         if self.body.is_empty() {
             payload.extend(write_varint(-1));
         } else {
-            payload.extend(write_varint(self.body.len() as i64));
+            payload.extend(write_varint(len_field(self.body.len())));
             payload.extend_from_slice(&self.body);
         }
 
@@ -199,22 +190,13 @@ impl HttpResponse {
         // Write status (varint)
         payload.extend(write_varint(i64::from(self.status)));
 
-        // Write headers (varint count, then pairs)
-        payload.extend(write_varint(self.headers.len() as i64));
-        for (key, value) in &self.headers {
-            let key_bytes = key.as_bytes();
-            payload.extend(write_varint(key_bytes.len() as i64));
-            payload.extend_from_slice(key_bytes);
-            let val_bytes = value.as_bytes();
-            payload.extend(write_varint(val_bytes.len() as i64));
-            payload.extend_from_slice(val_bytes);
-        }
+        write_headers(&mut payload, &self.headers);
 
         // Write body (varint length + bytes, or -1 if empty)
         if self.body.is_empty() {
             payload.extend(write_varint(-1));
         } else {
-            payload.extend(write_varint(self.body.len() as i64));
+            payload.extend(write_varint(len_field(self.body.len())));
             payload.extend_from_slice(&self.body);
         }
 
@@ -572,11 +554,33 @@ fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
     }
 }
 
+/// Writes the headers a request's and a response's payloads share: a varint
+/// count, then each name and value with its varint length.
+fn write_headers(payload: &mut Vec<u8>, headers: &[(String, String)]) {
+    payload.extend(write_varint(len_field(headers.len())));
+    for (key, value) in headers {
+        let key_bytes = key.as_bytes();
+        payload.extend(write_varint(len_field(key_bytes.len())));
+        payload.extend_from_slice(key_bytes);
+        let val_bytes = value.as_bytes();
+        payload.extend(write_varint(len_field(val_bytes.len())));
+        payload.extend_from_slice(val_bytes);
+    }
+}
+
+/// A length or count as the varint writer's signed field: the length itself up to
+/// `i64::MAX`, else `i64::MAX` (no `str`, `Vec` or header slice is that long), and
+/// never the negative empty/missing form.
+fn len_field(len: usize) -> i64 {
+    i64::try_from(len).unwrap_or(i64::MAX)
+}
+
 /// Writes a value as a Bitcoin-style varint.
 /// Use value = -1 for "empty/missing" convention (writes 0xFF followed by 8 bytes of 0xFF).
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "writer narrows by chosen prefix"
+    clippy::cast_sign_loss,
+    reason = "writer narrows by chosen prefix: a negative value returns first, so each cast takes a non-negative value below its tier's bound"
 )]
 fn write_varint(value: i64) -> Vec<u8> {
     if value < 0 {

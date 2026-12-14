@@ -624,7 +624,11 @@ fn malformed(what: std::fmt::Arguments<'_>) -> Error {
 /// `Number.isInteger` from 0 to `0xffffffff` (`LookupResolver.ts:336-340`):
 /// an integral float such as `1.0` is an index, as `JSON.parse` reads it.
 #[cfg(feature = "http")]
-#[allow(clippy::cast_possible_truncation, reason = "output index fits u32")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "output index fits u32: an integral float in 0..=u32::MAX, checked before the cast"
+)]
 fn lookup_output_index(value: &serde_json::Value) -> Option<u32> {
     if let Some(n) = value.as_u64() {
         return u32::try_from(n).ok();
