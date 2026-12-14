@@ -28,7 +28,7 @@ fn test_protocol_from_tuple() {
 #[test]
 fn test_outpoint_parsing() {
     let txid_hex = "0000000000000000000000000000000000000000000000000000000000000001";
-    let outpoint_str = format!("{}.5", txid_hex);
+    let outpoint_str = format!("{txid_hex}.5");
 
     let outpoint = Outpoint::from_string(&outpoint_str).unwrap();
     assert_eq!(outpoint.vout, 5);
@@ -109,13 +109,11 @@ fn test_hex_bytes_serialization() {
     // Should contain hex string "76a914", not array [118, 169, 20]
     assert!(
         json.contains("\"76a914\""),
-        "Expected hex string in JSON: {}",
-        json
+        "Expected hex string in JSON: {json}"
     );
     assert!(
         !json.contains("[118"),
-        "Should not contain int array: {}",
-        json
+        "Should not contain int array: {json}"
     );
 
     // Test deserialization from hex string
@@ -128,7 +126,7 @@ fn test_hex_bytes_serialization() {
 fn test_hex_bytes_option_serialization() {
     // Test that Option<Vec<u8>> fields serialize as hex strings when present
     let txid_hex = "0000000000000000000000000000000000000000000000000000000000000001";
-    let outpoint = Outpoint::from_string(&format!("{}.0", txid_hex)).unwrap();
+    let outpoint = Outpoint::from_string(&format!("{txid_hex}.0")).unwrap();
 
     let input_with_script = CreateActionInput {
         outpoint: outpoint.clone(),
@@ -142,13 +140,11 @@ fn test_hex_bytes_option_serialization() {
     // Should contain hex string "483045", not array [72, 48, 69]
     assert!(
         json.contains("\"483045\""),
-        "Expected hex string in JSON: {}",
-        json
+        "Expected hex string in JSON: {json}"
     );
     assert!(
         !json.contains("[72"),
-        "Should not contain int array: {}",
-        json
+        "Should not contain int array: {json}"
     );
 
     // Test that None serializes correctly (field should be absent)
@@ -163,14 +159,12 @@ fn test_hex_bytes_option_serialization() {
     let json = serde_json::to_string(&input_without_script).unwrap();
     assert!(
         !json.contains("unlockingScript"),
-        "Field should be absent when None: {}",
-        json
+        "Field should be absent when None: {json}"
     );
 
     // Test deserialization from hex string
     let json_input = format!(
-        r#"{{"outpoint":"{}.0","inputDescription":"Test input description","unlockingScript":"483045"}}"#,
-        txid_hex
+        r#"{{"outpoint":"{txid_hex}.0","inputDescription":"Test input description","unlockingScript":"483045"}}"#
     );
     let parsed: CreateActionInput = serde_json::from_str(&json_input).unwrap();
     assert_eq!(parsed.unlocking_script, Some(vec![0x48, 0x30, 0x45]));

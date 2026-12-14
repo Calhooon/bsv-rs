@@ -25,7 +25,7 @@ struct Call {
     originator: Option<String>,
 }
 
-/// A ProtoWallet that records each call and may answer getPublicKey or
+/// A `ProtoWallet` that records each call and may answer getPublicKey or
 /// createSignature otherwise.
 struct Recording {
     inner: ProtoWallet,
@@ -245,11 +245,11 @@ async fn the_reference_refusals_are_this_doors_1069() {
         match name {
             "identity_key_refused" => {
                 wallet.identity_answer =
-                    Some(Err(Error::WalletError("Permission denied".to_string())))
+                    Some(Err(Error::WalletError("Permission denied".to_string())));
             }
             "anyone_signature_under_another_identity_key"
             | "designated_signature_under_another_identity_key" => {
-                wallet.identity_answer = Some(Ok(reported.clone()))
+                wallet.identity_answer = Some(Ok(reported.clone()));
             }
             "anyone_signature_malformed" => wallet.signature_answer = Some(vec![0x30, 0x01, 0x00]),
             "message_past_sixteen_mebibytes" => message = vec![0; 16 * 1024 * 1024 + 1],

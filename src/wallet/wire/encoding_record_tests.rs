@@ -244,7 +244,7 @@ mod tests {
             source_satoshis: 0,
             source_locking_script: None,
             unlocking_script: None,
-            input_description: "".to_string(),
+            input_description: String::new(),
             sequence_number: 0xffffffff,
         };
 
@@ -292,8 +292,8 @@ mod tests {
             custom_instructions: None,
             tags: vec![],
             output_index: 1,
-            output_description: "".to_string(),
-            basket: "".to_string(),
+            output_description: String::new(),
+            basket: String::new(),
         };
 
         let mut writer = WireWriter::new();
@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(read.locking_script, None);
         assert!(!read.spendable);
         assert_eq!(read.custom_instructions, None);
-        assert!(read.tags.is_empty());
+        assert_eq!(read.tags, [] as [String; 0]);
     }
 
     #[test]
@@ -335,7 +335,7 @@ mod tests {
                 tags: vec!["payment".to_string()],
                 output_index: 0,
                 output_description: "recipient output".to_string(),
-                basket: "".to_string(),
+                basket: String::new(),
             }]),
         };
 
@@ -504,7 +504,7 @@ mod tests {
         writer.write_string_array(&[]);
         let mut reader = WireReader::new(writer.as_bytes());
         let arr = reader.read_string_array().unwrap();
-        assert!(arr.is_empty());
+        assert_eq!(arr, [] as [String; 0]);
 
         // Empty string map
         let empty_map: SeededIndexMap<String, String> = SeededIndexMap::default();

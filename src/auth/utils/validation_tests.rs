@@ -134,7 +134,7 @@ mod tests {
         let subject = PrivateKey::random().public_key();
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
-        cert.fields.insert("".to_string(), "AQID".to_string());
+        cert.fields.insert(String::new(), "AQID".to_string());
 
         let result = validate_certificate_encoding(&cert);
         assert!(matches!(result, Err(Error::CertificateValidationError(_))));
@@ -364,7 +364,7 @@ mod tests {
 
         let mut req = RequestedCertificateSet::new();
         req.add_certifier(certifier.public_key().to_hex());
-        req.add_type(type_b64, vec!["".to_string()]);
+        req.add_type(type_b64, vec![String::new()]);
 
         let result = validate_requested_certificate_set(&req);
         assert!(matches!(result, Err(Error::CertificateValidationError(_))));
@@ -391,7 +391,7 @@ mod tests {
 
         let mut req = RequestedCertificateSet::new();
         req.add_certifier(certifier.public_key().to_hex());
-        req.add_type("".to_string(), vec!["name".to_string()]);
+        req.add_type(String::new(), vec!["name".to_string()]);
 
         let result = validate_requested_certificate_set(&req);
         assert!(matches!(result, Err(Error::CertificateValidationError(_))));

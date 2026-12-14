@@ -523,8 +523,7 @@ mod tests {
                 let recipient_pubkey_hex = hex::encode(recipient.public_key().to_compressed());
                 assert!(
                     msg.contains(&recipient_pubkey_hex),
-                    "Error should contain recipient pubkey: {}",
-                    msg
+                    "Error should contain recipient pubkey: {msg}"
                 );
             }
             _ => panic!("Expected MessageError"),

@@ -42,7 +42,7 @@ fn rebuilt(name: &str) -> (build::Built, sdk::transaction::Beef, serde_json::Val
     );
     let txids = &build::vector()["txids"][name];
     assert_eq!(
-        [&built.p1, &built.p2, &built.g].map(|t| t.as_str()),
+        [&built.p1, &built.p2, &built.g].map(String::as_str),
         ["p1", "p2", "g"].map(|k| txids[k].as_str().unwrap()),
         "{name}: the transactions under the subject"
     );

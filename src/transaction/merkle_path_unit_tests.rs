@@ -109,7 +109,7 @@ mod tests {
         };
 
         // Before marking: txids() is empty
-        assert!(path.txids().is_empty());
+        assert_eq!(path.txids(), [] as [Txid; 0]);
 
         // contains_and_mark sets the flag
         assert!(path.contains_and_mark(txid));

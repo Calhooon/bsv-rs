@@ -599,7 +599,7 @@ mod tests {
             let hash = puzzle_type.hash(&data);
             let template = RPuzzle::new(puzzle_type);
             let locking = template.lock(&hash);
-            assert!(locking.is_ok(), "Failed for {:?}", puzzle_type);
+            assert!(locking.is_ok(), "Failed for {puzzle_type:?}");
         }
     }
 }

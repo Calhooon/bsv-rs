@@ -102,15 +102,14 @@ fn the_length_edges_are_read_as_the_reference_reads_them_842() {
     for case in vector["der_lengths"].as_array().unwrap() {
         let der = case["der"].as_str().unwrap();
         let recorded = case["from_der"].as_str().unwrap();
-        match recorded.strip_prefix("ERR:") {
-            Some(refusal) => assert_eq!(words(der), refusal, "{case}"),
-            None => {
-                let (r, s) = integers(der);
-                // The reference writes `BigNumber.toString(16)`, no leading zero.
-                let mut fields = recorded.split(' ').skip(1);
-                assert_eq!(Some(r.trim_start_matches('0')), fields.next(), "{case}");
-                assert_eq!(Some(s.trim_start_matches('0')), fields.next(), "{case}");
-            }
+        if let Some(refusal) = recorded.strip_prefix("ERR:") {
+            assert_eq!(words(der), refusal, "{case}");
+        } else {
+            let (r, s) = integers(der);
+            // The reference writes `BigNumber.toString(16)`, no leading zero.
+            let mut fields = recorded.split(' ').skip(1);
+            assert_eq!(Some(r.trim_start_matches('0')), fields.next(), "{case}");
+            assert_eq!(Some(s.trim_start_matches('0')), fields.next(), "{case}");
         }
     }
 }

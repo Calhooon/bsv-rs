@@ -83,7 +83,7 @@ pub(super) mod tests {
         assert_eq!(tx.version(), 1);
         assert_eq!(tx.lock_time(), 0);
         assert!(tx.inputs().is_empty());
-        assert!(tx.outputs().is_empty());
+        assert_eq!(tx.outputs(), []);
     }
 
     #[test]

@@ -302,6 +302,6 @@ mod envelope_1328_tests {
             r#"OverlayError("Script is not a valid PushDrop format")"#,
         ),
         ("a_tag_05_key", r#"OverlayError("Unknown point format")"#),
-        ("many_opcodes", r#"ScriptResourceLimit"#),
+        ("many_opcodes", r"ScriptResourceLimit"),
     ];
 }

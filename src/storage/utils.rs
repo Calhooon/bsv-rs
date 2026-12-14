@@ -370,7 +370,7 @@ mod tests {
         let checksum = sha256d(&payload);
         payload.extend_from_slice(&checksum[..4]);
         let encoded = to_base58(&payload);
-        let url = format!("{}{}", UHRP_PREFIX, encoded);
+        let url = format!("{UHRP_PREFIX}{encoded}");
 
         let result = get_hash_from_url(&url);
         assert!(result.is_err());
@@ -385,7 +385,7 @@ mod tests {
         payload.extend_from_slice(&hash);
         payload.extend_from_slice(&[0, 0, 0, 0]); // Wrong checksum
         let encoded = to_base58(&payload);
-        let url = format!("{}{}", UHRP_PREFIX, encoded);
+        let url = format!("{UHRP_PREFIX}{encoded}");
 
         let result = get_hash_from_url(&url);
         assert!(matches!(result, Err(Error::InvalidChecksum)));
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(hex::encode(hash), TS_EXAMPLE_HASH_HEX);
 
         // Test with uhrp:// prefix (Go format)
-        let url_with_prefix = format!("uhrp://{}", TS_EXAMPLE_URL_BASE58);
+        let url_with_prefix = format!("uhrp://{TS_EXAMPLE_URL_BASE58}");
         let hash2 = get_hash_from_url(&url_with_prefix).unwrap();
         assert_eq!(hex::encode(hash2), TS_EXAMPLE_HASH_HEX);
     }
@@ -543,11 +543,8 @@ mod tests {
     fn test_cross_sdk_vector_is_valid() {
         // Verify: isValidURL returns true for valid URLs
         assert!(is_valid_url(TS_EXAMPLE_URL_BASE58));
-        assert!(is_valid_url(&format!("uhrp://{}", TS_EXAMPLE_URL_BASE58)));
-        assert!(is_valid_url(&format!(
-            "web+uhrp://{}",
-            TS_EXAMPLE_URL_BASE58
-        )));
+        assert!(is_valid_url(&format!("uhrp://{TS_EXAMPLE_URL_BASE58}")));
+        assert!(is_valid_url(&format!("web+uhrp://{TS_EXAMPLE_URL_BASE58}")));
 
         // Known bad URL from TypeScript tests (invalid checksum)
         let bad_url = "XUU7cTfy6fA6q2neLDmzPqJnGB6o18PXKoGaWLPrH1SeWLKgdCKq";

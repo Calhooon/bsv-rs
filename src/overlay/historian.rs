@@ -631,7 +631,7 @@ mod tests {
         assert_eq!(history_with_ctx, vec![10]);
 
         let history_without_ctx = historian.build_history(&tx, None);
-        assert!(history_without_ctx.is_empty());
+        assert_eq!(history_without_ctx, [] as [u32; 0]);
     }
 
     #[test]

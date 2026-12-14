@@ -195,7 +195,7 @@ fn a_held_count_past_the_bytes_left_is_refused_at_the_count_817() {
     );
 }
 
-/// A held entry's output values hold under MoneyRange, each and their sum,
+/// A held entry's output values hold under `MoneyRange`, each and their sum,
 /// as the decoder checked them of the bytes the entry was held from: one
 /// output of exactly the bound is read, and a satoshi beside it, in either
 /// order, is refused.

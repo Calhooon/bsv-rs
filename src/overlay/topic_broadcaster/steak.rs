@@ -101,7 +101,7 @@ mod tests {
     use crate::overlay::types::AdmittanceInstructions;
 
     fn sent(topics: &[&str]) -> SeededHashSet<String> {
-        topics.iter().map(|t| t.to_string()).collect()
+        topics.iter().map(ToString::to_string).collect()
     }
 
     fn steak(entries: &[(&str, AdmittanceInstructions)]) -> Steak {

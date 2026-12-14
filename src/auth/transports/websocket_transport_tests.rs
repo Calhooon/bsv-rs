@@ -37,7 +37,7 @@ fn test_new_with_empty_url_returns_error() {
         Error::TransportError(msg) => {
             assert!(msg.contains("base_url is required"));
         }
-        other => panic!("expected TransportError, got: {:?}", other),
+        other => panic!("expected TransportError, got: {other:?}"),
     }
 }
 
@@ -52,7 +52,7 @@ fn test_new_with_http_url_returns_error() {
         Error::TransportError(msg) => {
             assert!(msg.contains("ws://") || msg.contains("wss://"));
         }
-        other => panic!("expected TransportError, got: {:?}", other),
+        other => panic!("expected TransportError, got: {other:?}"),
     }
 }
 
@@ -171,7 +171,7 @@ async fn test_send_without_callback_returns_error() {
         Error::TransportError(msg) => {
             assert!(msg.contains("no handler registered"));
         }
-        other => panic!("expected TransportError, got: {:?}", other),
+        other => panic!("expected TransportError, got: {other:?}"),
     }
 }
 
@@ -183,7 +183,7 @@ fn test_debug_format() {
     })
     .unwrap();
 
-    let debug = format!("{:?}", transport);
+    let debug = format!("{transport:?}");
     assert!(debug.contains("WebSocketTransport"));
     assert!(debug.contains("ws://localhost:8080"));
     assert!(debug.contains("45"));
@@ -263,11 +263,10 @@ async fn test_send_with_callback_but_no_connection_triggers_connect_error() {
         } => {
             assert!(
                 detail.contains("failed to connect"),
-                "Error should mention connection failure, got: {}",
-                detail
+                "Error should mention connection failure, got: {detail}"
             );
         }
-        other => panic!("Expected a NeverSent TransportFault, got: {:?}", other),
+        other => panic!("Expected a NeverSent TransportFault, got: {other:?}"),
     }
 }
 
@@ -444,9 +443,10 @@ async fn a_silent_server_releases_the_receive_task_at_the_read_deadline_1162() {
         if transport.sink.lock().await.is_none() {
             break;
         }
-        if started.elapsed() >= NO_ANSWER_GUARD {
-            panic!("the receive loop did not release the connection at the read deadline");
-        }
+        assert!(
+            started.elapsed() < NO_ANSWER_GUARD,
+            "the receive loop did not release the connection at the read deadline"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
     assert!(

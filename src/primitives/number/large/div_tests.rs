@@ -32,7 +32,7 @@ use crate::primitives::BigNumber;
 pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
-    /// SplitMix64.
+    /// `SplitMix64`.
     pub(super) fn word(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;

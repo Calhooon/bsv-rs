@@ -716,7 +716,7 @@ mod tests {
         let result = LookupValueResult::not_found("default".to_string());
         assert_eq!(result.value, "default");
         assert!(!result.value_exists);
-        assert!(result.outpoints.is_empty());
+        assert_eq!(result.outpoints, [] as [String; 0]);
     }
 
     #[test]

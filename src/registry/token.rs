@@ -251,6 +251,6 @@ mod envelope_1328_tests {
             r#"InvalidPublicKey("Invalid public key encoding: elliptic curve point encoding error")"#,
         ),
         ("a_tag_05_key", r#"RegistryError("Unknown point format")"#),
-        ("many_opcodes", r#"ScriptResourceLimit"#),
+        ("many_opcodes", r"ScriptResourceLimit"),
     ];
 }

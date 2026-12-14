@@ -5,10 +5,10 @@ use super::*;
 
 /// The words a post-Chronicle mainnet node derives today, as `uint32_t`:
 /// the block word `0x3D462F` and the standard word `0x3D47FF`. Bits:
-/// P2SH 0, STRICTENC 1, DERSIG 2, LOW_S 3, SIGPUSHONLY 5, CLTV 9, CSV 10,
-/// NULLFAIL 14, SIGHASH_FORKID 16, GENESIS 18, UTXO_AFTER_GENESIS 19,
-/// CHRONICLE 20, UTXO_AFTER_CHRONICLE 21; the standard word adds
-/// NULLDUMMY 4, MINIMALDATA 6, DISCOURAGE_UPGRADABLE_NOPS 7, CLEANSTACK 8.
+/// P2SH 0, STRICTENC 1, DERSIG 2, `LOW_S` 3, SIGPUSHONLY 5, CLTV 9, CSV 10,
+/// NULLFAIL 14, `SIGHASH_FORKID` 16, GENESIS 18, `UTXO_AFTER_GENESIS` 19,
+/// CHRONICLE 20, `UTXO_AFTER_CHRONICLE` 21; the standard word adds
+/// NULLDUMMY 4, MINIMALDATA 6, `DISCOURAGE_UPGRADABLE_NOPS` 7, CLEANSTACK 8.
 #[test]
 fn the_post_chronicle_block_and_standard_words_have_the_reference_values() {
     assert_eq!(

@@ -175,7 +175,7 @@ mod tests {
         let modulus = BigNumber::from_i64(1000000007);
         let result = base.mod_pow(&exp, &modulus);
         // 2^100 mod 1000000007 should be a specific value
-        assert!(result.compare(&modulus) == Ordering::Less);
+        assert_eq!(result.compare(&modulus), Ordering::Less);
     }
 
     #[test]
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn test_to_bytes_be_min_variations() {
         // Zero returns empty
-        assert!(BigNumber::zero().to_bytes_be_min().is_empty());
+        assert_eq!(BigNumber::zero().to_bytes_be_min(), [] as [u8; 0]);
 
         // One returns [1]
         assert_eq!(BigNumber::one().to_bytes_be_min(), vec![1]);
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn test_to_bytes_le_min() {
-        assert!(BigNumber::zero().to_bytes_le_min().is_empty());
+        assert_eq!(BigNumber::zero().to_bytes_le_min(), [] as [u8; 0]);
         assert_eq!(BigNumber::from_u64(256).to_bytes_le_min(), vec![0, 1]);
     }
 
@@ -294,8 +294,8 @@ mod tests {
             let from_be = BigNumber::from_bytes_be(&bytes_be);
             let from_le = BigNumber::from_bytes_le(&bytes_le);
 
-            assert_eq!(n, from_be, "BE roundtrip failed for {}", val);
-            assert_eq!(n, from_le, "LE roundtrip failed for {}", val);
+            assert_eq!(n, from_be, "BE roundtrip failed for {val}");
+            assert_eq!(n, from_le, "LE roundtrip failed for {val}");
         }
     }
 
@@ -315,7 +315,7 @@ mod tests {
             let n = BigNumber::from_hex(hex).unwrap();
             let back = n.to_hex();
             let n2 = BigNumber::from_hex(&back).unwrap();
-            assert_eq!(n, n2, "Roundtrip failed for {}", hex);
+            assert_eq!(n, n2, "Roundtrip failed for {hex}");
         }
     }
 
@@ -344,7 +344,7 @@ mod tests {
         for dec in values {
             let n = BigNumber::from_dec_str(dec).unwrap();
             let back = n.to_dec_string();
-            assert_eq!(back, dec, "Dec roundtrip failed for {}", dec);
+            assert_eq!(back, dec, "Dec roundtrip failed for {dec}");
         }
     }
 

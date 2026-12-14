@@ -403,7 +403,7 @@ mod tests {
     /// The signed writer produces DIFFERENT bytes than the legacy
     /// unsigned 4-field token for the same inputs (that token built here
     /// with this crate's PushDrop writer). Catches any accidental
-    /// regression if someone re-routes create_signed to the old shape.
+    /// regression if someone re-routes `create_signed` to the old shape.
     #[test]
     fn test_signed_and_unsigned_tokens_produce_different_bytes() {
         let root = PrivateKey::from_hex(

@@ -136,7 +136,7 @@ mod tests {
 
         let result = pubkey.mul_scalar(&scalar).unwrap();
         // Should be 2G
-        assert!(result.to_hex() != pubkey.to_hex());
+        assert_ne!(result.to_hex(), pubkey.to_hex());
     }
 
     #[test]

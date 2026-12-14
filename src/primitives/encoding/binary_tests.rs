@@ -571,7 +571,7 @@ mod tests {
 
         // consumed_since(current position) returns empty slice
         let empty = reader.consumed_since(reader.position());
-        assert!(empty.is_empty());
+        assert_eq!(empty, [] as [u8; 0]);
     }
 
     #[test]

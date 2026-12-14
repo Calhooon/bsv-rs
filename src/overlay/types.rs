@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn test_network_preset_slap_trackers() {
         let mainnet = NetworkPreset::Mainnet.slap_trackers();
-        assert!(!mainnet.is_empty());
+        assert_ne!(mainnet, [] as [&str; 0]);
         assert!(mainnet[0].starts_with("https://"));
 
         let local = NetworkPreset::Local.slap_trackers();

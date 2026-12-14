@@ -85,7 +85,7 @@ fn each_operand_kind_gives_its_limbs_514() {
     );
     // an empty pattern is 0xa5 throughout
     assert_eq!(operand(2, 3, 0, &[]), [Limb::MAX / 0xff * 0xa5; 2]);
-    assert!(operand(0, 1, 0, &[]).is_empty());
+    assert_eq!(operand(0, 1, 0, &[]), [] as [u64; 0]);
 }
 
 #[test]

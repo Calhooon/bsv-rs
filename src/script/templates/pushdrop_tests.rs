@@ -85,7 +85,7 @@ mod tests {
         assert_eq!(chunks.len(), 2);
 
         let decoded = PushDrop::decode(&script).unwrap();
-        assert!(decoded.fields.is_empty());
+        assert_eq!(decoded.fields, [] as [Vec<u8>; 0]);
     }
 
     #[test]

@@ -13,7 +13,7 @@ mod tests {
     // Tests for add_input_from_tx, add_input_from, add_inputs_from_utxos
     // =========================================================
 
-    /// Helper: create a dummy ScriptTemplateUnlock for testing.
+    /// Helper: create a dummy `ScriptTemplateUnlock` for testing.
     fn dummy_template() -> crate::script::ScriptTemplateUnlock {
         crate::script::ScriptTemplateUnlock::new(
             |_ctx| Ok(UnlockingScript::from_hex("00").unwrap()),
@@ -243,7 +243,7 @@ mod from_beef_subject_tests {
 
     /// TS parity (`Transaction.fromAnyBeef`, ts-stack packages/sdk): the target
     /// is `txid ?? atomicTxid ?? last`. With the subject FIRST in wire order,
-    /// txs.last() is the PARENT — the old behavior returned it.
+    /// `txs.last()` is the PARENT: the old behavior returned it.
     #[test]
     fn none_prefers_the_atomic_subject_over_wire_order() {
         let (bytes, child_id, parent_id) = wire_order_beef(true);

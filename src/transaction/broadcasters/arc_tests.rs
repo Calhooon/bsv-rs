@@ -211,7 +211,7 @@ mod tests {
         .expect("the vector parses");
         let txid = vectors["txid"].as_str().expect("txid");
         let cases = vectors["cases"].as_array().expect("cases");
-        assert!(!cases.is_empty());
+        assert_ne!(cases.as_slice(), [] as [serde_json::Value; 0]);
 
         let mut mismatches = Vec::new();
         for case in cases {
@@ -235,7 +235,7 @@ mod tests {
                         || Some(response.message.as_str()) != expect["message"].as_str()
                         || response.competing_txs != competing
                     {
-                        Some(format!("success differs: {:?}", response))
+                        Some(format!("success differs: {response:?}"))
                     } else {
                         None
                     }
@@ -251,12 +251,12 @@ mod tests {
                         || failure.txid.map(|id| id.to_string()).as_deref() != Some(txid)
                         || failure.more != more
                     {
-                        Some(format!("failure differs: {:?}", failure))
+                        Some(format!("failure differs: {failure:?}"))
                     } else {
                         None
                     }
                 }
-                (expected, got) => Some(format!("expected {:?}, got {:?}", expected, got)),
+                (expected, got) => Some(format!("expected {expected:?}, got {got:?}")),
             };
             if let Some(why) = why {
                 mismatches.push(format!("  {name}: {why}"));

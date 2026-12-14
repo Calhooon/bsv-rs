@@ -373,7 +373,11 @@ fn a_raw_transaction_without_inputs_sorts_after_the_proven_wire_beef_023() {
         .expect("the bytes are one transaction");
     let sorted = beef.sort_txs();
     assert_eq!(sorted.txid_only, strings(&expected["txid_only"]));
-    let order: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+    let order: Vec<String> = beef
+        .txs()
+        .iter()
+        .map(crate::transaction::BeefTx::id)
+        .collect();
     assert_eq!(order, strings(&expected["order"]));
 }
 
@@ -447,7 +451,11 @@ fn behind_a_proof() -> Beef {
 fn an_ancestor_behind_a_proof_is_trimmed_wire_beef_002_beef_004_beef_023() {
     let mut beef = behind_a_proof();
     beef.trim_known_proven();
-    let mut held: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+    let mut held: Vec<String> = beef
+        .txs()
+        .iter()
+        .map(crate::transaction::BeefTx::id)
+        .collect();
     held.sort();
     let (spend, _) = proven("beef-002");
     let (outside, _) = proven("beef-004");

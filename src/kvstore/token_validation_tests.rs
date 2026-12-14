@@ -305,7 +305,7 @@ fn each_refusal_ahead_of_the_lock_is_made_in_its_words() {
         ),
         (
             "a numeric name",
-            fields(br#"[1,7]"#, b"k", b"v", None),
+            fields(br"[1,7]", b"k", b"v", None),
             "KVStore protocol ID is invalid",
         ),
         (
@@ -436,5 +436,5 @@ const EXPECTED_1328: &[(&str, &str)] = &[
         r#"InvalidPublicKey("Invalid public key encoding: elliptic curve point encoding error")"#,
     ),
     ("a_tag_05_key", r#"KvStoreError("Unknown point format")"#),
-    ("many_opcodes", r#"ScriptResourceLimit"#),
+    ("many_opcodes", r"ScriptResourceLimit"),
 ];

@@ -163,8 +163,7 @@ mod tests {
             assert_eq!(
                 mnemonic.words().len(),
                 restored.words().len(),
-                "Word count mismatch for {:?}",
-                word_count
+                "Word count mismatch for {word_count:?}"
             );
         }
     }
@@ -186,15 +185,10 @@ mod tests {
         for lang in &languages {
             let entropy = [0u8; 16]; // 128 bits = 12 words
             let mnemonic = Mnemonic::from_entropy_with_language(&entropy, *lang).unwrap();
-            assert_eq!(
-                mnemonic.words().len(),
-                12,
-                "Expected 12 words for {:?}",
-                lang
-            );
+            assert_eq!(mnemonic.words().len(), 12, "Expected 12 words for {lang:?}");
             assert_eq!(mnemonic.language(), *lang);
             // Verify the phrase is non-empty
-            assert!(!mnemonic.phrase().is_empty(), "Empty phrase for {:?}", lang);
+            assert!(!mnemonic.phrase().is_empty(), "Empty phrase for {lang:?}");
         }
     }
 
@@ -217,7 +211,7 @@ mod tests {
 
             // Generate seed
             let seed1 = mnemonic.to_seed("");
-            assert_eq!(seed1.len(), 64, "Seed length wrong for {:?}", lang);
+            assert_eq!(seed1.len(), 64, "Seed length wrong for {lang:?}");
 
             // Generate seed with passphrase
             let seed2 = mnemonic.to_seed("test passphrase");
@@ -226,13 +220,12 @@ mod tests {
             // Different passphrases should produce different seeds
             assert_ne!(
                 seed1, seed2,
-                "Seeds should differ with different passphrases for {:?}",
-                lang
+                "Seeds should differ with different passphrases for {lang:?}"
             );
 
             // Same mnemonic + same passphrase should produce same seed
             let seed3 = mnemonic.to_seed("");
-            assert_eq!(seed1, seed3, "Seeds should be deterministic for {:?}", lang);
+            assert_eq!(seed1, seed3, "Seeds should be deterministic for {lang:?}");
         }
     }
 
@@ -264,8 +257,7 @@ mod tests {
         for word in &words {
             assert!(
                 wordlist.contains(word),
-                "Word '{}' not found in Japanese wordlist",
-                word
+                "Word '{word}' not found in Japanese wordlist"
             );
         }
     }
@@ -314,8 +306,7 @@ mod tests {
             assert_eq!(
                 mnemonic.entropy(),
                 restored.entropy(),
-                "Entropy mismatch for {:?}",
-                lang
+                "Entropy mismatch for {lang:?}"
             );
         }
     }

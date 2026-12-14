@@ -138,7 +138,7 @@ mod tests {
         let mut set = RequestedCertificateSet::new();
         set.add_type(
             type_id.to_string(),
-            fields.iter().map(|f| f.to_string()).collect(),
+            fields.iter().map(ToString::to_string).collect(),
         );
         set
     }

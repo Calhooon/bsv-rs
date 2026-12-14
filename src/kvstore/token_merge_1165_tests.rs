@@ -22,9 +22,10 @@ fn the_token_merge_is_linear_in_the_token_count() {
             .map(|mut b| b.to_binary().unwrap())
             .collect();
         let before = pairs_hashed();
-        assert!(!merge_beef(tokens.iter().map(Vec::as_slice))
-            .unwrap()
-            .is_empty());
+        assert_ne!(
+            merge_beef(tokens.iter().map(Vec::as_slice)).unwrap(),
+            [] as [u8; 0]
+        );
         pairs_hashed() - before
     };
     assert_count_grows_within(

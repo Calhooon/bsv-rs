@@ -90,9 +90,9 @@ fn a_body_that_names_no_wait_is_no_wait_1060() {
         "[]",
         // An array of the members' values in order: serde reads a struct
         // from one, so only the object check refuses it.
-        r#"[2,true]"#,
-        r#"[2,null]"#,
-        r#"[2]"#,
+        r"[2,true]",
+        r"[2,null]",
+        r"[2]",
         " \n[2,true]",
         "2",
         r#""2""#,

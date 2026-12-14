@@ -157,9 +157,7 @@ mod tests {
         assert_eq!(beef.txs().len(), 4);
         assert!(
             size_after < size_before,
-            "Trimmed BEEF ({} bytes) should be smaller than original ({} bytes)",
-            size_after,
-            size_before
+            "Trimmed BEEF ({size_after} bytes) should be smaller than original ({size_before} bytes)"
         );
     }
 
@@ -364,8 +362,7 @@ mod tests {
         let err_msg = result.unwrap_err().to_string();
         assert!(
             err_msg.contains("source transactions"),
-            "Error should mention source transactions, got: {}",
-            err_msg
+            "Error should mention source transactions, got: {err_msg}"
         );
     }
 

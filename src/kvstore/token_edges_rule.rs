@@ -535,7 +535,7 @@ pub(super) fn demanded() -> Vec<(String, &'static str, &'static str, String)> {
         for &field in check.fields {
             for edge in check.edges {
                 let mut add = |e: String| {
-                    cells.push((format!("{}.{field}.{e}", check.id), check.id, field, e))
+                    cells.push((format!("{}.{field}.{e}", check.id), check.id, field, e));
                 };
                 match edge {
                     Edge::Bound { min, max, widths } => {

@@ -333,10 +333,16 @@ mod tests {
 
         assert_eq!(parsed["version"], 1);
         assert_eq!(parsed["lockTime"], 0);
-        assert!(parsed["inputs"].as_array().unwrap().is_empty());
-        assert!(parsed["outputs"].as_array().unwrap().is_empty());
-        assert!(parsed["txid"].as_str().unwrap().len() == 64);
-        assert!(!parsed["hex"].as_str().unwrap().is_empty());
+        assert_eq!(
+            parsed["inputs"].as_array().unwrap().as_slice(),
+            [] as [serde_json::Value; 0]
+        );
+        assert_eq!(
+            parsed["outputs"].as_array().unwrap().as_slice(),
+            [] as [serde_json::Value; 0]
+        );
+        assert_eq!(parsed["txid"].as_str().unwrap().len(), 64);
+        assert_ne!(parsed["hex"].as_str().unwrap(), "");
     }
 
     #[test]
@@ -407,7 +413,7 @@ mod tests {
     #[test]
     fn test_tx_json_from_hex_only() {
         // Go SDK supports deserializing from JSON with only a hex field
-        let json = format!(r#"{{"hex":"{}"}}"#, GO_SDK_TX_HEX);
+        let json = format!(r#"{{"hex":"{GO_SDK_TX_HEX}"}}"#);
         let tx = Transaction::from_json(&json).unwrap();
 
         assert_eq!(tx.to_hex(), GO_SDK_TX_HEX);

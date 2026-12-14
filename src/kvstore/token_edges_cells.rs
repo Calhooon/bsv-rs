@@ -85,11 +85,7 @@ fn text_of(len: usize, width: usize, one: char) -> String {
 }
 
 fn level_of(field: &str) -> u8 {
-    field
-        .split('@')
-        .nth(1)
-        .map(|l| l.parse().unwrap())
-        .unwrap_or(1)
+    field.split('@').nth(1).map_or(1, |l| l.parse().unwrap())
 }
 
 fn pad_to(text: &[u8], len: usize) -> Vec<u8> {

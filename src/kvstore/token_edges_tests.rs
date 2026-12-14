@@ -243,7 +243,7 @@ fn high_s(der: &[u8]) -> Vec<u8> {
     let mut out = [0u8; 32];
     let mut borrow = 0i16;
     for i in (0..32).rev() {
-        let d = N[i] as i16 - s[i] as i16 - borrow;
+        let d = i16::from(N[i]) - i16::from(s[i]) - borrow;
         borrow = i16::from(d < 0);
         out[i] = (d + 256 * borrow) as u8;
     }
@@ -487,7 +487,7 @@ const STATED_READ_THERE: &[(&str, &str)] = &[("escape.tags.lone_surrogate", LONE
 const LONE_SURROGATE: &str = "a lone surrogate no Rust string holds (#566's residue)";
 
 /// The cells the reference's head answers otherwise than its pin: the head
-/// dropped `MAX_TAGS` (`ts-stack@c0453b58`, "Remove fixed GlobalKVStore
+/// dropped `MAX_TAGS` (`ts-stack@c0453b58`, "Remove fixed `GlobalKVStore`
 /// tag-count caps"), so 33 tags are read there; this crate reads them too
 /// since #1076, so a cell here is judged by the head's answer.
 const HEAD_MOVED: &[&str] = &["tag_count.tags.len_33"];

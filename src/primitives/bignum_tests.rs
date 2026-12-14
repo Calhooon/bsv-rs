@@ -552,7 +552,7 @@ mod tests {
         assert_eq!(bytes.len(), 32);
 
         // The result should be less than the order
-        assert!(new_key.compare(&order) == Ordering::Less);
+        assert_eq!(new_key.compare(&order), Ordering::Less);
     }
 
     #[test]
@@ -617,8 +617,8 @@ mod tests {
     #[test]
     fn test_display_debug() {
         let n = BigNumber::from_hex("deadbeef").unwrap();
-        assert_eq!(format!("{}", n), "3735928559");
-        assert_eq!(format!("{:?}", n), "BigNumber(deadbeef)");
+        assert_eq!(format!("{n}"), "3735928559");
+        assert_eq!(format!("{n:?}"), "BigNumber(deadbeef)");
     }
 
     #[test]

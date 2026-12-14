@@ -1,4 +1,4 @@
-//! Tests for the KVStore interpreter (moved to a sibling to keep `interpreter.rs`
+//! Tests for the `KVStore` interpreter (moved to a sibling to keep `interpreter.rs`
 //! under its ratchet line; the module is still `tests`, #843's structs change).
 #![cfg(test)]
 
@@ -22,9 +22,10 @@ fn malformed_reference_token_tags_use_the_reference_words_and_order() {
         let token = PushDrop::decode_before(&script).unwrap();
         let tags = serde_json::from_slice(&token.fields[KvProtocolFields::TAGS]).unwrap();
         // Recorded under the pin's 32-entry cap; the head refuses its `null` (#1076).
-        let words = match case["name"] == "33_tags_before_bad_element" {
-            true => "KVStore tag has an invalid length",
-            false => case["error"].as_str().unwrap(),
+        let words = if case["name"] == "33_tags_before_bad_element" {
+            "KVStore tag has an invalid length"
+        } else {
+            case["error"].as_str().unwrap()
         };
         assert_eq!(
             validate_tags(&tags),
@@ -94,7 +95,7 @@ fn test_interpret_basic_token() {
     assert_eq!(entry.key, "my_key");
     assert_eq!(entry.value, "my_value");
     assert_eq!(entry.protocol_id, "[1,\"kvstore\"]");
-    assert!(entry.tags.is_empty());
+    assert_eq!(entry.tags, [] as [String; 0]);
 }
 
 #[test]

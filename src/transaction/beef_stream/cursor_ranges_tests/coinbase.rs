@@ -100,7 +100,7 @@ fn the_single_pass_coinbase_check_agrees_with_a_straight_walk_1170() {
     let mut decisive = 0u32;
     for round in 0..4_000u64 {
         let mut idx = BeefIndex::structure_only();
-        for _ in 0..1 + draw(&mut seed, 5) {
+        for _ in 0..=draw(&mut seed, 5) {
             idx.bumps
                 .push((draw(&mut seed, 3), txid_of(draw(&mut seed, 4))));
         }

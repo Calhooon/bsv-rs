@@ -19,7 +19,7 @@ mod tests {
     #[test]
     fn a_writer_built_for_n_bytes_holds_room_for_them_before_a_write_705() {
         let reserved = WireWriter::with_capacity(48).inner.into_bytes();
-        assert!(reserved.is_empty());
+        assert_eq!(reserved, [] as [u8; 0]);
         assert!(reserved.capacity() >= 48, "{}", reserved.capacity());
         assert_eq!(WireWriter::new().inner.into_bytes().capacity(), 0);
     }
@@ -135,7 +135,7 @@ mod tests {
                 (Some(Counterparty::Other(a)), Some(Counterparty::Other(b))) => {
                     assert_eq!(a.to_compressed(), b.to_compressed());
                 }
-                _ => panic!("counterparty mismatch: {:?} vs {:?}", cp, read_cp),
+                _ => panic!("counterparty mismatch: {cp:?} vs {read_cp:?}"),
             }
         }
     }
@@ -379,7 +379,7 @@ mod tests {
         writer.write_send_with_result_array(Some(&[]));
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_send_with_result_array().unwrap().unwrap();
-        assert!(read.is_empty());
+        assert_eq!(read, [] as [SendWithResult; 0]);
     }
 
     #[test]

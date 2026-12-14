@@ -98,7 +98,7 @@ fn a_json_answer_behind_a_bom_is_read_815() {
 }
 
 fn tree_builds() -> usize {
-    TREE_BUILDS.with(|n| n.get())
+    TREE_BUILDS.with(std::cell::Cell::get)
 }
 
 fn zeros(n: usize) -> String {
@@ -180,7 +180,7 @@ fn bodies() -> Vec<(String, usize)> {
         format!(r#"{{"type":"output-list","outputs":[{}],"y":01}}"#, vec!["0"; 4097].join(",")),
         // A long list under another type
         format!(r#"{{"type":"freeform","result":[{}]}}"#, vec!["0"; 5000].join(",")),
-        format!(r#"[{}]"#, vec!["0"; 5000].join(",")),
+        format!(r"[{}]", vec!["0"; 5000].join(",")),
     ];
     bodies.push(deep);
     let mut cases = vec![];

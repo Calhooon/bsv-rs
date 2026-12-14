@@ -41,7 +41,7 @@ fn capped(server: &MockServer) -> StorageUploader {
 fn assert_over<T: std::fmt::Debug>(result: crate::Result<T>) {
     match result {
         Err(Error::OverlayError(m)) => {
-            assert_eq!(m, OVER, "expected the size-limit refusal unprefixed")
+            assert_eq!(m, OVER, "expected the size-limit refusal unprefixed");
         }
         other => panic!("expected a size-limit refusal, got {other:?}"),
     }
@@ -122,7 +122,7 @@ fn the_cap_setter_refuses_zero_and_an_unsafe_value_1179() {
     let uploader = || StorageUploader::holding(StorageUploaderConfig::new("http://127.0.0.1:9"));
     let refused = |bad: usize| match uploader().with_max_response_bytes(bad) {
         Err(Error::OverlayError(m)) => {
-            assert_eq!(m, "maxResponseBytes must be a positive safe integer")
+            assert_eq!(m, "maxResponseBytes must be a positive safe integer");
         }
         other => panic!("{bad} must be refused, got {:?}", other.map(|_| ())),
     };

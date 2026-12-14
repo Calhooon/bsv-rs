@@ -1,4 +1,4 @@
-//! #452: the actual input check returns a typed SpendRefusal before conversion.
+//! #452: the actual input check returns a typed `SpendRefusal` before conversion.
 #![allow(clippy::unwrap_used, clippy::panic)] // Hermetic regression witnesses (#452).
 
 use super::*;

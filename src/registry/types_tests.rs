@@ -229,7 +229,7 @@ fn test_protocol_definition_pushdrop_fields() {
     assert_eq!(fields.len(), 6);
     // Field 0 should be JSON serialized protocol
     let protocol_json = String::from_utf8(fields[0].clone()).unwrap();
-    assert!(protocol_json.contains("1")); // Security level
+    assert!(protocol_json.contains('1')); // Security level
     assert!(protocol_json.contains("my_protocol"));
 }
 

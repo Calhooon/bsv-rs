@@ -13,7 +13,7 @@ mod tests {
     // per-call computation for EVERY scope class and every input.
     // ========================================================================
 
-    /// Deterministic little tx builder: n_in inputs, n_out outputs.
+    /// Deterministic little tx builder: `n_in` inputs, `n_out` outputs.
     fn cache_test_tx(n_in: usize, n_out: usize) -> RawTransaction {
         let inputs = (0..n_in)
             .map(|i| {
@@ -255,7 +255,7 @@ mod tests {
         }
     }
 
-    /// SINGLE with input_index >= outputs.len() must hit the zeros branch,
+    /// SINGLE with `input_index` >= `outputs.len()` must hit the zeros branch,
     /// and still equal the free function exactly (the fund-loss family).
     #[test]
     fn sighash_cache_single_out_of_range_zeros() {

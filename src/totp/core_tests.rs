@@ -387,7 +387,7 @@ fn test_validate_trims_whitespace() {
     let validate_options = TotpValidateOptions { options, skew: 1 };
 
     // Should accept code with leading/trailing whitespace
-    let padded_code = format!("  {}  ", code);
+    let padded_code = format!("  {code}  ");
     assert!(Totp::validate(SHA1_SECRET, &padded_code, Some(validate_options)).unwrap());
 }
 
@@ -617,8 +617,7 @@ fn test_rfc4226_hotp_vectors() {
         let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
         assert_eq!(
             &code, expected_code,
-            "RFC 4226 HOTP vector failed for counter {}",
-            counter
+            "RFC 4226 HOTP vector failed for counter {counter}"
         );
     }
 }

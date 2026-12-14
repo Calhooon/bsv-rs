@@ -13,7 +13,7 @@ use super::super::{divide_basecase, divide_by_top};
 use super::*;
 use num_bigint::BigInt;
 
-/// SplitMix64, seeded.
+/// `SplitMix64`, seeded.
 struct Draw(u64);
 
 impl Draw {

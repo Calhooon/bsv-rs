@@ -729,6 +729,6 @@ mod tests {
     async fn test_roundtrip_get_version() {
         let transceiver = create_loopback();
         let result = transceiver.get_version(Some("test")).await.unwrap();
-        assert!(!result.is_empty());
+        assert_ne!(result, "");
     }
 }

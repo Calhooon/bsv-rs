@@ -346,7 +346,7 @@ async fn cut_after_body(size: usize, gap: Duration) -> Duration {
     let ended = within_idle_gap(&activity, Some(gap), async {
         take_body(size, &activity).await;
         taken_at = Some(tokio::time::Instant::now());
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none(), "an exchange that never answers is cut");
@@ -403,7 +403,7 @@ async fn a_request_with_no_body_is_cut_at_the_plain_gap_idle_drain() {
     let started = tokio::time::Instant::now();
     let ended = within_idle_gap(&activity, Some(GAP), async {
         take_body(0, &activity).await;
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none());
@@ -421,7 +421,7 @@ async fn an_answer_that_stalls_after_its_first_byte_is_cut_at_the_plain_gap_idle
         tokio::time::sleep(Duration::from_secs(100)).await;
         activity.touch();
         last_byte = Some(tokio::time::Instant::now());
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none());
@@ -488,7 +488,7 @@ async fn a_last_chunk_taken_after_the_answers_first_byte_arms_no_allowance_idle_
         body.frame().await.expect("the last frame").expect("frame");
         assert!(body.frame().await.is_none(), "the body is taken whole");
         last_chunk = Some(tokio::time::Instant::now());
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert_eq!(ended, Err(GAP), "the cut names the plain gap");
@@ -508,7 +508,7 @@ async fn an_answer_before_the_bodys_last_chunk_keeps_the_plain_gap_idle_drain() 
         activity.touch();
         take_body(MIB, &activity).await;
         at = Some(tokio::time::Instant::now());
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none());
@@ -526,7 +526,7 @@ async fn a_cut_answers_the_time_that_passed_with_no_byte_idle_drain() {
     let activity = Activity::new();
     let after_body = within_idle_gap_timed(&activity, Some(GAP), async {
         take_body(MIB, &activity).await;
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert_eq!(after_body, Err(Duration::from_millis(30_000 + 131_072)));
@@ -537,7 +537,7 @@ async fn a_cut_answers_the_time_that_passed_with_no_byte_idle_drain() {
     let answered = within_idle_gap_timed(&activity, Some(GAP), async {
         take_body(MIB, &activity).await;
         activity.touch();
-        std::future::pending::<()>().await
+        std::future::pending::<()>().await;
     })
     .await;
     assert_eq!(answered, Err(GAP));

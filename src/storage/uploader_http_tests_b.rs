@@ -14,7 +14,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 // StorageUploader Tests - find_file
 // =============================================================================
 
-/// Test successful find_file that returns file metadata.
+/// Test successful `find_file` that returns file metadata.
 #[tokio::test]
 async fn test_uploader_find_file_success() {
     let mock_server = MockServer::start().await;
@@ -40,7 +40,7 @@ async fn test_uploader_find_file_success() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://testurl123").await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 
     let file_data = result.unwrap();
     assert!(file_data.is_some(), "Expected file data to be present");
@@ -52,7 +52,7 @@ async fn test_uploader_find_file_success() {
     assert_eq!(data.expiry_time, 1700000000);
 }
 
-/// Test find_file when the server returns an error status in the JSON response.
+/// Test `find_file` when the server returns an error status in the JSON response.
 #[tokio::test]
 async fn test_uploader_find_file_error_status_in_json() {
     let mock_server = MockServer::start().await;
@@ -72,23 +72,21 @@ async fn test_uploader_find_file_error_status_in_json() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://unknown-hash").await;
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("ERR_NOT_FOUND"),
-        "Error should contain error code, got: {}",
-        err_msg
+        "Error should contain error code, got: {err_msg}"
     );
     assert!(
         err_msg.contains("File not found"),
-        "Error should contain description, got: {}",
-        err_msg
+        "Error should contain description, got: {err_msg}"
     );
 }
 
-/// Test find_file when the HTTP response is a non-success status code.
+/// Test `find_file` when the HTTP response is a non-success status code.
 #[tokio::test]
 async fn test_uploader_find_file_http_error() {
     let mock_server = MockServer::start().await;
@@ -106,16 +104,14 @@ async fn test_uploader_find_file_http_error() {
     let result = uploader.find_file("uhrp://some-hash").await;
     assert!(
         result.is_err(),
-        "Expected failure for HTTP 500, got: {:?}",
-        result
+        "Expected failure for HTTP 500, got: {result:?}"
     );
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 500"),
-        "Error should mention HTTP 500, got: {}",
-        err_msg
+        "Error should mention HTTP 500, got: {err_msg}"
     );
 }
 
@@ -123,7 +119,7 @@ async fn test_uploader_find_file_http_error() {
 // StorageUploader Tests - list_uploads
 // =============================================================================
 
-/// Test successful list_uploads that returns an array of uploaded files.
+/// Test successful `list_uploads` that returns an array of uploaded files.
 #[tokio::test]
 async fn test_uploader_list_uploads_success() {
     let mock_server = MockServer::start().await;
@@ -147,7 +143,7 @@ async fn test_uploader_list_uploads_success() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 
     let uploads = result.unwrap();
     assert!(uploads.is_array(), "Expected an array of uploads");
@@ -158,7 +154,7 @@ async fn test_uploader_list_uploads_success() {
     assert_eq!(arr[1]["expiryTime"], 222222);
 }
 
-/// Test list_uploads when the server returns an empty list.
+/// Test `list_uploads` when the server returns an empty list.
 #[tokio::test]
 async fn test_uploader_list_uploads_empty() {
     let mock_server = MockServer::start().await;
@@ -176,7 +172,7 @@ async fn test_uploader_list_uploads_empty() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 
     let uploads = result.unwrap();
     // When "uploads" is absent from JSON, it defaults to empty array
@@ -188,7 +184,7 @@ async fn test_uploader_list_uploads_empty() {
     );
 }
 
-/// Test list_uploads when the server returns an error status.
+/// Test `list_uploads` when the server returns an error status.
 #[tokio::test]
 async fn test_uploader_list_uploads_error_status() {
     let mock_server = MockServer::start().await;
@@ -208,23 +204,21 @@ async fn test_uploader_list_uploads_error_status() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("ERR_INTERNAL"),
-        "Error should contain code, got: {}",
-        err_msg
+        "Error should contain code, got: {err_msg}"
     );
     assert!(
         err_msg.contains("Something broke"),
-        "Error should contain description, got: {}",
-        err_msg
+        "Error should contain description, got: {err_msg}"
     );
 }
 
-/// Test list_uploads when the HTTP response is a server error.
+/// Test `list_uploads` when the HTTP response is a server error.
 #[tokio::test]
 async fn test_uploader_list_uploads_http_500() {
     let mock_server = MockServer::start().await;
@@ -242,16 +236,14 @@ async fn test_uploader_list_uploads_http_500() {
     let result = uploader.list_uploads().await;
     assert!(
         result.is_err(),
-        "Expected failure for HTTP 500, got: {:?}",
-        result
+        "Expected failure for HTTP 500, got: {result:?}"
     );
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 500"),
-        "Error should mention HTTP 500, got: {}",
-        err_msg
+        "Error should mention HTTP 500, got: {err_msg}"
     );
 }
 
@@ -283,7 +275,7 @@ async fn test_uploader_renew_file_success() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://some-hash", 1440).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 
     let renewal = result.unwrap();
     assert_eq!(renewal.status, "success");
@@ -293,7 +285,7 @@ async fn test_uploader_renew_file_success() {
     assert!(renewal.is_success());
 }
 
-/// Test renew_file when the server returns an error status in the JSON body.
+/// Test `renew_file` when the server returns an error status in the JSON body.
 #[tokio::test]
 async fn test_uploader_renew_file_error_status_in_json() {
     let mock_server = MockServer::start().await;
@@ -313,23 +305,21 @@ async fn test_uploader_renew_file_error_status_in_json() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://some-hash", 30).await;
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("ERR_CANT_RENEW"),
-        "Error should contain error code, got: {}",
-        err_msg
+        "Error should contain error code, got: {err_msg}"
     );
     assert!(
         err_msg.contains("Failed to renew"),
-        "Error should contain description, got: {}",
-        err_msg
+        "Error should contain description, got: {err_msg}"
     );
 }
 
-/// Test renew_file when the HTTP response is 404 Not Found.
+/// Test `renew_file` when the HTTP response is 404 Not Found.
 #[tokio::test]
 async fn test_uploader_renew_file_http_404() {
     let mock_server = MockServer::start().await;
@@ -345,22 +335,17 @@ async fn test_uploader_renew_file_http_404() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://ghost", 10).await;
-    assert!(
-        result.is_err(),
-        "Expected failure for 404, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected failure for 404, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 404"),
-        "Error should mention HTTP 404, got: {}",
-        err_msg
+        "Error should mention HTTP 404, got: {err_msg}"
     );
 }
 
-/// Test renew_file when the HTTP response is 500 Internal Server Error.
+/// Test `renew_file` when the HTTP response is 500 Internal Server Error.
 #[tokio::test]
 async fn test_uploader_renew_file_http_500() {
     let mock_server = MockServer::start().await;
@@ -376,18 +361,13 @@ async fn test_uploader_renew_file_http_500() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://some-hash", 60).await;
-    assert!(
-        result.is_err(),
-        "Expected failure for 500, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected failure for 500, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 500"),
-        "Error should mention HTTP 500, got: {}",
-        err_msg
+        "Error should mention HTTP 500, got: {err_msg}"
     );
 }
 
@@ -432,8 +412,7 @@ async fn test_uploader_request_body_verification() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_ok(),
-        "Expected success for body verification, got: {:?}",
-        result
+        "Expected success for body verification, got: {result:?}"
     );
 }
 
@@ -471,8 +450,7 @@ async fn test_uploader_content_type_header_verification() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_ok(),
-        "Expected success for content-type verification, got: {:?}",
-        result
+        "Expected success for content-type verification, got: {result:?}"
     );
 }
 
@@ -507,8 +485,7 @@ async fn test_uploader_renew_request_body() {
     let result = uploader.renew_file("uhrp://test-file-hash", 2880).await;
     assert!(
         result.is_ok(),
-        "Expected success for renew body verification, got: {:?}",
-        result
+        "Expected success for renew body verification, got: {result:?}"
     );
 }
 
@@ -556,9 +533,7 @@ async fn test_uploader_various_mime_types() {
         let result = uploader.publish_file(&file, None).await;
         assert!(
             result.is_ok(),
-            "Expected success for MIME type '{}', got: {:?}",
-            mime_type,
-            result
+            "Expected success for MIME type '{mime_type}', got: {result:?}"
         );
     }
 }
@@ -567,7 +542,7 @@ async fn test_uploader_various_mime_types() {
 // StorageUploader Tests - find_file with no data (file not found on server)
 // =============================================================================
 
-/// Test find_file when the file exists but data field is null/absent.
+/// Test `find_file` when the file exists but data field is null/absent.
 #[tokio::test]
 async fn test_uploader_find_file_success_no_data() {
     let mock_server = MockServer::start().await;
@@ -586,12 +561,11 @@ async fn test_uploader_find_file_success_no_data() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://nonexistent").await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 
     let file_data = result.unwrap();
     assert!(
         file_data.is_none(),
-        "Expected None when data field is null, got: {:?}",
-        file_data
+        "Expected None when data field is null, got: {file_data:?}"
     );
 }

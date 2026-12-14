@@ -229,7 +229,7 @@ mod tests {
             let bn = BigNumber::from_i64(val);
             let bytes = ScriptNum::to_bytes(&bn);
             let decoded = ScriptNum::from_bytes(&bytes, true).unwrap();
-            assert_eq!(bn, decoded, "Roundtrip failed for {}", val);
+            assert_eq!(bn, decoded, "Roundtrip failed for {val}");
         }
     }
 
@@ -264,7 +264,7 @@ mod tests {
         for bytes in [&[0x80][..], &[0x00, 0x80], &[0x00, 0x00, 0x00, 0x80]] {
             let value = ScriptNum::from_bytes(bytes, false).unwrap();
             assert!(value.is_zero() && !value.is_negative(), "{bytes:02x?}");
-            assert!(ScriptNum::to_bytes(&value).is_empty());
+            assert_eq!(ScriptNum::to_bytes(&value), [] as [u8; 0]);
         }
         let lens = (1..=17).chain([31, 32, 33, 63, 64, 65, 1 << 20, 32_000_000]);
         let mut seen = 0u32;

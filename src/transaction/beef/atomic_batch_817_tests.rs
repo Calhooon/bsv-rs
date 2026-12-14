@@ -44,8 +44,7 @@ fn oracle(beef: &Beef, txid: Txid) -> Result<Vec<u8>> {
     beef.refuse_unsafe_amount()?;
     if beef.find_txid(txid).is_none() {
         return Err(crate::Error::BeefError(format!(
-            "{} does not exist in this Beef",
-            txid
+            "{txid} does not exist in this Beef"
         )));
     }
     let closure = oracle_closure(beef, txid);
@@ -382,7 +381,7 @@ fn the_amount_refusal_stands_ahead_of_a_subject_not_held_on_both_doors_817() {
     );
 
     beef.edit_tx(proven[1].parse().unwrap(), |tx| {
-        tx.outputs_mut()[0].satoshis = Some(1 << 53)
+        tx.outputs_mut()[0].satoshis = Some(1 << 53);
     })
     .unwrap();
     let amount = crate::Error::BeefError("The number is larger than 2 ^ 53 (unsafe)".to_string());

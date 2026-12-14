@@ -605,8 +605,7 @@ mod tests {
         for addr in &addresses {
             assert!(
                 addr.starts_with('1'),
-                "Address should start with '1': {}",
-                addr
+                "Address should start with '1': {addr}"
             );
         }
 
@@ -632,8 +631,7 @@ mod tests {
         for addr in &addresses {
             assert!(
                 addr.starts_with('m') || addr.starts_with('n'),
-                "Testnet address should start with 'm' or 'n': {}",
-                addr
+                "Testnet address should start with 'm' or 'n': {addr}"
             );
         }
     }
@@ -694,14 +692,13 @@ mod tests {
 
         // Derive individually and compare
         for (i, pk) in pubkeys.iter().enumerate() {
-            let path = format!("m/44'/0'/0'/0/{}", i);
+            let path = format!("m/44'/0'/0'/0/{i}");
             let derived = master.derive_path(&path).unwrap();
             let expected_pk = derived.public_key().unwrap();
             assert_eq!(
                 pk.to_compressed(),
                 expected_pk.to_compressed(),
-                "Public key at index {} should match",
-                i
+                "Public key at index {i} should match"
             );
         }
     }
@@ -726,8 +723,7 @@ mod tests {
             assert_eq!(
                 pubkeys_from_xpub[i].to_compressed(),
                 pubkeys_from_xprv[i].to_compressed(),
-                "Public key at index {} should match between xpub and xprv derivation",
-                i
+                "Public key at index {i} should match between xpub and xprv derivation"
             );
         }
     }
@@ -740,7 +736,7 @@ mod tests {
         // Derive 0 addresses
         let addresses = derive_addresses_for_path(&master, "m/44'/0'/0'/0", 0, 0, true).unwrap();
 
-        assert!(addresses.is_empty());
+        assert_eq!(addresses, [] as [String; 0]);
     }
 
     #[test]
@@ -751,6 +747,6 @@ mod tests {
         // Derive 0 public keys
         let pubkeys = derive_public_keys_for_path(&master, "m/44'/0'/0'/0", 0, 0).unwrap();
 
-        assert!(pubkeys.is_empty());
+        assert_eq!(pubkeys, [] as [PublicKey; 0]);
     }
 }

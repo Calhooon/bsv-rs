@@ -331,7 +331,7 @@ mod tests {
             0,
         );
 
-        let display = format!("{}", error);
+        let display = format!("{error}");
         assert!(display.contains("Stack underflow"));
         assert!(display.contains("abc123"));
         assert!(display.contains("LockingScript"));

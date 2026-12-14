@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(platform_timer_ms(30_000), Some(30_000));
         assert_eq!(platform_timer_ms(2_147_483_647), Some(2_147_483_647));
         assert_eq!(platform_timer_ms(2_147_483_648), None);
-        assert_eq!(platform_timer_ms(u32::MAX as u64), None);
+        assert_eq!(platform_timer_ms(u64::from(u32::MAX)), None);
         assert_eq!(platform_timer_ms(u64::MAX), None);
         // The Socket.IO idle bound's seconds, as `run_dispatch` converts them.
         assert_eq!(

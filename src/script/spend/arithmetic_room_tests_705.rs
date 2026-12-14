@@ -157,7 +157,7 @@ fn a_product_past_the_read_limit_is_pushed_and_a_sum_is_not_705() {
         .expect_err("a sum the reference cannot build");
     assert!(error.resource_limit.is_none());
     assert_eq!(error.message, "Invalid string length");
-    assert!(spend.stack.is_empty());
+    assert_eq!(spend.stack, [] as [Vec<u8>; 0]);
 
     spend
         .push_arithmetic_result(OP_MUL, &[len, 1], value)
