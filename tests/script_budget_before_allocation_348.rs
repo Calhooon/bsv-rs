@@ -129,6 +129,9 @@ struct Measured {
     verdict: Result<bool, ScriptEvaluationError>,
     peak: usize,
     split: Option<Split>,
+    /// The bytes the number engine's buffers (under `a8-numbers`) held at
+    /// the run's peak, summed over their sites.
+    engine: usize,
 }
 
 /// The most bytes live at once from any one allocation site but a
@@ -180,14 +183,32 @@ const RESERVATION_FRAME: &str = "arithmetic_room::reserve";
 /// frames, so the probe's absence there is a finding, not the build's.
 const INTERPRETER_FRAME: &str = "bsv_rs::script::spend::";
 
+/// A frame of the number engine (under `a8-numbers`): a site under it is one
+/// of the engine's buffers.
+const ENGINE_FRAME: &str = "primitives::number::large";
+
 /// The frames of the number engine's one reserving helper (`large.rs`'s
 /// `with_room` over `reserve`), which every buffer of the engine is asked
 /// through: an operand's limbs, a product, a scratch, a copy back from the
-/// bridge. A site whose record ends at one of them has not reached the code
-/// that asked, and would add every such buffer live at once into one site.
+/// bridge; and the helpers over it that zero a buffer or open a text (the
+/// multiply's and each transform's `zeroed`, `text_with_room`), each called
+/// for buffers of several kinds. A site whose record ends at one of them has
+/// not reached the code that asked, and would add every such buffer live at
+/// once into one site. The copy `Large::try_clone` is not listed: the one run
+/// here that reaches it reaches it from the decimal text, where
+/// `text_with_room` asks the same helper at the same depth, so a record cut
+/// at the copy is cut at `text_with_room` too (with the record cut to nine
+/// frames the same four tests fail with the copy listed or not), and a copy
+/// that skips the reserving helper changes no record this file reads; that
+/// copy is held by `every_engine_reservation_refused_is_an_err_514`
+/// (`src/primitives/number/large_tests.rs`).
 const ENGINE_HELPER_FRAMES: &[&str] = &[
     "primitives::number::large::with_room",
     "primitives::number::large::reserve",
+    "primitives::number::large::text_with_room",
+    "primitives::number::large::mul::zeroed",
+    "primitives::number::large::ntt::zeroed",
+    "primitives::number::large::ntt32::zeroed",
 ];
 
 /// The frames dhat records for each allocation. Its default of 10 stops a
@@ -251,6 +272,7 @@ fn measure(
         .collect();
     let mut sites = Vec::new();
     let mut named = Vec::new();
+    let mut engine = 0;
     for pp in json["pps"].as_array().unwrap() {
         let deepest = pp["fs"]
             .as_array()
@@ -262,6 +284,11 @@ fn measure(
             "a site's record ends at the number engine's reserving helper ({deepest:?}): \
              its buffers are not told apart by the code that asked"
         );
+        let in_engine =
+            |f: &serde_json::Value| frames[f.as_u64().unwrap() as usize].contains(ENGINE_FRAME);
+        if pp["fs"].as_array().unwrap().iter().any(in_engine) {
+            engine += pp["gb"].as_u64().unwrap() as usize;
+        }
         sites.push(Site {
             bytes: pp["tb"].as_u64().unwrap(),
             blocks: pp["tbk"].as_u64().unwrap(),
@@ -295,6 +322,7 @@ fn measure(
         verdict,
         peak,
         split,
+        engine,
     }
 }
 
@@ -305,7 +333,8 @@ fn measure(
 /// them: a failure when the build names the interpreter's frames (the probe
 /// was named before and is not now), else `None`, and the test writes a line
 /// to its error output saying so, which the test harness shows on a failure
-/// or under `--nocapture` and hides on a pass.
+/// or under `--nocapture` and hides on a pass (the three are held on figures
+/// the test writes, `the_witness_tells_reservations_by_name_by_size_or_not_at_all`).
 fn witness(
     frames: &[&str],
     sites: &[Site],
@@ -351,8 +380,8 @@ fn witness(
     );
     eprintln!(
         "the backtraces name no frame of the interpreter and no site has the reservations' \
-         figures: no witness tells a reservation from a site, so the bounds on one site \
-         and on the live peak are not judged here"
+         figures: no witness tells a reservation from a site, so the bound on one site \
+         is not judged here and the live peak is judged beside the largest reservation"
     );
     None
 }
@@ -387,18 +416,27 @@ fn measure_fuzz_input(held: Held<'_>, hex: &[&str], reservations: &[Site]) -> (M
 /// reservation out of both: the live bound holds with the largest
 /// reservation added whenever the target's read holds. Every input here
 /// takes a step past the probe's 64 KiB floor, so a witness that found the
-/// reservations found one. With no witness neither bound is judged, and
-/// [`witness`] writes a line to its error output saying so, which the test
-/// harness shows on a failure or under `--nocapture` and hides on a pass.
-fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize) {
+/// reservations found one. With no witness the bound on one site is not
+/// judged, and [`witness`] writes a line to its error output saying so, which
+/// the test harness shows on a failure or under `--nocapture` and hides on a
+/// pass; the live bound is judged with the largest of `reservations` added,
+/// the most a reservation held at the peak can be.
+fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize, reservations: &[Site]) {
+    let slack = 256 * input + (64 << 10);
     let Some(split) = &measured.split else {
+        let largest = together(reservations).2 as usize;
+        assert!(
+            measured.peak <= 4 * MEMORY_LIMIT + slack + largest,
+            "{} bytes live under a budget of {MEMORY_LIMIT}, with no witness, beside \
+             reservations of at most {largest}",
+            measured.peak
+        );
         return;
     };
     assert!(
         split.largest_reservation > 0,
         "no reservation found for an input whose steps pass the probe's floor"
     );
-    let slack = 256 * input + (64 << 10);
     assert!(
         split.largest_site <= 2 * MEMORY_LIMIT + slack,
         "{} bytes live from one site under a budget of {MEMORY_LIMIT}",
@@ -409,6 +447,23 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize) {
         "{} bytes live under a budget of {MEMORY_LIMIT}, a reservation of {} among them",
         measured.peak,
         split.largest_reservation
+    );
+}
+
+/// The number engine's buffers live at the run's peak (under `a8-numbers`;
+/// none under the default engine) are within the step's reservation: the
+/// largest the witness found, or where none did, the largest the sizes name.
+/// A step's charge covers its operands' working set and the transform's
+/// tables, so a buffer of the engine past it is one the budget does not see.
+fn assert_engine_within_the_reservation(measured: &Measured, reservations: &[Site]) {
+    let reserved = measured.split.as_ref().map_or_else(
+        || together(reservations).2 as usize,
+        |split| split.largest_reservation,
+    );
+    assert!(
+        measured.engine <= reserved,
+        "{} bytes of the number engine live at the peak, past a reservation of {reserved}",
+        measured.engine
     );
 }
 
@@ -552,13 +607,17 @@ fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
     // opcode 0xeb, a verdict, not a decline.
     assert_eq!(err.message, "Invalid opcode 235 (pc=197).");
     assert_eq!(err.resource_limit, None);
-    assert_within_the_fuzz_bounds(&measured, input);
+    assert_within_the_fuzz_bounds(&measured, input, ISSUE_348_RESERVATIONS);
+    assert_engine_within_the_reservation(&measured, ISSUE_348_RESERVATIONS);
     // Before #331's guard (bsv-rs#374) one site held 2,061,735 bytes (an
     // encoder's buffer doubled for the sign byte), within the target's
     // single-request bound and its live bound of ten budgets; #331 closed it
     // on beta, and this assertion pins it against a return: with the buffer
-    // doubled again it reads 1,380,138 bytes (a mutation RED), 695,285 on the
-    // tip (the error's stack snapshot).
+    // doubled again it reads 1,380,138 bytes (a mutation RED; the same figure
+    // at sixteen frames as at ten), 695,285 without it (the error's stack
+    // snapshot). Under `a8-numbers` the bound admits the transform's tables
+    // (1,572,864 bytes on 64-bit pointers), so there this assertion does not
+    // see the doubled buffer.
     let what = format!("under a budget of {MEMORY_LIMIT}");
     assert_largest_site_below(&measured, MEMORY_LIMIT, &what);
 }
@@ -576,7 +635,8 @@ fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
         "OP_NUM2BIN requires a size from 0 to 2147483647, found a 825905-byte number."
     );
     assert_eq!(err.resource_limit, None);
-    assert_within_the_fuzz_bounds(&measured, input);
+    assert_within_the_fuzz_bounds(&measured, input, ISSUE_349_RESERVATIONS);
+    assert_engine_within_the_reservation(&measured, ISSUE_349_RESERVATIONS);
     assert_largest_site_below(&measured, MEMORY_LIMIT, "for a refused size");
 }
 
@@ -670,4 +730,69 @@ fn a_num2bin_past_the_budget_under_a_word_is_declined_before_it_is_padded_705() 
         assert_eq!(limit.attempted, 2_000_032);
         assert_largest_site_below(&measured, MEMORY_LIMIT, "for a size the budget refused");
     }
+}
+
+/// The three answers of [`witness`] on sites the test writes: the named
+/// sites where one is named (and a failure where their figures are not the
+/// reservations'), the sites of the reservations' figures where none is,
+/// and `None` where neither finds them in a build that names no frame of the
+/// interpreter (a failure in one that does).
+#[test]
+fn the_witness_tells_reservations_by_name_by_size_or_not_at_all() {
+    let _serial = serial();
+    let reservation = Site::of(2, 70_000);
+    let site = Site::of(3, 1_000);
+    let expected = [reservation];
+    let frames = ["main", "bsv_rs::script::spend::run"];
+    let unnamed = ["main", "std::rt::lang_start"];
+    // by name: the named site, whatever its neighbours' figures
+    assert_eq!(
+        witness(&frames, &[site, reservation], &[false, true], &expected),
+        Some(vec![false, true])
+    );
+    let wrong = std::panic::catch_unwind(|| {
+        witness(&frames, &[reservation, site], &[false, true], &expected)
+    });
+    assert!(wrong.is_err(), "a named site of other figures is refused");
+    // by size: the site of the reservation's figures, matched once
+    assert_eq!(
+        witness(
+            &frames,
+            &[site, reservation, reservation],
+            &[false; 3],
+            &expected
+        ),
+        Some(vec![false, true, false])
+    );
+    // by neither: no answer where the build names no frame of the interpreter
+    assert_eq!(witness(&unnamed, &[site], &[false], &expected), None);
+    let lost = std::panic::catch_unwind(|| witness(&frames, &[site], &[false], &expected));
+    assert!(
+        lost.is_err(),
+        "the probe unnamed where the interpreter is named"
+    );
+}
+
+/// With no witness the live peak is still held to the target's bound, the
+/// largest reservation the sizes name added: one byte past it fails.
+#[test]
+fn the_live_peak_is_judged_with_no_witness() {
+    let _serial = serial();
+    let input = 446;
+    let reservations = [Site::of(1, 112_594), Site::of(66, 4_117_104)];
+    let bound = 4 * MEMORY_LIMIT + 256 * input + (64 << 10) + 4_117_104;
+    let at = |peak| Measured {
+        verdict: Ok(true),
+        peak,
+        split: None,
+        engine: 0,
+    };
+    assert_within_the_fuzz_bounds(&at(bound), input, &reservations);
+    let past = std::panic::catch_unwind(|| {
+        assert_within_the_fuzz_bounds(&at(bound + 1), input, &reservations);
+    });
+    assert!(
+        past.is_err(),
+        "a peak past the bound with no witness passes"
+    );
 }

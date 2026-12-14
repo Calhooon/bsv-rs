@@ -571,3 +571,39 @@ fn a_cursor_naming_edges_of_a_txid_only_entry_is_refused_817() {
         not_a_cursor("edges of no raw transaction")
     );
 }
+
+#[test]
+fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
+    // Eight entries in each set the writer sorts before it writes (the proven
+    // txids, the txids proven again, the transactions, their edges and the
+    // outputs wanted), each set a table whose order is the process key's: a
+    // writer that dropped one sort writes these entries in an order that
+    // differs from run to run, and the digest below is the sorted bytes'.
+    let (parent, child) = parent_and_child();
+    let bytes = beef(
+        &[bump(&parent, HEIGHT)],
+        &[(&parent, Some(0)), (&child, None)],
+    );
+    let headers = headers(&[(&parent, HEIGHT)]);
+    let mut cursor = cursors(&bytes, &headers, false).pop().unwrap();
+    let raw = cursor.index.txs.get(&child.hash()).unwrap().clone();
+    let mut wanted = crate::primitives::SeededHashSet::default();
+    for i in 0..8u8 {
+        let txid = [i.wrapping_mul(37).wrapping_add(1); 32];
+        cursor.index.proven.insert(txid, u64::from(i));
+        cursor.index.proven_again.insert((txid, u64::from(i) + 1));
+        let mut entry = raw.clone();
+        entry.at = 1_000 + u64::from(i);
+        entry.prevs = vec![[i; 32], [0xee; 32]].into_boxed_slice();
+        cursor.index.txs.insert(txid, entry);
+        wanted.insert((txid, u32::from(i)));
+    }
+    cursor.index.wanted = Some(wanted);
+    let written = cursor.to_binary();
+    assert_eq!(
+        crate::primitives::to_hex(&crate::primitives::sha256(&written)),
+        "4181866d64568a862503a083030832d2f1170497822ad40f62a651211fbf791b",
+        "the cursor's bytes ({} of them) are not the sorted writer's",
+        written.len()
+    );
+}
