@@ -204,6 +204,150 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             self.assertEqual(speed_guards.changed_paths(older, newer, Path(folder)), ["new.rs", "old.rs"])
 
 
+class TheCorpusReplaysReach(unittest.TestCase):
+    """`reach`, read by ci.yml's `fuzz corpus replay`: the plan's selection, with no pins."""
+
+    def run_reach(self, paths: str) -> tuple[dict, dict]:
+        with tempfile.TemporaryDirectory() as out:
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                code = speed_guards.main(["reach", "--base", A, "--head", B, "--output", f"{out}/reach.json", "--paths", paths])
+            self.assertEqual(code, 0)
+            outputs = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
+            return outputs, json.loads((Path(out) / "reach.json").read_text(encoding="utf-8"))
+
+    def test_reach_selects_as_the_plan_selects(self) -> None:
+        for paths in ("src/totp/core.rs,README.md", "fuzz/fuzz_targets/fuzz_script_read_in_place.rs", "src/lib.rs", ""):
+            outputs, reach = self.run_reach(paths)
+            plan_outputs, plan = run_plan(paths)
+            self.assertEqual(reach["fuzz"], plan["fuzz"], paths)
+            self.assertEqual(outputs["fuzz_count"], plan_outputs["fuzz_count"], paths)
+            self.assertEqual(outputs["fuzz_toolchain"], plan_outputs["fuzz_toolchain"])
+            self.assertEqual(outputs["cargo_fuzz"], plan_outputs["cargo_fuzz"])
+
+    def test_a_change_reaching_no_target_counts_zero(self) -> None:
+        outputs, reach = self.run_reach("docs/RULES.md,tests/arch_ci_lines.rs,.github/workflows/ci.yml")
+        self.assertEqual(outputs["fuzz_count"], "0")
+        self.assertEqual(reach["fuzz"], [])
+
+    def test_a_fee_model_change_reaches_the_broadcast_answers_target(self) -> None:
+        _, reach = self.run_reach("src/transaction/fee_models/sats_per_kb.rs")
+        self.assertIn("fuzz_broadcast_answers", [e["target"] for e in reach["fuzz"]])
+
+    def test_a_commit_that_is_no_full_id_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as out, redirect_stderr(io.StringIO()):
+            self.assertEqual(speed_guards.main(["reach", "--base", "HEAD", "--head", B, "--output", f"{out}/r.json", "--paths", ""]), 2)
+
+    def test_every_selects_each_target_the_nightly_fuzzes(self) -> None:
+        settings = speed_guards.fuzz_settings(NIGHTLY)
+        with tempfile.TemporaryDirectory() as out:
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                code = speed_guards.main(["reach", "--base", A, "--head", B, "--output", f"{out}/reach.json", "--paths", "", "--every"])
+            self.assertEqual(code, 0)
+            outputs = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
+            reach = json.loads((Path(out) / "reach.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["target"] for e in reach["fuzz"]], settings["targets"])
+        self.assertEqual(outputs["fuzz_count"], str(len(settings["targets"])))
+        self.assertGreater(len(settings["targets"]), 1)
+
+
+def replay_step(ci: str) -> str:
+    """The `run:` text of ci.yml's step that replays each reached target's corpus."""
+    rest = ci.split("      - name: Replay the corpus of each reached target\n", 1)[1]
+    body = rest.split("        run: |\n", 1)[1]
+    lines = []
+    for line in body.splitlines():
+        if line.strip() and not line.startswith("          "):
+            break
+        lines.append(line[10:])
+    return "\n".join(lines) + "\n"
+
+
+class TheReplayRunsEveryReachedTarget(unittest.TestCase):
+    """ci.yml's replay step, run by bash with a `cargo` that reads its whole input: every
+    reached target is built and run, none skipped because a command ate the list."""
+
+    TARGETS = ["fuzz_a", "fuzz_b", "fuzz_c"]
+
+    def replay(self, step: str, fail: str = "") -> tuple[int, list[str], str]:
+        if shutil.which("bash") is None:
+            self.skipTest("no bash")
+        with tempfile.TemporaryDirectory() as temp:
+            tools = Path(temp) / "tools" / "bin"
+            tools.mkdir(parents=True)
+            log = Path(temp) / "calls"
+            cargo = tools / "cargo"
+            # a reader: it takes every byte of its input, as a tool that asks a question would
+            cargo.write_text(
+                "#!/usr/bin/env bash\ncat > /dev/null\n"
+                f"echo \"$2 ${{@: -1}} $*\" >> {log}\n"
+                f"case \"$*\" in *\" run \"*{fail or 'none'}*) exit 1;; esac\n",
+                encoding="utf-8",
+            )
+            cargo.chmod(0o755)
+            reach = Path(temp) / "reach.json"
+            reach.write_text(json.dumps({"fuzz": [{"target": t, "sanitizer": "address", "features": "shipped"} for t in self.TARGETS]}), encoding="utf-8")
+            script = Path(temp) / "step.sh"
+            script.write_text(step, encoding="utf-8")
+            work = Path(temp) / "work"
+            work.mkdir()
+            env = dict(os.environ, RUNNER_TEMP=temp, REACH=str(reach))
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-e", str(script)], cwd=work, env=env,
+                                  capture_output=True, text=True, check=False)
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+            return done.returncode, calls, done.stdout + done.stderr
+
+    def runs_of(self, calls: list[str]) -> list[str]:
+        return [t for t in self.TARGETS if any(c.startswith("run ") and f" {t} " in c for c in calls)]
+
+    def test_a_reading_command_skips_no_target(self) -> None:
+        code, calls, out = self.replay(replay_step(CI))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.runs_of(calls), self.TARGETS, out)
+        self.assertIn("replayed: 3 of 3 reached targets", out)
+
+    def test_a_red_target_fails_the_step_and_the_rest_still_run(self) -> None:
+        code, calls, out = self.replay(replay_step(CI), fail="fuzz_a")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.runs_of(calls), self.TARGETS, out)
+        self.assertIn("the checked-in corpus failed on: fuzz_a", out)
+
+    def test_the_list_on_the_commands_input_loses_targets_and_is_refused(self) -> None:
+        # the planted fault: the list handed on standard input, which the first command eats
+        planted = replay_step(CI).replace(" <&3", "").replace("done 3<<<", "done <<<").replace(" < /dev/null", "")
+        self.assertNotEqual(planted, replay_step(CI))
+        code, calls, out = self.replay(planted)
+        self.assertEqual(self.runs_of(calls), ["fuzz_a"], out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("1 of 3 reached targets were replayed", out)
+
+    def test_an_exit_status_swallowed_is_refused(self) -> None:
+        # the planted fault: the step's verdict on a red target made green
+        step = replay_step(CI)
+        planted = step.replace('echo "::error::the checked-in corpus failed on: ${red[*]}"\n  exit 1', 'echo "::error::the checked-in corpus failed on: ${red[*]}"\n  exit 0')
+        self.assertNotEqual(planted, step)
+        code, _, out = self.replay(planted, fail="fuzz_b")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(replay_step_refusals(planted), ["the step does not fail when a target is red"])
+        self.assertEqual(replay_step_refusals(step), [])
+
+
+def replay_step_refusals(step: str) -> list[str]:
+    """What the replay step must keep for its verdict: a red target and a short count fail it."""
+    errors = []
+    if 'if [ "${#red[@]}" -ne 0 ]; then\n  echo "::error::the checked-in corpus failed on: ${red[*]}"\n  exit 1\nfi' not in step:
+        errors.append("the step does not fail when a target is red")
+    if 'if [ "$replayed" -ne "$reached" ]; then' not in step:
+        errors.append("the step does not count the targets it replayed")
+    return errors
+
+
+class TheReplayStepKeepsItsVerdict(unittest.TestCase):
+    def test_the_tree_s_step_keeps_its_verdict(self) -> None:
+        self.assertEqual(replay_step_refusals(replay_step(CI)), [])
+
+
 class ThePins(unittest.TestCase):
     """B is never judged against a pin B itself moves: each guard run on both commits is red
     when its pins differ between A and B, naming them."""

@@ -15,7 +15,9 @@ decided on 2026-12-02, belongs to a release that moves the minor version (a
 release with breaks), at most once or twice a month: it is dispatched on the
 line's tip before any public step of that release, and its figures and
 survivors are read into the release's record (`RELEASING.md` step 3 names the
-dispatch). It is not run before a patch of the stable line, not on a schedule
+dispatch). A complete run dispatched on a ref that is not `main` is refused by
+the `source` job's opening step, its summary saying so, unless the dispatch sets
+`-f allow_complete_on_branch=true`. It is not run before a patch of the stable line, not on a schedule
 and not weekly, and it is no publish gate: this workflow is not callable, and
 a tag's run does not call it. Until 2026-12-02 it was dispatched at each
 prerelease pin and before each minor tag. The probe of a pull request's own

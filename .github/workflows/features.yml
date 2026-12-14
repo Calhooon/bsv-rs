@@ -297,8 +297,9 @@ jobs:
   # tests are not run here (a cross-target doc test needs its own runner; they pin public
   # examples, the same on every width). Not a required check: it runs on a dispatch and before a
   # tag, and joins the required set only after it has been green on `beta`.
-  # A test that cannot pass there is excluded BY NAME in the step's table, one line a test, each
-  # line `<test name>  # <reason>`; tests/arch_ci_32_bit_96.rs refuses a line without a reason
+  # A test that cannot pass there is excluded BY NAME in the one table both 32-bit jobs read,
+  # `.github/tests-32-bit-excluded.txt`, one line a test, each line `<test name>  # <reason>`;
+  # tests/arch_ci_32_bit_96.rs refuses a line without a reason
   tests-32-bit:
     name: tests (32-bit)
     needs: select
@@ -398,14 +399,12 @@ jobs:
 
       - name: Run the unit and integration tests on 32 bits
         run: |
-          excluded=$(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' <<'TABLE'
-
-          TABLE
-          )
+          set -euo pipefail
+          # the one table of tests excluded on 32 bits, ci.yml's too: `<name>  # <reason>`
           skips=()
           while IFS= read -r name; do
             if [ -n "$name" ]; then skips+=(--skip "$name"); fi
-          done <<< "$excluded"
+          done < <(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' .github/tests-32-bit-excluded.txt)
           cargo test --target "$TARGET_32" --features full --lib --tests --no-fail-fast -- "${skips[@]}"
 
   # The whole unit and integration suite with the unstable `a8-read-in-place` on (#601, build

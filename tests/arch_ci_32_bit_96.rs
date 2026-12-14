@@ -1,6 +1,6 @@
 //! The wasm32 target is built whole on every event, and the tests run on a 32-bit target (#96).
 //!
-//! Two things a workflow holds and this file pins, read at the string level, no network:
+//! Three things the workflows hold and this file pins, read at the string level, no network:
 //!
 //! - `ci.yml`'s `wasm32 (combined)` step, a step of the required `checks` job, builds
 //!   `full,wasm` for `wasm32-unknown-unknown` beside the combined slice: `storage`, `registry`,
@@ -8,10 +8,16 @@
 //!   line only a dispatch of `msrv.yml` built them for wasm32.
 //! - `features.yml`'s `tests-32-bit` job runs the unit and integration tests on
 //!   `i686-unknown-linux-gnu` under `full`, asserts the target's pointer width before it runs,
-//!   and excludes a test only by name with its reason, the name part of no other function's
-//!   name and an empty line of the table adding no `--skip`. It is no required check: `ci.yml`
-//!   does not name it. Built for a 32-bit target, this file also holds that its `usize` is 32
-//!   bits wide.
+//!   and excludes a test only by name with its reason, in the one table both 32-bit jobs read
+//!   (`.github/tests-32-bit-excluded.txt`), the name part of no other function's name and an
+//!   empty line of the table adding no `--skip`.
+//! - `ci.yml` names the target in its job `tests-32-bit-shards` alone: three shards that run
+//!   under nextest the targets the Test Suite's plan reaches under `full`, a third each, on a
+//!   pull request, a group of the merge queue, a push to `main` and the scheduled run on `main`,
+//!   reading the same table; their one context `tests (32-bit, affected)` is red unless every
+//!   shard passed, and no 32-bit run is a required check.
+//!
+//! Built for a 32-bit target, this file also holds that its `usize` is 32 bits wide.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 use std::fs;
@@ -47,25 +53,24 @@ fn runs(step: &str, line: &str) -> bool {
     step.lines().any(|l| l.trim() == line)
 }
 
-/// The exclusion table of the job's run step: `(test name, reason)` per line.
-fn excluded(job: &str) -> Vec<(String, String)> {
-    let table = job
-        .split("<<'TABLE'\n")
-        .nth(1)
-        .expect("the run step holds its exclusions in a TABLE here-document");
-    let table = table
-        .split("\n          TABLE\n")
-        .next()
-        .expect("the table ends");
+/// The one table of the tests excluded on 32 bits, read by both 32-bit jobs.
+const TABLE: &str = ".github/tests-32-bit-excluded.txt";
+
+/// The exclusion table's lines: `(test name, reason)` per line, a comment line and an empty one
+/// none.
+fn excluded(table: &str) -> Vec<(String, String)> {
     table
         .lines()
-        .filter(|l| !l.trim().is_empty())
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
         .map(|l| {
             let (name, reason) = l.split_once('#').unwrap_or((l, ""));
             (name.trim().to_owned(), reason.trim().to_owned())
         })
         .collect()
 }
+
+/// The loop both jobs read the table by: its lines less comments and empty ones, each a `--skip`.
+const READS_TABLE: &str = "done < <(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' .github/tests-32-bit-excluded.txt)";
 
 /// The names of the functions declared under `dir` (`fn <name>(` or `fn <name><`), each
 /// once a declaration.
@@ -189,7 +194,8 @@ fn features_yml_runs_the_tests_on_a_32_bit_target_96() {
 fn a_test_is_excluded_from_the_32_bit_run_only_by_name_with_its_reason_96() {
     let features = features();
     let job = job(&features, "tests-32-bit").expect("the tests-32-bit job");
-    let table = excluded(job);
+    let table =
+        excluded(&fs::read_to_string(TABLE).expect("the table of tests excluded on 32 bits"));
     let mut seen = std::collections::BTreeSet::new();
     for (name, reason) in &table {
         assert!(
@@ -234,6 +240,10 @@ fn a_test_is_excluded_from_the_32_bit_run_only_by_name_with_its_reason_96() {
         ),
         "the loop must drop an empty line: `--skip \"\"` skips every test and passes"
     );
+    assert!(
+        runs(run, READS_TABLE),
+        "features.yml's 32-bit run does not read {TABLE}"
+    );
 }
 
 #[test]
@@ -260,9 +270,7 @@ fn this_binary_runs_with_a_32_bit_usize_96() {
 
 #[test]
 fn the_table_reader_reads_names_and_reasons_96() {
-    let planted =
-        "run: |\n          excluded=$(sed <<'TABLE'\n          one_test  # a reason\n          \
-                   bare_test\n          TABLE\n          )\n";
+    let planted = "# a comment line\none_test  # a reason\n\nbare_test\n";
     assert_eq!(
         excluded(planted),
         [
@@ -272,15 +280,195 @@ fn the_table_reader_reads_names_and_reasons_96() {
     );
 }
 
+/// A job of ci.yml: from its key to the next line at two spaces.
+fn ci_job<'a>(ci: &'a str, id: &str) -> Option<&'a str> {
+    let start = ci.find(&format!("\n  {id}:\n"))? + 1;
+    let rest = &ci[start..];
+    let end = rest
+        .match_indices('\n')
+        .map(|(i, _)| i + 1)
+        .find(|&i| rest[i..].starts_with("  ") && !rest[i..].starts_with("   "))
+        .unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// The run of the reached tests on 32 bits, each shard's: nextest over the reached targets
+/// under `full`, the shard's part of their tests by the hash of each test's name, every test
+/// the one table excludes skipped.
+const SHARD_RUN: &str = "cargo nextest run --target \"$TARGET_32\" --features full $TARGETS --partition \"hash:$SHARD/3\" --no-fail-fast --cargo-verbose -- \"${skips[@]}\"";
+
+/// The refusals of ci.yml's 32-bit lines: every line that names the target is in the shards'
+/// job, which runs the reached targets under `full` less the one table's tests and builds no
+/// release and runs no ignored row (those are features.yml's alone), every one of its steps
+/// after the plan conditioned on the plan's answer alone; the one context, named as GitHub
+/// reports it, is green only when every shard is; and neither job may pass on a failure.
+fn ci_32_bit_refusals(ci: &str) -> Vec<String> {
+    let Some(shards) = ci_job(ci, "tests-32-bit-shards") else {
+        return vec!["ci.yml has no job `tests-32-bit-shards`".to_owned()];
+    };
+    let Some(gate) = ci_job(ci, "tests-32-bit-affected") else {
+        return vec!["ci.yml has no job `tests-32-bit-affected`".to_owned()];
+    };
+    let mut errors = Vec::new();
+    if !gate.contains("\n    name: tests (32-bit, affected)\n") {
+        errors.push("the job is not named `tests (32-bit, affected)`".to_owned());
+    }
+    for word in ["i686", "TARGET_32"] {
+        if ci.matches(word).count() != shards.matches(word).count() {
+            errors.push(format!("ci.yml names `{word}` outside the shards' job"));
+        }
+    }
+    if shards.contains("--release") || shards.contains("--ignored") {
+        errors.push("the job builds a release or runs an ignored row".to_owned());
+    }
+    if !shards.contains("\n        shard: [1, 2, 3]\n") || !runs(shards, SHARD_RUN) {
+        errors.push(
+            "the shards do not run the reached targets under `full`, a third each".to_owned(),
+        );
+    }
+    if !runs(shards, READS_TABLE) {
+        errors.push(format!("the shards do not read {TABLE}"));
+    }
+    for (id, job) in [
+        ("tests-32-bit-shards", shards),
+        ("tests-32-bit-affected", gate),
+    ] {
+        if job.contains("continue-on-error") {
+            errors.push(format!("`{id}` carries continue-on-error"));
+        }
+    }
+    // every step after the plan runs on the plan's answer, exactly; `Nothing to run` on its
+    // negation: a condition that is never true would run nothing and pass
+    let after_plan = shards.split("\n      - name: ").skip(2);
+    for step in after_plan {
+        let name = step.lines().next().unwrap_or("");
+        let wanted = if name.starts_with("Nothing to run") {
+            "        if: steps.reach.outputs.run != 'true'\n"
+        } else {
+            "        if: steps.reach.outputs.run == 'true'\n"
+        };
+        if !step.contains(wanted) {
+            errors.push(format!(
+                "the shards' step `{name}` does not run on the plan's answer"
+            ));
+        }
+    }
+    if !gate.contains("    needs: [tests-32-bit-shards]\n")
+        || !gate.contains("          SHARDS: ${{ needs.tests-32-bit-shards.result }}\n")
+        || !runs(gate, "if [ \"$SHARDS\" != success ]; then")
+        || !gate.contains("            exit 1\n")
+        || !gate.contains("    if: always() && (")
+    {
+        errors.push("the one context is not red when a shard is not green".to_owned());
+    }
+    errors
+}
+
 #[test]
 fn the_32_bit_run_is_no_required_check_96() {
-    // ci.yml is the required set; the 32-bit run joins it only after it has been green on the
-    // line, by a change that edits this test with it.
-    let ci = ci();
-    assert!(!ci.contains("i686") && !ci.contains("tests-32-bit"));
+    // ci.yml's required set holds no 32-bit run; it joins it only after it has been green on
+    // the line, by a change that edits this test with it. Beside the set, a pull request and a
+    // group of the merge queue run the tests their change reaches on the target, and a push to
+    // main and the scheduled run run them whole (the jobs `tests-32-bit-shards` and
+    // `tests-32-bit-affected`, rows of `BESIDE_THE_SET` and `PUSH_SEEDS` in
+    // tests/arch_ci_pr_runs_the_required_set.rs, which refuses each as a required context)
+    assert_eq!(ci_32_bit_refusals(&ci()), Vec::<String>::new());
     // It runs where features.yml runs: on a dispatch and when a tag's run calls it.
     let features = features();
     assert_eq!(triggers(&features), ["workflow_dispatch", "workflow_call"]);
+}
+
+#[test]
+fn a_32_bit_line_outside_the_affected_job_or_a_release_row_in_it_is_refused_96() {
+    let ci = ci();
+    let outside = ci.replacen(
+        "  lint:\n    name: lint\n",
+        "  lint:\n    name: lint\n    env:\n      T: i686-unknown-linux-gnu\n",
+        1,
+    );
+    assert_eq!(
+        ci_32_bit_refusals(&outside),
+        ["ci.yml names `i686` outside the shards' job"]
+    );
+    let release = ci.replacen(
+        "--features full $TARGETS --partition",
+        "--release --features full $TARGETS --partition",
+        1,
+    );
+    assert_eq!(
+        ci_32_bit_refusals(&release),
+        [
+            "the job builds a release or runs an ignored row",
+            "the shards do not run the reached targets under `full`, a third each"
+        ]
+    );
+    let gone = ci.replacen("  tests-32-bit-affected:\n", "  tests-32-bit-gone:\n", 1);
+    assert_eq!(
+        ci_32_bit_refusals(&gone),
+        ["ci.yml has no job `tests-32-bit-affected`"]
+    );
+}
+
+/// The ways a red 32-bit run could still pass, each planted and refused.
+#[test]
+fn a_32_bit_run_that_cannot_fail_is_refused_96() {
+    let ci = ci();
+    let shards = ci_job(&ci, "tests-32-bit-shards")
+        .expect("the shards")
+        .to_owned();
+    let gate = ci_job(&ci, "tests-32-bit-affected")
+        .expect("the gate")
+        .to_owned();
+    let in_shards = |from: &str, to: &str| {
+        assert!(shards.contains(from), "{from}");
+        ci.replacen(&shards, &shards.replacen(from, to, 1), 1)
+    };
+    let in_gate = |from: &str, to: &str| {
+        assert!(gate.contains(from), "{from}");
+        ci.replacen(&gate, &gate.replacen(from, to, 1), 1)
+    };
+    let soft = in_shards(
+        "    timeout-minutes: 45\n",
+        "    timeout-minutes: 45\n    continue-on-error: true\n",
+    );
+    assert_eq!(
+        ci_32_bit_refusals(&soft),
+        ["`tests-32-bit-shards` carries continue-on-error"]
+    );
+    let soft_gate = in_gate(
+        "    timeout-minutes: 5\n",
+        "    timeout-minutes: 5\n    continue-on-error: true\n",
+    );
+    assert_eq!(
+        ci_32_bit_refusals(&soft_gate),
+        ["`tests-32-bit-affected` carries continue-on-error"]
+    );
+    let dead = in_shards(
+        "      - name: Run the reached tests on 32 bits\n        if: steps.reach.outputs.run == 'true'\n",
+        "      - name: Run the reached tests on 32 bits\n        if: steps.reach.outputs.run == 'yes'\n",
+    );
+    assert_eq!(
+        ci_32_bit_refusals(&dead),
+        ["the shards' step `Run the reached tests on 32 bits` does not run on the plan's answer"]
+    );
+    let blind = in_gate(
+        "if [ \"$SHARDS\" != success ]; then",
+        "if [ \"$SHARDS\" = failure ]; then",
+    );
+    assert_eq!(
+        ci_32_bit_refusals(&blind),
+        ["the one context is not red when a shard is not green"]
+    );
+    let skipped = in_gate("    if: always() && (", "    if: success() && (");
+    assert_eq!(
+        ci_32_bit_refusals(&skipped),
+        ["the one context is not red when a shard is not green"]
+    );
+    let untabled = in_shards(READS_TABLE, "done < <(true)");
+    assert_eq!(
+        ci_32_bit_refusals(&untabled),
+        [format!("the shards do not read {TABLE}")]
+    );
 }
 
 /// The events of a workflow's `on:` block, in order: its keys at two spaces.

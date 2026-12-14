@@ -50,6 +50,10 @@
 //! `MSRV_STEP` byte for byte, so any edit of the step moves that pin in the same diff
 //! (`msrv_step_pin_refusals`).
 //!
+//! Beside the set, a pull request and a group of the merge queue run the jobs of
+//! [`BESIDE_THE_SET`], each proven to run on both events and reporting no required context
+//! (decided on 2026-12-14).
+//!
 //! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -105,6 +109,12 @@ const PUSH_PATHS: &[&str] = &[
     "**/rust-toolchain",
     "**/rust-toolchain.toml",
     "tests/sibling/PIN",
+    "fuzz/Cargo.toml",
+    "fuzz/Cargo.lock",
+    "fuzz/**/.cargo/config.toml",
+    "fuzz/**/rust-toolchain",
+    "fuzz/**/rust-toolchain.toml",
+    ".github/workflows/nightly.yml",
     ".github/workflows/ci.yml",
 ];
 
@@ -150,16 +160,56 @@ const SCHEDULE_ABSENT: &[(&str, &str)] = &[(
     "it restores and saves no cache; every pull request into main, a dispatch and a tag's call run it",
 )];
 
-/// Jobs a push to either line runs beside its required set, with the reason: (job id, reason).
-/// A seed judges nothing and reports no required context: it saves a cache under the key a
-/// pull-request-only job restores, in the line's scope, since a pull request's own cache is read
-/// by that pull request's re-runs alone. Each is proven to run on a push to both lines (an entry
-/// whose job does not is refused as stale), stays off pull requests by the exact-set rule and
-/// off the full set by [`NOT_ON_THE_FULL_SET`].
-const PUSH_SEEDS: &[(&str, &str)] = &[(
-    "semver-tool-seed",
-    "it saves the semver tool under the key `semver` restores; no pull request can seed another (#696)",
-)];
+/// Jobs a push to main and the scheduled run on main run beside the required set, with the
+/// reason: (job id, reason). Each saves a cache under the key a pull request's job restores, in
+/// the line's scope, since a pull request's own cache is read by that pull request's re-runs
+/// alone; `semver-tool-seed` judges nothing, and the jobs also in [`BESIDE_THE_SET`] judge the
+/// whole tree as they save. None reports a required context. Each is proven to run on a push to
+/// main and the scheduled run (an entry whose job does not is refused as stale), stays off a
+/// pull request unless it is also in [`BESIDE_THE_SET`], and off the full set by
+/// [`NOT_ON_THE_FULL_SET`].
+const PUSH_SEEDS: &[(&str, &str)] = &[
+    (
+        "semver-tool-seed",
+        "it saves the semver tool under the key `semver` restores; no pull request can seed another (#696)",
+    ),
+    (
+        "tests-32-bit-shards",
+        "its whole run on main saves the 32-bit build under the key its pull requests' shards restore",
+    ),
+    (
+        "tests-32-bit-affected",
+        "the one context of the shards' run on main, which reports whether the 32-bit run is green on main's tip",
+    ),
+    (
+        "fuzz-corpus",
+        "its replay of every target on main saves cargo-fuzz and the targets' build under the keys its pull requests restore",
+    ),
+];
+
+/// Jobs a pull request into main and a group of its merge queue run beside main's required set,
+/// with the reason: (job id, reason). Each reads the change's own diff and judges what it reaches
+/// on a target or a tool the required set does not (decided on 2026-12-14: what the
+/// north star asks, one implementation on native and wasm32, a 32-bit target, every public
+/// behaviour pinned by a test); none reports a context main requires until its protection names
+/// it, which a change of this constant's entry into [`REQUIRED_ON_MAIN`] follows. Each is proven
+/// to run on both events (an entry whose job does not is refused), runs on a push to main and
+/// the scheduled run only as a [`PUSH_SEEDS`] entry, and stays off the full set by
+/// [`NOT_ON_THE_FULL_SET`].
+const BESIDE_THE_SET: &[(&str, &str)] = &[
+    (
+        "tests-32-bit-shards",
+        "the tests the change reaches on i686, a third each: a test whose answer depends on the width of `usize` passes on every 64-bit runner",
+    ),
+    (
+        "tests-32-bit-affected",
+        "the one context of the 32-bit run, green only when every shard is",
+    ),
+    (
+        "fuzz-corpus",
+        "the checked-in corpus of each fuzz target the change reaches, run once: a seed that crashes or a target's stale expectation",
+    ),
+];
 
 /// Jobs a dispatch or a tag's call does not run, with the reason: (job id,
 /// event label or `*` for every one, reason). Nothing else belongs here: an
@@ -175,6 +225,21 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
         "semver-tool-seed",
         "*",
         "a push to a line seeds the line's cache; a dispatch's or a tag's seeds none a pull request reads",
+    ),
+    (
+        "tests-32-bit-shards",
+        "*",
+        "it reads a change's diff, which no dispatch and no tag has; features.yml's `tests (32-bit)` runs the whole suite there",
+    ),
+    (
+        "tests-32-bit-affected",
+        "*",
+        "the one context of the shards, which run on no dispatch and no tag",
+    ),
+    (
+        "fuzz-corpus",
+        "*",
+        "it reads a change's diff, which no dispatch and no tag has; the nightly's fuzz job runs every target from its corpus",
     ),
 ];
 
@@ -639,9 +704,19 @@ fn runs(all: &[Job], event: &Event) -> BTreeMap<String, Option<bool>> {
 }
 
 /// The refusals of the exact-set rule on a pull request into `line`.
+/// [`BESIDE_THE_SET`]'s jobs must run beside the set.
 fn pr_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String> {
     let label = format!("a pull request into {line}");
-    exact_refusals(ci, &pull_request(line), line, &label, required, &[], &[])
+    let beside: Vec<&str> = BESIDE_THE_SET.iter().map(|(id, _)| *id).collect();
+    exact_refusals(
+        ci,
+        &pull_request(line),
+        line,
+        &label,
+        required,
+        &[],
+        &(BESIDE, beside.as_slice()),
+    )
 }
 
 /// The refusals of the exact-set rule on a push to `line`: its required set less
@@ -650,7 +725,15 @@ fn push_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String>
     let label = format!("a push to {line}");
     let absent: Vec<&str> = PULL_REQUEST_ONLY.iter().map(|(c, _)| *c).collect();
     let seeds: Vec<&str> = PUSH_SEEDS.iter().map(|(id, _)| *id).collect();
-    exact_refusals(ci, &push(line), line, &label, required, &absent, &seeds)
+    exact_refusals(
+        ci,
+        &push(line),
+        line,
+        &label,
+        required,
+        &absent,
+        &(SEED, seeds.as_slice()),
+    )
 }
 
 /// The refusals of the exact-set rule on the scheduled run: main's required set less
@@ -670,7 +753,7 @@ fn schedule_refusals(ci: &str) -> Vec<String> {
         "a scheduled run",
         REQUIRED_ON_MAIN,
         &absent,
-        &seeds,
+        &(SEED, seeds.as_slice()),
     )
 }
 
@@ -679,6 +762,7 @@ fn schedule_refusals(ci: &str) -> Vec<String> {
 /// one is silent), and nothing else runs; `semver`, which a push cannot judge, judges a
 /// group (its base read from the event), so no context is absent.
 fn group_refusals(ci: &str, required: &[&str]) -> Vec<String> {
+    let beside: Vec<&str> = BESIDE_THE_SET.iter().map(|(id, _)| *id).collect();
     exact_refusals(
         ci,
         &merge_group(),
@@ -686,13 +770,19 @@ fn group_refusals(ci: &str, required: &[&str]) -> Vec<String> {
         "a group of main's merge queue",
         required,
         &[],
-        &[],
+        &(BESIDE, beside.as_slice()),
     )
 }
 
+/// What a job that must run beside the required set is called in a refusal: a push's seed
+/// ([`PUSH_SEEDS`]) or a pull request's and a group's job beside the set ([`BESIDE_THE_SET`]).
+const SEED: &str = "push seed";
+const BESIDE: &str = "job beside the set";
+
 /// The refusals of the exact-set rule for `event`: every context of `required` but
 /// those of `absent` proven to run, no job proven to run `absent`'s, every job of `seeds`
-/// proven to run, and no other context run (the jobs a deciding job needs aside).
+/// (what a refusal calls them, and their ids) proven to run, and no other context run (the
+/// jobs a deciding job needs aside).
 fn exact_refusals(
     ci: &str,
     event: &Event,
@@ -700,7 +790,7 @@ fn exact_refusals(
     label: &str,
     required: &[&str],
     absent: &[&str],
-    seeds: &[&str],
+    (kind, seeds): &(&str, &[&str]),
 ) -> Vec<String> {
     let all = jobs(ci);
     let ran = runs(&all, event);
@@ -769,10 +859,10 @@ fn exact_refusals(
             Err(_) => {}
         }
     }
-    for seed in seeds {
+    for seed in *seeds {
         if ran.get(*seed) != Some(&Some(true)) {
             errors.push(format!(
-                "push seed `{seed}` is not proven to run on {label}; delete the entry or restore the job"
+                "{kind} `{seed}` is not proven to run on {label}; delete the entry or restore the job"
             ));
         }
     }
@@ -1053,13 +1143,13 @@ fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
     let workspace = edited(
         &ci,
         "          shared-key: test-suite\n",
-        "          shared-key: test-suite\n          workspaces: fuzz\n",
+        "          shared-key: test-suite\n          workspaces: tools/bench-compare\n",
     );
     let refused = trigger_refusals(&workspace);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(
         refused[0].starts_with("ci.yml's push trigger's paths are")
-            && refused[0].contains("\"fuzz/Cargo.toml\""),
+            && refused[0].contains("\"tools/bench-compare/Cargo.toml\""),
         "{refused:?}"
     );
     // ... in a block value, beside the root
@@ -1261,9 +1351,84 @@ fn a_dispatch_and_a_tags_call_run_every_job_and_the_whole_matrix() {
     for (context, reason) in PULL_REQUEST_ONLY {
         assert!(!reason.is_empty(), "{context} names no reason");
     }
-    for (id, reason) in PUSH_SEEDS {
+    for (id, reason) in PUSH_SEEDS.iter().chain(BESIDE_THE_SET) {
         assert!(!reason.is_empty(), "{id} names no reason");
     }
+}
+
+/// Each job beside the set, kept off a pull request or off a group of the merge queue, is
+/// refused by its id; and each reports no context main requires.
+#[test]
+fn a_job_beside_the_set_kept_off_a_pull_request_or_a_group_is_refused() {
+    let ci = read(".github/workflows/ci.yml");
+    let both = "github.event_name == 'pull_request' || github.event_name == 'merge_group' || ";
+    for (id, _) in BESIDE_THE_SET {
+        let off_groups = grown::in_job(&ci, id, both, "github.event_name == 'pull_request' || ");
+        let refused = format!(
+            "job beside the set `{id}` is not proven to run on a group of main's merge queue; delete the entry or restore the job"
+        );
+        assert!(
+            group_refusals(&off_groups, REQUIRED_ON_MAIN).contains(&refused),
+            "{id}"
+        );
+        let off_pulls = grown::in_job(&ci, id, both, "github.event_name == 'merge_group' || ");
+        let refused = format!(
+            "job beside the set `{id}` is not proven to run on a pull request into main; delete the entry or restore the job"
+        );
+        assert!(
+            pr_refusals(&off_pulls, "main", REQUIRED_ON_MAIN).contains(&refused),
+            "{id}"
+        );
+        let job = jobs(&ci)
+            .into_iter()
+            .find(|j| j.id == *id)
+            .expect("the job");
+        let names = contexts(&job, &pull_request("main")).expect("its contexts");
+        assert!(
+            names
+                .iter()
+                .all(|n| !REQUIRED_ON_MAIN.contains(&n.as_str())),
+            "{id} reports {names:?}"
+        );
+    }
+}
+
+/// A job beside the set that may pass on a failure judges nothing: none carries
+/// `continue-on-error`, at the job or at a step.
+fn beside_soft_refusals(ci: &str) -> Vec<String> {
+    BESIDE_THE_SET
+        .iter()
+        .filter(|(id, _)| job_text(ci, id).is_some_and(|job| job.contains("continue-on-error")))
+        .map(|(id, _)| format!("job beside the set `{id}` carries continue-on-error"))
+        .collect()
+}
+
+#[test]
+fn no_job_beside_the_set_passes_on_a_failure() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(beside_soft_refusals(&ci), Vec::<String>::new());
+    for (id, _) in BESIDE_THE_SET {
+        let soft = ci.replacen(
+            &format!("\n  {id}:\n"),
+            &format!("\n  {id}:\n    continue-on-error: true\n"),
+            1,
+        );
+        assert_eq!(
+            beside_soft_refusals(&soft),
+            [format!(
+                "job beside the set `{id}` carries continue-on-error"
+            )]
+        );
+    }
+    let step = ci.replacen(
+        "      - name: Replay the corpus of each reached target\n",
+        "      - name: Replay the corpus of each reached target\n        continue-on-error: true\n",
+        1,
+    );
+    assert_eq!(
+        beside_soft_refusals(&step),
+        ["job beside the set `fuzz-corpus` carries continue-on-error"]
+    );
 }
 
 /// The measurement workflows: none starts on a push or a pull request, each runs on

@@ -2970,7 +2970,7 @@ const ZIZMOR_SUPPRESSIONS_1340: &[Suppression] = &[
     (
         ".github/workflows/ci.yml",
         "superfluous-actions",
-        9,
+        11,
         TOOLCHAIN_ACTION_1340,
     ),
     (

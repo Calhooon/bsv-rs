@@ -25,6 +25,10 @@ on:
         type: choice
         options: [incremental, complete]
         default: incremental
+      allow_complete_on_branch:
+        description: With the complete mode on a ref that is not main - run it there all the same (a complete run on a branch is refused without this, its runners spent on a tree no release reads; true runs it, on purpose)
+        type: boolean
+        default: false
       weekly:
         description: Also dispatch bench.yml on the line (the captain's Sunday dispatch; the workflow has no schedule)
         type: boolean
@@ -113,7 +117,7 @@ jobs:
   ci-full-main:
     name: CI full set (main)
     needs: [bench]
-    if: ${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
+    if: ${{ !cancelled() && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -137,7 +141,7 @@ jobs:
   bench:
     name: Bench (weekly)
     needs: [mutants, fuzz]
-    if: ${{ !cancelled() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
+    if: ${{ !cancelled() && inputs.weekly && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
     runs-on: ubuntu-latest
     # The wait gives up at 115 minutes, inside the job's 120, and main's
     # dispatch follows anyway (the A/B runs two measurements of the suite,
@@ -243,6 +247,21 @@ jobs:
       # #705: a probe of a diff that changes no file a probe measures (#1187) skips the rest of the run.
       probe_skip: ${{ steps.diff.outputs.skip }}
     steps:
+      # A complete run is the line's (a release that moves the minor version, RELEASING.md step
+      # 3): on a ref that is not `main` it is refused here, before anything is checked out or
+      # built, and the run's summary says why and how to run it all the same
+      # (`allow_complete_on_branch: true`). Every heavy job needs this one; the two that do not
+      # (`ci-full-main`, `bench`) carry the same condition
+      - name: Refuse a complete run on a branch unless asked
+        if: ${{ inputs.mode == 'complete' && github.ref != 'refs/heads/main' && !inputs.allow_complete_on_branch }}
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          line="a complete run on $REF, which is not main, is refused: dispatch it again with allow_complete_on_branch: true to run it there on purpose"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$line"
+          exit 1
+
       # #629: the pin is the dispatch's commit (the input's, else github.sha,
       # which GitHub fixes when it creates the run), never the line's tip when
       # this job dequeues; the line is only asked whether it holds the commit.

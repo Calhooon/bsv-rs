@@ -34,6 +34,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "cargo resolves a lockfile alone; cargo-deny reads it and builds nothing",
     ),
     (
+        "ci.yml",
+        "fuzz-corpus",
+        "the fuzz targets' verdicts on their corpus, built as the nightly builds them; the lint job judges the warnings",
+    ),
+    (
+        "ci.yml",
+        "tests-32-bit-shards",
+        "the tests' verdicts on a 32-bit target; their warnings are the lint job's",
+    ),
+    (
         "docs.yml",
         "doc-error-numbers",
         "the doc suite on a dated nightly, judged by its error numbers, not its lints",
