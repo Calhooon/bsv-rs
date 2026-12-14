@@ -185,12 +185,12 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
     );
     assert_eq!(
         cancelled_errors(&bench),
-        ["nightly.yml bench: runs after the shards with `if: ${{ inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
+        ["nightly.yml bench: runs after the shards with `if: ${{ inputs.weekly && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
     );
     let main = in_job(
         &nightly,
         "ci-full-main",
-        "    if: ${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}\n",
+        "    if: ${{ !cancelled() && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}\n",
         "",
     );
     assert_eq!(
@@ -200,7 +200,7 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
     let always = in_job(&nightly, "bench", "!cancelled()", "always()");
     assert_eq!(
         cancelled_errors(&always),
-        ["nightly.yml bench: runs after the shards with `if: ${{ always() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
+        ["nightly.yml bench: runs after the shards with `if: ${{ always() && inputs.weekly && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
     );
 }
 

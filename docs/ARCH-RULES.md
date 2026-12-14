@@ -33,7 +33,10 @@ deprecated items (an item not found) and `arch_one_wallet_byte_bound.rs`'s
 other constants (the found set must equal the list).
 `arch_ci_pr_runs_the_required_set.rs`'s full-set exceptions
 (`NOT_ON_THE_FULL_SET`) refuse an entry naming no job of `ci.yml`, or a job
-that runs (or may) on an event the entry covers (#347's review). Two stale entries of
+that runs (or may) on an event the entry covers (#347's review); its jobs beside the set
+(`BESIDE_THE_SET`: `tests-32-bit-shards`, `tests-32-bit-affected` and `fuzz-corpus`, run on a
+pull request and a group of the merge queue and reporting no context `main` requires) refuse an
+entry whose job is not proven to run on both events, or that carries `continue-on-error`. Two stale entries of
 rule 3 (`http_json.rs:912`, `http_wire.rs:209` at `953d9c00`) outlived their
 lines until #323's fold removed them by hand; that is what this refuses.
 

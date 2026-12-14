@@ -1165,7 +1165,10 @@ fn a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705() {
             "fuzz",
             "needs.source.result == 'success' && inputs.probe_file == ''",
         ),
-        ("ci-full-main", "!cancelled() && inputs.probe_file == ''"),
+        (
+            "ci-full-main",
+            "inputs.allow_complete_on_branch) && inputs.probe_file == ''",
+        ),
     ] {
         let at = nightly.find(&format!("\n  {job}:\n")).expect("the job");
         let end = at + nightly[at..].find("    steps:").expect("its steps");

@@ -40,6 +40,8 @@ diff's lines alone, and its run, linked from `guards.json`, is read before the `
 
     python3 -B .github/scripts/speed_guards.py plan --base <sha> --head <sha> --output <dir>
         [--root <B's tree>] --base-tree <A's tree>
+    python3 -B .github/scripts/speed_guards.py reach --base <sha> --head <sha> --output <file>
+        [--root <tree>] [--every]
     python3 -B .github/scripts/speed_guards.py pins --ci <ci.yml>
     python3 -B .github/scripts/speed_guards.py vectors-step --ci <ci.yml> --output <file>
     python3 -B .github/scripts/speed_guards.py cell --guard <g> --side <base|head> --sha <sha>
@@ -52,6 +54,10 @@ the workflow's outputs (`key=value`, one a line): the fuzz matrix, its count and
 toolchain and tool versions read from B's `nightly.yml`. `pins` prints the corpus and fixture
 commits of a `ci.yml` and, as a multi-line output, its node fixture list.
 `verdict` writes `guards.json` and exits 1 naming each red guard, 0 when every guard is green.
+`reach` is the plan's selection alone, read by `ci.yml`'s corpus replay (`fuzz corpus replay`)
+on a pull request and a group of the merge queue: it writes the targets the diff reaches, each
+with the nightly's sanitizer and features (every target with `--every`, a run on main), and
+prints their count, the toolchain and cargo-fuzz's version.
 """
 
 from __future__ import annotations
@@ -306,15 +312,10 @@ def changed_paths(base: str, head: str, root: Path) -> list[str]:
     return sorted(line for line in out.splitlines() if line)
 
 
-def make_plan(base: str, head: str, paths: list[str], root: Path, base_tree: Path) -> dict[str, Any]:
-    """The plan of a pair: the fuzz targets B's diff reaches, read from B's tree (`root`), and
-    each commit's pins with the guards whose pins differ (`base_tree` A's, `root` B's)."""
-    pins = {"base": tree_pins(base_tree), "head": tree_pins(root)}
-    tested: set[str] = set()
-    for tree in (base_tree, root):
-        ci_path = tree / ".github" / "workflows" / "ci.yml"
-        if ci_path.is_file():
-            tested |= set(pinned_tests(ci_path.read_text(encoding="utf-8")))
+def reached_targets(paths: list[str], root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The fuzz targets the changed `paths` reach (`select_targets`), each with the sanitizer
+    and features the nightly builds it with and at most five of the paths that reach it, and
+    the nightly's settings, all read from the tree at `root`."""
     settings = fuzz_settings((root / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8"))
     chosen = select_targets(paths, settings["targets"], root)
     matrix = []
@@ -328,6 +329,19 @@ def make_plan(base: str, head: str, paths: list[str], root: Path, base_tree: Pat
                 "reached_by": reasons[:5],
             }
         )
+    return matrix, settings
+
+
+def make_plan(base: str, head: str, paths: list[str], root: Path, base_tree: Path) -> dict[str, Any]:
+    """The plan of a pair: the fuzz targets B's diff reaches, read from B's tree (`root`), and
+    each commit's pins with the guards whose pins differ (`base_tree` A's, `root` B's)."""
+    pins = {"base": tree_pins(base_tree), "head": tree_pins(root)}
+    tested: set[str] = set()
+    for tree in (base_tree, root):
+        ci_path = tree / ".github" / "workflows" / "ci.yml"
+        if ci_path.is_file():
+            tested |= set(pinned_tests(ci_path.read_text(encoding="utf-8")))
+    matrix, settings = reached_targets(paths, root)
     return {
         "base": base,
         "head": head,
@@ -629,6 +643,40 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     return 1 if result["red"] else 0
 
 
+def cmd_reach(args: argparse.Namespace) -> int:
+    """The fuzz targets a change reaches, for the corpus replay of `ci.yml` (`fuzz corpus
+    replay`): the plan's selection alone, with no pins and no second tree."""
+    for name, sha in (("base", args.base), ("head", args.head)):
+        if not SHA.match(sha):
+            print(f"speed_guards: {name} {sha!r} is not a full commit id", file=sys.stderr)
+            return 2
+    root = Path(args.root)
+    paths = args.paths.split(",") if args.paths is not None else changed_paths(args.base, args.head, root)
+    paths = [p for p in paths if p]
+    matrix, settings = reached_targets(paths, root)
+    if args.every:
+        matrix = [
+            {
+                "target": target,
+                "sanitizer": settings["include"].get(target, {}).get("sanitizer", "address"),
+                "features": settings["include"].get(target, {}).get("features", "shipped"),
+                "reached_by": ["--every"],
+            }
+            for target in settings["targets"]
+        ]
+    reach = {"base": args.base, "head": args.head, "paths": paths, "fuzz": matrix}
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(reach, indent=2) + "\n", encoding="utf-8")
+    for entry in matrix:
+        print(f"reached: {entry['target']} ({entry['sanitizer']}, {entry['features']}) by {', '.join(entry['reached_by'])}", file=sys.stderr)
+    print(f"fuzz_count={len(matrix)}")
+    print(f"fuzz_toolchain={settings['toolchain']}")
+    print(f"cargo_fuzz={settings['cargo_fuzz']}")
+    return 0
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -641,6 +689,15 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--base-tree", required=True, help="A's tree, which A's pins are read from")
     plan.add_argument("--paths", help="the changed paths, comma-separated (the tests' door; git's diff otherwise)")
     plan.set_defaults(func=cmd_plan)
+
+    reach = sub.add_parser("reach")
+    reach.add_argument("--base", required=True)
+    reach.add_argument("--head", required=True)
+    reach.add_argument("--output", required=True, type=cli_paths.output_text, help="the reached targets' file")
+    reach.add_argument("--root", default=str(ROOT), help="the tree the fuzz targets and nightly.yml are read from")
+    reach.add_argument("--paths", help="the changed paths, comma-separated (the tests' door; git's diff otherwise)")
+    reach.add_argument("--every", action="store_true", help="every target the nightly fuzzes, whatever the diff reaches (a run on main)")
+    reach.set_defaults(func=cmd_reach)
 
     pins = sub.add_parser("pins")
     pins.add_argument("--ci", required=True)

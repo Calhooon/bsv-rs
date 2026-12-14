@@ -144,7 +144,7 @@ counted has no verdict.
    commas): the conformance corpus and the node's fixtures (the `vectors`
    step of each commit's own `ci.yml`) and the node oracle's harness at each
    commit's own pin, on A and on B; the fuzz targets the diff from A to B
-   reaches, ten minutes each on B; and the nightly's probe of the diff from A
+   reaches, ten minutes each on B (the first red target cancels the others); and the nightly's probe of the diff from A
    to B, dispatched and waited for. Its artifact `guards` holds
    `guards.json`, every guard with its verdict (B's; A's outcome beside it),
    and the run is red when a guard is, naming it. The plan reads the fuzz

@@ -1321,6 +1321,24 @@ def reads(job):
     return set(re.findall(r"steps\.plan\.outputs\.([A-Za-z0-9_]+)", job))
 
 
+class ThirtyTwoBitStepKeyTests(unittest.TestCase):
+    """Each shard of `tests (32-bit, affected)` reads the plan's JSON in a step of its own (`id: reach`): every
+    `steps.reach.outputs.<key>` the job reads is a key that step prints into $GITHUB_OUTPUT, and
+    the plan it runs writes no step output of its own there (its keys are the Test Suite's)."""
+
+    def test_every_key_the_32_bit_job_reads_is_one_its_step_writes(self):
+        job = jobs(CI_YML.read_text())["tests-32-bit-shards"]
+        step = next(s for s in re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
+                    if re.search(r"^        id: reach$", s, re.MULTILINE))
+        written = set(re.findall(r'print\(f?"([a-z_]+)=', step))
+        read = set(re.findall(r"steps\.reach\.outputs\.([A-Za-z0-9_]+)", job))
+        self.assertTrue(read)
+        self.assertLessEqual(read, written)
+        for line in step.splitlines():
+            if "affected_tests.py plan" in line:
+                self.assertIn("GITHUB_OUTPUT=''", line)
+
+
 class WorkflowKeyTests(unittest.TestCase):
     """Every `steps.plan.outputs.<key>` a job of ci.yml reads is a key its plan step writes
     (#688 fold): on a pull request the script's `outputs` and the step's own writes after the

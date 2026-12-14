@@ -333,7 +333,10 @@ jobs:
     permissions:
       contents: read
     strategy:
-      fail-fast: false
+      # one red target decides the guard, so the first failure cancels the targets still
+      # waiting or running (a cancelled target writes a cell the verdict reads as red, never
+      # as passed)
+      fail-fast: true
       # the figure of every matrix that does not read the nightly's plan (#791)
       max-parallel: 6
       matrix: ${{ fromJSON(needs.plan.outputs.fuzz_matrix) }}

@@ -5,8 +5,9 @@ on:
   # Swatinem/rust-cache hashes for each workspace a step names (the manifest, the lockfile, every
   # .cargo/config.toml, rust-toolchain and rust-toolchain.toml at the workspace's root or below
   # it, and the same three at the checkout's root), the pin of the one workspace checked out from
-  # another repository (the sibling's harness), and this workflow (whose CARGO*/RUST* variables,
-  # cache inputs and the semver tool's key the keys read). Every other change reached the line
+  # another repository (the sibling's harness), nightly.yml (whose fuzz pins the corpus replay's
+  # keys read), and this workflow (whose CARGO*/RUST* variables, cache inputs and the semver
+  # tool's key the keys read). Every other change reached the line
   # through a pull request that ran the required set on the tree that merges (the line is linear
   # and a landing is up to date with it), so a run on its push judged that tree twice;
   # tests/arch_ci_pr_runs_the_required_set.rs derives the list from the cache steps
@@ -22,6 +23,12 @@ on:
       - '**/rust-toolchain'
       - '**/rust-toolchain.toml'
       - tests/sibling/PIN
+      - fuzz/Cargo.toml
+      - fuzz/Cargo.lock
+      - fuzz/**/.cargo/config.toml
+      - fuzz/**/rust-toolchain
+      - fuzz/**/rust-toolchain.toml
+      - .github/workflows/nightly.yml
       - .github/workflows/ci.yml
   pull_request:
     branches: [main]
@@ -64,7 +71,10 @@ permissions:
 # the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
 # base commit, and `dependents` as on a push to main; a group whose own diff (every pull request
 # queued in it) is docs only by the rule a pull request is read by takes a docs-only pull
-# request's exit in each planned job instead (`affected_tests.py plan --group`). A dispatch (the nightly's, one by hand) and a
+# request's exit in each planned job instead (`affected_tests.py plan --group`). Beside the set,
+# a pull request and a group run two checks no protection requires yet, each on what the change
+# reaches: `tests (32-bit, affected)` and `fuzz corpus replay` (`BESIDE_THE_SET`); a push to
+# main and the scheduled run on main run both whole and save their caches. A dispatch (the nightly's, one by hand) and a
 # tag's call from release.yml add the five other test cells and run `dependents` on
 # main. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
@@ -811,6 +821,356 @@ jobs:
         if: steps.plan.outputs.build != 'true'
         run: |
           echo "docs-only: nothing to build (the plan reaches no unit, doc or integration target)"
+
+  # The tests a change reaches, run on a 32-bit Linux target: wasm32, the
+  # production target, is 32 bits wide, and a test whose answer depends on the width of `usize`
+  # passes on every 64-bit runner. features.yml's `tests (32-bit)` runs the whole suite there on
+  # a dispatch and before a tag; these three shards run, on every pull request and group of the
+  # merge queue, the targets the Test Suite's plan reaches (`affected_tests.py plan`, read over
+  # the pull request's commit or the group's own diff): the unit tests when it reaches them, the
+  # integration binaries it names, the whole `--lib --tests` when it says everything, under
+  # `full` as features.yml's whole run builds them, less the tests the one table
+  # `.github/tests-32-bit-excluded.txt` names (features.yml's job reads the same file). No doc
+  # test, none of the long `--release --ignored` rows of features.yml. A change that reaches no
+  # unit or integration target (a document, a workflow but this one) ends green after the plan,
+  # building nothing. As the Test Suite runs: nextest (each test a process of its own, every
+  # binary side by side), the dependencies at opt-level 1 in the test profile, no debuginfo and
+  # no incremental state. Each shard builds every reached target and runs the third of their
+  # tests nextest's hash of each test's name gives it, so the shards share one cache key;
+  # a push to main and the scheduled run on main run the whole suite here and shard 1 saves the
+  # key a pull request restores. `tests (32-bit, affected)` below is the one context they report
+  tests-32-bit-shards:
+    name: tests (32-bit, shard ${{ matrix.shard }} of 3)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read # the checkout
+    strategy:
+      fail-fast: false
+      # the three shards side by side, under the fleet's cap of six
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3]
+    # no debuginfo and no incremental state, the dependencies at opt-level 1 in the test
+    # profile, as the Test Suite builds (a panic keeps its file:line); the level is the step
+    # below's, read from this name, which rust-cache hashes into the key
+    env:
+      # the warnings of a test build are the lint job's; this job judges the tests' verdicts
+      RUSTFLAGS: ""
+      TARGET_32: i686-unknown-linux-gnu
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
+    steps:
+      # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # the plan of the Test Suite's step over the same diff, its JSON read for the 32-bit run
+      # (the plan's own step outputs are the Test Suite's, so it writes none here): a group's
+      # base fetched beside the two commits checked out, and a base that cannot be fetched
+      # plans the whole suite, never a narrower run; a push and the scheduled run on main the
+      # whole suite
+      - name: Plan the targets the change reaches on 32 bits
+        id: reach
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/affected-32.json"
+          if [ "$EVENT" = merge_group ]; then
+            if git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE"; then
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range "$GROUP_BASE..$GROUP_HEAD" --output "$plan"
+            else
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "the group's base was not fetched" --output "$plan"
+            fi
+          elif [ "$EVENT" = pull_request ]; then
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          else
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "a $EVENT run on main: the whole suite, and the cache saved" --output "$plan"
+          fi
+          python3 -B - "$plan" >> "$GITHUB_OUTPUT" <<'PLAN'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          if plan["everything"]:
+              words = ["--lib", "--tests"]
+          else:
+              words = (["--lib"] if plan["lib"] else []) + [w for b in plan["integration"] for w in ("--test", b)]
+          print(f"run={'true' if words else 'false'}")
+          print("targets=" + " ".join(words))
+          PLAN
+
+      - name: Install the 32-bit C library and linker
+        if: steps.reach.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          # as features.yml's `tests (32-bit)` installs it: the distribution's own archive alone
+          # (/etc/apt/sources.list.d/ubuntu.sources), every other entry of that folder moved
+          # aside, three tries
+          parts=/etc/apt/sources.list.d
+          if [ ! -f "$parts/ubuntu.sources" ]; then
+            echo "::error::no $parts/ubuntu.sources: this image does not list the archive where this step reads it"
+            exit 1
+          fi
+          aside="$RUNNER_TEMP/apt-sources-aside"
+          mkdir -p "$aside"
+          for source in "$parts"/*; do
+            if [ "$source" != "$parts/ubuntu.sources" ] && [ -e "$source" ]; then
+              echo "moved aside: $source"
+              sudo mv "$source" "$aside/"
+            fi
+          done
+          for try in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-multilib; then
+              break
+            fi
+            if [ "$try" -eq 3 ]; then
+              echo "::error::apt-get failed on each of three tries"
+              exit 1
+            fi
+            echo "try $try failed; again in 15 seconds"
+            sleep 15
+          done
+
+      - name: Put build output where the cache keeps it
+        if: steps.reach.outputs.run == 'true'
+        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
+        if: steps.reach.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: i686-unknown-linux-gnu
+
+      # the Test Suite's two steps: cargo reads a package's profile from a configuration file
+      # alone, so the cargo home's is written from the job's CARGO_DEPENDENCIES_TEST_OPT_LEVEL
+      - name: Make the cargo home
+        if: steps.reach.outputs.run == 'true'
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        if: steps.reach.outputs.run == 'true'
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+
+      - name: Resolve dependencies when no lock is committed
+        if: steps.reach.outputs.run == 'true'
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      # One key for the three shards and every event: the shared key, the runner's OS, rustc's
+      # version, the job's CARGO*/RUST* environment above and the lockfile; the matrix enters
+      # none of them. A push to main and the scheduled run on main save it from shard 1 (each
+      # shard builds every reached target, so its target is the whole build); a pull request
+      # and a group restore it and save none
+      - name: Cache the dependencies' build
+        if: steps.reach.outputs.run == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: tests-32-bit
+          cache-bin: "false"
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+
+      - name: Install cargo-nextest
+        if: steps.reach.outputs.run == 'true'
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: nextest@0.9.150
+
+      - name: The target's pointers are 32 bits wide
+        if: steps.reach.outputs.run == 'true'
+        run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
+
+      - name: Run the reached tests on 32 bits
+        if: steps.reach.outputs.run == 'true'
+        env:
+          TARGETS: ${{ steps.reach.outputs.targets }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          # the one table of tests excluded on 32 bits, features.yml's too: `<name>  # <reason>`
+          skips=()
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then skips+=(--skip "$name"); fi
+          done < <(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' .github/tests-32-bit-excluded.txt)
+          # shellcheck disable=SC2086 # the `--lib`, `--tests` and `--test <name>` words split on purpose
+          cargo nextest run --target "$TARGET_32" --features full $TARGETS --partition "hash:$SHARD/3" --no-fail-fast --cargo-verbose -- "${skips[@]}"
+
+      - name: Nothing to run
+        if: steps.reach.outputs.run != 'true'
+        run: echo "the change reaches no unit or integration target, so nothing runs on 32 bits"
+
+  # The one context of the 32-bit run: green only when every shard above ended green (a red,
+  # cancelled or skipped shard fails it), so a protection can name one check for the three
+  tests-32-bit-affected:
+    name: tests (32-bit, affected)
+    needs: [tests-32-bit-shards]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.tests-32-bit-shards.result }}
+        run: |
+          echo "the three shards: $SHARDS"
+          if [ "$SHARDS" != success ]; then
+            echo "::error::a shard of the 32-bit run did not pass: $SHARDS"
+            exit 1
+          fi
+
+  # The checked-in corpus of each fuzz target a change reaches, each input run once
+  # (`-runs=0`): a seed that crashes, or a target whose own expectation a change made stale,
+  # fails the pull request before it lands, where the nightly's fuzz job and the speed guards
+  # would find it after. No new input is searched for (that stays the nightly's and the
+  # guards'). The targets are the speed guards' selection (`speed_guards.py reach`, the rule of
+  # their `plan`), each built as the nightly builds it (its toolchain, cargo-fuzz's version, the
+  # target's sanitizer and features, read from nightly.yml). A change that reaches no target (a
+  # document, a test, a workflow) ends green after the plan, building nothing. A push to main
+  # and the scheduled run on main replay every target and save the two caches a pull request
+  # restores: cargo-fuzz's binary and the targets' build. A seed is public text already, so its
+  # failure's log is printed whole
+  fuzz-corpus:
+    name: fuzz corpus replay
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read # the checkout
+    env:
+      # the fuzz crate's build is judged by the nightly's; this job judges the targets' verdicts
+      RUSTFLAGS: ""
+    steps:
+      # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Plan the fuzz targets the change reaches
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          every=()
+          if [ "$EVENT" = merge_group ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE"
+            base="$GROUP_BASE"
+            head="$GROUP_HEAD"
+          else
+            base="$(git rev-parse HEAD^1)"
+            head="$(git rev-parse HEAD)"
+            if [ "$EVENT" != pull_request ]; then every=(--every); fi
+          fi
+          echo "reach=$RUNNER_TEMP/fuzz-reach.json" >> "$GITHUB_OUTPUT"
+          python3 -B .github/scripts/speed_guards.py reach --base "$base" --head "$head" \
+            --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
+        if: steps.plan.outputs.fuzz_count != '0'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ steps.plan.outputs.fuzz_toolchain }}
+
+      # cargo-fuzz's binary, keyed by nightly.yml, which pins its version and the toolchain it
+      # is built with: restored on every event, saved by a push to main and the scheduled run
+      # on main below
+      - name: Restore cargo-fuzz
+        id: cargo-fuzz
+        if: steps.plan.outputs.fuzz_count != '0'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: cargo-fuzz-${{ hashFiles('.github/workflows/nightly.yml') }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install cargo-fuzz
+        if: steps.plan.outputs.fuzz_count != '0' && steps.cargo-fuzz.outputs.cache-hit != 'true'
+        env:
+          CARGO_FUZZ_VERSION: ${{ steps.plan.outputs.cargo_fuzz }}
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked --root "$RUNNER_TEMP/tools"
+
+      - name: Resolve the fuzz crate's dependencies when no lock is committed
+        if: steps.plan.outputs.fuzz_count != '0'
+        run: test -f fuzz/Cargo.lock || cargo generate-lockfile --manifest-path fuzz/Cargo.toml
+
+      # The targets' build under fuzz/target, keyed by nightly.yml (the toolchain's pin and every
+      # target's sanitizer and features, the same on every event), rustc's version, the job's
+      # CARGO*/RUST* environment and the fuzz crate's manifest and lockfile; saved by a push to
+      # main and the scheduled run on main, which build every set
+      - name: Cache the fuzz targets' build
+        if: steps.plan.outputs.fuzz_count != '0'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: fuzz-corpus-${{ hashFiles('.github/workflows/nightly.yml') }}
+          workspaces: fuzz -> target
+          cache-bin: "false"
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
+
+      # each reached target built and run over its checked-in corpus alone, every target run
+      # whatever the one before it answered, and the step red when any target was; the list is
+      # read on its own descriptor and every command's input is /dev/null, so a command that
+      # reads its input cannot eat the targets after it
+      - name: Replay the corpus of each reached target
+        if: steps.plan.outputs.fuzz_count != '0'
+        env:
+          REACH: ${{ steps.plan.outputs.reach }}
+        run: |
+          set -uo pipefail
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          # by sanitizer and feature set, so the library is built once for each
+          rows="$(python3 -B -c 'import json, sys; [print(e["target"], e["sanitizer"], e["features"]) for e in json.load(open(sys.argv[1], encoding="utf-8"))["fuzz"]]' "$REACH" < /dev/null | sort -k2,3 -k1,1)"
+          red=()
+          replayed=0
+          while read -r target sanitizer features <&3; do
+            echo "::group::$target ($sanitizer, $features)"
+            mkdir -p "fuzz/corpus/$target" < /dev/null
+            if cargo fuzz build -O -s "$sanitizer" --features "$features" "$target" < /dev/null \
+              && cargo fuzz run -O -s "$sanitizer" --features "$features" "$target" "fuzz/corpus/$target" -- \
+                -runs=0 -artifact_prefix="$RUNNER_TEMP/artifacts/" < /dev/null; then
+              echo "$target: every seed of its corpus passed"
+            else
+              red+=("$target")
+            fi
+            replayed=$((replayed + 1))
+            echo "::endgroup::"
+          done 3<<< "$rows"
+          reached="$(grep -c . <<< "$rows")"
+          echo "replayed: $replayed of $reached reached targets"
+          if [ "$replayed" -ne "$reached" ]; then
+            echo "::error::$replayed of $reached reached targets were replayed"
+            exit 1
+          fi
+          if [ "${#red[@]}" -ne 0 ]; then
+            echo "::error::the checked-in corpus failed on: ${red[*]}"
+            exit 1
+          fi
+
+      - name: Save cargo-fuzz
+        if: steps.plan.outputs.fuzz_count != '0' && steps.cargo-fuzz.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: cargo-fuzz-${{ hashFiles('.github/workflows/nightly.yml') }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Nothing to replay
+        if: steps.plan.outputs.fuzz_count == '0'
+        run: echo "the change reaches no fuzz target, so no corpus is replayed"
 
   lint:
     name: lint
