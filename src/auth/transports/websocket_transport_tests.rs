@@ -715,3 +715,81 @@ fn a_url_error_at_the_connect_stays_a_transport_error_98() {
     );
     assert_eq!(err.transport_fault(), None);
 }
+
+#[tokio::test]
+async fn a_received_message_is_handed_to_every_callback_in_the_lists_order() {
+    // The receive loop's last step, with no socket: each callback of the
+    // list is called once with the message, in the list's order.
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let callback = |tag: &'static str| -> Box<TransportCallback> {
+        let calls = Arc::clone(&calls);
+        Box::new(move |msg: AuthMessage| {
+            calls.lock().unwrap().push((tag, msg.nonce));
+            Box::pin(async { Ok(()) })
+        })
+    };
+    let callbacks = RwLock::new(vec![callback("earlier"), callback("later")]);
+    let mut msg = AuthMessage::new(
+        crate::auth::types::MessageType::General,
+        crate::primitives::PrivateKey::random().public_key(),
+    );
+    msg.nonce = Some("the received message".to_string());
+    dispatch(&callbacks, &msg).await;
+    let nonce = Some("the received message".to_string());
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![("earlier", nonce.clone()), ("later", nonce)]
+    );
+}
+
+/// A loopback server (an ephemeral port) that completes the handshake, writes
+/// `text` as one text frame and closes.
+fn spawn_ws_one_message_then_close_server(text: String) -> String {
+    use futures_util::SinkExt;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let listener = tokio::net::TcpListener::from_std(listener).expect("adopt listener");
+        if let Ok((stream, _)) = listener.accept().await {
+            if let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await {
+                if ws.send(Message::Text(text.into())).await.is_ok() {
+                    let _ = ws.close(None).await;
+                }
+            }
+        }
+    });
+    format!("ws://{addr}")
+}
+
+// The loop dispatches a frame before it reads the next, so at the server's
+// close the message before it was dispatched; red with the loop's call of the
+// dispatch removed (the connection dropped with nothing dispatched).
+#[tokio::test]
+async fn a_frame_the_receive_loop_reads_is_dispatched_before_the_next_is_read() {
+    let mut msg = AuthMessage::new(
+        crate::auth::types::MessageType::General,
+        crate::primitives::PrivateKey::random().public_key(),
+    );
+    msg.nonce = Some("the frame the loop read".to_string());
+    let url = spawn_ws_one_message_then_close_server(serde_json::to_string(&msg).unwrap());
+    let options = WebSocketTransportOptions::new(url).with_read_deadline_secs(Some(86_400));
+    let transport = WebSocketTransport::new(options)
+        .expect("build transport")
+        .with_connect_timeout_ms(NO_CONNECT_BOUND_MS);
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = Arc::clone(&heard);
+    let callbacks = &transport.on_data_callbacks;
+    callbacks.write().await.push(Box::new(move |msg| {
+        kept.lock().unwrap().push(msg.nonce);
+        Box::pin(async { Ok(()) })
+    }));
+    transport.connect().await.expect("the handshake completes");
+    let started = std::time::Instant::now();
+    // The guard bounds a hang alone: the verdict is the dispatch's.
+    while transport.sink.lock().await.is_some() && started.elapsed() < NO_ANSWER_GUARD {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let read = Some("the frame the loop read".to_string());
+    assert_eq!(*heard.lock().unwrap(), vec![read]);
+}
