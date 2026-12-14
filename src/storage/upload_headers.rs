@@ -273,6 +273,10 @@ fn content_length_text(value: &Value) -> Option<String> {
 
 /// The headers to send, or the reference's refusal of the earliest member it
 /// refuses. `expected_content_length` is the file's size.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "the file's size compared as a double, as the reference's `Number(canonical) !== expectedContentLength` compares it (`StorageUploader.ts:250-253`); exact below 2^53"
+)]
 pub(crate) fn validate(
     headers: &RequiredHeaders,
     expected_content_length: usize,

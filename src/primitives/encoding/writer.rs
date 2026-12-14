@@ -108,7 +108,7 @@ impl Writer {
 
     /// Writes a single signed byte.
     pub fn write_i8(&mut self, val: i8) -> &mut Self {
-        self.data.push(val as u8);
+        self.data.push(val.cast_unsigned());
         self
     }
 

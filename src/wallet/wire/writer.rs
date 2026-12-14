@@ -565,7 +565,7 @@ impl WireWriter {
     pub fn write_wallet_action(&mut self, action: &WalletAction) -> &mut Self {
         self.write_txid(&action.txid);
         // Go uses unsigned VarInt for satoshis
-        self.write_var_int(action.satoshis as u64);
+        self.write_var_int(action.satoshis.cast_unsigned());
         self.write_action_status(Some(action.status));
         self.write_optional_bool(Some(action.is_outgoing));
         self.write_string(&action.description);

@@ -17,7 +17,7 @@ pub(super) fn page<'a>(
 ) -> Result<Vec<&'a RawValue>> {
     let total_count = s::uint(member(result, total), call, total, 9_007_199_254_740_991)?;
     let entries = array(member(result, field), call, field)?;
-    if entries.len() as i64 > total_count {
+    if entries.len() as u64 > total_count.unsigned_abs() {
         return Err(invalid(call, total, &format!("at least {}", entries.len())));
     }
     if request.is_object() {
@@ -30,7 +30,7 @@ pub(super) fn page<'a>(
             })
             .transpose()?
             .unwrap_or(10);
-        if entries.len() as i64 > limit {
+        if entries.len() as u64 > limit.unsigned_abs() {
             return Err(invalid(
                 call,
                 field,
@@ -422,7 +422,7 @@ fn output_value(
                     "an output contained in BEEF",
                 )
             })?;
-        if committed.satoshis != satoshis as u64 {
+        if committed.satoshis != satoshis.unsigned_abs() {
             return Err(invalid(
                 call,
                 &format!("{field}.satoshis"),

@@ -33,6 +33,9 @@ pub(crate) const MAX_STATUS_BODY_BYTES: usize = 8 * 1024 * 1024;
 /// The largest safe integer of a JavaScript number, `2^53 - 1`.
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
+/// [`MAX_SAFE_INTEGER`] as a double, which holds it exactly.
+const MAX_SAFE_INTEGER_F64: f64 = 9_007_199_254_740_991.0;
+
 /// The reference's `boundedText` (`BroadcasterValidation.ts:19-30`,
 /// `primitives/UTF8.ts:11-17`): within the byte bound, no control character,
 /// and non-empty unless allowed.
@@ -55,7 +58,7 @@ pub(crate) fn safe_integer(value: &Value) -> Option<i64> {
         return (n.unsigned_abs() <= MAX_SAFE_INTEGER).then_some(n);
     }
     let n = value.as_f64()?;
-    (n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER as f64).then_some(n as i64)
+    (n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER_F64).then_some(n as i64)
 }
 
 /// The reference's `snapshotCompetingTxs` (`BroadcasterValidation.ts:47-78`;
@@ -146,6 +149,24 @@ mod tests {
         assert_eq!(read("200.5"), None);
         assert_eq!(read("\"200\""), None);
         assert_eq!(read("null"), None);
+    }
+
+    /// The double bound's edge (#1367): the largest safe integer written as a
+    /// double is kept, as it was when the bound was `MAX_SAFE_INTEGER as f64`,
+    /// and `2^53` written as a double is refused, at the reader and through a
+    /// Teranode body's `status`.
+    #[test]
+    fn a_double_status_at_the_safe_integer_edge_is_kept_and_one_past_refused_1367() {
+        let read = |text: &str| safe_integer(&serde_json::from_str::<Value>(text).unwrap());
+        assert_eq!(read("9007199254740991.0"), Some(9_007_199_254_740_991));
+        assert_eq!(read("-9007199254740991.0"), Some(-9_007_199_254_740_991));
+        assert_eq!(read("9007199254740992.0"), None);
+        assert_eq!(read("-9007199254740992.0"), None);
+        assert_eq!(read("9.007199254740992e15"), None);
+        let status =
+            |n: &str| teranode_status_fields(&format!(r#"{{"txStatus":"MINED","status":{n}}}"#)).1;
+        assert_eq!(status("9007199254740991.0"), Some(9_007_199_254_740_991));
+        assert_eq!(status("9007199254740992.0"), None);
     }
 
     #[test]

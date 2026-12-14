@@ -233,6 +233,10 @@ impl HostReputationTracker {
     /// Updates the latency average, resets failure counters, and
     /// clears any backoff status. Emits a `RankChangeEvent` if the
     /// host's computed reputation score changes.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a latency in milliseconds, exact below 2^53 and rounded past it as the reference's JavaScript number is"
+    )]
     pub fn record_success(&self, host: &str, latency_ms: u64) {
         let now = now_ms();
         let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
@@ -360,6 +364,10 @@ impl HostReputationTracker {
     /// Rank hosts by reputation at a specific time.
     ///
     /// Useful for testing or when you need to evaluate at a specific timestamp.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a position in the host list, below 2^53 and so exact"
+    )]
     pub fn rank_hosts_at(&self, hosts: &[String], now: u64) -> Vec<RankedHost> {
         let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner);
 
@@ -503,6 +511,10 @@ impl HostReputationTracker {
     /// Compute reputation score for a host.
     ///
     /// Lower score = better reputation.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a backoff span in milliseconds and a success count, exact below 2^53 and rounded past it as the reference's JavaScript number is"
+    )]
     fn compute_score(&self, entry: &HostReputationEntry, now: u64) -> f64 {
         let latency = entry
             .avg_latency_ms

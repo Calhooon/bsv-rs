@@ -10,7 +10,7 @@
 //! byte of the payload holds. Each fault alone answers its refusal's exact words,
 //! and of two faults in one payload the one the reader meets earlier is named.
 
-use super::{write_varint, HttpRequest, HttpResponse};
+use super::{len_field, write_varint, HttpRequest, HttpResponse};
 use crate::{Error, Result};
 
 /// The words of the refusal `result` carries.
@@ -285,4 +285,25 @@ fn each_response_refusal_carries_its_words_in_the_readers_order_1325() {
             .map(|e| words::<()>(Err(e)))
     };
     check(read, &response_payload(), &response_faults());
+}
+
+/// The writers' length field is the length itself, and above `i64::MAX` (a
+/// `usize` no `str`, `Vec` or header slice reaches) it stays at `i64::MAX`: a
+/// length is never written as the negative empty/missing form the readers take
+/// for an absent field (#1367).
+#[test]
+fn a_length_field_is_never_the_empty_form_at_any_usize_1367() {
+    assert_eq!(len_field(0), 0);
+    assert_eq!(len_field(253), 253);
+    #[cfg(target_pointer_width = "64")]
+    for (len, field) in [
+        (9_223_372_036_854_775_807, i64::MAX),
+        (9_223_372_036_854_775_808, i64::MAX),
+        (usize::MAX, i64::MAX),
+    ] {
+        assert_eq!(len_field(len), field, "{len}");
+    }
+    #[cfg(target_pointer_width = "32")]
+    assert_eq!(len_field(usize::MAX), 4_294_967_295);
+    assert_ne!(write_varint(len_field(usize::MAX)), write_varint(-1));
 }
