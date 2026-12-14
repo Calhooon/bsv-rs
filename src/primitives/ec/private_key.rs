@@ -7,8 +7,6 @@
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{from_base58_check, from_hex, to_base58_check, to_hex};
 use crate::primitives::hash::sha256_hmac;
-use k256::ecdsa::signature::hazmat::PrehashSigner;
-use k256::ecdsa::SigningKey;
 use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::zeroize::Zeroizing;
 use k256::{FieldBytes, NonZeroScalar, Scalar, SecretKey};
@@ -200,12 +198,12 @@ impl PrivateKey {
     ///
     /// # Returns
     ///
-    /// A low-S signature, or an error if signing fails
+    /// A low-S signature.
     ///
     /// # Errors
     ///
-    /// `Error::CryptoError` (`Signing failed: ...`) when the signer refuses the
-    /// digest, which it does not for a 32-byte digest and a valid key.
+    /// None: a valid key signs every 32-byte digest, the digest at or above the
+    /// order among them. It returns no `Err`; the `Result` stays for semver.
     ///
     /// # Example
     ///
@@ -221,27 +219,21 @@ impl PrivateKey {
     /// assert!(key.public_key().verify(&msg_hash, &signature));
     /// ```
     pub fn sign(&self, msg_hash: &[u8; 32]) -> Result<Signature> {
-        let signing_key = SigningKey::from(&self.inner);
-
-        // Use prehash signing (RFC 6979)
-        let (sig, _recovery_id): (k256::ecdsa::Signature, _) =
-            signing_key
-                .sign_prehash(msg_hash)
-                .map_err(|e| Error::CryptoError(format!("Signing failed: {e}")))?;
-
-        // Convert to our Signature type
-        let r_bytes = sig.r().to_bytes();
-        let s_bytes = sig.s().to_bytes();
+        // RFC 6979 over the secret scalar: the one call `SigningKey::sign_prehash`
+        // makes, without the public key a `SigningKey` computes when it is built.
+        // The signer returns the low-S form already (`Secp256k1::NORMALIZE_S`).
+        let (sig, _recovery_id) = ecdsa::hazmat::sign_prehashed_rfc6979::<
+            k256::Secp256k1,
+            k256::sha2::Sha256,
+        >(&self.secret_scalar(), msg_hash, &[]);
 
         let mut r = [0u8; 32];
         let mut s = [0u8; 32];
-        r.copy_from_slice(&r_bytes);
-        s.copy_from_slice(&s_bytes);
-
-        let signature = Signature::new(r, s);
+        r.copy_from_slice(&sig.r().to_bytes());
+        s.copy_from_slice(&sig.s().to_bytes());
 
         // Ensure low-S (BIP 62)
-        Ok(signature.to_low_s())
+        Ok(Signature::new(r, s).to_low_s())
     }
 
     /// Exports the private key as raw 32 bytes.

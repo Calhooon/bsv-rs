@@ -57,6 +57,10 @@ pbkdf2 = { version = "0.13", features = ["hmac"] }
 # this crate's one random source (`primitives::random`, `PrivateKey::random`), never the curves'.
 k256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "sha256", "precomputed-tables"] }
 p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "precomputed-tables"] }
+# Named for its `hazmat` signer alone (`algorithm`, which k256's `ecdsa` feature already turns
+# on): `PrivateKey::sign` runs RFC 6979 over the secret scalar, the call `SigningKey::sign_prehash`
+# makes, without building a signing key and its public key (#92). The version is k256's.
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 # Named only for its `std` feature: the curves' `precomputed-tables` (the basepoint table) need
 # `std` or `critical-section` in it, and the curves' own `std` is the one that brings `getrandom`.
 primeorder = { version = "0.14", default-features = false, features = ["std"] }

@@ -522,7 +522,7 @@ impl Certificate {
     /// `Error::CertificateValidationError` for a certificate already signed and for an
     /// unsigned prefix `to_binary` would refuse; `Error::CryptoError` when
     /// `certifier_key` is not the certificate's certifier, or when the child key would be
-    /// zero or the signing fails.
+    /// zero.
     pub fn sign(&mut self, certifier_key: &PrivateKey) -> Result<()> {
         if let Some(present) = self.signature.as_ref().filter(|s| !s.is_empty()) {
             return Err(Error::CertificateValidationError(format!(

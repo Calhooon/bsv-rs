@@ -431,11 +431,11 @@ impl PushDrop {
     ///
     /// # Returns
     ///
-    /// The unlocking script, or an error if signing fails.
+    /// The unlocking script.
     ///
     /// # Errors
     ///
-    /// What [`PrivateKey::sign`] refuses.
+    /// None: [`PrivateKey::sign`] returns no `Err`; the `Result` stays for semver.
     ///
     /// # Example
     ///

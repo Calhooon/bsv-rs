@@ -83,7 +83,7 @@ impl P2PK {
     ///
     /// # Errors
     ///
-    /// What [`PrivateKey::sign`] refuses.
+    /// None: [`PrivateKey::sign`] returns no `Err`; the `Result` stays for semver.
     pub fn sign_with_sighash(
         private_key: &PrivateKey,
         sighash: &[u8; 32],

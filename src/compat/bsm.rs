@@ -89,9 +89,9 @@ pub fn sign_message(private_key: &PrivateKey, message: &[u8]) -> Result<Vec<u8>>
 ///
 /// # Errors
 ///
-/// `Error::CryptoError` when the signer refuses the digest (`Signing failed:
-/// ...`) or no recovery id recovers the key (`Could not find valid recovery
-/// ID`); neither is reached for a valid key and a 32-byte digest.
+/// `Error::CryptoError` when no recovery id recovers the key (`Could not find
+/// valid recovery ID`), which is not reached for a valid key and a 32-byte
+/// digest.
 pub fn sign_message_with_compression(
     private_key: &PrivateKey,
     message: &[u8],
