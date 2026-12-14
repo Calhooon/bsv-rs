@@ -143,13 +143,47 @@ fn the_transaction_readers_answer_as_before_their_steps_were_shared_1328() {
     }
     assert_eq!(
         (out.len(), digest(&out).as_str()),
-        (
-            2_988,
-            "e3fc83fbf69a04cd8aade1025ce767553bec073eef3b5afaefbecffd49c6e8c5"
-        ),
+        TRANSACTION_READERS_PIN,
         "a transaction reader's answer moved"
     );
 }
+
+/// The count and digest of the transaction readers' answers on the target
+/// built. Both targets refuse the same inputs, but four refusals differ in
+/// class, because a count's read narrows to `usize` before the bytes are
+/// checked, and on a 32-bit target a count above `u32::MAX` fails that
+/// narrowing first. The four lines, each a variant of `child-ef` (the
+/// child's Extended Format, 142 bytes) with one byte xored with 0xff:
+///
+/// - `child-ef binary 152` and `child-ef reader 152` (byte 4): 64-bit
+///   `ReaderUnderflow { needed: 32, available: 5 }`, 32-bit
+///   `CryptoError("varint value 10087784915853639680 exceeds maximum usize")`;
+/// - `child-ef binary 154` and `child-ef reader 154` (byte 5): 64-bit
+///   `TransactionError("Number can only safely store up to 53 bits")`, 32-bit
+///   `CryptoError("varint value 12145081208199446528 exceeds maximum usize")`.
+///
+/// The two pins become one when the readers answer alike on every target
+/// (Serves #1650).
+#[cfg(target_pointer_width = "64")]
+const TRANSACTION_READERS_PIN: (usize, &str) = (
+    2_988,
+    "e3fc83fbf69a04cd8aade1025ce767553bec073eef3b5afaefbecffd49c6e8c5",
+);
+/// The 32-bit target's count and digest: see the 64-bit pin above.
+#[cfg(target_pointer_width = "32")]
+const TRANSACTION_READERS_PIN: (usize, &str) = (
+    2_988,
+    "dcc503752998de744527fbb84c59fc94a0884b47db2731ea080f3a962b702585",
+);
+#[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
+compile_error!(
+    "the transaction readers' answers are pinned for 64-bit and 32-bit targets alone: \
+     take a pin for this pointer width first"
+);
+// What the two pins share, proved by `cargo check --tests --target <t>`: the
+// count is the same on every target and a digest is 64 hex digits.
+const _: () = assert!(TRANSACTION_READERS_PIN.0 == 2_988);
+const _: () = assert!(TRANSACTION_READERS_PIN.1.len() == 64);
 
 #[test]
 fn the_beef_subject_doors_answer_as_before_the_lookup_was_shared_1328() {
