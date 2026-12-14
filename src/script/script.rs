@@ -311,14 +311,17 @@ impl Script {
     ///
     /// Numbers 0, -1, and 1-16 use special opcodes.
     /// Larger numbers are encoded in little-endian sign-magnitude format.
-    #[allow(clippy::cast_possible_truncation, reason = "small-int opcode fits u8")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a push length below OP_PUSHDATA1 fits u8"
+    )]
     pub fn write_number(&mut self, num: i64) -> &mut Self {
         let chunk = if num == 0 {
             ScriptChunk::new_opcode(OP_0)
         } else if num == -1 {
             ScriptChunk::new_opcode(OP_1NEGATE)
-        } else if (1..=16).contains(&num) {
-            ScriptChunk::new_opcode((i64::from(OP_1) + num - 1) as u8)
+        } else if let Ok(small @ 1..=16) = u8::try_from(num) {
+            ScriptChunk::new_opcode(OP_1 + small - 1)
         } else {
             // Encode as little-endian sign-magnitude
             let data = Self::encode_script_number(num);

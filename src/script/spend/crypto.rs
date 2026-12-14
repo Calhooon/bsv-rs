@@ -261,10 +261,6 @@ impl Spend {
 
     /// The key count, judged at full width, then the keys, popped from the
     /// last pushed: the first two stretches of `OP_CHECKMULTISIG`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "key count bounded above here"
-    )]
     #[inline]
     fn multisig_keys(&mut self, opcode: u8) -> Counted {
         // Get number of public keys
@@ -279,15 +275,20 @@ impl Spend {
         let n_keys_bn = self.read_count(&n_keys_bytes)?;
         let n_keys = n_keys_bn.to_i64().unwrap_or(-1);
 
-        if !(0..=MAX_MULTISIG_KEY_COUNT).contains(&n_keys) {
+        // The range test, then the conversion it makes exact on every target:
+        // one refusal for both.
+        let (false, Ok(key_count)) = (
+            !(0..=MAX_MULTISIG_KEY_COUNT).contains(&n_keys),
+            usize::try_from(n_keys),
+        ) else {
             return Err(self.error(&format!(
                 "{} requires a key count between 0 and {}.",
                 opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG"),
                 MAX_MULTISIG_KEY_COUNT
             )));
-        }
+        };
         self.pre_genesis_keys(n_keys)?;
-        let n_keys = n_keys as usize;
+        let n_keys = key_count;
 
         // Get public keys
         if self.stack.len() < n_keys {

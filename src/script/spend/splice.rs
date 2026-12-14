@@ -112,13 +112,12 @@ impl Spend {
     /// `OP_NUM2BIN`'s size operand, bounded before anything is allocated:
     /// under a word by `INT32_MAX`, in the default mode by the element bound
     /// and the local memory budget.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "size bounded by INT32_MAX above"
-    )]
     fn num2bin_size(&self, size_bn: &Num) -> Result<usize, ScriptEvaluationError> {
         let size = size_bn.to_i64().unwrap_or(-1);
         self.pre_genesis_element(size)?;
+        // Exact on every target once a mode's range test below passes; each
+        // mode's test and this conversion make one refusal.
+        let in_usize = usize::try_from(size);
 
         if self.flags.is_some() {
             // Under a word the reference's bound: a size below 0 or above
@@ -127,13 +126,13 @@ impl Spend {
             // element after Genesis is otherwise bounded by the stack
             // memory budget alone (`src/consensus/consensus.h:81-82`),
             // charged below.
-            if size < 0 || size > i64::from(i32::MAX) {
+            let (false, Ok(bounded)) = (size < 0 || size > i64::from(i32::MAX), in_usize) else {
                 return Err(self.error(&format!(
                     "OP_NUM2BIN requires a size from 0 to 2147483647, found {}.",
                     number_text(size_bn)
                 )));
-            }
-            Ok(size as usize)
+            };
+            Ok(bounded)
         } else {
             // The reference's refusals in its order and words
             // (`ts-stack@edf6e03` `Spend.ts:1930-1950`, bsv-rs#382): a negative
@@ -144,10 +143,9 @@ impl Spend {
                     "It's not currently possible to push data larger than Infinity bytes or negative size.",
                 ));
             }
-            if size < 0 || size > i64::from(i32::MAX) {
+            let (false, Ok(size)) = (size < 0 || size > i64::from(i32::MAX), in_usize) else {
                 return Err(self.error("OP_NUM2BIN size exceeds the node int32 push limit."));
-            }
-            let size = size as usize;
+            };
             // Reference parity (0.3.23): the element the script asks for is
             // refused BEFORE it is allocated when it alone exceeds the
             // local memory budget — the TypeScript SDK's `element-size`
@@ -238,10 +236,6 @@ impl Spend {
     /// `OP_SUBSTR`'s arm of [`op_chronicle_splice`](Self::op_chronicle_splice):
     /// the operands read, the range judged, then the slice pushed.
     #[inline]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "offsets bounded by element size"
-    )]
     fn op_substr(&mut self) -> Result<(), ScriptEvaluationError> {
         // (data offset len -- data[offset..offset+len])
         let len_bytes = self.pop_stack()?;
@@ -249,14 +243,19 @@ impl Spend {
         let len = self.read_splice_operand(&len_bytes)?;
         let offset = self.read_splice_operand(&off_bytes)?;
         let data = self.pop_stack()?;
-        let size = data.len() as i64;
-        if offset < 0 || offset >= size || len < 0 || len > size - offset {
+        let size = i64::try_from(data.len()).unwrap_or(i64::MAX);
+        // The range test, then the conversion it makes exact on every target:
+        // one refusal for both.
+        let (false, Ok(o), Ok(l)) = (
+            offset < 0 || offset >= size || len < 0 || len > size - offset,
+            usize::try_from(offset),
+            usize::try_from(len),
+        ) else {
             return Err(self.error(&format!(
                 "OP_SUBSTR offset ({offset}) must be in range [0, {size}) and length ({len}) must be in range [0, {}]",
                 size - offset
             )));
-        }
-        let (o, l) = (offset as usize, len as usize);
+        };
         let in_hand = (data.len() + len_bytes.len() + off_bytes.len()) as u64;
         let out = self.copy_element_holding(in_hand, &data[o..o + l])?;
         self.push_stack(out)?;
@@ -267,22 +266,19 @@ impl Spend {
     /// [`op_chronicle_splice`](Self::op_chronicle_splice): the length read and
     /// judged, then the first or last bytes pushed.
     #[inline]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "offsets bounded by element size"
-    )]
     fn op_left_right(&mut self, opcode: u8, name: &str) -> Result<(), ScriptEvaluationError> {
         // (data len -- the first / last len bytes)
         let len_bytes = self.pop_stack()?;
         let len = self.read_splice_operand(&len_bytes)?;
         let data = self.pop_stack()?;
-        let size = data.len() as i64;
-        if len < 0 || len > size {
+        let size: i64 = data.len().try_into().unwrap_or(i64::MAX);
+        // The range test, then the conversion it makes exact on every target:
+        // one refusal for both.
+        let (false, Ok(l)) = (len < 0 || len > size, usize::try_from(len)) else {
             return Err(self.error(&format!(
                 "{name} length ({len}) must be in range [0, {size}]"
             )));
-        }
-        let l = len as usize;
+        };
         let in_hand = (data.len() + len_bytes.len()) as u64;
         let out = if opcode == OP_NOP5 {
             self.copy_element_holding(in_hand, &data[..l])?
@@ -352,7 +348,7 @@ impl Spend {
                 )));
             }
         }
-        let n = n_bn.to_i64().map_or(u64::MAX, |v| v as u64);
+        let n = n_bn.to_u64().unwrap_or(u64::MAX);
         let out = self.shift_num_result(opcode, x, n, &x_bytes, in_hand)?;
         self.push_number(out)?;
         Ok(())
@@ -459,17 +455,19 @@ impl Spend {
     /// The `OP_SPLIT` position check, separate from slicing so its boundary can
     /// be tested without allocating the data: bitcoin-sv v1.2.3,
     /// `interpreter.cpp:1708-1721` at `6504a3aff65ba97c0f6c80962b033e35ecbfed4b`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "position bounded by element size"
-    )]
     pub(super) fn split_position(
         &self,
         position: &Num,
         data_len: usize,
     ) -> Result<usize, ScriptEvaluationError> {
         let pos = position.to_i64().unwrap_or(-1);
-        if pos < 0 || pos > i64::from(i32::MAX) || pos as u64 > data_len as u64 {
+        let size = i64::try_from(data_len).unwrap_or(i64::MAX);
+        // The range test, then the conversion it makes exact on every target:
+        // one refusal for both.
+        let (false, Ok(pos)) = (
+            pos < 0 || pos > i64::from(i32::MAX) || pos > size,
+            usize::try_from(pos),
+        ) else {
             // The default mode's sentence is the reference head's, which names
             // the bound (`ts-stack@57c5f130` `Spend.ts:1921-1931`, bsv-rs#1079;
             // no element there passes 1 GiB, so the bound moves no verdict);
@@ -480,8 +478,8 @@ impl Spend {
             } else {
                 "OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
             }));
-        }
-        Ok(pos as usize)
+        };
+        Ok(pos)
     }
 
     /// The `OP_SUBSTR`, `OP_LEFT` and `OP_RIGHT` length and offset operands.

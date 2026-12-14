@@ -2378,7 +2378,6 @@ script/locking_script.rs	impl LockingScript		pub fn to_address(&self) -> Option<
 script/locking_script.rs	impl LockingScript		pub fn to_asm(&self) -> String
 script/locking_script.rs	impl LockingScript		pub fn to_binary(&self) -> Vec<u8>
 script/locking_script.rs	impl LockingScript		pub fn to_hex(&self) -> String
-script/mod.rs			pub mod address
 script/mod.rs			pub mod bip276
 script/mod.rs			pub mod chunk
 script/mod.rs			pub mod evaluation_error
@@ -2402,6 +2401,7 @@ script/mod.rs			pub use script_num::ScriptNum
 script/mod.rs			pub use spend::{Spend, SpendParams, TxSpendParams, LEGACY_DEFAULT_MEMORY_LIMIT}
 script/mod.rs			pub use template::{ chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext}
 script/mod.rs			pub use unlocking_script::UnlockingScript
+script/mod.rs		#![cfg_attr(not(test), deny(clippy::cast_sign_loss, clippy::cast_possible_wrap, clippy::cast_precision_loss))]	pub mod address
 script/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use spend::number_engine_agree_for_test
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use cursor::{ push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test, StepForTest as CursorStepForTest}
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use script::source_bytes_of_binary_for_test

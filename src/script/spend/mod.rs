@@ -736,3 +736,6 @@ mod low_s_order_tests;
 mod fixed_width_operand_tests;
 #[cfg(test)]
 mod script_num_length_tests;
+/// The sign and wrap conversions at the edges their old casts sat on (#1366).
+#[cfg(test)]
+mod sign_cast_edges_tests;

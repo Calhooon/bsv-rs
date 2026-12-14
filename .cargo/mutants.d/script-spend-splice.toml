@@ -14,10 +14,10 @@ exclude_re = [
   # arithmetic is u64); `bits % 8 + 1` is at most 8, `bits / 8 * 1` one less than the original,
   # and equality with 2^30 needs 8,589,934,584 bits. Three independent reads accept the four as
   # equivalent.
-  '^src/script/spend/splice\.rs:441:21: replace / with % in Spend::shift_left_room$',
-  '^src/script/spend/splice\.rs:441:25: replace \+ with \* in Spend::shift_left_room$',
-  '^src/script/spend/splice\.rs:441:29: replace > with == in Spend::shift_left_room$',
-  '^src/script/spend/splice\.rs:441:29: replace > with >= in Spend::shift_left_room$',
+  '^src/script/spend/splice\.rs:437:21: replace / with % in Spend::shift_left_room$',
+  '^src/script/spend/splice\.rs:437:25: replace \+ with \* in Spend::shift_left_room$',
+  '^src/script/spend/splice\.rs:437:29: replace > with == in Spend::shift_left_room$',
+  '^src/script/spend/splice\.rs:437:29: replace > with >= in Spend::shift_left_room$',
   # src/script/spend/splice.rs:98:50, `<` to `<=` in `Spend::op_num2bin` (#705, the same run).
   # Under a word the mutant adds the pre-check where the value's minimal encoding is exactly the
   # size asked: `check_node_budget(node_mem + size + 32)`, a `&self` test. The push that follows
@@ -44,5 +44,5 @@ exclude_re = [
   # 1073741824 bytes.` for `OP_CAT`, `... bytes or negative size.` for `OP_NUM2BIN`).
   '^src/script/spend/splice\.rs:49:49: replace > with == in Spend::op_cat$',
   '^src/script/spend/splice\.rs:49:49: replace > with >= in Spend::op_cat$',
-  '^src/script/spend/splice\.rs:162:21: replace > with >= in Spend::num2bin_size$',
+  '^src/script/spend/splice\.rs:160:21: replace > with >= in Spend::num2bin_size$',
 ]
