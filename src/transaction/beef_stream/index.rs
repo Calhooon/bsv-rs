@@ -668,6 +668,15 @@ impl BeefIndex {
     /// (bsv-rs#240) is refused: the earliest held on the wire, at its
     /// earliest input that names no transaction of the index,
     /// [`Kind::InputNamesNoElement`](super::Kind::InputNamesNoElement).
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`]: `Reason::InputNamesNoElement` at the earliest held
+    /// transaction's input that names nothing the index holds; under a
+    /// subject, `Reason::SubjectMissing` at `subject_at` when the subject is
+    /// no raw transaction of the index, then `Reason::UnrelatedTransaction`
+    /// at the offset of the earliest entry, by the trie order, the walk from
+    /// the subject does not reach.
     #[allow(
         clippy::indexing_slicing,
         reason = "`atomic_unreached` answers a txid it took from this table's keys, and nothing removes an entry before the read"

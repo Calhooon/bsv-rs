@@ -373,6 +373,11 @@ impl StorageUploader {
     }
 
     /// Upload a file to storage (without http feature).
+    ///
+    /// # Errors
+    ///
+    /// Always `Error::OverlayError`: this build has no `http` feature, so no
+    /// request is made.
     #[cfg(not(feature = "http"))]
     pub async fn publish_file(
         &self,
@@ -448,6 +453,11 @@ impl StorageUploader {
     }
 
     /// Find information about a stored file (without http feature).
+    ///
+    /// # Errors
+    ///
+    /// Always `Error::OverlayError`: this build has no `http` feature, so no
+    /// request is made.
     #[cfg(not(feature = "http"))]
     pub async fn find_file(&self, _uhrp_url: &str) -> Result<Option<FindFileData>> {
         Err(Error::OverlayError(
@@ -511,6 +521,11 @@ impl StorageUploader {
     }
 
     /// List files uploaded by this client (without http feature).
+    ///
+    /// # Errors
+    ///
+    /// Always `Error::OverlayError`: this build has no `http` feature, so no
+    /// request is made.
     #[cfg(not(feature = "http"))]
     pub async fn list_uploads(&self) -> Result<serde_json::Value> {
         Err(Error::OverlayError(
@@ -599,6 +614,11 @@ impl StorageUploader {
     }
 
     /// Renew a file's retention period (without http feature).
+    ///
+    /// # Errors
+    ///
+    /// Always `Error::OverlayError`: this build has no `http` feature, so no
+    /// request is made.
     #[cfg(not(feature = "http"))]
     pub async fn renew_file(
         &self,

@@ -167,6 +167,15 @@ pub trait ChainTracker: Send + Sync {
     /// # Returns
     ///
     /// `true` if the root is valid for the height, `false` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// A [`ChainTrackerError`] when the tracker has no answer in its word:
+    /// [`ChainTrackerError::TransportFault`] (or `NetworkError` from a tracker
+    /// built without the `http` feature) when the way to the provider failed,
+    /// `InvalidResponse` for an answer it cannot read, `BlockNotFound` for a
+    /// height it does not know. A root that does not match is `Ok(false)`,
+    /// never an error.
     async fn is_valid_root_for_height(
         &self,
         root: &str,
@@ -178,10 +187,21 @@ pub trait ChainTracker: Send + Sync {
     /// # Returns
     ///
     /// The chain's tip height. `Transaction::verify` asks it for a proof at level-0 offset 0 and refuses one under 100 blocks deep, so a placeholder refuses such a proof (#734).
+    ///
+    /// # Errors
+    ///
+    /// A [`ChainTrackerError`] when the tracker cannot learn the height, in the
+    /// same classes as [`ChainTracker::is_valid_root_for_height`]'s.
     async fn current_height(&self) -> Result<u32, ChainTrackerError>;
 
     /// Active tip, median time past and network activation heights for the streaming reader.
     /// Existing trackers default to no contextual evidence; `current_height` alone is insufficient.
+    ///
+    /// # Errors
+    ///
+    /// The default answers `Ok(None)` and never fails; an implementor that
+    /// overrides it returns a [`ChainTrackerError`] when it cannot learn the
+    /// tip, in the same classes as [`ChainTracker::is_valid_root_for_height`]'s.
     async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError> {
         Ok(None)
     }

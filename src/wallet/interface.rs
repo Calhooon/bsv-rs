@@ -197,6 +197,14 @@ pub trait WalletInterface: Send + Sync {
     // =========================================================================
 
     /// Retrieves a derived or identity public key.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::get_public_key`](crate::wallet::ProtoWallet::get_public_key) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn get_public_key(
         &self,
         args: GetPublicKeyArgs,
@@ -204,12 +212,36 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<GetPublicKeyResult>;
 
     /// Encrypts plaintext data using derived keys.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::encrypt`](crate::wallet::ProtoWallet::encrypt) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn encrypt(&self, args: EncryptArgs, originator: Option<&str>) -> Result<EncryptResult>;
 
     /// Decrypts ciphertext using derived keys.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::decrypt`](crate::wallet::ProtoWallet::decrypt) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn decrypt(&self, args: DecryptArgs, originator: Option<&str>) -> Result<DecryptResult>;
 
     /// Creates an HMAC for the provided data.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::create_hmac`](crate::wallet::ProtoWallet::create_hmac) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn create_hmac(
         &self,
         args: CreateHmacArgs,
@@ -217,6 +249,14 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<CreateHmacResult>;
 
     /// Verifies an HMAC for the provided data.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::verify_hmac`](crate::wallet::ProtoWallet::verify_hmac) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn verify_hmac(
         &self,
         args: VerifyHmacArgs,
@@ -224,6 +264,14 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<VerifyHmacResult>;
 
     /// Creates a digital signature.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::create_signature`](crate::wallet::ProtoWallet::create_signature) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn create_signature(
         &self,
         args: CreateSignatureArgs,
@@ -231,6 +279,14 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<CreateSignatureResult>;
 
     /// Verifies a digital signature.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::verify_signature`](crate::wallet::ProtoWallet::verify_signature) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn verify_signature(
         &self,
         args: VerifySignatureArgs,
@@ -238,6 +294,14 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<VerifySignatureResult>;
 
     /// Reveals the key linkage between self and a counterparty to a verifier.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::reveal_counterparty_key_linkage`](crate::wallet::ProtoWallet::reveal_counterparty_key_linkage) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn reveal_counterparty_key_linkage(
         &self,
         args: RevealCounterpartyKeyLinkageArgs,
@@ -245,6 +309,14 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<RevealCounterpartyKeyLinkageResult>;
 
     /// Reveals a specific key linkage to a verifier.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's refusal of the call, as the trait's `# Errors` says.
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) returns what
+    /// [`ProtoWallet::reveal_specific_key_linkage`](crate::wallet::ProtoWallet::reveal_specific_key_linkage) states;
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn reveal_specific_key_linkage(
         &self,
         args: RevealSpecificKeyLinkageArgs,
@@ -256,6 +328,15 @@ pub trait WalletInterface: Send + Sync {
     // =========================================================================
 
     /// Creates a new Bitcoin transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn create_action(
         &self,
         args: CreateActionArgs,
@@ -263,6 +344,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<CreateActionResult>;
 
     /// Signs a transaction previously created using `create_action`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn sign_action(
         &self,
         args: SignActionArgs,
@@ -270,6 +360,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<SignActionResult>;
 
     /// Aborts a transaction that is in progress.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn abort_action(
         &self,
         args: AbortActionArgs,
@@ -277,6 +376,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<AbortActionResult>;
 
     /// Lists all transactions matching the specified labels.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn list_actions(
         &self,
         args: ListActionsArgs,
@@ -284,6 +392,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<ListActionsResult>;
 
     /// Submits a transaction to be internalized.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn internalize_action(
         &self,
         args: InternalizeActionArgs,
@@ -295,6 +412,15 @@ pub trait WalletInterface: Send + Sync {
     // =========================================================================
 
     /// Lists spendable outputs in a basket.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn list_outputs(
         &self,
         args: ListOutputsArgs,
@@ -302,6 +428,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<ListOutputsResult>;
 
     /// Relinquishes an output from a basket.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn relinquish_output(
         &self,
         args: RelinquishOutputArgs,
@@ -313,6 +448,15 @@ pub trait WalletInterface: Send + Sync {
     // =========================================================================
 
     /// Acquires an identity certificate.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn acquire_certificate(
         &self,
         args: AcquireCertificateArgs,
@@ -320,6 +464,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<WalletCertificate>;
 
     /// Lists identity certificates.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn list_certificates(
         &self,
         args: ListCertificatesArgs,
@@ -327,6 +480,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<ListCertificatesResult>;
 
     /// Proves select fields of an identity certificate.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn prove_certificate(
         &self,
         args: ProveCertificateArgs,
@@ -334,6 +496,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<ProveCertificateResult>;
 
     /// Relinquishes an identity certificate.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn relinquish_certificate(
         &self,
         args: RelinquishCertificateArgs,
@@ -345,6 +516,15 @@ pub trait WalletInterface: Send + Sync {
     // =========================================================================
 
     /// Discovers certificates by identity key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn discover_by_identity_key(
         &self,
         args: DiscoverByIdentityKeyArgs,
@@ -352,6 +532,15 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<DiscoverCertificatesResult>;
 
     /// Discovers certificates by attributes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn discover_by_attributes(
         &self,
         args: DiscoverByAttributesArgs,
@@ -363,18 +552,48 @@ pub trait WalletInterface: Send + Sync {
     // =========================================================================
 
     /// Checks if the user is authenticated.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's own refusal, as the trait's `# Errors` says;
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers this call without one.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn is_authenticated(&self, originator: Option<&str>) -> Result<AuthenticatedResult>;
 
     /// Waits until the user is authenticated.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's own refusal, as the trait's `# Errors` says;
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers this call without one.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn wait_for_authentication(
         &self,
         originator: Option<&str>,
     ) -> Result<AuthenticatedResult>;
 
     /// Gets the current blockchain height.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's own refusal, as the trait's `# Errors` says;
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers this call without one.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn get_height(&self, originator: Option<&str>) -> Result<GetHeightResult>;
 
     /// Gets the block header at a specific height.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `NotImplemented` from an implementor that does not serve the call, as
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers it; otherwise the
+    /// implementor's own refusal, as the trait's `# Errors` says.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn get_header_for_height(
         &self,
         args: GetHeaderArgs,
@@ -382,9 +601,23 @@ pub trait WalletInterface: Send + Sync {
     ) -> Result<GetHeaderResult>;
 
     /// Gets the Bitcoin network (mainnet or testnet).
+    ///
+    /// # Errors
+    ///
+    /// The implementor's own refusal, as the trait's `# Errors` says;
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers this call without one.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn get_network(&self, originator: Option<&str>) -> Result<GetNetworkResult>;
 
     /// Gets the wallet version string.
+    ///
+    /// # Errors
+    ///
+    /// The implementor's own refusal, as the trait's `# Errors` says;
+    /// [`ProtoWallet`](crate::wallet::ProtoWallet) answers this call without one.
+    /// [`WalletClient`](crate::wallet::WalletClient) returns the errors every call
+    /// of it shares, listed on the type.
     async fn get_version(&self, originator: Option<&str>) -> Result<GetVersionResult>;
 }
 

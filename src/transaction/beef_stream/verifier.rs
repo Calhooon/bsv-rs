@@ -249,6 +249,11 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     }
 
     /// Reads and folds one element, or ends the reading.
+    ///
+    /// # Errors
+    ///
+    /// As [`step_until`](Self::step_until): the source's failure alone,
+    /// which says nothing of the bytes and may be retried.
     pub fn step(&mut self) -> std::io::Result<Progress> {
         match self.step_until(&mut || false)? {
             Timed::Progress(progress) => Ok(progress),
@@ -262,6 +267,14 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// the step run. The next call continues the same transaction from the
     /// input reached; so does a reader resumed from [`cursor`](Self::cursor).
     /// Between two elements the caller asks its own clock.
+    ///
+    /// # Errors
+    ///
+    /// The source's failure alone: its own error (a read it answers
+    /// `Interrupted` is read again), or an `InvalidData` error when it answers
+    /// more bytes than the buffer it was handed. It says nothing of the bytes
+    /// and latches no verdict, so the step may be called again. Invalid bytes,
+    /// a refused spend and a decline are a [`Verdict`], not an `Err`.
     pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed> {
         if let Some(verdict) = &self.verdict {
             return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
@@ -351,6 +364,11 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     }
 
     /// Reads to the end.
+    ///
+    /// # Errors
+    ///
+    /// As [`step_until`](Self::step_until): the source's failure, which says
+    /// nothing of the bytes. Invalid bytes are a [`Verdict`], not an `Err`.
     pub fn run(mut self) -> std::io::Result<Verdict> {
         loop {
             if let Progress::Verdict(verdict) = self.step()? {
@@ -369,6 +387,11 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
 /// held for a parent not read yet (none for a BEEF in BRC-62's order);
 /// nothing is refused for its size or its counts. `Err` is the source's
 /// failure and says nothing about the bytes.
+///
+/// # Errors
+///
+/// As [`StreamVerifier::run`]: the source's failure alone. Invalid bytes, a
+/// refused spend and a decline are a [`Verdict`], not an `Err`.
 pub fn verify_stream<R: Read, H: Headers>(
     source: R,
     headers: H,
@@ -378,6 +401,10 @@ pub fn verify_stream<R: Read, H: Headers>(
 }
 
 /// [`verify_stream`] for the BEEF's structure alone (no script is run).
+///
+/// # Errors
+///
+/// As [`verify_stream`]: the source's failure alone.
 pub fn verify_stream_structure<R: Read, H: Headers>(
     source: R,
     headers: H,
@@ -391,6 +418,14 @@ pub fn verify_stream_structure<R: Read, H: Headers>(
 /// each input of a transaction without a BUMP index is noted (36 bytes an
 /// input). A refusal here is the refusal the verifying pass would give for
 /// the frame.
+///
+/// # Errors
+///
+/// `StreamError::Refused` with the frame's refusal at its offset when the
+/// bytes are not a BEEF the decoder reads; `StreamError::Io` with the
+/// source's failure (a read answered `Interrupted` is read again; a source
+/// that answers more bytes than the buffer it was handed is an `InvalidData`
+/// error).
 pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError> {
     let mut referenced = SeededHashSet::default();
     for element in BeefStream::new(source) {
@@ -412,6 +447,13 @@ pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamErro
 /// keeps every unspent output's script, which for transactions that carry
 /// large outputs nothing spends is their bytes; two passes keep one entry per
 /// element and one outpoint per input, never a script nothing spends.
+///
+/// # Errors
+///
+/// The source's failure alone: its error when it cannot tell its position
+/// or seek back to it between the passes, or a read's failure in either pass
+/// (as [`verify_stream`]). A frame the first pass refuses is the [`Verdict`]
+/// of that refusal, not an `Err`.
 pub fn verify_stream_two_pass<R: Read + Seek, H: Headers>(
     source: R,
     headers: H,
@@ -422,6 +464,10 @@ pub fn verify_stream_two_pass<R: Read + Seek, H: Headers>(
 
 /// Resumes a reading from a cursor over the rest of the stream (`source`
 /// positioned at [`Cursor::offset`]): the verdict of the whole.
+///
+/// # Errors
+///
+/// As [`verify_stream`]: the source's failure alone.
 pub fn resume<R: Read, H: Headers>(
     cursor: Cursor,
     source: R,

@@ -448,6 +448,11 @@ impl StorageDownloader {
     }
 
     /// Download without http feature (returns error).
+    ///
+    /// # Errors
+    ///
+    /// Always `Error::OverlayError`: this build has no `http` feature, so no
+    /// request is made.
     #[cfg(not(feature = "http"))]
     pub async fn download(&self, _uhrp_url: &str) -> Result<DownloadResult> {
         Err(Error::OverlayError(

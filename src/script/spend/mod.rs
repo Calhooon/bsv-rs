@@ -541,6 +541,18 @@ impl Spend {
     /// # Returns
     ///
     /// `Ok(true)` if the spend is valid, or an error describing why validation failed.
+    ///
+    /// # Errors
+    ///
+    /// A [`ScriptEvaluationError`]. Ahead of any step: a chunk decline at
+    /// construction, as [`step`](Self::step) gives it; a flag word this
+    /// interpreter cannot honor or one the reference refuses; an unlocking
+    /// script that is not push-only where the rules ask it. Then every error
+    /// of [`step`](Self::step), whose `resource_limit` says a decline from a
+    /// verdict. After the last step, a verdict: an `OP_IF`, `OP_NOTIF` or
+    /// `OP_ELSE` left open at the end, a stack other than one element under
+    /// the clean stack rule, an empty stack, or a top element that is not
+    /// truthy.
     pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
         // A chunk decline at construction: a resource limit, never a verdict.
         if let Some(stop) = self.construction_stop {
