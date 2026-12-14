@@ -18,5 +18,5 @@ exclude_re = [
   # applied by hand, and every prefix, length 1 to 66, case, white space and multi-byte text
   # tried against the source. Three independent reads accept the two as equivalent.
   '^src/identity/contacts_record\.rs:77:9: replace && with \|\| in identity_key$',
-  '^src/identity/contacts_record\.rs:76:9: replace && with \|\| in identity_key$',
+  '^src/identity/contacts_record\.rs:78:9: replace && with \|\| in identity_key$',
 ]

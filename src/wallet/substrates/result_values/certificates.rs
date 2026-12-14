@@ -4,11 +4,12 @@
 use super::identity;
 use super::{certificate, invalid, lists, member, record, scalars as s, Object, Result};
 use crate::primitives::SeededHashSet;
+use crate::util::json;
 use serde_json::{value::RawValue, Value};
 
 fn text(object: &Object<'_>, key: &str) -> String {
     member(object, key)
-        .and_then(|v| serde_json::from_str(v.get()).ok())
+        .and_then(|v| json::from_str(v.get()).ok())
         .unwrap_or_default()
 }
 
@@ -104,7 +105,7 @@ fn partial_fields(
 ) -> Result<()> {
     if let Some(expected) = request.get("fields") {
         let actual: Option<Value> =
-            member(cert, "fields").and_then(|v| serde_json::from_str(v.get()).ok());
+            member(cert, "fields").and_then(|v| json::from_str(v.get()).ok());
         let same = if values {
             actual.as_ref() == Some(expected)
         } else {

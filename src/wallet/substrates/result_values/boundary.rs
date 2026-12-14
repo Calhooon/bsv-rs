@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{record, requested_option, Result};
+use crate::util::json;
 use crate::Error;
 use serde_json::{value::RawValue, Value};
 
@@ -15,7 +16,7 @@ pub(super) fn unsafe_key(key: &str) -> bool {
 }
 
 pub(crate) fn request(call: &str, body: &[u8]) -> Result<Value> {
-    let raw: &RawValue = serde_json::from_slice(body)
+    let raw: &RawValue = json::from_slice(body)
         .map_err(|e| Error::WalletError(format!("failed to serialize request: {e}")))?;
     let fields = record(Some(raw), call, "request")?;
     let mut captured = serde_json::Map::new();
@@ -28,8 +29,7 @@ pub(crate) fn request(call: &str, body: &[u8]) -> Result<Value> {
                     Value::Array(object.keys().cloned().map(Value::String).collect()),
                 );
             }
-            let value =
-                serde_json::from_str(raw.get()).map_err(|e| Error::WalletError(e.to_string()))?;
+            let value = json::from_str(raw.get()).map_err(|e| Error::WalletError(e.to_string()))?;
             captured.insert((*name).into(), value);
         }
     }

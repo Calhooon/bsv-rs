@@ -10,6 +10,7 @@ use super::result_values;
 use super::review_actions::{self, ReviewRequest};
 use super::{wallet_busy_from_response, wallet_error_from_body};
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::util::json;
 use crate::{Error, TransportFault};
 use reqwest::{Response, StatusCode};
 use serde::Deserialize;
@@ -117,13 +118,13 @@ pub(super) async fn success<R: for<'de> Deserialize<'de>>(
         result_values::response_bytes(response, "HTTPWalletJSON", "failed to parse JSON response")
             .await?;
     let snapshot = result_values::validate(call, &text, request)?;
-    let typed = match serde_json::from_slice::<R>(&text) {
+    let typed = match json::from_slice::<R>(&text) {
         Ok(result) => return Ok(result),
         Err(e) => e,
     };
     let parse_error = |e| Error::WalletError(format!("failed to parse JSON response: {e}"));
     match snapshot {
-        Some(snapshot) => serde_json::from_str(&snapshot.normalized()).map_err(parse_error),
+        Some(snapshot) => json::from_str(&snapshot.normalized()).map_err(parse_error),
         None => Err(parse_error(typed)),
     }
 }

@@ -16,6 +16,7 @@
 //! ```
 
 use crate::auth::types::AuthMessage;
+use crate::util::json;
 use crate::{Error, Result};
 use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
@@ -400,7 +401,7 @@ async fn receive_loop(
                 };
 
                 // Deserialize incoming JSON as AuthMessage
-                let auth_message: AuthMessage = match serde_json::from_str(&text) {
+                let auth_message: AuthMessage = match json::from_str(&text) {
                     Ok(m) => m,
                     Err(_) => continue, // Skip malformed messages (matches Go behavior)
                 };

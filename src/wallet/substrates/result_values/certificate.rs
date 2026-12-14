@@ -4,6 +4,7 @@
 
 use super::{invalid, member, record, Object, Result};
 use crate::primitives::PublicKey;
+use crate::util::json;
 use crate::wallet::{validation::crypto::is_canonical_der_signature, WalletCertificate};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::value::RawValue;
@@ -28,7 +29,7 @@ pub(super) fn validate(raw: Option<&RawValue>, call: &str, field: &str) -> Resul
 /// struct deserializer rejects duplicate fields before #365's fallback.
 fn read(values: &Object<'_>) -> Option<WalletCertificate> {
     fn field<T: serde::de::DeserializeOwned>(values: &Object<'_>, name: &str) -> Option<T> {
-        serde_json::from_str(member(values, name)?.get()).ok()
+        json::from_str(member(values, name)?.get()).ok()
     }
     Some(WalletCertificate {
         certificate_type: field(values, "type")?,

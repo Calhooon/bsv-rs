@@ -14,6 +14,7 @@ use crate::overlay::canonical_pushdrop::{wallet_words, CanonicalPushDrop};
 use crate::primitives::{to_hex, PublicKey};
 use crate::script::templates::pushdrop_position::point_message;
 use crate::script::LockingScript;
+use crate::util::json;
 use crate::wallet::{
     Counterparty, KeyDeriver, ProtoWallet, Protocol, SecurityLevel, VerifySignatureArgs,
 };
@@ -64,8 +65,7 @@ const LEVELS: [(f64, usize); 4] = [
     reason = "security level fits one byte"
 )]
 fn protocol(text: &str) -> Result<Protocol> {
-    let parsed: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| refused(e.to_string()))?;
+    let parsed: serde_json::Value = json::from_str(text).map_err(|e| refused(e.to_string()))?;
     let Some([level, name]) = parsed.as_array().map(Vec::as_slice) else {
         return Err(refused(
             "KVStore protocol ID must contain exactly two fields",
@@ -214,7 +214,7 @@ fn read_tags(data: &[Vec<u8>]) -> Result<Option<Vec<String>>> {
     let tags = match data.get(4) {
         Some(field) => {
             let parsed: serde_json::Value =
-                serde_json::from_str(&ENVELOPE.utf8(field)?).map_err(|e| refused(e.to_string()))?;
+                json::from_str(&ENVELOPE.utf8(field)?).map_err(|e| refused(e.to_string()))?;
             Some(validate_tags(&parsed)?)
         }
         None => None,

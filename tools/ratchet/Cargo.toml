@@ -22,6 +22,8 @@ syn = { version = "=2.0.118", features = ["full", "visit"] }
 unsafe_code = "forbid"
 
 [lints.clippy]
+# the root clippy.toml's disallowed-methods is the library's one JSON reader (#1670), not this tool's
+disallowed_methods = "allow"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

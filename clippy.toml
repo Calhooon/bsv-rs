@@ -18,6 +18,28 @@ disallowed-types = [
     { path = "indexmap::IndexSet", reason = "an insertion-ordered set in `src/` keys through `SeededState`, or is a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)", allow-invalid = true },
 ]
 
+# The one JSON reader (#1670): in `src/` a JSON text, its bytes or a `serde_json::Value` is read
+# through `crate::util::json`, which reads a struct from a JSON object alone, by its members'
+# names. Its own calls of these carry the allowance; no other site does. The lint is denied in
+# `src/lib.rs` alone and allowed for the other targets in `Cargo.toml`, and the lint job runs it
+# on the host and on wasm32. A path resolves to its item, so a renamed, glob or macro-pasted import
+# of one of these is refused as well. A path cannot name one type's impl of a trait (a `Value`'s
+# `Deserializer` or `FromStr`): `tests/arch_json_reader.rs` holds those shapes.
+disallowed-methods = [
+    { path = "serde_json::from_str", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::from_slice", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::from_reader", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::from_value", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::Deserializer::new", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::Deserializer::from_str", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::Deserializer::from_slice", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::Deserializer::from_reader", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::StreamDeserializer::new", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde_json::Deserializer::into_iter", reason = "read JSON through crate::util::json (#1670)" },
+    { path = "serde::de::IntoDeserializer::into_deserializer", reason = "read a value through crate::util::json::from_value (#1670)" },
+    { path = "reqwest::Response::json", reason = "read the body's text and then crate::util::json (#1670)", allow-invalid = true },
+]
+
 # The proper names a doc comment writes as words, not code (#1360): `doc_markdown` takes each as
 # written and asks backticks of every other name in camel case or with an underscore. `..` keeps
 # Clippy's own list beside them. Each entry is a name of a format, a service, a protocol or a

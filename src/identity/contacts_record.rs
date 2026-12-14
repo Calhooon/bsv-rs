@@ -12,6 +12,7 @@
 use super::Contact;
 use crate::primitives::PublicKey;
 use crate::util::is_js_whitespace;
+use crate::util::json;
 use crate::{Error, Result};
 use serde_json::{Map, Value};
 
@@ -306,7 +307,7 @@ pub(super) fn parse_plaintext(plaintext: &[u8]) -> Result<ContactRecord> {
     let text = std::str::from_utf8(plaintext)
         .map_err(|_| invalid("The encoded data was not valid for encoding utf-8"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let value: Value = serde_json::from_str(text).map_err(|e| invalid(e.to_string()))?;
+    let value: Value = json::from_str(text).map_err(|e| invalid(e.to_string()))?;
     validate(&value)
 }
 
@@ -315,7 +316,7 @@ pub(super) fn parse_plaintext(plaintext: &[u8]) -> Result<ContactRecord> {
 pub(super) fn read_key_id(instructions: Option<&str>) -> Result<String> {
     let words = || invalid("Invalid contact custom instructions");
     let text = instructions.filter(|t| t.len() <= 256).ok_or_else(words)?;
-    let parsed: Value = serde_json::from_str(text).map_err(|e| invalid(e.to_string()))?;
+    let parsed: Value = json::from_str(text).map_err(|e| invalid(e.to_string()))?;
     let Value::Object(members) = parsed else {
         return Err(words());
     };

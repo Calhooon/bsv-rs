@@ -1,5 +1,6 @@
 //! The handshake and malformed certificate-header words (#410).
 
+use crate::util::json;
 use reqwest::header::HeaderMap;
 use serde_json::value::RawValue;
 
@@ -49,7 +50,7 @@ impl SimplifiedFetchTransport {
         }
         // The reference's TextDecoder replaces invalid UTF-8 and drops a BOM.
         let text = String::from_utf8_lossy(body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body));
-        let message = serde_json::from_str(&text).map_err(|error| {
+        let message = json::from_str(&text).map_err(|error| {
             Error::AuthError(json_syntax::diagnostic(&text).unwrap_or_else(|| {
                 format!("Failed to parse auth response: {error} - body: {text}")
             }))
@@ -85,8 +86,7 @@ pub(super) fn requested_certificates(
             headers::REQUESTED_CERTIFICATES,
         ))
     };
-    let requested_certificates_text: Box<RawValue> =
-        serde_json::from_str(&value).map_err(malformed)?;
-    let requested = serde_json::from_str(requested_certificates_text.get()).map_err(malformed)?;
+    let requested_certificates_text: Box<RawValue> = json::from_str(&value).map_err(malformed)?;
+    let requested = json::from_str(requested_certificates_text.get()).map_err(malformed)?;
     Ok(Some((requested_certificates_text, requested)))
 }

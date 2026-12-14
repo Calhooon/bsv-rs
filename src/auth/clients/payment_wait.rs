@@ -3,6 +3,7 @@
 
 use super::Response;
 use crate::transaction::Txid;
+use crate::util::json;
 use serde::Deserialize;
 
 /// The longest delay every target's timer holds (the crate's one timer
@@ -53,7 +54,7 @@ pub(super) fn named_wait(response: &Response, signed: bool, ceiling_ms: Option<u
     {
         return NamedWait::None;
     }
-    let Ok(busy) = serde_json::from_slice::<Busy>(&response.body) else {
+    let Ok(busy) = json::from_slice::<Busy>(&response.body) else {
         return NamedWait::None;
     };
     if busy.retryable == Some(false) {

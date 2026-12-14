@@ -27,6 +27,7 @@
 use crate::overlay::types::{AdmittanceInstructions, Steak};
 use crate::primitives::SeededHashSet;
 use crate::primitives::SeededState;
+use crate::util::json;
 use crate::{Error, Result};
 use serde_json::{Map, Value};
 
@@ -107,7 +108,7 @@ pub(crate) fn read_steak(body: &[u8], sent: &[String]) -> Result<Steak> {
         std::str::from_utf8(body).map_err(|_| refusal("SHIP response is not valid UTF-8."))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let value: Value =
-        serde_json::from_str(text).map_err(|_| refusal("SHIP response is not valid JSON."))?;
+        json::from_str(text).map_err(|_| refusal("SHIP response is not valid JSON."))?;
     steak_of_value(&value, sent).map_err(refusal)
 }
 

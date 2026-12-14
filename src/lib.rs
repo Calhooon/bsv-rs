@@ -40,6 +40,10 @@
 // its reason (`clippy.toml`, `tests/arch_seeded_collection_hashers.rs`; #1166). The unit tests'
 // own collections (`cfg(test)`) are not the library's and keep the standard ones.
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+// Every JSON the library reads goes through `util::json`, which reads a struct
+// from a JSON object alone; `serde_json`'s readers and a response's own JSON
+// reader are called there and nowhere else (`clippy.toml`; #1670).
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 // A value read from outside bytes at 64 bits is judged at full width and
 // narrowed through `primitives::saturating_usize`, never cast down (#1197); a
 // remaining narrowing is a conscious, bounded one carrying its own allowance

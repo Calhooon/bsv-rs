@@ -3,6 +3,7 @@
 
 use super::DefinitionType;
 use crate::primitives::SeededHashMap;
+use crate::util::json;
 use crate::wallet::{Protocol as WalletProtocol, SecurityLevel};
 use serde::{Deserialize, Serialize};
 
@@ -305,7 +306,7 @@ impl ProtocolDefinitionData {
 /// members, its first member not a whole number from 0 to 2, or its second
 /// not a string.
 pub fn deserialize_wallet_protocol(s: &str) -> crate::Result<WalletProtocol> {
-    let arr: Vec<serde_json::Value> = serde_json::from_str(s).map_err(|e| {
+    let arr: Vec<serde_json::Value> = json::from_str(s).map_err(|e| {
         crate::Error::InvalidDefinitionData(format!("Invalid wallet protocol format: {e}"))
     })?;
 
@@ -567,13 +568,13 @@ impl CertificateDefinitionData {
         // as an array, which the typed struct would otherwise read member by
         // member in order, is refused.
         let objects: SeededHashMap<String, serde_json::Map<String, serde_json::Value>> =
-            serde_json::from_str::<serde_json::Value>(&fields_json)
-                .and_then(serde_json::from_value)
+            json::from_str::<serde_json::Value>(&fields_json)
+                .and_then(json::from_value)
                 .map_err(refusal)?;
         let cert_fields: SeededHashMap<String, CertificateFieldDescriptor> = objects
             .into_iter()
             .map(|(name, descriptor)| {
-                serde_json::from_value(serde_json::Value::Object(descriptor)).map(|d| (name, d))
+                json::from_value(serde_json::Value::Object(descriptor)).map(|d| (name, d))
             })
             .collect::<std::result::Result<_, _>>()
             .map_err(refusal)?;

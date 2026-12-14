@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededIndexMap;
+use crate::util::json;
 use crate::Error;
 use serde_json::value::RawValue;
 
@@ -54,7 +55,7 @@ fn invalid(call: &str, field: &str, expected: &str) -> Error {
 
 fn record<'a>(raw: Option<&'a RawValue>, call: &str, field: &str) -> Result<Object<'a>> {
     let mut object: Object<'a> = raw
-        .and_then(|v| serde_json::from_str(v.get()).ok())
+        .and_then(|v| json::from_str(v.get()).ok())
         .ok_or_else(|| invalid(call, field, "an object"))?;
     object.sort_by(|a, _, b, _| key_order(a).cmp(&key_order(b)));
     Ok(object)
@@ -94,7 +95,7 @@ fn requested_option<'a>(request: &'a serde_json::Value, field: &str) -> &'a serd
 
 fn array<'a>(raw: Option<&'a RawValue>, call: &str, field: &str) -> Result<Vec<&'a RawValue>> {
     let values: Vec<&RawValue> = raw
-        .and_then(|v| serde_json::from_str(v.get()).ok())
+        .and_then(|v| json::from_str(v.get()).ok())
         .ok_or_else(|| invalid(call, field, "an array"))?;
     if values.len() > 100_000 {
         return Err(invalid(call, field, "at most 100000 entries"));
@@ -138,7 +139,7 @@ fn validate_with_bytes<'a>(
     context: &str,
     bytes: &bytes::Fields<'_>,
 ) -> Result<Option<raw_tree::Snapshot<'a>>> {
-    let Ok(raw) = serde_json::from_slice::<&RawValue>(text) else {
+    let Ok(raw) = json::from_slice::<&RawValue>(text) else {
         return Ok(None);
     };
     let snapshot = raw_tree::Snapshot::read(raw, context)?;
@@ -181,7 +182,7 @@ fn validate_with_bytes<'a>(
 
 #[cfg(feature = "http")]
 pub(super) fn snapshot(call: &str, text: &[u8]) -> Result<()> {
-    if let Ok(raw) = serde_json::from_slice::<&RawValue>(text) {
+    if let Ok(raw) = json::from_slice::<&RawValue>(text) {
         raw_tree::Snapshot::read(raw, &format!("HTTPWalletJSON {call} raw response"))?;
     }
     Ok(())

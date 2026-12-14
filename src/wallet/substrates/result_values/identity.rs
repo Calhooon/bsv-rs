@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{invalid, Object, Result};
+use crate::util::json;
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -132,7 +133,7 @@ pub(super) fn bind(fields: &Object<'_>, request: &Value, call: &str, field: &str
     };
     let actual: crate::primitives::SeededIndexMap<String, String> = fields
         .iter()
-        .filter_map(|(k, v)| serde_json::from_str(v.get()).ok().map(|v| (k.clone(), v)))
+        .filter_map(|(k, v)| json::from_str(v.get()).ok().map(|v| (k.clone(), v)))
         .collect();
     if let Some(expected) = attributes.get("any") {
         if !any_matches(&actual, expected)? {

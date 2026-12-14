@@ -8,6 +8,7 @@ use super::{
     invalid, key_order, Result,
 };
 use crate::primitives::SeededIndexMap;
+use crate::util::json;
 #[cfg(feature = "http")]
 use num_traits::ToPrimitive;
 use serde_json::value::RawValue;
@@ -132,7 +133,7 @@ impl<'a> Frame<'a> {
             return false;
         }
         // Defer the representation residue until this object is visited.
-        self.key = Some(serde_json::from_str(token).unwrap_or_else(|_| {
+        self.key = Some(json::from_str(token).unwrap_or_else(|_| {
             self.keys_valid = false;
             token.to_owned()
         }));
@@ -554,7 +555,7 @@ impl<'a> Snapshot<'a> {
             &base64::alphabet::STANDARD,
             general_purpose::GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
         );
-        let Some(bytes) = serde_json::from_str::<String>(raw)
+        let Some(bytes) = json::from_str::<String>(raw)
             .ok()
             .and_then(|s| engine.decode(s).ok())
         else {

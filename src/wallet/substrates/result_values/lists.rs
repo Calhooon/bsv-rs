@@ -2,7 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{array, beef, bytes, invalid, member, record, scalars as s, Object, Result};
-use crate::primitives::SeededHashSet;
+use crate::{primitives::SeededHashSet, util::json};
 use serde_json::{value::RawValue, Value};
 
 const UINT: i64 = u32::MAX as i64;
@@ -75,8 +75,7 @@ fn action_fields(action: &Object<'_>, call: &str, field: &str, request: &Value) 
         -MONEY,
         MONEY,
     )?;
-    let status =
-        member(action, "status").and_then(|v| serde_json::from_str::<String>(v.get()).ok());
+    let status = member(action, "status").and_then(|v| json::from_str::<String>(v.get()).ok());
     if !matches!(
         status.as_deref(),
         Some(
@@ -223,7 +222,7 @@ fn action_inputs(action: &Object<'_>, call: &str, field: &str, request: &Value) 
 fn unlocking_requested(action: &Object<'_>, request: &Value) -> bool {
     request["includeInputUnlockingScripts"] == true
         && member(action, "status")
-            .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+            .and_then(|v| json::from_str::<String>(v.get()).ok())
             .as_deref()
             != Some("unsigned")
 }
@@ -301,7 +300,7 @@ fn history_output(output: &Object<'_>, call: &str, field: &str, request: &Value)
 fn balance(result: &Object<'_>, call: &str) -> Result<()> {
     let total = member(result, "totalOutputs");
     if !total
-        .and_then(|raw| serde_json::from_str::<f64>(raw.get()).ok())
+        .and_then(|raw| json::from_str::<f64>(raw.get()).ok())
         .is_some_and(|n| n.fract() == 0.0 && n >= 0.0)
     {
         return Err(invalid(

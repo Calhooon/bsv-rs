@@ -5,6 +5,7 @@
 //! These types are designed to be API-compatible with the TypeScript and Go BSV SDKs.
 
 use crate::transaction::{BeefParseBudget, Txid};
+use crate::util::json;
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
@@ -451,7 +452,7 @@ pub(crate) fn encode_value_with_ttl(value: &str, ttl: std::time::Duration) -> St
 /// - If it's not a TTL envelope, returns the raw string as-is (not expired).
 pub(crate) fn decode_value_with_ttl(stored: &str) -> (String, bool) {
     // Try to parse as TTL envelope
-    if let Ok(envelope) = serde_json::from_str::<TtlEnvelope>(stored) {
+    if let Ok(envelope) = json::from_str::<TtlEnvelope>(stored) {
         let now = crate::util::time::current_time_secs();
 
         let is_expired = now >= envelope.e;

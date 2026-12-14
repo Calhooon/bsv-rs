@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{invalid, Result};
+use crate::util::json;
 use crate::wallet::substrates::byte_fields;
 use num_traits::ToPrimitive;
 use serde::de::{DeserializeSeed, SeqAccess, Visitor};
@@ -63,8 +64,7 @@ pub(super) fn read(
 ) -> Result<Vec<u8>> {
     let maximum = maximum.unwrap_or(byte_fields::MAX_BYTES);
     let raw = raw.ok_or_else(|| invalid(call, field, "an array of bytes"))?;
-    let checked =
-        ByteArray(maximum).deserialize(&mut serde_json::Deserializer::from_str(raw.get()));
+    let checked = json::seed_from_str(ByteArray(maximum), raw.get());
     let bytes = match checked {
         Ok((_, length)) if length > maximum => {
             return Err(invalid(call, field, &format!("at most {maximum} bytes")));
@@ -112,7 +112,7 @@ impl<'de> Visitor<'de> for ByteArray {
             if length > self.0 {
                 continue;
             }
-            let number = serde_json::from_str::<f64>(raw.get()).ok();
+            let number = json::from_str::<f64>(raw.get()).ok();
             let byte = number
                 .filter(|n| (0.0..=255.0).contains(n) && n.fract() == 0.0)
                 .and_then(|n| n.to_u8());

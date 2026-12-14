@@ -7,5 +7,5 @@ exclude_re = [
   # read (`(bytes.len() <= MAX_BYTES).then_some(bytes)`), one byte an entry, so an array past
   # the bound answers `None` either way; the guard only spares reading its entries. Three
   # independent reads accept it as equivalent.
-  '^src/wallet/substrates/byte_fields\.rs:48:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
+  '^src/wallet/substrates/byte_fields\.rs:49:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
 ]

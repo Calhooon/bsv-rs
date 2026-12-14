@@ -39,6 +39,8 @@
 //! - `ts-stack@edf6e03` `packages/sdk/src/transaction/fee-models/LivePolicy.ts`
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+#[cfg(feature = "http")]
+use crate::util::json;
 use std::fmt;
 use std::num::NonZeroU64;
 use std::sync::RwLock;
@@ -483,7 +485,7 @@ impl LivePolicy {
             bytes: Option<u64>,
         }
 
-        let policy: Policy = serde_json::from_slice(bytes)
+        let policy: Policy = json::from_slice(bytes)
             .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {e}")))?;
 
         // Try to extract the fee rate from various possible locations

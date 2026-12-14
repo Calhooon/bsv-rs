@@ -83,6 +83,8 @@
 // The module defines the deprecated items; its own uses of them are not callers.
 #![allow(deprecated)]
 
+#[cfg(feature = "http")]
+use crate::util::json;
 use async_trait::async_trait;
 use std::fmt;
 
@@ -556,7 +558,7 @@ impl Broadcaster for ArcBroadcaster {
                 "Failed to parse response",
             )
             .await?;
-        let parsed = serde_json::from_slice::<verdict::ArcTxResponse>(&bytes);
+        let parsed = json::from_slice::<verdict::ArcTxResponse>(&bytes);
         if status_code.is_success() {
             let body = parsed.map_err(|e| {
                 fault::broadcast_parse_error(txid, "Failed to parse response", &e.to_string())

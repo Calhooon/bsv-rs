@@ -9,6 +9,7 @@ use crate::primitives::{to_hex, PublicKey};
 use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
 use crate::transaction::Transaction;
+use crate::util::json;
 use crate::wallet::{Counterparty, ProtoWallet, SecurityLevel, VerifySignatureArgs};
 use std::sync::OnceLock;
 
@@ -46,7 +47,7 @@ pub(super) fn validate_tags(value: &serde_json::Value) -> Result<Vec<String>> {
 }
 
 fn parse_tags(bytes: &[u8]) -> Option<Vec<String>> {
-    validate_tags(&serde_json::from_slice::<serde_json::Value>(bytes).ok()?).ok()
+    validate_tags(&json::from_slice::<serde_json::Value>(bytes).ok()?).ok()
 }
 
 /// Context for `KVStore` interpreter operations: the reference's `KVContext`
@@ -188,7 +189,7 @@ impl KVStoreInterpreter {
             // The store's string configuration denotes an App protocol;
             // the reference writes that same namespace as [1, name].
             let protocol_matches = ctx.protocol_id == token.protocol_id_text
-                || serde_json::from_str::<(u8, String)>(&token.protocol_id_text).is_ok_and(
+                || json::from_str::<(u8, String)>(&token.protocol_id_text).is_ok_and(
                     |(level, name)| level == SecurityLevel::App.as_u8() && name == ctx.protocol_id,
                 );
             let controller_matches = token.controller.eq_ignore_ascii_case(&ctx.controller);
@@ -357,9 +358,9 @@ impl KVStoreInterpreter {
             // query names the App-namespace name (or the same raw text), as the
             // context match above reads it.
             let matches = &entry.protocol_id == protocol
-                || serde_json::from_str::<(u8, String)>(&entry.protocol_id).is_ok_and(
-                    |(level, name)| level == SecurityLevel::App.as_u8() && &name == protocol,
-                );
+                || json::from_str::<(u8, String)>(&entry.protocol_id).is_ok_and(|(level, name)| {
+                    level == SecurityLevel::App.as_u8() && &name == protocol
+                });
             if !matches {
                 return false;
             }

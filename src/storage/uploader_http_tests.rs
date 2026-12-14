@@ -462,3 +462,33 @@ async fn test_uploader_publish_file_empty_content() {
     let expected_url = get_url_for_file(&file_data).unwrap();
     assert_eq!(upload_result.uhrp_url, expected_url);
 }
+
+/// A `findFile` answer whose members stand in an array is no answer (#1670):
+/// refused as a body that is not the answer's JSON, where the object form
+/// reads.
+#[tokio::test]
+async fn a_find_file_answer_is_read_from_its_named_members_alone_1670() {
+    for (body, found) in [
+        ("[\"success\",null,null,null]", false),
+        ("{\"status\":\"success\",\"data\":null}", true),
+    ] {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/find"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&mock_server)
+            .await;
+        let uploader = StorageUploader::holding(
+            StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true),
+        );
+        let answer = uploader.find_file("uhrp://abc").await;
+        match answer {
+            Ok(None) => assert!(found, "{body}"),
+            Err(crate::Error::OverlayError(m)) => {
+                assert!(!found, "{body}: {m}");
+                assert!(m.starts_with("Failed to parse findFile response: "), "{m}");
+            }
+            other => panic!("{body}: {other:?}"),
+        }
+    }
+}

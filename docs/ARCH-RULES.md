@@ -636,6 +636,18 @@ scan) and `other` (a form that is no binary frame: the ASM text, the
 transaction's JSON, the BEEF's log text). A row that matches no door and an
 edge that no door's chain walks fail, as `check_sites` holds every list.
 
+JSON has one reader: `tests/arch_json_reader.rs` refuses, in every file under
+`src/` but `src/util/json.rs` and the files of tests, a call of `serde_json`'s
+readers and a response's own `.json()`. The reader reads a struct from a JSON
+object alone, by its members' names, at every depth (#1670). Clippy's
+`disallowed_methods` (`clippy.toml`) refuses the same readers by the item a
+call resolves to, in every build the lint job lints, wasm32 among them.
+Neither sees a read reached through an indirection (an alias, a trait object
+or function pointer, a generic helper handed the JSON crate's deserializer, a
+macro, generated or included code), and not every door that reads a struct
+has a test that sends it an array.
+**Allowlist:** none.
+
 ## 15. The guides have a ceiling and a reading order
 
 `.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
