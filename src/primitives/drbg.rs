@@ -10,6 +10,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::hash::{sha256_hmac, sha512_hmac};
+use std::fmt;
 
 /// HMAC-DRBG state for deterministic random generation
 #[derive(Clone)]
@@ -18,6 +19,16 @@ pub struct HmacDrbg {
     v: Vec<u8>,
     hash_len: usize,
     use_sha512: bool,
+}
+
+// The generator's state K and V are its secret: `Debug` names the hash alone.
+impl fmt::Debug for HmacDrbg {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HmacDrbg")
+            .field("hash_len", &self.hash_len)
+            .field("use_sha512", &self.use_sha512)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HmacDrbg {

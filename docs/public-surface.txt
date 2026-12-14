@@ -91,6 +91,7 @@ auth/certificates/verifiable.rs	impl std::ops::Deref for VerifiableCertificate		
 auth/certificates/verifiable.rs	struct VerifiableCertificate		pub certificate: Certificate
 auth/certificates/verifiable.rs	struct VerifiableCertificate		pub keyring: SeededIndexMap<String, String>
 auth/clients/auth_fetch.rs			impl Drop for Pending<'_>
+auth/clients/auth_fetch.rs			impl<W: WalletInterface, T: Transport> fmt::Debug for AuthFetch<W, T>
 auth/clients/auth_fetch.rs			pub struct AuthFetch<W: WalletInterface, T: Transport = SimplifiedFetchTransport>
 auth/clients/auth_fetch.rs			pub use super::response::Response
 auth/clients/auth_fetch.rs		#[derive(Clone, Default)] #[non_exhaustive]	pub struct AuthFetchOptions
@@ -161,6 +162,8 @@ auth/mod.rs			pub use types::{ current_time_ms, AuthMessage, MessageType, PeerSe
 auth/mod.rs			pub use utils::{ assert_auth_identity_key, assert_requested_certificate_set, build_multipart_payment, create_nonce, parse_multipart_payment, validate_certificate_encoding, validate_certificates, validate_requested_certificate_set, verify_nonce, verify_nonce_with_options, MultipartPayment, NonceVerifyOptions, PaymentTransportError, PaymentTransportLimits}
 auth/mod.rs		#[cfg(feature = "socketio")]	pub use transports::{ install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent, AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport, DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS}
 auth/mod.rs		#[cfg(feature = "websocket")]	pub use transports::{ WebSocketTransport, WebSocketTransportOptions, DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS}
+auth/peer.rs			impl<W: WalletInterface, T: Transport> fmt::Debug for Peer<W, T>
+auth/peer.rs			impl<W: WalletInterface, T: Transport> fmt::Debug for PeerOptions<W, T>
 auth/peer.rs			pub struct Peer<W: WalletInterface, T: Transport>
 auth/peer.rs			pub type CertificateCallback = Box<dyn Fn(PublicKey, Vec<VerifiableCertificate>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync>
 auth/peer.rs			pub type CertificateRequestCallback = Box<dyn Fn(PublicKey, RequestedCertificateSet) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync>
@@ -862,6 +865,7 @@ error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		p
 error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		pub fn from_name(name: &str) -> Option<Self>
 error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		pub fn name(&self) -> &'static str
 error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		pub fn wire_code(&self) -> Option<u8>
+identity/client.rs			impl<W: WalletInterface> fmt::Debug for IdentityClient<W>
 identity/client.rs			pub struct IdentityClient<W: WalletInterface>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn get_contact(&self, identity_key: &str) -> Result<Option<Contact>>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn get_contacts(&self, force_refresh: bool) -> Result<Vec<Contact>>
@@ -907,6 +911,7 @@ identity/config.rs	struct IdentityClientConfig		pub originator: Option<String>
 identity/config.rs	struct IdentityClientConfig		pub output_index: u32
 identity/config.rs	struct IdentityClientConfig		pub protocol_id: (u8, String)
 identity/config.rs	struct IdentityClientConfig		pub token_amount: u64
+identity/contacts.rs			impl<W: WalletInterface> fmt::Debug for ContactsManager<W>
 identity/contacts.rs			pub struct ContactsManager<W: WalletInterface>
 identity/contacts.rs	impl<W: WalletInterface> ContactsManager<W>		pub async fn add_contact(&self, contact: Contact) -> Result<()>
 identity/contacts.rs	impl<W: WalletInterface> ContactsManager<W>		pub async fn get_contact(&self, identity_key: &str) -> Result<Option<Contact>>
@@ -933,14 +938,14 @@ identity/reveal.rs			impl Serialize for InOrder<'_>
 identity/types.rs			impl Default for DisplayableIdentity
 identity/types.rs			impl std::fmt::Debug for RevealedCertificate
 identity/types.rs			pub const DEFAULT_SOCIALCERT_CERTIFIER: &str
-identity/types.rs			pub struct DefaultIdentityValues
-identity/types.rs			pub struct StaticAvatarUrls
 identity/types.rs			pub type Base64String = String
 identity/types.rs			pub type CertificateFieldNameUnder50Bytes = String
 identity/types.rs			pub type OriginatorDomainNameStringUnder250Bytes = String
 identity/types.rs			pub type PubKeyHex = String
 identity/types.rs			pub use crate::wallet::{IdentityCertificate, IdentityCertifier}
 identity/types.rs			pub use super::config::{ContactsManagerConfig, IdentityClientConfig}
+identity/types.rs		#[derive(Debug)]	pub struct DefaultIdentityValues
+identity/types.rs		#[derive(Debug)]	pub struct StaticAvatarUrls
 identity/types.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct IdentityResolutionResult
 identity/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum KnownCertificateType
 identity/types.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub struct IdentityQuery
@@ -1015,6 +1020,7 @@ identity/types.rs	struct IdentityQuery		pub limit: Option<u32>
 identity/types.rs	struct IdentityQuery		pub offset: Option<u32>
 identity/types.rs	struct IdentityResolutionResult		pub certificates: Vec<VerifiableCertificate>
 identity/types.rs	struct IdentityResolutionResult		pub identity: DisplayableIdentity
+kvstore/global.rs			impl<W: WalletInterface> fmt::Debug for GlobalKVStore<W>
 kvstore/global.rs			pub struct GlobalKVStore<W: WalletInterface>
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub async fn batch_get(&self, keys: &[&str]) -> Result<Vec<Option<KVStoreEntry>>>
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub async fn batch_remove(&self, keys: &[&str]) -> Result<()>
@@ -1032,7 +1038,7 @@ kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_network
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_no_send(mut self, no_send: bool) -> Self
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_resolver(wallet: W, config: KVStoreConfig, network: NetworkPreset, resolver: LookupResolver) -> Self
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_shared_resolver(wallet: W, config: KVStoreConfig, network: NetworkPreset, resolver: Arc<LookupResolver>) -> Self
-kvstore/interpreter.rs			pub struct KVStoreInterpreter
+kvstore/interpreter.rs		#[derive(Debug)]	pub struct KVStoreInterpreter
 kvstore/interpreter.rs		#[derive(Debug, Clone)]	pub struct KVStoreFields
 kvstore/interpreter.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct KVStoreContext
 kvstore/interpreter.rs	impl KVStoreContext		pub fn cache_key(&self) -> String
@@ -1112,8 +1118,8 @@ kvstore/options.rs	struct KVStoreSetOptions		pub tags: Option<Vec<String>>
 kvstore/options.rs	struct KVStoreSetOptions		pub token_amount: Option<u64>
 kvstore/options.rs	struct KVStoreSetOptions		pub ttl: Option<std::time::Duration>
 kvstore/types.rs			impl Default for KVStoreConfig
-kvstore/types.rs			pub struct KvProtocolFields
 kvstore/types.rs			pub use super::options::{KVStoreGetOptions, KVStoreRemoveOptions, KVStoreSetOptions}
+kvstore/types.rs		#[derive(Debug)]	pub struct KvProtocolFields
 kvstore/types.rs		#[derive(Debug, Clone)]	pub struct KVStoreLookupResult
 kvstore/types.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct KVStoreConfig
 kvstore/types.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub struct KVStoreQuery
@@ -1236,6 +1242,8 @@ outward_client.rs	#[cfg(feature = "overlay")] :: mod public		impl Resolve for Pu
 outward_client.rs	#[cfg(feature = "overlay")] :: mod public		impl Resolve for SystemResolver
 overlay/facilitators.rs			impl Default for HttpsOverlayBroadcastFacilitator
 overlay/facilitators.rs			impl Default for HttpsOverlayLookupFacilitator
+overlay/facilitators.rs			impl fmt::Debug for HttpsOverlayBroadcastFacilitator
+overlay/facilitators.rs			impl fmt::Debug for HttpsOverlayLookupFacilitator
 overlay/facilitators.rs		#[async_trait]	impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator
 overlay/facilitators.rs		#[async_trait]	impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator
 overlay/facilitators.rs		#[async_trait]	pub trait OverlayBroadcastFacilitator: Send + Sync
@@ -1261,6 +1269,9 @@ overlay/facilitators/answer_body.rs			impl<'de> Visitor<'de> for CheckedVisitor
 overlay/facilitators/answer_body.rs			macro_rules! not_object { ($value:expr) => { fn visit_bool<E>(self, _: bool) -> std::result::Result<Self::Value, E> { Ok($value) } fn visit_i64<E>(self, _: i64) -> std::result::Result<Self::Value, E> { Ok($value) } fn visit_u64<E>(self, _: u64) -> std::result::Result<Self::Value, E> { Ok($value) } fn visit_f64<E>(self, _: f64) -> std::result::Result<Self::Value, E> { Ok($value) } fn visit_str<E>(self, _: &str) -> std::result::Result<Self::Value, E> { Ok($value) } fn visit_unit<E>(self) -> std::result::Result<Self::Value, E> { Ok($value) } }; }
 overlay/facilitators/answer_body.rs	impl<'de> Visitor<'de> for CheckedVisitor		type Value = ()
 overlay/historian.rs			impl<T, C> Default for HistorianConfig<T, C>
+overlay/historian.rs			impl<T, C> fmt::Debug for Historian<T, C>
+overlay/historian.rs			impl<T, C> fmt::Debug for HistorianConfig<T, C>
+overlay/historian.rs			impl<T, C> fmt::Debug for SyncHistorian<T, C>
 overlay/historian.rs			pub struct Historian<T, C>
 overlay/historian.rs			pub struct SyncHistorian<T, C>
 overlay/historian.rs			pub type InterpreterFn<T, C> = Box<dyn Fn(&Transaction, u32, Option<&C>) -> Pin<Box<dyn Future<Output = Option<T>> + Send>> + Send + Sync>
@@ -1286,6 +1297,7 @@ overlay/historian.rs	struct HistorianConfig<T, C>		pub debug: bool
 overlay/historian.rs	struct HistorianConfig<T, C>		pub history_cache: Option<SeededHashMap<String, Vec<T>>>
 overlay/historian.rs	struct HistorianConfig<T, C>		pub interpreter_version: Option<String>
 overlay/host_reputation_tracker.rs			impl Default for HostReputationTracker
+overlay/host_reputation_tracker.rs			impl fmt::Debug for HostReputationTracker
 overlay/host_reputation_tracker.rs			impl std::fmt::Debug for HostReputationEntry
 overlay/host_reputation_tracker.rs			pub fn get_overlay_host_reputation_tracker() -> &'static HostReputationTracker
 overlay/host_reputation_tracker.rs			pub struct HostReputationTracker
@@ -1359,12 +1371,14 @@ overlay/lookup_limits.rs	struct LookupRequestOptions		pub max_outputs: usize
 overlay/lookup_limits.rs	struct LookupRequestOptions		pub max_response_bytes: usize
 overlay/lookup_limits.rs	struct LookupRequestOptions		pub whole_beef: bool
 overlay/lookup_resolver.rs			impl Default for LookupResolver
+overlay/lookup_resolver.rs			impl fmt::Debug for LookupResolver
 overlay/lookup_resolver.rs			pub struct LookupResolver
 overlay/lookup_resolver.rs			pub use config::LookupResolverConfig
 overlay/lookup_resolver.rs	impl LookupResolver		pub async fn prune_tx_memo_cache(&self) -> usize
 overlay/lookup_resolver.rs	impl LookupResolver		pub async fn tx_memo_cache_size(&self) -> usize
 overlay/lookup_resolver.rs	impl LookupResolver		pub fn new(config: LookupResolverConfig) -> Result<Self>
 overlay/lookup_resolver/config.rs			impl Default for LookupResolverConfig
+overlay/lookup_resolver/config.rs			impl fmt::Debug for LookupResolverConfig
 overlay/lookup_resolver/config.rs		#[derive(Clone)] #[non_exhaustive]	pub struct LookupResolverConfig
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_additional_hosts(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
@@ -1485,6 +1499,8 @@ overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from_any_host: RequireAck
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub resolver: Option<Arc<LookupResolver>>
+overlay/topic_broadcaster/requirements.rs			impl fmt::Debug for TopicBroadcaster
+overlay/topic_broadcaster/requirements.rs			impl fmt::Debug for TopicBroadcasterConfig
 overlay/types.rs			impl fmt::Display for Protocol
 overlay/types.rs			impl std::fmt::Debug for HostResponse
 overlay/types.rs			pub const DEFAULT_HOSTS_CACHE_MAX_ENTRIES: usize
@@ -1635,8 +1651,8 @@ primitives/bsv/polynomial.rs	struct PointInFiniteField		pub x: BigNumber
 primitives/bsv/polynomial.rs	struct PointInFiniteField		pub y: BigNumber
 primitives/bsv/polynomial.rs	struct Polynomial		pub points: Vec<PointInFiniteField>
 primitives/bsv/polynomial.rs	struct Polynomial		pub threshold: usize
-primitives/bsv/schnorr.rs			pub struct Schnorr
 primitives/bsv/schnorr.rs		#[derive(Clone, Debug)]	pub struct SchnorrProof
+primitives/bsv/schnorr.rs		#[derive(Debug)]	pub struct Schnorr
 primitives/bsv/schnorr.rs	impl Schnorr		pub fn generate_proof(a: &PrivateKey, big_a: &PublicKey, big_b: &PublicKey, big_s: &PublicKey) -> Result<SchnorrProof>
 primitives/bsv/schnorr.rs	impl Schnorr		pub fn verify_proof(big_a: &PublicKey, big_b: &PublicKey, big_s: &PublicKey, proof: &SchnorrProof) -> bool
 primitives/bsv/schnorr.rs	struct SchnorrProof		pub r: PublicKey
@@ -1728,6 +1744,7 @@ primitives/bsv/tx_signature.rs	impl TransactionSignature		pub fn to_checksig_for
 primitives/bsv/tx_signature.rs	impl TransactionSignature		pub fn to_compact(&self) -> [u8; 64]
 primitives/bsv/tx_signature.rs	impl TransactionSignature		pub fn to_der(&self) -> Vec<u8>
 primitives/bsv/tx_signature.rs	impl TransactionSignature		pub fn to_low_s(&self) -> Self
+primitives/drbg.rs			impl fmt::Debug for HmacDrbg
 primitives/drbg.rs		#[derive(Clone)]	pub struct HmacDrbg
 primitives/drbg.rs	impl HmacDrbg		pub fn generate(&mut self, num_bytes: usize) -> Vec<u8>
 primitives/drbg.rs	impl HmacDrbg		pub fn new(entropy: &[u8], nonce: &[u8], personalization: &[u8]) -> Self
@@ -2021,6 +2038,8 @@ primitives/u256.rs	impl U256		pub fn wrapping_mul_u64(self, other: u64) -> Self
 primitives/u256.rs	impl U256		pub fn wrapping_neg(self) -> Self
 primitives/u256.rs	impl U256		pub fn wrapping_sub(self, other: Self) -> Self
 registry/client.rs			impl Default for RegistryClientConfig
+registry/client.rs			impl fmt::Debug for RegistryClientConfig
+registry/client.rs			impl<W: WalletInterface> fmt::Debug for RegistryClient<W>
 registry/client.rs			pub struct RegistryClient<W: WalletInterface>
 registry/client.rs		#[derive(Clone)] #[non_exhaustive]	pub struct RegistryClientConfig
 registry/client.rs	impl RegistryClientConfig		pub fn new() -> Self
@@ -2704,7 +2723,7 @@ script/script_asm.rs	impl Script		pub fn from_asm(asm: &str) -> Result<Self>
 script/script_asm.rs	impl Script		pub fn to_asm(&self) -> String
 script/script_cache.rs			impl Clone for Cache
 script/script_cache.rs			impl std::fmt::Debug for Cache
-script/script_num.rs			pub struct ScriptNum
+script/script_num.rs		#[derive(Debug)]	pub struct ScriptNum
 script/script_num.rs	impl ScriptNum		pub fn cast_to_bool(bytes: &[u8]) -> bool
 script/script_num.rs	impl ScriptNum		pub fn from_bytes(bytes: &[u8], require_minimal: bool) -> Result<BigNumber>
 script/script_num.rs	impl ScriptNum		pub fn is_minimally_encoded(bytes: &[u8]) -> bool
@@ -2717,6 +2736,9 @@ script/spend/limits.rs	impl Spend		pub fn set_stack_memory_policy(&mut self, byt
 script/spend/limits.rs	impl Spend		pub fn stack_memory_consensus(&self) -> Option<usize>
 script/spend/limits.rs	impl Spend		pub fn stack_memory_policy(&self) -> Option<usize>
 script/spend/limits.rs	impl Spend		pub fn work_spent(&self) -> u64
+script/spend/mod.rs			impl fmt::Debug for Spend
+script/spend/mod.rs			impl fmt::Debug for SpendParams
+script/spend/mod.rs			impl fmt::Debug for TxSpendParams
 script/spend/mod.rs			pub struct Spend
 script/spend/mod.rs			pub struct SpendParams
 script/spend/mod.rs			pub struct TxSpendParams
@@ -2880,6 +2902,8 @@ script/unlocking_script.rs	impl UnlockingScript		pub fn to_hex(&self) -> String
 send_rule/transaction.rs			impl AsyncByteSource for SendSource
 storage/downloader.rs			impl Default for StorageDownloader
 storage/downloader.rs			impl Default for StorageDownloaderConfig
+storage/downloader.rs			impl fmt::Debug for StorageDownloader
+storage/downloader.rs			impl fmt::Debug for StorageDownloaderConfig
 storage/downloader.rs			pub const DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS: u64
 storage/downloader.rs			pub struct StorageDownloader
 storage/downloader.rs		#[derive(Clone)] #[non_exhaustive]	pub struct StorageDownloaderConfig
@@ -2946,6 +2970,8 @@ storage/upload_headers.rs			impl fmt::Debug for RequiredHeaders
 storage/upload_headers.rs			impl<'de> Deserialize<'de> for RequiredHeaders
 storage/upload_headers.rs			impl<'de> Visitor<'de> for HeadersVisitor
 storage/upload_headers.rs	impl<'de> Visitor<'de> for HeadersVisitor		type Value = RequiredHeaders
+storage/uploader.rs			impl fmt::Debug for StorageUploader
+storage/uploader.rs			impl fmt::Debug for StorageUploaderConfig
 storage/uploader.rs			pub const DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS: u64
 storage/uploader.rs			pub struct StorageUploader
 storage/uploader.rs		#[derive(Clone)] #[non_exhaustive]	pub struct StorageUploaderConfig
@@ -2978,7 +3004,7 @@ storage/utils.rs			pub fn get_url_for_file(data: &[u8]) -> Result<String>
 storage/utils.rs			pub fn get_url_for_hash(hash: &[u8]) -> Result<String>
 storage/utils.rs			pub fn is_valid_url(url: &str) -> bool
 storage/utils.rs			pub fn normalize_url(url: &str) -> String
-totp/core.rs			pub struct Totp
+totp/core.rs		#[derive(Debug)]	pub struct Totp
 totp/core.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)] #[non_exhaustive]	pub enum Algorithm
 totp/core.rs	enum Algorithm		Sha1
 totp/core.rs	enum Algorithm		Sha256
@@ -3130,6 +3156,7 @@ transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq, Default)]	pub 
 transaction/beef_stream.rs	impl Referenced		pub fn is_empty(&self) -> bool
 transaction/beef_stream.rs	impl Referenced		pub fn len(&self) -> usize
 transaction/beef_stream/ambiguous_length.rs	impl<R: Read> BeefStream<R>		pub fn next_element(&mut self) -> Result<Option<Element>, StreamError>
+transaction/beef_stream/async_verifier.rs			impl fmt::Debug for AsyncStreamVerifier
 transaction/beef_stream/async_verifier.rs			impl fmt::Display for AsyncVerifyError
 transaction/beef_stream/async_verifier.rs			impl std::error::Error for AsyncVerifyError
 transaction/beef_stream/async_verifier.rs			pub async fn verify_stream_async<S: AsyncByteSource>(source: &mut S, tracker: &dyn ChainTracker, subject: Option<Hash32>) -> Result<Verdict, AsyncVerifyError>
@@ -3235,6 +3262,7 @@ transaction/beef_stream/evaluation.rs			pub fn verify_stream_two_pass_with_chain
 transaction/beef_stream/evaluation.rs	impl AsyncStreamVerifier		pub fn with_chain_params(mut self, chain: ChainParams) -> Self
 transaction/beef_stream/evaluation.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_chain_params(mut self, chain: ChainParams) -> Self
 transaction/beef_stream/headers.rs			impl<F: Fn(u64, &Hash32) -> bool> Headers for HeadersFn<F>
+transaction/beef_stream/headers.rs			impl<F> fmt::Debug for HeadersFn<F>
 transaction/beef_stream/headers.rs			impl<H: Headers + ?Sized> Headers for &H
 transaction/beef_stream/headers.rs			impl<S: std::hash::BuildHasher> Headers for std::collections::HashMap<u64, Hash32, S>
 transaction/beef_stream/headers.rs			pub struct HeadersFn<F>(pub F)
@@ -3317,8 +3345,10 @@ transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Kind]
 transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
+transaction/beef_stream/stream.rs			impl fmt::Debug for BeefDecoder
 transaction/beef_stream/stream.rs			impl<R: Read> Iterator for BeefStream<R>
 transaction/beef_stream/stream.rs			impl<R: Read> std::iter::FusedIterator for BeefStream<R>
+transaction/beef_stream/stream.rs			impl<R> fmt::Debug for BeefStream<R>
 transaction/beef_stream/stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum StreamError
 transaction/beef_stream/stream.rs	enum StreamError		Io(std::io::Error)
 transaction/beef_stream/stream.rs	enum StreamError		Refused(Refusal)
@@ -3381,6 +3411,7 @@ transaction/beef_stream/verdict.rs	enum Verdict		Unverifiable { offset: u64, txi
 transaction/beef_stream/verdict.rs	enum Verdict		Valid { subject: Option<Hash32>, roots: Vec<(u64, Hash32)>}
 transaction/beef_stream/verdict.rs	impl SpendRefusal		pub fn is_decline(&self) -> bool
 transaction/beef_stream/verdict.rs	impl Verdict		pub fn is_valid(&self) -> bool
+transaction/beef_stream/verifier.rs			impl<R, H> fmt::Debug for StreamVerifier<R, H>
 transaction/beef_stream/verifier.rs			pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError>
 transaction/beef_stream/verifier.rs			pub fn resume<R: Read, H: Headers>(cursor: Cursor, source: R, headers: H) -> std::io::Result<Verdict>
 transaction/beef_stream/verifier.rs			pub fn verify_stream<R: Read, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
@@ -3467,6 +3498,7 @@ transaction/broadcaster.rs	trait Broadcaster: Send + Sync		async fn broadcast(&s
 transaction/broadcaster.rs	trait Broadcaster: Send + Sync		async fn broadcast_many(&self, txs: Vec<Transaction>) -> Vec<BroadcastResult>
 transaction/broadcasters/arc.rs			impl Default for ArcBroadcaster
 transaction/broadcasters/arc.rs			impl Default for ArcConfig
+transaction/broadcasters/arc.rs			impl fmt::Debug for ArcBroadcaster
 transaction/broadcasters/arc.rs		#[async_trait]	impl Broadcaster for ArcBroadcaster
 transaction/broadcasters/arc.rs		#[deprecated]	pub struct ArcBroadcaster
 transaction/broadcasters/arc.rs		#[derive(Clone)] #[deprecated]	pub struct ArcConfig
@@ -3481,6 +3513,7 @@ transaction/broadcasters/arc.rs	struct ArcConfig		pub url: String
 transaction/broadcasters/mod.rs			pub use arc::{ArcBroadcaster, ArcConfig}
 transaction/broadcasters/mod.rs			pub use teranode::{TeranodeBroadcaster, TeranodeConfig}
 transaction/broadcasters/mod.rs			pub use whatsonchain::{WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork}
+transaction/broadcasters/teranode.rs			impl fmt::Debug for TeranodeBroadcaster
 transaction/broadcasters/teranode.rs			pub struct TeranodeBroadcaster
 transaction/broadcasters/teranode.rs		#[async_trait]	impl Broadcaster for TeranodeBroadcaster
 transaction/broadcasters/teranode.rs		#[derive(Clone)] #[non_exhaustive]	pub struct TeranodeConfig
@@ -3497,6 +3530,7 @@ transaction/broadcasters/teranode.rs	struct TeranodeConfig		pub timeout_ms: u64
 transaction/broadcasters/teranode.rs	struct TeranodeConfig		pub url: String
 transaction/broadcasters/whatsonchain.rs			impl Default for WhatsOnChainBroadcaster
 transaction/broadcasters/whatsonchain.rs			impl Default for WocBroadcastConfig
+transaction/broadcasters/whatsonchain.rs			impl fmt::Debug for WhatsOnChainBroadcaster
 transaction/broadcasters/whatsonchain.rs			pub struct WhatsOnChainBroadcaster
 transaction/broadcasters/whatsonchain.rs		#[async_trait]	impl Broadcaster for WhatsOnChainBroadcaster
 transaction/broadcasters/whatsonchain.rs		#[derive(Clone)] #[non_exhaustive]	pub struct WocBroadcastConfig
@@ -3549,6 +3583,7 @@ transaction/chain_tracker.rs	trait ChainTracker: Send + Sync		async fn is_valid_
 transaction/chain_tracker.rs	trait ChainTracker: Send + Sync		async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError>
 transaction/chain_trackers/block_headers_service.rs			impl Default for BlockHeadersServiceConfig
 transaction/chain_trackers/block_headers_service.rs			impl Default for BlockHeadersServiceTracker
+transaction/chain_trackers/block_headers_service.rs			impl fmt::Debug for BlockHeadersServiceTracker
 transaction/chain_trackers/block_headers_service.rs			pub const DEFAULT_HEADERS_URL: &str
 transaction/chain_trackers/block_headers_service.rs			pub struct BlockHeadersServiceTracker
 transaction/chain_trackers/block_headers_service.rs		#[async_trait]	impl ChainTracker for BlockHeadersServiceTracker
@@ -3598,6 +3633,7 @@ transaction/fee_model.rs	trait FeeModel: Send + Sync		fn compute_fee(&self, tx: 
 transaction/fee_models/live_policy.rs			impl Default for LivePolicy
 transaction/fee_models/live_policy.rs			impl Default for LivePolicyConfig
 transaction/fee_models/live_policy.rs			impl FeeModel for LivePolicy
+transaction/fee_models/live_policy.rs			impl fmt::Debug for LivePolicy
 transaction/fee_models/live_policy.rs			pub const DEFAULT_CACHE_TTL_SECS: u64
 transaction/fee_models/live_policy.rs			pub const DEFAULT_FALLBACK_RATE: u64
 transaction/fee_models/live_policy.rs			pub struct LivePolicy
@@ -3950,6 +3986,7 @@ wallet/cached_key_deriver.rs	impl CachedKeyDeriver		pub fn inner(&self) -> &KeyD
 wallet/cached_key_deriver.rs	impl CachedKeyDeriver		pub fn new(root_key: Option<PrivateKey>, config: Option<CacheConfig>) -> Self
 wallet/cached_key_deriver.rs	impl CachedKeyDeriver		pub fn root_key(&self) -> &PrivateKey
 wallet/cached_key_deriver.rs	struct CacheConfig		pub max_size: usize
+wallet/client.rs			impl fmt::Debug for WalletClient
 wallet/client.rs			macro_rules! forward { ($client:ident.internalize_action($args:ident)) => {{ crate::wallet::validation::validate_internalize_action_args(&$args)?; forward!(@call $client.internalize_action($args)) }}; ($client:ident.$method:ident($($args:ident)?)) => { forward!(@call $client.$method($($args)?)) }; (@call $client:ident.$method:ident($($args:ident)?)) => {{ let originator = $client.effective_originator(); let originator = originator.as_deref(); match $client.connect().await? { #[cfg(feature = "http")] ConnectedSubstrate::JsonApi(s) => s.$method($($args)? originator).await, #[cfg(feature = "http")] ConnectedSubstrate::WireApi(s) => s.$method($($args)? originator).await, ConnectedSubstrate::Instance(s) => s.$method($($args)? originator).await} }}; }
 wallet/client.rs			pub struct WalletClient
 wallet/client.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum SubstrateType
@@ -4179,6 +4216,7 @@ wallet/review_actions.rs	struct ReviewActionsRefusal		pub tx: Option<Vec<u8>>
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub txid: Option<Txid>
 wallet/substrates/byte_fields.rs			impl<'de> Visitor<'de> for ByteMember
 wallet/substrates/byte_fields.rs	impl<'de> Visitor<'de> for ByteMember		type Value = Option<Vec<u8>>
+wallet/substrates/http_json.rs			impl fmt::Debug for HttpWalletJson
 wallet/substrates/http_json.rs		#[derive(Clone)]	pub struct HttpWalletJson
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn base_url(&self) -> &str
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn deadline(&self) -> Option<Duration>
@@ -4218,6 +4256,7 @@ wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn si
 wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn verify_hmac(&self, args: VerifyHmacArgs, originator: Option<&str>) -> Result<VerifyHmacResult, Error>
 wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn verify_signature(&self, args: VerifySignatureArgs, originator: Option<&str>) -> Result<VerifySignatureResult, Error>
 wallet/substrates/http_json/wallet_calls.rs	impl HttpWalletJson		pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error>
+wallet/substrates/http_wire.rs			impl fmt::Debug for HttpWalletWire
 wallet/substrates/http_wire.rs			pub struct HttpWalletWire
 wallet/substrates/http_wire.rs		#[async_trait::async_trait]	impl WalletWire for HttpWalletWire
 wallet/substrates/http_wire.rs	impl HttpWalletWire		pub fn base_url(&self) -> &str
@@ -4822,6 +4861,8 @@ wallet/wire/calls.rs	impl WalletCall		pub fn as_u8(self) -> u8
 wallet/wire/calls.rs	impl WalletCall		pub fn method_name(self) -> &'static str
 wallet/wire/discovery.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn discover_by_attributes(&self, args: DiscoverByAttributesArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
 wallet/wire/discovery.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn discover_by_identity_key(&self, args: DiscoverByIdentityKeyArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
+wallet/wire/encoding.rs			impl fmt::Debug for WireReader<'_>
+wallet/wire/encoding.rs			impl fmt::Debug for WireWriter
 wallet/wire/encoding.rs			pub struct WireReader<'a>
 wallet/wire/encoding.rs			pub struct WireWriter
 wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_action_status(&mut self) -> Result<Option<ActionStatus>, Error>
@@ -4869,6 +4910,7 @@ wallet/wire/mod.rs			pub use processor::WalletWireProcessor
 wallet/wire/mod.rs			pub use transceiver::WalletWireTransceiver
 wallet/wire/mod.rs		#[async_trait::async_trait]	pub trait WalletWire: Send + Sync
 wallet/wire/mod.rs	trait WalletWire: Send + Sync		async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, Error>
+wallet/wire/processor.rs			impl<W: WalletInterface> fmt::Debug for WalletWireProcessor<W>
 wallet/wire/processor.rs			pub struct WalletWireProcessor<W: WalletInterface>
 wallet/wire/processor.rs	impl<W: WalletInterface> WalletWireProcessor<W>		pub async fn process_message(&self, message: &[u8]) -> Result<Vec<u8>, Error>
 wallet/wire/processor.rs	impl<W: WalletInterface> WalletWireProcessor<W>		pub fn new(wallet: W) -> Self
@@ -4886,6 +4928,7 @@ wallet/wire/reader.rs	impl<'a> WireReader<'a>		pub fn read_u8(&mut self) -> Resu
 wallet/wire/reader.rs	impl<'a> WireReader<'a>		pub fn read_var_int(&mut self) -> Result<u64, Error>
 wallet/wire/reader.rs	impl<'a> WireReader<'a>		pub fn remaining(&self) -> usize
 wallet/wire/requests.rs			macro_rules! from_key_related { ($ty:ident { $($field:ident),* }, $key:expr, $seek:expr) => {{ let key: KeyRelated = $key; $ty { $($field)* protocol_id: key.protocol_id, key_id: key.key_id, counterparty: key.counterparty, privileged: key.privileged, privileged_reason: key.privileged_reason, seek_permission: $seek} }}; }
+wallet/wire/transceiver.rs			impl<T: WalletWire> fmt::Debug for WalletWireTransceiver<T>
 wallet/wire/transceiver.rs			macro_rules! write_key_related { ($writer:ident, $args:ident) => { super::write_key_related_params(&mut $writer, &$args.protocol_id, &$args.key_id, $args.counterparty.as_ref(), $args.privileged, $args.privileged_reason.as_deref()) }; }
 wallet/wire/transceiver.rs			pub struct WalletWireTransceiver<T: WalletWire>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn create_hmac(&self, args: CreateHmacArgs, originator: Option<&str>) -> Result<CreateHmacResult, Error>

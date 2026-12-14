@@ -6,7 +6,7 @@
 use crate::overlay::{LookupAnswer, LookupQuestion, LookupResolver, NetworkPreset};
 use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use super::types::DownloadResult;
 use super::utils::is_valid_url;
@@ -87,6 +87,18 @@ crate::util::non_exhaustive::assert_no_drop!(
     StorageDownloaderConfig,
     bsv_rs::storage::StorageDownloaderConfig
 );
+
+// The settings; the resolver is not printed.
+impl fmt::Debug for StorageDownloaderConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StorageDownloaderConfig")
+            .field("network_preset", &self.network_preset)
+            .field("timeout_ms", &self.timeout_ms)
+            .field("allow_http", &self.allow_http)
+            .field("beef_parse_budget", &self.beef_parse_budget)
+            .finish_non_exhaustive()
+    }
+}
 
 /// Default idle bound for every storage-download HTTP request, in milliseconds
 /// (30 s): the downloader's client bounds its connect phase by it, and each
@@ -184,6 +196,17 @@ pub struct StorageDownloader {
     /// The in-memory parse budget applied to a lookup output's BEEF
     /// (bsv-rs#1244), the configuration's; `unbounded` by default.
     beef_parse_budget: BeefParseBudget,
+}
+
+// The settings; the resolver is not printed.
+impl fmt::Debug for StorageDownloader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StorageDownloader")
+            .field("timeout_ms", &self.timeout_ms)
+            .field("idle_timeout_ms", &self.idle_timeout_ms)
+            .field("allow_http", &self.allow_http)
+            .finish_non_exhaustive()
+    }
 }
 
 impl StorageDownloader {

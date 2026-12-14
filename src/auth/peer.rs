@@ -26,6 +26,7 @@ use crate::wallet::{
     VerifySignatureArgs, WalletInterface,
 };
 use crate::{Error, Result};
+use std::fmt;
 use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
@@ -161,6 +162,17 @@ crate::util::non_exhaustive::assert_no_drop!(
     bsv_rs::auth::PeerOptions<bsv_rs::wallet::ProtoWallet, bsv_rs::auth::MockTransport>
 );
 
+// The options; the wallet, the transport and the sessions are not printed.
+impl<W: WalletInterface, T: Transport> fmt::Debug for PeerOptions<W, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PeerOptions")
+            .field("certificates_to_request", &self.certificates_to_request)
+            .field("auto_persist_last_session", &self.auto_persist_last_session)
+            .field("originator", &self.originator)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<W: WalletInterface, T: Transport> PeerOptions<W, T> {
     /// The options for a Peer over `wallet` and `transport`: no certificates
     /// requested, a new session manager, no originator, and
@@ -254,6 +266,15 @@ pub struct Peer<W: WalletInterface, T: Transport> {
 
     // Cached identity key
     identity_key: Arc<RwLock<Option<PublicKey>>>,
+}
+
+// The originator; the wallet, the transport, the sessions and the callbacks are not printed.
+impl<W: WalletInterface, T: Transport> fmt::Debug for Peer<W, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Peer")
+            .field("originator", &self.originator)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {

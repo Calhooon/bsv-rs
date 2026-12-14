@@ -12,6 +12,7 @@ use crate::transaction::broadcasters::transport_fault as fault;
 use crate::{Error, Result};
 use async_trait::async_trait;
 use serde_json::value::RawValue;
+use std::fmt;
 
 #[cfg(feature = "http")]
 mod answer_body; // the body read as the reference reads it: type, length, BOM, count (#815)
@@ -161,6 +162,16 @@ pub struct HttpsOverlayLookupFacilitator {
     #[allow(dead_code)]
     // the binary answer's BEEF parse budget, the resolver's config (bsv-rs#1244)
     beef_parse_budget: crate::transaction::BeefParseBudget,
+}
+
+// The settings; the HTTP client is not printed.
+impl fmt::Debug for HttpsOverlayLookupFacilitator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpsOverlayLookupFacilitator")
+            .field("allow_http", &self.allow_http)
+            .field("beef_parse_budget", &self.beef_parse_budget)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpsOverlayLookupFacilitator {
@@ -418,6 +429,16 @@ pub struct HttpsOverlayBroadcastFacilitator {
     allow_http: bool,
     /// Per-request timeout, in milliseconds, for the `/submit` request.
     timeout_ms: u64,
+}
+
+// The settings; the HTTP client is not printed.
+impl fmt::Debug for HttpsOverlayBroadcastFacilitator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpsOverlayBroadcastFacilitator")
+            .field("allow_http", &self.allow_http)
+            .field("timeout_ms", &self.timeout_ms)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpsOverlayBroadcastFacilitator {

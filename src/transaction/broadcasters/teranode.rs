@@ -25,6 +25,7 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use std::fmt;
 
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::request;
@@ -243,6 +244,16 @@ pub struct TeranodeBroadcaster {
     /// [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
     http: request::Outward,
+}
+
+// The configuration through its redacting `Debug` (`credential_debug.rs`); the HTTP
+// client is not printed.
+impl fmt::Debug for TeranodeBroadcaster {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TeranodeBroadcaster")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TeranodeBroadcaster {

@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{ChainTip, Hash32};
+use std::fmt;
 
 // ---------------------------------------------------------------------------
 // The headers
@@ -37,6 +38,13 @@ impl<S: std::hash::BuildHasher> Headers for std::collections::HashMap<u64, Hash3
 
 /// A function as the headers.
 pub struct HeadersFn<F>(pub F);
+
+// A closure has no `Debug`: the name alone.
+impl<F> fmt::Debug for HeadersFn<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeadersFn").finish_non_exhaustive()
+    }
+}
 
 impl<F: Fn(u64, &Hash32) -> bool> Headers for HeadersFn<F> {
     fn carries(&self, height: u64, root: &Hash32) -> bool {

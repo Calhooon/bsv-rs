@@ -28,6 +28,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use async_trait::async_trait;
+use std::fmt;
 
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::acknowledged::acknowledged_txid;
@@ -180,6 +181,16 @@ pub struct WhatsOnChainBroadcaster {
     /// [`Self::with_max_response_bytes`].
     #[cfg(feature = "http")]
     http: request::Outward,
+}
+
+// The configuration through its redacting `Debug` (`credential_debug.rs`); the HTTP
+// client is not printed.
+impl fmt::Debug for WhatsOnChainBroadcaster {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WhatsOnChainBroadcaster")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for WhatsOnChainBroadcaster {

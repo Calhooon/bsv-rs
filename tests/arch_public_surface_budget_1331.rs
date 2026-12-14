@@ -19,6 +19,10 @@
 //!   it in the commit that removes its line (a budget above the count is refused, as an
 //!   allowance dies with its line).
 //!
+//! Beside them it holds the table's other lint of the public surface (#1336):
+//! `missing_debug_implementations` at `deny`, once, so every public type implements `Debug`,
+//! and the lint's name in no source the package's targets build (no allowance, no list).
+//!
 //! What it does not see, stated: an item's shape (the snapshot's own check holds that),
 //! an item a `cfg` leaves out of every build the lint runs in, an allowance given by a build
 //! flag (`RUSTFLAGS`, a cargo configuration file), and the fuzz crates' own builds, which are
@@ -35,6 +39,10 @@ const LINT: &str = "unreachable_pub";
 const DENY: &str = "#![cfg_attr(not(test), deny(unreachable_pub))]";
 const TABLE: &str = "[lints.rust]";
 const TABLE_DENY: &str = "unreachable_pub = \"deny\"";
+/// The table's other lint this guard holds (#1336): every public type implements `Debug`,
+/// denied in every target by the table alone and allowed nowhere.
+const DEBUG_LINT: &str = "missing_debug_implementations";
+const DEBUG_TABLE_DENY: &str = "missing_debug_implementations = \"deny\"";
 const THIS: &str = "tests/arch_public_surface_budget_1331.rs";
 /// The folders whose sources the package's targets build.
 const SOURCES: &[&str] = &["src", "tests", "benches", "examples", "fuzz"];
@@ -62,7 +70,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
 ];
 
 /// The item lines of `docs/public-surface.txt` on the tip this budget was set on.
-const PUBLIC_ITEMS: usize = 4962;
+const PUBLIC_ITEMS: usize = 5005;
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -103,36 +111,60 @@ fn code_of(line: &str) -> &str {
     }
 }
 
-/// Every place the lint is named in one source, judged: in `src/lib.rs` the deny alone,
-/// written once; a listed allowance at its file; anywhere else, nothing (an allowance of
-/// the lint is a hidden `pub`).
+/// Every place `unreachable_pub` is named in one source, judged: in `src/lib.rs` the deny
+/// alone, written once; a listed allowance at its file; anywhere else, nothing (an
+/// allowance of the lint is a hidden `pub`).
 fn lint_sites(file: &str, source: &str) -> Vec<String> {
+    let why = format!(
+        "outside the library's deny and the allowances of ALLOWED in {THIS}; an item only its \
+         crate uses carries `pub(super)` or `pub(crate)`"
+    );
+    named_sites(file, source, LINT, Some(DENY), ALLOWED, &why)
+}
+
+/// Every place `missing_debug_implementations` is named in one source: none, as the table
+/// alone denies it and no source allows it (an allowance is a public type without `Debug`).
+fn debug_lint_sites(file: &str, source: &str) -> Vec<String> {
+    let why = "where the table alone denies it and no source allows it; a public type \
+               implements `Debug`, redacting what it holds that is secret";
+    named_sites(file, source, DEBUG_LINT, None, &[], why)
+}
+
+/// Every place `lint` is named in one source, judged: in `src/lib.rs` `lib_deny` alone,
+/// written once, when the library carries one; an allowance of `allowed` at its file;
+/// anywhere else, nothing.
+fn named_sites(
+    file: &str,
+    source: &str,
+    lint: &str,
+    lib_deny: Option<&str>,
+    allowed: &[(&str, &str, usize, &str)],
+    why: &str,
+) -> Vec<String> {
     let mut errors = Vec::new();
     let mut denies = 0;
     for (index, line) in source.lines().enumerate() {
         let code = code_of(line);
-        if !code.contains(LINT) {
+        if !code.contains(lint) {
             continue;
         }
-        if file == LIB && code.trim() == DENY {
+        if file == LIB && lib_deny == Some(code.trim()) {
             denies += 1;
-        } else if ALLOWED
+        } else if allowed
             .iter()
             .any(|(at, allowed, _, _)| *at == file && code.trim() == *allowed)
         {
         } else {
             errors.push(format!(
-                "{file}:{}: `{}` names `{LINT}` outside the library's deny and the allowances \
-                 of ALLOWED in {THIS}; an item only its crate uses carries `pub(super)` or \
-                 `pub(crate)`",
+                "{file}:{}: `{}` names `{lint}` {why}",
                 index + 1,
                 code.trim()
             ));
         }
     }
-    if file == LIB && denies != 1 {
+    if let Some(deny) = lib_deny.filter(|_| file == LIB && denies != 1) {
         errors.push(format!(
-            "{LIB} carries `{DENY}` {denies} times, where it carries it once"
+            "{LIB} carries `{deny}` {denies} times, where it carries it once"
         ));
     }
     errors
@@ -160,9 +192,15 @@ fn allowances_found(sources: &[(String, String)]) -> Vec<String> {
     errors
 }
 
-/// The manifest's `[lints.rust]`, judged: the table written once, and in it the lint at
-/// `deny`, written once, so every target of the package is held.
+/// The manifest's `[lints.rust]`, judged: the table written once, and in it
+/// `unreachable_pub` at `deny`, written once, so every target of the package is held.
 fn table_sites(manifest: &str) -> Vec<String> {
+    table_lint_sites(manifest, LINT, TABLE_DENY)
+}
+
+/// The manifest's `[lints.rust]`, judged: the table written once, and in it `lint` named by
+/// `deny_line` alone, written once.
+fn table_lint_sites(manifest: &str, lint: &str, deny_line: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let mut tables = 0;
     let mut denies = 0;
@@ -178,14 +216,14 @@ fn table_sites(manifest: &str) -> Vec<String> {
             tables += usize::from(in_table);
             continue;
         }
-        if !code.contains(LINT) {
+        if !code.contains(lint) {
             continue;
         }
-        if in_table && code == TABLE_DENY {
+        if in_table && code == deny_line {
             denies += 1;
         } else {
             errors.push(format!(
-                "{MANIFEST}:{}: `{code}` names `{LINT}` where `{TABLE}` holds `{TABLE_DENY}` \
+                "{MANIFEST}:{}: `{code}` names `{lint}` where `{TABLE}` holds `{deny_line}` \
                  alone",
                 index + 1
             ));
@@ -198,7 +236,7 @@ fn table_sites(manifest: &str) -> Vec<String> {
     }
     if denies != 1 {
         errors.push(format!(
-            "{MANIFEST}'s `{TABLE}` holds `{TABLE_DENY}` {denies} times, where it holds it once"
+            "{MANIFEST}'s `{TABLE}` holds `{deny_line}` {denies} times, where it holds it once"
         ));
     }
     errors
@@ -227,8 +265,8 @@ fn the_public_surface_is_at_its_budget_1331() {
     }
 }
 
-#[test]
-fn every_target_denies_unreachable_pub_and_allows_it_only_where_listed_1336() {
+/// Every source the package's targets build, by its path under the crate, less this file.
+fn package_sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for folder in SOURCES {
@@ -251,6 +289,12 @@ fn every_target_denies_unreachable_pub_and_allows_it_only_where_listed_1336() {
         let source = fs::read_to_string(&path).expect("a readable source");
         sources.push((relative, source));
     }
+    sources
+}
+
+#[test]
+fn every_target_denies_unreachable_pub_and_allows_it_only_where_listed_1336() {
+    let sources = package_sources();
     let mut errors = table_sites(&read(MANIFEST));
     for (file, source) in &sources {
         errors.extend(lint_sites(file, source));
@@ -472,4 +516,83 @@ fn the_table_line_missing_or_at_another_level_is_refused_1336() {
 
     let table_twice = format!("{held}\n[lints.rust]\n");
     assert!(table_sites(&table_twice)[0].contains("2 times"));
+}
+
+#[test]
+fn every_target_denies_missing_debug_implementations_and_allows_it_nowhere_1336() {
+    let mut errors = table_lint_sites(&read(MANIFEST), DEBUG_LINT, DEBUG_TABLE_DENY);
+    for (file, source) in &package_sources() {
+        errors.extend(debug_lint_sites(file, source));
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn the_debug_lint_missing_weakened_or_allowed_is_refused_1336() {
+    let held = format!(
+        "[lints.rust]\nunsafe_code = \"forbid\"\n{TABLE_DENY}\nmissing_docs = \"deny\"\n\
+         {DEBUG_TABLE_DENY}\n\n[lints.clippy]\nunwrap_used = \"deny\"\n"
+    );
+    let sites = |manifest: &str| table_lint_sites(manifest, DEBUG_LINT, DEBUG_TABLE_DENY);
+    assert!(sites(&held).is_empty(), "{:?}", sites(&held));
+    assert!(table_sites(&held).is_empty(), "{:?}", table_sites(&held));
+
+    let missing = held.replace(&format!("{DEBUG_TABLE_DENY}\n"), "");
+    let errors = sites(&missing);
+    assert!(
+        errors.len() == 1 && errors[0].contains("0 times"),
+        "{errors:?}"
+    );
+
+    let commented = held.replace(DEBUG_TABLE_DENY, &format!("# {DEBUG_TABLE_DENY}"));
+    assert_eq!(sites(&commented).len(), 1);
+
+    for level in ["warn", "allow"] {
+        let other = held.replace(DEBUG_TABLE_DENY, &format!("{DEBUG_LINT} = \"{level}\""));
+        let errors = sites(&other);
+        assert!(
+            errors.len() == 2
+                && errors[0].contains("Cargo.toml:5")
+                && errors[1].contains("0 times"),
+            "{level}: {errors:?}"
+        );
+    }
+
+    let in_clippy = held.replace(
+        "unwrap_used = \"deny\"",
+        &format!("unwrap_used = \"deny\"\n{DEBUG_TABLE_DENY}"),
+    );
+    assert!(sites(&in_clippy)[0].contains("Cargo.toml:9"));
+
+    for (file, text) in [
+        (
+            "src/lib.rs",
+            "#![allow(missing_debug_implementations)]\npub mod error;\n",
+        ),
+        (
+            "src/lib.rs",
+            "#![deny(missing_debug_implementations)]\npub mod error;\n",
+        ),
+        (
+            "src/wallet/a.rs",
+            "#[allow(missing_debug_implementations)]\npub struct A;\n",
+        ),
+        (
+            "src/wallet/a.rs",
+            "#[expect(missing_debug_implementations)]\npub struct A;\n",
+        ),
+        (
+            "src/wallet/a.rs",
+            "#[cfg_attr(test, allow(missing_debug_implementations))]\n",
+        ),
+        ("tests/a.rs", "#![allow(missing_debug_implementations)]\n"),
+    ] {
+        let errors = debug_lint_sites(file, text);
+        assert!(
+            errors.len() == 1 && errors[0].contains(&format!("{file}:1")),
+            "{file}: {errors:?}"
+        );
+    }
+    let in_comment = "// missing_debug_implementations is the table's\npub struct A;\n";
+    assert!(debug_lint_sites("src/wallet/a.rs", in_comment).is_empty());
 }

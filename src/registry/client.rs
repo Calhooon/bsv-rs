@@ -24,6 +24,7 @@ use crate::transaction::{BeefParseBudget, BroadcastResult, Transaction};
 use crate::wallet::interface::WalletInterface;
 use crate::wallet::{CreateActionArgs, CreateActionOutput, GetPublicKeyArgs};
 use crate::{Error, Result};
+use std::fmt;
 use std::sync::Arc;
 
 mod manage;
@@ -69,6 +70,18 @@ crate::util::non_exhaustive::assert_no_drop!(
     RegistryClientConfig,
     bsv_rs::registry::RegistryClientConfig
 );
+
+// The settings; the resolver is not printed.
+impl fmt::Debug for RegistryClientConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegistryClientConfig")
+            .field("network_preset", &self.network_preset)
+            .field("originator", &self.originator)
+            .field("accept_delayed_broadcast", &self.accept_delayed_broadcast)
+            .field("beef_parse_budget", &self.beef_parse_budget)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Default for RegistryClientConfig {
     fn default() -> Self {
@@ -163,6 +176,15 @@ pub struct RegistryClient<W: WalletInterface> {
     resolver: Arc<LookupResolver>,
     /// `None` outside this crate's tests: the HTTP facilitator.
     broadcast_facilitator: Option<Arc<dyn crate::overlay::OverlayBroadcastFacilitator>>,
+}
+
+// The configuration; the wallet and the resolver are not printed.
+impl<W: WalletInterface> fmt::Debug for RegistryClient<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegistryClient")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface> RegistryClient<W> {

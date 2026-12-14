@@ -1,6 +1,7 @@
-//! `impl Judge`, [`Progress`], [`Timed`], `impl StreamVerifier` and [`verify_stream`] with its siblings, moved unchanged from `beef_stream.rs` (#1187).
+//! `impl Judge`, [`Progress`], [`Timed`], `impl StreamVerifier` and [`verify_stream`] with its siblings, moved unchanged from `beef_stream.rs` (#1187); `StreamVerifier`'s `Debug`, which prints no byte read (#1336).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use std::fmt;
 use std::io::{Read, Seek};
 
 use crate::primitives::SeededHashSet;
@@ -474,4 +475,14 @@ pub fn resume<R: Read, H: Headers>(
     headers: H,
 ) -> std::io::Result<Verdict> {
     StreamVerifier::resume(cursor, source, headers).run()
+}
+
+// The stream and the verdict once reached; the headers and the index are not printed.
+impl<R, H> fmt::Debug for StreamVerifier<R, H> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StreamVerifier")
+            .field("source", &self.source)
+            .field("verdict", &self.verdict)
+            .finish_non_exhaustive()
+    }
 }

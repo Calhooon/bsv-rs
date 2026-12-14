@@ -15,6 +15,7 @@ use crate::wallet::{
     WalletInterface,
 };
 use crate::{Error, Result};
+use std::fmt;
 
 use super::types::{Contact, ContactsManagerConfig};
 #[path = "contacts_actions.rs"]
@@ -151,6 +152,15 @@ pub struct ContactsManager<W: WalletInterface> {
     wallet: W,
     config: ContactsManagerConfig,
     cache: Arc<RwLock<ContactsCache>>,
+}
+
+// The configuration; the wallet and the cache are not printed.
+impl<W: WalletInterface> fmt::Debug for ContactsManager<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ContactsManager")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: WalletInterface> ContactsManager<W> {

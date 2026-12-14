@@ -88,6 +88,17 @@ impl Cache {
         self.raw.get_or_init(|| serialize_chunks(self.chunks()))
     }
 
+    /// What the script holds, measured by a length it already has: its
+    /// bytes' when it holds them, else its chunks' count. Reads two fields
+    /// and fills neither, so it serializes and parses nothing.
+    /// The answer is the count and its unit, `"bytes"` or `"chunks"`.
+    pub(super) fn held_size(&self) -> (usize, &'static str) {
+        match (self.raw.get(), self.chunks.get()) {
+            (Some(raw), _) => (raw.len(), "bytes"),
+            (None, chunks) => (chunks.map_or(0, Vec::len), "chunks"),
+        }
+    }
+
     /// The hex of [`Cache::bytes`].
     pub(super) fn hex(&self) -> &str {
         self.hex.get_or_init(|| to_hex(self.bytes()))

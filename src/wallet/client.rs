@@ -6,6 +6,7 @@
 
 #[cfg(feature = "http")]
 use futures::lock::Mutex;
+use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use super::client_instance::Instance;
@@ -130,6 +131,16 @@ pub struct WalletClient {
     connected: OnceLock<ConnectedSubstrate>,
     #[cfg(feature = "http")]
     connecting: Mutex<()>,
+}
+
+// The substrate's kind and the originator; the connected substrate is not printed.
+impl fmt::Debug for WalletClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WalletClient")
+            .field("substrate_type", &self.substrate_type)
+            .field("originator", &self.originator)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Connected substrate variant.
