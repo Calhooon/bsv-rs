@@ -26,7 +26,8 @@ type Node = Option<MerkleHash>;
 pub(super) struct RootWalker<'a> {
     path: &'a [Vec<MerklePathLeaf>],
     /// Each level's offsets, to the first leaf at that offset; `None` for a
-    /// level short enough to scan (a scan finds the same first leaf).
+    /// level short enough to scan (a scan finds the same first leaf). Empty,
+    /// so no allocation, when every level is short enough to scan (#93).
     index: Vec<Option<SeededHashMap<u64, usize>>>,
     /// Every sibling found or computed, keyed by (height, offset).
     nodes: SeededHashMap<(usize, u64), std::result::Result<Node, String>>,
@@ -40,6 +41,12 @@ pub(super) struct RootWalker<'a> {
 
 impl<'a> RootWalker<'a> {
     pub(super) fn new(path: &'a [Vec<MerklePathLeaf>]) -> Self {
+        // A path of short levels only (one transaction's proof: two leaves at
+        // the bottom, one at each level above) has nothing to index, and a
+        // level the index does not hold is scanned as a `None` one is.
+        if path.iter().all(|level| level.len() <= SCAN_MAX) {
+            return Self::with_index(path, Vec::new());
+        }
         let index = path
             .iter()
             .map(|level| {
@@ -54,6 +61,13 @@ impl<'a> RootWalker<'a> {
                 Some(at)
             })
             .collect();
+        Self::with_index(path, index)
+    }
+
+    fn with_index(
+        path: &'a [Vec<MerklePathLeaf>],
+        index: Vec<Option<SeededHashMap<u64, usize>>>,
+    ) -> Self {
         Self {
             path,
             index,
