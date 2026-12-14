@@ -192,8 +192,8 @@ impl Beef {
     /// the match claims no proof that is not there; BRC-74's `00` says no
     /// client txid, not unproven (`transactions/0074.md:75`). From v0.3.5
     /// (`ef98e246`) to #765 the match was strict (a flagged leaf only) on a
-    /// `verify_valid` failure that left no shape; reversed on the keeper's
-    /// word (2026-11-04) with the p25 sibling shape the witness, the strict
+    /// `verify_valid` failure that left no shape; reversed by the decision
+    /// of 2026-11-04 with the p25 sibling shape the witness, the strict
     /// rule's one recorded effect a refusal of a BEEF the reference links
     /// (`tests/beef_sibling_leaf_765.rs`).
     ///

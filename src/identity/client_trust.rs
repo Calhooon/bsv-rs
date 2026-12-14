@@ -18,7 +18,7 @@
 //! `:354-358`), so an upper-case subject forms its own group with its own
 //! threshold and duplicate rule, and a certifier's case is matched against the
 //! settings' text; this crate holds keys and treats the cases as one (a stated
-//! residue, the #777 rule read; upstream as ts-stack #1483, the keeper's filing
+//! residue, found under #777; upstream as ts-stack #1483, the filing
 //! at the pin: `identityGroups.get(subject)` keyed by the subject string as it
 //! arrives, `:355-359`, the certifier cache by identityKey, `:321-323`; the ask
 //! additive, grouping by the key's bytes; the row closes when it lands there).

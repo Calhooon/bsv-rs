@@ -81,7 +81,7 @@ fn merge_beef_keeps_the_source_entry_txid_621() {
     assert_eq!(merged.txs().len(), 1);
 }
 
-/// The strength read's FIX (#621's fold), restated twice: under #843's law
+/// The mutation pass's FIX (#621's fold), restated twice: under #843's law
 /// (an edit clears the transaction's caches at its door) and under #843b's
 /// (no door lends a held entry: `tx_mut`, `find_txid_mut` and the caching
 /// `raw_tx_or_compute(&mut self)` are gone). An entry whose id is read

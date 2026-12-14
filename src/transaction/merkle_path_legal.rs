@@ -85,7 +85,7 @@ pub(super) fn with_legal_offsets(path: &[Vec<super::MerklePathLeaf>], words: Str
     format!("{words}, with legal offsets: {}", legal.join(", "))
 }
 
-/// #641's ruling on an answer of the 0.3.34 forms: a level 0 with no hashed
+/// #641's decision on an answer of the 0.3.34 forms: a level 0 with no hashed
 /// leaf, which the 0.3.34 constructor accepted, refused in the reference's
 /// words, as [`rooted`] refuses it.
 #[cfg(test)]

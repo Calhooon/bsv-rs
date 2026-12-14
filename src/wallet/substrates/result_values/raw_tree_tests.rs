@@ -279,7 +279,7 @@ fn a_generated_byte_object_reads_the_same_on_both_paths_1457() {
 // A non-historical in-order byte object is counted a node per byte in `check`
 // and refused at the node bound just as the unrolled map form of the same
 // bytes, so a large byte object cannot slip the graph budget (#1457, the
-// strength read's node-count boundary). Held under a non-byte-field name, the
+// mutation pass's node-count boundary). Held under a non-byte-field name, the
 // object stays a `ByteObject` whose `check` adds `bytes.len()` to the node
 // count.
 #[test]

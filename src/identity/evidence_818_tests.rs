@@ -11,7 +11,7 @@
 //! 256 entries read to the subject, 256 distinct txids in 257 entries `limit`
 //! at `:117`, each judged by [`parse_evidence`] to the recorded code and line.
 //!
-//! #907 (the strength read's 5b): the vector's `output_index`, `repeated_txid`
+//! #907 (the mutation pass's 5b): the vector's `output_index`, `repeated_txid`
 //! and `outcome` are read too, and the parsers' door [`admit`] is run on each
 //! shape: the output index asked is the recorded one, the txid written twice
 //! is the recorded one and no other, and `admit` reads the shape at the bound

@@ -95,7 +95,7 @@ impl ChainParams {
     /// for a named spend height that has not reached it. This is the live-door
     /// rule at `bsv-wallet-toolbox-rs@819dbcef`
     /// `src/storage/sqlx/beef_verification/live_word.rs:55-70`, moved here on the
-    /// [keeper's #520 ruling](https://github.com/Calhooon/bsv-rs/issues/520#issuecomment-6530114599).
+    /// [decision on #520](https://github.com/Calhooon/bsv-rs/issues/520#issuecomment-6530114599).
     ///
     /// Transaction flags follow the spend's era. Only `UTXO_AFTER_GENESIS` and
     /// `UTXO_AFTER_CHRONICLE` follow `source_height`, the source's verified BUMP

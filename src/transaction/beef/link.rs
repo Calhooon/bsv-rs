@@ -32,7 +32,7 @@ use crate::primitives::SeededHashMap;
 /// A link budget in one of three forms, for a caller that links a BEEF through
 /// [`Transaction::from_beef_with_budget`](crate::transaction::Transaction::from_beef_with_budget)
 /// or [`Beef::find_atomic_transaction_with_budget`] (bsv-rs #749 fold2,
-/// ruling 2).
+/// point 2).
 ///
 /// [`BeefLinkLimits`] bounds ONE link in isolation; a service that links k
 /// untrusted answers AT THE SAME TIME (k concurrent calls) under that default
@@ -731,7 +731,7 @@ impl Transaction {
     /// — which can be a budget SHARED across every link given the same handle,
     /// so a service linking several untrusted answers at once caps its TOTAL
     /// re-materialized heap against one pool instead of paying an independent
-    /// budget per link (bsv-rs #749 fold2, ruling 2). Returns a
+    /// budget per link (bsv-rs #749 fold2, point 2). Returns a
     /// [`LinkedTransaction`] (derefs to the [`Transaction`]); when the budget is
     /// [`BeefLinkBudget::shared`] keep it alive while the linked ancestry is in
     /// use, as its share of the pool is returned when it is dropped.

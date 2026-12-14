@@ -8,7 +8,7 @@
 //! The endpoint is the caller's: [`LivePolicy::with_url`] or
 //! [`LivePolicy::with_config`]. The reference reads ARC's GorillaPool policy
 //! and takes no URL (`ts-stack@edf6e03` `LivePolicy.ts:10`); ARC is deprecated
-//! and nowhere a default here (bsv-rs#350, the owner's word of 2026-10-27), so
+//! and nowhere a default here (bsv-rs#350, decided on 2026-10-27), so
 //! [`LivePolicy::new`] and [`DEFAULT_POLICY_URL`] are deprecated, and the
 //! `Default`s, which cannot carry `#[deprecated]`, take no URL:
 //! [`LivePolicy::refresh`] refuses until one is given.
@@ -57,7 +57,7 @@ use crate::Result;
 /// No default of this crate's since 0.9.0: [`LivePolicy::new`] alone reads it.
 #[deprecated(
     since = "0.9.0",
-    note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27): pass the policy URL to LivePolicy::with_url"
+    note = "ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster): pass the policy URL to LivePolicy::with_url"
 )]
 pub const DEFAULT_POLICY_URL: &str = "https://arc.gorillapool.io/v1/policy";
 
@@ -216,7 +216,7 @@ impl LivePolicy {
     /// ([`DEFAULT_POLICY_URL`]), the reference's endpoint.
     #[deprecated(
         since = "0.9.0",
-        note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27): use LivePolicy::with_url"
+        note = "ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster): use LivePolicy::with_url"
     )]
     #[must_use]
     pub fn new() -> Self {

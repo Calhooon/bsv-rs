@@ -108,7 +108,7 @@ async fn resolve_basket_forwards_the_configured_parse_budget_1390() {
     );
 }
 
-/// Fold3 ruling 5b (carry guard): the release's relocated registry reader
+/// Fold3 point 5b (carry guard): the release's relocated registry reader
 /// (`read_definitions`) reads only one output's own script, so it parses the
 /// subject alone via `from_beef_subject` and links NOTHING on an untrusted
 /// overlay answer. A validly signed basket definition (built by the

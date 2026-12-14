@@ -255,6 +255,36 @@ fn the_classes_cover_0_9_0_and_its_prereleases() {
     assert!(silent >= 40, "entries classed `silent`: {silent}");
 }
 
+/// Table 5's nonce row, which says how many nonces 0.8.17 issued 0.9
+/// refuses, names the door that keeps a host's own such nonces (#1503) in
+/// its cell on keeping the old answer, and that door stands in the public
+/// surface. RED on the page before the row named it.
+#[test]
+fn the_nonce_row_names_the_opt_in_for_a_hosts_own_earlier_nonces_1503() {
+    let page = read(PAGE);
+    let row = section(&page, "## 5. ")
+        .lines()
+        .find(|l| l.starts_with("| Nonces are issued"))
+        .unwrap_or_else(|| panic!("table 5 has its nonce row"));
+    let keep = row[2..].split(" | ").nth(2).unwrap_or("");
+    for door in [
+        "`verify_nonce_with_options`",
+        "`NonceVerifyOptions::accepting_legacy_hmac_key_encoding`",
+    ] {
+        assert!(
+            keep.contains(door),
+            "the nonce row's cell on keeping the old answer names {door}: {keep}"
+        );
+    }
+    let surface = read("docs/public-surface.txt");
+    for item in [
+        "pub async fn verify_nonce_with_options<",
+        "impl NonceVerifyOptions\t\tpub fn accepting_legacy_hmac_key_encoding(",
+    ] {
+        assert!(surface.contains(item), "the public surface has `{item}`");
+    }
+}
+
 /// The page states the classes' counts and how table 5's rows were shown;
 /// each figure is measured from the two files.
 #[test]

@@ -1,8 +1,8 @@
 //! The ARC client surface is deprecated and is nowhere a default (bsv-rs#350,
-//! the owner's word of 2026-10-27: "arc is just deprecated, arcade is the
-//! standard"). Read from the source, as the other `arch_*` rules are: each
-//! named item carries `#[deprecated(since = "0.9.0", ..)]` with a note naming
-//! ARCade, and the `Default` impls `#[deprecated]` cannot mark (rustc refuses
+//! decided on 2026-10-27: ARC is deprecated, ARCade is the standard). Read
+//! from the source, as the other `arch_*` rules are: each named item carries
+//! `#[deprecated(since = "0.9.0", ..)]` with a note naming ARCade and the
+//! repository it is published under today, and the `Default` impls `#[deprecated]` cannot mark (rustc refuses
 //! it on a trait impl block) do not choose ARC's URL.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
@@ -38,6 +38,10 @@ const DEPRECATED: &[(&str, &str)] = &[
 
 use arch_support::read;
 
+/// Where the service ARCade names is published today: its repository,
+/// `bsv-blockchain/arcade` until it was renamed, answers as this one.
+const PUBLISHED_AS: &str = "published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster)";
+
 /// The attribute and doc lines directly above `item`, joined.
 fn attributes_of(source: &str, item: &str) -> Option<String> {
     let lines: Vec<&str> = source.lines().collect();
@@ -72,14 +76,15 @@ fn every_arc_client_item_is_deprecated_since_0_9_0_naming_arcade() {
             .unwrap_or_else(|| panic!("{file}: no item `{item}` (renamed? update this rule)"));
         let marked = attrs.contains("#[deprecated(")
             && attrs.contains("since = \"0.9.0\"")
-            && attrs.contains("ARCade is the standard");
+            && attrs.contains("ARCade is the standard")
+            && attrs.contains(PUBLISHED_AS);
         if !marked {
             missing.push(format!("{file}: `{item}`"));
         }
     }
     assert!(
         missing.is_empty(),
-        "ARC items without #[deprecated(since = \"0.9.0\", note = \"..ARCade is the standard..\")]:\n{}",
+        "ARC items without #[deprecated(since = \"0.9.0\", note = \"..ARCade is the standard, {PUBLISHED_AS}..\")]:\n{}",
         missing.join("\n")
     );
 }

@@ -676,7 +676,7 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/primitives/bsv/sighash.rs:SighashParams", Class::ParameterBlock, "every field a caller's choice of the digest's inputs"),
     ("src/script/spend/mod.rs:SpendParams", Class::ParameterBlock, "every field a caller's choice of the input judged and its budgets"),
     ("src/script/spend/mod.rs:TxSpendParams", Class::ParameterBlock, "every field a caller's choice of the input judged and its budgets"),
-    ("src/transaction/broadcasters/arc.rs:ArcConfig", Class::Deprecated, "deprecated since 0.9.0 with ARC (#350, the owner's word of 2026-10-27): ARCade is the standard"),
+    ("src/transaction/broadcasters/arc.rs:ArcConfig", Class::Deprecated, "deprecated since 0.9.0 with ARC (#350, decided on 2026-10-27): ARCade is the standard"),
     ("src/auth/transports/http/payload.rs:HttpRequest", Class::Literal, "its fields are the BRC-104 general payload's request frame (request ID, method, path, search, headers, body), which a caller builds to send"),
     ("src/auth/transports/http/payload.rs:HttpResponse", Class::Literal, "its fields are the BRC-104 general payload's response frame (request ID, status, headers, body), which a caller builds to answer"),
     ("src/block/difficulty.rs:HeaderLink", Class::Literal, "a value: a header's height, time and bits, which a caller builds to call `next_work_required`"),

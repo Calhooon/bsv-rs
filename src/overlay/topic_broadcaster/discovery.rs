@@ -109,7 +109,7 @@ fn admitted(
     output: &OutputListItem,
     budget: &BeefParseBudget,
 ) -> Option<(String, String)> {
-    // Reads only this output's own script / txid; link nothing (#749 fold2, ruling 1).
+    // Reads only this output's own script / txid; link nothing (#749 fold2, point 1).
     let tx = Error::read_or_skip(Transaction::from_beef_subject_with_budget(
         &output.beef,
         None,

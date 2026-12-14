@@ -10,7 +10,7 @@
 //! hybrid key judged modulo p by `Point.validate` (`Point.ts:495-510`). The point
 //! held is the reduced one, so `to_hex` writes the strict form back.
 //!
-//! The keeper's word (2026-10-30 05:1xZ, #498): accept as the reference does,
+//! Decided on 2026-10-30 (#498): accept as the reference does,
 //! the question upstream; strictness returns on the upstream's answer, and the
 //! strict reading is `PublicKey::from_bytes` of the decoded bytes.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]

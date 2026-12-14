@@ -11,7 +11,7 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 /// `StepIsTransaction` (BRC-240 section 3.2), this crate's. None is a size or a
 /// count: no byte is wrong by being one of many.
 ///
-/// Non-exhaustive (bsv-rs#86, #167, the owner's word of 2026-10-25): a
+/// Non-exhaustive (bsv-rs#86, #167, decided on 2026-10-25): a
 /// later kind is not a break, so a `match` outside this crate ends in a
 /// wildcard arm:
 ///

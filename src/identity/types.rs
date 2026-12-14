@@ -251,7 +251,7 @@ impl Default for DisplayableIdentity {
 /// information for when it was added.
 ///
 /// The reference's contact record has grown and will grow again, so the type
-/// is closed (#552, the keeper's word of 2026-10-31 13:1xZ): build one with
+/// is closed (#552, decided on 2026-10-31): build one with
 /// [`Contact::new`], the two members `validateContact` requires non-empty
 /// (`ts-stack@edf6e03` `ContactsManager.ts:183`, `:186`), and a `with_`
 /// setter for each optional member; the fields stay `pub` to read and to

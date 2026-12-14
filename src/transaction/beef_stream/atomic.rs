@@ -21,7 +21,7 @@ use super::{Hash32, Kind, TxEntry};
 /// first (a raw unproven ancestor can follow its proven descendant), the Go
 /// writer the subject last.
 /// The graph follows the inputs of every raw entry, proven or not (the
-/// owner's ruling, 2026-10-22); `@bsv/sdk` 3 cuts it at each proven
+/// decision of 2026-10-22); `@bsv/sdk` 3 cuts it at each proven
 /// transaction (`Beef.ts:420-434`) and refuses a raw ancestor behind a proof,
 /// a stated divergence; `Beef::to_binary_atomic` emits the cut closure.
 pub(crate) fn atomic_unreached<T: AtomicNode>(

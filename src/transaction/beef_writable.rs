@@ -3,7 +3,7 @@
 //! `to_hex`, the atomic closure) and `merge_beef`; and the two fallible merge
 //! doors, `merge_raw_tx` and `merge_beef` (moved from `beef.rs`, #817).
 //!
-//! The rule (the eleven design reads, the owner's standard of 2026-11-10): a
+//! The rule (the eleven design reads, decided on 2026-11-10): a
 //! writer refuses only a state it cannot write faithfully, bytes that would
 //! not frame or would read back as another state; it writes every other
 //! state, valid or not, as the reference does, and validity is the readers'

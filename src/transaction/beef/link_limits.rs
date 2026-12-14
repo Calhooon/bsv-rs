@@ -148,7 +148,7 @@ impl Default for BeefLinkLimits {
 }
 
 impl BeefLinkLimits {
-    /// The default per-link WIRE budget (bsv-rs #749 fold2, ruling 3): linking
+    /// The default per-link WIRE budget (bsv-rs #749 fold2, point 3): linking
     /// may re-materialize up to this many WIRE bytes of repeated shared-parent
     /// stubs beyond the BEEF's own bytes before one link is refused.
     ///
