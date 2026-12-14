@@ -16,12 +16,15 @@
 
 use crate::primitives::bsv::sighash::{
     after_last_code_separator, compute_sighash_dispatched_for_signing, parse_transaction,
-    SighashParams, SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE,
+    SighashParams, TxSighashCache, SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE,
+    SIGHASH_SINGLE,
 };
 use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::PrivateKey;
 use crate::script::{LockingScript, UnlockingScript};
 use crate::Result;
+use std::cell::RefCell;
+use std::sync::Arc;
 #[cfg(feature = "wallet")]
 use std::{future::Future, pin::Pin};
 
@@ -159,13 +162,19 @@ impl<'a> SigningContext<'a> {
     ///
     /// The transaction does not parse, or it has no input at `input_index`.
     pub fn compute_sighash(&self, scope: u32) -> Result<[u8; 32]> {
+        let lent = LENT.with(|lent| {
+            let lent = lent.borrow();
+            let shared = lent
+                .as_ref()
+                .filter(|l| l.raw_tx == slice_key(self.raw_tx))?;
+            Some(self.sighash_from(&shared.cache, scope))
+        });
+        if let Some(answer) = lent {
+            return answer;
+        }
         let tx = parse_transaction(self.raw_tx)?;
         if self.input_index >= tx.inputs.len() {
-            return Err(crate::Error::CryptoError(format!(
-                "Input index {} out of range (transaction has {} inputs)",
-                self.input_index,
-                tx.inputs.len()
-            )));
+            return Err(input_out_of_range(self.input_index, tx.inputs.len()));
         }
         let subscript = self.script_code.unwrap_or(self.locking_script).to_binary();
 
@@ -180,6 +189,88 @@ impl<'a> SigningContext<'a> {
             scope,
         }))
     }
+}
+
+impl SigningContext<'_> {
+    /// The digest from the midstates lent for this context's bytes (#92):
+    /// the range refusal of the parsed path, in its words, then
+    /// [`TxSighashCache::sighash_dispatched_for_signing`], which equals the
+    /// parsed path's digest.
+    fn sighash_from(&self, cache: &TxSighashCache, scope: u32) -> Result<[u8; 32]> {
+        let inputs = cache.inputs().len();
+        if self.input_index >= inputs {
+            return Err(input_out_of_range(self.input_index, inputs));
+        }
+        let subscript = self.script_code.unwrap_or(self.locking_script).to_binary();
+        Ok(cache.sighash_dispatched_for_signing(
+            self.input_index,
+            &subscript,
+            self.source_satoshis,
+            scope,
+        ))
+    }
+}
+
+/// The refusal of a context whose input index the transaction does not have.
+fn input_out_of_range(input_index: usize, inputs: usize) -> crate::Error {
+    crate::Error::CryptoError(format!(
+        "Input index {input_index} out of range (transaction has {inputs} inputs)"
+    ))
+}
+
+/// A slice's identity: its address and its length.
+fn slice_key(bytes: &[u8]) -> (usize, usize) {
+    (bytes.as_ptr().addr(), bytes.len())
+}
+
+/// The midstates of the bytes one signing signs, and the identity of those
+/// bytes (#92).
+struct Lent {
+    raw_tx: (usize, usize),
+    cache: Arc<TxSighashCache>,
+}
+
+thread_local! {
+    /// The midstates [`with_lent_sighash`] lends on this thread, if any: a
+    /// context answers [`SigningContext::compute_sighash`] from them only when
+    /// its `raw_tx` is the lent slice itself (one address and one length).
+    static LENT: RefCell<Option<Lent>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with `cache` lent for the bytes `raw_tx`: while it runs, every
+/// context made over `raw_tx` on this thread answers its digest from
+/// `cache`, the midstates of the transaction `raw_tx` serializes, in place
+/// of a parse of its own (#92). When `f` returns or unwinds, what was lent
+/// before is lent again. `raw_tx` stays borrowed while `f` runs, so the
+/// slice's address and length name those bytes alone; `f` is synchronous, so
+/// nothing is lent across an `.await`. `cache` must be read from exactly
+/// the transaction `raw_tx` parses to.
+#[cfg_attr(not(feature = "transaction"), allow(dead_code))] // its one caller is `Transaction::sign`
+pub(crate) fn with_lent_sighash<R>(
+    raw_tx: &[u8],
+    cache: Arc<TxSighashCache>,
+    f: impl FnOnce() -> R,
+) -> R {
+    /// Lends again, on drop, what was lent before.
+    struct Restore(Option<Lent>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            LENT.with(|slot| *slot.borrow_mut() = previous);
+        }
+    }
+    let lent = Lent {
+        raw_tx: slice_key(raw_tx),
+        cache,
+    };
+    let _restore = Restore(LENT.with(|slot| slot.replace(Some(lent))));
+    f()
+}
+
+/// Whether midstates are lent on this thread.
+#[cfg(test)]
+pub(crate) fn any_lent() -> bool {
+    LENT.with(|slot| slot.borrow().is_some())
 }
 
 /// The scriptCode of a CHECKSIG executing inside the unlocking script of a
@@ -552,3 +643,7 @@ mod tests {
         assert_eq!(template.estimate_length(), 73);
     }
 }
+
+#[cfg(test)]
+#[path = "template_lent_92_tests.rs"]
+mod lent_92_tests;
