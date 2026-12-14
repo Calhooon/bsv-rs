@@ -124,10 +124,10 @@ fn a_revocation_outpoint_index_above_u32_max_is_refused_not_truncated_in_the_bou
     // type(32) serial(32) subject(33) certifier(33) txid(32), then the index
     let at = 32 + 32 + 33 + 33 + 32;
     let mut max = Vec::new();
-    write_varint(&mut max, u32::MAX as u64);
+    write_varint(&mut max, u64::from(u32::MAX));
     assert_eq!(&binary[at..at + 5], &max[..]);
     let mut over = binary[..at].to_vec();
-    write_varint(&mut over, u32::MAX as u64 + 1);
+    write_varint(&mut over, u64::from(u32::MAX) + 1);
     over.extend_from_slice(&binary[at + 5..]);
 
     let err = Certificate::from_binary(&over).unwrap_err();

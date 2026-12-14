@@ -385,15 +385,15 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
         ctx()
     );
     let mut script = le.clone();
-    if !a.mag.is_empty() {
+    if a.mag.is_empty() {
+        script.clear();
+    } else {
         if script.last().is_some_and(|top| top & 0x80 != 0) {
             script.push(0);
         }
         if a.negative {
             *script.last_mut().unwrap() |= 0x80;
         }
-    } else {
-        script.clear();
     }
     assert_eq!(from_script_bytes(&script).unwrap(), ea, "script {}", ctx());
     let mut written = Vec::with_capacity(script.len());
@@ -591,7 +591,7 @@ fn every_engine_reservation_refused_is_an_err_514() {
     let held = a.clone();
     with_engine_ceiling(0, || {
         assert!(add(held, &smaller, true).is_ok());
-        assert!(neg(a.clone()) != a);
+        assert_ne!(neg(a.clone()), a);
         assert_eq!(abs(neg(a.clone())), a);
     });
 }

@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn test_parse_wallet_outpoint() {
         let txid = "0000000000000000000000000000000000000000000000000000000000000001";
-        let outpoint_str = format!("{}.5", txid);
+        let outpoint_str = format!("{txid}.5");
 
         let outpoint = parse_wallet_outpoint(&outpoint_str).unwrap();
         assert_eq!(outpoint.vout, 5);

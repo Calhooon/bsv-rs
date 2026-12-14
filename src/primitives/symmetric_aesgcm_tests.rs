@@ -44,24 +44,19 @@ mod tests {
                 let plaintext = vec![0xABu8; size];
                 let ciphertext = key
                     .encrypt(&plaintext)
-                    .unwrap_or_else(|_| panic!("Failed to encrypt {} bytes", size));
+                    .unwrap_or_else(|_| panic!("Failed to encrypt {size} bytes"));
 
                 // Verify ciphertext size: IV (32) + plaintext (size) + tag (16)
                 assert_eq!(
                     ciphertext.len(),
                     32 + size + 16,
-                    "Wrong ciphertext size for {} byte plaintext",
-                    size
+                    "Wrong ciphertext size for {size} byte plaintext"
                 );
 
                 let decrypted = key
                     .decrypt(&ciphertext)
-                    .unwrap_or_else(|_| panic!("Failed to decrypt {} bytes", size));
-                assert_eq!(
-                    decrypted, plaintext,
-                    "Decryption mismatch for {} bytes",
-                    size
-                );
+                    .unwrap_or_else(|_| panic!("Failed to decrypt {size} bytes"));
+                assert_eq!(decrypted, plaintext, "Decryption mismatch for {size} bytes");
             }
         }
 
@@ -81,8 +76,7 @@ mod tests {
                 let result = key.decrypt(&ciphertext);
                 assert!(
                     result.is_err(),
-                    "Tampered tag byte {} should fail decryption",
-                    i
+                    "Tampered tag byte {i} should fail decryption"
                 );
 
                 // Restore original byte for next iteration
@@ -105,8 +99,7 @@ mod tests {
                 let result = key.decrypt(&ciphertext);
                 assert!(
                     result.is_err(),
-                    "Tampered nonce byte {} should fail decryption",
-                    i
+                    "Tampered nonce byte {i} should fail decryption"
                 );
 
                 // Restore original byte
@@ -133,8 +126,7 @@ mod tests {
                     let result = key.decrypt(&ciphertext);
                     assert!(
                         result.is_err(),
-                        "Tampered ciphertext byte {} should fail decryption",
-                        i
+                        "Tampered ciphertext byte {i} should fail decryption"
                     );
 
                     // Restore original byte
@@ -156,8 +148,7 @@ mod tests {
                 let result = key.decrypt(&data);
                 assert!(
                     result.is_err(),
-                    "Ciphertext of {} bytes should fail (min is 48)",
-                    len
+                    "Ciphertext of {len} bytes should fail (min is 48)"
                 );
             }
 
@@ -190,8 +181,7 @@ mod tests {
                 for j in (i + 1)..nonces.len() {
                     assert_ne!(
                         nonces[i], nonces[j],
-                        "Nonces {} and {} should be different",
-                        i, j
+                        "Nonces {i} and {j} should be different"
                     );
                 }
             }
@@ -271,8 +261,7 @@ mod tests {
                     let result = key.decrypt(truncated);
                     assert!(
                         result.is_err(),
-                        "Truncated ciphertext at {} bytes should fail",
-                        truncate_at
+                        "Truncated ciphertext at {truncate_at} bytes should fail"
                     );
                 }
             }

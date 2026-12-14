@@ -90,7 +90,13 @@ fn the_fields_reductions_hold_at_the_edges_of_their_ranges_514() {
     let mut words = Words(1);
     for f in &FIELDS {
         let p = u64::from(f.p);
-        let r_inverse = (0..32).fold(1u64, |r, _| if r % 2 == 0 { r / 2 } else { (r + p) / 2 });
+        let r_inverse = (0..32).fold(1u64, |r, _| {
+            if r % 2 == 0 {
+                r / 2
+            } else {
+                u64::midpoint(r, p)
+            }
+        });
         let edges = |top: Word| [0, 1, f.p - 1, f.p.min(top), 2 * f.p - 1, top];
         let drawn: Vec<Word> = (0..200).map(|_| words.word()).collect();
         for w in [0, 1, 2, f.p / 2, f.p - 1, drawn[7] % f.p] {

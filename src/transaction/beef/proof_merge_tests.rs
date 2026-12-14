@@ -199,8 +199,10 @@ fn merge_beefs_writes_the_bytes_the_merge_beef_fold_writes() {
                 source_output_index: i,
                 ..Default::default()
             });
-            t.outputs_mut()
-                .push(TransactionOutput::new(5_000 + i as u64, Default::default()));
+            t.outputs_mut().push(TransactionOutput::new(
+                5_000 + u64::from(i),
+                Default::default(),
+            ));
             let mut sib = [0u8; 32];
             sib[0] = 0xdd;
             sib[1] = i as u8;
@@ -246,7 +248,7 @@ fn the_proofs_of_one_block_merge_into_a_bundle_in_linear_time() {
 
     let pairs = |tx: &Transaction| {
         let before = pairs_hashed();
-        assert!(!tx.to_beef(true).unwrap().is_empty());
+        assert_ne!(tx.to_beef(true).unwrap(), [] as [u8; 0]);
         pairs_hashed() - before
     };
     let small_tx = one_block_sweep(SMALL);
@@ -396,7 +398,7 @@ fn the_token_bundle_merge_is_linear_in_the_count() {
         let before = pairs_hashed();
         let mut merged = Beef::new();
         merged.merge_beefs(sources).unwrap();
-        assert!(!merged.to_binary().unwrap().is_empty());
+        assert_ne!(merged.to_binary().unwrap(), [] as [u8; 0]);
         pairs_hashed() - before
     };
     let counts = (pairs(&small), pairs(&big));

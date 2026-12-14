@@ -131,7 +131,7 @@ fn pushdata_headers_at_every_truncation_offset_yield_their_bytes() {
                 full.push(((declared >> (8 * i)) & 0xff) as u8);
             }
             for cut in 0..=header {
-                assert_binary_yields_and_reparses(&full[..1 + cut]);
+                assert_binary_yields_and_reparses(&full[..=cut]);
             }
             let data_cap = declared.min(8);
             for have in 0..=(data_cap + 1) {
@@ -303,7 +303,7 @@ fn an_edited_script_is_handed_back() {
     );
 }
 
-/// A deterministic SplitMix64 (no rng crate, no files, no clock).
+/// A deterministic `SplitMix64` (no rng crate, no files, no clock).
 struct SplitMix64(u64);
 
 impl SplitMix64 {

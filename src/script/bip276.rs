@@ -259,7 +259,7 @@ mod tests {
         let (network, script_type, data) = decode_bip276(&encoded).unwrap();
         assert_eq!(network, NETWORK_MAINNET);
         assert_eq!(script_type, 1);
-        assert!(data.is_empty());
+        assert_eq!(data, [] as [u8; 0]);
     }
 
     #[test]

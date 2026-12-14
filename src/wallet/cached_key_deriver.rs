@@ -386,7 +386,7 @@ mod tests {
     fn test_cached_key_deriver_with_config() {
         let config = CacheConfig { max_size: 100 };
         let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
-        assert!(!deriver.identity_key().to_hex().is_empty());
+        assert_ne!(deriver.identity_key().to_hex(), "");
     }
 
     #[test]
@@ -497,7 +497,7 @@ mod tests {
         let key1_again = deriver
             .derive_public_key(&protocol, "key-1", &Counterparty::Self_, true)
             .unwrap();
-        assert!(!key1_again.to_hex().is_empty());
+        assert_ne!(key1_again.to_hex(), "");
     }
 
     #[test]
@@ -511,7 +511,7 @@ mod tests {
 
         let cached = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
         let key = use_deriver(&cached);
-        assert!(!key.to_hex().is_empty());
+        assert_ne!(key.to_hex(), "");
     }
 
     /// #1328: each of the four derivations answers what the inner deriver

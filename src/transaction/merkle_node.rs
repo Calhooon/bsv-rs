@@ -409,7 +409,7 @@ mod tests {
         assert!(hash == *TEXT && hash == TEXT && hash == owned);
         assert!(hash != "abcd");
         let short: String = "abcd".to_string();
-        assert!(hash != short);
+        assert_ne!(hash, short);
     }
 
     #[test]

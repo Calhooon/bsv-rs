@@ -89,7 +89,7 @@ fn a_linkage_whose_byte_fields_total_past_the_cap_is_refused_603() {
     );
     match check(&row) {
         Err(Error::WalletError(words)) => {
-            assert_eq!(Some(words.as_str()), row["reference"]["message"].as_str())
+            assert_eq!(Some(words.as_str()), row["reference"]["message"].as_str());
         }
         other => panic!("expected a WalletError refusal, got {other:?}"),
     }

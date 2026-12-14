@@ -296,18 +296,17 @@ mod tests {
         for size in sizes {
             for &rate in &rates {
                 let now = Rate::per_kilobyte(rate).fee(size);
-                match fee_before_the_ratio(size, rate) {
-                    Some(fee) => assert_eq!(now, Ok(fee), "{size} bytes at {rate} sat/kB"),
-                    None => {
-                        refused += 1;
-                        assert_eq!(
-                            now,
-                            Err(crate::Error::FeeModelError(format!(
-                                "fee out of range: {size} bytes at {rate} sat/kB"
-                            ))),
-                            "{size} bytes at {rate} sat/kB"
-                        );
-                    }
+                if let Some(fee) = fee_before_the_ratio(size, rate) {
+                    assert_eq!(now, Ok(fee), "{size} bytes at {rate} sat/kB");
+                } else {
+                    refused += 1;
+                    assert_eq!(
+                        now,
+                        Err(crate::Error::FeeModelError(format!(
+                            "fee out of range: {size} bytes at {rate} sat/kB"
+                        ))),
+                        "{size} bytes at {rate} sat/kB"
+                    );
                 }
                 cells += 1;
             }

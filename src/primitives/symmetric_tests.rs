@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn test_debug_redacts_key() {
         let key = SymmetricKey::random();
-        let debug_output = format!("{:?}", key);
+        let debug_output = format!("{key:?}");
 
         // Should not contain actual key bytes
         assert!(debug_output.contains("REDACTED"));
@@ -214,7 +214,7 @@ mod tests {
             hex::decode(s).expect("Invalid hex string")
         }
 
-        /// 31-byte key derived from WIF "L4B2postXdaP7TiUrUBYs53Fqzheu7WhSoQVPuY8qBdoBeEwbmZx"
+        /// 31-byte key derived from WIF "`L4B2postXdaP7TiUrUBYs53Fqzheu7WhSoQVPuY8qBdoBeEwbmZx`"
         /// This is the X coordinate of the public key (31 bytes, so it gets padded)
         fn get_31_byte_key() -> SymmetricKey {
             // X coordinate from Go SDK: 6f54f86a07f22ac6934a61e5a2bf0da03ce1cd6e6f978bfd064a37d0e1a111
@@ -225,7 +225,7 @@ mod tests {
             SymmetricKey::from_bytes(&key_bytes).unwrap()
         }
 
-        /// 32-byte key derived from WIF "KyLGEhYicSoGchHKmVC2fUx2MRrHzWqvwBFLLT4DZB93Nv5DxVR9"
+        /// 32-byte key derived from WIF "`KyLGEhYicSoGchHKmVC2fUx2MRrHzWqvwBFLLT4DZB93Nv5DxVR9`"
         /// This is the X coordinate of the public key (exactly 32 bytes)
         fn get_32_byte_key() -> SymmetricKey {
             // X coordinate from Go SDK: cb3b4168ccd86a783945e4cf69243d1b546078610cb9cee3e9beeed2428aa54e
@@ -266,12 +266,11 @@ mod tests {
             for (i, hex_ciphertext) in ts_ciphertexts.iter().enumerate() {
                 let ciphertext = hex_decode(hex_ciphertext);
                 let decrypted = key.decrypt(&ciphertext).unwrap_or_else(|_| {
-                    panic!("Failed to decrypt TS ciphertext {} with 31-byte key", i)
+                    panic!("Failed to decrypt TS ciphertext {i} with 31-byte key")
                 });
                 assert_eq!(
                     decrypted, EXPECTED_PLAINTEXT,
-                    "TS ciphertext {} decryption mismatch",
-                    i
+                    "TS ciphertext {i} decryption mismatch"
                 );
             }
         }
@@ -306,12 +305,11 @@ mod tests {
             for (i, hex_ciphertext) in ts_ciphertexts.iter().enumerate() {
                 let ciphertext = hex_decode(hex_ciphertext);
                 let decrypted = key.decrypt(&ciphertext).unwrap_or_else(|_| {
-                    panic!("Failed to decrypt TS ciphertext {} with 32-byte key", i)
+                    panic!("Failed to decrypt TS ciphertext {i} with 32-byte key")
                 });
                 assert_eq!(
                     decrypted, EXPECTED_PLAINTEXT,
-                    "TS ciphertext {} decryption mismatch",
-                    i
+                    "TS ciphertext {i} decryption mismatch"
                 );
             }
         }
@@ -378,10 +376,10 @@ mod tests {
                 // Decode base64 encoded key and ciphertext
                 let key_bytes = BASE64
                     .decode(&vector.key)
-                    .unwrap_or_else(|_| panic!("Failed to decode key for vector {}", i));
+                    .unwrap_or_else(|_| panic!("Failed to decode key for vector {i}"));
                 let ciphertext = BASE64
                     .decode(&vector.ciphertext)
-                    .unwrap_or_else(|_| panic!("Failed to decode ciphertext for vector {}", i));
+                    .unwrap_or_else(|_| panic!("Failed to decode ciphertext for vector {i}"));
 
                 // Plaintext is stored as raw UTF-8 string (not base64 encoded)
                 // Note: Some plaintexts happen to BE base64 strings (random bytes for testing)
@@ -389,17 +387,16 @@ mod tests {
 
                 // Create symmetric key
                 let sym_key = SymmetricKey::from_bytes(&key_bytes)
-                    .unwrap_or_else(|_| panic!("Failed to create key for vector {}", i));
+                    .unwrap_or_else(|_| panic!("Failed to create key for vector {i}"));
 
                 // Decrypt
                 let decrypted = sym_key
                     .decrypt(&ciphertext)
-                    .unwrap_or_else(|_| panic!("Failed to decrypt vector {}", i));
+                    .unwrap_or_else(|_| panic!("Failed to decrypt vector {i}"));
 
                 assert_eq!(
                     decrypted, expected_plaintext,
-                    "Vector {} decryption mismatch",
-                    i
+                    "Vector {i} decryption mismatch"
                 );
             }
         }
@@ -412,24 +409,24 @@ mod tests {
                 // Decode base64 encoded key
                 let key_bytes = BASE64
                     .decode(&vector.key)
-                    .unwrap_or_else(|_| panic!("Failed to decode key for vector {}", i));
+                    .unwrap_or_else(|_| panic!("Failed to decode key for vector {i}"));
 
                 // Plaintext is stored as raw UTF-8 string
                 let plaintext = vector.plaintext.as_bytes();
 
                 // Create symmetric key
                 let sym_key = SymmetricKey::from_bytes(&key_bytes)
-                    .unwrap_or_else(|_| panic!("Failed to create key for vector {}", i));
+                    .unwrap_or_else(|_| panic!("Failed to create key for vector {i}"));
 
                 // Encrypt then decrypt (should work with our implementation)
                 let ciphertext = sym_key
                     .encrypt(plaintext)
-                    .unwrap_or_else(|_| panic!("Failed to encrypt vector {}", i));
-                let decrypted = sym_key.decrypt(&ciphertext).unwrap_or_else(|_| {
-                    panic!("Failed to decrypt our ciphertext for vector {}", i)
-                });
+                    .unwrap_or_else(|_| panic!("Failed to encrypt vector {i}"));
+                let decrypted = sym_key
+                    .decrypt(&ciphertext)
+                    .unwrap_or_else(|_| panic!("Failed to decrypt our ciphertext for vector {i}"));
 
-                assert_eq!(decrypted, plaintext, "Vector {} round-trip mismatch", i);
+                assert_eq!(decrypted, plaintext, "Vector {i} round-trip mismatch");
             }
         }
     }

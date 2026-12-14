@@ -121,7 +121,7 @@ fn invalid_result(call: &str, field: &str, expectation: impl Display) -> Refusal
 // The arguments (`validationHelpers.ts`)
 // ============================================================================
 
-/// The common typed checks use the same validators as ProtoWallet (#415).
+/// The common typed checks use the same validators as `ProtoWallet` (#415).
 #[cfg(test)]
 fn byte_array(length: usize, name: &str) -> Checked {
     crypto::byte_array(length, name).map_err(Into::into)

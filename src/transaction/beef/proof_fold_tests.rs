@@ -388,7 +388,7 @@ fn to_beef_writes_the_recursive_walks_bytes_on_generated_graphs() {
                     0 => set_hash(&mut path.path[0][0], filler(&mut rng).parse().unwrap()),
                     // A sibling that is wrong.
                     1 if path.path[0].len() > 1 => {
-                        set_hash(&mut path.path[0][1], filler(&mut rng).parse().unwrap())
+                        set_hash(&mut path.path[0][1], filler(&mut rng).parse().unwrap());
                     }
                     _ => {}
                 }

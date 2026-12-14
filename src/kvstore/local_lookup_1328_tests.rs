@@ -36,12 +36,12 @@ const EXPECTED_1328: &[(&str, &str)] = &[
         "a_field_over_its_bound",
         r#"KvStoreLocalError("PushDrop token contains an oversized field")"#,
     ),
-    ("a_field_at_its_bound", r#"Ok"#),
+    ("a_field_at_its_bound", r"Ok"),
     (
         "the_payload_over_its_bound",
         r#"KvStoreLocalError("PushDrop token payload is too large")"#,
     ),
-    ("the_payload_at_its_bound", r#"Ok"#),
+    ("the_payload_at_its_bound", r"Ok"),
     (
         "a_field_pushed_long",
         r#"KvStoreLocalError("PushDrop token must use the canonical PushDrop envelope")"#,
@@ -62,5 +62,5 @@ const EXPECTED_1328: &[(&str, &str)] = &[
         "a_tag_05_key",
         r#"KvStoreLocalError("Unknown point format")"#,
     ),
-    ("many_opcodes", r#"ScriptResourceLimit"#),
+    ("many_opcodes", r"ScriptResourceLimit"),
 ];

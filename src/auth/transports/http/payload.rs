@@ -620,7 +620,7 @@ mod tests {
         for value in test_values {
             let encoded = write_varint(value);
             let (decoded, _bytes_read) = read_varint(&encoded).unwrap();
-            assert_eq!(decoded, value, "Varint roundtrip failed for {}", value);
+            assert_eq!(decoded, value, "Varint roundtrip failed for {value}");
         }
 
         // Test -1 (empty field convention)
@@ -794,6 +794,6 @@ mod tests {
 
         let payload = response.to_payload();
         let decoded = HttpResponse::from_payload(&payload).unwrap();
-        assert!(decoded.body.is_empty());
+        assert_eq!(decoded.body, [] as [u8; 0]);
     }
 }

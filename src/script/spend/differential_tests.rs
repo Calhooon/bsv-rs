@@ -38,7 +38,7 @@ fn same_result_refuses_every_differing_field() {
                 crate::script::ScriptResource::ElementSize,
                 1,
                 2,
-            ))
+            ));
         },
     ];
     for (n, edit) in edits.into_iter().enumerate() {

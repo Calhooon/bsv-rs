@@ -778,8 +778,8 @@ mod tests {
 
     #[test]
     fn a_wire_record_key_length_above_the_index_names_the_figure_1197() {
-        let mut reader = WireReader::new(&NINE_BYTE_TWO_POW_32);
-        let got = reader.read_wire_record("discovery public keyring", 1, |r| r.read_base64_value());
+        let mut r = WireReader::new(&NINE_BYTE_TWO_POW_32);
+        let got = r.read_wire_record("discovery public keyring", 1, WireReader::read_base64_value);
         assert_eq!(
             got.err(),
             Some(Error::WalletError(

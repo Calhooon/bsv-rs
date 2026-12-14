@@ -211,7 +211,7 @@ fn the_narrow_door_guard_flags_every_shape_of_a_caller_1650() {
         "pub fn {int_num}(&mut self) -> Result<usize> {{\n\
          pub fn {var_bytes}(&mut self) -> Result<&'a [u8]> {{\n    let len = self.{int_num}()?;\n"
     );
-    assert!(extra_lines_of_the_reader(&reader).is_empty());
+    assert_eq!(extra_lines_of_the_reader(&reader), [] as [String; 0]);
     let wrapped =
         format!("{reader}pub(crate) fn wide(&mut self) -> Result<usize> {{ self.{int_num}() }}\n");
     assert_eq!(extra_lines_of_the_reader(&wrapped).len(), 1);
@@ -537,7 +537,10 @@ fn the_conversion_guard_flags_every_shape_of_a_caller_1650() {
     }
     let in_tests =
         "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() { usize::try_from(1u64); }\n}\n";
-    assert!(hand_conversions("x.rs", in_tests, &mut Vec::new()).is_empty());
+    assert_eq!(
+        hand_conversions("x.rs", in_tests, &mut Vec::new()),
+        [] as [String; 0]
+    );
     let after_tests = format!("{in_tests}fn h() {{ usize::try_from(2u64); }}\n");
     assert_eq!(
         hand_conversions("x.rs", &after_tests, &mut Vec::new()).len(),
@@ -545,6 +548,9 @@ fn the_conversion_guard_flags_every_shape_of_a_caller_1650() {
     );
     let listed = "let n = usize::try_from(n_sigs)";
     let mut matched = Vec::new();
-    assert!(hand_conversions("script/spend/crypto.rs", listed, &mut matched).is_empty());
+    assert_eq!(
+        hand_conversions("script/spend/crypto.rs", listed, &mut matched),
+        [] as [String; 0]
+    );
     assert_eq!(matched.len(), 1);
 }

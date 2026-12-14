@@ -228,9 +228,8 @@ pub(super) mod iterative_equivalence_tests {
                     .get_source_txid()
                     .map_or_else(|_| "unknown".into(), |txid| txid.to_string());
                 return Err(crate::Error::TransactionError(format!(
-                    "Missing source transaction for input {} (txid: {}). \
-                     Set allow_partial=true to skip missing source transactions.",
-                    i, source_txid
+                    "Missing source transaction for input {i} (txid: {source_txid}). \
+                     Set allow_partial=true to skip missing source transactions."
                 )));
             }
         }
@@ -362,7 +361,7 @@ pub(super) mod iterative_equivalence_tests {
     }
 
     fn txids(beef: &Beef) -> Vec<String> {
-        beef.txs().iter().map(|t| t.id()).collect()
+        beef.txs().iter().map(BeefTx::id).collect()
     }
 
     fn sorted(v: Vec<Txid>) -> Vec<String> {

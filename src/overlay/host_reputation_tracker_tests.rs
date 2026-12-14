@@ -104,7 +104,7 @@ mod tests {
 
         let hosts = vec![
             "host1".to_string(),
-            "".to_string(), // Empty
+            String::new(), // Empty
             "host2".to_string(),
         ];
         let ranked = tracker.rank_hosts(&hosts);

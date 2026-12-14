@@ -276,18 +276,7 @@ fn binary_case(a: &Pair, b: &Pair, reach: &mut Reach, heavy: bool) {
         w("partial_cmp")
     );
     assert_eq!(a.new == b.new, a.old == b.old, "{}", w("eq"));
-    if !b.old.is_zero() {
-        let div = a.new.div(&b.new);
-        let old_div = a.old.div(&b.old);
-        same(&w("div"), &div, &old_div);
-        reach.note(&a.old, &b.old, &old_div);
-        same(&w("modulo"), &a.new.modulo(&b.new), &a.old.modulo(&b.old));
-        same(
-            &w("mod_floor"),
-            &a.new.mod_floor(&b.new),
-            &a.old.mod_floor(&b.old),
-        );
-    } else {
+    if b.old.is_zero() {
         assert_eq!(
             panic_of(|| a.new.div(&b.new)),
             panic_of(|| a.old.div(&b.old)),
@@ -305,6 +294,17 @@ fn binary_case(a: &Pair, b: &Pair, reach: &mut Reach, heavy: bool) {
             panic_of(|| a.old.mod_floor(&b.old)),
             "{}",
             w("mod_floor by zero")
+        );
+    } else {
+        let div = a.new.div(&b.new);
+        let old_div = a.old.div(&b.old);
+        same(&w("div"), &div, &old_div);
+        reach.note(&a.old, &b.old, &old_div);
+        same(&w("modulo"), &a.new.modulo(&b.new), &a.old.modulo(&b.old));
+        same(
+            &w("mod_floor"),
+            &a.new.mod_floor(&b.new),
+            &a.old.mod_floor(&b.old),
         );
     }
     if heavy {
@@ -668,7 +668,7 @@ fn widths_both_signs() -> Vec<BigNumber> {
         values.push(n.neg());
         values.push(n);
     }
-    values.sort_by(|a, b| a.compare(b));
+    values.sort();
     values.dedup();
     values
 }

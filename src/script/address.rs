@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn test_display_trait() {
         let addr = Address::new_from_string("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH").unwrap();
-        let displayed = format!("{}", addr);
+        let displayed = format!("{addr}");
         assert_eq!(displayed, "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH");
     }
 

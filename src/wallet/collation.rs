@@ -312,7 +312,7 @@ mod tests {
     }
 
     fn sorted(names: &[&str]) -> Vec<String> {
-        let mut v: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = names.iter().map(ToString::to_string).collect();
         v.sort_by(|a, b| reference_order(a, b));
         v
     }

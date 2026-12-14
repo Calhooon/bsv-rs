@@ -224,7 +224,7 @@ mod public {
 
         async fn resolve(r: &PublicAddressResolver) -> Result<Vec<SocketAddr>, BoxError> {
             let name = "pinned.invalid".parse::<Name>().expect("a name");
-            r.resolve(name).await.map(|iter| iter.collect())
+            r.resolve(name).await.map(Iterator::collect)
         }
 
         // src/outward_client.rs: the resolver refuses a private resolved address.

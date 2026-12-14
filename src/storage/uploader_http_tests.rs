@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! The uploader's HTTP paths against a local `wiremock` server (publish_file),
+//! The uploader's HTTP paths against a local `wiremock` server (`publish_file`),
 //! moved from `tests/storage_http_tests.rs` by #1066: `StorageUploader::new`
 //! refuses a storage URL that is not a public `https:` origin, as the
 //! reference's constructor does, so these tests build the uploader through
@@ -56,7 +56,7 @@ async fn test_uploader_publish_file_success() {
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 
     let upload_result = result.unwrap();
     assert!(
@@ -112,8 +112,7 @@ async fn test_uploader_publish_file_with_custom_retention() {
     let result = uploader.publish_file(&file, Some(1440)).await;
     assert!(
         result.is_ok(),
-        "Expected success with custom retention, got: {:?}",
-        result
+        "Expected success with custom retention, got: {result:?}"
     );
 }
 
@@ -158,8 +157,7 @@ async fn test_uploader_publish_file_with_required_headers() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_ok(),
-        "Expected success with required headers, got: {:?}",
-        result
+        "Expected success with required headers, got: {result:?}"
     );
 }
 
@@ -180,18 +178,13 @@ async fn test_uploader_publish_file_upload_info_400() {
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
     let result = uploader.publish_file(&file, None).await;
-    assert!(
-        result.is_err(),
-        "Expected failure for 400, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected failure for 400, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 400"),
-        "Error should mention HTTP 400, got: {}",
-        err_msg
+        "Error should mention HTTP 400, got: {err_msg}"
     );
 }
 
@@ -212,18 +205,13 @@ async fn test_uploader_publish_file_upload_info_401() {
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
     let result = uploader.publish_file(&file, None).await;
-    assert!(
-        result.is_err(),
-        "Expected failure for 401, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected failure for 401, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 401"),
-        "Error should mention HTTP 401, got: {}",
-        err_msg
+        "Error should mention HTTP 401, got: {err_msg}"
     );
 }
 
@@ -244,18 +232,13 @@ async fn test_uploader_publish_file_upload_info_413() {
     let file = UploadableFile::new(vec![0u8; 1024], "application/octet-stream");
 
     let result = uploader.publish_file(&file, None).await;
-    assert!(
-        result.is_err(),
-        "Expected failure for 413, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected failure for 413, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 413"),
-        "Error should mention HTTP 413, got: {}",
-        err_msg
+        "Error should mention HTTP 413, got: {err_msg}"
     );
 }
 
@@ -276,18 +259,13 @@ async fn test_uploader_publish_file_upload_info_500() {
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
     let result = uploader.publish_file(&file, None).await;
-    assert!(
-        result.is_err(),
-        "Expected failure for 500, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected failure for 500, got: {result:?}");
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("HTTP 500"),
-        "Error should mention HTTP 500, got: {}",
-        err_msg
+        "Error should mention HTTP 500, got: {err_msg}"
     );
 }
 
@@ -315,16 +293,14 @@ async fn test_uploader_publish_file_upload_info_error_status_in_json() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_err(),
-        "Expected failure for error status in JSON, got: {:?}",
-        result
+        "Expected failure for error status in JSON, got: {result:?}"
     );
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("Upload route returned an error"),
-        "Error should mention upload route error, got: {}",
-        err_msg
+        "Error should mention upload route error, got: {err_msg}"
     );
 }
 
@@ -362,16 +338,14 @@ async fn test_uploader_publish_file_put_step_500() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_err(),
-        "Expected failure for PUT step 500, got: {:?}",
-        result
+        "Expected failure for PUT step 500, got: {result:?}"
     );
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("File upload failed"),
-        "Error should mention file upload failure, got: {}",
-        err_msg
+        "Error should mention file upload failure, got: {err_msg}"
     );
 }
 
@@ -410,8 +384,7 @@ async fn test_uploader_publish_file_small_file() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_ok(),
-        "Expected success for small file, got: {:?}",
-        result
+        "Expected success for small file, got: {result:?}"
     );
 
     let upload_result = result.unwrap();
@@ -453,8 +426,7 @@ async fn test_uploader_publish_file_empty_content() {
     let result = uploader.publish_file(&file, None).await;
     assert!(
         result.is_ok(),
-        "Expected success for empty file, got: {:?}",
-        result
+        "Expected success for empty file, got: {result:?}"
     );
 
     // Verify the UHRP URL is the hash of empty content

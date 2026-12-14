@@ -201,7 +201,7 @@ mod tests {
                 "{bad:?}"
             );
             assert!(bad.parse::<Txid>().is_err());
-            assert!(txid != bad);
+            assert_ne!(txid, bad);
         }
     }
 

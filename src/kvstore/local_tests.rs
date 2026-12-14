@@ -25,13 +25,13 @@ use crate::wallet::{
 // Mock Wallet for Testing
 // =========================================================================
 
-/// Mock wallet for testing LocalKVStore.
-/// Matches Go SDK's TestWallet pattern.
+/// Mock wallet for testing `LocalKVStore`.
+/// Matches Go SDK's `TestWallet` pattern.
 #[derive(Debug)]
 pub(crate) struct MockWallet {
-    /// If true, list_outputs returns an error.
+    /// If true, `list_outputs` returns an error.
     list_outputs_error: AtomicBool,
-    /// If true, create_action returns an error.
+    /// If true, `create_action` returns an error.
     create_action_error: AtomicBool,
     /// Valid public key for testing.
     public_key_hex: String,
@@ -427,9 +427,9 @@ async fn test_set_success() {
 
     let result = store.set("key1", "value1", None).await;
     if let Err(ref e) = result {
-        eprintln!("Set failed with error: {:?}", e);
+        eprintln!("Set failed with error: {e:?}");
     }
-    assert!(result.is_ok(), "Set should succeed but got: {:?}", result);
+    assert!(result.is_ok(), "Set should succeed but got: {result:?}");
 }
 
 #[tokio::test]
@@ -468,7 +468,7 @@ async fn test_remove_not_found_returns_empty() {
 
     let result = store.remove("nonexistent_key", None).await;
     assert!(result.is_ok());
-    assert!(result.unwrap().is_empty());
+    assert_eq!(result.unwrap(), [] as [Txid; 0]);
 }
 
 // =========================================================================
@@ -506,12 +506,12 @@ async fn test_local_batch_set_and_get() {
     // Batch set multiple values
     let entries = vec![("key1", "value1"), ("key2", "value2"), ("key3", "value3")];
     let result = store.batch_set(&entries).await;
-    assert!(result.is_ok(), "batch_set should succeed: {:?}", result);
+    assert!(result.is_ok(), "batch_set should succeed: {result:?}");
 
     // Batch get them back - MockWallet returns empty outputs so all will be None
     let keys = vec!["key1", "key2", "key3"];
     let result = store.batch_get(&keys).await;
-    assert!(result.is_ok(), "batch_get should succeed: {:?}", result);
+    assert!(result.is_ok(), "batch_get should succeed: {result:?}");
 
     let values = result.unwrap();
     assert_eq!(values.len(), 3);
@@ -533,7 +533,7 @@ async fn test_local_batch_remove() {
 
     let keys = vec!["key1", "key2"];
     let result = store.batch_remove(&keys).await;
-    assert!(result.is_ok(), "batch_remove should succeed: {:?}", result);
+    assert!(result.is_ok(), "batch_remove should succeed: {result:?}");
 }
 
 #[tokio::test]
@@ -566,7 +566,7 @@ async fn test_local_batch_empty() {
     let empty_get: Vec<&str> = vec![];
     let result = store.batch_get(&empty_get).await;
     assert!(result.is_ok());
-    assert!(result.unwrap().is_empty());
+    assert_eq!(result.unwrap(), [] as [Option<String>; 0]);
 
     let empty_set: Vec<(&str, &str)> = vec![];
     let result = store.batch_set(&empty_set).await;
@@ -698,7 +698,7 @@ async fn test_set_with_ttl_success() {
 
     let opts = KVStoreSetOptions::new().with_ttl(std::time::Duration::from_secs(3600));
     let result = store.set("ttl_key", "ttl_value", Some(opts)).await;
-    assert!(result.is_ok(), "Set with TTL should succeed: {:?}", result);
+    assert!(result.is_ok(), "Set with TTL should succeed: {result:?}");
 }
 
 #[test]
@@ -723,7 +723,7 @@ fn test_ttl_future_expiration() {
         .unwrap()
         .as_secs()
         + 999_999;
-    let envelope = format!(r#"{{"v":"future","e":{}}}"#, future_ts);
+    let envelope = format!(r#"{{"v":"future","e":{future_ts}}}"#);
     let (decoded, is_expired) = decode_value_with_ttl(&envelope);
     assert_eq!(decoded, "future");
     assert!(!is_expired, "Future expiration should not be expired");

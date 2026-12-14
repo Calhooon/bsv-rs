@@ -100,7 +100,7 @@ fn assert_equivalent(bytes: &[u8]) {
     );
 }
 
-/// A deterministic SplitMix64, so the generated corpus is reproducible and the
+/// A deterministic `SplitMix64`, so the generated corpus is reproducible and the
 /// test is hermetic (no rng crate, no files, no clock).
 struct SplitMix64(u64);
 
@@ -229,7 +229,7 @@ fn pushdata_headers_at_every_truncation_offset_agree() {
             }
             // The header cut short at every offset (no data yet).
             for cut in 0..=header {
-                assert_equivalent(&full[..1 + cut]);
+                assert_equivalent(&full[..=cut]);
             }
             // The data present from none up to a little past the declared count
             // (capped so the test stays small for the large declarations).
@@ -527,7 +527,7 @@ fn each_conditional_moves_the_depth_by_its_rule_601() {
 #[test]
 fn the_lexical_depth_counts_past_the_32_bit_boundary_1636() {
     use crate::script::op::OP_IF;
-    assert_eq!(count_from(&[OP_IF, OP_IF], 0, i32::MAX as _), 2);
+    assert_eq!(count_from(&[OP_IF, OP_IF], 0, i32::MAX.into()), 2);
 }
 
 #[test]

@@ -169,7 +169,7 @@ fn the_parsers_door_reads_the_bound_and_fails_the_discovery_over_it_907() {
         ) {
             ("repeat_at_bound" | "raw_repeat_at_bound", Ok(None)) => {}
             ("repeat_over_bound" | "raw_repeat_over_bound", Err(Error::IdentityError(words))) => {
-                assert_eq!(words, "Transaction evidence: limit")
+                assert_eq!(words, "Transaction evidence: limit");
             }
             (_, other) => panic!("{name}: an index past the outputs: {other:?}"),
         }
@@ -214,7 +214,7 @@ fn a_raw_entry_written_twice_counts_twice_toward_the_transactions_bound_907() {
 
 /// The identity evidence read takes the configured parse budget (bsv-rs#1390):
 /// a disproportionate evidence BEEF (one transaction with many empty outputs,
-/// within CANDIDATE_BYTES) is read under an unbounded budget and declined
+/// within `CANDIDATE_BYTES`) is read under an unbounded budget and declined
 /// under a budget below its per-element overhead. The decline is its own
 /// answer: `parse_evidence` returns `Code::Decline`, and the parsers' door
 /// `admit` answers `Error::BeefResourceLimit`, never the reference's

@@ -606,7 +606,7 @@ mod tests {
         let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
         let beef_tx = BeefTx::from_tx(tx, Some(0));
         // With a proof, input_txids should be empty
-        assert!(beef_tx.input_txids.is_empty());
+        assert_eq!(beef_tx.input_txids, [] as [Txid; 0]);
     }
 
     /// Through 0.8.3 the reader computed an unproven entry's input txids
@@ -737,7 +737,7 @@ mod tests {
             assert_eq!(entry.txid(), named);
             assert_eq!(entry.id(), TEST_TX_ID);
             assert_eq!(entry.txid(), TEST_TX_ID.to_uppercase(), "either case");
-            assert!(entry.txid() != other);
+            assert_ne!(entry.txid(), other);
         }
     }
 

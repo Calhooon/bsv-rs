@@ -1,4 +1,4 @@
-//! ProtoWallet cryptographic and linkage regression tests.
+//! `ProtoWallet` cryptographic and linkage regression tests.
 #![cfg(test)]
 
 use super::*;
@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn test_proto_wallet_creation() {
     let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-    assert!(!wallet.identity_key_hex().is_empty());
+    assert_ne!(wallet.identity_key_hex(), "");
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn test_reveal_specific_key_linkage() {
         wallet.identity_key_hex()
     );
     assert_eq!(result.proof_type, 0);
-    assert!(!result.linkage.encrypted_linkage.is_empty());
+    assert_ne!(result.linkage.encrypted_linkage, [] as [u8; 0]);
 }
 
 #[test]
@@ -257,9 +257,9 @@ fn test_reveal_counterparty_key_linkage() {
     assert_eq!(result.linkage.prover.to_hex(), wallet.identity_key_hex());
     assert_eq!(result.linkage.verifier.to_hex(), verifier.to_hex());
     assert_eq!(result.linkage.counterparty.to_hex(), counterparty.to_hex());
-    assert!(!result.revelation_time.is_empty());
-    assert!(!result.linkage.encrypted_linkage.is_empty());
-    assert!(!result.linkage.encrypted_linkage_proof.is_empty());
+    assert_ne!(result.revelation_time, "");
+    assert_ne!(result.linkage.encrypted_linkage, [] as [u8; 0]);
+    assert_ne!(result.linkage.encrypted_linkage_proof, [] as [u8; 0]);
 
     verify_counterparty_proof(&wallet, &counterparty, verifier_key, result);
 }
@@ -358,7 +358,7 @@ fn test_two_party_encryption() {
 fn test_iso_timestamp() {
     let timestamp = get_iso_timestamp();
     // Should be in format "YYYY-MM-DDTHH:MM:SS.mmmZ"
-    assert!(timestamp.len() == 24, "Timestamp: {}", timestamp);
+    assert!(timestamp.len() == 24, "Timestamp: {timestamp}");
     assert!(timestamp.ends_with('Z'));
     assert!(timestamp.contains('T'));
 }

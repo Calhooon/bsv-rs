@@ -78,7 +78,7 @@ fn decode_before_reads_a_two_chunk_token_pushdrop_ts_73_97() {
     assert_eq!(script.chunks().len(), 2);
     let decoded = PushDrop::decode_before(&script).unwrap();
     assert_eq!(decoded.locking_public_key, key);
-    assert!(decoded.fields.is_empty());
+    assert_eq!(decoded.fields, [] as [Vec<u8>; 0]);
 }
 
 /// `parser_words_489` `token_empty`: `PushDrop.decode` of an empty script

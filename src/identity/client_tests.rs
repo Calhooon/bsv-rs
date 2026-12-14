@@ -103,11 +103,11 @@ async fn test_publicly_reveal_attributes_validation() {
     // Certificate with empty fields should be rejected
     let empty_cert = WalletCertificate {
         certificate_type: "test".to_string(),
-        subject: "".to_string(),
+        subject: String::new(),
         serial_number: "123".to_string(),
-        certifier: "".to_string(),
-        revocation_outpoint: "".to_string(),
-        signature: "".to_string(),
+        certifier: String::new(),
+        revocation_outpoint: String::new(),
+        signature: String::new(),
         fields: SeededIndexMap::default(),
     };
 
@@ -124,8 +124,8 @@ async fn test_publicly_reveal_attributes_validation() {
         subject: "subject".to_string(),
         serial_number: "123".to_string(),
         certifier: "certifier".to_string(),
-        revocation_outpoint: "".to_string(),
-        signature: "".to_string(),
+        revocation_outpoint: String::new(),
+        signature: String::new(),
         fields,
     };
 
@@ -312,8 +312,7 @@ fn test_known_certificate_type_roundtrip() {
         assert_eq!(
             parsed,
             Some(*cert_type),
-            "Roundtrip failed for {:?}",
-            cert_type
+            "Roundtrip failed for {cert_type:?}"
         );
     }
 }
@@ -383,7 +382,7 @@ fn test_displayable_identity_unknown() {
         identity.badge_click_url,
         DefaultIdentityValues::BADGE_CLICK_URL
     );
-    assert!(identity.identity_key.is_empty());
+    assert_eq!(identity.identity_key, "");
 }
 
 // =========================================================================

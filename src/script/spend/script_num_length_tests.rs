@@ -14,7 +14,7 @@ fn push_num(lock: &mut Vec<u8>, n: u64) {
     lock.extend_from_slice(&bytes);
 }
 
-/// `OP_1 <n> OP_NUM2BIN OP_1ADD OP_DROP OP_1`: OP_1ADD reads an n-byte
+/// `OP_1 <n> OP_NUM2BIN OP_1ADD OP_DROP OP_1`: `OP_1ADD` reads an n-byte
 /// number (the value 1, padded).
 fn read_n_bytes(n: u64) -> Vec<u8> {
     let mut lock = vec![OP_1];
@@ -34,7 +34,7 @@ fn square_of_n_plus_one_bytes(n: u64) -> Vec<u8> {
     lock
 }
 
-/// `OP_1 <n> OP_NUM2BIN <0x40> OP_CAT OP_BIN2NUM OP_DROP OP_1`: OP_BIN2NUM's
+/// `OP_1 <n> OP_NUM2BIN <0x40> OP_CAT OP_BIN2NUM OP_DROP OP_1`: `OP_BIN2NUM`'s
 /// result is (n + 1) bytes long and minimal.
 fn bin2num_of_n_plus_one_bytes(n: u64) -> Vec<u8> {
     let mut lock = vec![OP_1];

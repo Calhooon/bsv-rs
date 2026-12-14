@@ -58,7 +58,7 @@ fn test_simple_stack_script() {
     });
 
     let result = spend.validate();
-    assert!(result.is_ok(), "Expected valid spend, got {:?}", result);
+    assert!(result.is_ok(), "Expected valid spend, got {result:?}");
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn test_if_else_endif() {
     });
 
     let result = spend.validate();
-    assert!(result.is_ok(), "Expected valid spend, got {:?}", result);
+    assert!(result.is_ok(), "Expected valid spend, got {result:?}");
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn test_hash_operations() {
     });
 
     let result = spend.validate();
-    assert!(result.is_ok(), "Expected valid spend, got {:?}", result);
+    assert!(result.is_ok(), "Expected valid spend, got {result:?}");
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn an_error_snapshot_copies_the_stack() {
         stack::snapshot(&[vec![1], vec![2, 3]]),
         vec![vec![1], vec![2, 3]]
     );
-    assert!(stack::snapshot(&[]).is_empty());
+    assert_eq!(stack::snapshot(&[]), [] as [Vec<u8>; 0]);
 }
 
 /// A spend of `locking` (raw bytes) by an empty unlocking script at `version`.
@@ -435,7 +435,7 @@ fn from_alt_stack_returns_the_element_moved_there_and_removes_it_705() {
         "OP_FROMALTSTACK requires at least one item to be on the alt stack."
     );
     assert_eq!(error.stack, vec![vec![2u8]]);
-    assert!(error.alt_stack.is_empty());
+    assert_eq!(error.alt_stack, [] as [Vec<u8>; 0]);
     assert_eq!(error.alt_stack_mem, 0);
 }
 

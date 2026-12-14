@@ -628,7 +628,7 @@ mod tests {
     #[test]
     fn test_resolver_creation() {
         let resolver = LookupResolver::default();
-        assert!(!resolver.slap_trackers.is_empty());
+        assert_ne!(resolver.slap_trackers, [] as [String; 0]);
     }
 
     #[test]

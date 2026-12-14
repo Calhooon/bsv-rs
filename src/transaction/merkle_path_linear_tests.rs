@@ -153,8 +153,7 @@ mod linear_root_equivalence_tests {
         // Can't compute at level 0
         if height == 0 {
             return Err(crate::Error::MerklePathError(format!(
-                "Missing hash at height 0, offset {}",
-                offset
+                "Missing hash at height 0, offset {offset}"
             )));
         }
 
@@ -168,8 +167,7 @@ mod linear_root_equivalence_tests {
         // disagree.
         let Some(left) = legacy_find_or_compute_leaf(mp, h, l)?.hash() else {
             return Err(crate::Error::MerklePathError(format!(
-                "Missing hash at height {}, offset {}",
-                h, l
+                "Missing hash at height {h}, offset {l}"
             )));
         };
 
@@ -247,7 +245,7 @@ mod linear_root_equivalence_tests {
         let mut chosen: Vec<u64> = (0..n as u64).collect();
         chosen.shuffle(rng);
         chosen.truncate(count.min(n).max(1));
-        chosen.sort();
+        chosen.sort_unstable();
 
         let mut path = vec![Vec::new(); height];
         if flat {
@@ -262,7 +260,7 @@ mod linear_root_equivalence_tests {
             if h < block_height {
                 let width = levels[h].len() as u64;
                 let mut offsets: Vec<u64> = nodes.iter().flat_map(|o| [*o, o ^ 1]).collect();
-                offsets.sort();
+                offsets.sort_unstable();
                 offsets.dedup();
                 for o in offsets {
                     let is_node = nodes.contains(&o);
@@ -387,7 +385,7 @@ mod linear_root_equivalence_tests {
             }
         }
         if rng.random_bool(0.5) {
-            for level in path.iter_mut() {
+            for level in &mut path {
                 level.shuffle(rng);
             }
         }
@@ -395,7 +393,7 @@ mod linear_root_equivalence_tests {
     }
 
     fn outcome(result: &Result<MerklePath>) -> std::result::Result<(), String> {
-        result.as_ref().map(|_| ()).map_err(|e| format!("{:?}", e))
+        result.as_ref().map(|_| ()).map_err(|e| format!("{e:?}"))
     }
 
     fn roots(
@@ -489,7 +487,7 @@ mod linear_root_equivalence_tests {
                 block_height: 800_000,
                 path,
             };
-            let new = roots(&mp, |mp, txid| mp.compute_root(txid));
+            let new = roots(&mp, MerklePath::compute_root);
             let old = roots(&mp, |mp, txid| {
                 expected_after_lone_leaf_ruling(&mp.path, legacy_compute_root(mp, txid))
             });
@@ -531,7 +529,7 @@ mod linear_root_equivalence_tests {
                 let _ = reader.read_var_int()?;
                 let height = reader.read_u8()? as usize;
                 let mut path = vec![Vec::new(); height];
-                for level in path.iter_mut() {
+                for level in &mut path {
                     for _ in 0..reader.read_count()? {
                         let offset = reader.read_var_int()?;
                         let flags = reader.read_u8()?;
@@ -559,7 +557,7 @@ mod linear_root_equivalence_tests {
             match (&new, &old) {
                 (Ok(new), Ok(old)) => {
                     assert_eq!(
-                        roots(new, |mp, t| mp.compute_root(t)),
+                        roots(new, MerklePath::compute_root),
                         roots(old, legacy_compute_root)
                     );
                     assert_eq!(

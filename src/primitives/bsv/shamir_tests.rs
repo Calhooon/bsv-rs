@@ -43,8 +43,7 @@ fn test_split_recover_different_subsets() {
         assert_eq!(
             key.to_bytes(),
             recovered.to_bytes(),
-            "Failed for indices {:?}",
-            indices
+            "Failed for indices {indices:?}"
         );
     }
 }
@@ -426,8 +425,7 @@ fn test_different_recovery_subsets() {
         assert_eq!(
             key.to_bytes(),
             recovered.to_bytes(),
-            "Recovery failed for subset {:?}",
-            subset_indices
+            "Recovery failed for subset {subset_indices:?}"
         );
     }
 }
@@ -511,9 +509,7 @@ fn test_different_thresholds_and_shares() {
         assert_eq!(
             key.to_bytes(),
             recovered.to_bytes(),
-            "Failed for threshold={}, total={}",
-            threshold,
-            total
+            "Failed for threshold={threshold}, total={total}"
         );
     }
 }
@@ -553,8 +549,7 @@ fn test_recovery_with_wrong_shares_fails_integrity() {
     // Should fail with integrity check error (or invalid private key)
     assert!(
         matches!(result, Err(Error::CryptoError(_))),
-        "Expected CryptoError when mixing shares from different keys, got {:?}",
-        result
+        "Expected CryptoError when mixing shares from different keys, got {result:?}"
     );
 }
 

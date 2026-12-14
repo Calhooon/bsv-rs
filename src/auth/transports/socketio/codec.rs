@@ -519,15 +519,15 @@ mod tests {
 
     #[test]
     fn engineio_ping_pong_no_payload() {
-        assert_eq!(EngineIoPacket::Ping("".into()).encode(), "2");
-        assert_eq!(EngineIoPacket::Pong("".into()).encode(), "3");
+        assert_eq!(EngineIoPacket::Ping(String::new()).encode(), "2");
+        assert_eq!(EngineIoPacket::Pong(String::new()).encode(), "3");
         assert_eq!(
             EngineIoPacket::decode("2").unwrap(),
-            EngineIoPacket::Ping("".into())
+            EngineIoPacket::Ping(String::new())
         );
         assert_eq!(
             EngineIoPacket::decode("3").unwrap(),
-            EngineIoPacket::Pong("".into())
+            EngineIoPacket::Pong(String::new())
         );
     }
 
@@ -600,7 +600,7 @@ mod tests {
 
     #[test]
     fn polling_batch_empty_string_yields_empty_vec() {
-        assert!(decode_polling_batch("").unwrap().is_empty());
+        assert_eq!(decode_polling_batch("").unwrap(), [] as [EngineIoPacket; 0]);
     }
 
     // ---------- Socket.IO ----------

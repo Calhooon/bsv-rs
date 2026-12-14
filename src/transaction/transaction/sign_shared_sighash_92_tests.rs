@@ -346,9 +346,7 @@ fn a_template_that_signs_another_transaction_leaves_the_outer_midstates_lent_92(
     let outer_raw = outer.to_binary();
     assert_ne!(outer_raw.len(), 0);
     for (index, input) in outer.inputs_mut().iter_mut().enumerate() {
-        input.unlocking_script_template = Some(Box::new(if index != 1 {
-            p2pkh(&key)
-        } else {
+        input.unlocking_script_template = Some(Box::new(if index == 1 {
             let key = key.clone();
             let lock = lock.clone();
             let inner_unsigned = inner_unsigned.clone();
@@ -397,6 +395,8 @@ fn a_template_that_signs_another_transaction_leaves_the_outer_midstates_lent_92(
                 },
                 || 108,
             )
+        } else {
+            p2pkh(&key)
         }));
     }
     futures::executor::block_on(outer.sign()).unwrap();

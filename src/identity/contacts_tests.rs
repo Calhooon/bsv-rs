@@ -5,10 +5,10 @@ use super::*;
 use crate::transaction::{TransactionInput, TransactionOutput};
 use crate::wallet::*;
 
-/// A ProtoWallet that holds no contact and answers a create: listOutputs an
+/// A `ProtoWallet` that holds no contact and answers a create: listOutputs an
 /// empty listing, createAction without inputs its finished transaction.
 /// Since #904 the manager returns a wallet's failure, so these tests, which
-/// leaned on the ProtoWallet's refused listOutputs and createAction being
+/// leaned on the `ProtoWallet`'s refused listOutputs and createAction being
 /// swallowed, run over a wallet that answers them.
 #[derive(Clone)]
 struct Answering(ProtoWallet);
@@ -79,7 +79,7 @@ forward! {
     (get_version, GetVersionResult)
 }
 
-/// The answering wallet of a fresh ProtoWallet.
+/// The answering wallet of a fresh `ProtoWallet`.
 fn answering() -> Answering {
     Answering(ProtoWallet::new(None))
 }

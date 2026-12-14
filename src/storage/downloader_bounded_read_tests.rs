@@ -157,7 +157,7 @@ async fn a_download_of_exactly_the_bound_is_read_1179() {
 fn the_cap_setter_refuses_zero_1179() {
     match StorageDownloader::default().with_max_download_bytes(0) {
         Err(Error::OverlayError(m)) => {
-            assert!(m.contains("positive safe integer"), "got: {m}")
+            assert!(m.contains("positive safe integer"), "got: {m}");
         }
         other => panic!("a zero cap must be refused, got {:?}", other.map(|_| ())),
     }
@@ -175,7 +175,7 @@ fn the_cap_setter_refuses_an_unsafe_integer_1179() {
     match StorageDownloader::default().with_max_download_bytes(MAX_SAFE_DOWNLOAD_BYTES as usize + 1)
     {
         Err(Error::OverlayError(m)) => {
-            assert!(m.contains("positive safe integer"), "got: {m}")
+            assert!(m.contains("positive safe integer"), "got: {m}");
         }
         other => panic!(
             "a cap above the safe-integer bound must be refused, got {:?}",

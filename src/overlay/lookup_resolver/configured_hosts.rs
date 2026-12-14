@@ -111,7 +111,7 @@ mod tests {
             let trackers: Vec<String> = preset
                 .slap_trackers()
                 .iter()
-                .map(|s| s.to_string())
+                .map(ToString::to_string)
                 .collect();
             assert_eq!(
                 configured_hosts(&trackers, "SLAP trackers", preset.allow_http()),
