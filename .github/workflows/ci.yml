@@ -71,9 +71,9 @@ permissions:
 # the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
 # base commit, and `dependents` as on a push to main; a group whose own diff (every pull request
 # queued in it) is docs only by the rule a pull request is read by takes a docs-only pull
-# request's exit in each planned job instead (`affected_tests.py plan --group`). Beside the set,
-# a pull request and a group run two checks no protection requires yet, each on what the change
-# reaches: `tests (32-bit, affected)` and `fuzz corpus replay` (`BESIDE_THE_SET`); a push to
+# request's exit in each planned job instead (`affected_tests.py plan --group`). Two of the
+# set's contexts judge what the change reaches on a pull request and a group:
+# `tests (32-bit, affected)` and `fuzz corpus replay` (`REQUIRED_ON_MAIN`); a push to
 # main and the scheduled run on main run both whole and save their caches. A dispatch (the nightly's, one by hand) and a
 # tag's call from release.yml add the five other test cells and run `dependents` on
 # main. Every job that judges something other than the commit is in a workflow of its own,

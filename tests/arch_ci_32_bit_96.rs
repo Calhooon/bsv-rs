@@ -15,7 +15,8 @@
 //!   under nextest the targets the Test Suite's plan reaches under `full`, a third each, on a
 //!   pull request, a group of the merge queue, a push to `main` and the scheduled run on `main`,
 //!   reading the same table; their one context `tests (32-bit, affected)` is red unless every
-//!   shard passed, and no 32-bit run is a required check.
+//!   shard passed and is a required check of `main` (`REQUIRED_ON_MAIN`), while the whole run
+//!   of `features.yml` is none.
 //!
 //! Built for a 32-bit target, this file also holds that its `usize` is 32 bits wide.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -364,15 +365,44 @@ fn ci_32_bit_refusals(ci: &str) -> Vec<String> {
     errors
 }
 
+/// Whether the required set's list (`REQUIRED_ON_MAIN`, read from its file's text) names the one
+/// context of the affected 32-bit run.
+fn required_names_the_affected_run(required: &str) -> Result<(), &'static str> {
+    let list = required
+        .split_once("const REQUIRED_ON_MAIN: &[&str] = &[")
+        .and_then(|(_, rest)| rest.split_once("];"))
+        .map(|(list, _)| list)
+        .ok_or("no REQUIRED_ON_MAIN")?;
+    if list.contains("    \"tests (32-bit, affected)\",\n") {
+        Ok(())
+    } else {
+        Err("REQUIRED_ON_MAIN does not name `tests (32-bit, affected)`")
+    }
+}
+
 #[test]
-fn the_32_bit_run_is_no_required_check_96() {
-    // ci.yml's required set holds no 32-bit run; it joins it only after it has been green on
-    // the line, by a change that edits this test with it. Beside the set, a pull request and a
-    // group of the merge queue run the tests their change reaches on the target, and a push to
-    // main and the scheduled run run them whole (the jobs `tests-32-bit-shards` and
-    // `tests-32-bit-affected`, rows of `BESIDE_THE_SET` and `PUSH_SEEDS` in
-    // tests/arch_ci_pr_runs_the_required_set.rs, which refuses each as a required context)
+fn the_affected_32_bit_run_is_a_required_check_and_the_whole_run_is_not_96() {
+    // ci.yml's required set holds the 32-bit run of the tests a change reaches since it was
+    // green on the line: a pull request and a group of the merge queue run them on the target,
+    // and a push to main and the scheduled run run them whole (the job `tests-32-bit-affected`
+    // reports the one context, `tests (32-bit, affected)`, an entry of `REQUIRED_ON_MAIN` in
+    // tests/arch_ci_pr_runs_the_required_set.rs, and reads the shards of `tests-32-bit-shards`,
+    // a row of its `BESIDE_THE_SET` and `PUSH_SEEDS`)
     assert_eq!(ci_32_bit_refusals(&ci()), Vec::<String>::new());
+    let required = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/arch_ci_pr_runs_the_required_set.rs"),
+    )
+    .expect("the required set's test");
+    assert_eq!(required_names_the_affected_run(&required), Ok(()));
+    assert_eq!(
+        required_names_the_affected_run(&required.replacen(
+            "    \"tests (32-bit, affected)\",\n",
+            "",
+            1
+        )),
+        Err("REQUIRED_ON_MAIN does not name `tests (32-bit, affected)`")
+    );
+    // The whole suite on the target is features.yml's, no required check:
     // It runs where features.yml runs: on a dispatch and when a tag's run calls it.
     let features = features();
     assert_eq!(triggers(&features), ["workflow_dispatch", "workflow_call"]);
