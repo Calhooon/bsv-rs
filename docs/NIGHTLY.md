@@ -1297,11 +1297,11 @@ the gate paths (every file of the script, BEEF and Merkle surfaces: `src/script/
 #907 line 4, its other files at the default 80 since #705) the measured value is
 the floor, never lowered,
 raised by a landing that raises the score. The floors live in the ratchet's
-record, the tree file `docs/ratchets/tree.json`'s `mutation_floors` member (`{"percent": N,
+one record, `docs/ratchets/tree.json`'s `mutation_floors` member (`{"percent": N,
 "issue": URL}` per file), which the score job reads from the measured commit
 (`nightly_mutants.py report --floors docs/ratchets/tree.json`, the default; the
 workflow's former `MUTATION_FLOORS` string is gone) and which
-`tools/ratchet/run --check --against <base>` refuses to lower or remove
+`tools/ratchet/run --check --base <base>` refuses to lower or remove
 ([RATCHETS.md](RATCHETS.md)). A gate-path file carries no entry (the report
 refuses one); a file elsewhere at or above 80 carries none until a raise needs
 one. A floor under 80 names its improvement issue. Partial samples cannot
@@ -1490,7 +1490,7 @@ days. Its shape:
 took from the record, whose `run_id` and `commit` name the run that measured
 it. A run whose evidence is incomplete (a missing shard, a failed baseline)
 writes no record; a run whose floors fail writes one (the figures are
-measured). The ratchet's tree file keeps the floors: they stay in `docs/ratchets/tree.json`.
+measured). The floors stay in `docs/ratchets/tree.json`, the ratchet's one record.
 
 **The scoreboard.** `report --plan` judges the night's files against their
 floors as before and lists every carried figure with its provenance

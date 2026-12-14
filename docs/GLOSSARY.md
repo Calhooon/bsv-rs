@@ -67,8 +67,8 @@ commit that says why. A pin also means a fixed version or commit of another repo
 corpus's `ts-stack` commit, `tests/sibling/PIN`).
 
 **Ratchet.** A counter of the code that may fall but not rise: lines over a file's limit, lint
-allowances, duplicated code. `tools/ratchet/run --check` measures the tree against the record
-under `docs/ratchets/`; `docs/RATCHETS.md` lists each counter.
+allowances, duplicated code. `tools/ratchet/run --check --base BASE` measures the tree and its
+base and refuses a total that rises; no file holds a count. `docs/RATCHETS.md` lists each counter.
 
 **Red before.** Every fix lands with a test that failed on the code before the fix (the test is
 red there, green after). The proof is a run of the new test on a copy of the tree with the fix

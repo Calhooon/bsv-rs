@@ -1,153 +1,282 @@
-//! `run_in`, the whole run but the build, over a planted tree in each mode: the hard limits are
-//! judged by the run itself, so a site of any of them fails `--check` though the record holds it,
-//! and refuses `--record` before a file is written.
+//! `run_in`, the whole run but the build, over planted measurements: `--check --base` refuses
+//! every total that rises against the base's own measurement, a count moved between modules
+//! only when the total rises, a hard limit's site whatever the base holds, and a floor lowered
+//! or removed; a fall passes and is printed. No record is read or written.
 
 use crate::details::{Details, Diagnostic};
-use crate::model::HARD_LIMITS;
-use crate::record::{self, Record};
-use crate::{run_in, Arguments, Mode, Result};
+use crate::floors::Floors;
+use crate::model::{Metrics, MutationFloor, HARD_LIMITS};
+use crate::record::Record;
+use crate::{run_in, Arguments, Mode, Result, Side};
 use std::path::Path;
 
-/// The measurement of a tree with one site of the hard limit `plant` (none for `None`): a file
-/// of 801 lines measured by the source counters, or a compiler site filed as the compiler's
-/// measurement files it.
-fn planted(plant: Option<&str>) -> Result<(Record, Details)> {
-    let fixture = crate::test_support::fixture()?;
-    let src = fixture.path.join("src");
-    let lines = if plant == Some("files_over_800") {
-        801
-    } else {
-        800
-    };
-    std::fs::write(src.join("lib.rs"), "mod util;\n")?;
-    std::fs::create_dir(src.join("util"))?;
-    std::fs::write(src.join("util/mod.rs"), "mod planted;\n")?;
-    std::fs::write(src.join("util/planted.rs"), "// line\n".repeat(lines))?;
-    let mut details = Details::default();
-    let mut record = crate::source::measure_with_details(&fixture.path, &mut details)?;
-    let site = |lint: &str| Diagnostic {
+/// The seven counters' slots of `metrics`, in the order `Metrics::counters` names them.
+fn slot(metrics: &mut Metrics, index: usize) -> &mut usize {
+    match index {
+        0 => &mut metrics.files_over_800,
+        1 => &mut metrics.unwrap_expect,
+        2 => &mut metrics.functions_over_60,
+        3 => &mut metrics.cognitive_complexity_over_25,
+        4 => &mut metrics.missing_docs,
+        5 => &mut metrics.duplicate_windows_40,
+        _ => &mut metrics.pedantic_warnings,
+    }
+}
+
+/// The modules `auth` and `wallet`, each counter at 10 in each (the hard limits at 0), then
+/// `edit` applied; and the details that agree with it, a site per count.
+fn measured(edit: impl FnOnce(&mut Record)) -> (Record, Details) {
+    let mut record = Record::default();
+    for module in ["auth", "wallet"] {
+        let metrics = &mut record.module(module).metrics;
+        for index in 0..7 {
+            *slot(metrics, index) = 10;
+        }
+        metrics.files_over_800 = 0;
+        metrics.cognitive_complexity_over_25 = 0;
+        metrics.missing_docs = 0;
+    }
+    edit(&mut record);
+    let totals = record.totals().metrics;
+    let site = |lint: &str, line: usize| Diagnostic {
         lint: lint.into(),
-        file: "src/util/planted.rs".into(),
-        line: 1,
+        file: "src/auth/planted.rs".into(),
+        line,
         column: 1,
         message: "planted".into(),
     };
-    let metrics = &mut record.module("util").metrics;
-    match plant {
-        Some("cognitive_complexity_over_25") => {
-            metrics.cognitive_complexity_over_25 += 1;
-            details
-                .cognitive_complexity_over_25
-                .push(site("clippy::cognitive_complexity"));
-        }
-        Some("missing_docs") => {
-            metrics.missing_docs += 1;
-            details.missing_docs.push(site("missing_docs"));
-        }
-        _ => {}
-    }
-    assert!(details.disagreements(&record.totals().metrics).is_empty());
-    Ok((record, details))
-}
-
-/// `run_in` in `mode` over a checkout at a new folder whose record under `docs/ratchets/` is
-/// `held` (none for `None`), measuring `plant`'s tree: the run's verdict and the files the
-/// record's folder holds after it.
-fn run(mode: Mode, held: Option<&Record>, plant: Option<&str>) -> Result<(bool, Vec<String>)> {
-    let root = crate::test_support::folder("ratchet-run")?;
-    let dir = root.join(record::DIR);
-    std::fs::create_dir_all(&dir)?;
-    if let Some(held) = held {
-        held.write(&dir)?;
-    }
-    let before = files(&dir)?;
-    let arguments = Arguments {
-        mode,
-        revision: None,
-        against: None,
-        details: None,
-        // A recording of the working tree's sources: the folder is no Git checkout.
-        uncommitted: mode == Mode::Record,
+    let sites = |lint: &str, count: usize| (1..=count).map(|line| site(lint, line)).collect();
+    let details = Details {
+        cognitive_complexity_over_25: sites(
+            "clippy::cognitive_complexity",
+            totals.cognitive_complexity_over_25,
+        ),
+        missing_docs: sites("missing_docs", totals.missing_docs),
+        files_over_800: (0..totals.files_over_800)
+            .map(|index| crate::model::LargeFile {
+                path: format!("src/auth/big{index}.rs"),
+                lines: 801,
+            })
+            .collect(),
+        ..Details::default()
     };
-    let passed = run_in(arguments, &root, &root, |measured_root: &Path, revision| {
-        assert_eq!((measured_root, revision), (root.as_path(), None));
-        planted(plant)
-    })?;
-    let after = files(&dir)?;
-    std::fs::remove_dir_all(&root)?;
-    if held.is_some() || !passed {
-        assert_eq!(after, before, "the record's files moved");
-    }
-    Ok((passed, after))
+    (record, details)
 }
 
-/// Every file under `dir`, by its path from it, each with its text.
-fn files(dir: &Path) -> Result<Vec<String>> {
-    let mut found = Vec::new();
-    let mut folders = vec![dir.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else {
-                let name = path.strip_prefix(dir)?.display().to_string();
-                found.push(format!("{name}\n{}", std::fs::read_to_string(&path)?));
-            }
-        }
-    }
-    found.sort();
-    Ok(found)
+fn floors(percent: u32) -> Floors {
+    Floors::from([(
+        "src/auth/a.rs".to_string(),
+        MutationFloor {
+            percent,
+            issue: "https://github.com/Calhooon/bsv-rs/issues/602".into(),
+        },
+    )])
+}
+
+/// `--check --base BASE` with the head measured as `head` (its floors `head_floors`) and the
+/// base as the unedited tree (its floors at 80%): the verdict and the lines printed into the
+/// summary file. No record is read or written: the folder is empty before and after.
+fn by_base(head: impl FnOnce(&mut Record), head_floors: Floors) -> Result<(bool, String)> {
+    let root = crate::test_support::folder("ratchet-base")?;
+    let summary = crate::test_support::folder("ratchet-summary")?.join("summary.md");
+    let arguments = Arguments {
+        mode: Mode::Check,
+        revision: None,
+        base: Some("BASE".into()),
+        details: None,
+        summary: Some(summary.clone()),
+    };
+    let mut head = Some(head);
+    let mut asked = Vec::new();
+    let passed = run_in(
+        arguments,
+        &root,
+        &root,
+        |measured_root: &Path, revision| {
+            assert_eq!(measured_root, root.as_path());
+            asked.push(revision.map(str::to_string));
+            Ok(match (revision, head.take()) {
+                (None, Some(edit)) => measured(edit),
+                _ => measured(|_| {}),
+            })
+        },
+        |_, side| {
+            Ok(match side {
+                Side::Head(None) => head_floors.clone(),
+                Side::Base("BASE") => floors(80),
+                _ => unreachable!("no other floors are read"),
+            })
+        },
+    )?;
+    assert_eq!(asked, [None, Some("BASE".to_string())]);
+    assert!(
+        std::fs::read_dir(&root)?.next().is_none(),
+        "a file was written into the checkout"
+    );
+    let words = std::fs::read_to_string(&summary)?;
+    std::fs::remove_dir_all(&root)?;
+    std::fs::remove_dir_all(summary.parent().ok_or("no folder")?)?;
+    Ok((passed, words))
 }
 
 #[test]
-fn a_site_of_each_hard_limit_fails_the_run_in_check_and_record_modes() -> Result<()> {
-    // The tree with no site passes both: the check against its own record, and the recording,
-    // which writes the record.
-    let (clean, _) = planted(None)?;
-    assert_eq!(
-        run(Mode::Check, Some(&clean), None)?,
-        (true, files_of(&clean)?)
-    );
-    let (passed, written) = run(Mode::Record, None, None)?;
-    assert!(passed);
-    assert_eq!(written, files_of(&clean)?);
-
-    for plant in HARD_LIMITS {
-        let (measured, _) = planted(Some(plant))?;
-        assert_eq!(
-            measured
-                .totals()
-                .metrics
-                .counters()
-                .into_iter()
-                .find(|(name, _)| *name == plant),
-            Some((plant, 1)),
-        );
-        // The record holds the site, as `--record` once wrote it: the check still fails.
+fn a_rise_of_each_counter_in_one_module_fails_against_the_base() -> Result<()> {
+    for index in 0..7 {
+        let name = Metrics::default().counters()[index].0;
+        let (passed, words) = by_base(
+            |r| *slot(&mut r.module("wallet").metrics, index) += 1,
+            floors(80),
+        )?;
+        assert!(!passed, "{name}: a rise passed");
+        let total = if HARD_LIMITS.contains(&name) { 0 } else { 20 };
         assert!(
-            !run(Mode::Check, Some(&measured), Some(plant))?.0,
-            "{plant}: --check"
-        );
-        // The recording fails and writes nothing, over an empty folder or the clean record.
-        let (passed, written) = run(Mode::Record, None, Some(plant))?;
-        assert!(
-            !passed && written.is_empty(),
-            "{plant}: --record wrote {written:?}"
+            words.contains(&format!(
+                "against the base BASE: {name}: {} > {total} (+1)",
+                total + 1
+            )),
+            "{name}: {words}"
         );
         assert!(
-            !run(Mode::Record, Some(&clean), Some(plant))?.0,
-            "{plant}: --record"
+            words.contains(&format!("| {name} | {total} | {} | +1 |", total + 1)),
+            "{words}"
         );
     }
     Ok(())
 }
 
-/// The files `record` writes, as `files` reads them.
-fn files_of(record: &Record) -> Result<Vec<String>> {
-    let dir = crate::test_support::folder("ratchet-run-files")?;
-    record.write(&dir)?;
-    let found = files(&dir)?;
-    std::fs::remove_dir_all(&dir)?;
-    Ok(found)
+#[test]
+fn a_count_moved_between_modules_passes_and_a_higher_total_fails() -> Result<()> {
+    let (passed, words) = by_base(
+        |r| {
+            r.module("auth").metrics.pedantic_warnings -= 3;
+            r.module("wallet").metrics.pedantic_warnings += 3;
+        },
+        floors(80),
+    )?;
+    assert!(passed, "{words}");
+    let (passed, words) = by_base(
+        |r| {
+            r.module("auth").metrics.pedantic_warnings -= 3;
+            r.module("wallet").metrics.pedantic_warnings += 4;
+        },
+        floors(80),
+    )?;
+    assert!(!passed);
+    assert!(words.contains("pedantic_warnings: 21 > 20 (+1)"), "{words}");
+    Ok(())
+}
+
+#[test]
+fn a_site_of_each_hard_limit_fails_whatever_the_base_holds() -> Result<()> {
+    for plant in HARD_LIMITS {
+        let index = Metrics::default()
+            .counters()
+            .iter()
+            .position(|(name, _)| *name == plant)
+            .ok_or("no such counter")?;
+        let (passed, words) = by_base(
+            |r| *slot(&mut r.module("auth").metrics, index) = 1,
+            floors(80),
+        )?;
+        assert!(!passed, "{plant}");
+        assert!(words.contains("a hard limit"), "{plant}: {words}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_mutation_floor_lowered_or_removed_fails_and_a_raised_one_passes() -> Result<()> {
+    let (passed, words) = by_base(|_| {}, floors(79))?;
+    assert!(!passed);
+    assert!(
+        words.contains("mutation floor lowered: src/auth/a.rs: 79% < 80%"),
+        "{words}"
+    );
+    let (passed, words) = by_base(|_| {}, Floors::new())?;
+    assert!(!passed);
+    assert!(
+        words.contains("mutation floor removed: src/auth/a.rs was 80%"),
+        "{words}"
+    );
+    assert!(by_base(|_| {}, floors(81))?.0);
+    Ok(())
+}
+
+#[test]
+fn a_fall_passes_and_is_printed_with_no_file_written() -> Result<()> {
+    let (passed, words) = by_base(
+        |r| r.module("auth").metrics.pedantic_warnings -= 2,
+        floors(80),
+    )?;
+    assert!(passed, "{words}");
+    assert!(
+        words.contains("pedantic_warnings: 20 at the base BASE, 18 here (-2)"),
+        "{words}"
+    );
+    assert!(
+        words.contains("| pedantic_warnings | 20 | 18 | -2 |"),
+        "{words}"
+    );
+    assert!(words.starts_with("### ratchet: passed"), "{words}");
+    let (passed, words) = by_base(|_| {}, floors(80))?;
+    assert!(passed, "{words}");
+    Ok(())
+}
+
+#[test]
+fn with_no_base_the_hard_limits_and_the_floors_are_judged() -> Result<()> {
+    let run = |plant: bool| -> Result<bool> {
+        let root = crate::test_support::folder("ratchet-no-base")?;
+        let arguments = Arguments {
+            mode: Mode::Check,
+            revision: None,
+            base: None,
+            details: None,
+            summary: None,
+        };
+        let passed = run_in(
+            arguments,
+            &root,
+            &root,
+            |_: &Path, revision| {
+                assert!(revision.is_none(), "a base was measured");
+                Ok(measured(|r| {
+                    r.module("auth").metrics.missing_docs = usize::from(plant)
+                }))
+            },
+            |_, side| match side {
+                Side::Head(None) => Ok(floors(80)),
+                _ => Err("no base's floors are read".into()),
+            },
+        )?;
+        std::fs::remove_dir_all(&root)?;
+        Ok(passed)
+    };
+    assert!(run(false)?);
+    assert!(!run(true)?);
+    // A floors file out of its form at the head stops the run before any build.
+    let root = crate::test_support::folder("ratchet-bad-floors")?;
+    std::fs::create_dir_all(root.join("docs/ratchets"))?;
+    std::fs::write(
+        root.join(crate::floors::FILE),
+        r#"{"duplicate_windows_40_across_modules": 1}"#,
+    )?;
+    let arguments = Arguments {
+        mode: Mode::Check,
+        revision: None,
+        base: None,
+        details: None,
+        summary: None,
+    };
+    let refused = run_in(
+        arguments,
+        &root,
+        &root,
+        |_: &Path, _| Err("measured".into()),
+        crate::read_floors,
+    );
+    let words = refused.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(words.contains("unknown field"), "{words}");
+    std::fs::remove_dir_all(&root)?;
+    Ok(())
 }

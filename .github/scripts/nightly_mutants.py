@@ -239,7 +239,7 @@ def floors_at_commit(path, judged=True):
     `floors` is None where none is read, and `note` then says why: a probe of a diff
     judges no floor (`note` None too: the report's header says so itself), or the commit
     holds no record of them. The record moved from `docs/ratchets.json` to
-    `docs/ratchets/tree.json` (one file a module beside it), so a commit older than that
+    `docs/ratchets/tree.json` (now the floors alone), so a commit older than that
     move reads the older file, whose `mutation_floors` member is the same; `note` names it.
     A commit holding neither reads no floor: a probe prints its scores and is not red for
     that reason, and every other run is red (`report`)."""

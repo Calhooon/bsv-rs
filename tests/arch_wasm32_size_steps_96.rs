@@ -356,7 +356,7 @@ fn the_check_of_the_ceiling_before_the_upload_is_refused() {
 }
 
 /// The record the scoreboard reads for its wasm32 cell, beside `benches/baseline.json` and
-/// `docs/ratchets/` (#1352).
+/// `docs/ratchets/tree.json` (#1352).
 const WASM_BASELINE: &str = "(\"wasm_sizes\", \"docs/wasm-budgets.json\")";
 
 /// What keeps the scoreboard's wasm32 cell read on every run of `bench.yml` (#1352): its
@@ -380,7 +380,7 @@ fn scoreboard_errors(bench: &str, features: &str) -> Vec<String> {
     {
         errors.push("the scoreboard: `baselines` is not assigned once".to_owned());
     }
-    // the first list of the statement, the one the ratchets' records are added to
+    // the first list of the statement, the one that names every repository record
     let first = code
         .iter()
         .find_map(|l| l.trim().strip_prefix("baselines = ["))

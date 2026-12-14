@@ -130,7 +130,7 @@ pub fn measure(
     details: &mut Details,
 ) -> Result<()> {
     // The compiler counters read the library as built for this host; its code under a 32-bit
-    // `cfg` is compiled on no host the record is made or checked on, so a 32-bit host would
+    // `cfg` is compiled on no host the check runs on, so a 32-bit host would
     // read other counts. It is refused, never measured.
     refuse_narrow_host(cfg!(target_pointer_width = "64"))?;
     let config = source.join("ratchet-clippy");
@@ -152,6 +152,14 @@ pub fn measure(
     let config_text = format!("cognitive-complexity-threshold = 25\n{original}\n");
     std::fs::write(config.join("clippy.toml"), config_text)?;
 
+    // The head and the base build in one folder, their dependencies' builds shared. Their
+    // crates share one unit hash, and a base unpacked by `git archive` is dated older than the
+    // head's build, so cargo can replay the other tree's diagnostics as this one's (the config
+    // written above makes Clippy's unit stale today, rustdoc's is rebuilt; neither is a promise):
+    // the crate's own artifacts are removed first (`a_warning_planted_in_one_tree_is_counted_...`).
+    let mut clean = command(root, source)?;
+    clean.args(["clean", "--locked", "--quiet", "--package", "bsv-rs"]);
+    run(clean, "cargo clean (the crate's own artifacts)")?;
     let mut clippy = command(root, source)?;
     clippy
         .args([
@@ -226,9 +234,87 @@ mod tests {
         );
     }
 
+    /// The real builds of this module's tests one at a time: each reads the build folder the
+    /// others write, as the head and the base of one run do.
+    static BUILDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A library named as this crate is, its `src/lib.rs` the text `code`, every file dated at
+    /// the clock's reading or, for a base unpacked by `git archive`, at an old commit's time.
+    fn library(code: &str, from_an_old_commit: bool) -> Result<crate::tree::Tree> {
+        let fixture = crate::test_support::fixture()?;
+        let files = [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"bsv-rs\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+            ),
+            (
+                "Cargo.lock",
+                "version = 4\n[[package]]\nname = \"bsv-rs\"\nversion = \"0.0.0\"\n",
+            ),
+            ("src/lib.rs", code),
+        ];
+        for (name, text) in files {
+            std::fs::write(fixture.path.join(name), text)?;
+            if from_an_old_commit {
+                std::fs::File::options()
+                    .write(true)
+                    .open(fixture.path.join(name))?
+                    .set_modified(
+                        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000),
+                    )?;
+            }
+        }
+        Ok(fixture)
+    }
+
+    /// The tree's pedantic warnings and missing docs: what Clippy and what rustdoc count.
+    fn counted(tree: &crate::tree::Tree) -> Result<(usize, usize)> {
+        let mut record = Record::default();
+        measure(
+            &tree.path,
+            &std::env::current_dir()?,
+            &mut record,
+            &mut Details::default(),
+        )?;
+        let metrics = record.totals().metrics;
+        Ok((metrics.pedantic_warnings, metrics.missing_docs))
+    }
+
+    /// A run measures the head, then the base, into one build folder. The two trees' crates
+    /// share one unit hash and the base's files are older than the head's build, so cargo can
+    /// replay the head's diagnostics as the base's. Two things prevent it: the config `measure`
+    /// writes into each tree, an input of Clippy's unit, and the clean of the crate's own
+    /// artifacts. This test is red with both gone (the config shared and written once, and no
+    /// clean); with the clean alone removed it stays green, so it holds the property, not the
+    /// clean by itself. A warning planted in one tree is counted for that tree alone, in either
+    /// tree.
+    #[test]
+    fn a_warning_planted_in_one_tree_is_counted_for_that_tree_alone_in_both_orders() -> Result<()> {
+        let _one = BUILDS.lock().map_err(|_| "a build test panicked")?;
+        // a truncating cast (pedantic) and no docs (missing_docs, the crate's and the function's)
+        let warned = "#[must_use]\npub fn narrow(value: u64) -> u32 { value as u32 }\n";
+        let clean = "//! A library.\n/// The value.\n#[must_use]\npub fn narrow(value: u32) -> u32 { value }\n";
+        // the warning at the head: the base measured after it reads none
+        let head = library(warned, false)?;
+        let base = library(clean, true)?;
+        let (planted, at_base) = (counted(&head)?, counted(&base)?);
+        assert!(planted.0 > 0 && planted.1 > 0, "planted: {planted:?}");
+        assert_eq!(at_base, (0, 0), "planted at the head, read at the base");
+        // the warning at the base: the base measured after the head reads it
+        let head = library(clean, false)?;
+        let base = library(warned, true)?;
+        assert_eq!(
+            (counted(&head)?, counted(&base)?),
+            ((0, 0), planted),
+            "planted at the base"
+        );
+        Ok(())
+    }
+
     /// A library of one function above the cognitive complexity of 25, with no docs and every
     /// counted lint allowed, measured by the real compiler.
     fn branching_library() -> Result<(Record, Details)> {
+        let _one = BUILDS.lock().map_err(|_| "a build test panicked")?;
         let fixture = crate::test_support::fixture()?;
         std::fs::write(
             fixture.path.join("Cargo.toml"),
@@ -281,10 +367,9 @@ mod tests {
     }
 
     /// A site of `cognitive_complexity_over_25` or `missing_docs` the compiler reports fails the
-    /// check, though the record (and the line's record) holds the same count, and the recording
-    /// writes nothing.
+    /// check, though the base holds the same count.
     #[test]
-    fn a_cognitive_or_missing_docs_site_fails_though_the_record_holds_it() -> Result<()> {
+    fn a_cognitive_or_missing_docs_site_fails_though_the_base_holds_it() -> Result<()> {
         let (record, details) = branching_library()?;
         let totals = record.totals();
         let hard = details.hard_limit_failures(&totals.metrics);
@@ -296,8 +381,9 @@ mod tests {
             ("missing_docs", totals.metrics.missing_docs),
         ] {
             assert!(count > 0, "{name}");
-            let refusal =
-                format!("{name}: {count} > 0 (+{count}); a hard limit, which no record can raise");
+            let refusal = format!(
+                "{name}: {count} > 0 (+{count}); a hard limit, held at 0 whatever the base holds"
+            );
             assert!(hard.contains(&refusal), "{name}: {hard:?}");
             let sites = hard
                 .iter()
@@ -305,16 +391,9 @@ mod tests {
                 .count();
             assert_eq!(sites, count, "{name}: {hard:?}");
         }
-        let (lines, passed) = crate::judge(&record, &record, Some(&totals), hard.clone());
+        let (lines, passed) = crate::judge(&totals, Some(("BASE", &totals)), hard.clone());
         assert!(!passed);
         assert_eq!(lines, hard);
-        let dir = crate::test_support::folder("ratchet-hard-compiler")?;
-        assert!(!crate::write_record(&record, &hard, &dir)?);
-        assert!(
-            std::fs::read_dir(&dir)?.next().is_none(),
-            "a record was written"
-        );
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 

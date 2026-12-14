@@ -964,9 +964,9 @@ jobs:
       # (run 48208014598 printed no score at all for want of docs/ratchets/tree.json).
       # #602: 80% on the gate paths (src/script/**, src/transaction/beef*.rs,
       # src/transaction/merkle_path.rs, src/transaction/merkle_path_walk.rs, #93); elsewhere the floor is the checked-out
-      # ratchet record's `mutation_floors` member, the measured score rounded
-      # down with its improvement issue, which `tools/ratchet/run --check
-      # --against` refuses to lower or remove. Cut 7: the night's files are
+      # floors file's `mutation_floors` member (docs/ratchets/tree.json), the measured
+      # score rounded down with its improvement issue, which `tools/ratchet/run --check
+      # --base` refuses to lower or remove. Cut 7: the night's files are
       # judged as before; a carried figure below its floor is listed with its
       # run, a finding and never a failure of the night. The merged record (every
       # file's figure, `night` or `carried`, with its run's id and sha) is the
