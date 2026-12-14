@@ -60,7 +60,7 @@ pub(crate) fn add_seeds(answers: &mut Corpus) {
         seed.extend_from_slice(body.as_bytes());
         answers.add(name, &seed);
     }
-    let policy: [(&str, u8, &str); 16] = [
+    let policy: [(&str, u8, &str); 17] = [
         (
             "policy-200_own_mining_fee",
             OK,
@@ -86,6 +86,11 @@ pub(crate) fn add_seeds(answers: &mut Corpus) {
             "policy-200_rate_floored",
             OK,
             r#"{"miningFee":{"satoshis":1,"bytes":3}}"#,
+        ),
+        (
+            "policy-200_rate_rounded_up",
+            OK,
+            r#"{"miningFee":{"satoshis":3,"bytes":2000}}"#,
         ),
         (
             "policy-200_bytes_zero",

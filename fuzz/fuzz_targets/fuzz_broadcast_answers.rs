@@ -40,7 +40,8 @@
 //! only from a 2xx whose body is read, and where that body is an object whose
 //! mining fee (its own, else its `policy`'s) is an object, is that fee's
 //! `satoshis` (1 when absent) times 1000 over its `bytes` (1 when absent),
-//! floored, by the target's own arithmetic. A tracker: a `404` is
+//! rounded up (the least whole rate that pays the ratio, `Rate::whole`),
+//! by the target's own arithmetic. A tracker: a `404` is
 //! `BlockNotFound` of the height asked on the root question and
 //! `InvalidResponse("HTTP 404 Not Found")` on the height question; any other
 //! status that is no success is `InvalidResponse` or a transport fault, both
@@ -342,7 +343,10 @@ async fn policy_door(harness: &Harness, status: u16, body: &[u8]) {
             (1..=1_000_000_000).contains(&bytes),
             "a rate over {bytes} bytes"
         );
-        assert_eq!(u128::from(rate), satoshis * 1000 / bytes);
+        // The least whole rate that pays the ratio (`Rate::whole`, #1629):
+        // computed in a `u128`, a quotient past a `u64` read as `u64::MAX`.
+        let whole = u64::try_from((satoshis * 1000).div_ceil(bytes)).unwrap_or(u64::MAX);
+        assert_eq!(rate, whole);
     }
 }
 
