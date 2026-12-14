@@ -42,6 +42,17 @@ impl Metrics {
     }
 }
 
+/// The counters held at their target of 0: a site of any of them fails `--check` and refuses
+/// `--record`, whatever the record holds, so no record can carry one. A counter joins this list
+/// when its target is reached.
+pub const HARD_LIMITS: [&str; 3] = [
+    "files_over_800",
+    "cognitive_complexity_over_25",
+    "missing_docs",
+];
+
+/// A file over 800 lines: a site of `files_over_800`, written by `--details`, and the entry of
+/// the inventory a record of schema 1 or 2 held.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LargeFile {
@@ -59,12 +70,11 @@ pub struct MutationFloor {
 }
 
 /// The whole tree's numbers: every counter summed over the modules (the duplicate windows with
-/// the cross-module part added), every oversized file, and the mutation floors. The record's
-/// files hold these numbers by module (`crate::record`); `--check --against` compares the totals.
+/// the cross-module part added) and the mutation floors. The record's files hold these numbers
+/// by module (`crate::record`); `--check --against` compares the totals.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub metrics: Metrics,
-    pub files_over_800: Vec<LargeFile>,
     pub mutation_floors: BTreeMap<String, MutationFloor>,
 }
 
@@ -73,21 +83,8 @@ impl Snapshot {
         Self::default()
     }
 
-    /// The oversized-file inventory and the floors well formed: one entry per counted file,
-    /// each over 800 lines, under `src/` and sorted; each floor a `src/**.rs` path, 0 to 100,
-    /// with an issue URL.
+    /// The floors well formed: each a `src/**.rs` path, 0 to 100, with an issue URL.
     pub fn validate(&self) -> Result<()> {
-        if self.metrics.files_over_800 != self.files_over_800.len()
-            || self.files_over_800.iter().any(|file| {
-                file.lines <= 800 || !file.path.starts_with("src/") || !file.path.ends_with(".rs")
-            })
-            || self
-                .files_over_800
-                .windows(2)
-                .any(|pair| pair[0].path >= pair[1].path)
-        {
-            return Err("invalid oversized-file inventory".into());
-        }
         validate_floors(&self.mutation_floors)
     }
 
@@ -113,8 +110,8 @@ impl Snapshot {
         failures
     }
 
-    /// Every counter, and every oversized file, whose record in `record` stands above what
-    /// `self` (the measurement) reads. The record holds what the tree measures: room under it
+    /// Every counter whose record in `record` stands above what `self` (the measurement)
+    /// reads. The record holds what the tree measures: room under it
     /// would let a counter grow back unseen, so room is refused as an increase is.
     pub fn room(&self, record: &Self) -> Vec<String> {
         let mut failures = Vec::new();
@@ -130,28 +127,6 @@ impl Snapshot {
                      (-{}); lower the record to what the tree measures",
                     recorded - measured
                 ));
-            }
-        }
-        for old in &record.files_over_800 {
-            let measured = self
-                .files_over_800
-                .iter()
-                .find(|file| file.path == old.path)
-                .map(|file| file.lines);
-            match measured {
-                Some(lines) if lines >= old.lines => {}
-                Some(lines) => failures.push(format!(
-                    "{}: the record {} lines stands above the measured {lines} (-{}); lower \
-                     the record to what the tree measures",
-                    old.path,
-                    old.lines,
-                    old.lines - lines
-                )),
-                None => failures.push(format!(
-                    "{}: the record {} lines stands above the measured 800 or fewer; lower \
-                     the record to what the tree measures",
-                    old.path, old.lines
-                )),
             }
         }
         failures
@@ -193,23 +168,23 @@ impl Snapshot {
                 ));
             }
         }
-        for file in &self.files_over_800 {
-            let limit = baseline
-                .files_over_800
-                .iter()
-                .find(|old| old.path == file.path)
-                .map_or(800, |old| old.lines);
-            if file.lines > limit {
-                failures.push(format!(
-                    "{}: {} lines > {limit} (+{})",
-                    file.path,
-                    file.lines,
-                    file.lines - limit
-                ));
-            }
-        }
         failures
     }
+}
+
+/// The oversized-file inventory a record of schema 1 or 2 held, well formed: one entry per
+/// counted file, each over 800 lines, a `src/**.rs` path, in path order. A record of today holds
+/// no inventory: `files_over_800` is a hard limit (`HARD_LIMITS`).
+pub fn validate_inventory(counted: usize, files: &[LargeFile]) -> Result<()> {
+    if counted != files.len()
+        || files.iter().any(|file| {
+            file.lines <= 800 || !file.path.starts_with("src/") || !file.path.ends_with(".rs")
+        })
+        || files.windows(2).any(|pair| pair[0].path >= pair[1].path)
+    {
+        return Err("invalid oversized-file inventory".into());
+    }
+    Ok(())
 }
 
 /// Each floor a `src/**.rs` path, 0 to 100, with an issue URL.
@@ -232,7 +207,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_counter_and_each_file_has_an_independent_limit() {
+    fn every_counter_has_an_independent_limit() {
         let mut current = Snapshot::new();
         current.metrics = Metrics {
             files_over_800: 1,
@@ -243,40 +218,16 @@ mod tests {
             duplicate_windows_40: 1,
             pedantic_warnings: 1,
         };
-        current.files_over_800.push(LargeFile {
-            path: "src/example.rs".into(),
-            lines: 801,
-        });
         let baseline = Snapshot::new();
         let failures = current.increases(&baseline);
-        assert_eq!(failures.len(), 8);
+        assert_eq!(failures.len(), 7);
         assert!(failures.iter().all(|failure| failure.ends_with("(+1)")));
         assert!(baseline.increases(&current).is_empty());
         assert!(current.increases(&current).is_empty());
     }
 
-    #[test]
-    fn replacing_an_oversized_file_cannot_hide_behind_a_flat_count() {
-        let mut baseline = Snapshot::new();
-        baseline.metrics.files_over_800 = 1;
-        baseline.files_over_800.push(LargeFile {
-            path: "src/old.rs".into(),
-            lines: 900,
-        });
-        let mut current = Snapshot::new();
-        current.metrics.files_over_800 = 1;
-        current.files_over_800.push(LargeFile {
-            path: "src/new.rs".into(),
-            lines: 850,
-        });
-        assert_eq!(
-            current.increases(&baseline),
-            ["src/new.rs: 850 lines > 800 (+50)"]
-        );
-    }
-
     /// A snapshot whose counter `index` (in the order `counters` gives) reads `value`, every
-    /// other counter 0; `files_over_800` comes with as many oversized files as it counts.
+    /// other counter 0.
     fn one_counter(index: usize, value: usize) -> Snapshot {
         let mut snapshot = Snapshot::new();
         let metrics = &mut snapshot.metrics;
@@ -290,14 +241,6 @@ mod tests {
             &mut metrics.pedantic_warnings,
         ];
         *slot.into_iter().nth(index).expect("seven counters") = value;
-        if index == 0 {
-            snapshot.files_over_800 = (0..value)
-                .map(|n| LargeFile {
-                    path: format!("src/file_{n}.rs"),
-                    lines: 900,
-                })
-                .collect();
-        }
         snapshot
     }
 
@@ -312,10 +255,7 @@ mod tests {
                 "{name}: the record 6 stands above the measured 5 (-1); lower the record to \
                  what the tree measures"
             );
-            assert!(failures.contains(&expected), "{name}: {failures:?}");
-            // An oversized file the record lists and the tree no longer holds is named too.
-            let files = usize::from(index == 0);
-            assert_eq!(failures.len(), 1 + files, "{name}: {failures:?}");
+            assert_eq!(failures, [expected], "{name}");
         }
     }
 
@@ -350,31 +290,6 @@ mod tests {
                 "{name}: {failures:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_file_recorded_above_its_measured_lines_is_refused() {
-        let mut record = Snapshot::new();
-        record.metrics.files_over_800 = 1;
-        record.files_over_800.push(LargeFile {
-            path: "src/big.rs".into(),
-            lines: 900,
-        });
-        let mut measured = Snapshot::new();
-        measured.metrics.files_over_800 = 1;
-        measured.files_over_800.push(LargeFile {
-            path: "src/big.rs".into(),
-            lines: 899,
-        });
-        assert_eq!(
-            measured.verdict(&record, None),
-            [
-                "src/big.rs: the record 900 lines stands above the measured 899 (-1); lower the \
-              record to what the tree measures"
-            ]
-        );
-        measured.files_over_800[0].lines = 900;
-        assert!(measured.verdict(&record, None).is_empty());
     }
 
     #[test]
@@ -463,9 +378,30 @@ mod tests {
     #[test]
     fn baseline_rejects_incomplete_or_inconsistent_measurements() {
         assert!(serde_json::from_str::<Metrics>("{}").is_err());
-        let mut baseline = Snapshot::new();
-        assert!(baseline.validate().is_ok());
-        baseline.metrics.files_over_800 = 1;
-        assert!(baseline.validate().is_err());
+        assert!(Snapshot::new().validate().is_ok());
+        let file = |path: &str, lines| LargeFile {
+            path: path.into(),
+            lines,
+        };
+        assert!(validate_inventory(0, &[]).is_ok());
+        assert!(validate_inventory(1, &[file("src/a.rs", 801)]).is_ok());
+        for (counted, files) in [
+            (1, vec![]),
+            (0, vec![file("src/a.rs", 801)]),
+            (1, vec![file("src/a.rs", 800)]),
+            (1, vec![file("tests/a.rs", 801)]),
+            (2, vec![file("src/b.rs", 801), file("src/a.rs", 801)]),
+        ] {
+            assert!(validate_inventory(counted, &files).is_err(), "{files:?}");
+        }
+    }
+
+    /// Every name of the hard list is a counter's, so no entry is a dead letter.
+    #[test]
+    fn every_hard_limit_names_a_counter() {
+        let names = Metrics::default().counters().map(|(name, _)| name);
+        for hard in HARD_LIMITS {
+            assert!(names.contains(&hard), "{hard} is no counter");
+        }
     }
 }

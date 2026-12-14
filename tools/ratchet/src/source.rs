@@ -501,7 +501,7 @@ pub fn measure_with_details(root: &Path, details: &mut Details) -> Result<Record
         let lines = text.lines().count();
         let entry = record.module(&module);
         if lines > 800 {
-            entry.files_over_800.push(LargeFile {
+            details.files_over_800.push(LargeFile {
                 path: path.clone(),
                 lines,
             });
@@ -609,16 +609,21 @@ mod tests {
         std::fs::create_dir_all(&wordlists)?;
         std::fs::write(wordlists.join("english.rs"), "// data\n".repeat(801))?;
         std::fs::write(wordlists.join("new_code.rs"), "// code\n".repeat(801))?;
-        let snapshot = measure(&fixture.path)?.totals();
+        let mut details = Details::default();
+        let snapshot = measure_with_details(&fixture.path, &mut details)?.totals();
         assert_eq!(snapshot.metrics.files_over_800, 3);
-        assert_eq!(snapshot.files_over_800[0].path, "src/checks.rs");
+        let paths: Vec<&str> = details
+            .files_over_800
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
         assert_eq!(
-            snapshot.files_over_800[1].path,
-            "src/compat/bip39/wordlists/english.rs"
-        );
-        assert_eq!(
-            snapshot.files_over_800[2].path,
-            "src/compat/bip39/wordlists/new_code.rs"
+            paths,
+            [
+                "src/checks.rs",
+                "src/compat/bip39/wordlists/english.rs",
+                "src/compat/bip39/wordlists/new_code.rs"
+            ]
         );
         Ok(())
     }

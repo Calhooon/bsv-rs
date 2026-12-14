@@ -1,8 +1,10 @@
 //! The record, one file per top-level module of `src/` and one file for the tree.
 //!
-//! `docs/ratchets/modules/<module>.json` holds a module's counters and its oversized files: the
-//! module is the directory directly under `src/` that holds a file, and `crate` (a name no
-//! module directory can take, `crate` being a keyword) holds the files directly in `src/`.
+//! `docs/ratchets/modules/<module>.json` holds a module's counters: the module is the directory
+//! directly under `src/` that holds a file, and `crate` (a name no module directory can take,
+//! `crate` being a keyword) holds the files directly in `src/`. A counter on the hard list
+//! (`crate::model::HARD_LIMITS`) reads 0 in every file, so no file names a site: the record of
+//! schema 2 also listed every file over 800 lines, and is still read at the line by `--against`.
 //! `docs/ratchets/tree.json` holds what belongs to no module: the schema, the toolchain, the
 //! cross-module part of the duplicate counter and the mutation floors.
 //!
@@ -15,7 +17,9 @@
 //! it repeats or stops repeating lies in another module), so two changes in two modules edit
 //! two files.
 
-use crate::model::{validate_floors, LargeFile, Metrics, MutationFloor, Snapshot};
+use crate::model::{
+    validate_floors, validate_inventory, LargeFile, Metrics, MutationFloor, Snapshot,
+};
 use crate::{Result, TOOLCHAIN};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +37,10 @@ pub const MODULES_DIR: &str = "modules";
 pub const LEGACY_FILE: &str = "docs/ratchets.json";
 /// The module of the files directly in `src/`.
 pub const CRATE_MODULE: &str = "crate";
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
+/// The schema before this one, whose module files also listed every file over 800 lines; read
+/// at the line by `--against` for its totals, never written.
+const SCHEMA_WITH_INVENTORY: u32 = 2;
 
 /// What belongs to no module.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -60,22 +67,48 @@ impl Default for TreeRecord {
     }
 }
 
-/// One module's counters (the duplicate windows its own part) and its files over 800 lines.
+/// One module's counters (the duplicate windows its own part).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModuleRecord {
     pub module: String,
     pub metrics: Metrics,
-    pub files_over_800: Vec<LargeFile>,
 }
 
 impl ModuleRecord {
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             metrics: self.metrics.clone(),
-            files_over_800: self.files_over_800.clone(),
             mutation_floors: BTreeMap::new(),
         }
+    }
+}
+
+/// A module file of schema 2: the counters and the module's files over 800 lines.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModuleRecordWithInventory {
+    module: String,
+    metrics: Metrics,
+    files_over_800: Vec<LargeFile>,
+}
+
+impl ModuleRecordWithInventory {
+    /// The counters, once the inventory is found well formed: counted, over 800 lines, in path
+    /// order, and every file in the module `name`.
+    fn counters(self, name: &str) -> Result<ModuleRecord> {
+        validate_inventory(self.metrics.files_over_800, &self.files_over_800)?;
+        if let Some(file) = self
+            .files_over_800
+            .iter()
+            .find(|file| module_of(&file.path).ok().as_deref() != Some(name))
+        {
+            return Err(format!("{} is no file of the module {name}", file.path).into());
+        }
+        Ok(ModuleRecord {
+            module: self.module,
+            metrics: self.metrics,
+        })
     }
 }
 
@@ -111,56 +144,50 @@ impl Record {
     }
 
     /// The whole tree's numbers: each counter summed over the modules, the cross-module
-    /// duplicate part added, every oversized file in path order, and the floors.
+    /// duplicate part added, and the floors.
     pub fn totals(&self) -> Snapshot {
         let mut totals = Snapshot::new();
         for module in self.modules.values() {
             totals.metrics.add(&module.metrics);
-            totals
-                .files_over_800
-                .extend(module.files_over_800.iter().cloned());
         }
         totals.metrics.duplicate_windows_40 += self.tree.duplicate_windows_40_across_modules;
-        totals.files_over_800.sort_by(|a, b| a.path.cmp(&b.path));
         totals.mutation_floors = self.tree.mutation_floors.clone();
         totals
     }
 
-    /// The schema and toolchain, and every module file well formed: named as its module, its
-    /// oversized files its own, counted, over 800 lines and in path order.
+    /// The schema and toolchain of this tool, and every module file well formed: named as its
+    /// module, with floors in their rule.
     pub fn validate(&self) -> Result<()> {
-        if self.tree.schema != SCHEMA || self.tree.toolchain != TOOLCHAIN {
+        self.validate_in(&[SCHEMA])
+    }
+
+    /// As `validate`, also reading a record of schema 2 (its inventory already found well
+    /// formed as it was read): the form a commit of the line may hold for `--against`.
+    pub fn validate_at_line(&self) -> Result<()> {
+        self.validate_in(&[SCHEMA_WITH_INVENTORY, SCHEMA])
+    }
+
+    fn validate_in(&self, schemas: &[u32]) -> Result<()> {
+        if !schemas.contains(&self.tree.schema) || self.tree.toolchain != TOOLCHAIN {
             return Err("record schema/toolchain differs; review the measurement change".into());
         }
         validate_floors(&self.tree.mutation_floors)?;
         for (name, module) in &self.modules {
-            if module.module != *name
-                || name.is_empty()
-                || name.contains(['/', '\\', '.'])
-                || module
-                    .files_over_800
-                    .iter()
-                    .any(|file| module_of(&file.path).ok().as_deref() != Some(name.as_str()))
-            {
-                return Err(format!(
-                    "the record's module file {name}.json names another module or holds a \
-                     file of another module"
-                )
-                .into());
+            if module.module != *name || name.is_empty() || name.contains(['/', '\\', '.']) {
+                return Err(
+                    format!("the record's module file {name}.json names another module").into(),
+                );
             }
-            module
-                .snapshot()
-                .validate()
-                .map_err(|error| format!("module {name}: {error}"))?;
         }
         Ok(())
     }
 
-    /// The verdict of `--check`: every module's record equal to what the tree measures for that
-    /// module (no counter or file above, none below, no module only on one side), the
+    /// The verdict of `--check` by the record: every module's record equal to what the tree
+    /// measures for that module (no counter above, none below, no module only on one side), the
     /// cross-module number equal to its measurement, and, with `--against`, the record's totals
-    /// against the totals of the line's `previous` record (no counter raised, no file's limit
-    /// raised, no floor lowered). Empty when the check passes.
+    /// against the totals of the line's `previous` record (no counter raised, no floor lowered).
+    /// Empty when the check passes. The hard limits are judged apart, on the measurement alone
+    /// (`Details::hard_limit_failures`).
     pub fn verdict(&self, record: &Self, previous: Option<&Snapshot>) -> Vec<String> {
         let mut failures = Vec::new();
         let empty = ModuleRecord::default();
@@ -303,12 +330,15 @@ impl Record {
         Self::from_contents(&tree, contents)
     }
 
-    /// The record from the tree file's bytes and each module file's `(file name, bytes)`.
+    /// The record from the tree file's bytes and each module file's `(file name, bytes)`. Under
+    /// a tree file of schema 2 each module file is read in that schema's form, its inventory of
+    /// files over 800 lines found well formed and set aside.
     pub fn from_contents(tree: &[u8], modules: Vec<(String, Vec<u8>)>) -> Result<Self> {
         let mut record = Self {
             tree: serde_json::from_slice(tree)?,
             modules: BTreeMap::new(),
         };
+        let with_inventory = record.tree.schema == SCHEMA_WITH_INVENTORY;
         for (file, bytes) in modules {
             if ignored(&file) {
                 continue;
@@ -316,8 +346,16 @@ impl Record {
             let name = file
                 .strip_suffix(".json")
                 .ok_or_else(|| format!("{DIR}/{MODULES_DIR}/{file} is no module file (*.json)"))?;
-            let module: ModuleRecord = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("{MODULES_DIR}/{file}: {error}"))?;
+            let module = if with_inventory {
+                serde_json::from_slice::<ModuleRecordWithInventory>(&bytes)
+                    .map_err(Into::into)
+                    .and_then(|module| module.counters(name))
+            } else {
+                serde_json::from_slice::<ModuleRecord>(&bytes).map_err(Into::into)
+            }
+            .map_err(|error: Box<dyn std::error::Error>| {
+                format!("{MODULES_DIR}/{file}: {error}")
+            })?;
             record.modules.insert(name.into(), module);
         }
         Ok(record)
@@ -349,9 +387,9 @@ pub fn legacy_totals(bytes: &[u8]) -> Result<Snapshot> {
     if legacy.schema != 1 || legacy.toolchain != TOOLCHAIN {
         return Err("baseline schema/toolchain differs; review the measurement change".into());
     }
+    validate_inventory(legacy.metrics.files_over_800, &legacy.files_over_800)?;
     let totals = Snapshot {
         metrics: legacy.metrics,
-        files_over_800: legacy.files_over_800,
         mutation_floors: legacy.mutation_floors,
     };
     totals.validate()?;

@@ -5,17 +5,28 @@ measures the library and compares it with the record under
 [docs/ratchets/](ratchets/tree.json). An increase fails with the counter, its
 limit and the excess, and names the module where the count is one module's (a
 module's file); a total against the line, or the cross-module number, names the
-counter alone. Each existing oversized file also has its own
-line limit; a new oversized file is refused even when another one disappears.
-This records debt without permitting new debt to hide inside the same total.
+counter alone. This records debt without permitting new debt to hide inside
+the same total.
+
+Three counters stand at their target of 0 and are hard limits:
+`files_over_800`, `cognitive_complexity_over_25` and `missing_docs` (the list
+`HARD_LIMITS` in `tools/ratchet/src/model.rs`). A site of any of them fails
+`--check` whatever the record holds, and `--record` refuses to write a record
+while one stands, writing nothing; both name the counter and each site by its
+path and line
+(`an_801_line_file_fails_the_check_and_the_recording_whatever_the_record_holds`,
+`a_cognitive_or_missing_docs_site_fails_though_the_record_holds_it`; and the run
+itself, in both modes, over a planted site of each:
+`a_site_of_each_hard_limit_fails_the_run_in_check_and_record_modes`). So the
+record holds no inventory of oversized files, and no exception to a hard limit
+can be written into it.
 
 ## The record, by module
 
 The record is one file per top-level module of `src/` and one file for the
 tree, all written by the tool:
 
-- `docs/ratchets/modules/<module>.json`: one module's seven counters and its
-  files over 800 lines. A module is a directory directly under `src/` (`auth`,
+- `docs/ratchets/modules/<module>.json`: one module's seven counters. A module is a directory directly under `src/` (`auth`,
   `wallet`, ...), and `crate` holds the files directly in `src/` (`lib.rs`,
   `error.rs`, ...), even a file such as `src/error.rs` beside a directory
   `src/error/` of the same name; `crate` is a keyword, so no module directory
@@ -53,8 +64,7 @@ record's is refused in words that name it
 The record holds what the tree measures. `--check` refuses:
 
 - a module's file that stands above or below what the tree measures for that
-  module, for every counter and every oversized file's limit, naming the module
-  and the counter
+  module, for every counter, naming the module and the counter
   (`a_module_record_above_the_measurement_is_refused_naming_the_module_and_counter`,
   `a_module_measured_above_its_record_is_refused_naming_the_module_and_counter`,
   `a_count_filed_under_the_wrong_module_is_refused_though_the_totals_agree`);
@@ -71,13 +81,17 @@ commit: what it holds is checked against the tree itself.
 
 `--check --against COMMIT` also compares the record's totals (each counter
 summed over the modules, the duplicate counter with the cross-module part
-added, every oversized file by its path) with the totals of the record `COMMIT`
-holds, in either form: the files by module, or the one file
-`docs/ratchets.json` that the tool wrote before the record was split. A total
-that rises is refused, naming the counter, and a count that moves from one
-module to another is no rise (`the_check_against_the_line_reads_the_totals`,
-`the_record_at_a_commit_is_read_in_either_form`). A new file over 800 lines is
-refused in its module and against the line
+added) with the totals of the record `COMMIT` holds, in any of its forms: the
+files by module (schema 3), the files by module that also listed each file over
+800 lines (schema 2, the list found well formed and set aside), or the one file
+`docs/ratchets.json` that the tool wrote before the record was split (schema
+1). A total that rises is refused, naming the counter, and a count that moves
+from one module to another is no rise
+(`the_check_against_the_line_reads_the_totals`,
+`the_record_at_a_commit_is_read_in_either_form`,
+`a_record_of_schema_2_is_read_at_the_line_with_its_inventory_set_aside`). A new
+file over 800 lines is refused by the hard limit, in its module and against
+the line
 (`a_new_file_over_800_lines_is_refused_in_its_module_and_against_the_line`),
 and a mutation floor lowered or removed is refused against the line
 (`a_floor_lowered_against_the_line_is_refused`).
@@ -101,7 +115,7 @@ export CARGO_TARGET_DIR="$HOME/bsv/targets/oracle-ratchet"
 mkdir -p "$CARGO_TARGET_DIR"
 # Set TMPDIR to an existing external scratch directory if it is not set.
 tools/ratchet/run             # one JSON object on stdout (the tree's part and every module's); progress on stderr
-tools/ratchet/run --check     # exit 1 for a module or number that differs from the record, exit 2 for tool errors
+tools/ratchet/run --check     # exit 1 for a module or number that differs from the record or a hard limit's site, exit 2 for tool errors
 tools/ratchet/run --check --against COMMIT # also compare the totals with COMMIT's record
 tools/ratchet/run --revision COMMIT  # measure the committed tree
 tools/ratchet/run --details DIR      # also write the sites behind each counter
@@ -114,7 +128,7 @@ no directory to write): `pedantic_warnings.json`,
 lint, file, line, column and message), `functions_over_60.json` (path, name,
 line, lines), `unwrap_expect.json` (path, line, call),
 `duplicate_windows_40.json` (each excess window's path and line, and its
-earliest occurrence's) and `files_over_800.json`. The lists are for the whole
+earliest occurrence's) and `files_over_800.json` (path, lines). The lists are for the whole
 tree; each site's path names its module. They are collected by the walks that
 count, never feed a count, and each list's length is compared with its total
 counter before anything is written (a difference is exit 2); the measurement is
@@ -308,11 +322,11 @@ those still contribute to the size of a file a reader must navigate.
 
 | JSON counter | Measurement | Why it may only fall; the work that removes it |
 | --- | --- | --- |
-| `files_over_800` | Number of files with more than 800 physical lines, with a sorted `{path, lines}` inventory. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85) and [#86](https://github.com/Calhooon/bsv-rs/issues/86) split the interpreter and BEEF/transaction surfaces. The other entries remain visible for follow-up changes. |
+| `files_over_800` | Number of files with more than 800 physical lines; `--details` lists each `{path, lines}`. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85), [#86](https://github.com/Calhooon/bsv-rs/issues/86) and #1187 split every file over 800 lines; the counter is a hard limit at 0 since #1332. |
 | `unwrap_expect` | Spelled `.unwrap(...)`, `.expect(...)`, `Type::unwrap(...)` and `Type::expect(...)` calls, including turbofish calls and calls inside macro token bodies. Rust tokens distinguish calls from comments, strings, fields and `unwrap_or`. | A panic cannot be recovered on the wasm host. [#80](https://github.com/Calhooon/bsv-rs/issues/80)'s allowlist classifies the surviving sites; an allow in source never discounts this lexical count. |
 | `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. The extractions #85 and #86 reduce these alongside their file inventories. |
-| `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. |
-| `missing_docs` | Distinct root-library `missing_docs` warnings from `cargo doc --no-deps --lib --all-features`, with `RUSTDOCFLAGS='--cap-lints allow --force-warn missing_docs'`. | A new public item needs a stated contract. This should stay empty; a public-surface change must supply its docs. |
+| `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. A hard limit at 0 since #1332. |
+| `missing_docs` | Distinct root-library `missing_docs` warnings from `cargo doc --no-deps --lib --all-features`, with `RUSTDOCFLAGS='--cap-lints allow --force-warn missing_docs'`. | A new public item needs a stated contract. A hard limit at 0 since #1332: a public-surface change must supply its docs. |
 | `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving change with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. The count is split by module: each module's file holds its own part and the tree file the cross-module part ("The record, by module"). |
 | `pedantic_warnings` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint. | New code should not expand the review backlog. Reduce warnings in focused changes; no blanket allow is a substitute for review. |
 

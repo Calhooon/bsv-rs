@@ -226,8 +226,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn real_compiler_reports_all_requested_warning_groups_despite_allows() -> Result<()> {
+    /// A library of one function above the cognitive complexity of 25, with no docs and every
+    /// counted lint allowed, measured by the real compiler.
+    fn branching_library() -> Result<(Record, Details)> {
         let fixture = crate::test_support::fixture()?;
         std::fs::write(
             fixture.path.join("Cargo.toml"),
@@ -252,6 +253,12 @@ mod tests {
             &mut record,
             &mut details,
         )?;
+        Ok((record, details))
+    }
+
+    #[test]
+    fn real_compiler_reports_all_requested_warning_groups_despite_allows() -> Result<()> {
+        let (record, details) = branching_library()?;
         // Every count is filed under the module of its site: `crate`, for `src/lib.rs`.
         assert_eq!(record.modules.keys().collect::<Vec<_>>(), ["crate"]);
         let metrics = record.totals().metrics;
@@ -270,6 +277,44 @@ mod tests {
             .iter()
             .chain(&details.missing_docs)
             .all(|site| site.file == "src/lib.rs" && site.line > 0));
+        Ok(())
+    }
+
+    /// A site of `cognitive_complexity_over_25` or `missing_docs` the compiler reports fails the
+    /// check, though the record (and the line's record) holds the same count, and the recording
+    /// writes nothing.
+    #[test]
+    fn a_cognitive_or_missing_docs_site_fails_though_the_record_holds_it() -> Result<()> {
+        let (record, details) = branching_library()?;
+        let totals = record.totals();
+        let hard = details.hard_limit_failures(&totals.metrics);
+        for (name, count) in [
+            (
+                "cognitive_complexity_over_25",
+                totals.metrics.cognitive_complexity_over_25,
+            ),
+            ("missing_docs", totals.metrics.missing_docs),
+        ] {
+            assert!(count > 0, "{name}");
+            let refusal =
+                format!("{name}: {count} > 0 (+{count}); a hard limit, which no record can raise");
+            assert!(hard.contains(&refusal), "{name}: {hard:?}");
+            let sites = hard
+                .iter()
+                .filter(|line| line.starts_with(&format!("{name}: src/lib.rs:")))
+                .count();
+            assert_eq!(sites, count, "{name}: {hard:?}");
+        }
+        let (lines, passed) = crate::judge(&record, &record, Some(&totals), hard.clone());
+        assert!(!passed);
+        assert_eq!(lines, hard);
+        let dir = crate::test_support::folder("ratchet-hard-compiler")?;
+        assert!(!crate::write_record(&record, &hard, &dir)?);
+        assert!(
+            std::fs::read_dir(&dir)?.next().is_none(),
+            "a record was written"
+        );
+        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 
