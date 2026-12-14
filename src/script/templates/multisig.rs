@@ -196,7 +196,7 @@ impl Multisig {
     ///
     /// # Errors
     ///
-    /// What [`PrivateKey::sign`] refuses, for any of `signers`.
+    /// None: [`PrivateKey::sign`] returns no `Err`; the `Result` stays for semver.
     pub fn sign_with_sighash(
         signers: &[PrivateKey],
         sighash: &[u8; 32],

@@ -8,7 +8,7 @@ Reference: ts-stack packages/sdk/src/primitives/ PrivateKey.ts, PublicKey.ts, Si
 2. `PrivateKey`, `PublicKey` and `SharedSecret` equality goes through `subtle::ConstantTimeEq` (`PrivateKey` and `SharedSecret`: `tests/arch_constant_time_compare_1330.rs`; `PublicKey`: `tests/arch_ecdh_secret_hygiene_912.rs`; `SharedSecret` also: `tests/arch_shared_secret_843d6.rs`).
 3. A secret scalar is lent, never copied out: a point is multiplied by a private key through `PublicKey::mul_secret`, which reads `PrivateKey::secret_scalar()`, and no library code passes `to_bytes()` to `mul_scalar` (`tests/arch_ecdh_secret_hygiene_912.rs`).
 4. Key arithmetic stays on `k256::Scalar`, never on `BigNumber` (`tests/arch_secret_scalar_arithmetic_1457.rs`).
-5. `PrivateKey::sign` takes its nonce by RFC 6979 through `k256`'s `sign_prehash` and returns the low-S form (`tests/ec_tests.rs`, `tests/signature_low_s_1457.rs`).
+5. `PrivateKey::sign` takes its nonce by RFC 6979 through `ecdsa::hazmat::sign_prehashed_rfc6979` over the lent secret scalar, the call `k256`'s `sign_prehash` makes, with no signing key built, and returns the low-S form (`tests/ec_tests.rs`, `tests/signature_low_s_1457.rs`, `tests/primitives_sign_scalar_92.rs`).
 
 ## Reading keys and signatures
 

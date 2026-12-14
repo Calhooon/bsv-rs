@@ -25,7 +25,7 @@ use super::{PrivateKey, PublicKey, Signature};
 ///
 /// # Errors
 ///
-/// The refusals of `PrivateKey::sign`.
+/// None: `PrivateKey::sign` returns no `Err`; the `Result` stays for semver.
 ///
 /// # Example
 ///

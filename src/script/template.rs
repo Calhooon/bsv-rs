@@ -437,7 +437,7 @@ impl std::fmt::Debug for ScriptTemplateUnlock {
 ///
 /// # Errors
 ///
-/// What [`PrivateKey::sign`] refuses.
+/// None: [`PrivateKey::sign`] returns no `Err`; the `Result` stays for semver.
 pub fn create_transaction_signature(
     private_key: &PrivateKey,
     sighash: &[u8; 32],
