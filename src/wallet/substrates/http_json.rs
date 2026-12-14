@@ -4,6 +4,7 @@
 //! using JSON-encoded payloads instead of the binary wire protocol.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::util::json;
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::wallet::validation::validate_originator;
 use std::fmt;
@@ -338,7 +339,7 @@ fn wallet_error_from_code(code: u8, description: &str) -> Error {
 /// the toolbox's `WERR_INVALID_MERKLE_ROOT` with its JSON code 8 is that
 /// class and a bare 8 the SDK's `abortRefused`.
 fn wallet_error_from_body(body: &str) -> Option<Error> {
-    let body = serde_json::from_str::<JsonErrorBody>(body).ok()?;
+    let body = json::from_str::<JsonErrorBody>(body).ok()?;
     let code_name = body.code.as_ref().and_then(serde_json::Value::as_str);
     let code_number = body
         .code
@@ -369,7 +370,7 @@ fn wallet_error_from_body(body: &str) -> Option<Error> {
 /// one of [`BUSY_CODES`], at any status; any other body is `None`. The detail
 /// is the body's `message`, else its `description`, else the code.
 fn wallet_busy_from_response(body: &str, retry_after: Option<&str>) -> Option<Error> {
-    let busy = serde_json::from_str::<JsonBusyResponse>(body).ok()?;
+    let busy = json::from_str::<JsonBusyResponse>(body).ok()?;
     if !BUSY_CODES.contains(&busy.code.as_str()) {
         return None;
     }

@@ -19,6 +19,7 @@ use super::{Contact, ContactsManager};
 use crate::primitives::PublicKey;
 use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
+use crate::util::json;
 use crate::wallet::{
     Counterparty, DecryptArgs, GetPublicKeyArgs, ListOutputsResult, Outpoint, OutputInclude,
     Protocol, SecurityLevel, WalletInterface, WalletOutput,
@@ -110,7 +111,7 @@ impl<W: WalletInterface> ContactsManager<W> {
             .await
             .ok()?
             .plaintext;
-        let old: OldContact = serde_json::from_slice(&plaintext).ok()?;
+        let old: OldContact = json::from_slice(&plaintext).ok()?;
         // The 0.8 save validated no key: an upper-case text of a key is the
         // same key, read in the lower case the 0.9 record requires.
         let mut contact = Contact::new(old.name, old.identity_key.to_ascii_lowercase())

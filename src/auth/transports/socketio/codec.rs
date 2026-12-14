@@ -81,6 +81,7 @@
 //! `JSON.parse` reads it as `Infinity` and `JSON.stringify` writes `null`
 //! back (a divergence, stated in `docs/DIVERGENCES.md`).
 
+use crate::util::json;
 use serde_json::value::RawValue;
 use serde_json::Value;
 
@@ -431,7 +432,7 @@ pub fn decode_event_args_text(raw: &str) -> Result<Vec<Box<RawValue>>, CodecErro
     // The type digit is one ASCII byte
     let (_, rest) = split_namespace(&raw[1..]);
     let (_, rest) = packet_rules::split_id_run(rest);
-    serde_json::from_str(rest)
+    json::from_str(rest)
         .map_err(|e| CodecError::Malformed(format!("invalid JSON in socket.io payload: {e}")))
 }
 

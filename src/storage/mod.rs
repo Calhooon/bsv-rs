@@ -116,8 +116,8 @@ pub fn upload_headers_for_test(
     member: &[u8],
     expected_content_length: usize,
 ) -> crate::Result<Vec<(String, String)>> {
-    let headers: upload_headers::RequiredHeaders =
-        serde_json::from_slice(member).map_err(|e| crate::Error::OverlayError(e.to_string()))?;
+    let headers: upload_headers::RequiredHeaders = crate::util::json::from_slice(member)
+        .map_err(|e| crate::Error::OverlayError(e.to_string()))?;
     upload_headers::validate(&headers, expected_content_length)
 }
 

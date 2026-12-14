@@ -31,6 +31,7 @@
 
 use crate::identity::token_maps::TokenMaps;
 use crate::primitives::SeededIndexMap;
+use crate::util::json;
 use serde::de::{Deserialize, Deserializer, Error, Visitor};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
@@ -67,7 +68,7 @@ impl<'de> Deserialize<'de> for Wtf8 {
 /// the token, as a record the reference skips (or one this crate cannot
 /// hold) is skipped.
 pub(super) fn read(text: &str) -> Option<(Map<String, Value>, TokenMaps)> {
-    let members: SeededIndexMap<Wtf8, &RawValue> = serde_json::from_str(text).ok()?;
+    let members: SeededIndexMap<Wtf8, &RawValue> = json::from_str(text).ok()?;
     let mut object = Map::new();
     let mut maps = TokenMaps::default();
     let (mut field_names, mut keyring_names) = (Vec::new(), Vec::new());
@@ -77,11 +78,11 @@ pub(super) fn read(text: &str) -> Option<(Map<String, Value>, TokenMaps)> {
         let name = held(&name.0)?;
         let json = raw.get();
         let value = match json.as_bytes().first() {
-            Some(b'"') => Value::String(held(&serde_json::from_str::<Wtf8>(json).ok()?.0)?),
+            Some(b'"') => Value::String(held(&json::from_str::<Wtf8>(json).ok()?.0)?),
             Some(b'{') => {
                 // An object of strings: a member that is not one is no
                 // certificate's (`Certificate.ts:63-72`, `identityUtils.ts:126-129`)
-                let entries: SeededIndexMap<Wtf8, Wtf8> = serde_json::from_str(json).ok()?;
+                let entries: SeededIndexMap<Wtf8, Wtf8> = json::from_str(json).ok()?;
                 // A keyring value with a lone unit is no base64: the
                 // reference's anyone decryption of it fails and skips the
                 // record (`:551-552`), whatever this crate's parsers decrypt
@@ -109,7 +110,7 @@ pub(super) fn read(text: &str) -> Option<(Map<String, Value>, TokenMaps)> {
                 }
                 value
             }
-            _ => serde_json::from_str(json).ok()?,
+            _ => json::from_str(json).ok()?,
         };
         if object.insert(name, value).is_some() {
             // Two member names one `String` holds: a ninth member there

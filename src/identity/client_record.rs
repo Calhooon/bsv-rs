@@ -23,6 +23,7 @@
 use super::super::token_maps::{self, TokenMaps};
 use crate::auth::certificates::{read_to_binary_key, revocation_outpoint_from_str};
 use crate::primitives::{from_hex, PublicKey};
+use crate::util::json;
 use crate::wallet::types::Outpoint;
 use serde_json::{Map, Value};
 
@@ -73,7 +74,7 @@ pub(in crate::identity) fn read(fields: &[Vec<u8>]) -> Option<Record> {
         .strip_prefix(&[0xef, 0xbb, 0xbf])
         .unwrap_or(certificate);
     let text = std::str::from_utf8(bytes).ok()?;
-    let (object, maps) = match serde_json::from_str::<Value>(text) {
+    let (object, maps) = match json::from_str::<Value>(text) {
         Ok(Value::Object(object)) => (object, token_maps::read(text)),
         Ok(_) => return None,
         // A lone surrogate escape `JSON.parse` keeps and a `String` cannot (#566)

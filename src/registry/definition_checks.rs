@@ -25,6 +25,7 @@ use crate::registry::types::{
     deserialize_wallet_protocol, BasketDefinitionData, BasketQuery, CertificateDefinitionData,
     CertificateQuery, DefinitionType, ProtocolDefinitionData, ProtocolQuery,
 };
+use crate::util::json;
 use serde_json::Value;
 
 /// `MAX_REGISTRY_TEXT_BYTES` and `MAX_REGISTRY_URL_BYTES` (`RegistryClient.ts:33-34`).
@@ -91,7 +92,7 @@ fn unsafe_key(key: &str) -> bool {
 
 /// `certificateFields` (`RegistryClient.ts:124-151`) over `JSON.parse`.
 fn certificate_fields(json: &str) -> bool {
-    let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(json) else {
+    let Ok(Value::Object(fields)) = json::from_str::<Value>(json) else {
         return false;
     };
     let descriptor = |descriptor: &Value| {

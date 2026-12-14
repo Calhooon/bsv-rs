@@ -89,6 +89,11 @@ pub(crate) struct Harness {
 }
 
 pub(crate) async fn setup(global: bool, count: usize) -> Harness {
+    setup_holding(global, count, "one").await
+}
+
+/// `setup` with `value` the text the store's tokens hold.
+pub(crate) async fn setup_holding(global: bool, count: usize, value: &str) -> Harness {
     let wallet = Counting::of_scalar(9);
     *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
         outputs: vec![],
@@ -98,7 +103,7 @@ pub(crate) async fn setup(global: bool, count: usize) -> Harness {
     let lookup = Arc::new(Mutex::new(vec![]));
     let questions = Arc::new(Mutex::new(vec![]));
     let store = make_store(global, &wallet, lookup.clone(), questions.clone());
-    store.set("one").await;
+    store.set(value).await;
     let lock = token_lock(global, &wallet);
     let sources: Vec<_> = (0..count)
         .map(|i| (source(&lock, i as u32, i as u64 + 2), i as u32))

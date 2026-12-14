@@ -4,11 +4,12 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Object;
+use crate::util::json;
 use crate::wallet::substrates::byte_fields;
 use serde_json::{value::RawValue, Value};
 
 pub(in crate::wallet::substrates) fn body(text: &str) -> Option<Value> {
-    let raw = serde_json::from_str(text).ok()?;
+    let raw = json::from_str(text).ok()?;
     project(raw, Shape::Envelope)
 }
 
@@ -101,7 +102,7 @@ fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
         // An object that is no byte member falls through to the object branch.
     }
     if text.starts_with('{') {
-        let object: Object<'_> = serde_json::from_str(text).ok()?;
+        let object: Object<'_> = json::from_str(text).ok()?;
         let mut result = serde_json::Map::new();
         if matches!(shape, Shape::Bytes) {
             for (key, value) in object {
@@ -123,7 +124,7 @@ fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
             Shape::Strings => Shape::Scalar,
             _ => return Some(Value::Array(Vec::new())),
         };
-        let items: Vec<&RawValue> = serde_json::from_str(text).ok()?;
+        let items: Vec<&RawValue> = json::from_str(text).ok()?;
         return items
             .into_iter()
             .map(|v| project(v, element))
@@ -132,7 +133,7 @@ fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
     }
     // Nonfinite numbers cannot satisfy any scalar error predicate. Null has
     // the same rejection there; strings retain their representation residue.
-    serde_json::from_str(text).ok().or_else(|| {
+    json::from_str(text).ok().or_else(|| {
         text.as_bytes()
             .first()
             .is_some_and(|b| b.is_ascii_digit() || *b == b'-')

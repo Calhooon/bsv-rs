@@ -15,6 +15,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::SeededIndexMap;
+use crate::util::json;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 #[cfg(feature = "http")]
@@ -97,7 +98,7 @@ fn byte_from_f64(n: f64) -> Option<u8> {
 /// accept set as [`byte`]: a JSON number in range, anything else (a string, a
 /// container, a bool, null) no byte.
 fn byte_from_raw(raw: &RawValue) -> Option<u8> {
-    serde_json::from_str::<f64>(raw.get())
+    json::from_str::<f64>(raw.get())
         .ok()
         .and_then(byte_from_f64)
 }
@@ -127,13 +128,12 @@ pub(crate) fn read_lookup_byte_field(raw: &RawValue, max: usize) -> Option<Vec<u
 /// Visit the member's text as a byte member or `None`; `empty_object_bytes`
 /// reads `{}` as the empty byte array.
 fn read_member(raw: &RawValue, max: usize, empty_object_bytes: bool) -> Option<Vec<u8>> {
-    let mut deserializer = serde_json::Deserializer::from_str(raw.get());
-    serde::Deserializer::deserialize_any(
-        &mut deserializer,
+    json::any_from_str(
         ByteMember {
             max,
             empty_object_bytes,
         },
+        raw.get(),
     )
     .ok()
     .flatten()

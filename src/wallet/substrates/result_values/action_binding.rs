@@ -3,6 +3,7 @@
 
 use super::{beef, invalid, requested_option, scalars, Result};
 use crate::primitives::{SeededHashMap, SeededHashSet};
+use crate::util::json;
 use serde_json::Value;
 
 const MAX_MONEY: u64 = 2_100_000_000_000_000;
@@ -34,10 +35,7 @@ pub(super) fn sources(call: &str, request: &Value) -> Result<Sources> {
     if matches!(call, "createAction") {
         return request.get("$sourceValues").map_or_else(
             || Ok(SeededHashMap::default()),
-            |v| {
-                serde_json::from_value(v.clone())
-                    .map_err(|e| crate::Error::WalletError(e.to_string()))
-            },
+            |v| json::from_value(v.clone()).map_err(|e| crate::Error::WalletError(e.to_string())),
         );
     }
     Ok(SeededHashMap::default())

@@ -33,6 +33,7 @@ use crate::overlay::lookup_limits::{
     normalized_output_count, resource_limit, LookupRequestOptions,
 };
 use crate::overlay::LookupAnswer;
+use crate::util::json;
 use crate::wallet::validation::trim_js;
 use crate::{Error, Result};
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -160,7 +161,7 @@ pub(super) fn read_json_answer(payload: &[u8], max_outputs: usize) -> Result<Loo
 fn tree_path(text: &str, max_outputs: usize) -> Result<LookupAnswer> {
     #[cfg(test)]
     TREE_BUILDS.with(|n| n.set(n.get() + 1));
-    serde_json::from_str::<Checked>(text)
+    json::from_str::<Checked>(text)
         .map_err(|e| Error::OverlayError(format!("Failed to parse JSON: {e}")))?;
     parse_answer_streaming(text, max_outputs)
 }
@@ -180,7 +181,7 @@ fn count_before_tree(text: &str, max_outputs: usize) -> Result<()> {
     let Ok(Shape::Object {
         output_list: true,
         outputs: Some(count),
-    }) = serde_json::from_str::<Shape>(text)
+    }) = json::from_str::<Shape>(text)
     else {
         return Ok(());
     };

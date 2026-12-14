@@ -9,6 +9,7 @@ use crate::overlay::lookup_limits::{
 };
 use crate::overlay::types::{LookupAnswer, LookupQuestion, OutputListItem};
 use crate::primitives::SeededHashMap;
+use crate::util::json;
 use crate::{Error, Result};
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -156,7 +157,7 @@ impl LookupResolver {
     ) -> Result<LookupAnswer> {
         let invalid = |e: serde_json::Error| Error::OverlayError(e.to_string());
         let text = serde_json::value::to_raw_value(query).map_err(invalid)?;
-        let value = serde_json::from_str(text.get()).map_err(invalid)?;
+        let value = json::from_str(text.get()).map_err(invalid)?;
         let question = LookupQuestion::new(service, value);
         let options = LookupQueryOptions::default();
         self.query_with_text(&question, Some(&text), timeout_ms, &options)

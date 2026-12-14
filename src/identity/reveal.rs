@@ -14,6 +14,7 @@ use crate::error::WalletRefusalClass;
 use crate::primitives::{SeededHashSet, SeededIndexMap};
 use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;
+use crate::util::json;
 use crate::wallet::{Counterparty, Protocol, WalletCertificate, WalletInterface};
 use crate::{Error, Result};
 use serde::{Serialize, Serializer};
@@ -98,7 +99,7 @@ pub(super) fn check_master_certificate(
 /// read from the same members' JSON, a member it cannot hold a `false`.
 fn master_signature_verifies(certificate: &WalletCertificate) -> bool {
     serde_json::to_value(certificate)
-        .and_then(serde_json::from_value::<Certificate>)
+        .and_then(json::from_value::<Certificate>)
         .is_ok_and(|master| matches!(master.verify(), Ok(true)))
 }
 

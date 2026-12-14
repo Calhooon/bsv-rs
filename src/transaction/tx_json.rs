@@ -9,6 +9,7 @@
 //! - Output: `satoshis`, `lockingScript`
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::util::json;
 use serde::{Deserialize, Serialize};
 
 use super::input::TransactionInput;
@@ -137,7 +138,7 @@ impl Transaction {
     /// let tx = Transaction::from_json(json)?;
     /// ```
     pub fn from_json(json: &str) -> Result<Transaction> {
-        let parsed: TxJsonOptional = serde_json::from_str(json).map_err(|e| {
+        let parsed: TxJsonOptional = json::from_str(json).map_err(|e| {
             crate::Error::TransactionError(format!("JSON deserialization failed: {e}"))
         })?;
 

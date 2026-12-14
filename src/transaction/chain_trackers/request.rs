@@ -9,6 +9,7 @@
 //! here, so the steps and their refusals are written once.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::util::json;
 use serde::de::DeserializeOwned;
 
 use crate::transaction::broadcasters::http_response::{bounded_body, validate_max};
@@ -59,5 +60,5 @@ pub(super) async fn read_answer<T: DeserializeOwned>(
         |e| fault::tracker_body_error(&e),
     )
     .await?;
-    serde_json::from_slice(&bytes).map_err(|e| fault::tracker_parse_error(e.to_string()))
+    json::from_slice(&bytes).map_err(|e| fault::tracker_parse_error(e.to_string()))
 }

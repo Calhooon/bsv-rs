@@ -11,6 +11,7 @@
 //! (`broadcasters/BroadcasterValidation.ts:14-46`, `primitives/UTF8.ts:11-17`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::util::json;
 use serde_json::{Map, Value};
 
 use crate::transaction::broadcasters::acknowledged::is_txid;
@@ -96,7 +97,7 @@ pub(crate) fn teranode_status_members(body: &str) -> Option<Map<String, Value>> 
     if body.len() > MAX_STATUS_BODY_BYTES {
         return None;
     }
-    match serde_json::from_str::<Value>(body) {
+    match json::from_str::<Value>(body) {
         Ok(Value::Object(members)) if members.len() <= MAX_ARC_RESPONSE_PROPERTIES => Some(members),
         _ => None,
     }

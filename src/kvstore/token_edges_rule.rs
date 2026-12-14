@@ -192,7 +192,7 @@ pub(super) const CHECKS: &[Check] = &[
     },
     Check {
         id: "json",
-        site: "serde_json::from_str (protocol, tags)",
+        site: "util::json::from_str (protocol, tags)",
         fields: &["protocol", "tags"],
         edges: &[
             Edge::Whitespace,

@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{array, bytes, invalid, member, record, Object, Result};
+use crate::util::json;
 use serde_json::{value::RawValue, Value};
 
 pub(super) fn string(
@@ -12,7 +13,7 @@ pub(super) fn string(
     max: Option<usize>,
 ) -> Result<String> {
     let text: String = raw
-        .and_then(|v| serde_json::from_str(v.get()).ok())
+        .and_then(|v| json::from_str(v.get()).ok())
         .ok_or_else(|| invalid(call, field, "a string"))?;
     if text.len() < min || max.is_some_and(|max| text.len() > max) {
         let range = max.map_or_else(|| format!("{min}+"), |max| format!("{min}–{max}"));
@@ -57,7 +58,7 @@ pub(super) fn integer(
     max: i64,
 ) -> Result<i64> {
     use num_traits::ToPrimitive;
-    raw.and_then(|v| serde_json::from_str::<f64>(v.get()).ok())
+    raw.and_then(|v| json::from_str::<f64>(v.get()).ok())
         .filter(|n| n.fract() == 0.0)
         .and_then(|n| n.to_i64())
         .filter(|n| (min..=max).contains(n))
@@ -74,7 +75,7 @@ pub(super) fn boolean(
     field: &str,
     affirmative: bool,
 ) -> Result<()> {
-    let value = raw.and_then(|v| serde_json::from_str::<bool>(v.get()).ok());
+    let value = raw.and_then(|v| json::from_str::<bool>(v.get()).ok());
     if value.is_none() || (affirmative && value != Some(true)) {
         return Err(invalid(
             call,
@@ -159,8 +160,8 @@ pub(super) fn validate(result: &Object<'_>, call: &str) -> Result<()> {
             if !member(result, "network")
                 .is_some_and(|v| matches!(v.get(), "\"mainnet\"" | "\"testnet\""))
             {
-                let network = member(result, "network")
-                    .and_then(|v| serde_json::from_str::<String>(v.get()).ok());
+                let network =
+                    member(result, "network").and_then(|v| json::from_str::<String>(v.get()).ok());
                 if !matches!(network.as_deref(), Some("mainnet" | "testnet")) {
                     return Err(invalid(call, "network", "mainnet or testnet"));
                 }
@@ -220,7 +221,7 @@ pub(super) fn linkage(
             ("keyID", "the requested key ID"),
         ] {
             let actual: Option<Value> =
-                member(result, field).and_then(|v| serde_json::from_str(v.get()).ok());
+                member(result, field).and_then(|v| json::from_str(v.get()).ok());
             if request.get(field).is_some_and(|v| {
                 if matches!(field, "protocolID") {
                     actual
@@ -239,7 +240,7 @@ pub(super) fn linkage(
 
 fn specific_scalars(result: &Object<'_>, call: &str) -> Result<()> {
     let tuple = member(result, "protocolID")
-        .and_then(|v| serde_json::from_str::<Vec<&RawValue>>(v.get()).ok())
+        .and_then(|v| json::from_str::<Vec<&RawValue>>(v.get()).ok())
         .filter(|v| v.len() == 2)
         .ok_or_else(|| invalid(call, "protocolID", "a [securityLevel, protocolName] tuple"))?;
     uint(tuple.first().copied(), call, "protocolID[0]", 2)?;

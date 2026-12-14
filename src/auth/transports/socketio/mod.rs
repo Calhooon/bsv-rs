@@ -83,6 +83,7 @@ mod packet_rules;
 
 pub use app_event::{AppEvent, AppEventReceiver};
 
+use crate::util::json;
 use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
@@ -396,7 +397,7 @@ pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
                         // certificate texts as transmitted (#280)
                         let auth_msg: AuthMessage = match codec::decode_event_args_text(&payload)
                             .ok()
-                            .and_then(|args| serde_json::from_str(args.get(1)?.get()).ok())
+                            .and_then(|args| json::from_str(args.get(1)?.get()).ok())
                         {
                             Some(m) => m,
                             None => continue,
@@ -469,7 +470,7 @@ where
 /// callers can observe malformed traffic without panicking.
 #[must_use]
 pub fn parse_app_event_payload(payload: &[u8]) -> (String, Value) {
-    match serde_json::from_slice::<Value>(payload) {
+    match json::from_slice::<Value>(payload) {
         Ok(json) => {
             let event_name = json
                 .get("eventName")

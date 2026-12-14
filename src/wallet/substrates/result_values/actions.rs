@@ -6,6 +6,7 @@ use super::{
     Result,
 };
 use crate::primitives::SeededHashSet;
+use crate::util::json;
 use serde_json::{value::RawValue, Value};
 
 struct Action {
@@ -124,8 +125,8 @@ fn sends(raw: Option<&RawValue>, call: &str) -> Result<Option<Vec<String>>> {
                 &format!("{field}.txid"),
                 Some(32),
             )?;
-            let status = member(&object, "status")
-                .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok());
+            let status =
+                member(&object, "status").and_then(|raw| json::from_str::<String>(raw.get()).ok());
             if !matches!(status.as_deref(), Some("unproven" | "sending" | "failed")) {
                 return Err(invalid(
                     call,

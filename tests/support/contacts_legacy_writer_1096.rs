@@ -59,10 +59,20 @@ pub(crate) async fn old_lock<W: WalletInterface>(
     contact: &OldContact,
     key_id: &str,
 ) -> Vec<u8> {
+    old_lock_of(wallet, serde_json::to_vec(contact).unwrap(), key_id).await
+}
+
+/// The 0.8 token's locking script for the contact text `plaintext` under
+/// `key_id`.
+pub(crate) async fn old_lock_of<W: WalletInterface>(
+    wallet: &W,
+    plaintext: Vec<u8>,
+    key_id: &str,
+) -> Vec<u8> {
     let ciphertext = wallet
         .encrypt(
             EncryptArgs {
-                plaintext: serde_json::to_vec(contact).unwrap(),
+                plaintext,
                 protocol_id: old_protocol(),
                 key_id: key_id.to_string(),
                 counterparty: Some(Counterparty::Self_),
@@ -105,8 +115,20 @@ pub(crate) async fn write_old_contact_with_tag<W: WalletInterface>(
     contact: &OldContact,
     tag: String,
 ) {
+    let plaintext = serde_json::to_vec(contact).unwrap();
+    write_old_text_with_tag(wallet, contact, plaintext, tag).await;
+}
+
+/// `write_old_contact_with_tag` with `plaintext` the text the token's field
+/// encrypts in place of `contact`'s JSON.
+pub(crate) async fn write_old_text_with_tag<W: WalletInterface>(
+    wallet: &W,
+    contact: &OldContact,
+    plaintext: Vec<u8>,
+    tag: String,
+) {
     let key_id = old_key_id();
-    let locking_script = old_lock(wallet, contact, &key_id).await;
+    let locking_script = old_lock_of(wallet, plaintext, &key_id).await;
     let custom_instructions = serde_json::json!({ "keyID": key_id }).to_string();
     wallet
         .create_action(

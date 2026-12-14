@@ -10,6 +10,7 @@
 //! whose signature does not bind the key.
 
 use crate::primitives::PublicKey;
+use crate::util::json;
 use crate::wallet::{Counterparty, KeyDeriver, Protocol, SecurityLevel};
 
 /// The protocol and key ID a token's signature is checked under, `None`
@@ -38,7 +39,7 @@ pub(crate) fn derivation(
 
 /// The protocol a canonical `[level, name]` field names.
 fn namespace(field: &[u8]) -> Option<Protocol> {
-    let (level, name) = serde_json::from_slice::<(u8, String)>(field).ok()?;
+    let (level, name) = json::from_slice::<(u8, String)>(field).ok()?;
     if serde_json::to_vec(&(level, &name)).ok()? != field {
         return None;
     }

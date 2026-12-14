@@ -998,6 +998,9 @@ jobs:
           # host build compiles (checked only: `checks` builds and lints them)
           cargo check --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm"
           cargo check --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm"
+          # Clippy on the library of the wasm32 slice that holds every module: code under the
+          # target's `cfg` meets the lints, `disallowed_methods` among them (#1670)
+          cargo clippy --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm" -- -D warnings
           # The documents a compilation reads, by the compiler's own word: the dep-info of the
           # builds above names every file each target read (the library under every feature and
           # on wasm32, the tests under both of the Test Suite's sets, the examples, the

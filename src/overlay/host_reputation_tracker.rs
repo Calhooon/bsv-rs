@@ -27,6 +27,7 @@
 use super::rank_change_receiver::RankChangeReceiver;
 pub use super::reputation_config::ReputationConfig;
 use crate::primitives::SeededHashMap;
+use crate::util::json;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::{PoisonError, RwLock};
@@ -214,7 +215,7 @@ impl HostReputationTracker {
     ) -> SeededHashMap<String, HostReputationEntry> {
         storage
             .get(REPUTATION_STORAGE_KEY)
-            .and_then(|json| serde_json::from_str(&json).ok())
+            .and_then(|json| json::from_str(&json).ok())
             .unwrap_or_default()
     }
 
@@ -495,9 +496,7 @@ impl HostReputationTracker {
     ///
     /// Replaces all existing entries with the imported data.
     pub fn from_json(&self, json: &str) -> bool {
-        if let Ok(entries) =
-            serde_json::from_str::<SeededHashMap<String, HostReputationEntry>>(json)
-        {
+        if let Ok(entries) = json::from_str::<SeededHashMap<String, HostReputationEntry>>(json) {
             let mut current = self.entries.write().unwrap_or_else(PoisonError::into_inner);
             *current = entries;
             drop(current);

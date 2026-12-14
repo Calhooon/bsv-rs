@@ -27,6 +27,7 @@ use crate::primitives::bsv::sighash::{
 use crate::primitives::{to_base64, to_hex};
 use crate::script::templates::PushDrop;
 use crate::transaction::{Transaction, TransactionOutput};
+use crate::util::json;
 use crate::wallet::types::SpendsByInput;
 use crate::wallet::{
     AbortActionArgs, Counterparty, CreateActionArgs, CreateActionInput, CreateActionOptions,
@@ -218,7 +219,7 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
             return None;
         }
         let text = std::str::from_utf8(data).ok()?;
-        let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
+        let parsed: serde_json::Value = json::from_str(text).ok()?;
         let parsed = parsed.as_object()?;
         if parsed.get("serialNumber").and_then(|v| v.as_str()) != Some(serial_number)
             || parsed.get("subject").and_then(|v| v.as_str()) != Some(identity_key)
@@ -470,7 +471,7 @@ fn certificate_verifies(parsed: &serde_json::Map<String, serde_json::Value>) -> 
         .iter()
         .filter_map(|name| Some((name.to_string(), parsed.get(*name)?.clone())))
         .collect();
-    serde_json::from_value::<Certificate>(certificate.into())
+    json::from_value::<Certificate>(certificate.into())
         .is_ok_and(|certificate| matches!(certificate.verify(), Ok(true)))
 }
 

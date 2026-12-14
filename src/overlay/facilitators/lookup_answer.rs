@@ -8,6 +8,7 @@ use super::{lookup_output_index, malformed, MAX_LOOKUP_BEEF_BYTES, MAX_LOOKUP_CO
 use crate::overlay::lookup_limits::{normalized_output_count, resource_limit};
 use crate::overlay::types::{LookupAnswer, OutputListItem};
 use crate::primitives::SeededIndexMap;
+use crate::util::json;
 use crate::wallet::substrates::byte_fields::{read_lookup_byte_field, MAX_BYTES};
 use crate::{Error, Result};
 use serde_json::value::RawValue;
@@ -24,19 +25,19 @@ pub(super) fn parse_answer_streaming(text: &str, max_outputs: usize) -> Result<L
     // member stays its text, not a value per byte). The caller validated the
     // whole body (`tree_path`), so a parse that is not an object is the only
     // error here, as the old `from_str::<Value>` then `as_object` had it.
-    let fields: SeededIndexMap<String, &RawValue> = serde_json::from_str(text)
+    let fields: SeededIndexMap<String, &RawValue> = json::from_str(text)
         .map_err(|_| malformed(format_args!("the answer is not a JSON object")))?;
     // `Cow<str>`, not `&str`: an escaped type reads as the reference's `as_str`
     // reads it (a borrow refuses an escape).
     let answer_type = fields
         .get("type")
-        .and_then(|raw| serde_json::from_str::<std::borrow::Cow<'_, str>>(raw.get()).ok())
+        .and_then(|raw| json::from_str::<std::borrow::Cow<'_, str>>(raw.get()).ok())
         .ok_or_else(|| malformed(format_args!("the answer has no string type member")))?;
     match answer_type.as_ref() {
         "output-list" => {
             let items: Vec<&RawValue> = fields
                 .get("outputs")
-                .and_then(|raw| serde_json::from_str(raw.get()).ok())
+                .and_then(|raw| json::from_str(raw.get()).ok())
                 .ok_or_else(|| {
                     malformed(format_args!(
                         "an output-list answer without an outputs array"
@@ -56,7 +57,7 @@ pub(super) fn parse_answer_streaming(text: &str, max_outputs: usize) -> Result<L
         "freeform" => match fields.get("result") {
             // The member is valid JSON (the body parsed), so the value is read.
             Some(raw) => Ok(LookupAnswer::Freeform {
-                result: serde_json::from_str(raw.get())
+                result: json::from_str(raw.get())
                     .map_err(|e| Error::OverlayError(format!("Failed to parse JSON: {e}")))?,
             }),
             None => Err(Error::OverlayError(
@@ -66,7 +67,7 @@ pub(super) fn parse_answer_streaming(text: &str, max_outputs: usize) -> Result<L
         "formula" => {
             let formulas = fields
                 .get("formulas")
-                .and_then(|raw| serde_json::from_str(raw.get()).ok())
+                .and_then(|raw| json::from_str(raw.get()).ok())
                 .unwrap_or_default();
             Ok(LookupAnswer::Formula { formulas })
         }
@@ -78,7 +79,7 @@ pub(super) fn parse_answer_streaming(text: &str, max_outputs: usize) -> Result<L
 /// members streamed. `outputIndex` and `txid` are small scalars, read off the
 /// member as the reference reads them.
 fn parse_output_item_streaming(index: usize, raw: &RawValue) -> Result<OutputListItem> {
-    let fields: SeededIndexMap<String, &RawValue> = serde_json::from_str(raw.get())
+    let fields: SeededIndexMap<String, &RawValue> = json::from_str(raw.get())
         .map_err(|_| malformed(format_args!("output {index} is not a JSON object")))?;
     let beef = fields
         .get("beef")
@@ -92,7 +93,7 @@ fn parse_output_item_streaming(index: usize, raw: &RawValue) -> Result<OutputLis
         })?;
     let output_index = fields
         .get("outputIndex")
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
+        .and_then(|raw| json::from_str::<serde_json::Value>(raw.get()).ok())
         .and_then(|value| lookup_output_index(&value))
         .ok_or_else(|| {
             malformed(format_args!(
@@ -118,7 +119,7 @@ fn parse_output_item_streaming(index: usize, raw: &RawValue) -> Result<OutputLis
         // `Cow<str>`, not `&str`: an escaped txid reads as the reference's
         // `as_str` reads it.
         Some(raw) => Some(
-            serde_json::from_str::<std::borrow::Cow<'_, str>>(raw.get())
+            json::from_str::<std::borrow::Cow<'_, str>>(raw.get())
                 .ok()
                 .filter(|t| txid_ok(t))
                 .ok_or_else(|| malformed(format_args!("output {index} txid is not 64 hex digits")))?

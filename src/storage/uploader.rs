@@ -3,6 +3,8 @@
 //! Uploads files to UHRP storage hosts with authenticated API access.
 //! Requires wallet authentication for secure operations.
 
+#[cfg(feature = "http")]
+use crate::util::json;
 use crate::{Error, Result};
 use std::fmt;
 
@@ -698,7 +700,7 @@ fn parse_json<T: serde::de::DeserializeOwned>(
             ))
         }
     };
-    serde_json::from_slice(&bytes).map_err(|e| Error::OverlayError(format!("{context}: {e}")))
+    json::from_slice(&bytes).map_err(|e| Error::OverlayError(format!("{context}: {e}")))
 }
 
 #[cfg(all(test, feature = "http"))]

@@ -11,6 +11,7 @@
 //! payload after the run must be JSON of the type's shape (`isPayloadValid`,
 //! `:256-274`), else `invalid payload` (`:242`).
 
+use crate::util::json;
 use serde_json::Value;
 
 use super::codec::CodecError;
@@ -80,7 +81,7 @@ pub(crate) fn read_payload(type_ch: char, payload: &str) -> Result<Option<Value>
     if payload.is_empty() {
         return Ok(None);
     }
-    let value: Value = serde_json::from_str(payload)
+    let value: Value = json::from_str(payload)
         .map_err(|e| CodecError::Malformed(format!("{INVALID_PAYLOAD} (invalid JSON: {e})")))?;
     if payload_valid(type_ch, &value) {
         Ok(Some(value))

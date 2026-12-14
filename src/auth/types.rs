@@ -7,6 +7,7 @@
 //! - `RequestedCertificateSet` - Certificate request specification
 
 use crate::primitives::PublicKey;
+use crate::util::json;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 
@@ -381,7 +382,7 @@ where
     T: Serialize + serde::de::DeserializeOwned,
 {
     let (text, value) = (text?, value?);
-    let carried: T = serde_json::from_str(text.get()).ok()?;
+    let carried: T = json::from_str(text.get()).ok()?;
     let carried = serde_json::to_value(&carried).ok()?;
     (serde_json::to_value(value).ok()? == carried).then_some(text)
 }
@@ -477,13 +478,13 @@ impl<'de> Deserialize<'de> for AuthMessage {
         let wire = AuthMessageIn::deserialize(deserializer)?;
         let certificates = match &wire.certificates {
             Some(text) => Some(
-                serde_json::from_str(text.get())
+                json::from_str(text.get())
                     .map_err(|e| serde::de::Error::custom(format_args!("certificates: {e}")))?,
             ),
             None => None,
         };
         let requested_certificates = match &wire.requested_certificates {
-            Some(text) => Some(serde_json::from_str(text.get()).map_err(|e| {
+            Some(text) => Some(json::from_str(text.get()).map_err(|e| {
                 serde::de::Error::custom(format_args!("requestedCertificates: {e}"))
             })?),
             None => None,

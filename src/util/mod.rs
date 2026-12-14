@@ -2,7 +2,8 @@
 //!
 //! Nothing in this module is part of the public API; it exists purely to
 //! provide cfg-gated helpers (wasm32-safe time; `debug_redact`, the header and
-//! URL `Debug` helpers; `non_exhaustive_enum!`, an enum's `#[non_exhaustive]`
+//! URL `Debug` helpers; `json`, the one JSON reader;
+//! `non_exhaustive_enum!`, an enum's `#[non_exhaustive]`
 //! pinned by a doc test written from its definition, #819; `js_trim`, JavaScript's
 //! `trim`, #1161) that several feature gates need without forcing them to depend
 //! on each other.
@@ -36,6 +37,10 @@ pub(crate) mod idle_gap;
 /// they refuse to compile, not by their text. The doc suite's lines for every
 /// pinned type and for those doc tests are read by
 /// `tests/arch_non_exhaustive_pins_819.rs` from the log of CI's doc step.
+/// The crate's one JSON reader: a struct read from a JSON object alone,
+/// by its members' names, at every depth.
+#[cfg(feature = "transaction")]
+pub(crate) mod json;
 pub(crate) mod non_exhaustive;
 pub(crate) mod time;
 /// A paused Tokio clock held to the wall clock's pace, for the tests of a
