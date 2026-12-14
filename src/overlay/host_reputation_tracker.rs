@@ -55,7 +55,7 @@ pub trait ReputationStorage: Send + Sync {
 const REPUTATION_STORAGE_KEY: &str = "bsv_overlay_host_reputation";
 
 /// Reputation entry for a single host.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostReputationEntry {
     /// Host URL.
@@ -76,6 +76,24 @@ pub struct HostReputationEntry {
     pub last_updated_at: u64,
     /// Last error message.
     pub last_error: Option<String>,
+}
+
+// Hand-written so the host URL prints with its user info, query and fragment
+// redacted.
+impl std::fmt::Debug for HostReputationEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostReputationEntry")
+            .field("host", &crate::util::debug_redact::Url(&self.host))
+            .field("total_successes", &self.total_successes)
+            .field("total_failures", &self.total_failures)
+            .field("consecutive_failures", &self.consecutive_failures)
+            .field("avg_latency_ms", &self.avg_latency_ms)
+            .field("last_latency_ms", &self.last_latency_ms)
+            .field("backoff_until", &self.backoff_until)
+            .field("last_updated_at", &self.last_updated_at)
+            .field("last_error", &self.last_error)
+            .finish()
+    }
 }
 
 impl HostReputationEntry {

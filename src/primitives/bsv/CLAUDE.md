@@ -19,3 +19,4 @@ Reference: ts-stack packages/sdk/src/primitives/ TransactionSignature.ts, Privat
 7. A secret of 0 modulo n is refused, never returned, and in the legacy reader in its own words, `Legacy integrity check failed` (`tests/shamir_backup_854.rs`).
 8. No share is printed by `Debug` (`KeyShares`, `PointInFiniteField`, `Polynomial`) or by an error: every refusal of either reader names the share by its index; `to_backup_format` and `Display` are the explicit conversions (`tests/secret_debug.rs`).
 9. `Polynomial::value_at` answers the pairwise loop's value on every input (`tests/shamir_interpolation_880.rs`).
+10. `PointInFiniteField`'s equality compares its coordinates, and the legacy reader its integrity tag, through `subtle::ConstantTimeEq`, as the crate's other comparisons of secret values are; the point's verdict is unchanged, two points equal exactly when both coordinates are (`tests/arch_constant_time_compare_1330.rs`).

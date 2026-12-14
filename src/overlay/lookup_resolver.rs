@@ -15,18 +15,20 @@ use crate::overlay::{
 use crate::primitives::SeededHashMap;
 use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::{watch, RwLock};
 
 mod backoff; // the trackers' backoff and the cache's reuse rule (#769)
 mod config; // `LookupResolverConfig`, its `Default` and its setters (#1187)
 mod configured_hosts; // the constructor's reading of the configured hosts (#1066)
 mod discovery; // `find_competent_hosts`, in the trackers' order within the limits (#785)
+mod in_flight; // the leader's registration guard, freed on drop (bsv-rs#1669)
 mod query; // `query` and the ordered lookup (#394)
 #[cfg(all(test, feature = "http"))]
 mod whole_beef_slap_1070_tests; // moved from `tests/` at #1066's landing
 
 pub use config::LookupResolverConfig;
+use in_flight::InFlightLead;
 
 /// Cache entry for host discovery.
 struct HostsCacheEntry {
@@ -70,8 +72,10 @@ pub struct LookupResolver {
     /// The lookup client's limits (#775, #785).
     limits: LookupLimits,
     /// In-flight host discovery requests for request coalescing.
-    /// Maps service name to watch sender for the result.
-    hosts_in_flight: RwLock<SeededHashMap<String, watch::Sender<InFlightResult>>>,
+    /// Maps service name to watch sender for the result. Registered and removed
+    /// through [`InFlightLead`] alone, whose `Drop` frees a cancelled leader's
+    /// entry; a plain (never-awaited) `Mutex` so that removal can run on drop.
+    hosts_in_flight: Mutex<SeededHashMap<String, watch::Sender<InFlightResult>>>,
     /// Outputs merged whose host's `txid` hint disagreed with the BEEF's
     /// subject (#796), read by `txid_hint_contradictions`.
     hint_contradictions: std::sync::atomic::AtomicU64,
@@ -196,7 +200,7 @@ impl LookupResolver {
             tx_memo_ttl_ms: config.tx_memo_ttl_ms,
             tx_memo_max_entries: config.tx_memo_max_entries,
             limits: config.limits,
-            hosts_in_flight: RwLock::new(SeededHashMap::default()),
+            hosts_in_flight: Mutex::new(SeededHashMap::default()),
             hint_contradictions: std::sync::atomic::AtomicU64::new(0),
             beef_parse_budget: config.beef_parse_budget,
         }
@@ -211,6 +215,17 @@ impl LookupResolver {
     /// #769); a discovery's refusal is not cached, and with additional hosts
     /// configured for the service it is an empty discovery they stand beside
     /// (cached as an empty entry, which is never reused).
+    /// The in-flight map, locked. The lock is never held across an await, so a
+    /// poisoned lock is recovered into rather than propagated; this is the one
+    /// place that policy lives, and the one lock door the map has.
+    fn in_flight_map(
+        &self,
+    ) -> std::sync::MutexGuard<'_, SeededHashMap<String, watch::Sender<InFlightResult>>> {
+        self.hosts_in_flight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     async fn get_competent_hosts(&self, service: &str) -> Result<Vec<String>> {
         // Check for override
         if let Some(hosts) = self.host_overrides.get(service) {
@@ -244,7 +259,7 @@ impl LookupResolver {
 
         // Check for in-flight request (request coalescing)
         let maybe_receiver = {
-            let in_flight = self.hosts_in_flight.read().await;
+            let in_flight = self.in_flight_map();
             in_flight
                 .get(service)
                 .map(tokio::sync::watch::Sender::subscribe)
@@ -278,34 +293,47 @@ impl LookupResolver {
         // No cache, no in-flight request - start a new one with coalescing
         let (tx, _rx) = watch::channel(None);
 
-        // Register the in-flight request
-        {
-            let mut in_flight = self.hosts_in_flight.write().await;
-            // Double-check another request didn't start while we were waiting
+        // Under the map lock (never held across an await, so a plain `Mutex`):
+        // double-check another request didn't start while we were waiting -
+        // subscribe to it if so, else register as the leader and hold the guard
+        // that frees the registration on the leader's drop.
+        let (maybe_wait, lead) = {
+            let mut in_flight = self.in_flight_map();
             if let Some(existing_tx) = in_flight.get(service) {
-                let mut receiver = existing_tx.subscribe();
-                drop(in_flight); // Release lock before waiting
-
-                // Wait for the existing request
-                loop {
-                    let result = receiver.borrow_and_update().clone();
-                    if let Some(res) = result {
-                        return match res {
-                            Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
-                            Err(e) => Err(e),
-                        };
-                    }
-                    if receiver.changed().await.is_err() {
-                        break;
-                    }
-                }
-                // Fall through if sender dropped
+                (Some(existing_tx.subscribe()), None)
             } else {
                 in_flight.insert(service.to_string(), tx.clone());
+                (
+                    None,
+                    Some(InFlightLead::holding(
+                        &self.hosts_in_flight,
+                        service,
+                        tx.clone(),
+                    )),
+                )
             }
+        };
+
+        if let Some(mut receiver) = maybe_wait {
+            // Wait for the existing request
+            loop {
+                let result = receiver.borrow_and_update().clone();
+                if let Some(res) = result {
+                    return match res {
+                        Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
+                        Err(e) => Err(e),
+                    };
+                }
+                if receiver.changed().await.is_err() {
+                    break;
+                }
+            }
+            // The leader ended without a result (its future was dropped): lead
+            // afresh, unregistered as before.
+            return self.discover_and_cache(service, now, tx, None).await;
         }
 
-        self.discover_and_cache(service, now, tx).await
+        self.discover_and_cache(service, now, tx, lead).await
     }
 
     /// The leader's discovery: its result handed to every waiter, the hosts
@@ -315,18 +343,20 @@ impl LookupResolver {
         service: &str,
         now: u64,
         tx: watch::Sender<InFlightResult>,
+        lead: Option<InFlightLead<'_>>,
     ) -> Result<Vec<String>> {
-        // Discover hosts via SLAP, the additional hosts admitted beside a refusal
+        // Discover hosts via SLAP, the additional hosts admitted beside a
+        // refusal. A cancel during this await drops `lead`, whose `Drop` frees
+        // the registration and closes the channel, so a waiter re-leads instead
+        // of waiting on a result that never arrives (bsv-rs#1669).
         let result =
             self.beside_additional_hosts(service, self.find_competent_hosts(service).await);
 
-        // Broadcast result to any waiters and clean up
-        {
-            let mut in_flight = self.hosts_in_flight.write().await;
-            in_flight.remove(service);
-        }
-
-        // Broadcast the result itself, so a waiter's error is the leader's (#769)
+        // Remove the registration (same-channel checked, a successor untouched),
+        // then broadcast the result itself, so a waiter's error is the leader's
+        // (#769). The leader's own `tx` is still alive here, so a waiter reads
+        // the value before the channel closes.
+        drop(lead);
         let _ = tx.send(Some(result.clone()));
 
         // Process result
@@ -741,10 +771,10 @@ mod tests {
         assert_eq!(result, hosts);
     }
 
-    #[tokio::test]
-    async fn test_hosts_in_flight_initially_empty() {
+    #[test]
+    fn test_hosts_in_flight_initially_empty() {
         let resolver = LookupResolver::default();
-        let in_flight = resolver.hosts_in_flight.read().await;
+        let in_flight = resolver.in_flight_map();
         assert!(in_flight.is_empty());
     }
 }

@@ -330,6 +330,11 @@ class File:
                     if body:
                         name = fold(re.sub(r"^.*?\b(?:struct|union)\b", word, head, count=1, flags=re.S))
                         for field_attributes, text in self.parts(*body):
+                            # A `redact bytes` / `redact opt` marker before `pub`
+                            # (the key_args! content fields) is not part of the
+                            # public field: drop it so the field reads as a caller
+                            # sees it.
+                            text = re.sub(r"^\s*redact\s+(?:bytes|opt)\b\s*", "", text)
                             if re.match(r"pub\s+(?!\()", text.strip()):
                                 self.emit(" :: ".join(p for p in (inside, name) if p), field_attributes, text)
             elif word == "enum":

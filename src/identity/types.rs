@@ -604,7 +604,7 @@ pub(crate) fn unknown_certifier() -> IdentityCertifier {
 /// certifier's display record and the decrypted fields. Crate-private since
 /// #843: the public record is the wallet's `IdentityCertificate`
 /// (`Wallet.interfaces.ts:877`), which `parse_identity` takes.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct RevealedCertificate {
     /// The base verifiable certificate.
     pub certificate: VerifiableCertificate,
@@ -612,6 +612,21 @@ pub(crate) struct RevealedCertificate {
     pub certifier_info: IdentityCertifier,
     /// Decrypted field values.
     pub decrypted_fields: SeededIndexMap<String, String>,
+}
+
+// Hand-written so the decrypted field values print their names and never
+// their plaintext.
+impl std::fmt::Debug for RevealedCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RevealedCertificate")
+            .field("certificate", &self.certificate)
+            .field("certifier_info", &self.certifier_info)
+            .field(
+                "decrypted_fields",
+                &crate::util::debug_redact::RedactedMap(&self.decrypted_fields),
+            )
+            .finish()
+    }
 }
 
 impl RevealedCertificate {

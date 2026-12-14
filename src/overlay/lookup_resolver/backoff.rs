@@ -102,8 +102,8 @@ mod waiter_tests_769 {
         let (tx, _rx) = watch::channel(None);
         resolver
             .hosts_in_flight
-            .write()
-            .await
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(service.to_string(), tx.clone());
         let broadcast = async {
             tokio::task::yield_now().await;

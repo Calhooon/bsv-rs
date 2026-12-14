@@ -210,7 +210,9 @@ fn test_kvstore_context() {
     assert_eq!(ctx.key, "test_key");
     assert_eq!(ctx.protocol_id, "kvstore");
     assert_eq!(ctx.controller, "02AB");
-    assert_eq!(ctx.cache_key(), "kvstore:test_key:02ab");
+    // Each member is written as its byte length, a colon, then the member, the
+    // controller in lower case (`Historian.ts:239,76` at `ts-stack@edf6e03`).
+    assert_eq!(ctx.cache_key(), "7:kvstore8:test_key4:02ab");
 }
 
 #[test]

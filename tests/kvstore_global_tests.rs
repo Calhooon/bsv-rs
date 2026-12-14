@@ -1376,7 +1376,10 @@ fn test_kvstore_remove_options_builder() {
 #[test]
 fn test_kvstore_context_cache_key_format() {
     let ctx = KVStoreContext::new("user:123", "app_storage", "02AB");
-    assert_eq!(ctx.cache_key(), "app_storage:user:123:02ab");
+    // Each member whole: its byte length, a colon, then the member. The key
+    // held `user:123` as one member, so another split of the colons cannot
+    // reach it (`Historian.ts:239,76` at `ts-stack@edf6e03`).
+    assert_eq!(ctx.cache_key(), "11:app_storage8:user:1234:02ab");
 }
 
 // =============================================================================

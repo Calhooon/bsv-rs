@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 ///     let _ = cert.to_json_value();
 /// }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifiableCertificate {
     /// Base certificate.
@@ -49,6 +49,21 @@ pub struct VerifiableCertificate {
     /// Cached decrypted field values.
     #[serde(skip)]
     decrypted_fields: Option<SeededIndexMap<String, String>>,
+}
+
+// Hand-written so the cached decrypted field values print their names and
+// never their plaintext.
+impl std::fmt::Debug for VerifiableCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifiableCertificate")
+            .field("certificate", &self.certificate)
+            .field("keyring", &self.keyring)
+            .field(
+                "decrypted_fields",
+                &crate::util::debug_redact::OptionRedactedMap(&self.decrypted_fields),
+            )
+            .finish()
+    }
 }
 
 impl VerifiableCertificate {
@@ -400,5 +415,32 @@ mod tests {
         assert!(json.get("type").is_some());
         assert!(json.get("serialNumber").is_some());
         assert!(json.get("keyring").is_some());
+    }
+
+    #[test]
+    fn debug_prints_the_decrypted_field_names_not_their_values_1669() {
+        let certifier = PrivateKey::random();
+        let subject = PrivateKey::random().public_key();
+        let cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
+
+        let mut verifiable = VerifiableCertificate::from_certificate(cert);
+        let mut decrypted = SeededIndexMap::default();
+        decrypted.insert("name".to_owned(), "PLAINTEXT_FIELD_VALUE".to_owned());
+        verifiable.decrypted_fields = Some(decrypted);
+
+        let shown = format!("{verifiable:?}");
+        let pretty = format!("{verifiable:#?}");
+        // The field name prints (public on the certificate); its value does not.
+        assert!(shown.contains("decrypted_fields"), "{shown}");
+        assert!(shown.contains("name"), "the field name is kept: {shown}");
+        assert!(shown.contains("<redacted>"), "{shown}");
+        assert!(
+            !shown.contains("PLAINTEXT_FIELD_VALUE"),
+            "the plaintext leaked through Debug: {shown}"
+        );
+        assert!(
+            !pretty.contains("PLAINTEXT_FIELD_VALUE"),
+            "the plaintext leaked through pretty Debug: {pretty}"
+        );
     }
 }

@@ -169,8 +169,20 @@ fn fields(tokens: &[Token<'_>], open: usize) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     let mut at = open + 1;
     while at < close {
-        while tokens[at].text == "#" && tokens.get(at + 1).is_some_and(|t| t.text == "[") {
-            at = after(tokens, at + 1);
+        // Skip a field's attributes, and a `key_args!` content marker (`redact
+        // bytes` / `redact opt`, two bare idents before the field's `pub`).
+        loop {
+            if tokens[at].text == "#" && tokens.get(at + 1).is_some_and(|t| t.text == "[") {
+                at = after(tokens, at + 1);
+            } else if tokens[at].text == "redact"
+                && tokens
+                    .get(at + 1)
+                    .is_some_and(|t| matches!(t.text, "bytes" | "opt"))
+            {
+                at += 2;
+            } else {
+                break;
+            }
         }
         if at >= close {
             break;

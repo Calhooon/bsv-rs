@@ -27,7 +27,6 @@ use super::types::{
 #[cfg(test)]
 use query::build_entry_history;
 
-use crate::primitives::SeededHashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -58,8 +57,9 @@ pub struct GlobalKVStore<W: WalletInterface> {
     network_preset: NetworkPreset,
     /// Cached identity key.
     cached_identity_key: Arc<Mutex<Option<String>>>,
-    /// Lock queue for atomic key operations.
-    key_locks: Arc<Mutex<SeededHashMap<String, Vec<tokio::sync::oneshot::Sender<()>>>>>,
+    /// Serialises operations per key; releases on drop (see
+    /// [`super::key_lock::KeyLock`]).
+    key_lock: Arc<super::key_lock::KeyLock>,
 }
 
 impl<W: WalletInterface> GlobalKVStore<W> {
@@ -126,7 +126,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             resolver,
             network_preset: network,
             cached_identity_key: Arc::new(Mutex::new(None)),
-            key_locks: Arc::new(Mutex::new(SeededHashMap::default())),
+            key_lock: Arc::default(),
         }
     }
 
@@ -248,15 +248,14 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         super::token_validation::writable(&protocol_id, key, value, options.tags.as_deref())?;
         let controller = self.get_identity_key().await?;
 
-        // Acquire lock for this key
-        self.acquire_key_lock(key).await;
-
+        // Serialise operations on this key. `lock` frees the key when it drops:
+        // here after the work, and on an unwind if this future is cancelled --
+        // which is the point, a cancelled operation must not wedge the key.
+        let lock = self.key_lock.acquire(key).await;
         let result = self
             .set_internal(key, value, &controller, &protocol_id, &options)
             .await;
-
-        self.release_key_lock(key).await;
-
+        drop(lock);
         result
     }
 
@@ -298,9 +297,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         let controller = self.get_identity_key().await?;
         let options = options.unwrap_or_default();
 
-        // Acquire lock
-        self.acquire_key_lock(key).await;
-
+        // Serialise operations on this key. `lock` frees the key when it drops:
+        // here after the work, and on an unwind if this future is cancelled --
+        // which is the point, a cancelled operation must not wedge the key.
+        let lock = self.key_lock.acquire(key).await;
         let result = with_wallet_double_spend_retry(
             || self.remove_internal(key, &controller, &options),
             || self.topic_broadcaster(),
@@ -311,9 +311,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             self.config.beef_parse_budget.clone(),
         )
         .await;
-
-        self.release_key_lock(key).await;
-
+        drop(lock);
         result
     }
 
@@ -521,29 +519,6 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         match result {
             Ok(_) => Ok(()),
             Err(f) => Err(Error::OverlayBroadcastFailed(f.description)),
-        }
-    }
-
-    async fn acquire_key_lock(&self, key: &str) {
-        let mut locks = self.key_locks.lock().await;
-        if let Some(waiters) = locks.get_mut(key) {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            waiters.push(tx);
-            drop(locks);
-            let _ = rx.await;
-        } else {
-            locks.insert(key.to_string(), Vec::new());
-        }
-    }
-
-    async fn release_key_lock(&self, key: &str) {
-        let mut locks = self.key_locks.lock().await;
-        if let Some(queue) = locks.get_mut(key) {
-            if let Some(tx) = queue.pop() {
-                let _ = tx.send(());
-            } else {
-                locks.remove(key);
-            }
         }
     }
 }

@@ -71,8 +71,9 @@ auth/certificates/mod.rs			pub use to_binary_key::certificate_key_bytes
 auth/certificates/mod.rs			pub use verifiable::VerifiableCertificate
 auth/certificates/to_binary_key.rs			pub fn certificate_key_bytes(text: &str, field: &str) -> Result<[u8; 33]>
 auth/certificates/verifiable.rs			impl From<Certificate> for VerifiableCertificate
+auth/certificates/verifiable.rs			impl std::fmt::Debug for VerifiableCertificate
 auth/certificates/verifiable.rs			impl std::ops::Deref for VerifiableCertificate
-auth/certificates/verifiable.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct VerifiableCertificate
+auth/certificates/verifiable.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct VerifiableCertificate
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub async fn decrypt_field<W: WalletInterface>(&self, verifier_wallet: &W, field_name: &str, privileged: Option<bool>, privileged_reason: Option<&str>, originator: Option<&str>) -> Result<String>
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub async fn decrypt_fields<W: WalletInterface>(&mut self, verifier_wallet: &W, privileged: Option<bool>, privileged_reason: Option<&str>, originator: Option<&str>) -> Result<SeededIndexMap<String, String>>
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub fn cert_type(&self) -> &super::CertificateType
@@ -930,6 +931,7 @@ identity/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn certi
 identity/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn lookup_output_parsers_for_test(beef: &[u8], output_index: u32) -> (crate::Result<Option<crate::auth::VerifiableCertificate>>, crate::Result<Option<crate::auth::VerifiableCertificate>>)
 identity/reveal.rs			impl Serialize for InOrder<'_>
 identity/types.rs			impl Default for DisplayableIdentity
+identity/types.rs			impl std::fmt::Debug for RevealedCertificate
 identity/types.rs			pub const DEFAULT_SOCIALCERT_CERTIFIER: &str
 identity/types.rs			pub struct DefaultIdentityValues
 identity/types.rs			pub struct StaticAvatarUrls
@@ -1058,6 +1060,7 @@ kvstore/interpreter.rs	struct KVStoreFields		pub protocol_id: Vec<u8>
 kvstore/interpreter.rs	struct KVStoreFields		pub signature: Option<Vec<u8>>
 kvstore/interpreter.rs	struct KVStoreFields		pub tags: Option<Vec<u8>>
 kvstore/interpreter.rs	struct KVStoreFields		pub value: Vec<u8>
+kvstore/key_lock.rs			impl Drop for KeyLockGuard
 kvstore/local.rs			impl<W: WalletInterface + std::fmt::Debug> std::fmt::Debug for LocalKVStore<W>
 kvstore/local.rs			pub struct LocalKVStore<W: WalletInterface + std::fmt::Debug>
 kvstore/local.rs	impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W>		pub async fn batch_get(&self, keys: &[&str]) -> Result<Vec<Option<String>>>
@@ -1283,13 +1286,14 @@ overlay/historian.rs	struct HistorianConfig<T, C>		pub debug: bool
 overlay/historian.rs	struct HistorianConfig<T, C>		pub history_cache: Option<SeededHashMap<String, Vec<T>>>
 overlay/historian.rs	struct HistorianConfig<T, C>		pub interpreter_version: Option<String>
 overlay/host_reputation_tracker.rs			impl Default for HostReputationTracker
+overlay/host_reputation_tracker.rs			impl std::fmt::Debug for HostReputationEntry
 overlay/host_reputation_tracker.rs			pub fn get_overlay_host_reputation_tracker() -> &'static HostReputationTracker
 overlay/host_reputation_tracker.rs			pub struct HostReputationTracker
 overlay/host_reputation_tracker.rs			pub trait ReputationStorage: Send + Sync
 overlay/host_reputation_tracker.rs			pub use super::rank_change_receiver::RankChangeEvent
 overlay/host_reputation_tracker.rs			pub use super::reputation_config::ReputationConfig
+overlay/host_reputation_tracker.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct HostReputationEntry
 overlay/host_reputation_tracker.rs		#[derive(Debug, Clone)]	pub struct RankedHost
-overlay/host_reputation_tracker.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct HostReputationEntry
 overlay/host_reputation_tracker.rs	impl HostReputationTracker		pub fn flush(&self)
 overlay/host_reputation_tracker.rs	impl HostReputationTracker		pub fn from_json(&self, json: &str) -> bool
 overlay/host_reputation_tracker.rs	impl HostReputationTracker		pub fn has_storage(&self) -> bool
@@ -1385,6 +1389,7 @@ overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub slap_trackers
 overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub tx_memo_max_entries: usize
 overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub tx_memo_ttl_ms: u64
 overlay/lookup_resolver/discovery.rs	impl LookupResolver		pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>>
+overlay/lookup_resolver/in_flight.rs			impl Drop for InFlightLead<'_>
 overlay/lookup_resolver/query.rs	impl LookupResolver		pub async fn query(&self, question: &LookupQuestion, timeout_ms: Option<u64>) -> Result<LookupAnswer>
 overlay/lookup_resolver/query.rs	impl LookupResolver		pub async fn query_with_options(&self, question: &LookupQuestion, timeout_ms: Option<u64>, options: &LookupQueryOptions) -> Result<LookupAnswer>
 overlay/lookup_resolver/query.rs	impl LookupResolver		pub fn txid_hint_contradictions(&self) -> u64
@@ -1421,9 +1426,10 @@ overlay/overlay_admin_token_template.rs	struct OverlayAdminTokenData		pub domain
 overlay/overlay_admin_token_template.rs	struct OverlayAdminTokenData		pub identity_key: PublicKey
 overlay/overlay_admin_token_template.rs	struct OverlayAdminTokenData		pub protocol: Protocol
 overlay/overlay_admin_token_template.rs	struct OverlayAdminTokenData		pub topic_or_service: String
+overlay/rank_change_receiver.rs			impl std::fmt::Debug for RankChangeEvent
 overlay/rank_change_receiver.rs			impl std::fmt::Debug for RankChangeReceiver
 overlay/rank_change_receiver.rs			pub struct RankChangeReceiver
-overlay/rank_change_receiver.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct RankChangeEvent
+overlay/rank_change_receiver.rs		#[derive(Clone)] #[non_exhaustive]	pub struct RankChangeEvent
 overlay/rank_change_receiver.rs	impl RankChangeEvent		pub fn new(host: impl Into<String>, old_rank: f64, new_rank: f64, reason: impl Into<String>) -> Self
 overlay/rank_change_receiver.rs	impl RankChangeReceiver		pub async fn recv(&mut self) -> Option<RankChangeEvent>
 overlay/rank_change_receiver.rs	impl RankChangeReceiver		pub fn missed(&self) -> u64
@@ -1480,6 +1486,7 @@ overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub resolver: Option<Arc<LookupResolver>>
 overlay/types.rs			impl fmt::Display for Protocol
+overlay/types.rs			impl std::fmt::Debug for HostResponse
 overlay/types.rs			pub const DEFAULT_HOSTS_CACHE_MAX_ENTRIES: usize
 overlay/types.rs			pub const DEFAULT_HOSTS_CACHE_TTL_MS: u64
 overlay/types.rs			pub const DEFAULT_TX_MEMO_MAX_ENTRIES: usize
@@ -1487,7 +1494,7 @@ overlay/types.rs			pub const DEFAULT_TX_MEMO_TTL_MS: u64
 overlay/types.rs			pub const MAX_SHIP_QUERY_TIMEOUT_MS: u64
 overlay/types.rs			pub const MAX_TRACKER_WAIT_TIME_MS: u64
 overlay/types.rs			pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>
-overlay/types.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct HostResponse
+overlay/types.rs		#[derive(Clone)] #[non_exhaustive]	pub struct HostResponse
 overlay/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum LookupAnswerType
 overlay/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)] #[non_exhaustive]	pub enum NetworkPreset
 overlay/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]	pub enum Protocol
@@ -1613,11 +1620,12 @@ primitives/bsv/mod.rs			pub use shamir::{ recover_private_key_from_legacy_backup
 primitives/bsv/mod.rs			pub use sighash::{ build_sighash_preimage, compute_sighash, compute_sighash_for_signing, compute_sighash_from_raw, parse_transaction, RawTransaction, SighashCache, SighashParams, TxInput, TxOutput, SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE}
 primitives/bsv/mod.rs			pub use tx_signature::TransactionSignature
 primitives/bsv/mod.rs		#![cfg_attr(not(test), deny(clippy::indexing_slicing))]	pub mod polynomial
+primitives/bsv/polynomial.rs			impl PartialEq for PointInFiniteField
 primitives/bsv/polynomial.rs			impl std::fmt::Debug for PointInFiniteField
 primitives/bsv/polynomial.rs			impl std::fmt::Debug for Polynomial
 primitives/bsv/polynomial.rs			impl std::fmt::Display for PointInFiniteField
 primitives/bsv/polynomial.rs		#[derive(Clone)]	pub struct Polynomial
-primitives/bsv/polynomial.rs		#[derive(Clone, PartialEq, Eq)]	pub struct PointInFiniteField
+primitives/bsv/polynomial.rs		#[derive(Clone, Eq)]	pub struct PointInFiniteField
 primitives/bsv/polynomial.rs	impl PointInFiniteField		pub fn from_string(s: &str) -> Result<Self>
 primitives/bsv/polynomial.rs	impl PointInFiniteField		pub fn new(x: BigNumber, y: BigNumber) -> Self
 primitives/bsv/polynomial.rs	impl PointInFiniteField		pub fn to_point_string(&self) -> String
@@ -3916,10 +3924,15 @@ transaction/work_budget.rs	impl WorkBudget		pub fn charge(self, total: &mut u64,
 transaction/work_budget.rs	impl super::InputVerified		pub const fn with_work_spent(mut self, work_spent: u64) -> Self
 transaction/work_budget.rs	struct WorkBudget		pub per_input: Option<u64>
 transaction/work_budget.rs	struct WorkBudget		pub per_transaction: Option<u64>
+util/debug_redact.rs			impl Debug for Bytes<'_>
 util/debug_redact.rs			impl Debug for HeaderList<'_>
+util/debug_redact.rs			impl Debug for OptBytes<'_>
 util/debug_redact.rs			impl Debug for OptionUrl<'_>
+util/debug_redact.rs			impl Debug for Redacted
 util/debug_redact.rs			impl Debug for Url<'_>
 util/debug_redact.rs			impl Debug for Value<'_>
+util/debug_redact.rs			impl<'a, M> Debug for OptionRedactedMap<'a, M> where RedactedMap<'a, M>: Debug,
+util/debug_redact.rs			impl<'a, M> Debug for RedactedMap<'a, M> where &'a M: IntoIterator<Item = (&'a String, &'a String)>,
 util/debug_redact.rs			impl<M> Debug for HeaderMap<'_, M> where for<'b> &'b M: IntoIterator<Item = (&'b String, &'b String)>,
 util/non_exhaustive.rs			macro_rules! assert_no_drop { ($name:ty, $path:path) => { const _: fn() = || { trait AmbiguousIfDrop<A> { fn some_item() {} } impl<T: ?::core::marker::Sized> AmbiguousIfDrop<()> for T {} #[allow(dead_code)] struct ImplementsDrop; #[allow(drop_bounds)] impl<T: ?::core::marker::Sized + ::core::ops::Drop> AmbiguousIfDrop<ImplementsDrop> for T {} let _ = <$name as AmbiguousIfDrop<_>>::some_item; }; const _: fn($name) -> $path = |value| value; }; }
 util/non_exhaustive.rs			macro_rules! non_exhaustive_enum { (path = $path:path; $(#[$meta:meta])* $vis:vis enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident $({ $($named:tt)* })? $(($($unnamed:tt)*))? $(= $discriminant:expr)?),* $()? }) => { $(#[$meta])* #[doc = ""] #[doc = " A later variant is additive: a `match` outside this crate ends in a"] #[doc = " wildcard arm, and one naming every variant without it does not compile."] #[doc = " The block is written from the definition, so it names every variant:"] #[doc = ""] #[doc = $crate::util::non_exhaustive::non_exhaustive_fail_block!(path = $path; $($variant $({ $($named)* })? $(($($unnamed)*))?),*)] #[doc = ""] #[doc = " With the wildcard arm it compiles:"] #[doc = ""] #[doc = $crate::util::non_exhaustive::non_exhaustive_twin_block!(path = $path; $($variant $({ $($named)* })? $(($($unnamed)*))?),*)] $vis enum $name { $($(#[$variant_meta])* $variant $({ $($named)* })? $(($($unnamed)*))? $(= $discriminant)?),* } const _: fn($name) -> $path = |value| value; #[cfg(test)] #[allow(dead_code)] impl $name { pub(crate) const VARIANT_NAMES: &'static [&'static ::core::primitive::str] = &[$(::core::stringify!($variant)),*]; } }; }
@@ -4034,7 +4047,9 @@ wallet/interface.rs	trait WalletInterface: Send + Sync		async fn sign_action(&se
 wallet/interface.rs	trait WalletInterface: Send + Sync		async fn verify_hmac(&self, args: VerifyHmacArgs, originator: Option<&str>) -> Result<VerifyHmacResult>
 wallet/interface.rs	trait WalletInterface: Send + Sync		async fn verify_signature(&self, args: VerifySignatureArgs, originator: Option<&str>) -> Result<VerifySignatureResult>
 wallet/interface.rs	trait WalletInterface: Send + Sync		async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<AuthenticatedResult>
-wallet/key_args.rs			macro_rules! key_args { ($(#[$doc:meta])* pub struct $name:ident { $($(#[$fdoc:meta])* pub $field:ident: $ty:ty = $default:expr)* }) => { $(#[$doc])* #[derive(Debug, Clone)] pub struct $name { $($(#[$fdoc])* pub $field: $ty)* pub privileged: Option<bool>, pub privileged_reason: Option<String>, pub seek_permission: Option<bool>} impl Default for $name { fn default() -> Self { Self { $($field: $default)* privileged: None, privileged_reason: None, seek_permission: None} } } }; }
+wallet/key_args.rs			impl std::fmt::Debug for DecryptResult
+wallet/key_args.rs			impl std::fmt::Debug for EncryptResult
+wallet/key_args.rs			macro_rules! key_args { (@debug_value redact bytes $v:expr) => { &$crate::util::debug_redact::Bytes($v) }; (@debug_value redact opt $v:expr) => { &$crate::util::debug_redact::OptBytes($v) }; (@debug_value $v:expr) => { $v }; ($(#[$doc:meta])* pub struct $name:ident { $($(#[$fdoc:meta])* $(redact $kind:ident)? pub $field:ident: $ty:ty = $default:expr)* }) => { $(#[$doc])* #[derive(Clone)] pub struct $name { $($(#[$fdoc])* pub $field: $ty)* pub privileged: Option<bool>, pub privileged_reason: Option<String>, pub seek_permission: Option<bool>} impl ::core::fmt::Debug for $name { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { f.debug_struct(::core::stringify!($name)) $(.field(::core::stringify!($field), key_args!(@debug_value $(redact $kind)? &self.$field)))* .field("privileged", &self.privileged) .field("privileged_reason", &self.privileged_reason) .field("seek_permission", &self.seek_permission) .finish() } } impl Default for $name { fn default() -> Self { Self { $($field: $default)* privileged: None, privileged_reason: None, seek_permission: None} } } }; }
 wallet/key_args.rs			pub struct CreateHmacArgs
 wallet/key_args.rs			pub struct CreateSignatureArgs
 wallet/key_args.rs			pub struct DecryptArgs
@@ -4042,10 +4057,10 @@ wallet/key_args.rs			pub struct EncryptArgs
 wallet/key_args.rs			pub struct GetPublicKeyArgs
 wallet/key_args.rs			pub struct VerifyHmacArgs
 wallet/key_args.rs			pub struct VerifySignatureArgs
+wallet/key_args.rs		#[derive(Clone)]	pub struct DecryptResult
+wallet/key_args.rs		#[derive(Clone)]	pub struct EncryptResult
 wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct CreateHmacResult
 wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct CreateSignatureResult
-wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct DecryptResult
-wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct EncryptResult
 wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct GetPublicKeyResult
 wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct VerifyHmacResult
 wallet/key_args.rs		#[derive(Debug, Clone)]	pub struct VerifySignatureResult
@@ -4429,14 +4444,15 @@ wallet/types/basic.rs	impl SecurityLevel		pub fn from_u8(value: u8) -> Option<Se
 wallet/types/basic.rs	impl TryFrom<u8> for SecurityLevel		type Error = ()
 wallet/types/basic.rs	struct Protocol		pub protocol_name: String
 wallet/types/basic.rs	struct Protocol		pub security_level: SecurityLevel
+wallet/types/certificates.rs			impl std::fmt::Debug for IdentityCertificate
 wallet/types/certificates.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct AcquireCertificateArgs
+wallet/types/certificates.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct IdentityCertificate
 wallet/types/certificates.rs		#[derive(Debug, Clone)]	pub enum KeyringRevealer
 wallet/types/certificates.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum AcquisitionProtocol
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CertificateResult
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverByAttributesArgs
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverByIdentityKeyArgs
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverCertificatesResult
-wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct IdentityCertificate
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct IdentityCertifier
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListCertificatesArgs
 wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListCertificatesResult

@@ -105,6 +105,7 @@ mod action_options;
 mod bound;
 pub mod global;
 pub mod interpreter;
+mod key_lock;
 pub mod local;
 mod options;
 #[cfg(test)]

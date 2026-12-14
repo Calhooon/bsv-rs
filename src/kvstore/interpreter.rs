@@ -101,15 +101,38 @@ impl KVStoreContext {
 
     /// Creates a cache key for history lookups: the protocol, the key and the
     /// controller in lower case, every member the interpreter matches on.
+    ///
+    /// Each member is written whole, as the reference composes its history
+    /// cache key (`Historian.ts:239` and the string branch of
+    /// `stableContextKey`, `:76`, at `ts-stack@edf6e03`): the member's byte
+    /// length, a colon, then the member's bytes. So two contexts whose members
+    /// differ produce two keys even when a member carries the colon, and one
+    /// entry's history cannot be read under another's key.
     #[must_use]
     pub fn cache_key(&self) -> String {
-        format!(
-            "{}:{}:{}",
-            self.protocol_id,
-            self.key,
-            self.controller.to_ascii_lowercase()
-        )
+        let controller = self.controller.to_ascii_lowercase();
+        composite_cache_key(&[
+            self.protocol_id.as_str(),
+            self.key.as_str(),
+            controller.as_str(),
+        ])
     }
+}
+
+/// Composes an injective key from ordered parts, as the reference composes its
+/// history cache key (`Historian.ts:239` and the string branch of
+/// `stableContextKey`, `:76`, at `ts-stack@edf6e03`): each part is written as
+/// its byte length, a colon, then the part's bytes. A part may carry any byte,
+/// the colon included, and two distinct part lists still produce distinct
+/// strings, so no part can borrow a neighbour's bytes across the separator.
+fn composite_cache_key(parts: &[&str]) -> String {
+    let mut out = String::new();
+    for part in parts {
+        out.push_str(&part.len().to_string());
+        out.push(':');
+        out.push_str(part);
+    }
+    out
 }
 
 /// Interpreter for `KVStore` token history.

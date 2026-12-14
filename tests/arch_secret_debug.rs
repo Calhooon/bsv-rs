@@ -25,6 +25,18 @@
 //! then writes its `Debug` through `crate::util::debug_redact` or is in
 //! `ALLOWED` with its reason (a published record's URL, a content address).
 //!
+//! The same rule follows the class into the caller's cryptographic content
+//! and the overlay host: a field named `host`, `plaintext`, `ciphertext` or
+//! `decrypted_fields` on a deriving type is caught too, and writes its `Debug`
+//! through `crate::util::debug_redact` (a host through `Url`; a payload
+//! through `Bytes` or `OptBytes`, its length alone; a certificate's decrypted
+//! fields through `RedactedMap` or `OptionRedactedMap`, their names alone) or
+//! is in `ALLOWED`. The `data` of a key-related call is the caller's content
+//! too, but `data` says nothing of its own outside that place: the
+//! `key_args!` macro marks each such field `redact bytes` or `redact opt`, and
+//! the third machine below requires the marker; the derived rule leaves `data`
+//! alone.
+//!
 //! A URL field's name, for both machines, is a name one of whose
 //! `_`-separated words is `url`, `uri`, `urls` or `uris`, in any letter case
 //! (`is_url_field`: `urls`, `url_override`, `base_url_override`,
@@ -35,12 +47,14 @@
 //! two tests. `no_hand_written_debug_prints_a_url_field_without_redacting_1624`
 //! reads every `.field("<name>", <value>)` under `src/` (on one line or
 //! several, the name a plain or a raw string, under any `cfg` but `test`) and
-//! takes it as a URL's when its name is a URL field's or its value names an
+//! takes it as a field that must be redacted when its name is a URL field's,
+//! the overlay `host`, or a content field, or when its value names an
 //! identifier that is; such a field is refused unless its value, after its
-//! `&`, is one call, whole, of `Url` or `OptionUrl` written by the path
-//! `crate::util::debug_redact::` or by the bare name a `use` of that path
-//! binds in the file (no other `use` binding the name, the file declaring no
-//! item of it). A redacting name beside the URL is no route: `url::Url`,
+//! `&`, is one call, whole, of a `crate::util::debug_redact` wrapper (`Url`,
+//! `OptionUrl`, `Bytes`, `OptBytes`, `RedactedMap`, `OptionRedactedMap`)
+//! written by the path `crate::util::debug_redact::` or by the bare name a
+//! `use` of that path binds in the file (no other `use` binding the name, the
+//! file declaring no item of it). A redacting name beside the value is no route: `url::Url`,
 //! another crate's type, a wrapper taken apart (`Url(..).0`) and a wrapper in
 //! a tuple beside the raw text are each refused.
 //! `a_hand_written_debug_of_a_url_holding_type_uses_no_form_the_rule_cannot_read_1624`
@@ -58,7 +72,8 @@
 //! (`show(&self.url, f)`, `self.url.fmt(f)`) or to a closure, or bound to
 //! another name. There is no list of refused forms. A type that needs another
 //! form is a row of `FORM_ALLOWED` with its reason and its count of forms,
-//! a count that is not the tree's refused as stale; it is empty.
+//! a count that is not the tree's refused as stale; one row today, the
+//! `key_args!` macro's.
 //! `a_file_with_a_url_debug_binds_the_wrapper_names_only_in_the_forms_read_1624`
 //! holds the wrapper's name the same way: in a file with such a `Debug` or
 //! with a `.field(..)` the first test reads as a URL's, `Url` and
@@ -173,6 +188,15 @@ const SECRET_FIELD_WORDS: &[&str] = &[
     "policy_url",
     "storage_url",
     "certifier_url",
+    // The content and host class: the caller's cryptographic content (a
+    // plaintext, a ciphertext, a certificate's decrypted fields) and the
+    // overlay host, each printed through `crate::util::debug_redact` so a
+    // derived `Debug` cannot write the bytes, the values or the host's
+    // user info, query and fragment.
+    "host",
+    "plaintext",
+    "ciphertext",
+    "decrypted_fields",
 ];
 
 /// Field-name suffixes of the same class, so a header set or URL nobody
@@ -214,7 +238,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "src/primitives/symmetric_tests.rs",
         "TestVector",
-        "a published AES-GCM test vector's key, under cfg(test)",
+        "a published AES-GCM test vector's key, plaintext and ciphertext, under cfg(test)",
     ),
     (
         "src/registry/types.rs",
@@ -595,6 +619,34 @@ fn the_rule_catches_a_derived_header_set_or_url() {
     assert!(findings(unseen).is_empty());
 }
 
+/// The content and host class on the derived-type rule, each field planted: a
+/// `host`, a `plaintext`, a `ciphertext` and a `decrypted_fields` on a
+/// deriving type is caught, and a field of none of these shapes is not.
+#[test]
+fn the_rule_catches_a_derived_content_or_host_field_1669() {
+    let planted = [
+        "host: String",
+        "plaintext: Vec<u8>",
+        "ciphertext: Vec<u8>",
+        "decrypted_fields: IndexMap<String, String>",
+    ];
+    let missed: Vec<&str> = planted
+        .iter()
+        .filter(|field| {
+            let text =
+                format!("#[derive(Debug, Clone)]\npub struct Planted {{\n    pub {field},\n}}\n");
+            !findings(&text).iter().any(|f| f.1 == "Planted")
+        })
+        .copied()
+        .collect();
+    assert!(missed.is_empty(), "not caught: {missed:?}");
+    // A field of no secret shape is not caught: `host_count` is not `host`,
+    // and `data` is a field that says nothing of its own (the key_args! marker
+    // guards a key-related call's `data`, not the derived rule).
+    let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub host_count: u32,\n    pub data: Vec<u8>,\n}\n";
+    assert!(findings(unseen).is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // The second machine: a hand-written `Debug` that prints a URL field. The
 // derived-type rule above reads a `#[derive(Debug)]` and states it cannot
@@ -621,9 +673,36 @@ fn is_url_field(name: &str) -> bool {
         .any(|word| URL_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w)))
 }
 
-/// The redacting wrappers of `crate::util::debug_redact`: a URL field's value
-/// is routed when it is one of these, built around the field.
-const REDACTING_WRAPPERS: &[&str] = &["Url", "OptionUrl"];
+/// The field names of the content class: the caller's cryptographic content,
+/// printed through `Bytes`/`OptBytes` (a payload) or `RedactedMap`/
+/// `OptionRedactedMap` (a certificate's decrypted fields).
+const CONTENT_FIELDS: &[&str] = &["plaintext", "ciphertext", "decrypted_fields"];
+
+/// Whether a field must be redacted in a hand-written `Debug`: a URL field, the
+/// overlay `host` (a URL, routed through `Url`), or a content field. A
+/// key-related call's `data` field is redacted through the `key_args!` marker
+/// (`every_key_args_content_field_is_marked_redact_1669`), not here, so `data`
+/// is not a content field for this reader; outside that macro `data` is a
+/// field that says nothing of its own.
+fn must_redact(name: &str) -> bool {
+    is_url_field(name) || name == "host" || CONTENT_FIELDS.contains(&name)
+}
+
+/// The redacting wrappers of `crate::util::debug_redact`: a field that must be
+/// redacted (a URL, the overlay host, or cryptographic content) is routed when
+/// its value is one whole call of one of these, built around the field. `Url`
+/// and `OptionUrl` quote a URL with its user info, query and fragment redacted
+/// (the host routes through them); `Bytes` and `OptBytes` print a payload's
+/// length alone; `RedactedMap` and `OptionRedactedMap` print a map's names and
+/// redact its values.
+const REDACTING_WRAPPERS: &[&str] = &[
+    "Url",
+    "OptionUrl",
+    "Bytes",
+    "OptBytes",
+    "RedactedMap",
+    "OptionRedactedMap",
+];
 
 /// The module the wrappers live in, as a path's segments.
 const REDACT_MODULE: &[&str] = &["crate", "util", "debug_redact"];
@@ -910,7 +989,7 @@ fn hand_written_url_fields(source: &Source) -> Vec<UrlField> {
     (0..tokens.len())
         .filter_map(|at| named_field(&tokens, at))
         .filter(|(name, _, value)| {
-            is_url_field(name) || value.iter().any(|t| !t.literal && is_url_field(t.text))
+            must_redact(name) || value.iter().any(|t| !t.literal && must_redact(t.text))
         })
         .map(|(name, line, value)| UrlField {
             line,
@@ -1033,6 +1112,52 @@ fn the_hand_written_url_rule_catches_a_raw_field_and_passes_a_redacted_one_1624(
 
     let no_url = planted("", ".field(\"network\", &self.network).finish()");
     assert!(hand_written_url_fields(&no_url).is_empty());
+}
+
+/// The hand-written rule on the content and host class: a `host`, a
+/// `ciphertext`, a `plaintext` or a `decrypted_fields` printed raw is caught,
+/// and one routed through its redacting wrapper (`Url` for the host, `Bytes`
+/// for a payload, `RedactedMap`/`OptionRedactedMap` for the decrypted fields)
+/// is not; a field of none of these shapes passes.
+#[test]
+fn the_hand_written_rule_catches_a_raw_host_or_content_field_1669() {
+    let raw = planted(
+        "",
+        ".field(\"host\", &self.host)\
+         .field(\"ciphertext\", &self.ciphertext)\
+         .field(\"plaintext\", &self.plaintext)\
+         .field(\"decrypted_fields\", &self.decrypted_fields).finish()",
+    );
+    assert_eq!(
+        raw_names(&raw),
+        ["host", "ciphertext", "plaintext", "decrypted_fields"]
+    );
+
+    let redacted = planted(
+        "",
+        ".field(\"host\", &crate::util::debug_redact::Url(&self.host))\
+         .field(\"ciphertext\", &crate::util::debug_redact::Bytes(&self.ciphertext))\
+         .field(\"plaintext\", &crate::util::debug_redact::OptBytes(&self.plaintext))\
+         .field(\"decrypted_fields\", &crate::util::debug_redact::RedactedMap(&self.decrypted_fields))\
+         .field(\"valid\", &self.valid).finish()",
+    );
+    assert!(raw_names(&redacted).is_empty());
+    assert_eq!(hand_written_url_fields(&redacted).len(), 4);
+
+    // An optional decrypted-fields map routes through `OptionRedactedMap`.
+    let optional = planted(
+        "",
+        ".field(\"decrypted_fields\", &crate::util::debug_redact::OptionRedactedMap(&self.decrypted_fields)).finish()",
+    );
+    assert!(raw_names(&optional).is_empty());
+    assert_eq!(hand_written_url_fields(&optional).len(), 1);
+
+    // `data` outside the key_args! marker, and a name that says nothing, pass.
+    let not_content = planted(
+        "",
+        ".field(\"data\", &self.data).field(\"count\", &self.hosts.len()).finish()",
+    );
+    assert!(hand_written_url_fields(&not_content).is_empty());
 }
 
 /// A redacting name beside a raw URL is no route (#1624): each planted file
@@ -1348,9 +1473,10 @@ fn type_body(tokens: &[Token<'_>], mut at: usize) -> Option<usize> {
     }
 }
 
-/// The names of the types in `sources` that hold a URL field: a `struct` or
-/// `enum` with a braced body in which a field's name is a URL's
-/// (`is_url_field`), at any depth (an enum variant's fields too).
+/// The names of the types in `sources` that hold a field that must be
+/// redacted: a `struct` or `enum` with a braced body in which a field's name
+/// is a URL's, the overlay `host`, or a content field (`must_redact`), at any
+/// depth (an enum variant's fields too).
 fn types_with_a_url_field(sources: &[Source]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for source in sources {
@@ -1366,7 +1492,7 @@ fn types_with_a_url_field(sources: &[Source]) -> BTreeSet<String> {
             let holds = (1..body.len().saturating_sub(1)).any(|k| {
                 body[k + 1].text == ":"
                     && matches!(body[k - 1].text, "{" | "," | "pub" | ")")
-                    && is_url_field(body[k].text)
+                    && must_redact(body[k].text)
             });
             if holds {
                 out.insert(name.text.to_owned());
@@ -1488,13 +1614,6 @@ fn unread_forms(body: &[Token<'_>]) -> Vec<(usize, String)> {
     out
 }
 
-/// `(path, type, count, reason)`: a hand-written `Debug` of a type that
-/// holds a URL field which uses `count` forms this check does not read, each
-/// reviewed. An entry whose count is not the count the tree has is refused
-/// as stale. Empty today: every such `Debug` in `src/` is a chain the check
-/// reads.
-const FORM_ALLOWED: &[(&str, &str, usize, &str)] = &[];
-
 /// The refusals of the form rule over `sources` once `allowed` is applied,
 /// and each entry of `allowed` whose count is not the tree's.
 fn form_findings(sources: &[Source], allowed: &[(&str, &str, usize, &str)]) -> Vec<String> {
@@ -1566,6 +1685,22 @@ fn held_debug_impls(source: &Source, holders: &BTreeSet<String>) -> Vec<(usize, 
         .collect()
 }
 
+/// `(path, type, count, reason)`: a hand-written `Debug` the form rule holds
+/// that uses a form the rule cannot read, reviewed. An entry whose count is
+/// not the count the tree has is refused as stale. One today: the `key_args!`
+/// macro's `impl Debug for $name` (a type a macro's parameter names, read as
+/// `<no plain path>`) names each field by `::core::stringify!($field)`, which
+/// the field rule cannot read; every content field a `key_args!` struct
+/// carries is marked `redact`
+/// (`every_key_args_content_field_is_marked_redact_1669`), so its value is
+/// printed through `debug_redact` and never its bytes.
+const FORM_ALLOWED: &[(&str, &str, usize, &str)] = &[(
+    "src/wallet/key_args.rs",
+    "<no plain path>",
+    1,
+    "the key_args! macro names each field by stringify!; every content field is marked redact",
+)];
+
 #[test]
 fn a_hand_written_debug_of_a_url_holding_type_uses_no_form_the_rule_cannot_read_1624() {
     let sources = arch_support::sources();
@@ -1577,9 +1712,19 @@ fn a_hand_written_debug_of_a_url_holding_type_uses_no_form_the_rule_cannot_read_
         .flat_map(|source| held_debug_impls(source, &holders))
         .map(|h| h.1)
         .collect();
-    // The readers are not blind: the types whose `Debug` #1624 changed are
-    // among those held.
-    for name in ["SimplifiedFetchTransport", "WhatsOnChainTracker"] {
+    // The readers are not blind: the types whose `Debug` this class changed are
+    // among those held (a URL, a host and a content holder).
+    for name in [
+        "SimplifiedFetchTransport",
+        "WhatsOnChainTracker",
+        "HostResponse",
+        "HostReputationEntry",
+        "RankChangeEvent",
+        "EncryptResult",
+        "DecryptResult",
+        "IdentityCertificate",
+        "VerifiableCertificate",
+    ] {
         assert!(held.contains(name), "not held: {name} (held: {held:?})");
     }
 }
@@ -2170,4 +2315,83 @@ fn the_readers_refuse_a_raw_identifier_and_a_header_they_cannot_follow_1624() {
             source.text
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// The third machine: the `key_args!` macro's hand-written `Debug` names each
+// field by `::core::stringify!($field)`, which the field rule cannot read, so
+// its `impl Debug for $name` is a row of `FORM_ALLOWED`. This reads the macro's
+// invocations and requires every content field (`plaintext`, `ciphertext`,
+// `data`) to carry a `redact bytes` or `redact opt` marker, so its value is
+// printed through `debug_redact` and never its bytes.
+// ---------------------------------------------------------------------------
+
+/// The field names a `key_args!` struct carries that hold the caller's
+/// cryptographic content. `data` is a content field only inside the macro (a
+/// key-related call's payload); outside it, `data` says nothing of its own.
+const KEY_ARGS_CONTENT_FIELDS: &[&str] = &["plaintext", "ciphertext", "data"];
+
+/// The content fields declared inside each `key_args!` invocation in `source`,
+/// each with whether a `redact bytes` or `redact opt` marker stands right
+/// before its `pub`. A `key_args!` invocation is `key_args ! { .. }`, read to
+/// its closing brace; the macro's own definition (`macro_rules! key_args`) and
+/// its `@debug_value` arms are not invocations and are not read.
+fn key_args_content_fields(source: &Source) -> Vec<(String, bool)> {
+    let tokens = source.tokens();
+    let mut out = Vec::new();
+    for at in 0..tokens.len() {
+        if tokens[at].text != "key_args"
+            || tokens.get(at + 1).map(|t| t.text) != Some("!")
+            || tokens.get(at + 2).map(|t| t.text) != Some("{")
+        {
+            continue;
+        }
+        let open = at + 2;
+        let end = arch_support::group_end(&tokens, open);
+        let body = &tokens[open + 1..end.saturating_sub(1).max(open + 1)];
+        for k in 0..body.len() {
+            if body[k].text != "pub" {
+                continue;
+            }
+            let (Some(name), Some(colon)) = (body.get(k + 1), body.get(k + 2)) else {
+                continue;
+            };
+            if colon.text != ":" || !KEY_ARGS_CONTENT_FIELDS.contains(&name.text) {
+                continue;
+            }
+            let marked = k >= 2
+                && body[k - 2].text == "redact"
+                && matches!(body[k - 1].text, "bytes" | "opt");
+            out.push((name.text.to_owned(), marked));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_key_args_content_field_is_marked_redact_1669() {
+    let sources = arch_support::sources();
+    let source = sources
+        .iter()
+        .find(|s| s.path == "src/wallet/key_args.rs")
+        .expect("src/wallet/key_args.rs is a source");
+    let fields = key_args_content_fields(source);
+    let unmarked: Vec<&str> = fields
+        .iter()
+        .filter(|(_, marked)| !marked)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert!(
+        unmarked.is_empty(),
+        "key_args! content fields with no `redact bytes`/`redact opt` marker (the macro's \
+         Debug would print their bytes): {unmarked:?}"
+    );
+    // The reader is not blind: the six content fields the key-related calls
+    // carry (plaintext, ciphertext, and the four `data`) are found and read.
+    assert_eq!(
+        fields.len(),
+        6,
+        "expected six key_args content fields, found {}: {fields:?}",
+        fields.len()
+    );
 }
