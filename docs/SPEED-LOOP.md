@@ -7,7 +7,8 @@ points at are older than it: the benches and the comparison tool
 ([benches/README.md](../benches/README.md), `tools/bench-compare`), the record
 of a machine's figures (`benches/baseline.json`), the allocation rows
 (`tests/memory_profiling.rs`) and the hosted comparison (`bench.yml`).
-`tests/arch_speed_loop_record_1183.rs` holds the table's form.
+`tests/arch_speed_loop_record_1183.rs` holds the form of this page and of
+every entry's file.
 
 A gain in speed is claimed by an entry of this table and in no other way. That
 is not the only way a recorded figure moves. A machine's entry of
@@ -304,6 +305,22 @@ here its verdict is `DECLINE` and its figures cell opens with
 
 ## The table
 
+Each entry is a file of its own under [speed-loop.d/](speed-loop.d/), named
+`<date>-<number>-<slug>.md`: the entry's Date cell, the number of the issue
+it is made for (of the pull request that built it, for an entry made for no
+issue) and a few words, so two entries never share a name and the folder
+lists them oldest first. The file holds the table's header, its rule line and
+the entry's one row, then, where the entry has them, its paragraphs under
+`## Measured beside the entry`. A change that enters a speed entry adds its
+file and a change that settles one edits that file alone: no line of this
+page moves for either, so two pull requests that each enter or settle an
+entry never meet in one file. The table whole is printed, oldest at the top,
+by one command, and no copy of it is kept:
+
+```sh
+awk 'NR <= 2 || FNR == 3' docs/speed-loop.d/*.md
+```
+
 One row an entry, oldest at the top. A cell with no value yet reads
 `not measured`. Figures are copied from the record named in the last column
 and are never measured again to fill a cell.
@@ -317,7 +334,7 @@ The record opens on 2026-12-02 and holds every change made for speed that
 landed or was entered from that day on. A change made for speed before that
 day is history and no entry: its figures live in its own entry of
 [CHANGELOG.md](../CHANGELOG.md) (the `Performance:` headings) and in the record
-that entry names; it becomes a row here only when it is measured again as a new
+that entry names; it becomes an entry only when it is measured again as a new
 entry.
 
 The forms the test reads. A kept or reverted entry writes
@@ -328,18 +345,6 @@ beside the counts (8 blocks to 5, 37.5% fewer), since the test reads the sign.
 A declined entry carries figures with a percent sign or opens its Figures cell
 with `not a speed change`. The entry made for an issue opens its Change cell
 with the issue's number.
-
-| Date | Change | Rows claimed | A | B | Figures | Verdict | Raw runs |
-|---|---|---|---|---|---|---|---|
-| 2026-12-02 | `PushDrop::lock` builds its locking script in one allocation, pull request #1211: one `Vec` sized from the field count, where the key's chunks and the fields stood in two lists | `Template Lock/PushDrop::lock (3 fields)`; the count of blocks of one lock of three fields (`tests/script_pushdrop_lock_one_allocation.rs`) | `8674d132` | `7490f03e` | The allocation pin: 8 blocks at A, 5 at B, asserted by the test. The counts of A against B (`speed-stage1.yml`, `script_bench` alone, one codegen unit, the system's linker), every reading exact on A, B and A': the claimed row 5,386 to 4,143 instructions (-23.08%), 12 to 9 blocks, 715 to 363 bytes, `FASTER`; one row not claimed, `Script Serialization/to_hex (PushDrop 10 fields)`, 9,392 to 9,594 instructions (+2.15%, +202), blocks and bytes unchanged, `SLOWER` (its routine is the serializer, which the change does not touch, run over the script the lock builds); `rows 18 moved 2 faster 1 slower 1 new 0 removed 0`, four rows not exact and none of them claimed. A row of the run reads `SLOWER`, so the counts do not meet `KEEP`: as a change that has landed its verdict is `REVERT`, entered with the pull request that takes it out (none is open yet) | `OPEN` | `docs/lanes/fix-pushdrop-alloc.md` (the record; its runs were taken at load on another host and it names no folder for them); run 48541800377 of `speed-stage1.yml` (its `stage1` job and artifact) |
-| 2026-12-03 | The per-process hasher's integer writes: `SeededHasher` (`src/primitives/hash_state.rs`) overrides `write` alone, so `write_u8` and `write_usize` take the general byte path; the remedy named is a short-write path for `write_u8`, `write_u32`, `write_u64` and `write_usize`. Built by pull request #1548 | `Script Parsing/Script::from_asm (P2PKH)`; `beef_stream/structure/10000000` | `v0.9.0-beta.12` | `v0.9.0-beta.13` (`d3aec0f0`) | The slowdown that opens the entry, three runs a side on the quiet host, every run of one tree beyond every run of the other: +4.4% (431.7 to 450.8 ns) and +3.3% (13.45 to 13.90 ms), both traced to `60d87b1f` (#1166). The remedy is built: `write_u8`, `write_u32`, `write_u64` and `write_usize` take a short path whose state is the state `write` leaves for the integer's native-endian bytes, held by a differential test, `src/primitives/hash_state_short_write_tests.rs`. The remedy's counts: not measured | `OPEN` | `docs/lanes/fix-bench-entry.md` (the record; it names no folder for the runs) |
-| 2026-12-03 | #601's opening step: the interpreter's in-place reader, the feature `a8-read-in-place` on against off | Time on `script_spend` and the script rows of `script_bench`; allocations on the many-opcode shape (the dhat pin) and on the conformance corpus | `d2b38cc1`, the feature off | `d2b38cc1`, the feature on | Measured on 2026-12-05 on the quiet host. `script_spend/seed_block`: -12.85% (30.79 to 26.84 ms), then -18.40% (32.92 to 26.86 ms, A's run in a slow stretch of the host); a harness reads -11.61% (six repeats, -11.49% to -11.93%). The 18 rows of `script_bench`: none moved; `Script Parsing/Script::from_binary (P2PKH)` was the tool's `UNRESOLVED` at +5.43% (+1.3 ns) then +5.35% (+1.2 ns) and is settled by five more interleaved repeats: +1.25 to +2.10 ns in each, never near the floor, in code the feature does not change. The conformance corpus by a harness, ten interleaved repeats: -4.44% over the whole evaluation (19.84 to 18.96 ms a pass), -5.83% on the vectors that build a `Spend`. Allocations of a pass: the seed 138,176,632 bytes in 778,348 blocks to 50,326,532 in 674,214 (63.58% fewer bytes, 13.38% fewer blocks); the corpus 15,669,431 in 181,662 to 11,204,025 in 151,439 (28.50% and 16.64% fewer); the pin's peak 10,694,778 bytes against 100,443. Proposed by #601's gate, and not decided by this entry: steps 4 to 7 are built (step 4, the fuzz target, came with step 3, so steps 5 to 7 are what is left) | `OPEN` | `docs/a8/measurement-601-read-in-place.md` (the record, with the load before each run) and `docs/a8/measurement-601-read-in-place.json` (every row of the four runs) |
-| 2026-12-03 | #90's opening step (S0 of `docs/design/90-interpreter-speed.md`): the interpreter's profile at the tip, time and allocations by site, no line under `src/` changed | `script_spend` and `script_bench` by `tools/bench-compare --output`; a sampling profile of the seed workload; allocations per input by a counting allocator | `d2b38cc1` | `d2b38cc1` (a profile of one tree: no change) | Measured on 2026-12-05 on the quiet host. `script_spend/seed_block` at the tip: 30.79 ms a pass, 3.08 microseconds an input by the bench's row (3.05 in the harness; a second run read 32.92 ms in a slow stretch of the host). The seed's samples: construction 22.17%, `validate` 50.48%, the drop of a `Spend` 18.91%; the system allocator 36.59% in all. A pass of the seed allocates 138,176,632 bytes in 778,348 blocks: 64.16% of the bytes are the chunk list and its copies, 64.05% of the blocks the elements pushed. The conformance corpus's samples: `validate` 41.07% (signature verification 32.36%), construction 5.89%. The most each candidate could remove of the seed's time: S1 11.03%, S2 9.93%, S3 0.00% (1.16% of the corpus's), S4 1.90%, S5 11.01%. Proposed, and not decided by this entry: S3 and S4 are not built on these workloads; S1 waits on #601's verdict, since the in-place reader claims the same cost; S2 and S5 are worth a build | `OPEN` | `docs/a8/census-2026-12-05-script-spend.md` (the record) and `docs/a8/census-2026-12-05-script-spend.json` (its self-time, allocation-site and census tables); the bench's rows quoted (30.79 and 32.92 ms) are runs a1 and a2 of `docs/a8/measurement-601-read-in-place.json` |
-| 2026-12-03 | #514's opening step: the share of the script numbers' arithmetic in the interpreter's time, read from the same profile run as #90's | The profile's number sites on the conformance corpus and the bench's scripts; the witness is #378's 16 MiB `OP_MUL` step | `d2b38cc1` | `d2b38cc1` (a profile of one tree: no change) | Measured on 2026-12-05 on the quiet host, by an instrumented copy of the tree (a sampler does not see an operand's length). The arithmetic opcodes are 7.79% of `validate` on the seed (3.72% of a pass) and 1.21% on the conformance corpus (0.53% of a pass); by the longest operand: 0 to 3 bytes 2.87% and 0.86%, 4 to 8 bytes 4.36% and 0.21%, 9 bytes and more 0.43% and 0.00%. A small inline form could save at most 3.45% of the seed's pass and 0.47% of the corpus's, under the loop's 5%. Neither workload exercises the large form (on the seed one arithmetic opcode a pass meets an operand of 32 bytes and every other is of 10 bytes or under; on the corpus none is past 5 bytes): its witness stays #378's step. Proposed, and not decided by this entry: step 2 is not built for speed on these workloads | `OPEN` | `docs/a8/census-2026-12-05-script-spend.md`, "#514: the script numbers' share, by operand size" |
-| 2026-12-03 | #91's opening step (S1 of `docs/design/91-beef-streaming-memory.md`): the streaming BEEF reader's memory line, measured and judged by the comparison tool, no line under `src/` changed | The eighteen `family` rows of `memory` in `run.json`, printed by `benches/beef_stream_memory.rs`: three families (`count`, `bytes`, `outputs`) at 1, 10 and 100 MB, two modes each, an allocator's peak (`peak_alloc_bytes`) | `18067387` | `18067387` (a measurement of one tree: no change) | Measured on 2026-12-05 by dhat's count, which repeats to the byte (two runs, the eighteen rows equal) and is no time row: taken on an Apple M5 Max at a one-minute load of 12 to 34, not the quiet host. Peak heap bytes at 1, 10 and 100 MB. `bytes` (1,000 transactions at every size): `structure` 407,342, 425,342 and 568,816, a growth of 161,474 for a largest element of 99,999, inside the tool's bound of one element, one chunk and a slack (181,919): flat. `bytes`, `scripts`: 407,368, 425,368 and 897,915, a growth of 490,547, 4.9 times the largest element (491% of it): not flat by that bound (1.8 elements at 10 MB, 4.9 at 100 MB; at a fixed count the element and the body grow together, so the row cannot tell the one from a share of the other); the tool lists the row as known and holds it under 6 elements. `count` (1 KB links): 407,342, 2,665,262 and 20,728,622 in `structure`, 250.9 bytes an added entry at 10 MB and 205.3 at 100 MB, under the pin of 400 and not rising (`scripts` within 450 bytes of each). `outputs` (the bytes in outputs nothing spends): one pass 1,279,260, 10,290,475 and 100,372,445, the body's bytes; two passes 483,208, 501,208 and 673,965. The time rows of `beef_stream` and a resident-set figure at 100 MB: not measured | `OPEN` | `tools/bench-compare/tests/fixtures/memory_line_180673878.json` (the rows as printed); `benches/README.md`, "The memory line" (the rule) |
-| 2026-12-03 | #92's opening step (S0 of `docs/design/92-sign-verify-throughput.md`): the signing and verification paths, measured at the tip with the new bench target `sign_paths` (`benches/sign_paths.rs`), no line under `src/` changed | `benches/transaction_sign_verify.rs` at the tip; a profile of `verify_100_p2pkh`; the seven rows of `sign_paths`: `sign_100_p2pkh_distinct_keys`, `verify_100_p2pkh_distinct_keys`, `public_key_of_a_fresh_key`, `cached_deriver_hit`, `cached_deriver_new_key_id_known_counterparty`, `wallet_create_signature_new_key_id`, `derive_private_key_100_key_ids_one_counterparty` | `5db36ebe` | `5db36ebe` (a measurement of one tree: no change; the rows of `sign_paths` ran over this library, which the pull request adding them leaves unchanged) | Measured on 2026-12-12 on an Apple M1 Max at a one-minute load of 6 to 8, not the quiet host, so a census and no timing. `transaction_sign_verify` at the tip: `sign_100_p2pkh` 8.194 ms (81.9 microseconds an input), `verify_100_p2pkh` 6.629 ms (66.3). The rows of `sign_paths`: 100 distinct keys sign in 7.819 ms (78.2 an input) and verify in 6.328 ms (63.3); a fresh key's public key 21.42 microseconds; the cached deriver's hit 520 ns and a new key ID for a counterparty it has met 48.18 microseconds, what the uncached deriver takes for one key ID (100 in 4.828 ms, 48.3 each), so no part of the counterparty's work is kept between key IDs; the wallet's signature with a new key ID 108.9 microseconds. The profile of `verify_100_p2pkh`, 20,835 samples inside `Transaction::verify`: `ecdsa::verify` 86.47%, of it the two-point multiplication 52.85% and inversions 12.69%; point decompression 15.95%, half the interpreter's read of the key (8.05%) and half a second read of the same key inside `ecdsa::verify` (7.90%); the allocator 1.84%, the sighash 0.52%, `hash160` 0.47%, the script parse 0.31%. The set-up of each `iter_batched` row builds only what its routine consumes, and the counts read that set-up with the routine: the signing row a copy of the unsigned transaction, each input holding the output it spends, with its 100 templates; the fresh key's row the key read from bytes; the cached deriver's miss and the wallet's row a new key ID, the wallet's arguments copying a protocol and a counterparty's public key made once. Criterion's timings leave every set-up out, so the census's figures stand; the signing row's inputs held their sources linked when it was taken. The counts of the new rows: not measured (one dispatch of `speed-stage1.yml` on the commit that lands them). Proposed, and not decided by this entry: S1 (about 21 of 78 to 82 microseconds an input to sign, and of a wallet signature's 109) and D1 (most of a new key ID's 48 and of the wallet's 109) first, then S3, S2 and D2; the second read of a key in `ecdsa::verify` (7.90% of verification) is a seventh candidate | `OPEN` | `docs/a8/census-2026-12-12-sign-paths.md` (the record, with the load, the commands and every row's interval) |
-| 2026-12-03 | #93's opening step: merkle verification at depth 20 over 10,000 paths, recorded at the tip | `merkle_path/verify_depth20_10000` of `benches/merkle_path.rs` | not measured | not measured | not measured | `OPEN` | not measured |
-| 2026-12-06 | #1347: `Memory/Shamir/recover_3_of_5` of `benches/memory_bench.rs` splits a fixed key with fixed draws (its coefficients, its seed and its coordinate draws), where it split a key drawn once a process with fresh draws, so the row's input is the same in every run; the row's figure in the Apple M1 entry of `benches/baseline.json` is recorded again from this tree. The `Shamir Secret Sharing` rows of `benches/primitives_bench.rs` read a fixed key the same way, every recovery row from shares split with fixed draws; their figures are not recorded again here | `Memory/Shamir/recover_3_of_5` | `df77d5e3` | `717837ef` (the tree measured: a commit of pull request #1375 before its landing commit, whose `memory_bench` measures the same code) | not a speed change: the bench's input changes, no line under `src/`. Measured on 2026-12-06 on the quiet host, one-minute load under 2 before each run, four runs a side interleaved by `--measure --only` (A, B, B, A, A, B, B, A): p50 at A 60,296, 54,640, 60,364 and 57,244 ns (greatest over least 10.5%), at B 59,295, 59,173, 59,168 and 59,226 ns (0.21%). The issue's command (`cargo bench --bench memory_bench -- 'Shamir/recover_3_of_5'`) twice a side: A 65.010 and 56.202 us (15.7%), B 59.398 and 59.332 us (0.11%). The recorded figure is B's third run | `DECLINE` | the pull request's body (the runs' figures and loads) |
 
 ## Known and not an entry
 
@@ -393,31 +398,9 @@ instructions and on its heap blocks and bytes.
 ## Measured beside an open entry
 
 Figures that bear on an open entry and are not its A against B on the quiet
-host. None of them fills a cell and none decides the entry.
-
-`PushDrop::lock` in one allocation (the entry of 2026-12-02):
-
-- At load, on another host. The change's own record
-  (`docs/lanes/fix-pushdrop-alloc.md`, "Measured on this host") gives three
-  interleaved runs of each tree on an Apple M5 Max at a one-minute load of 4.1
-  to 5.3, Criterion's median of each run: A 169.99, 174.55 and 172.99 ns; B
-  118.27, 126.38 and 117.01 ns. By item (a) of a timing a timing taken at
-  load is not a timing, and that record calls its host not quiet and leaves
-  the quiet host's figure to be taken from the pushed head.
-- Between two other trees. The record of the baseline entry's recording
-  (`docs/lanes/fix-bench-entry.md`, "Not open") read the row at 228.4 ns on
-  `76b4b321` against 266.6 ns at `v0.8.17`. The quiet host's comparison of
-  2026-12-04 of the tag `v0.9.0` (`2183a04e`) against `v0.8.17` (`74826e56`),
-  three interleaved runs of each tree, read it 13.6 percent faster, 265.6 to
-  229.4 ns (the nanosecond figures are that run's; the closing comment of
-  [#101](https://github.com/Calhooon/bsv-rs/issues/101) gives the method, the
-  two trees and the percent, and no nanosecond figure). In both, the two trees differ by every change of the 0.9 line
-  and not by this one alone, so neither pair is the entry's A (`8674d132`, the
-  commit before the change) and B (`7490f03e`).
-
-The entry's own A and B are counted by the rule since run 48541800377 of
-`speed-stage1.yml` (its row in the table); a timing of them on the quiet host,
-when one is taken, is a confirmation.
+host. None of them fills a cell and none decides the entry. They stand in
+that entry's own file under `docs/speed-loop.d/`, under its heading
+`## Measured beside the entry`.
 
 ## The timing record, A against A
 
