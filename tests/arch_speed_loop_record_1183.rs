@@ -1,10 +1,16 @@
 //! The speed loop's record keeps its form (#1183).
 //!
-//! `docs/SPEED-LOOP.md` is the one document every speed change of this crate
-//! is entered in: a rule, and a table of one row an entry. Read as text:
+//! `docs/SPEED-LOOP.md` is the page every speed change of this crate is
+//! entered by: a rule, and a table of one row an entry, each entry a file of
+//! its own under `docs/speed-loop.d/` (the table's header, its rule line and
+//! the one row, then the entry's own paragraphs), so that two changes that
+//! each enter or settle an entry never edit one file. Read as text:
 //!
-//! - the table's header is the eight columns, and every entry row has every
-//!   column, none empty (a cell with no value yet reads `not measured`);
+//! - every file of the folder is one entry: its header is the eight columns,
+//!   it holds exactly one row, and that row has every column, none empty (a
+//!   cell with no value yet reads `not measured`);
+//! - a file is named `<date>-<number>-<slug>.md`, its date the row's Date
+//!   cell, so the folder's order is the entries' order;
 //! - a date is `YYYY-MM-DD`, a month of 1 to 12 and a day of 1 to 31, and the
 //!   rows stand oldest at the top;
 //! - the table's section says the day the record opens on, and no entry is
@@ -33,7 +39,7 @@
 //!   is not that issue's entry);
 //! - `benches/README.md`, `benches/CLAUDE.md`, the layout (`docs/LAYOUT.md`) and
 //!   the tests' guide (this binary's row, `tests/rows/arch_speed_loop_record_1183.md`) point
-//!   at the record.
+//!   at the record, and the layout names the folder of its entries.
 //!
 //! `a_record_out_of_form_is_refused_1183` plants each refusal above on the
 //! tree's own document, so a check that is taken out of `refusals` turns it
@@ -49,6 +55,8 @@ use std::path::Path;
 
 /// The record.
 const RECORD: &str = "docs/SPEED-LOOP.md";
+/// The folder of its entries, one file an entry.
+const ENTRIES: &str = "docs/speed-loop.d";
 
 /// The table's header line, cell for cell.
 const COLUMNS: [&str; 8] = [
@@ -161,6 +169,38 @@ fn is_rule_line(row: &[String]) -> bool {
         .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
 }
 
+/// Whether a table line is the table's header or an entry's row: eight cells, the first a date.
+fn is_entry_line(row: &[String]) -> bool {
+    row == COLUMNS || (row.len() == COLUMNS.len() && row.first().is_some_and(|c| is_date(c)))
+}
+
+/// The heading an entry file's own paragraphs stand under.
+const BESIDE: &str = "## Measured beside the entry";
+
+/// What breaks an entry file's form, line by line: line one the header, line two the rule
+/// line, line three the one row, then nothing, or a blank line and [`BESIDE`] with its
+/// paragraphs. The page's `awk` prints line three of each file, so nothing else may stand there.
+fn form_fault(text: &str) -> Option<&'static str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let line = |n: usize| lines.get(n).copied().and_then(cells);
+    if line(0).as_deref() != Some(&COLUMNS.map(String::from)[..]) {
+        return Some("line one is not the table's header");
+    }
+    if !line(1).is_some_and(|row| is_rule_line(&row)) {
+        return Some("line two is not the table's rule line");
+    }
+    if !line(2).is_some_and(|row| !is_rule_line(&row)) {
+        return Some("line three is not the entry's row");
+    }
+    match lines.get(3..) {
+        None | Some([]) => None,
+        Some(["", heading, ..]) if *heading == BESIDE => None,
+        Some(_) => {
+            Some("after its row stands more than a blank line and `## Measured beside the entry`")
+        }
+    }
+}
+
 fn is_date(text: &str) -> bool {
     let b = text.as_bytes();
     b.len() == 10
@@ -216,9 +256,44 @@ fn tool_constant(source: &str, name: &str) -> f64 {
         .unwrap_or_else(|e| panic!("{name} = {value}: {e}"))
 }
 
-/// Every way `doc` departs from the record's form; `tool` is the comparison
-/// tool's source.
-fn refusals(doc: &str, tool: &str) -> Vec<String> {
+/// A record as the tests plant it: the page and its entry files.
+type Record = (String, Vec<(String, String)>);
+
+/// The entries of the folder, each `(file name, text)`, in the name's order.
+fn entries() -> Vec<(String, String)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(ENTRIES);
+    let mut out: Vec<(String, String)> = std::fs::read_dir(&folder)
+        .unwrap_or_else(|e| panic!("{}: {e}", folder.display()))
+        .map(|entry| {
+            let name = entry.expect("a folder entry").file_name();
+            let name = name.to_str().expect("a file name in UTF-8").to_string();
+            let text = read(&format!("{ENTRIES}/{name}"));
+            (name, text)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Whether `name` is an entry file's: `<YYYY-MM-DD>-<digits>-<slug>.md`, its slug lower-case
+/// letters, digits and hyphens.
+fn entry_name_date(name: &str) -> Option<&str> {
+    let stem = name.strip_suffix(".md")?;
+    let date = stem.get(..10).filter(|d| is_date(d))?;
+    let (number, slug) = stem.get(11..)?.split_once('-')?;
+    let good = stem.as_bytes().get(10) == Some(&b'-')
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && !slug.is_empty()
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    good.then_some(date)
+}
+
+/// Every way `doc` and its entry files `files` depart from the record's form; `tool` is the
+/// comparison tool's source.
+fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
     let mut out = Vec::new();
 
     // The rule: its verdict table and the tool's figures.
@@ -305,15 +380,50 @@ fn refusals(doc: &str, tool: &str) -> Vec<String> {
         out.push("the record has no `## The table` section".to_string());
         return out;
     };
-    let lines = table(body);
-    if lines.first().map(Vec::as_slice) != Some(&COLUMNS.map(String::from)[..]) {
-        out.push(format!("the table's header is not {COLUMNS:?}"));
+    if !body.contains(&format!("{ENTRIES}/*.md")) {
+        out.push(format!(
+            "the table's section does not say its entries are the files of `{ENTRIES}/`"
+        ));
     }
-    let rows: Vec<&Vec<String>> = lines
-        .iter()
-        .skip(1)
-        .filter(|row| !is_rule_line(row))
-        .collect();
+    // An entry lives in its file alone: a row of the table put back on the page is refused.
+    if !table(body).is_empty() || doc.lines().filter_map(cells).any(|row| is_entry_line(&row)) {
+        out.push(format!(
+            "the page holds a row of the table: an entry is a file of `{ENTRIES}/` alone"
+        ));
+    }
+    // One file an entry: its header, its rule line and one row, the name dated by the row.
+    let mut owned: Vec<Vec<String>> = Vec::new();
+    for (name, text) in files {
+        let lines = table(text);
+        if lines.first().map(Vec::as_slice) != Some(&COLUMNS.map(String::from)[..]) {
+            out.push(format!("{name}: the table's header is not {COLUMNS:?}"));
+        }
+        if let Some(fault) = form_fault(text) {
+            out.push(format!("{name}: {fault}"));
+        }
+        let rows: Vec<Vec<String>> = lines
+            .into_iter()
+            .skip(1)
+            .filter(|row| !is_rule_line(row))
+            .collect();
+        if rows.len() != 1 {
+            out.push(format!("{name}: holds {} rows, not one entry", rows.len()));
+        }
+        match entry_name_date(name) {
+            None => out.push(format!(
+                "{name}: not an entry file's name `<date>-<number>-<slug>.md`"
+            )),
+            Some(day) => {
+                if rows.first().and_then(|row| row.first()).map(String::as_str) != Some(day) {
+                    out.push(format!(
+                        "{name}: the name's date is not the entry's Date cell"
+                    ));
+                }
+            }
+        }
+        owned.extend(rows);
+    }
+    let rows: Vec<&Vec<String>> = owned.iter().collect();
     if rows.is_empty() {
         out.push("the table holds no entry".to_string());
     }
@@ -408,7 +518,7 @@ fn tool() -> String {
 
 #[test]
 fn every_entry_of_the_speed_record_has_every_column_and_a_verdict_of_the_rule_1183() {
-    let found = refusals(&read(RECORD), &tool());
+    let found = refusals(&read(RECORD), &entries(), &tool());
     assert!(found.is_empty(), "{RECORD}:\n{}", found.join("\n"));
 }
 
@@ -418,26 +528,61 @@ fn planted(doc: &str, from: &str, to: &str) -> String {
     doc.replacen(from, to, 1)
 }
 
+/// The entry files with `from` replaced by `to` in the first file that holds it, once; the
+/// plant must take.
+fn planted_entry(files: &[(String, String)], from: &str, to: &str) -> Vec<(String, String)> {
+    let mut out = files.to_vec();
+    let (_, text) = out
+        .iter_mut()
+        .find(|(_, text)| text.contains(from))
+        .unwrap_or_else(|| panic!("an entry file holds `{from}`"));
+    *text = text.replacen(from, to, 1);
+    out
+}
+
+/// The entry files with `from` replaced by `to` wherever a file holds it, so a plant that takes
+/// an issue's entries away takes every one of them, its opening step and each step after it.
+fn planted_every_entry(files: &[(String, String)], from: &str, to: &str) -> Vec<(String, String)> {
+    assert!(
+        files.iter().any(|(_, text)| text.contains(from)),
+        "an entry file holds `{from}`"
+    );
+    files
+        .iter()
+        .map(|(name, text)| (name.clone(), text.replace(from, to)))
+        .collect()
+}
+
+/// The entry files with one more file, `name` holding the table's head and `row`.
+fn with_file(files: &[(String, String)], name: &str, row: &str) -> Vec<(String, String)> {
+    let head: String = files
+        .first()
+        .expect("the folder holds an entry")
+        .1
+        .split_inclusive('\n')
+        .take(2)
+        .collect();
+    let mut out = files.to_vec();
+    out.push((name.to_string(), format!("{head}{row}")));
+    out.sort();
+    out
+}
+
 #[test]
 fn a_record_out_of_form_is_refused_1183() {
     let doc = read(RECORD);
+    let files = entries();
     let tool = tool();
     // Dated after every entry the record will hold, so the plant stands last by date.
     let entry = "| 2099-12-04 | A change, pull request #1 | `script_spend/seed_block` | \
                  `0123abc` | `4567def` | -8.0% (2.00 to 1.84 ms), then -7.5% | `KEEP` | \
                  a folder |\n";
-    let with = |row: &str| {
-        planted(
-            &doc,
-            "\n## Known and not an entry",
-            &format!("{row}\n## Known and not an entry"),
-        )
-    };
+    let with = |row: &str| with_file(&files, "2099-12-04-1-a-change.md", row);
     // The control: a kept entry in form is taken.
-    let control = refusals(&with(entry), &tool);
+    let control = refusals(&doc, &with(entry), &tool);
     assert!(control.is_empty(), "{control:?}");
 
-    let cases: [(String, &str); 23] = [
+    let cases: [(Vec<(String, String)>, &str); 23] = [
         (
             with(&entry.replace(" | a folder |", " |")),
             "has 7 cells, not 8",
@@ -547,7 +692,7 @@ fn a_record_out_of_form_is_refused_1183() {
         ),
     ];
     for (plant, words) in &cases {
-        let found = refusals(plant, &tool);
+        let found = refusals(&doc, plant, &tool);
         assert!(
             found.iter().any(|r| r.contains(words)),
             "`{words}` not among {found:?}"
@@ -558,127 +703,223 @@ fn a_record_out_of_form_is_refused_1183() {
     let design = entry
         .replace("`KEEP`", "`DECLINE`")
         .replace("-8.0% (2.00 to 1.84 ms), then -7.5%", NOT_SPEED);
-    let found = refusals(&with(&design), &tool);
+    let found = refusals(&doc, &with(&design), &tool);
     assert!(found.is_empty(), "{found:?}");
     // A declined change with its figures is in form too.
-    let measured = refusals(&with(&entry.replace("`KEEP`", "`DECLINE`")), &tool);
+    let measured = refusals(&doc, &with(&entry.replace("`KEEP`", "`DECLINE`")), &tool);
     assert!(measured.is_empty(), "{measured:?}");
 
     // The rule itself, and the entries the loop opens with.
-    let rule: [(String, &str); 15] = [
+    let page = |from: &str, to: &str| (planted(&doc, from, to), files.clone());
+    let in_entry = |from: &str, to: &str| (doc.clone(), planted_entry(&files, from, to));
+    let in_every = |from: &str, to: &str| (doc.clone(), planted_every_entry(&files, from, to));
+    let rule: [(Record, &str); 15] = [
         // One build a side, the rule before the layouts (#1346).
         (
-            planted(&doc, LAYOUTS_AB, "`tools/bench-compare --ab`"),
+            page(LAYOUTS_AB, "`tools/bench-compare --ab`"),
             "the least of its three layouts",
         ),
         (
-            planted(
-                &doc,
-                "the least of its three",
-                "the median of its one build",
-            ),
+            page("the least of its three", "the median of its one build"),
             "the least of its three layouts",
         ),
         (
-            planted(
-                &doc,
+            page(
                 "a median over +5% and over 50 ns",
                 "a median over +6% and over 50 ns",
             ),
             "does not state the tool's rule",
         ),
         (
-            planted(
-                &doc,
-                "by more than 5% and by more than 50 ns",
-                "by more than 5%",
-            ),
+            page("by more than 5% and by more than 50 ns", "by more than 5%"),
             "a timing's win does not read",
         ),
         (
-            planted(&doc, "| `REVERT` |", "| `UNDO` |"),
+            page("| `REVERT` |", "| `UNDO` |"),
             "the rule defines the verdicts",
         ),
-        (
-            planted(&doc, "| 2026-12-03 | #601's", "| 2026-12-03 | An"),
-            "no entry opens with #601",
-        ),
-        // Another entry's Change cell names #90 in passing: that is not #90's entry.
-        (
-            planted(
-                &doc,
-                "| 2026-12-03 | #90's opening step",
-                "| 2026-12-03 | An opening step",
-            ),
-            "no entry opens with #90",
-        ),
+        (in_every(" | #601's ", " | An "), "no entry opens with #601"),
+        // Another entry's Change cell names #90 in passing: that is not #90's entry. Every
+        // entry that opens with #90 is renamed, so none is left to answer.
+        (in_every(" | #90's ", " | An "), "no entry opens with #90"),
         // `#9` is no opening of `#90`'s entry, nor `#901` of it.
         (
-            planted(&doc, "| 2026-12-03 | #90's", "| 2026-12-03 | #901's"),
+            in_every(" | #90's ", " | #901's "),
             "no entry opens with #90",
         ),
         (
-            planted(&doc, "rule 13 of the root", "the root"),
+            page("rule 13 of the root", "the root"),
             "does not send a trade of safety to rule 13",
         ),
         (
-            planted(
-                &doc,
+            page(
                 "The record opens on 2026-12-02",
                 "The record opens on 2026-13-02",
             ),
             "the table's section does not say",
         ),
         (
-            planted(&doc, OPENS, "The record began on "),
+            page(OPENS, "The record began on "),
             "the table's section does not say",
         ),
         (
-            planted(
-                &doc,
+            page(
                 "The record opens on 2026-12-02",
                 "The record opens on 2026-12-03",
             ),
             "is dated before the day the record opens on",
         ),
         (
-            planted(&doc, "## The rule\n", "## A rule\n"),
+            page("## The rule\n", "## A rule\n"),
             "the record has no `## The rule` section",
         ),
         (
-            planted(&doc, "## The table\n", "## A table\n"),
+            page("## The table\n", "## A table\n"),
             "the record has no `## The table` section",
         ),
         (
-            planted(
-                &doc,
+            in_entry(
                 "| Date | Change | Rows claimed |",
                 "| Date | Change | Rows |",
             ),
             "the table's header is not",
         ),
     ];
-    for (plant, words) in &rule {
-        let found = refusals(plant, &tool);
+    for ((page, files), words) in &rule {
+        let found = refusals(page, files, &tool);
         assert!(
             found.iter().any(|r| r.contains(words)),
             "`{words}` not among {found:?}"
         );
     }
-    // A table with its header and no entry.
-    let at = doc.find("\n| 2026-").expect("the table holds a row");
-    let end = doc
-        .find("\n\n## Known and not an entry")
-        .expect("the section after the table");
-    let empty = format!("{}{}", &doc[..at], &doc[end..]);
-    assert!(refusals(&empty, &tool)
+    // A folder with no entry.
+    assert!(refusals(&doc, &[], &tool)
         .iter()
         .any(|r| r.contains("the table holds no entry")));
+
+    // One file an entry, named by its date: a file of two rows, a file of none, a name whose
+    // date is not its row's, names out of the form, and a page that does not name the folder.
+    let row = entry.replace("2099-12-04", "2099-12-05");
+    let folder: [(Vec<(String, String)>, &str); 6] = [
+        (
+            with(&format!("{entry}{row}")),
+            "holds 2 rows, not one entry",
+        ),
+        (with(""), "holds 0 rows, not one entry"),
+        (
+            with_file(&files, "2099-12-05-1-a-change.md", entry),
+            "the name's date is not the entry's Date cell",
+        ),
+        (
+            with_file(&files, "2099-12-04-a-change.md", entry),
+            "not an entry file's name",
+        ),
+        (
+            with_file(&files, "2099-12-04-1-A_Change.md", entry),
+            "not an entry file's name",
+        ),
+        (
+            with_file(&files, "2099-12-04-1-a-change.txt", entry),
+            "not an entry file's name",
+        ),
+    ];
+    for (plant, words) in &folder {
+        let found = refusals(&doc, plant, &tool);
+        assert!(
+            found.iter().any(|r| r.contains(words)),
+            "`{words}` not among {found:?}"
+        );
+    }
+    let unnamed = planted(&doc, "docs/speed-loop.d/*.md", "docs/speed-loop/*.md");
+    assert!(refusals(&unnamed, &files, &tool)
+        .iter()
+        .any(|r| r.contains("does not say its entries are the files of")));
+
+    // A row put back on the page, in the table's section or under any other heading, with or
+    // without the header: the page holds no entry.
+    let header = files
+        .first()
+        .expect("the folder holds an entry")
+        .1
+        .lines()
+        .next()
+        .expect("a header")
+        .to_string();
+    for (at, row) in [
+        (
+            "\n## Known and not an entry",
+            format!("\n{header}\n|---|---|---|---|---|---|---|---|\n{entry}"),
+        ),
+        ("\n## Known and not an entry", format!("\n{entry}")),
+        ("\n## Measured beside an open entry", format!("\n{entry}")),
+    ] {
+        let in_page = planted(&doc, at, &format!("{row}{at}"));
+        assert!(
+            refusals(&in_page, &files, &tool)
+                .iter()
+                .any(|r| r.contains("the page holds a row of the table")),
+            "a row before `{at}` is refused"
+        );
+    }
+
+    // Each file held to its form line by line: a blank line first, the rule line gone, a second
+    // row, text between the row and its paragraphs, a heading with no blank line before it.
+    let rule_line = "|---|---|---|---|---|---|---|---|\n";
+    let form: [(Vec<(String, String)>, &str); 6] = [
+        (
+            planted_entry(&with(entry), &header, &format!("\n{header}")),
+            "line one is not the table's header",
+        ),
+        (
+            planted_entry(
+                &with(entry),
+                &format!("{header}\n{rule_line}"),
+                &format!("{header}\n"),
+            ),
+            "line two is not the table's rule line",
+        ),
+        (
+            planted_entry(&with(entry), rule_line, &format!("{rule_line}\n")),
+            "line three is not the entry's row",
+        ),
+        (
+            with(&format!("{entry}{row}")),
+            "after its row stands more than",
+        ),
+        (
+            with(&format!(
+                "{entry}\nA line of text.\n\n## Measured beside the entry\n\nA paragraph.\n"
+            )),
+            "after its row stands more than",
+        ),
+        (
+            with(&format!(
+                "{entry}## Measured beside the entry\n\nA paragraph.\n"
+            )),
+            "after its row stands more than",
+        ),
+    ];
+    for (plant, words) in &form {
+        let found = refusals(&doc, plant, &tool);
+        assert!(
+            found.iter().any(|r| r.contains(words)),
+            "`{words}` not among {found:?}"
+        );
+    }
+    // The form's control: a row, a blank line and its paragraphs are taken.
+    let beside = refusals(
+        &doc,
+        &with(&format!(
+            "{entry}\n## Measured beside the entry\n\nA paragraph.\n"
+        )),
+        &tool,
+    );
+    assert!(beside.is_empty(), "{beside:?}");
 
     // The tool without its option for layouts, the record's words left as they are.
     let without = tool.replace("\"--layouts\" =>", "\"--layout-count\" =>");
     assert_ne!(without, tool, "the tool parses `--layouts`");
-    assert!(refusals(&doc, &without)
+    assert!(refusals(&doc, &files, &without)
         .iter()
         .any(|r| r.contains("takes no `--layouts`")));
 
@@ -690,7 +931,7 @@ fn a_record_out_of_form_is_refused_1183() {
     ] {
         let moved = tool.replace(from, to);
         assert_ne!(moved, tool, "the tool declares `{from}`");
-        let found = refusals(&doc, &moved);
+        let found = refusals(&doc, &files, &moved);
         for words in [
             "does not state the tool's rule",
             "a timing's win does not read",
@@ -736,6 +977,7 @@ fn the_bench_guide_and_the_root_guide_point_at_the_speed_record_1183() {
         ("benches/README.md", "../docs/SPEED-LOOP.md"),
         ("benches/CLAUDE.md", "`docs/SPEED-LOOP.md`"),
         ("docs/LAYOUT.md", "`docs/SPEED-LOOP.md`"),
+        ("docs/LAYOUT.md", "`docs/speed-loop.d/`"),
         // the tests' guide names the record in this binary's row, one row a file
         (
             "tests/rows/arch_speed_loop_record_1183.md",
@@ -753,8 +995,9 @@ fn the_bench_guide_and_the_root_guide_point_at_the_speed_record_1183() {
 #[test]
 fn the_rule_judges_by_the_counts_and_a_timing_is_no_gate_1348() {
     let doc = read(RECORD);
+    let files = entries();
     let tool = tool();
-    let found = refusals(&doc, &tool);
+    let found = refusals(&doc, &files, &tool);
     assert!(found.is_empty(), "{found:?}");
     let mut plants: Vec<(&str, &str, &str)> = vec![
         (JUDGE, "**The judge**", "as its judge"),
@@ -795,7 +1038,7 @@ fn the_rule_judges_by_the_counts_and_a_timing_is_no_gate_1348() {
         "dispatches a row not exact again for ever",
     ));
     for (from, to, words) in plants {
-        let found = refusals(&planted(&doc, from, to), &tool);
+        let found = refusals(&planted(&doc, from, to), &files, &tool);
         assert!(
             found.iter().any(|r| r.contains(words)),
             "`{from}` replaced: `{words}` not among {found:?}"
