@@ -85,10 +85,10 @@ impl Spend {
         // after Genesis), tests `n >= values.size() * bits_per_byte` on the
         // full value and fills the element with zeroes when it holds
         // (bitcoin-sv v1.2.3 `interpreter.cpp:1121-1152`). A count past
-        // `i64::MAX` is held at `i64::MAX`, which exceeds any element's bit
+        // `u64::MAX` is held at `u64::MAX`, which exceeds any element's bit
         // width, so `shift_into` writes nothing below and the zeroed element
         // stands, as the node fills it.
-        let n = n_bn.to_i64().unwrap_or(i64::MAX);
+        let n = n_bn.to_u64().unwrap_or(u64::MAX);
 
         if buf.is_empty() {
             self.push_stack(vec![])?;
@@ -111,17 +111,17 @@ impl Spend {
 }
 
 /// `OP_LSHIFT` / `OP_RSHIFT` on the raw bytes: a width-preserving shift of
-/// `buf` by `n` bits (`n` not negative) into `out`, `buf.len()` zero bytes
-/// (allocated by the caller, fallibly).
-fn shift_into(buf: &[u8], n: i64, opcode: u8, out: &mut [u8]) {
+/// `buf` by `n` bits into `out`, `buf.len()` zero bytes (allocated by the
+/// caller, fallibly).
+fn shift_into(buf: &[u8], n: u64, opcode: u8, out: &mut [u8]) {
     let len = buf.len();
-    if (n as u128) < (len as u128) * 8 {
-        // `n` is non-negative and below `len * 8` by the test above, so the
-        // byte shift is derived from the full-width value and narrowed with the
-        // shared saturating conversion: it is not folded to a shorter shift on
-        // a 32-bit target. The bit shift is `0..8`.
-        let byte_shift = crate::primitives::saturating_usize((n / 8) as u64);
-        let bit_shift = (n % 8) as usize;
+    if u128::from(n) < (len as u128) * 8 {
+        // `n` is below `len * 8` by the test above, so the byte shift is
+        // derived from the full-width value and narrowed with the shared
+        // saturating conversion: it is not folded to a shorter shift on a
+        // 32-bit target. The bit shift is `0..8`.
+        let byte_shift = crate::primitives::saturating_usize(n / 8);
+        let bit_shift = crate::primitives::saturating_usize(n % 8);
         #[allow(clippy::needless_range_loop)]
         for i in 0..len {
             if opcode == OP_LSHIFT {

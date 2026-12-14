@@ -55,6 +55,17 @@
 //! // Or from an address
 //! let locking = P2PKH::lock_from_address("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2")?;
 //! ```
+// A sign or wrap conversion in the script module says the range it expects: a
+// checked conversion, or an allowance whose reason states the range (#1366).
+// The unit tests' own casts (`cfg(test)`) are outside the denial.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::cast_sign_loss,
+        clippy::cast_possible_wrap,
+        clippy::cast_precision_loss
+    )
+)]
 
 pub mod address;
 pub mod bip276;

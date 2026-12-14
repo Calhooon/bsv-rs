@@ -16,7 +16,7 @@ use super::Spend;
 /// above 2^31 is relaxed there; the parameter's bits are the wire's four bytes
 /// (#418). A word keeps the node's `int32_t` (`interpreter.cpp:34-44`).
 pub(super) const fn relaxed_by_default(version: i32) -> bool {
-    version as u32 > 1
+    version.cast_unsigned() > 1
 }
 
 impl Spend {

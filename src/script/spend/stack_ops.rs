@@ -160,24 +160,22 @@ impl Spend {
         Ok(())
     }
 
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "index bounded by stack depth"
-    )]
     pub(super) fn op_pick_roll(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         self.require_two_items(opcode, "OP_PICK/ROLL")?;
         let n_bytes = self.pop_stack()?;
         let bn = self.read_number(&n_bytes)?;
 
         let n = bn.to_i64().unwrap_or(i64::MAX);
-        if n < 0 || n >= self.stack.len() as i64 {
+        let depth = i64::try_from(self.stack.len()).unwrap_or(i64::MAX);
+        // The range test, then the conversion it makes exact on every target:
+        // one refusal for both.
+        let (false, Ok(n_idx)) = (n < 0 || n >= depth, usize::try_from(n)) else {
             return Err(self.error(&format!(
                 "{} requires the top stack element to be 0 or a positive number less than the current size of the stack.",
                 opcode_to_name(opcode).unwrap_or("OP_PICK/ROLL")
             )));
-        }
+        };
 
-        let n_idx = n as usize;
         let item = self.copy_element(&self.stack[self.stack.len() - 1 - n_idx])?;
 
         if opcode == OP_ROLL {

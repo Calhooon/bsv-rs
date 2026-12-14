@@ -19,7 +19,7 @@ exclude_re = [
   # tests/script_arithmetic_bitwise_mutants_705.rs (a count of 0, 4, 8, 12, 16, 23, the width
   # and one past it, both opcodes, green under each of the five). Three independent reads
   # accept it as equivalent.
-  '^src/script/spend/bitwise\.rs:118:20: replace < with <= in shift_into$',
+  '^src/script/spend/bitwise\.rs:118:22: replace < with <= in shift_into$',
   '^src/script/spend/bitwise\.rs:130:39: replace > with >= in shift_into$',
   '^src/script/spend/bitwise\.rs:138:39: replace \| with \^ in shift_into$',
   '^src/script/spend/bitwise\.rs:145:46: replace > with >= in shift_into$',

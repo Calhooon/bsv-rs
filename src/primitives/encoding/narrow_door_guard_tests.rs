@@ -221,7 +221,7 @@ fn the_narrow_door_guard_flags_every_shape_of_a_caller_1650() {
 /// each a fragment of its line's code and why it stays: a value no outside
 /// bytes carry, or one of 32 bits or fewer, whole at every width the crate
 /// builds for. One added beside a reader turns the guard red.
-const OWN_CONVERSIONS: [(&str, &str, &str); 18] = [
+const OWN_CONVERSIONS: [(&str, &str, &str); 25] = [
     (
         "primitives/narrow.rs",
         "usize::try_from(value).map_err(|_| PastIndex)",
@@ -276,6 +276,41 @@ const OWN_CONVERSIONS: [(&str, &str, &str); 18] = [
         "script/spend/crypto.rs",
         "usize::try_from(n_sigs)",
         "a script number judged against the key count",
+    ),
+    (
+        "script/spend/crypto.rs",
+        "usize::try_from(n_keys),",
+        "a script number judged against the key count bound",
+    ),
+    (
+        "script/spend/stack_ops.rs",
+        "n >= depth, usize::try_from(n))",
+        "a script number judged against the stack's depth",
+    ),
+    (
+        "script/spend/splice.rs",
+        "let in_usize = usize::try_from(size);",
+        "a script number judged against INT32_MAX",
+    ),
+    (
+        "script/spend/splice.rs",
+        "usize::try_from(offset),",
+        "a script number judged against the element's size",
+    ),
+    (
+        "script/spend/splice.rs",
+        "usize::try_from(len),",
+        "a script number judged against the element's size",
+    ),
+    (
+        "script/spend/splice.rs",
+        "len > size, usize::try_from(len))",
+        "a script number judged against the element's size",
+    ),
+    (
+        "script/spend/splice.rs",
+        "usize::try_from(pos),",
+        "a script number judged against INT32_MAX and the element's size",
     ),
     (
         "script/p2sh_redeem.rs",
