@@ -197,7 +197,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
@@ -290,7 +290,7 @@ jobs:
 
       - name: Install the Rust version supported by the pinned semver tool # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.95.0
 
@@ -468,7 +468,7 @@ jobs:
 
       - name: Install the Rust version supported by the pinned semver tool # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.semver-tool.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.95.0
 
@@ -660,7 +660,7 @@ jobs:
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.build == 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ matrix.rust }}
 
@@ -717,7 +717,7 @@ jobs:
 
       - name: Install cargo-nextest
         if: steps.plan.outputs.build == 'true'
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: nextest@0.9.150
 
@@ -859,14 +859,14 @@ jobs:
       # The stable toolchain is installed after it, so it is the default every other gate runs
       - name: Install the measurement toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: "1.95.0"
           components: clippy, rustfmt
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           components: clippy, rustfmt
@@ -875,7 +875,7 @@ jobs:
       # the release binary, checked against the action's manifest, in place of a 2-minute build
       - name: Install cargo-deny 0.20.2
         if: steps.plan.outputs.docs_only != 'true'
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-deny@0.20.2
 
@@ -1199,14 +1199,14 @@ jobs:
       # after it, so it is the default every other gate runs
       - name: Install the probe's toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ env.PROBE_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
@@ -1656,7 +1656,7 @@ jobs:
 
       # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.95.0
 
