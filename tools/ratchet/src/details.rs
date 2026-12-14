@@ -158,7 +158,7 @@ impl Details {
                 continue;
             }
             failures.push(format!(
-                "{name}: {count} > 0 (+{count}); a hard limit, which no record can raise"
+                "{name}: {count} > 0 (+{count}); a hard limit, held at 0 whatever the base holds"
             ));
             failures.extend(
                 self.hard_sites(name)
@@ -275,7 +275,7 @@ mod tests {
     }
 
     /// Each counter of the hard list is refused by its count and named by its site; a counter
-    /// off the list is not refused here (the record's rules hold it).
+    /// off the list is not refused here (`--check --base` holds it).
     #[test]
     fn a_hard_counter_above_zero_is_refused_naming_each_site() {
         let (details, metrics) = one_site_each();
@@ -288,7 +288,7 @@ mod tests {
             assert_eq!(words.len(), 2, "{name}: count and site: {failures:?}");
             assert_eq!(
                 *words[0],
-                format!("{name}: 1 > 0 (+1); a hard limit, which no record can raise")
+                format!("{name}: 1 > 0 (+1); a hard limit, held at 0 whatever the base holds")
             );
             assert!(words[1].contains("src/a.rs"), "{}", words[1]);
         }
@@ -305,7 +305,7 @@ mod tests {
         };
         assert_eq!(
             Details::default().hard_limit_failures(&metrics),
-            ["missing_docs: 2 > 0 (+2); a hard limit, which no record can raise"]
+            ["missing_docs: 2 > 0 (+2); a hard limit, held at 0 whatever the base holds"]
         );
     }
 }

@@ -1,4 +1,3 @@
-use crate::record::{self, Record};
 use crate::{Result, TOOLCHAIN};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -38,53 +37,13 @@ pub fn root() -> Result<PathBuf> {
     Ok(PathBuf::from(path.trim()).canonicalize()?)
 }
 
-/// The totals of the record that `revision` holds, in either form: the record by module
-/// (`docs/ratchets/`) or the one file the tool wrote before it (`docs/ratchets.json`). `None`
-/// when the commit holds neither (the bootstrap case).
-pub fn baseline_at(root: &Path, revision: &str) -> Result<Option<crate::model::Snapshot>> {
-    let rev = format!("{revision}^{{commit}}");
-    let commit = String::from_utf8(git(
-        root,
-        &["rev-parse", "--verify", "--end-of-options", &rev],
-    )?)?;
-    let commit = commit.trim();
-    let tree_file = format!("{}/{}", record::DIR, record::TREE_FILE);
-    let listing = git(root, &["ls-tree", "--name-only", commit, "--", &tree_file])?;
-    if !listing.is_empty() {
-        let tree = git(root, &["show", &format!("{commit}:{tree_file}")])?;
-        let modules_dir = format!("{}/{}/", record::DIR, record::MODULES_DIR);
-        let names = git(
-            root,
-            &["ls-tree", "--name-only", commit, "--", &modules_dir],
-        )?;
-        let mut modules = Vec::new();
-        for path in String::from_utf8(names)?.lines() {
-            let name = path.strip_prefix(&modules_dir).unwrap_or(path);
-            modules.push((
-                name.to_string(),
-                git(root, &["show", &format!("{commit}:{path}")])?,
-            ));
-        }
-        let read = Record::from_contents(&tree, modules)
-            .map_err(|error| format!("the record at {commit}: {error}"))?;
-        read.validate_at_line()
-            .map_err(|error| format!("the record at {commit}: {error}"))?;
-        return Ok(Some(read.totals()));
-    }
-    let listing = git(
-        root,
-        &["ls-tree", "--name-only", commit, "--", record::LEGACY_FILE],
-    )?;
-    if listing.is_empty() {
+/// The bytes of `path` in the commit `revision`; `None` when the commit holds no such file.
+pub fn file_at(root: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>>> {
+    let commit = commit_of(root, Some(revision))?;
+    if git(root, &["ls-tree", "--name-only", &commit, "--", path])?.is_empty() {
         return Ok(None);
     }
-    let contents = git(
-        root,
-        &["show", &format!("{commit}:{}", record::LEGACY_FILE)],
-    )?;
-    record::legacy_totals(&contents)
-        .map(Some)
-        .map_err(|error| format!("the record at {commit}: {error}").into())
+    Ok(Some(git(root, &["show", &format!("{commit}:{path}")])?))
 }
 
 pub fn outside_checkout(path: &Path, root: &Path) -> Result<PathBuf> {
@@ -108,30 +67,6 @@ pub fn outside_checkout(path: &Path, root: &Path) -> Result<PathBuf> {
     }
     std::fs::create_dir_all(&resolved)?;
     Ok(resolved.canonicalize()?)
-}
-
-/// The refusal of `--record` over uncommitted sources, naming both ways out.
-const UNCLEAN_SOURCES: &str =
-    "--record requires committed sources; commit them, or use --revision COMMIT or --uncommitted";
-
-pub fn require_clean_sources(root: &Path) -> Result<()> {
-    let changed = git(
-        root,
-        &[
-            "status",
-            "--porcelain",
-            "--untracked-files=all",
-            "--",
-            "src",
-            "Cargo.toml",
-            "clippy.toml",
-            "build.rs",
-        ],
-    )?;
-    if !changed.is_empty() {
-        return Err(UNCLEAN_SOURCES.into());
-    }
-    Ok(())
 }
 
 fn scratch(root: &Path) -> Result<PathBuf> {
@@ -241,14 +176,29 @@ pub fn materialize(root: &Path, revision: Option<&str>) -> Result<Tree> {
             tree.commit
         )
     })?;
+    // A commit is measured with the lock it holds, so a base before a dependency moved builds
+    // as it did then (the head's lock would be stale for it); the working tree, and a commit
+    // older than the lock, with the tool's own.
+    let committed = match revision {
+        Some(_) => file_at(root, &tree.commit, LIBRARY_LOCK_PATH)?
+            .map(String::from_utf8)
+            .transpose()?,
+        None => None,
+    };
     std::fs::write(
         tree.path.join("Cargo.lock"),
-        lock_for_package(LIBRARY_LOCK, &name, &version)?,
+        lock_for_package(
+            committed.as_deref().unwrap_or(LIBRARY_LOCK),
+            &name,
+            &version,
+        )?,
     )?;
     Ok(tree)
 }
 
 const LIBRARY_LOCK: &str = include_str!("../library.Cargo.lock");
+/// The library lock's path from the checkout's root.
+const LIBRARY_LOCK_PATH: &str = "tools/ratchet/library.Cargo.lock";
 
 /// The command `package_of` runs: `cargo metadata --no-deps --offline` on the measurement
 /// toolchain, which resolves no dependency and touches no network. Built here alone, so
@@ -420,25 +370,6 @@ pub fn lock_for_package(lock: &str, name: &str, version: &str) -> Result<String>
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_unclean_sources_refusal_names_both_ways_out() -> Result<()> {
-        assert!(
-            UNCLEAN_SOURCES.ends_with("use --revision COMMIT or --uncommitted"),
-            "{UNCLEAN_SOURCES}"
-        );
-        let repository = new_repository(None)?;
-        let dir = repository.folder.0.as_path();
-        std::fs::write(dir.join("src/lib.rs"), "// changed\n")?;
-        assert_eq!(
-            require_clean_sources(dir)
-                .err()
-                .map(|e| e.to_string())
-                .as_deref(),
-            Some(UNCLEAN_SOURCES)
-        );
-        Ok(())
-    }
 
     #[test]
     fn refused_output_paths_create_nothing_in_the_checkout() -> Result<()> {
@@ -1054,110 +985,42 @@ mod tests {
         Ok(String::from_utf8(output.stdout)?.trim().into())
     }
 
-    /// `--against` reads the record a commit holds in each of its forms as the same totals: the
-    /// one file of before the split (schema 1), the files by module with their inventory of
-    /// files over 800 lines (schema 2), and the files by module of today (schema 3).
+    /// A file of a commit is read by its path, and a path the commit does not hold is `None`.
     #[test]
-    fn the_record_at_a_commit_is_read_in_either_form() -> Result<()> {
+    fn a_file_of_a_commit_is_read_and_one_it_lacks_is_none() -> Result<()> {
         let repository = new_repository(None)?;
         let dir = repository.folder.0.as_path();
-        assert!(
-            baseline_at(dir, "HEAD")?.is_none(),
-            "a commit with no record"
-        );
-
-        let mut by_module = Record::default();
-        by_module.module("auth").metrics.unwrap_expect = 2;
-        by_module.module("auth").metrics.duplicate_windows_40 = 3;
-        by_module.module("crate").metrics.pedantic_warnings = 5;
-        by_module.module("wallet").metrics.files_over_800 = 1;
-        let inventory = serde_json::json!([{"path": "src/wallet/big.rs", "lines": 900}]);
-        by_module.tree.duplicate_windows_40_across_modules = 4;
-        let expected = by_module.totals();
-        assert_eq!(expected.metrics.duplicate_windows_40, 7);
-
-        // The one file of before the split, with its source_commit.
-        let mut legacy = serde_json::json!({
-            "schema": 1,
-            "source_commit": "a".repeat(40),
-            "toolchain": TOOLCHAIN,
-            "metrics": serde_json::to_value(&expected.metrics)?,
-            "files_over_800": inventory.clone(),
-        });
-        std::fs::create_dir_all(dir.join("docs"))?;
-        std::fs::write(
-            dir.join(record::LEGACY_FILE),
-            serde_json::to_string_pretty(&legacy)?,
-        )?;
+        assert!(file_at(dir, "HEAD", crate::floors::FILE)?.is_none());
+        std::fs::create_dir_all(dir.join("docs/ratchets"))?;
+        std::fs::write(dir.join(crate::floors::FILE), "{}\n")?;
         fixture_git(dir, &["add", "--all"])?;
-        fixture_git(dir, &["commit", "--quiet", "--message", "one file"])?;
-        assert_eq!(baseline_at(dir, "HEAD")?.as_ref(), Some(&expected));
-        legacy["schema"] = serde_json::json!(2);
-        std::fs::write(
-            dir.join(record::LEGACY_FILE),
-            serde_json::to_string_pretty(&legacy)?,
-        )?;
-        fixture_git(dir, &["commit", "--quiet", "--all", "--message", "bad"])?;
-        assert!(
-            baseline_at(dir, "HEAD").is_err(),
-            "a one-file record of schema 2"
+        fixture_git(dir, &["commit", "--quiet", "--message", "floors"])?;
+        assert_eq!(
+            file_at(dir, "HEAD", crate::floors::FILE)?.as_deref(),
+            Some(&b"{}\n"[..])
         );
+        assert!(file_at(dir, "HEAD~1", crate::floors::FILE)?.is_none());
+        Ok(())
+    }
 
-        // The files by module of schema 2, each with its inventory, replace the one file.
-        fixture_git(dir, &["rm", "--quiet", record::LEGACY_FILE])?;
-        let record_dir = dir.join(record::DIR);
-        std::fs::create_dir_all(record_dir.join(record::MODULES_DIR))?;
-        let mut tree = serde_json::to_value(&by_module.tree)?;
-        tree["schema"] = serde_json::json!(2);
-        std::fs::write(record_dir.join(record::TREE_FILE), tree.to_string())?;
-        for (name, module) in &by_module.modules {
-            let mut module = serde_json::to_value(module)?;
-            module["files_over_800"] = if name == "wallet" {
-                inventory.clone()
-            } else {
-                serde_json::json!([])
-            };
-            std::fs::write(
-                record_dir
-                    .join(record::MODULES_DIR)
-                    .join(format!("{name}.json")),
-                module.to_string(),
-            )?;
-        }
+    /// A commit that holds a library lock is measured with that lock, not the tool's: a base
+    /// from before a dependency moved builds with the lock it had.
+    #[test]
+    fn a_commit_is_measured_with_the_library_lock_it_holds() -> Result<()> {
+        let committed = committed_version()?;
+        let repository = new_repository(Some(&manifest(&committed)))?;
+        let dir = repository.folder.0.as_path();
+        let marked = format!("# the commit's own lock\n{LIBRARY_LOCK}");
+        std::fs::create_dir_all(dir.join("tools/ratchet"))?;
+        std::fs::write(dir.join(LIBRARY_LOCK_PATH), &marked)?;
         fixture_git(dir, &["add", "--all"])?;
-        fixture_git(dir, &["commit", "--quiet", "--message", "schema 2"])?;
-        assert_eq!(baseline_at(dir, "HEAD")?.as_ref(), Some(&expected));
-
-        // The files by module of today, with no inventory, replace them.
-        by_module.write(&record_dir)?;
-        fixture_git(dir, &["add", "--all"])?;
-        fixture_git(dir, &["commit", "--quiet", "--message", "by module"])?;
-        let written = std::fs::read_to_string(record_dir.join(record::TREE_FILE))?;
-        assert!(written.contains("\"schema\": 3"), "{written}");
-        assert_eq!(baseline_at(dir, "HEAD")?.as_ref(), Some(&expected));
-        // And the older commits are still read in their own forms.
-        assert_eq!(baseline_at(dir, "HEAD~1")?.as_ref(), Some(&expected));
-        assert_eq!(baseline_at(dir, "HEAD~3")?.as_ref(), Some(&expected));
-
-        // A module file that names another module is refused in words, never read as totals.
-        let auth = dir
-            .join(record::DIR)
-            .join(record::MODULES_DIR)
-            .join("auth.json");
-        let text = std::fs::read_to_string(&auth)?.replace("\"auth\"", "\"wallet\"");
-        std::fs::write(&auth, text)?;
-        fixture_git(
-            dir,
-            &["commit", "--quiet", "--all", "--message", "misnamed"],
-        )?;
-        let words = baseline_at(dir, "HEAD")
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_default();
-        assert!(
-            words.contains("the record's module file auth.json names another module"),
-            "{words}"
-        );
+        fixture_git(dir, &["commit", "--quiet", "--message", "own lock"])?;
+        let tree = materialize(dir, Some("HEAD"))?;
+        let read = std::fs::read_to_string(tree.path.join("Cargo.lock"))?;
+        assert!(read.starts_with("# the commit's own lock\n"), "{read}");
+        let older = materialize(dir, Some("HEAD~1"))?;
+        let read = std::fs::read_to_string(older.path.join("Cargo.lock"))?;
+        assert!(!read.contains("the commit's own lock"), "{read}");
         Ok(())
     }
 

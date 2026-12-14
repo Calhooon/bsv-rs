@@ -723,7 +723,7 @@ jobs:
           run_id = os.environ["SCOREBOARD_RUN"]
           definitions = {
               "benchmarks": ("benchmarks (#77)", ("bench",), ("benches/baseline.json", "baseline.json")),
-              "ratchets": ("ratchet (#78)", ("ratchet",), ("ratchets/tree.json", "ratchets/modules/")),
+              "ratchets": ("ratchet (#78)", ("ratchet",), ("ratchets/tree.json",)),
               "wasm_sizes": ("wasm32 (#80/#96)", ("wasm",), ("wasm-sizes.json",)),
               "mutation": ("mutants (#81; nightly.yml's mutation-summary, read in that run)", ("mutant", "mutation"), ("mutation-summary.json",)),
           }
@@ -774,11 +774,10 @@ jobs:
                               "artifact": artifact,
                               "file": relative.as_posix(),
                           })
-              # the ratchet's record is one file for the tree and one per module, under docs/ratchets/;
-              # the wasm32 slices' sizes and ceilings are docs/wasm-budgets.json (#1352)
-              baselines = [("benchmarks", "benches/baseline.json"), ("wasm_sizes", "docs/wasm-budgets.json")] + [
-                  ("ratchets", path.as_posix()) for path in sorted(Path("docs/ratchets").rglob("*.json")) if not path.name.startswith(".")
-              ]
+              # the ratchet's one record is its mutation floors, docs/ratchets/tree.json: its counters
+              # are in no file, measured against the base by ci.yml's ratchet step and read in that
+              # job's summary; the wasm32 slices' sizes and ceilings are docs/wasm-budgets.json (#1352)
+              baselines = [("benchmarks", "benches/baseline.json"), ("wasm_sizes", "docs/wasm-budgets.json"), ("ratchets", "docs/ratchets/tree.json")]
               for key, filename in baselines:
                   baseline = Path(filename)
                   if baseline.is_file():

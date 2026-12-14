@@ -1185,7 +1185,7 @@ jobs:
       # or group of the merge queue (every changed path a *.md other than README.md, which the
       # ratchet measures, and
       # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
-      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no
+      # is never docs only: docs/ratchets/ holds the mutation floors, the #688 fold; no
       # symbolic link or submodule in the change, no document a tracked link points at, none a
       # compilation reads, docs/compiled-documents.txt; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
@@ -1397,7 +1397,10 @@ jobs:
           RUSTFLAGS: ""
           CARGO_TARGET_DIR: ${{ runner.temp }}/bsv-rs-ratchet-target
           TMPDIR: ${{ runner.temp }}
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          PUSHED_OVER: ${{ github.event.before }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS ratchet"; else echo "FAIL ratchet"; fi' EXIT
           # the measurement tool itself
@@ -1410,11 +1413,41 @@ jobs:
           cargo +1.95.0 fmt --manifest-path tools/extract-check/Cargo.toml -- --check
           cargo +1.95.0 clippy --locked --manifest-path tools/extract-check/Cargo.toml --all-targets -- -D warnings
           cargo +1.95.0 test --locked --manifest-path tools/extract-check/Cargo.toml
-          # no code-health increase
-          if [ -n "$BASE_REF" ] && [ "$BASE_REF" != 0000000000000000000000000000000000000000 ] && git rev-parse --verify --quiet --end-of-options "${BASE_REF}^{commit}" >/dev/null 2>&1; then
-            tools/ratchet/run --check --against "$BASE_REF"
+          # no code-health increase: the head measured against its base's own measurement, no
+          # file holding a counted number (docs/RATCHETS.md). The base is the commit the change
+          # stands on. A pull request: the first parent of the merge commit the job checks out
+          # (`pull_request.base.sha` is older once the base branch moved after the event),
+          # refused when the checkout is no merge of the pull request's head. A group of the
+          # merge queue: the commit the queue built the entry on, the event's `base_sha`, which
+          # the queue's ref names too, refused when the two differ or it is no ancestor (the
+          # queue rebases, so `HEAD^1` of an entry of two commits is its own first one). A push:
+          # its previous tip. A run with none (a dispatch, the schedule, a tag's call, a new
+          # branch) judges the hard limits and the floors' form alone. The figures go to the
+          # job's summary. tests/arch_ci_ratchet_base_1676.rs pins these lines.
+          base="$PUSHED_OVER"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              if [ "$(git rev-parse --verify --quiet 'HEAD^2')" != "$PR_HEAD" ]; then
+                echo "ratchet: the checkout is not the merge of the pull request's head $PR_HEAD" >&2
+                exit 1
+              fi
+              base="$(git rev-parse 'HEAD^1')"
+              ;;
+            merge_group)
+              if [ "${GROUP_REF##*-}" != "$GROUP_BASE" ] || ! git merge-base --is-ancestor "$GROUP_BASE" HEAD; then
+                echo "ratchet: the group's base '$GROUP_BASE' is not the commit its entry stands on" >&2
+                exit 1
+              fi
+              base="$GROUP_BASE"
+              ;;
+          esac
+          if [ -n "$base" ] && [ "$base" != 0000000000000000000000000000000000000000 ]; then
+            if ! git rev-parse --verify --quiet --end-of-options "${base}^{commit}" >/dev/null 2>&1; then
+              git fetch --quiet --no-tags origin "$base"
+            fi
+            tools/ratchet/run --check --base "$base" --summary "$GITHUB_STEP_SUMMARY"
           else
-            tools/ratchet/run --check
+            tools/ratchet/run --check --summary "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Every gate passed
@@ -1490,7 +1523,7 @@ jobs:
       # or group of the merge queue (every changed path a *.md other than README.md, which the
       # ratchet measures, and
       # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
-      # is never docs only: docs/ratchets/ holds the ratchet's record, the #688 fold; no
+      # is never docs only: docs/ratchets/ holds the mutation floors, the #688 fold; no
       # symbolic link or submodule in the change, no document a tracked link points at, none a
       # compilation reads, docs/compiled-documents.txt; no unit
       # or doc test; none of the binaries this workflow runs by `--test` reached) installs and

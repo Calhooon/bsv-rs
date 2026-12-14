@@ -147,7 +147,7 @@ def floors(args):
         record.pop("mutation_floors", None)
         if derived:
             record["mutation_floors"] = derived
-        # serde_json's pretty form, so `tools/ratchet/run --record` rewrites it byte for byte.
+        # serde_json's pretty form, the form the file is written in by hand.
         args.record.write_text(json.dumps(record, indent=2) + "\n")
     print(json.dumps(derived, indent=2))
     return 0

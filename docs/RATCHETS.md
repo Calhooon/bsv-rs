@@ -1,124 +1,84 @@
 # Code-health ratchets
 
 The ratchet step of the `lint` job in [.github/workflows/ci.yml](../.github/workflows/ci.yml)
-measures the library and compares it with the record under
-[docs/ratchets/](ratchets/tree.json). An increase fails with the counter, its
-limit and the excess, and names the module where the count is one module's (a
-module's file); a total against the line, or the cross-module number, names the
-counter alone. This records debt without permitting new debt to hide inside
-the same total.
+measures the library twice, at the change and at its base, and refuses any
+total that rises: `tools/ratchet/run --check --base BASE`. No file holds a
+counted number, so two changes that each lower a counter never edit the same
+line. A counter only falls, as before; what moved is where a fall is read: in
+the step's log and in the `lint` job's summary (a table of each counter at the
+base and here, with the change), no longer in the pull request's diff.
 
-Three counters stand at their target of 0 and are hard limits:
-`files_over_800`, `cognitive_complexity_over_25` and `missing_docs` (the list
-`HARD_LIMITS` in `tools/ratchet/src/model.rs`). A site of any of them fails
-`--check` whatever the record holds, and `--record` refuses to write a record
-while one stands, writing nothing; both name the counter and each site by its
-path and line
-(`an_801_line_file_fails_the_check_and_the_recording_whatever_the_record_holds`,
-`a_cognitive_or_missing_docs_site_fails_though_the_record_holds_it`; and the run
-itself, in both modes, over a planted site of each:
-`a_site_of_each_hard_limit_fails_the_run_in_check_and_record_modes`). So the
-record holds no inventory of oversized files, and no exception to a hard limit
-can be written into it.
+## What the check refuses
 
-## The record, by module
+- **A total that rises.** Each of the seven counters, summed over the
+  modules (the duplicate counter with its cross-module part), against the same
+  total measured at the base: `against the base BASE: pedantic_warnings: 238 >
+  237 (+1)`. A count moved from one module to another is no rise; a fall is
+  printed (`pedantic_warnings: 238 at the base BASE, 237 here (-1)`) and passes
+  (`tools/ratchet/src/run_tests.rs`: `a_rise_of_each_counter_in_one_module_fails_against_the_base`,
+  `a_count_moved_between_modules_passes_and_a_higher_total_fails`,
+  `a_fall_passes_and_is_printed_with_no_file_written`).
+- **A site of a hard limit.** `files_over_800`, `cognitive_complexity_over_25`
+  and `missing_docs` stand at their target of 0 (the list `HARD_LIMITS` in
+  `tools/ratchet/src/model.rs`): any site fails, with or without a base,
+  named by its path and line
+  (`a_site_of_each_hard_limit_fails_whatever_the_base_holds`).
+- **A mutation floor lowered or removed** against the base's
+  (`a_mutation_floor_lowered_or_removed_fails_and_a_raised_one_passes`), and a
+  floors file out of its form at the head (below).
 
-The record is one file per top-level module of `src/` and one file for the
-tree, all written by the tool:
+Every run measures a change against the commit it stands on: a pull request
+against the first parent of the merge commit it is tested as, a group of the
+merge queue against the commit the queue built its entry on (the event's
+`merge_group.base_sha`, the entry ahead or `main`'s tip), a push against its
+previous tip, and a pull request or a group whose base cannot be read fails,
+while a run with no parent to read (a dispatch, the schedule, a tag's call, a
+new branch) judges the hard limits and the floors' form alone
+(`tests/arch_ci_ratchet_base_1676.rs`). The group's run decides, so no counter
+rises between the commit a change was tested on and the one it lands on.
 
-- `docs/ratchets/modules/<module>.json`: one module's seven counters. A module is a directory directly under `src/` (`auth`,
-  `wallet`, ...), and `crate` holds the files directly in `src/` (`lib.rs`,
-  `error.rs`, ...), even a file such as `src/error.rs` beside a directory
-  `src/error/` of the same name; `crate` is a keyword, so no module directory
-  can take the name. Every count goes to the module of the file it is found in: a source
-  counter by the file the walk reads, a compiler counter by the file of the
-  diagnostic's primary site (a diagnostic at no file under `src/` stops the
-  measurement, naming the file).
-- `docs/ratchets/tree.json`: what belongs to no module: the schema, the
-  toolchain, the cross-module part of the duplicate counter and the mutation
-  floors.
+Every counter is measured exactly on every host the gate runs on: the source
+counters read the text, and the compiler counters read the library at Rust
+1.95.0, built for a 64-bit host (CI's Linux and a developer's macOS read the
+same counts); a 32-bit host would compile other code under its `cfg`, so the
+tool refuses to measure the compiler counters there. Each commit is measured
+with the `tools/ratchet/library.Cargo.lock` it holds, so a base from before a
+dependency moved builds as it did then
+(`a_commit_is_measured_with_the_library_lock_it_holds`).
+
+## The measurement, by module
+
+`tools/ratchet/run` prints one JSON measurement: a part for the tree and one
+for each top-level module of `src/`. A module is a directory directly under
+`src/` (`auth`, `wallet`, ...), and `crate` holds the files directly in `src/`
+(`crate` is a keyword, so no module directory can take the name). Every count
+goes to the module of the file it is found in: a source counter by the file the
+walk reads, a compiler counter by the file of the diagnostic's primary site (a
+diagnostic at no file under `src/` stops the measurement, naming the file).
 
 The duplicate counter is split by an exact identity. A 40-token window that
 occurs `k_m` times in module `m`, over `M` modules, adds `(sum of k_m) - 1` to
-the tree's count, and that is `sum of (k_m - 1)` plus `M - 1`. The sum of
-`k_m - 1` is counted in each module's file (an occurrence in a module the window has
-already occurred in); the second is the tree file's
-`duplicate_windows_40_across_modules` (an occurrence in a module the window has
-not yet occurred in, the window being already seen in another). The tool checks
-on every measurement that the parts sum to the count the windows give
-(`a_split_whose_parts_do_not_sum_to_the_windows_count_is_refused`);
-`the_duplicate_windows_split_by_module_sums_to_the_trees_count` holds the split
-against an oracle written in the test from the definition alone, over generated
-token streams in several modules.
+the tree's count, and that is `sum of (k_m - 1)`, each module's part, plus
+`M - 1`, the tree's `duplicate_windows_40_across_modules`. The tool checks on
+every measurement that the parts sum to the count the windows give
+(`a_split_whose_parts_do_not_sum_to_the_windows_count_is_refused`).
 
-A change inside one module moves that module's file alone (and the tree file
-when a window it repeats, or stops repeating, also occurs in another module), so
-two changes in two modules edit two different files.
-
-The record's folders hold the record alone: a file whose name starts with a
-dot (one a desktop writes) is passed over, and any other file that is not the
-record's is refused in words that name it
-(`a_file_whose_name_starts_with_a_dot_is_passed_over_in_the_records_folders`,
-`any_other_file_in_the_records_folders_is_refused_naming_it`).
-
-The record holds what the tree measures. `--check` refuses:
-
-- a module's file that stands above or below what the tree measures for that
-  module, for every counter, naming the module and the counter
-  (`a_module_record_above_the_measurement_is_refused_naming_the_module_and_counter`,
-  `a_module_measured_above_its_record_is_refused_naming_the_module_and_counter`,
-  `a_count_filed_under_the_wrong_module_is_refused_though_the_totals_agree`);
-- a module the tree holds with no file, or a file for a module the tree does
-  not hold, naming the module (`a_module_on_one_side_alone_is_refused_even_with_no_count`);
-- a cross-module number above or below its measurement, naming that number
-  (`the_cross_module_number_must_equal_its_measurement`).
-
-Room under a record would let a counter grow back unseen, so room is refused as
-an increase is, and a change that lowers a counter writes the record again in
-the same commit, by the recipe below, never by arithmetic on the JSON. Since
-every file equals the tree's measurement on every commit, the record names no
-commit: what it holds is checked against the tree itself.
-
-`--check --against COMMIT` also compares the record's totals (each counter
-summed over the modules, the duplicate counter with the cross-module part
-added) with the totals of the record `COMMIT` holds, in any of its forms: the
-files by module (schema 3), the files by module that also listed each file over
-800 lines (schema 2, the list found well formed and set aside), or the one file
-`docs/ratchets.json` that the tool wrote before the record was split (schema
-1). A total that rises is refused, naming the counter, and a count that moves
-from one module to another is no rise
-(`the_check_against_the_line_reads_the_totals`,
-`the_record_at_a_commit_is_read_in_either_form`,
-`a_record_of_schema_2_is_read_at_the_line_with_its_inventory_set_aside`). A new
-file over 800 lines is refused by the hard limit, in its module and against
-the line
-(`a_new_file_over_800_lines_is_refused_in_its_module_and_against_the_line`),
-and a mutation floor lowered or removed is refused against the line
-(`a_floor_lowered_against_the_line_is_refused`).
-
-Every counter is measured exactly on every host the gate runs on: the source
-counters read the text, and the compiler counters read the library at the
-record's `toolchain`, built for a 64-bit host (CI's Linux and a developer's
-macOS read the same counts); a 32-bit host would compile other code under its
-`cfg`, so the tool refuses to measure the compiler counters there.
-
-## Run and record
+## Run
 
 The Rust binary is a separate crate at
 [tools/ratchet/Cargo.toml](../tools/ratchet/Cargo.toml), outside the library's
-workspace. Since `tools/ratchet` is a directory, its command entry point is
-`tools/ratchet/run`. The root manifest and the library's public API are not
-changed by this tool.
+workspace, run by `tools/ratchet/run`.
 
 ```sh
-export CARGO_TARGET_DIR="$HOME/bsv/targets/oracle-ratchet"
+export CARGO_TARGET_DIR="$HOME/bsv/targets/ratchet"
 mkdir -p "$CARGO_TARGET_DIR"
 # Set TMPDIR to an existing external scratch directory if it is not set.
-tools/ratchet/run             # one JSON object on stdout (the tree's part and every module's); progress on stderr
-tools/ratchet/run --check     # exit 1 for a module or number that differs from the record or a hard limit's site, exit 2 for tool errors
-tools/ratchet/run --check --against COMMIT # also compare the totals with COMMIT's record
-tools/ratchet/run --revision COMMIT  # measure the committed tree
-tools/ratchet/run --details DIR      # also write the sites behind each counter
+tools/ratchet/run                          # one JSON measurement on stdout; progress on stderr
+tools/ratchet/run --check --base origin/main   # what CI runs: exit 1 on a rise, a hard limit's site or a lowered floor, exit 2 for tool errors
+tools/ratchet/run --check --base B --summary FILE  # also append the table to FILE
+tools/ratchet/run --check                  # the hard limits and the floors' form alone
+tools/ratchet/run --revision COMMIT        # measure a commit instead of the working tree
+tools/ratchet/run --details DIR            # also write the sites behind each counter
 ```
 
 `--details DIR` (any mode) writes one JSON file per counter into `DIR`, which
@@ -128,87 +88,27 @@ no directory to write): `pedantic_warnings.json`,
 lint, file, line, column and message), `functions_over_60.json` (path, name,
 line, lines), `unwrap_expect.json` (path, line, call),
 `duplicate_windows_40.json` (each excess window's path and line, and its
-earliest occurrence's) and `files_over_800.json` (path, lines). The lists are for the whole
-tree; each site's path names its module. They are collected by the walks that
-count, never feed a count, and each list's length is compared with its total
-counter before anything is written (a difference is exit 2); the measurement is
-the same with or without the flag
-(`the_details_list_every_counted_site_and_move_no_count`). A line number is
+earliest occurrence's) and `files_over_800.json` (path, lines). They are
+collected by the walks that count, never feed a count, and each list's length
+is compared with its counter before anything is written (a difference is exit
+2) (`the_details_list_every_counted_site_and_move_no_count`). A line number is
 where the site stood in that tree; compare two trees by (lint, file) cells, as
 P2 does, never by line.
 
-The runner uses Rust **1.95.0**, including its Clippy and rustdoc, and the
-tool's committed Cargo.lock. It builds the library from a temporary copy,
-using [library.Cargo.lock](../tools/ratchet/library.Cargo.lock) for the library
-dependencies. The library has no tracked Cargo.lock. Keeping this separate
-measurement lock prevents changing dependency resolution from changing the
-warning census. All Cargo calls that measure the library use `--locked`.
-Dependency downloads are reads from the registry; no library code is run by
-measurement. No wallet or network service is called.
+The runner uses Rust **1.95.0**, its Clippy and rustdoc, and the tool's
+committed Cargo.lock. It builds the library from a temporary copy outside the
+checkout; library compiler output stays in `ratchet-library/` under the
+external target directory. Ordinary measurement reads the tracked and
+untracked, nonignored source files, uncommitted edits included; `--revision`
+and the base use `git archive`. Set `TMPDIR` (or `RUNNER_TEMP`) and
+`CARGO_TARGET_DIR` outside the checkout: the runner refuses build output inside
+it. Dependency downloads are reads from the registry; no library code is run by
+measurement, and no wallet or network service is called.
 
-Set `TMPDIR` (or `RUNNER_TEMP`) and `CARGO_TARGET_DIR` outside the checkout.
-The runner refuses build output inside the checkout. The temporary copy is
-removed at exit; library compiler output stays in `ratchet-library/` under
-the external target directory, separate from the tool's own build.
-Ordinary measurement reads current tracked and untracked, nonignored source
-files, including uncommitted edits. `--revision` uses `git archive` instead.
-
-A change that moves a counter writes the record again in its own commit. With
-the change in the working tree and not yet committed, run:
-
-```sh
-tools/ratchet/run --record --uncommitted
-tools/ratchet/run --check
-git add docs/ratchets <the changed sources>
-git commit
-```
-
-`--record` rewrites only the files whose numbers changed: a module's file
-whose bytes are already the measurement's is left as it is, a new module gets
-its file, and the file of a module the tree no longer holds is removed; the
-tool names each file it wrote or removed
-(`a_recording_rewrites_only_the_files_whose_numbers_changed`). So a change
-inside one module edits that module's file, and two changes in two modules
-edit two different files, which merge without a conflict. When the line moves
-under a branch, rebase and run `--record` again: the files of the modules the
-branch did not touch are already the line's.
-
-`--uncommitted` measures the working tree's uncommitted sources, which stand on
-`HEAD`. `--record` alone requires committed sources, and `--record --revision
-COMMIT` measures a committed snapshot (a record that is behind the tree with no
-source change of its own, written in a pull request whose base is the line's
-tip). Use `--record` only in a pull request that says it writes the record
-again. CI compares the proposed record with the PR base (or previous push;
-`ratchet` is a required context, so it stays on every pull request, on a push
-to a line that changes a file the caches are keyed on and on the scheduled run
-when the measurements leave it, 2026-10-27) using `--against`, so raising a recorded
-total cannot hide an increase in code. An ancestor without a record is the
-bootstrap case. Reviewers also compare the old and new files. A toolchain,
-method, exemption or dependency-lock change also needs an explicit review of
-the changed census; do not write the record again just to turn a red check
-green.
-
-## The record and its census (#1187)
-
-The record was lowered to the tree at `d2b38cc103dddafe6bc19ab3af45e093cf7568ac`
-(`main` after the `v0.9.0` tag): 29 files over 800 lines (38 before), 39 counted `unwrap` and
-`expect` calls (40), 84 functions over 60 lines (89), 7,561 duplicate windows
-(8,257), 2,470 pedantic warnings (2,661), one function over the complexity
-bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
-7 stood; none was new. The record was written again from the tree at
-`1be26401a99ec373058cecb34e61cfe0a269618d` (#1316), after the splits of #1187
-had taken 27 of those files under 800 lines (the record of #1372 named a commit
-with the same tree that the line does not hold): 2 files over 800 lines
-(`src/auth/transports/http.rs`, `src/wallet/substrates/http_json.rs`, each at
-its limit), the other six counters as before. It was lowered again at `ec8ce7c18d6abf36d4f704966e4dfac8dbdcf8c9` (#1316): one file over 800 lines (`src/wallet/substrates/http_json.rs`, at its limit), and `functions_over_60`, `duplicate_windows_40` and `pedantic_warnings` at the tree's counts; the other three counters as before. It was written again at `0ba6557e3346f864fb5a87b77e13650ba4d11bee` (#1332), when `--check` began to refuse a record above the tree: no file over 800 lines, and every counter at the tree's counts. Where each counter's weight sits
-by module, the 56
-pedantic lints by name with a proposed verdict for each, the duplicate runs
-and a proposed target for them, and an open point about how
-`pedantic_warnings` is measured (a forced warning ignores an `allow`, so the
-counter cannot read 0 once a lint is declined) are in
-[census/health-2026-12-05.md](census/health-2026-12-05.md). The record was then
-split into one file per module and one for the tree (#1332), each module's
-numbers summing, with the cross-module duplicate part, to the one file's.
+A toolchain, method, exemption or dependency-lock change needs an explicit
+review of the census it moves. The census of 2026-12-05 (each counter by
+module, the 56 pedantic lints by name with a proposed verdict, the duplicate
+runs) is [census/health-2026-12-05.md](census/health-2026-12-05.md).
 
 ## The proofs for a lint slice or a function cut (#1187)
 
@@ -286,15 +186,18 @@ The extraction check, by hand (ten lines):
 
 ## Mutation floors (#602)
 
-The tree file's `mutation_floors` member (`docs/ratchets/tree.json`) holds the nightly mutation gate's floors
-outside the gate paths (`docs/NIGHTLY.md`): a map from a file under `src/` to
+The one number of the ratchet no run can measure from a tree, and so the one
+record it keeps: `docs/ratchets/tree.json`, `{"mutation_floors": {...}}` and
+nothing else (a counted number there is refused by name,
+`the_head_file_holds_the_floors_alone_and_a_base_file_of_either_form_is_read`).
+It holds the nightly mutation gate's floors outside the gate paths
+(`docs/NIGHTLY.md`): a map from a file under `src/` to
 `{"percent": N, "issue": URL}`, N the file's complete measured score rounded
-down. It is never measured here: `--record` carries the recorded member over
-unchanged (from the one file of before the split while no tree file exists;
-`a_recording_carries_the_floors_of_either_form`), and `--check --against COMMIT` refuses a floor lowered or removed
-from the base's record (`mutation floor lowered: PATH: N% < M% (-K; a floor is
-never lowered)`, `mutation floor removed: PATH was M% ...`); a raised floor or
-a new entry passes (`a_lowered_or_removed_mutation_floor_is_refused_602`).
+down, each in that rule or the check stops. `--check --base` refuses a floor
+lowered or removed against the base's (`mutation floor lowered: PATH: N% < M%
+(-K; a floor is never lowered)`, `mutation floor removed: PATH was M% ...`); a
+raised floor or a new entry passes
+(`a_lowered_or_removed_mutation_floor_is_refused_602`).
 The entries are written by `.github/scripts/mutants_record.py floors --write`
 from a complete run's artifacts, which only raises.
 
@@ -362,7 +265,7 @@ diagnostic stream is an error, never an empty warning count.
 
 The [independent tool tests](../tools/ratchet/src/) check exclusions,
 threshold boundaries, duplicate-window accounting, diagnostic scoping,
-baseline validation and each independent counter's rejection. Run them with:
+the comparison with the base and each independent counter's rejection. Run them with:
 
 ```sh
 cargo +1.95.0 test --locked --manifest-path tools/ratchet/Cargo.toml
@@ -459,7 +362,7 @@ lands with its line in `ANALYZERS` too.
 | duplicate versions | `ci.yml` `lint` `deny` | `python3 -B .github/scripts/duplicate_versions.py` | `python3` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | that a crate held in two versions is needed twice; only that it is a pair `docs/duplicate-versions.txt` holds |
 | rustfmt | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 fmt --manifest-path tools/ratchet/Cargo.toml -- --check` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | the format of anything but the ratchet's own crate |
 | Clippy | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 clippy --locked --manifest-path tools/ratchet/Cargo.toml --all-targets -- -D warnings` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | the lints of anything but the ratchet's own crate |
-| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | that a counter is low, only that none rose against the record or the base, that the record stands at what the tree measures, and that the record names a commit of the history checked; the counters are measured on the library at the record's toolchain |
+| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | that a counter is low, only that no total rose against the base's own measurement and no floor of the base fell (with no base, the hard limits and the floors' form alone); the counters are measured on the library at Rust 1.95.0 |
 | rustdoc | `ci.yml` `checks` `Documentation` | `cargo doc --no-deps --all-features`, under `RUSTDOCFLAGS: -Dwarnings`, then the same with `--document-private-items` under `-D rustdoc::all` (private doc tests allowed) | `stable` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`checks`) | that a doc's words describe its item; a doc test's result, which the Test Suite runs |
 | gitleaks | `ci.yml` `checks` `Scan the commits the event brings` | `"$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --exit-code 1 -v --log-opts="${log_opts}" .` | `8.30.1` | every pull request, a push to a line that changes a file the caches are keyed on, the scheduled run on main, group of the merge queue, a dispatch and a tag | required (`checks`) | a secret its rules do not match; a secret in a commit outside the range the event brings |
 | actionlint | `ci.yml` `checks` `workflows` | `"$RUNNER_TEMP/bin/actionlint" -no-color -shellcheck "$RUNNER_TEMP/bin/shellcheck"` | `1.7.12` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`checks`) | a workflow's meaning (what a job is allowed to do, what it runs) beyond its syntax, its expressions and the shell its steps run |

@@ -2,11 +2,13 @@
 
 mod compiler;
 mod details;
+mod floors;
 mod model;
 mod record;
 mod source;
 mod tree;
 
+use floors::Floors;
 use model::Snapshot;
 use record::Record;
 use std::path::{Path, PathBuf};
@@ -14,23 +16,19 @@ use std::path::{Path, PathBuf};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TOOLCHAIN: &str = "1.95.0";
-const HELP: &str = "Usage: tools/ratchet/run [--check | --record [--uncommitted]]\n\
-    [--revision COMMIT] [--against COMMIT] [--details DIR]\n\
-    No mode: print one JSON measurement of the working tree (the record's form:\n\
-    the tree's part and every module's).\n\
-    --check: fail unless every module's file under docs/ratchets/modules/ equals\n\
-    what the tree measures for that module, and the cross-module number in\n\
-    docs/ratchets/tree.json equals its measurement; and fail on any site of a\n\
-    counter held at its hard limit of 0, whatever the record holds.\n\
-    --record: deliberately write the record under docs/ratchets/, rewriting only\n\
-    the files whose numbers changed (and removing the file of a module the tree\n\
-    no longer holds); refused, writing nothing, while a hard limit has a site.\n\
-    --uncommitted: with --record and no --revision, measure the working tree's\n\
-    uncommitted sources (a change re-makes the record in its own commit this way).\n\
+const HELP: &str = "Usage: tools/ratchet/run [--check [--base COMMIT] [--summary FILE]]\n\
+    [--revision COMMIT] [--details DIR]\n\
+    No mode: print one JSON measurement of the working tree (the tree's part and\n\
+    every module's).\n\
+    --check: fail on any site of a counter held at its hard limit of 0, and on a\n\
+    mutation floor in docs/ratchets/tree.json out of its rule.\n\
+    --base: with --check, also measure the commit COMMIT and refuse a total (each\n\
+    counter summed over the modules) above its total there, and a mutation floor\n\
+    it holds that is lowered or removed; each total that falls is printed. No file\n\
+    holds a counted number, so no two changes can both edit one.\n\
+    --summary: with --check, also append the figures as a Markdown table to FILE\n\
+    (the job's summary in CI).\n\
     --revision: measure a Git commit instead of the working tree.\n\
-    --against: with --check, also refuse a total (each counter summed over the\n\
-    modules) above the record COMMIT holds, in any of its forms, and a mutation\n\
-    floor lowered or removed from it.\n\
     --details: also write the sites behind each counter, one JSON file per\n\
     counter, into DIR (outside the checkout); the counts are unchanged.\n\
     Build output requires CARGO_TARGET_DIR outside the checkout.\n\
@@ -40,15 +38,14 @@ const HELP: &str = "Usage: tools/ratchet/run [--check | --record [--uncommitted]
 enum Mode {
     Measure,
     Check,
-    Record,
 }
 
 struct Arguments {
     mode: Mode,
     revision: Option<String>,
-    against: Option<String>,
+    base: Option<String>,
     details: Option<PathBuf>,
-    uncommitted: bool,
+    summary: Option<PathBuf>,
 }
 
 fn arguments() -> Result<Arguments> {
@@ -59,24 +56,20 @@ fn arguments() -> Result<Arguments> {
 fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
     let mut mode = Mode::Measure;
     let mut revision = None;
-    let mut against = None;
+    let mut base = None;
     let mut details = None;
-    let mut uncommitted = false;
+    let mut summary = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--check" | "--record" if mode == Mode::Measure => {
-                mode = if arg == "--check" {
-                    Mode::Check
-                } else {
-                    Mode::Record
-                };
-            }
+            "--check" if mode == Mode::Measure => mode = Mode::Check,
             "--revision" if revision.is_none() => {
                 revision = Some(args.next().ok_or("--revision needs a commit")?);
             }
-            "--uncommitted" if !uncommitted => uncommitted = true,
-            "--against" if against.is_none() => {
-                against = Some(args.next().ok_or("--against needs a commit")?);
+            "--base" if base.is_none() => {
+                base = Some(args.next().ok_or("--base needs a commit")?);
+            }
+            "--summary" if summary.is_none() => {
+                summary = Some(PathBuf::from(args.next().ok_or("--summary needs a file")?));
             }
             "--details" if details.is_none() => {
                 let dir = args.next().ok_or("--details needs a directory")?;
@@ -97,18 +90,15 @@ fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
             _ => return Err(format!("unknown or repeated argument: {arg}\n{HELP}").into()),
         }
     }
-    if against.is_some() && mode != Mode::Check {
-        return Err("--against requires --check".into());
-    }
-    if uncommitted && (mode != Mode::Record || revision.is_some()) {
-        return Err("--uncommitted requires --record and no --revision".into());
+    if (base.is_some() || summary.is_some()) && mode != Mode::Check {
+        return Err("--base and --summary require --check".into());
     }
     Ok(Arguments {
         mode,
         revision,
-        against,
+        base,
         details,
-        uncommitted,
+        summary,
     })
 }
 
@@ -119,11 +109,12 @@ fn run() -> Result<bool> {
         &tree::root()?,
         &std::env::current_dir()?,
         measure,
+        read_floors,
     )
 }
 
 /// The measurement of the checkout at `root` (its working tree, or the commit `revision`): the
-/// record and the sites behind each counter.
+/// counters by module and the sites behind each counter.
 fn measure(root: &Path, revision: Option<&str>) -> Result<(Record, details::Details)> {
     let measured = tree::materialize(root, revision)?;
     eprintln!("ratchet: source counters at {}", measured.commit);
@@ -133,147 +124,193 @@ fn measure(root: &Path, revision: Option<&str>) -> Result<(Record, details::Deta
     Ok((record, details))
 }
 
+/// Whose floors a run reads: the head's (the working tree, or a commit), or the base's.
+enum Side<'a> {
+    Head(Option<&'a str>),
+    Base(&'a str),
+}
+
+/// The floors of `side` in the checkout at `root`: the head's in their strict form, the base's
+/// in either form of the file.
+fn read_floors(root: &Path, side: Side<'_>) -> Result<Floors> {
+    match side {
+        Side::Head(revision) => floors::at_head(root, revision),
+        Side::Base(base) => floors::at_base(root, base),
+    }
+}
+
 /// The run of `arguments` over the checkout at `root` from `cwd`, the tree measured by
-/// `measure`: whether it passes. The hard limits are judged here, before a record is written.
+/// `measure` and the floors read by `floors`: whether it passes. Nothing is written but the
+/// details and the summary asked for.
 fn run_in(
     arguments: Arguments,
     root: &Path,
     cwd: &Path,
-    measure: impl FnOnce(&Path, Option<&str>) -> Result<(Record, details::Details)>,
+    mut measure: impl FnMut(&Path, Option<&str>) -> Result<(Record, details::Details)>,
+    mut floors: impl FnMut(&Path, Side<'_>) -> Result<Floors>,
 ) -> Result<bool> {
     let Arguments {
         mode,
         revision,
-        against,
+        base,
         details: details_dir,
-        uncommitted,
+        summary,
     } = arguments;
-    let root = root.to_path_buf();
     // Resolved and refused before any measurement, so a bad directory costs no build.
-    let details_dir = resolve_details_dir(details_dir, &root, cwd)?;
-    let record_dir: PathBuf = root.join(record::DIR);
-    let baseline = if mode == Mode::Check {
-        let baseline = Record::read(&record_dir)?;
-        baseline.validate()?;
-        Some(baseline)
+    let details_dir = resolve_details_dir(details_dir, root, cwd)?;
+    // Read before any measurement too: a floors file out of its form costs no build.
+    let head_floors = if mode == Mode::Check {
+        floors(root, Side::Head(revision.as_deref()))?
     } else {
-        None
+        Floors::new()
     };
-    let mut previous = None;
-    if let (Some(revision), Some(_)) = (against, &baseline) {
-        if let Some(older) = tree::baseline_at(&root, &revision)? {
-            previous = Some(older);
-        } else {
-            eprintln!("ratchet: no older baseline at {revision}; checking the bootstrap baseline");
-        }
-    }
-    if needs_clean_sources(mode, revision.as_deref(), uncommitted) {
-        tree::require_clean_sources(&root)?;
-    }
-    // The floors are the nightly's record, never measured here: a recording carries the
-    // recorded member over unchanged (#602).
-    let recorded_floors = if mode == Mode::Record {
-        recorded_floors(&root)?
-    } else {
-        Default::default()
-    };
-    let (mut record, details) = measure(&root, revision.as_deref())?;
-    carry_floors(&mut record, recorded_floors);
-    let totals = record.totals();
+    let (measured, details) = measure(root, revision.as_deref())?;
+    let mut totals = measured.totals();
+    totals.mutation_floors = head_floors;
     write_details(details_dir.as_deref(), &details, &totals)?;
+    print!("{}", serde_json::to_string_pretty(&measured)? + "\n");
+    if mode == Mode::Measure {
+        return Ok(true);
+    }
     let hard = details.hard_limit_failures(&totals.metrics);
-    if mode == Mode::Record && !write_record(&record, &hard, &record_dir)? {
-        return Ok(false);
-    }
-    print!("{}", serde_json::to_string_pretty(&record)? + "\n");
-    if let Some(baseline) = baseline {
-        let (lines, passed) = judge(&record, &baseline, previous.as_ref(), hard);
-        for line in &lines {
-            eprintln!("ratchet: {line}");
+    let at_base = match &base {
+        Some(base) => {
+            let (at_base, _) = measure(root, Some(base))?;
+            let mut at_base = at_base.totals();
+            at_base.mutation_floors = floors(root, Side::Base(base))?;
+            Some((base.as_str(), at_base))
         }
-        return Ok(passed);
+        None => None,
+    };
+    let base_view = at_base.as_ref().map(|(name, totals)| (*name, totals));
+    let (lines, passed) = judge(&totals, base_view, hard);
+    for line in &lines {
+        eprintln!("ratchet: {line}");
     }
-    Ok(true)
+    if let Some(summary) = summary {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&summary)
+            .map_err(|error| format!("cannot open {}: {error}", summary.display()))?;
+        file.write_all(summary_table(&totals, base_view, &lines, passed).as_bytes())?;
+    }
+    Ok(passed)
 }
 
-/// The floors a recording carries over: the record's under `docs/ratchets/`, or, before the
-/// record was split by module, the one file's.
-fn recorded_floors(
-    root: &Path,
-) -> Result<std::collections::BTreeMap<String, model::MutationFloor>> {
-    let dir = root.join(record::DIR);
-    if dir.join(record::TREE_FILE).try_exists()? {
-        return Ok(Record::read(&dir)?.tree.mutation_floors);
-    }
-    let legacy = root.join(record::LEGACY_FILE);
-    if legacy.try_exists()? {
-        return Ok(record::legacy_totals(&std::fs::read(legacy)?)?.mutation_floors);
-    }
-    Ok(Default::default())
-}
-
-/// The measurement `record` with the recorded floors in place: a floor is never measured, so a
-/// recording keeps what the record held.
-fn carry_floors(
-    record: &mut Record,
-    floors: std::collections::BTreeMap<String, model::MutationFloor>,
-) {
-    record.tree.mutation_floors = floors;
-}
-
-/// `--record` reads committed sources alone, unless `--revision` names a commit or
-/// `--uncommitted` measures the working tree's sources over `HEAD`.
-fn needs_clean_sources(mode: Mode, revision: Option<&str>, uncommitted: bool) -> bool {
-    mode == Mode::Record && revision.is_none() && !uncommitted
-}
-
-/// `--record`: the measurement `record` written into `dir` (the files whose text changes alone),
-/// and `true`; or, while `hard` (the measurement's hard-limit failures) names a site, nothing
-/// written, each failure printed, and `false`.
-fn write_record(record: &Record, hard: &[String], dir: &Path) -> Result<bool> {
-    if !hard.is_empty() {
-        for line in hard {
-            eprintln!("ratchet: {line}");
-        }
-        eprintln!(
-            "ratchet: the record under {} was not written: a hard limit is at 0 in every record",
-            record::DIR
-        );
-        return Ok(false);
-    }
-    let changed = record.write(dir)?;
-    if changed.is_empty() {
-        eprintln!(
-            "ratchet: the record under {} already holds the measurement",
-            record::DIR
-        );
-    }
-    for path in changed {
-        eprintln!("ratchet: wrote {}/{path}", record::DIR);
-    }
-    Ok(true)
-}
-
-/// The words `--check` prints: the measurement's hard-limit failures `hard`, then the
-/// measurement `measured` against `record` (and, with `--against`, the totals of the line's
-/// `previous` record); and whether the check passes.
+/// The words `--check` prints: the hard-limit failures `hard`; with a base (its name and its
+/// totals), each total of `measured` above the base's and each floor of the base lowered or
+/// removed, then each total that fell; and whether the check passes.
 fn judge(
-    measured: &Record,
-    record: &Record,
-    previous: Option<&Snapshot>,
+    measured: &Snapshot,
+    base: Option<(&str, &Snapshot)>,
     hard: Vec<String>,
 ) -> (Vec<String>, bool) {
     let mut failures = hard;
-    failures.extend(measured.verdict(record, previous));
-    if failures.is_empty() {
-        (vec![PASSED.to_string()], true)
-    } else {
-        (failures, false)
+    let Some((name, at_base)) = base else {
+        if failures.is_empty() {
+            return (vec![passed_without_base(measured)], true);
+        }
+        return (failures, false);
+    };
+    failures.extend(
+        measured
+            .increases(at_base)
+            .into_iter()
+            .chain(measured.lowered_floors(at_base))
+            .map(|failure| format!("against the base {name}: {failure}")),
+    );
+    let falls = measured
+        .metrics
+        .counters()
+        .into_iter()
+        .zip(at_base.metrics.counters())
+        .filter(|((_, now), (_, then))| now < then)
+        .map(|((counter, now), (_, then))| {
+            format!(
+                "{counter}: {then} at the base {name}, {now} here (-{})",
+                then - now
+            )
+        });
+    if !failures.is_empty() {
+        failures.extend(falls);
+        return (failures, false);
     }
+    let mut lines: Vec<String> = falls.collect();
+    lines.push(format!(
+        "no total stands above the base {name}, no mutation floor of it is lowered or \
+         removed, and the hard limits read 0"
+    ));
+    (lines, true)
 }
 
-const PASSED: &str = "every module's 7 counters and the cross-module duplicate number stand at \
-    the record, the hard limits read 0, and the totals and the mutation floors pass";
+/// The pass line of `--check` with no base: what it judged, and what it could not.
+fn passed_without_base(measured: &Snapshot) -> String {
+    format!(
+        "the hard limits read 0 and the {} mutation floors are in their rule; with no base, no \
+         total was compared",
+        measured.mutation_floors.len()
+    )
+}
+
+/// The Markdown the step appends to the job's summary: each counter's total at the head (and at
+/// the base, with the change), the floors' count, and the verdict's lines.
+fn summary_table(
+    measured: &Snapshot,
+    base: Option<(&str, &Snapshot)>,
+    lines: &[String],
+    passed: bool,
+) -> String {
+    let verdict = if passed { "passed" } else { "FAILED" };
+    let mut out = format!("### ratchet: {verdict}\n\n");
+    let floors = measured.mutation_floors.len();
+    match base {
+        Some((name, at_base)) => {
+            out.push_str(&format!(
+                "| counter | the base `{name}` | this tree | change |\n|---|---:|---:|---:|\n"
+            ));
+            for ((counter, now), (_, then)) in measured
+                .metrics
+                .counters()
+                .into_iter()
+                .zip(at_base.metrics.counters())
+            {
+                out.push_str(&format!(
+                    "| {counter} | {then} | {now} | {} |\n",
+                    signed_change(then, now)
+                ));
+            }
+            let then = at_base.mutation_floors.len();
+            out.push_str(&format!(
+                "| mutation floors (files) | {then} | {floors} | {} |\n",
+                signed_change(then, floors)
+            ));
+        }
+        None => {
+            out.push_str("| counter | this tree |\n|---|---:|\n");
+            for (counter, now) in measured.metrics.counters() {
+                out.push_str(&format!("| {counter} | {now} |\n"));
+            }
+            out.push_str(&format!("| mutation floors (files) | {floors} |\n"));
+        }
+    }
+    out.push('\n');
+    for line in lines {
+        out.push_str(&format!("- {line}\n"));
+    }
+    out.push('\n');
+    out
+}
+
+/// `now - then` with its sign: `0`, `+n` or `-n`.
+fn signed_change(then: usize, now: usize) -> String {
+    match now.cmp(&then) {
+        std::cmp::Ordering::Equal => "0".into(),
+        std::cmp::Ordering::Greater => format!("+{}", now - then),
+        std::cmp::Ordering::Less => format!("-{}", then - now),
+    }
+}
 
 /// The `--details` directory made absolute against `cwd`, created, and refused when it lies
 /// inside the checkout at `root`; `None` without the flag.
@@ -359,8 +396,8 @@ mod run_tests;
 #[cfg(test)]
 mod tests {
     use crate::{
-        arguments_from, details::Details, model::Snapshot, record::Record, resolve_details_dir,
-        write_details, Result,
+        arguments_from, details::Details, model::Snapshot, resolve_details_dir, write_details,
+        Result,
     };
     use std::path::Path;
 
@@ -369,182 +406,23 @@ mod tests {
     }
 
     #[test]
-    fn the_help_names_the_record_by_module() {
-        assert!(
-            crate::HELP.contains(
-                "--check: fail unless every module's file under docs/ratchets/modules/ equals\n\
-                 what the tree measures for that module"
-            ),
-            "{}",
-            crate::HELP
-        );
-        assert!(!crate::HELP.contains("source_commit"), "{}", crate::HELP);
-    }
-
-    #[test]
-    fn the_uncommitted_flag_is_read_with_record_alone() -> Result<()> {
-        assert!(!read(&["--record"])?.uncommitted);
-        assert!(read(&["--record", "--uncommitted"])?.uncommitted);
-        assert!(read(&["--uncommitted", "--record"])?.uncommitted);
-        for refused in [
-            &["--uncommitted"][..],
-            &["--check", "--uncommitted"],
-            &["--record", "--uncommitted", "--revision", "HEAD"],
-            &["--record", "--uncommitted", "--uncommitted"],
-            // The record names no commit, so there is no line to name.
-            &["--record", "--line", "origin/main"],
+    fn the_base_and_summary_flags_are_read_with_check_alone() -> Result<()> {
+        let read_in = read(&["--check", "--base", "origin/main", "--summary", "/s.md"])?;
+        assert_eq!(read_in.base.as_deref(), Some("origin/main"));
+        assert_eq!(read_in.summary.as_deref(), Some(Path::new("/s.md")));
+        for args in [
+            &["--base", "origin/main"][..],
+            &["--summary", "/s.md"],
+            &["--check", "--base"],
+            &["--check", "--summary"],
+            &["--check", "--base", "a", "--base", "b"],
+            // The record's modes are gone: no file holds a counted number to write or read.
+            &["--record"],
+            &["--check", "--against", "HEAD"],
+            &["--record", "--uncommitted"],
         ] {
-            assert!(read(refused).is_err(), "{refused:?} was read");
+            assert!(read(args).is_err(), "{args:?} was read");
         }
-        Ok(())
-    }
-
-    #[test]
-    fn a_recording_carries_the_floors_of_either_form() -> Result<()> {
-        use crate::{carry_floors, model::MutationFloor, record, recorded_floors};
-        let floor = MutationFloor {
-            percent: 90,
-            issue: "https://github.com/Calhooon/bsv-rs/issues/602".into(),
-        };
-        let floors = std::collections::BTreeMap::from([("src/a.rs".to_string(), floor.clone())]);
-
-        // The files by module, the floors in the tree file.
-        let by_module = crate::test_support::folder("ratchet-floors-by-module")?;
-        let mut held = Record::default();
-        held.module("crate");
-        held.tree.mutation_floors = floors.clone();
-        held.write(&by_module.join(record::DIR))?;
-        let mut measured = Record::default();
-        carry_floors(&mut measured, recorded_floors(&by_module)?);
-        assert_eq!(measured.tree.mutation_floors, floors);
-
-        // The one file of before, with its floors.
-        let one_file = crate::test_support::folder("ratchet-floors-one-file")?;
-        std::fs::create_dir(one_file.join("docs"))?;
-        let legacy = serde_json::json!({
-            "schema": 1,
-            "source_commit": "a".repeat(40),
-            "toolchain": crate::TOOLCHAIN,
-            "metrics": serde_json::to_value(crate::model::Metrics::default())?,
-            "files_over_800": [],
-            "mutation_floors": serde_json::to_value(&floors)?,
-        });
-        std::fs::write(one_file.join(record::LEGACY_FILE), legacy.to_string())?;
-        let mut measured = Record::default();
-        carry_floors(&mut measured, recorded_floors(&one_file)?);
-        assert_eq!(measured.tree.mutation_floors, floors);
-
-        // No record: no floor.
-        let empty = crate::test_support::folder("ratchet-floors-none")?;
-        assert!(recorded_floors(&empty)?.is_empty());
-        for folder in [by_module, one_file, empty] {
-            std::fs::remove_dir_all(folder)?;
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn a_record_of_uncommitted_sources_needs_no_clean_tree() {
-        use crate::{needs_clean_sources, Mode};
-        assert!(needs_clean_sources(Mode::Record, None, false));
-        assert!(!needs_clean_sources(Mode::Record, None, true));
-        assert!(!needs_clean_sources(Mode::Record, Some("HEAD"), false));
-        assert!(!needs_clean_sources(Mode::Check, None, false));
-        assert!(!needs_clean_sources(Mode::Measure, None, false));
-    }
-
-    /// A record whose module `crate` has `pedantic_warnings` at `value`, every other counter 0.
-    fn pedantic(value: usize) -> Record {
-        let mut record = Record::default();
-        record.module("crate").metrics.pedantic_warnings = value;
-        record
-    }
-
-    #[test]
-    fn the_check_prints_and_fails_on_room_under_the_record() {
-        let (lines, passed) = crate::judge(&pedantic(4), &pedantic(5), None, Vec::new());
-        assert!(!passed);
-        assert_eq!(
-            lines,
-            [
-                "module crate: pedantic_warnings: the record 5 stands above the measured 4 (-1); \
-                 lower the record to what the tree measures"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_check_reads_the_lines_record_with_against() {
-        let (lines, passed) = crate::judge(
-            &pedantic(6),
-            &pedantic(6),
-            Some(&pedantic(5).totals()),
-            Vec::new(),
-        );
-        assert!(!passed);
-        assert_eq!(lines, ["recorded baseline: pedantic_warnings: 6 > 5 (+1)"]);
-        let (lines, passed) = crate::judge(
-            &pedantic(5),
-            &pedantic(5),
-            Some(&pedantic(5).totals()),
-            Vec::new(),
-        );
-        assert!(passed);
-        assert_eq!(lines, [crate::PASSED]);
-        assert!(
-            crate::PASSED.contains("stand at the record"),
-            "{}",
-            crate::PASSED
-        );
-    }
-
-    /// A tree with a file of `lines` lines in the module `util`, measured as `run` measures its
-    /// sources: the record, and the hard-limit failures `run` derives from its details.
-    fn tree_with_a_file_of(lines: usize) -> Result<(Record, Vec<String>)> {
-        let fixture = crate::test_support::fixture()?;
-        let src = fixture.path.join("src");
-        std::fs::write(src.join("lib.rs"), "mod util;\n")?;
-        std::fs::create_dir(src.join("util"))?;
-        std::fs::write(src.join("util/mod.rs"), "mod planted;\n")?;
-        std::fs::write(src.join("util/planted.rs"), "// line\n".repeat(lines))?;
-        let mut details = Details::default();
-        let record = crate::source::measure_with_details(&fixture.path, &mut details)?;
-        let hard = details.hard_limit_failures(&record.totals().metrics);
-        Ok((record, hard))
-    }
-
-    /// The hole this closes: a file over 800 lines written into the record by `--record` passed
-    /// `--check` after. Now the check fails and the recording writes nothing, whatever the
-    /// record (or the line's record) holds, and 800 lines pass both.
-    #[test]
-    fn an_801_line_file_fails_the_check_and_the_recording_whatever_the_record_holds() -> Result<()>
-    {
-        let (measured, hard) = tree_with_a_file_of(801)?;
-        assert_eq!(measured.modules["util"].metrics.files_over_800, 1);
-        let expected = [
-            "files_over_800: 1 > 0 (+1); a hard limit, which no record can raise",
-            "files_over_800: src/util/planted.rs: 801 lines > 800",
-        ];
-        assert_eq!(hard, expected);
-        // The record holds the measurement, and the line's record holds it too.
-        let (lines, passed) =
-            crate::judge(&measured, &measured, Some(&measured.totals()), hard.clone());
-        assert!(!passed);
-        assert_eq!(lines, expected);
-        let dir = crate::test_support::folder("ratchet-hard-record")?;
-        assert!(!crate::write_record(&measured, &hard, &dir)?);
-        assert!(
-            std::fs::read_dir(&dir)?.next().is_none(),
-            "a record was written"
-        );
-
-        let (measured, hard) = tree_with_a_file_of(800)?;
-        assert!(hard.is_empty(), "{hard:?}");
-        let (lines, passed) = crate::judge(&measured, &measured, None, hard.clone());
-        assert!(passed, "{lines:?}");
-        assert!(crate::write_record(&measured, &hard, &dir)?);
-        assert_eq!(Record::read(&dir)?, measured);
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 

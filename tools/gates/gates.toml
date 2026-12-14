@@ -221,7 +221,8 @@ step = "ratchet"
 cargo = true
 source = "ci"
 prepare = ['mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"']
-env = ["BASE_REF={base}"]
+# a working tree is no merge commit: the step's push branch, its previous tip the merge-base
+env = ["GITHUB_EVENT_NAME=push", "PUSHED_OVER={base}", "PR_HEAD=", "GROUP_BASE=", "GROUP_REF="]
 
 # -- checks ------------------------------------------------------------------------------------
 
