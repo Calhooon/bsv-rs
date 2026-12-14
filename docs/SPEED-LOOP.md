@@ -162,7 +162,7 @@ counted has no verdict.
 
 | Verdict | When |
 |---|---|
-| `KEEP` | The change claims speed; every claimed row reads `FASTER` by its counts; no row of the run reads `SLOWER`; every claimed row's counts are exact on the run; the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the counts |
+| `KEEP` | The change claims speed; every claimed row reads `FASTER` by its counts; no row of the run reads `SLOWER` but a row a revert's counts acquit ("A revert is counted", below); every claimed row's counts are exact on the run; the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the counts |
 | `REVERT` | The change had landed and its counts do not meet `KEEP`. The entry names the pull request that takes it out |
 | `DECLINE` | The change had not landed and its counts do not meet `KEEP`, or it is not a speed change (below). What was tried and its counts stay in the table |
 | `OPEN` | Entered and not yet decided: not counted, or counted with a claimed row the run cannot judge (its counts not exact), which holds the entry open until a run reads it exact and the entry says how |
@@ -171,6 +171,27 @@ There is no appeal to a run chosen after one is read: a count repeats, so a
 second dispatch is taken only where the first could not judge a row. A change
 that does not win is recorded and dropped that day, and may be entered again as
 a new entry when the change itself is different.
+
+**A revert is counted.** A `REVERT` is itself a change on a measured path,
+and it is counted before it lands: one dispatch of `speed-stage1.yml`, A the
+line's tip that holds the change and B that same tree with the change's own
+diff inverted and nothing else changed under `src/` or `benches/`, in
+`Cargo.toml` or in `Cargo.lock`. Where the change's own run read a row it does
+not claim `SLOWER`, the rise is the change's unless the revert's counts acquit
+that row.
+The revert's counts acquit the row when all of these hold:
+every reading of the row is exact on the revert's run, at A, at B and at A';
+at B the row's instructions are not below its instructions at A by any amount,
+and its heap blocks and heap bytes are not below theirs at A; and the run is
+another than the change's own. A row the change claims is never acquitted.
+An acquitted row's rise was not the change's: the change is not reverted, and
+its verdict is `KEEP` when every row it claims reads `FASTER` on its own run,
+no other row of that run reads `SLOWER` but an acquitted one, and the guards
+are green. The entry gives the row's readings on the change's run and its
+counts at A and at B of the revert's run in the form the test reads (under
+"The table"). A claimed row that does not read `FASTER` is untouched by this.
+The revert's counts are the counts every change on a measured path brings,
+taken once; they are no second dispatch of the change's own pair.
 
 **A change that claims no speed.** A function cut, a lint slice or any other
 change on a measured path that claims no speed is read by the same counts and
@@ -293,7 +314,8 @@ item 4) are decided so:
   stated as such.
 
 An entry is `KEEP` when every row it claims is kept by its own kind's line, no
-row of the counts reads `SLOWER`, and the guards are green. An entry that
+row of the counts reads `SLOWER` but a row a revert's counts acquit, and the
+guards are green. An entry that
 claims a count row and a memory row is not kept on the memory row alone.
 
 **What is not a speed change.** A change that gives up a check, a bound, a
@@ -344,7 +366,15 @@ entry kept on an allocation pin alone writes the count's change as a percent
 beside the counts (8 blocks to 5, 37.5% fewer), since the test reads the sign.
 A declined entry carries figures with a percent sign or opens its Figures cell
 with `not a speed change`. The entry made for an issue opens its Change cell
-with the issue's number.
+with the issue's number. A kept entry whose Figures cell names a row
+`SLOWER` writes, for each row the revert's counts acquit, one clause:
+``acquitted: `<row>`, the revert's counts, run <id>, every reading exact: at A
+<n> instructions, <n> blocks, <n> bytes; at B <n> instructions, <n> blocks, <n>
+bytes``, the numbers as the run prints them, with or without commas. The test
+reads the clause in any case, refuses it where a count at B is below the same
+count at A, where the row is in the Rows claimed cell or is named nowhere before
+the clause, and where the run is the change's own, the first `run <id>` of the
+Raw runs cell.
 
 ## Known and not an entry
 
