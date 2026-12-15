@@ -14,6 +14,7 @@
 //! against the same opcodes written over `num-bigint`'s `BigInt`
 //! (`num_int_tests.rs`); the `Int` arm is `num_int.rs`'s, built with the
 //! flag alone.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::script_num::ScriptNum;

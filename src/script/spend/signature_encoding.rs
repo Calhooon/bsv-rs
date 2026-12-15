@@ -5,6 +5,7 @@
 //! After the strict encoding check the signature is read by the mode's judge
 //! (`signature_read.rs`, #842's fold): the node's lax parse under a word, the
 //! reference's `fromDER` without one.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::ScriptEvaluationError;
 

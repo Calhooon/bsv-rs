@@ -14,6 +14,7 @@
 //! `pc` and work for every input, which the differential pins
 //! (`tests/script_read_in_place_differential_601.rs`). The cursor's equivalence
 //! property (step 1) is the standing guarantee that the two walks cannot drift.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::Arc;
 

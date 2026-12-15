@@ -10,6 +10,7 @@
 //! The reader is `program::read_in_place_agree_for_test`, called by
 //! `tests/script_read_in_place_differential_601.rs` and the fuzz target
 //! `fuzz_script_read_in_place`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 #![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
 
 use std::sync::Arc;

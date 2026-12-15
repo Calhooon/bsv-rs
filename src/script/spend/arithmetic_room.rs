@@ -31,9 +31,12 @@
 //! bounded by the stack memory budget alone, `src/consensus/consensus.h:81-82`):
 //! the number-length limit bounds every operand at its read and the node's
 //! overflow test follows the arithmetic (`script_num.cpp:164`, `194`, `214`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
-use crate::script::op::{opcode_to_name, OP_1ADD, OP_1SUB, OP_ADD, OP_DIV, OP_MOD, OP_MUL, OP_SUB};
+use crate::script::{
+    evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit},
+    op::{opcode_to_name, OP_1ADD, OP_1SUB, OP_ADD, OP_DIV, OP_MOD, OP_MUL, OP_SUB},
+};
 
 use super::limits::MAX_SCRIPT_ELEMENT_SIZE;
 use super::num::{Num, Number};

@@ -15,6 +15,7 @@
 //! re-derives the count from the conditions and asserts it
 //! (`false_count_scanned`), so the test and fuzz suite hold the kept count
 //! against the derivation.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// The open conditionals of one script evaluation and the "am I executing"
 /// answer read from the false-branch count.

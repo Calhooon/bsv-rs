@@ -1,6 +1,7 @@
 //! The main and the alt stack: push, pop and peek, and the memory each
 //! element is charged (the default mode's per-stack count, or the node's
 //! count under a word).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::to_hex;
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
@@ -55,21 +56,26 @@ impl Spend {
     }
 
     pub(super) fn stack_top(&self) -> Result<&Vec<u8>, ScriptEvaluationError> {
-        if self.stack.is_empty() {
-            return Err(self.error("Stack is empty."));
-        }
-        Ok(&self.stack[self.stack.len() - 1])
+        self.stack
+            .last()
+            .ok_or_else(|| self.error("Stack is empty."))
     }
 
     pub(super) fn stack_top_n(&self, n: usize) -> Result<&Vec<u8>, ScriptEvaluationError> {
-        if self.stack.len() < n {
-            return Err(self.error(&format!(
+        // The `n`th item from the top, `n` from 1; an `n` of 0 names no item
+        // and is refused as an underflow too.
+        let item = self
+            .stack
+            .len()
+            .checked_sub(n)
+            .and_then(|at| self.stack.get(at));
+        item.ok_or_else(|| {
+            self.error(&format!(
                 "Stack underflow accessing element at index {}. Stack length is {}.",
                 n,
                 self.stack.len()
-            )));
-        }
-        Ok(&self.stack[self.stack.len() - n])
+            ))
+        })
     }
 
     /// The guard of a two-operand opcode: `<name> requires at least two items

@@ -13,6 +13,7 @@
 //! key is refused there in `The public key is in an unknown format.`, and an
 //! x at or past p is reduced modulo p (`Point.ts:365-367`; ts-stack #1467).
 //! That reading is a stated divergence, one switch away.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::ec::PublicKey;
 use crate::script::ScriptEvaluationError;

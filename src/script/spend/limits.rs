@@ -1,6 +1,7 @@
 //! The local budgets and their declines: the element and memory bounds, the
 //! node's stack memory policy and consensus figure, the work budget, and the resource-limit errors
 //! (`ScriptResourceLimit`) they raise.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
 use crate::script::flags::DEFAULT_STACK_MEMORY_USAGE_POLICY;

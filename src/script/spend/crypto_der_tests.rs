@@ -5,7 +5,7 @@
 //! that check alone: removing any one of the four answers `true` for its
 //! shape. Each signature is `30 len 02 rlen R 02 slen S`, then its hash type.
 
-use super::is_valid_signature_encoding;
+use super::{der_integers_are_minimal, is_valid_signature_encoding};
 
 /// R = 1 and S = 1, each one byte, hash type 1: a frame and integers the
 /// check accepts.
@@ -49,4 +49,12 @@ fn a_zero_byte_before_a_high_bit_is_no_padding_1323() {
         0x30, 0x08, 0x02, 0x02, 0x00, 0x81, 0x02, 0x02, 0x00, 0x81, 0x01,
     ];
     assert!(is_valid_signature_encoding(&sig));
+}
+
+#[test]
+fn an_empty_integer_is_refused_1335() {
+    // The frame check refuses a zero R or S length before this helper runs,
+    // so only this door hands it an empty integer: R empty, then S empty.
+    assert!(!der_integers_are_minimal(&CANONICAL, 0, 4, 1), "R empty");
+    assert!(!der_integers_are_minimal(&CANONICAL, 1, 5, 0), "S empty");
 }

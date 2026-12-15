@@ -3,6 +3,7 @@
 //! of the two engines. Declared by `spend/mod.rs` under the feature alone, so
 //! a build without it compiles nothing here; the shipped arm, `BigNumber`'s,
 //! is `num.rs`'s.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::number::Int;
 use crate::script::op::{

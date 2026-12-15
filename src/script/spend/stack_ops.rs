@@ -1,9 +1,12 @@
 //! The stack opcodes: the alt stack moves and the main stack's drops, dups,
 //! overs, rotations, swaps, picks and rolls.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::ScriptEvaluationError;
-use crate::script::op::{opcode_to_name, OP_ROLL};
-use crate::script::script_num::ScriptNum;
+use crate::script::{
+    evaluation_error::ScriptEvaluationError,
+    op::{opcode_to_name, OP_ROLL},
+    script_num::ScriptNum,
+};
 
 use super::num::{Num, Number};
 use super::Spend;
@@ -167,20 +170,28 @@ impl Spend {
 
         let n = bn.to_i64().unwrap_or(i64::MAX);
         let depth = i64::try_from(self.stack.len()).unwrap_or(i64::MAX);
+        let refusal = || {
+            self.error(&format!(
+                "{} requires the top stack element to be 0 or a positive number less than the current size of the stack.",
+                opcode_to_name(opcode).unwrap_or("OP_PICK/ROLL")
+            ))
+        };
         // The range test, then the conversion it makes exact on every target:
         // one refusal for both.
         let (false, Ok(n_idx)) = (n < 0 || n >= depth, usize::try_from(n)) else {
-            return Err(self.error(&format!(
-                "{} requires the top stack element to be 0 or a positive number less than the current size of the stack.",
-                opcode_to_name(opcode).unwrap_or("OP_PICK/ROLL")
-            )));
+            return Err(refusal());
+        };
+        // The item's index from the bottom: below the depth by the range test,
+        // so the read is there; a miss is the same refusal.
+        let at = self.stack.len().saturating_sub(n_idx + 1);
+        let Some(source) = self.stack.get(at) else {
+            return Err(refusal());
         };
 
-        let item = self.copy_element(&self.stack[self.stack.len() - 1 - n_idx])?;
+        let item = self.copy_element(source)?;
 
         if opcode == OP_ROLL {
-            let remove_idx = self.stack.len() - 1 - n_idx;
-            let removed = self.stack.remove(remove_idx);
+            let removed = self.stack.remove(at);
             self.stack_mem -= removed.len();
             self.release(removed.len());
         }

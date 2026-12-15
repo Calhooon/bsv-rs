@@ -1,5 +1,6 @@
 //! The flag word applied to a spend and the switches it derives, with the
 //! setters that override a derived rule.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::flags::{Gates, ScriptFlags};
 

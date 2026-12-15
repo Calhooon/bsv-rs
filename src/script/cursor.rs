@@ -47,6 +47,7 @@
 //! as it stood before step 6, kept as the oracle in
 //! `fuzz/fuzz_targets/support/chunk_walk_before_601.rs`, which shares no code
 //! with this module.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use core::ops::Range;
 
@@ -156,10 +157,7 @@ pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i64) -> Opt
 #[inline(always)]
 fn read_op(bytes: &[u8], pos: usize, depth: &mut i64, fold: bool) -> Option<Op> {
     let length = bytes.len();
-    if pos >= length {
-        return None;
-    }
-    let op = bytes[pos];
+    let &op = bytes.get(pos)?;
     // The unit tests' planted defect (#601): from `STALL_FROM` on, a read
     // ends where it began, so a walk's own bound is what stops it.
     #[cfg(test)]

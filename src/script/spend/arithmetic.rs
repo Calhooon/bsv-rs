@@ -1,9 +1,12 @@
 //! The arithmetic opcodes on script numbers: the unary ones, the binary ones
 //! and comparisons, and `OP_WITHIN`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::ScriptEvaluationError;
-use crate::script::op::{opcode_to_name, OP_DIV, OP_MOD, OP_NUMEQUALVERIFY};
-use crate::script::script_num::ScriptNum;
+use crate::script::{
+    evaluation_error::ScriptEvaluationError,
+    op::{opcode_to_name, OP_DIV, OP_MOD, OP_NUMEQUALVERIFY},
+    script_num::ScriptNum,
+};
 
 // `Number`'s infallible arms are the default build's alone (#514)
 #[cfg_attr(feature = "a8-numbers", allow(unused_imports))]

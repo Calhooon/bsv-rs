@@ -14,6 +14,7 @@
 //! (rule 5); the node's `input[pos]` reads that its own bounds keep inside
 //! the input are `get`s whose `None` is the branch the node would take for a
 //! byte it never reads.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// R and S as the node holds them after the parse: 32 bytes each,
 /// big-endian, `([0; 32], [0; 32])` where a value overflowed (a length past

@@ -2,8 +2,8 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/dispatch.rs:66:13 (the `OP_0` arm of `Spend::execute_push` deleted) and
-  # 68:13 (its data-push arm deleted), with `Spend::op_0` and `Spend::op_push_data` of
+  # src/script/spend/dispatch.rs:67:13 (the `OP_0` arm of `Spend::execute_push` deleted) and
+  # 69:13 (its data-push arm deleted), with `Spend::op_0` and `Spend::op_push_data` of
   # src/script/spend/push.rs each replaced by `Ok(())` (their two entries are that source's,
   # in `script-spend-push.toml`, which names their lines) (#705, the complete run
   # 46886154726 at 6d0e5577; the arms were `execute_opcode`'s until the dispatch was cut by
@@ -19,6 +19,6 @@ exclude_re = [
   # the `Bytes` program alike (one `run_instruction`). Three independent reads accept the four as
   # equivalent. The entries are removed when `run_instruction` sends an executed push to
   # `execute_opcode`, where every interpreter suite kills all four.
-  '^src/script/spend/dispatch\.rs:66:13: delete match arm OP_0 in Spend::execute_push$',
-  '^src/script/spend/dispatch\.rs:68:13: delete match arm 0x01\.\.= 0x4b \| OP_PUSHDATA1 \| OP_PUSHDATA2 \| OP_PUSHDATA4 in Spend::execute_push$',
+  '^src/script/spend/dispatch\.rs:67:13: delete match arm OP_0 in Spend::execute_push$',
+  '^src/script/spend/dispatch\.rs:69:13: delete match arm 0x01\.\.= 0x4b \| OP_PUSHDATA1 \| OP_PUSHDATA2 \| OP_PUSHDATA4 in Spend::execute_push$',
 ]

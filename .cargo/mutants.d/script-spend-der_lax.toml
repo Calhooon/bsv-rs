@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/der_lax.rs:94:26, `>` to `==` and to `>=` (the sequence's long-form length
+  # src/script/spend/der_lax.rs:95:26, `>` to `==` and to `>=` (the sequence's long-form length
   # against the input), 106:13, `>` to `==` and to `>=`, and 106:27, `-` to `+` (R's length against
   # the bytes left), all in `parse` (#705, the complete run 46886154726 at 6d0e5577). The rule:
   # after either bound the next read is a tag, `input.get(pos) != Some(&0x02)` (der_lax.rs:100,
@@ -18,13 +18,13 @@ exclude_re = [
   # equivalent on those targets alone, the mutation run's: where `usize` is 32 bits a length that
   # saturates makes its `pos += rlen` overflow, and
   # `an_r_length_past_the_input_is_refused_at_any_size_705` (der_lax_tests.rs) fails under it
-  # there; 94:26's two forms and 106:13's `>=` hold at either width, and 106:27's `+` at either
+  # there; 95:26's two forms and 106:13's `>=` hold at either width, and 106:27's `+` at either
   # width for every input under 1,431,655,765 bytes (a 32-bit `pos + rlen` wraps only past that,
   # and the interpreter hands the parse a signature of at most 73 bytes). Three independent reads
   # accept the five as equivalent where `usize` is 64 bits.
-  '^src/script/spend/der_lax\.rs:94:26: replace > with == in parse$',
-  '^src/script/spend/der_lax\.rs:94:26: replace > with >= in parse$',
-  '^src/script/spend/der_lax\.rs:106:13: replace > with == in parse$',
-  '^src/script/spend/der_lax\.rs:106:13: replace > with >= in parse$',
-  '^src/script/spend/der_lax\.rs:106:27: replace - with \+ in parse$',
+  '^src/script/spend/der_lax\.rs:95:26: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:95:26: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:107:13: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:107:13: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:107:27: replace - with \+ in parse$',
 ]
