@@ -18,11 +18,13 @@ base and here, with the change), no longer in the pull request's diff.
   (`tools/ratchet/src/run_tests.rs`: `a_rise_of_each_counter_in_one_module_fails_against_the_base`,
   `a_count_moved_between_modules_passes_and_a_higher_total_fails`,
   `a_fall_passes_and_is_printed_with_no_file_written`).
-- **A site of a hard limit.** `files_over_800`, `cognitive_complexity_over_25`
-  and `missing_docs` stand at their target of 0 (the list `HARD_LIMITS` in
-  `tools/ratchet/src/model.rs`): any site fails, with or without a base,
-  named by its path and line
-  (`a_site_of_each_hard_limit_fails_whatever_the_base_holds`).
+- **A site of a hard limit.** `files_over_800`, `functions_over_60`,
+  `cognitive_complexity_over_25` and `missing_docs` stand at their target of 0
+  (the list `HARD_LIMITS` in `tools/ratchet/src/model.rs`): any site fails,
+  with or without a base, named by its path and line, and a function by its
+  name and length too
+  (`a_site_of_each_hard_limit_fails_whatever_the_base_holds`,
+  `a_61_line_function_fails_whatever_the_base_holds`).
 - **A mutation floor lowered or removed** against the base's
   (`a_mutation_floor_lowered_or_removed_fails_and_a_raised_one_passes`), and a
   floors file out of its form at the head (below).
@@ -227,7 +229,7 @@ those still contribute to the size of a file a reader must navigate.
 | --- | --- | --- |
 | `files_over_800` | Number of files with more than 800 physical lines; `--details` lists each `{path, lines}`. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85), [#86](https://github.com/Calhooon/bsv-rs/issues/86) and #1187 split every file over 800 lines; the counter is a hard limit at 0 since #1332. |
 | `unwrap_expect` | Spelled `.unwrap(...)`, `.expect(...)`, `Type::unwrap(...)` and `Type::expect(...)` calls, including turbofish calls and calls inside macro token bodies. Rust tokens distinguish calls from comments, strings, fields and `unwrap_or`. | A panic cannot be recovered on the wasm host. [#80](https://github.com/Calhooon/bsv-rs/issues/80)'s allowlist classifies the surviving sites; an allow in source never discounts this lexical count. |
-| `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. The extractions #85 and #86 reduce these alongside their file inventories. |
+| `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. #85, #86 and #1323 cut every function over 60 lines; the counter is a hard limit at 0 since #1332. |
 | `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. A hard limit at 0 since #1332. |
 | `missing_docs` | Distinct root-library `missing_docs` warnings from `cargo doc --no-deps --lib --all-features`, with `RUSTDOCFLAGS='--cap-lints allow --force-warn missing_docs'`. | A new public item needs a stated contract. A hard limit at 0 since #1332: a public-surface change must supply its docs. |
 | `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving change with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. The count is split by module: each module's file holds its own part and the tree file the cross-module part ("The record, by module"). |

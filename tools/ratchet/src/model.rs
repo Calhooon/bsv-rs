@@ -45,8 +45,9 @@ impl Metrics {
 /// The counters held at their target of 0: a site of any of them fails `--check`, with or
 /// without a base, whatever the base holds. A counter joins this list
 /// when its target is reached.
-pub const HARD_LIMITS: [&str; 3] = [
+pub const HARD_LIMITS: [&str; 4] = [
     "files_over_800",
+    "functions_over_60",
     "cognitive_complexity_over_25",
     "missing_docs",
 ];
