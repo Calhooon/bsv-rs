@@ -7,12 +7,15 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{engine, BigNumber};
+// under `a8-numbers` the unit tests' reading alone (#514, step L7)
+#[cfg(any(not(feature = "a8-numbers"), test))]
 use num_bigint::BigInt;
 
 impl BigNumber {
     /// The internal `BigInt`, borrowed (built for the call where the value is
     /// held in `Int`'s small form, under the UNSTABLE `a8-numbers`, #514).
     /// Crate-private (#843d23).
+    #[cfg(any(not(feature = "a8-numbers"), test))]
     pub(crate) fn as_bigint(&self) -> engine::BigRef<'_> {
         engine::as_big(&self.inner)
     }
@@ -21,11 +24,13 @@ impl BigNumber {
     /// bsv-rs#374: no copy of the digits; under the UNSTABLE `a8-numbers` a
     /// value held in `Int`'s small form is built as a `BigInt` for the call).
     /// Crate-private (#843d23).
+    #[cfg(any(not(feature = "a8-numbers"), test))]
     pub(crate) fn into_bigint(self) -> BigInt {
         engine::into_big(self.inner)
     }
 
     /// A `BigNumber` holding `inner`. Crate-private (#843d23).
+    #[cfg(any(not(feature = "a8-numbers"), test))]
     pub(crate) fn from_bigint(inner: BigInt) -> Self {
         Self {
             inner: engine::from_big(inner),

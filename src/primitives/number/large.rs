@@ -7,9 +7,10 @@
 //! 64-bit pointers, `ntt`; step L4 on 32-bit ones, `ntt32`). The divide
 //! (step L5) is [`mod@div`]'s: the basecase, the recursive division and,
 //! from Newton's threshold, a reciprocal and Barrett's quotient over the
-//! transform, so no multiply and no divide of any length leaves the engine;
-//! [`bridge`] converts a value to `num-bigint`'s and back for `BigNumber`'s
-//! operations with no rung here.
+//! transform, so no multiply and no divide of any length leaves the engine.
+//! The powers and the greatest common divisor (step L7) are `Int`'s, over
+//! these (`number/powers.rs`); the bridge to `num-bigint`'s value is built
+//! for the tests and the differential doors alone.
 //!
 //! The value is a sign and a magnitude, the magnitude a vector of limbs,
 //! least significant first, with no zero limb at the top (zero is the empty
@@ -26,6 +27,10 @@
 //! run-time `assert!` (`tests/arch_number_engine_no_panic_514.rs`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+// `num-bigint`'s value and back: the unit tests' and the differential
+// doors' alone, so no operation of the engine reaches `num-bigint` (#514,
+// step L7, `tests/arch_number_engine_no_bridge_514.rs`)
+#[cfg(any(test, feature = "internal-test-doors"))]
 mod bridge;
 mod bytes;
 mod div;
@@ -50,6 +55,7 @@ mod text;
 
 #[cfg(test)]
 pub(crate) use bridge::CROSSINGS;
+#[cfg(any(test, feature = "internal-test-doors"))]
 pub(super) use bridge::{from_bigint, to_bigint};
 pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
@@ -67,6 +73,12 @@ pub(super) use div_held_tests::{div, rem};
 pub(super) use mul::mul;
 #[cfg(test)]
 use text::{dec_chunk_room, dec_chunks};
+#[cfg(test)]
+pub(super) use {
+    // the rungs' thresholds, read by the powers' tests (`number/powers_tests.rs`)
+    div::{DIV_DC_THRESHOLD, DIV_NEWTON_THRESHOLD},
+    mul::{MUL_KARATSUBA_THRESHOLD, MUL_NTT_THRESHOLD, SQR_KARATSUBA_THRESHOLD, SQR_NTT_THRESHOLD},
+};
 // The engine's differential door (#514): NO PART OF THE API, built only with
 // `internal-test-doors` beside the unstable flag.
 #[cfg(feature = "internal-test-doors")]
@@ -294,6 +306,14 @@ pub(super) fn bits(value: &Large) -> u64 {
             below + u64::from(LIMB_BITS - top.leading_zeros())
         }
     }
+}
+
+/// Whether bit `at` of the magnitude is set (a bit past the top is clear).
+pub(super) fn bit(value: &Large, at: u64) -> bool {
+    let limb = crate::primitives::to_index(at / u64::from(LIMB_BITS))
+        .ok()
+        .and_then(|index| value.mag.get(index));
+    limb.is_some_and(|limb| (limb >> (at % u64::from(LIMB_BITS))) & 1 == 1)
 }
 
 /// `-value`: the sign flipped, no copy.

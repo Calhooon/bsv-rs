@@ -19,6 +19,7 @@ use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::script_num::ScriptNum;
 
 use super::{reference_read, Spend};
+#[cfg(not(feature = "a8-numbers"))]
 use crate::script::op::{
     OP_0NOTEQUAL, OP_1ADD, OP_1SUB, OP_2DIV, OP_2MUL, OP_ABS, OP_ADD, OP_BOOLAND, OP_BOOLOR,
     OP_DIV, OP_GREATERTHAN, OP_GREATERTHANOREQUAL, OP_LESSTHAN, OP_LESSTHANOREQUAL, OP_MAX, OP_MIN,
@@ -26,8 +27,13 @@ use crate::script::op::{
 };
 use std::collections::TryReserveError;
 
+// the shipped arm's alone: under `a8-numbers` the interpreter's number is
+// `Int` and nothing reaches `num-bigint` (#514, step L7)
+#[cfg(not(feature = "a8-numbers"))]
 use crate::primitives::BigNumber;
+#[cfg(not(feature = "a8-numbers"))]
 use num_bigint::BigInt;
+#[cfg(not(feature = "a8-numbers"))]
 use num_traits::Zero;
 
 /// The interpreter's script number.
@@ -72,6 +78,7 @@ pub(super) fn minimally_encode(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
+#[cfg(not(feature = "a8-numbers"))]
 impl Number for BigNumber {
     fn decode(bytes: &[u8], require_minimal: bool) -> crate::Result<Self> {
         ScriptNum::from_bytes(bytes, require_minimal)

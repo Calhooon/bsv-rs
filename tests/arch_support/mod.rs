@@ -301,6 +301,14 @@ fn after_item(tokens: &[Token<'_>], mut i: usize) -> usize {
     i
 }
 
+/// Every token of a text as written, no attribute and no cfg-gated item
+/// skipped (comments and literals still opaque): [`Source::raw_tokens`] on a
+/// text, for a rule that weighs each `cfg` itself
+/// (`tests/arch_number_engine_no_bridge_514.rs`).
+pub(crate) fn raw_text_tokens(source: &str) -> Vec<Token<'_>> {
+    lex(source)
+}
+
 pub(crate) fn code_tokens(source: &str, wasm: bool) -> Vec<Token<'_>> {
     scan_tokens(source, wasm, false)
 }

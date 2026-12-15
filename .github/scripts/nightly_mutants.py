@@ -3223,7 +3223,10 @@ TIMINGS_GLOB = "shard-minutes-*.json"
 # whole-set baseline (`surface_measure`'s `rerun`), beside its fixed minutes read
 # without the re-runs it happened to meet, so a timeout spends minutes the plan counted,
 # and the 75 minutes between SHARD_BOUND_MINUTES and SHARD_DEADLINE_MINUTES stay the
-# slower runner's. Two is the most any of that run's 57 shards met (17 timeouts in a pass).
+# slower runner's. Two is the most any of that run's 57 shards met (17 timeouts in a pass),
+# and the floor: a surface whose measured shards met more holds the most one of them ended
+# (`surface_measure`'s `reruns`; the numbers surface's run 49339916726 of 2026-12-14, where
+# a shard ended six and two shards planned for two reached their deadline in their re-runs).
 # No limit a mutant is judged under is lowered: a lower one would read a slow survivor
 # as a timeout row, outside the score's denominator, which is how a survivor hides.
 RERUN_RESERVE = 2
@@ -3272,9 +3275,10 @@ def surface_measure(rows):
     """One surface's rows read: its mutants in all, the slowest shard's minutes a mutant,
     the largest fixed minutes of a shard that ended (a cancelled shard's wall says
     nothing of its fixed part), read without the lone re-runs the shard met when the
-    measurement names them (`rerun_minutes`), and one lone re-run's minutes at the
+    measurement names them (`rerun_minutes`), one lone re-run's minutes at the
     surface's slowest whole-set baseline (`rerun`; None for a measurement that names no
-    baseline, the rows before the reserve)."""
+    baseline, the rows before the reserve), and the most lone re-runs one of its shards
+    ended (`reruns`)."""
     fixed = [r["fixed_minutes"] - r.get("rerun_minutes", 0.0) for r in rows
              if r.get("fixed_minutes") is not None]
     whole = [r["whole_set_baseline_minutes"] for r in rows
@@ -3282,7 +3286,8 @@ def surface_measure(rows):
     return {"mutants": sum(r["mutants"] for r in rows),
             "per_mutant": max(r["mutant_minutes"] / r["mutants"] for r in rows if r["mutants"]),
             "fixed": round(max(fixed), 1) if fixed else None,
-            "rerun": round(rerun_minutes(rows[0]["surface"], max(whole)), 1) if whole else None}
+            "rerun": round(rerun_minutes(rows[0]["surface"], max(whole)), 1) if whole else None,
+            "reruns": max(r.get("reruns") or 0 for r in rows)}
 
 
 def shards_within(mutants, per_mutant, fixed, bound=SHARD_BOUND_MINUTES):
@@ -3306,7 +3311,9 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
     reads its newest scaled by the largest growth measured on a surface that has both
     (its two-stage minutes a mutant over its one-pass minutes), the fixed minutes the
     largest of any two-stage surface. A two-stage surface whose measurement names its
-    whole-set baseline holds RERUN_RESERVE lone re-runs inside its bound (`rerun_reserve`). A surface with neither reads its two-part estimate
+    whole-set baseline holds lone re-runs inside its bound (`rerun_reserve`): RERUN_RESERVE,
+    or the most one of its measured shards ended where that is more. A surface with neither
+    reads its two-part estimate
     a mutant at ESTIMATE_TARGETS (`two_part_minutes_per_mutant`) scaled by the same
     growth (#705), and one with neither and no listing names COMPLETE_SHARDS with no
     longest shard, so the matrix counts it from its set (`complete_shards`). Every
@@ -3346,8 +3353,9 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
             per_mutant = measure["per_mutant"]
             measured = measure["mutants"]
             if measure.get("rerun") is not None:
-                reserve = round(RERUN_RESERVE * measure["rerun"], 1)
-                basis += f", {RERUN_RESERVE} lone re-runs reserved"
+                held = max(RERUN_RESERVE, measure["reruns"])
+                reserve = round(held * measure["rerun"], 1)
+                basis += f", {held} lone re-runs reserved"
         elif (surface, 1) in newest:
             path, measure = newest[(surface, 1)]
             basis = f"{path}, one pass, times {growth:.2f}"

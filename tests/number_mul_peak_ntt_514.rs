@@ -41,8 +41,24 @@ const TRANSFORM: bool = cfg!(feature = "a8-numbers");
 /// The bytes of a limb: a pointer's.
 const LIMB_BYTES: usize = std::mem::size_of::<usize>();
 
-/// `STEP_PEAK_MUL` of the build (`src/script/spend/arithmetic_room.rs`).
-const STEP_PEAK_MUL: f64 = if TRANSFORM { 7.0 } else { 6.0 };
+/// `STEP_PEAK_MUL` of the build (`src/script/spend/arithmetic_room.rs`) as
+/// this file writes it; with `internal-test-doors` and `script` the test
+/// reads the library's own figure and this one is held to it
+/// (a `const` assertion below).
+const WRITTEN_STEP_PEAK_MUL: u64 = if TRANSFORM { 7 } else { 6 };
+
+/// `STEP_PEAK_MUL` of the build, read from the library where the door is
+/// built, so the constant lowered below what a product holds fails here.
+#[cfg(all(feature = "internal-test-doors", feature = "script"))]
+const STEP_PEAK_MUL: f64 = bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST as f64;
+#[cfg(not(all(feature = "internal-test-doors", feature = "script")))]
+const STEP_PEAK_MUL: f64 = WRITTEN_STEP_PEAK_MUL as f64;
+
+#[cfg(all(feature = "internal-test-doors", feature = "script"))]
+const _: () = assert!(
+    WRITTEN_STEP_PEAK_MUL == bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST,
+    "the figure this file writes is not the library's"
+);
 
 /// The tables' cap (`NTT_TABLE_BYTES`).
 const TABLE_BYTES: u64 = if cfg!(target_pointer_width = "64") {

@@ -9,47 +9,46 @@
 //! hexadecimal texts and the multiply (the rungs below the transform's
 //! threshold and the transform above it) are `Int`'s own engine's
 //! (`number/large.rs`, `number/large/mul.rs`, `number/large/ntt.rs` and
-//! `number/large/ntt32.rs`), the divide (`number/large/div.rs`)
-//! and the text readers (`number/large/text.rs`,
-//! `num-bigint`'s leniency and its refusals' words kept); every other
-//! operation (`pow`, `modpow`, `gcd`) is the
-//! first engine's function on the values as `BigInt`, its result put back
-//! in `Int`'s canonical form. The differential
+//! `number/large/ntt32.rs`), the divide (`number/large/div.rs`),
+//! the text readers (`number/large/text.rs`,
+//! `num-bigint`'s leniency and its refusals' words kept) and `pow`, `modpow`
+//! and `gcd` (`number/powers.rs`, over the engine's multiply and divide): no
+//! operation carries a value to `num-bigint`
+//! (`tests/arch_number_engine_no_bridge_514.rs`). The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`
 //! operation to the first engine's answer.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::bignum_engine_big as big;
 use super::number::{Int, TextRefusal};
+#[cfg(test)]
 use num_bigint::BigInt;
-use std::borrow::Cow;
 use std::cmp::Ordering;
 
 /// The engine's value.
 pub(crate) type E = Int;
 
 /// The engine's value lent as a `BigInt`, built for the call where it is
-/// held in the small form.
-pub(crate) type BigRef<'a> = Cow<'a, BigInt>;
+/// held in the small form (the unit tests' reading).
+#[cfg(test)]
+pub(crate) type BigRef<'a> = std::borrow::Cow<'a, BigInt>;
 
-/// The value lent as a `BigInt`.
+/// The value lent as a `BigInt` (the unit tests' reading).
+#[cfg(test)]
 pub(crate) fn as_big(value: &E) -> BigRef<'_> {
     value.bigint()
 }
 
-/// The value moved out as a `BigInt`.
+/// The value moved out as a `BigInt` (the unit tests' reading).
+#[cfg(test)]
 pub(crate) fn into_big(value: E) -> BigInt {
     value.into_bigint()
 }
 
-/// A `BigInt` as the engine's value, in its canonical form.
+/// A `BigInt` as the engine's value, in its canonical form (the unit tests'
+/// door).
+#[cfg(test)]
 pub(crate) fn from_big(value: BigInt) -> E {
     Int::from_bigint(value)
-}
-
-/// A value of the small range (every `i64` and `u64` is one).
-fn small(value: i128) -> E {
-    Int::from_small_value(value).unwrap_or_else(|| from_big(BigInt::from(value)))
 }
 
 /// A copy of `a`, the engine's buffer reserved first (a refusal handed to
@@ -57,17 +56,6 @@ fn small(value: i128) -> E {
 /// infallible).
 fn owned(a: &E) -> E {
     a.copy()
-}
-
-/// The first engine's answer on `a`, back in the canonical form.
-fn unary_big(a: &E, op: impl FnOnce(&BigInt) -> BigInt) -> E {
-    from_big(op(&a.bigint()))
-}
-
-/// The small form's answer where both operands are small and it stays in
-/// the small range.
-fn small_result(a: &E, b: &E, small_op: impl FnOnce(i128, i128) -> Option<i128>) -> Option<E> {
-    small_op(a.small_value()?, b.small_value()?).and_then(Int::from_small_value)
 }
 
 // ----------------------------------------------------------------------------
@@ -81,17 +69,17 @@ pub(crate) fn zero() -> E {
 
 /// One.
 pub(crate) fn one() -> E {
-    small(1)
+    Int::from_i64(1)
 }
 
 /// The value of an `i64`.
 pub(crate) fn from_i64(value: i64) -> E {
-    small(i128::from(value))
+    Int::from_i64(value)
 }
 
 /// The value of a `u64`.
 pub(crate) fn from_u64(value: u64) -> E {
-    small(i128::from(value))
+    Int::from_u64(value)
 }
 
 /// Hexadecimal digits read as an unsigned value, `None` for a text that is
@@ -163,12 +151,12 @@ pub(crate) fn to_dec_string(value: &E) -> String {
 /// reserves one more limb, a second allocation where `num-bigint`'s `&a + &b`
 /// makes one; no speed is claimed at this step.
 pub(crate) fn add(a: &E, b: &E) -> E {
-    small_result(a, b, i128::checked_add).unwrap_or_else(|| owned(a).add_ref(b))
+    owned(a).add_ref(b)
 }
 
 /// `a - b`.
 pub(crate) fn sub(a: &E, b: &E) -> E {
-    small_result(a, b, i128::checked_sub).unwrap_or_else(|| owned(a).sub_ref(b))
+    owned(a).sub_ref(b)
 }
 
 /// `a + b`, `a` taken: the engine's sum in `a`'s buffer.
@@ -193,19 +181,19 @@ pub(crate) fn sub_owned_rhs(a: &E, b: E) -> E {
 /// `num-bigint`'s `&a * &b` copies neither operand; no speed is claimed at
 /// this step.
 pub(crate) fn mul(a: &E, b: &E) -> E {
-    small_result(a, b, i128::checked_mul).unwrap_or_else(|| owned(a).mul(owned(b)))
+    owned(a).mul(owned(b))
 }
 
 /// `a / b`, truncated toward zero; the caller has refused a zero divisor.
 /// The engine's divide (`number/large/div.rs`, step L5), on copies of the
 /// operands.
 pub(crate) fn div(a: &E, b: &E) -> E {
-    small_result(a, b, i128::checked_div).unwrap_or_else(|| owned(a).div(owned(b)))
+    owned(a).div(owned(b))
 }
 
 /// `a % b`, of the dividend's sign; the caller has refused a zero divisor.
 pub(crate) fn rem(a: &E, b: &E) -> E {
-    small_result(a, b, i128::checked_rem).unwrap_or_else(|| owned(a).rem(owned(b)))
+    owned(a).rem(owned(b))
 }
 
 /// `-a`.
@@ -223,9 +211,9 @@ pub(crate) fn abs(a: &E) -> E {
     a.clone().abs()
 }
 
-/// `a^exp`.
+/// `a^exp`, the engine's (`number/powers.rs`).
 pub(crate) fn pow(a: &E, exp: u32) -> E {
-    unary_big(a, |x| big::pow(x, exp))
+    a.pow(exp)
 }
 
 /// `a * 2^bits`, the sign kept.
@@ -238,18 +226,16 @@ pub(crate) fn shr_toward_zero(a: &E, bits: u64) -> E {
     a.shr_bits_toward_zero(bits)
 }
 
-/// `base^exp mod modulus`, the first engine's.
+/// `base^exp mod modulus`, as `BigInt::modpow` answers it, the engine's
+/// (`number/powers.rs`); the caller has refused a zero modulus and a
+/// negative exponent.
 pub(crate) fn modpow(base: &E, exp: &E, modulus: &E) -> E {
-    from_big(big::modpow(
-        &base.bigint(),
-        &exp.bigint(),
-        &modulus.bigint(),
-    ))
+    base.modpow(exp, modulus)
 }
 
-/// The greatest common divisor, the first engine's.
+/// The greatest common divisor, the engine's (`number/powers.rs`).
 pub(crate) fn gcd(a: &E, b: &E) -> E {
-    from_big(big::gcd(&a.bigint(), &b.bigint()))
+    a.gcd(b)
 }
 
 // ----------------------------------------------------------------------------

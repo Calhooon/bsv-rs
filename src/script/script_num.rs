@@ -14,6 +14,7 @@
 
 use crate::primitives::BigNumber;
 use crate::Result;
+#[cfg(any(not(feature = "a8-numbers"), test))]
 use std::collections::TryReserveError;
 
 /// Bitcoin Script number utilities.
@@ -77,6 +78,8 @@ impl ScriptNum {
 
     /// [`to_bytes`](Self::to_bytes) with its one allocation asked of the
     /// allocator first: a refusal is an `Err`, never an abort (bsv-rs#374).
+    /// Under `a8-numbers` the interpreter writes through `Int` instead.
+    #[cfg(any(not(feature = "a8-numbers"), test))]
     pub(crate) fn try_to_bytes(value: &BigNumber) -> std::result::Result<Vec<u8>, TryReserveError> {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(Self::encoded_len(value))?;

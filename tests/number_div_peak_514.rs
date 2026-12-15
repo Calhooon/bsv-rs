@@ -47,12 +47,28 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 /// The build's `STEP_PEAK_DIV` (`src/script/spend/arithmetic_room.rs`): 6
 /// under the unstable `a8-numbers` on 64-bit pointers, where the engine's
 /// divide reads at most 5.001 times its operands at every class here, 12
-/// without it (`num-bigint`'s 10.0) and on 32-bit pointers.
-const STEP_PEAK_DIV: u64 = if cfg!(all(feature = "a8-numbers", target_pointer_width = "64")) {
+/// without it (`num-bigint`'s 10.0) and on 32-bit pointers. Read from the
+/// library through `internal-test-doors`, so the constant lowered below what
+/// a divide holds fails here; without that feature, its figure as written.
+#[cfg(feature = "internal-test-doors")]
+const STEP_PEAK_DIV: u64 = bsv_rs::script::spend::STEP_PEAK_DIV_FOR_TEST;
+#[cfg(not(feature = "internal-test-doors"))]
+const STEP_PEAK_DIV: u64 = WRITTEN_STEP_PEAK_DIV;
+
+/// The figure as this file writes it, held to the library's where the door
+/// is built (a `const` assertion below).
+const WRITTEN_STEP_PEAK_DIV: u64 = if cfg!(all(feature = "a8-numbers", target_pointer_width = "64"))
+{
     6
 } else {
     12
 };
+
+#[cfg(feature = "internal-test-doors")]
+const _: () = assert!(
+    WRITTEN_STEP_PEAK_DIV == STEP_PEAK_DIV,
+    "the figure this file writes is not the library's"
+);
 
 /// The interpreter's reservation floor, in bytes of a step's peak.
 const RESERVATION_FLOOR: u64 = 1 << 16;

@@ -536,6 +536,22 @@ divide and 6.615 for a product at the classes read (`src/script/spend/arithmetic
 product under the flag (`tests/script_arithmetic_allocations_378.rs`: the result's one block
 alone), and an engine refusal at each arithmetic opcode's own step, one `Err` path an opcode,
 each a decline where a swallowed refusal is a wrong answer (`src/script/spend/num_int_tests.rs`).
+L7: in two parts. The first put `BigNumber`'s text readers and `ScriptNum`'s byte doors on the
+engine. The second put `BigNumber`'s `pow`, `mod_pow` and `gcd` on it
+(`src/primitives/number/powers.rs`: a power by squares over the engine's multiply, a modular
+power whose every product is reduced by the engine's remainder and signed as `num-bigint`'s
+`modpow` signs it, and Euclid's remainders), and compiled the rest out of the flag's build: the
+bridge (`large/bridge.rs`) and the conversions to and from `num-bigint`'s value are the unit
+tests' and the differential doors' alone, the first engine's file is the unit tests' oracle
+alone, and the interpreter's `BigNumber` arm is the flag-off build's alone. No new rung: none of
+the three is reached by an opcode, so no step budget moves. Proven by
+`src/primitives/number/powers_tests.rs` (each against `num-bigint` at every threshold of the
+multiply's and the divide's rungs, one limb either side, the all-ones and one-limb operands and
+every sign, and each engine refusal inside them an `Err`, never an answer) and
+`tests/arch_number_engine_no_bridge_514.rs`, which reads the crate as the flag's build compiles
+it outside the tests and refuses the name `num_bigint` there. Owed after publication: the
+mutation pass of section 3.7 on the hosted runners, the hosted 32-bit job, and the quiet host's
+rows against the prototypes' figures.
 
 **The scope.** The steps build the engine the prototypes measured, made whole: the three-prime
 transform in its two forms, the square and the unbalanced path, the lengths that are not a power
@@ -556,7 +572,7 @@ is marked `after the issue's exit` and is not a step of this plan.
 | L4 (built). The 32-bit transform for 32-bit pointers, its block path and the split above its longest length (2^23) | architecture | section 3.3 on wasm32 under Node and on the hosted 32-bit job, the all-ones cases at 2^23 and one limb either side among them; the split above 2^23 pinned, no `assert` on the path; the peak measured on those targets (ntt32's 9.32 on `unbal` is what the block path must bring under the constant), the flag's `STEP_PEAK_MUL` raised in this step if any reads above it | L3 | on 32-bit pointers too, the whole multiply ladder |
 | L5 (built). The divide: basecase, Burnikel-Ziegler, Newton and Barrett with the peel | architecture | section 3.3's division checks at every length class; the correction loop's count bounded and pinned; the peak measured at each length class, the flag's `STEP_PEAK_DIV` raised in this step if any reads above 12 | L2 (L3 for its top rung) | the divide and the remainder on the engine; nothing on the bridge but what L7 removes |
 | L6 (built). The budget's figures confirmed under the flag: every multiple of section 2.3 measured again over the whole ladder and written in `cfg` arms, the allocator-ceiling tests | architecture: no step allocates past what is charged | the counting allocator and `dhat` pins under the flag; each `Err` path killed by a test (section 3.7) | L3, L4, L5 | nothing new: the same rungs, their constants confirmed |
-| L7. The bridge removed: no operation of the engine reaches `num-bigint` outside the tests; the quiet host's confirmation of the rows against the prototypes' figures above (an `OPEN` entry of `docs/SPEED-LOOP.md`, no claim) | the engine complete behind the flag | the whole suite with the flag on (`tests-a8-numbers`), the wasm32 slices with the flag, the mutation pass on the hosted runners (section 3.7), the residue checks for hours on the quiet host | L1 to L6 | the whole engine; `num-bigint` reached by the tests alone |
+| L7 (built). The bridge removed: no operation of the engine reaches `num-bigint` outside the tests; the quiet host's confirmation of the rows against the prototypes' figures above (an `OPEN` entry of `docs/SPEED-LOOP.md`, no claim) | the engine complete behind the flag | the whole suite with the flag on (`tests-a8-numbers`), the wasm32 slices with the flag, the mutation pass on the hosted runners (section 3.7), the residue checks for hours on the quiet host | L1 to L6 | the whole engine; `num-bigint` reached by the tests alone |
 | After the issue's exit (not a step of this plan) | none here | each its own design and its own measurement: the wrap-around product for the Barrett step's `q * b` and the middle product for the reciprocal's correction (section 1.2); anything else that would close the distance of section 7 | the issue's exit | nothing |
 
 This moves the issue's order: its fourth pull request was to claim speed on the large `mul`,

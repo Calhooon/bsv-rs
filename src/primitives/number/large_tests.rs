@@ -596,6 +596,20 @@ fn every_engine_reservation_refused_is_an_err_514() {
     });
 }
 
+/// The crossing to `num-bigint` reserves the magnitude's own bytes and no
+/// more: under a ceiling of exactly those bytes it answers the value, a byte
+/// below them it refuses.
+#[test]
+fn to_bigint_reserves_the_magnitude_bytes_alone_514() {
+    let a = engine(&Plain::new(false, vec![0xa5; 64]));
+    let room = a.mag.len() * LIMB_BYTES;
+    with_engine_ceiling(room, || {
+        let crossed = to_bigint(&a);
+        assert_eq!(crossed, Ok(BigInt::from_bytes_le(Sign::Plus, &[0xa5; 64])));
+    });
+    with_engine_ceiling(room - 1, || assert!(to_bigint(&a).is_err()));
+}
+
 /// The decimal text's chunk room holds every chunk, for both limb widths
 /// (`10^19` over 64-bit limbs, `10^9` over 32-bit ones), at every magnitude
 /// length from 1 to 33,000 bits: the largest magnitude of `bits` bits,

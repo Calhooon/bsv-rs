@@ -148,6 +148,20 @@ mod word;
 #[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]
 #[doc(hidden)]
 pub use num_int::number_engine_agree_for_test;
+/// The build's multiple of a divide's operands that a step charges
+/// (`arithmetic_room.rs`'s `STEP_PEAK_DIV`), read by the test that measures
+/// it (`tests/number_div_peak_514.rs`) so the figure lowered below what a
+/// divide holds fails there; for this crate's tests alone, no part of the API.
+#[cfg(feature = "internal-test-doors")]
+#[doc(hidden)]
+pub const STEP_PEAK_DIV_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_DIV;
+/// The build's multiple of a multiply's operands that a step charges
+/// (`arithmetic_room.rs`'s `STEP_PEAK_MUL`), read by the tests that measure
+/// it (`tests/number_mul_peak_514.rs`, `tests/number_mul_peak_ntt_514.rs`);
+/// for this crate's tests alone, no part of the API.
+#[cfg(feature = "internal-test-doors")]
+#[doc(hidden)]
+pub const STEP_PEAK_MUL_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL;
 /// The differential door of #601 step 3, re-exported to this repository's fuzz
 /// crate alone; no part of the API.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
