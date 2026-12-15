@@ -47,7 +47,7 @@ fn fields_bytes(tx: &Transaction) -> Vec<u8> {
         let script = input
             .unlocking_script
             .as_ref()
-            .map(|s| s.to_binary())
+            .map(bsv_rs::UnlockingScript::to_binary)
             .unwrap_or_default();
         var_int(&mut out, script.len() as u64);
         out.extend_from_slice(&script);
@@ -171,7 +171,7 @@ fn from_json_with_members_contradicting_hex_keeps_the_law_869() {
 #[test]
 fn default_keeps_the_law_869() {
     let tx = Transaction::default();
-    assert!(tx == Transaction::new());
+    assert_eq!(tx, Transaction::new());
     assert_eq!((tx.version(), tx.lock_time()), (1, 0));
     let bytes = tx.to_binary();
     assert_eq!(bytes, fields_bytes(&tx));

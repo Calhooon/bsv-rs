@@ -1,4 +1,4 @@
-//! #423: real AuthFetch → Peer → HTTP exchanges replayed from Node 22.
+//! #423: real `AuthFetch` → Peer → HTTP exchanges replayed from Node 22.
 #![cfg(all(feature = "auth", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions.
 #[path = "support/auth_fetch_423/mod.rs"]

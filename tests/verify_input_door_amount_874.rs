@@ -18,7 +18,7 @@
 //!
 //! The oracle's entry `tx/tx-00026` (bsv-script-lean@1c051eae
 //! `corpus/tx/tx.jsonl`, family `tx/rules/vout-negative`, an output of 2^63)
-//! is judged valid by the node's door (GoBDK at 4eab3acd, both columns): here
+//! is judged valid by the node's door (`GoBDK` at 4eab3acd, both columns): here
 //! under both words of both eras, and refused in the default mode.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.

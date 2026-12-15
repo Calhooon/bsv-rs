@@ -28,10 +28,10 @@ fn bench(c: &mut Criterion) {
             assert_eq!(encode(&values), bytes, "{call} {name}: the recorded bytes");
             group.throughput(Throughput::Bytes(bytes.len() as u64));
             group.bench_function(format!("{name}_encode"), |b| {
-                b.iter(|| black_box(encode(black_box(&values))))
+                b.iter(|| black_box(encode(black_box(&values))));
             });
             group.bench_function(format!("{name}_decode"), |b| {
-                b.iter(|| decode(black_box(&layout), black_box(&bytes)))
+                b.iter(|| decode(black_box(&layout), black_box(&bytes)));
             });
         }
         group.finish();

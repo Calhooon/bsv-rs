@@ -39,7 +39,9 @@ static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The guard every test here holds for its whole body.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
-    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+    PROFILER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The build's `STEP_PEAK_DIV` (`src/script/spend/arithmetic_room.rs`): 6

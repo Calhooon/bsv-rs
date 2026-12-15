@@ -35,7 +35,7 @@
 //!   the interpreter's) and `compute_sighash_original_for_signing` against the
 //!   fixture's two columns; and per era word, whether a signature carrying the
 //!   vector's hash type could reach the digest at all under that word (the
-//!   node's `CheckSignatureEncoding` under STRICTENC and SIGHASH_FORKID,
+//!   node's `CheckSignatureEncoding` under STRICTENC and `SIGHASH_FORKID`,
 //!   bitcoin-sv v1.2.3 `src/script/interpreter.cpp:265-310`: a signature's
 //!   hash type is its last byte, defined, carrying FORKID, and carrying
 //!   CHRONICLE only under a word with `CHRONICLE`).
@@ -90,34 +90,31 @@ const SIGHASH_SHA256: &str = "9c1afcaf81e8482f818345efa8a3f0610f6541b975023b5855
 /// skips (CI sets it). Unset, the default path `../bitcoin-sv` is tried, and
 /// its absence is a SKIP said on both output streams.
 fn node_dir() -> Option<PathBuf> {
-    let dir = match std::env::var("BSV_NODE_DIR") {
-        Ok(d) => {
-            let dir = PathBuf::from(d);
-            assert!(
-                dir.join("src/test/data/script_tests.json").is_file(),
-                "BSV_NODE_DIR={} holds no bitcoin-sv checkout",
+    let dir = if let Ok(d) = std::env::var("BSV_NODE_DIR") {
+        let dir = PathBuf::from(d);
+        assert!(
+            dir.join("src/test/data/script_tests.json").is_file(),
+            "BSV_NODE_DIR={} holds no bitcoin-sv checkout",
+            dir.display()
+        );
+        dir
+    } else {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bitcoin-sv");
+        if !dir.join("src/test/data/script_tests.json").is_file() {
+            let line = format!(
+                "SKIP: bitcoin-sv checkout not found at {} (set BSV_NODE_DIR to a checkout of \
+                 bitcoin-sv at v1.2.3; its fixtures are read in place, never copied): the node \
+                 census did not run",
                 dir.display()
             );
-            dir
+            println!("{line}");
+            eprintln!("{line}");
+            return None;
         }
-        Err(_) => {
-            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bitcoin-sv");
-            if !dir.join("src/test/data/script_tests.json").is_file() {
-                let line = format!(
-                    "SKIP: bitcoin-sv checkout not found at {} (set BSV_NODE_DIR to a checkout of \
-                     bitcoin-sv at v1.2.3; its fixtures are read in place, never copied): the node \
-                     census did not run",
-                    dir.display()
-                );
-                println!("{}", line);
-                eprintln!("{}", line);
-                return None;
-            }
-            dir
-        }
+        dir
     };
     let digest = |rel: &str| {
-        let bytes = std::fs::read(dir.join(rel)).unwrap_or_else(|e| panic!("read {}: {}", rel, e));
+        let bytes = std::fs::read(dir.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         hex::encode(sha256(&bytes))
     };
     assert_eq!(
@@ -136,7 +133,7 @@ fn node_dir() -> Option<PathBuf> {
 }
 
 fn read(dir: &Path, rel: &str) -> String {
-    std::fs::read_to_string(dir.join(rel)).unwrap_or_else(|e| panic!("read {}: {}", rel, e))
+    std::fs::read_to_string(dir.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
 }
 
 /// The `C++` text with `//` comments removed (the node's headers comment
@@ -166,11 +163,11 @@ fn identifiers(text: &str) -> Vec<String> {
 fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
     let i = text
         .find(start)
-        .unwrap_or_else(|| panic!("`{}` not found", start))
+        .unwrap_or_else(|| panic!("`{start}` not found"))
         + start.len();
     let j = text[i..]
         .find(end)
-        .unwrap_or_else(|| panic!("`{}` after `{}` not found", end, start));
+        .unwrap_or_else(|| panic!("`{end}` after `{start}` not found"));
     &text[i..i + j]
 }
 
@@ -289,13 +286,13 @@ fn parse_node_script(names: &HashMap<String, u8>, text: &str) -> Vec<u8> {
                 _ => push_data(&mut out, &script_num(n)),
             }
         } else if let Some(hex) = w.strip_prefix("0x").filter(|h| !h.is_empty()) {
-            out.extend(hex::decode(hex).unwrap_or_else(|_| panic!("bad hex token {}", w)));
+            out.extend(hex::decode(hex).unwrap_or_else(|_| panic!("bad hex token {w}")));
         } else if w.len() >= 2 && w.starts_with('\'') && w.ends_with('\'') {
             push_data(&mut out, &w.as_bytes()[1..w.len() - 1]);
         } else if let Some(op) = names.get(w) {
             out.push(*op);
         } else {
-            panic!("ParseScript would throw on `{}` in `{}`", w, text);
+            panic!("ParseScript would throw on `{w}` in `{text}`");
         }
     }
     out
@@ -463,7 +460,7 @@ fn script_vectors(dir: &Path, names: &HashMap<String, u8>) -> (Vec<ScriptVector>
             pos = 1;
         }
         if a.len() < 4 + pos {
-            assert_eq!(a.len(), 1, "row {}: a bad test the node refuses", row);
+            assert_eq!(a.len(), 1, "row {row}: a bad test the node refuses");
             comments += 1;
             continue;
         }
@@ -593,7 +590,7 @@ fn drive_scripts(vectors: &[ScriptVector]) -> BTreeMap<EraWord, WordCensus> {
                 Err(message) => governing_flags_of_refusal(message)
                     .iter()
                     .find(|f| ours.contains(**f) && !theirs.contains(**f))
-                    .map(|f| format!("the word refuses under {}, the fixture's flags lack it", f)),
+                    .map(|f| format!("the word refuses under {f}, the fixture's flags lack it")),
             };
             match found {
                 Some(class) => *cell.disagree_attributed.entry(class).or_default() += 1,
@@ -740,20 +737,19 @@ fn the_node_script_fixtures_under_the_era_words_are_a_pinned_census_1059() {
             c.agree + attributed + c.unattributed.len() + not_drivable
         );
         for (class, n) in &c.disagree_attributed {
-            println!("  attributed[{}] = {}", class, n);
+            println!("  attributed[{class}] = {n}");
         }
         for (reason, n) in &c.not_drivable {
-            println!("  not_drivable[{}] = {}", reason, n);
+            println!("  not_drivable[{reason}] = {n}");
         }
         for (row, detail) in &c.unattributed {
-            println!("  UNATTRIBUTED row {}: {}", row, detail);
+            println!("  UNATTRIBUTED row {row}: {detail}");
             unattributed.push((*w, *row));
         }
         assert_eq!(
             c.agree + attributed + c.unattributed.len() + not_drivable,
             vectors.len(),
-            "every vector in exactly one cell of {:?}",
-            w
+            "every vector in exactly one cell of {w:?}"
         );
     }
     let got: Vec<(EraWord, [usize; 5])> = census
@@ -892,7 +888,7 @@ fn the_node_digest_fixtures_through_the_interpreters_dispatch_and_the_era_words_
             w, cells[0], cells[1], cells[2]
         );
         for (r, n) in reasons {
-            println!("  unreachable[{}] = {}", r, n);
+            println!("  unreachable[{r}] = {n}");
             unreachable.push((w, r, n));
         }
         got.push((w, cells));
@@ -902,7 +898,7 @@ fn the_node_digest_fixtures_through_the_interpreters_dispatch_and_the_era_words_
         vectors.len(),
         failures.len()
     );
-    assert!(failures.is_empty(), "digest failures: {:#?}", failures);
+    assert!(failures.is_empty(), "digest failures: {failures:#?}");
     println!("dispatch: bip143={} original={}", dispatch.0, dispatch.1);
     assert_eq!(vectors.len(), SIGHASH_VECTORS, "the fixture count moved");
     assert_eq!(dispatch, SIGHASH_DISPATCH_PINS, "the dispatch census moved");
@@ -959,7 +955,7 @@ fn union(expr: &str, known: &HashMap<String, u32>) -> u32 {
         acc | known
             .get(i)
             .copied()
-            .unwrap_or_else(|| panic!("unknown identifier {} in `{}`", i, expr))
+            .unwrap_or_else(|| panic!("unknown identifier {i} in `{expr}`"))
     })
 }
 
@@ -979,8 +975,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
         assert_eq!(
             ScriptFlags::from_names([name.as_str()]).unwrap().bits(),
             *bits,
-            "{}",
-            name
+            "{name}"
         );
     }
     let all_ours: BTreeSet<&str> = ScriptFlags::from_bits(by_name.values().fold(0, |a, b| a | b))
@@ -1002,9 +997,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
                 assert_eq!(
                     by_name.get(n),
                     Some(&(1u32 << i)),
-                    "{} is no node flag name of bit {}",
-                    n,
-                    i
+                    "{n} is no node flag name of bit {i}"
                 );
             }
         }
@@ -1017,7 +1010,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
         "PRE_CHRONICLE_MANDATORY_SCRIPT_VERIFY_FLAGS",
         "POST_CHRONICLE_MANDATORY_SCRIPT_VERIFY_FLAGS",
     ] {
-        let v = union(between(&standard_h, &format!("{} =", name), ";"), &known);
+        let v = union(between(&standard_h, &format!("{name} ="), ";"), &known);
         known.insert(name.to_string(), v);
     }
     let policy_h = uncommented(&read(&dir, "src/policy/policy.h"));
@@ -1030,7 +1023,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
         "PRE_CHRONICLE_STANDARD_SCRIPT_VERIFY_FLAGS",
         "POST_CHRONICLE_STANDARD_SCRIPT_VERIFY_FLAGS",
     ] {
-        let v = union(between(&policy_h, &format!("{} =", name), ","), &known);
+        let v = union(between(&policy_h, &format!("{name} ="), ","), &known);
         known.insert(name.to_string(), v);
     }
 
@@ -1118,14 +1111,14 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
                 w,
                 coin,
                 w.flags(coin).names(),
-                ScriptFlags::from_bits(theirs).map(|f| f.names())
+                ScriptFlags::from_bits(theirs).map(bsv_rs::script::ScriptFlags::names)
             );
             if coin == w.era() {
                 let same_era = match w.word() {
                     Word::Block => ScriptFlags::block(w.era()),
                     Word::Standard => ScriptFlags::standard(w.era()),
                 };
-                assert_eq!(same_era.bits(), theirs, "{:?}", w);
+                assert_eq!(same_era.bits(), theirs, "{w:?}");
             }
             compared += 1;
         }

@@ -43,7 +43,7 @@ fn certificate(w: &Witness) -> Certificate {
 }
 
 fn key(scalar: u8) -> PrivateKey {
-    PrivateKey::from_hex(&format!("{:064x}", scalar)).unwrap()
+    PrivateKey::from_hex(&format!("{scalar:064x}")).unwrap()
 }
 
 /// The certifier's raw key over the preimage: 0.9.0-beta.1's reading.

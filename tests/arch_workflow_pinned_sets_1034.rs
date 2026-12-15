@@ -356,10 +356,10 @@ fn pin_folder(workflows: &[(String, String)]) -> (Vec<PinFile>, Vec<String>) {
         .unwrap_or_else(|e| panic!("{dir}: {e}"))
         .map(|entry| entry.expect("an entry"))
         .collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let is_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
         let Some(stem) = pin_stem(&name, is_file) else {
             errors.push(format!("{PIN_FOLDER}/{name}: not a `<stem>.pins` file"));
             continue;
@@ -1180,9 +1180,7 @@ fn every_added_or_changed_expression_is_refused_by_expressions_1034() {
                 s
             });
             let errors = set_errors(&pins, &copy);
-            if errors.is_empty() {
-                panic!("{file} {path}: {expr:?} changed passed");
-            }
+            assert!(!errors.is_empty(), "{file} {path}: {expr:?} changed passed");
             refused_by(&errors, "EXPRESSIONS");
             changed += 1;
         }

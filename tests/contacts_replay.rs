@@ -249,7 +249,7 @@ async fn replay(keys: &[String], steps: &[Value]) -> Option<(usize, String)> {
         if answer != expected {
             return at("answer", &answer, &expected);
         }
-        let mut calls: Vec<String> = calls.iter().map(|c| c.to_string()).collect();
+        let mut calls: Vec<String> = calls.iter().map(std::string::ToString::to_string).collect();
         let mut args = args;
         let theirs: Vec<String> = step["calls"]
             .as_array()
@@ -314,7 +314,7 @@ async fn the_cache_replays_every_recorded_sequence_as_the_reference_answers_904(
         match local.run_until(task).await {
             Ok(None) => {}
             Ok(Some((step, difference))) => {
-                differences.push(format!("{name}, step {step}: {difference}"))
+                differences.push(format!("{name}, step {step}: {difference}"));
             }
             Err(_) => differences.push(format!("{name}: the replay panicked")),
         }

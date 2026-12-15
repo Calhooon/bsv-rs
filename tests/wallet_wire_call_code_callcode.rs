@@ -238,13 +238,12 @@ async fn http_wallet_wire_refuses_call_29_unsent_in_the_pin_words_callcode() {
 #[tokio::test]
 #[ignore]
 async fn this_crates_answers_callcode() {
-    let requests: Vec<Vec<u8>> = match std::env::var("CALLCODE_REQUESTS") {
-        Ok(list) => list.split(',').map(|h| hex::decode(h).unwrap()).collect(),
-        Err(_) => {
-            let mut all: Vec<Vec<u8>> = CODES.iter().flat_map(|&c| shapes(c)).collect();
-            all.push(probe());
-            all
-        }
+    let requests: Vec<Vec<u8>> = if let Ok(list) = std::env::var("CALLCODE_REQUESTS") {
+        list.split(',').map(|h| hex::decode(h).unwrap()).collect()
+    } else {
+        let mut all: Vec<Vec<u8>> = CODES.iter().flat_map(|&c| shapes(c)).collect();
+        all.push(probe());
+        all
     };
     let mut out = BTreeMap::new();
     for request in requests {
@@ -324,25 +323,22 @@ async fn every_call_code_reaches_its_own_call_1324() {
         })
         .await;
         let asked = observed.lock().unwrap().clone();
-        match asked {
-            Some(asked) => {
-                assert_eq!(asked["method"], json!(snake_case(method)), "code {code}");
-                assert!(response.is_ok(), "code {code}: answered");
-                reached += 1;
-            }
-            None => {
-                let response = response.unwrap();
-                let mut expected = WireWriter::new();
-                expected.write_u8(1);
-                expected.write_string(&format!("{method} requires a full wallet implementation"));
-                expected.write_var_int(0);
-                assert_eq!(
-                    hex::encode(&response),
-                    hex::encode(expected.as_bytes()),
-                    "code {code}"
-                );
-                refused += 1;
-            }
+        if let Some(asked) = asked {
+            assert_eq!(asked["method"], json!(snake_case(method)), "code {code}");
+            assert!(response.is_ok(), "code {code}: answered");
+            reached += 1;
+        } else {
+            let response = response.unwrap();
+            let mut expected = WireWriter::new();
+            expected.write_u8(1);
+            expected.write_string(&format!("{method} requires a full wallet implementation"));
+            expected.write_var_int(0);
+            assert_eq!(
+                hex::encode(&response),
+                hex::encode(expected.as_bytes()),
+                "code {code}"
+            );
+            refused += 1;
         }
     }
     assert_eq!((reached, refused), (16, 12));

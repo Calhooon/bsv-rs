@@ -122,7 +122,7 @@ fn classes(text: &str) -> Vec<Class> {
                 version: f[0].to_string(),
                 class: f[1].to_string(),
                 heading: plain(f[2]),
-                row: f.get(3).map(|s| s.to_string()),
+                row: f.get(3).map(std::string::ToString::to_string),
             }
         })
         .collect()
@@ -190,7 +190,7 @@ fn judge(changelog: &str, classes_text: &str, page: &str) -> Vec<String> {
                 "{at}: no row of table 4 or 5 has a first cell holding `{p}` (at least 12 bytes)"
             )),
             ("silent", None) => {
-                wrong.push(format!("{at}: a `silent` line names its row of table 4 or 5"))
+                wrong.push(format!("{at}: a `silent` line names its row of table 4 or 5"));
             }
             ("compile", Some(p)) if names_a_row(p, &breaks) => {}
             ("compile", Some(p)) if p.len() > NO_ROW.len() + 12 && p.starts_with(NO_ROW) => {}
@@ -198,7 +198,7 @@ fn judge(changelog: &str, classes_text: &str, page: &str) -> Vec<String> {
                 "{at}: no row of table 1 or 2 has an item cell holding `{p}` (at least 12 bytes), and it is no `{NO_ROW}` reason"
             )),
             ("compile", None) => {
-                wrong.push(format!("{at}: a `compile` line names its row of table 1 or 2"))
+                wrong.push(format!("{at}: a `compile` line names its row of table 1 or 2"));
             }
             (other, _) => wrong.push(format!("{at}: unknown class `{other}`")),
         }
@@ -356,7 +356,10 @@ fn an_unclassed_entry_or_a_missing_row_is_named() {
                  0.9.0\tnone\tCI: a job (#3)\n\
                  0.9.0\tcompile\tChanged (breaking): a field is a method (#6)\t`Transaction`'s four fields\n\
                  0.9.0-beta.1\tsilent\tFixed: a word moves (#7)\tA word moves to another sentence\n";
-    assert!(judge(changelog, whole, page).is_empty());
+    assert_eq!(
+        judge(changelog, whole, page),
+        [] as [std::string::String; 0]
+    );
 
     // an entry of a held section with no class is named; one of `[0.9.1]`
     // is outside the held sections and needs none
@@ -391,7 +394,10 @@ fn an_unclassed_entry_or_a_missing_row_is_named() {
         "`Transaction`'s four fields",
         "no row: the tables are the released section's",
     );
-    assert!(judge(changelog, &compile_reason, page).is_empty());
+    assert_eq!(
+        judge(changelog, &compile_reason, page),
+        [] as [std::string::String; 0]
+    );
 
     // a row of table 5 that no `silent` line names
     let unnamed = page.replace(

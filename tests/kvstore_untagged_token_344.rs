@@ -105,7 +105,7 @@ async fn the_global_store_reads_the_reference_writers_untagged_token() {
         Some("one"),
         "the reference writer's untagged token must be readable"
     );
-    assert!(entry.unwrap().tags.is_empty());
+    assert_eq!(entry.unwrap().tags, [] as [std::string::String; 0]);
 }
 
 #[tokio::test]

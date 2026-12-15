@@ -19,7 +19,7 @@ async fn main() {
     let question = LookupQuestion::new("ls_kvstore", serde_json::json!({ "key": "hello" }));
     match resolver.query(&question, Some(5_000)).await {
         Ok(LookupAnswer::OutputList { outputs }) => {
-            println!("lookup answered {} output(s)", outputs.len())
+            println!("lookup answered {} output(s)", outputs.len());
         }
         Ok(other) => println!("lookup answered a {:?} shape", other.answer_type()),
         Err(e) => println!("lookup failed: {e}"),

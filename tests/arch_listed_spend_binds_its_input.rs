@@ -151,20 +151,32 @@ fn every_caller_of_the_pushdrop_signer_is_listed_and_binds_by_outpoint() {
 fn the_reading_refuses_the_shapes_it_names() {
     let refused = |text: &str| refusals(&squeezed(text));
     assert_eq!(refused("input_index: 0,"), vec!["a literal input_index"]);
-    assert!(refused("input_index: index,").is_empty());
+    assert_eq!(
+        refused("input_index: index,"),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         refused("let spends = [(\n    0,\n    SignActionSpend {"),
         vec!["a spend keyed by a literal"]
     );
-    assert!(refused("[(key, SignActionSpend {").is_empty());
+    assert_eq!(
+        refused("[(key, SignActionSpend {"),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         refused("spends.insert(1, spend)"),
         vec!["a spend inserted at a literal key"]
     );
-    assert!(refused("spends.insert(index, spend)").is_empty());
+    assert_eq!(
+        refused("spends.insert(index, spend)"),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         refused("beef\n    .txs\n    .first()"),
         vec!["a BEEF entry read by position (txs.first())"]
     );
-    assert!(refused("// input_index: 0 in a comment").is_empty());
+    assert_eq!(
+        refused("// input_index: 0 in a comment"),
+        [] as [std::string::String; 0]
+    );
 }

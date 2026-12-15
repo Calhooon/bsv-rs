@@ -75,9 +75,9 @@ async fn compare(global: bool, remove: bool) {
         .map(|(tx, _)| bsv_rs::overlay::OutputListItem::new(tx.to_beef(true).unwrap(), 0))
         .collect();
     if remove {
-        h.store.remove().await
+        h.store.remove().await;
     } else {
-        h.store.set("two").await
+        h.store.set("two").await;
     }
     let args = h.wallet.created.lock().unwrap().clone().unwrap();
     assert_eq!(
@@ -111,17 +111,17 @@ async fn compare(global: bool, remove: bool) {
 
 #[tokio::test]
 async fn local_set_two_token_bytes_and_signature_requests_454() {
-    compare(false, false).await
+    compare(false, false).await;
 }
 #[tokio::test]
 async fn local_remove_two_token_bytes_and_signature_requests_454() {
-    compare(false, true).await
+    compare(false, true).await;
 }
 #[tokio::test]
 async fn global_set_two_token_bytes_and_signature_requests_454() {
-    compare(true, false).await
+    compare(true, false).await;
 }
 #[tokio::test]
 async fn global_remove_two_token_bytes_and_signature_requests_454() {
-    compare(true, true).await
+    compare(true, true).await;
 }

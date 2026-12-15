@@ -9,7 +9,7 @@ pub(crate) const BRC62_HEX: &str = "0100beef01fe636d0c0007021400fe507c0c7aa754ce
 
 /// Expected transaction ID from BRC62 BEEF (second/newest transaction in the BEEF)
 /// Note: The Go SDK's BEEF test uses base64-encoded BEEF with a different txid,
-/// but BRC62Hex contains these transactions. This is the actual txid of tx[1] in BRC62Hex.
+/// but `BRC62Hex` contains these transactions. This is the actual txid of tx[1] in `BRC62Hex`.
 pub(crate) const BRC62_EXPECTED_TXID: &str =
     "157428aee67d11123203735e4c540fa1bdab3b36d5882c6f8c5ff79f07d20d1c";
 
@@ -20,29 +20,29 @@ pub(crate) const BEEF_SET_HEX: &str = "0200beef03fef1550d001102fd20c2009591fd79f
 pub(crate) const BEEF_SET_FIND_TXID: &str =
     "b1fc0f44ba629dbdffab9e34fcc4faf9dbde3560a7365c55c26fe4daab052aac";
 
-/// MerklePath (BUMP) test vector - BRC-74 format from TypeScript/Go SDKs
+/// `MerklePath` (BUMP) test vector - BRC-74 format from TypeScript/Go SDKs
 pub(crate) const BRC74_HEX: &str = "fe8a6a0c000c04fde80b0011774f01d26412f0d16ea3f0447be0b5ebec67b0782e321a7a01cbdf7f734e30fde90b02004e53753e3fe4667073063a17987292cfdea278824e9888e52180581d7188d8fdea0b025e441996fc53f0191d649e68a200e752fb5f39e0d5617083408fa179ddc5c998fdeb0b0102fdf405000671394f72237d08a4277f4435e5b6edf7adc272f25effef27cdfe805ce71a81fdf50500262bccabec6c4af3ed00cc7a7414edea9c5efa92fb8623dd6160a001450a528201fdfb020101fd7c010093b3efca9b77ddec914f8effac691ecb54e2c81d0ab81cbc4c4b93befe418e8501bf01015e005881826eb6973c54003a02118fe270f03d46d02681c8bc71cd44c613e86302f8012e00e07a2bb8bb75e5accff266022e1e5e6e7b4d6d943a04faadcf2ab4a22f796ff30116008120cafa17309c0bb0e0ffce835286b3a2dcae48e4497ae2d2b7ced4f051507d010a00502e59ac92f46543c23006bff855d96f5e648043f0fb87a7a5949e6a9bebae430104001ccd9f8f64f4d0489b30cc815351cf425e0e78ad79a589350e4341ac165dbe45010301010000af8764ce7e1cc132ab5ed2229a005c87201c9a5ee15c0f91dd53eff31ab30cd4";
 
 /// Expected merkle root from BRC74
 pub(crate) const BRC74_ROOT: &str =
     "57aab6e6fb1b697174ffb64e062c4728f2ffd33ddcfa02a43b64d8cd29b483b4";
 
-/// TXID 1 in BRC74 MerklePath
+/// TXID 1 in BRC74 `MerklePath`
 pub(crate) const BRC74_TXID1: &str =
     "304e737fdfcb017a1a322e78b067ecebb5e07b44f0a36ed1f01264d2014f7711";
 
-/// TXID 2 in BRC74 MerklePath
+/// TXID 2 in BRC74 `MerklePath`
 pub(crate) const BRC74_TXID2: &str =
     "d888711d588021e588984e8278a2decf927298173a06737066e43f3e75534e00";
 
-/// TXID 3 in BRC74 MerklePath
+/// TXID 3 in BRC74 `MerklePath`
 pub(crate) const BRC74_TXID3: &str =
     "98c9c5dd79a18f40837061d5e0395ffb52e700a2689e641d19f053fc9619445e";
 
 /// Expected block height from BRC74
 pub(crate) const BRC74_BLOCK_HEIGHT: u32 = 813706;
 
-/// Single-tx block MerklePath
+/// Single-tx block `MerklePath`
 pub(crate) const SINGLE_TX_BUMP_HEX: &str =
     "fdd2040101000202ef57aa9f29c8141ae17935c88434457b2117890f23efba0d0e0cba7a7a37d5";
 

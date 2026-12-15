@@ -189,9 +189,11 @@ fn fields(tokens: &[arch_support::Token<'_>], open: usize) -> Vec<Field> {
             position.to_string()
         } else {
             let name = tokens[at].text.to_string();
-            if tokens.get(at + 1).is_none_or(|t| t.text != ":") {
-                panic!("a field `name:` expected at line {}", tokens[at].line);
-            }
+            assert!(
+                tokens.get(at + 1).is_some_and(|t| t.text == ":"),
+                "a field `name:` expected at line {}",
+                tokens[at].line
+            );
             at += 2;
             name
         };
@@ -394,8 +396,10 @@ fn beef_holds_its_rows_and_no_row_or_derived_member_is_public_843b() {
     let declared = |path: &str, name: &str| {
         all.iter()
             .find(|(p, _, n, _)| p == path && n == name)
-            .map(|(_, _, _, fields)| fields)
-            .unwrap_or_else(|| panic!("{name} is declared in {path}"))
+            .map_or_else(
+                || panic!("{name} is declared in {path}"),
+                |(_, _, _, fields)| fields,
+            )
     };
     let rows = declared("src/transaction/beef/rows.rs", "Rows");
     assert!(

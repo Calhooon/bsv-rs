@@ -109,15 +109,16 @@ fn every_input_that_can_be_held_is_written_as_the_reference_writes_it_845() {
         let linked = case["linked"].as_bool().unwrap();
         let there = &case["hand_built"];
         let txid = match case["text"].as_str() {
-            Some(text) => match Txid::from_hex(text) {
-                Ok(txid) => Some(txid),
-                Err(_) => {
+            Some(text) => {
+                if let Ok(txid) = Txid::from_hex(text) {
+                    Some(txid)
+                } else {
                     // No input holds it: the reference's writer refuses it.
                     assert_eq!(there["error"], REFUSAL, "{name}");
                     unbuildable += 1;
                     continue;
                 }
-            },
+            }
             None => None,
         };
         let input = TransactionInput {

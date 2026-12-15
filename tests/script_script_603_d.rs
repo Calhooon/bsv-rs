@@ -194,8 +194,8 @@ fn push_truncated_the_walk_ends_arith_bitwise_and_arith_00001_arith_00003_cpp_bn
 /// 788:15, 788:30, 788:48, 788:66 (`==` to `!=` at `OP_IF`, `OP_NOTIF`,
 /// `OP_VERIF`, `OP_VERNOTIF`): every other opcode opens a scope, so `OP_1`
 /// puts the `OP_RETURN` after it inside one and the walk reads its data.
-/// flow/flow.jsonl:1085, family flow/return-junk: lock `516a4c` (OP_1
-/// OP_RETURN and a PUSHDATA1 with no length byte after it); spec@cb7e46e and
+/// flow/flow.jsonl:1085, family flow/return-junk: lock `516a4c` (`OP_1`
+/// `OP_RETURN` and a PUSHDATA1 with no length byte after it); spec@cb7e46e and
 /// sv-node@v1.2.3 valid: the top-level `OP_RETURN` ends the script
 /// (`Machine.lean:342-344`, `SigOps.lean:85`), its tail never parsed.
 #[test]
@@ -244,7 +244,7 @@ fn push_pushdata1_length_consumed_flags_v1_minimaldata_push_in_lock_flow_01031()
 
 /// 806:41 (`|` to `&`) and 806:70 (`<<` to `>>`): PUSHDATA2's size is `a + 256
 /// * b` (`Machine.lean:39`).
-/// * cpp/cscript_tests.jsonl:9 (src/test/cscript_tests.cpp, GetOp2): `4d0001`,
+/// * `cpp/cscript_tests.jsonl:9` (`src/test/cscript_tests.cpp`, GetOp2): `4d0001`,
 ///   a size of 256 with no data, on which the node's `GetOp2` returns false
 ///   (sv-node-unit@v1.2.2); both mutants read a size of 0.
 /// * flow/flow.jsonl:1045, family flags/v1/minimaldata/pushdata2-for-76: lock
@@ -266,7 +266,7 @@ fn push_pushdata2_little_endian_cpp_cscript_getop2_cpp_cscript_00009_flow_01045(
 /// 810:20 (`pos + 4` to `pos * 4`): PUSHDATA4 with fewer than four length
 /// bytes is cut (`Machine.lean:42-44`); the mutant's bound lets the read run
 /// past the end.
-/// * cpp/cscript_tests.jsonl:13 (GetOp2): `4e000001`, three length bytes, on
+/// * `cpp/cscript_tests.jsonl:13` (GetOp2): `4e000001`, three length bytes, on
 ///   which the node's `GetOp2` returns false (sv-node-unit@v1.2.2).
 /// * flow/flow.jsonl:753, family flow/truncated-push: scriptSig `4e010000`
 ///   under lock `51`; spec@cb7e46e and sv-node@v1.2.3 invalid,
@@ -295,7 +295,7 @@ fn push_pushdata4_length_cut_cpp_cscript_getop2_cpp_cscript_00013_flow_truncated
 ///   9 bytes (its third byte 0x80, a size of 8,388,608) under lock `965187`;
 ///   spec@cb7e46e invalid `SCRIPT_ERR_BAD_OPCODE`, sv-node@v1.2.3 refusing
 ///   the block (`blk-bad-inputs`) (815:46, 815:17, 816:17).
-/// * cpp/cscript_tests.jsonl:14 (GetOp2): `4e00000001` (its fourth byte 1, a
+/// * `cpp/cscript_tests.jsonl:14` (GetOp2): `4e00000001` (its fourth byte 1, a
 ///   size of 16,777,216) with no data, on which the node's `GetOp2` returns
 ///   false (sv-node-unit@v1.2.2) (816:46, 816:17).
 #[test]

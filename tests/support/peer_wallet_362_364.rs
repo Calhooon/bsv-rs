@@ -1,4 +1,4 @@
-//! A real ProtoWallet with explicit test-only verification behavior.
+//! A real `ProtoWallet` with explicit test-only verification behavior.
 use async_trait::async_trait;
 use bsv_rs::auth::MasterCertificate;
 use bsv_rs::primitives::{PrivateKey, PublicKey};

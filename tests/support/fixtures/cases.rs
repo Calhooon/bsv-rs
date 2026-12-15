@@ -202,7 +202,7 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
                 input["keyID"] = json!("fixture");
                 result["protocolID"] = json!([1, "fixture keys"]);
                 result["keyID"] = json!("fixture");
-                result["proofType"] = json!(if full { 1 } else { 0 });
+                result["proofType"] = json!(i32::from(full));
             } else {
                 result["revelationTime"] = json!("2026-10-19T00:00:00Z");
             }

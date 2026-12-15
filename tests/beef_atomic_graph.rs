@@ -180,7 +180,7 @@ fn write(subject: &Hash32, bumps: &[MerklePath], entries: &[Entry]) -> Vec<u8> {
         match entry {
             Entry::Raw(node) => {
                 if v2 {
-                    w.write_u8(if node.bump.is_some() { 1 } else { 0 });
+                    w.write_u8(u8::from(node.bump.is_some()));
                     if let Some(i) = node.bump {
                         w.write_var_int(i as u64);
                     }
@@ -471,7 +471,7 @@ fn a_subject_the_beef_does_not_carry_raw_is_missing_in_every_order() {
                 assert_eq!(
                     (offset, reason),
                     (4, Reason::SubjectMissing { subject: stranger })
-                )
+                );
             }
             other => panic!("{other:?}"),
         }
@@ -510,7 +510,11 @@ fn what_this_crates_writer_writes_its_own_two_readers_accept() {
         }
         let bytes = beef.to_binary_atomic(subject.parse().unwrap()).unwrap();
         let written = Beef::from_binary(&bytes).unwrap();
-        let txids: HashSet<String> = written.txs().iter().map(|t| t.id()).collect();
+        let txids: HashSet<String> = written
+            .txs()
+            .iter()
+            .map(bsv_rs::transaction::BeefTx::id)
+            .collect();
         let expected: HashSet<String> = ["S", "P", "C", "Z", "W"]
             .iter()
             .map(|n| graph.node(n).txid.clone())
@@ -613,7 +617,11 @@ fn the_atomic_writer_emits_the_brc95_closure_and_drops_the_rest() {
     let bytes = beef.to_binary_atomic(subject.parse().unwrap()).unwrap();
 
     let written = Beef::from_binary(&bytes).unwrap();
-    let txids: Vec<String> = written.txs().iter().map(|t| t.id()).collect();
+    let txids: Vec<String> = written
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     for absent in [
         x.id(),
         y.id(),
@@ -887,7 +895,7 @@ fn a_bsc2_cursor_reads_as_bsc3_with_no_edges() {
             refused += 1;
             match resume(cursor, rest, &roots).unwrap() {
                 Verdict::Invalid { kind, .. } => {
-                    assert_eq!(kind, Kind::UnrelatedTransaction, "k = {k}")
+                    assert_eq!(kind, Kind::UnrelatedTransaction, "k = {k}");
                 }
                 other => panic!("k = {k}: {other:?}"),
             }

@@ -71,7 +71,7 @@ async fn resolve(server: &MockServer, attributes: IndexMap<String, String>) {
         .resolve_by_attributes(attributes, false)
         .await
         .unwrap();
-    assert!(found.is_empty());
+    assert_eq!(found, [] as [bsv_rs::DisplayableIdentity; 0]);
 }
 
 #[tokio::test]

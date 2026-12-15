@@ -89,8 +89,9 @@ fn resolver_with_waits(
 }
 
 fn trackers(urls: &[&str]) -> LookupResolverConfig {
-    LookupResolverConfig::default()
-        .with_slap_trackers(Some(urls.iter().map(|url| url.to_string()).collect()))
+    LookupResolverConfig::default().with_slap_trackers(Some(
+        urls.iter().map(std::string::ToString::to_string).collect(),
+    ))
 }
 
 /// A tracker's answer naming each host for `service`, SLAP advertisements

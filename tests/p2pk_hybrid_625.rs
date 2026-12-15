@@ -2,7 +2,7 @@
 //! neither `02` nor `03` at the Multisig lock where every spend reaches it.
 //!
 //! The reference has no P2PK or Multisig template (`ts-stack@edf6e03`
-//! `packages/sdk/src/script/templates/index.ts`: P2PKH, RPuzzle, PushDrop;
+//! `packages/sdk/src/script/templates/index.ts`: P2PKH, `RPuzzle`, PushDrop;
 //! go-sdk at `2ca481c` neither). Its doors for a hybrid key are the parser,
 //! which reads `07` + x + y for an odd y and refuses `06` for it (`Point.fromDER`
 //! `src/primitives/Point.ts:303-330`), and the interpreter, which refuses both

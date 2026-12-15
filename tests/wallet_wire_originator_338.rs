@@ -1,6 +1,6 @@
 //! #338: the wire validates and normalizes its originator before dispatch or
 //! transmission. Reference frames and words are recorded from ts-stack@edf6e03
-//! under Node 22 by support/wire_linkage_calls_406.mjs and its originator helper.
+//! under Node 22 by `support/wire_linkage_calls_406.mjs` and its originator helper.
 #![cfg(all(feature = "wallet", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

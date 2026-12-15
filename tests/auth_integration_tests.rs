@@ -443,7 +443,7 @@ fn test_requested_certificate_set_matching() {
 
     // An empty set holds no certifier and no type (the reference's inline
     // allowlist test reads membership from the fields).
-    assert!(req.certifiers.is_empty());
+    assert_eq!(req.certifiers, [] as [std::string::String; 0]);
     assert!(req.get_fields_for_type("any-type").is_none());
 
     // Add specific certifier
@@ -574,9 +574,12 @@ fn test_http_request_empty_values() {
     let decoded = HttpRequest::from_payload(&payload).unwrap();
 
     assert!(decoded.method.is_empty() || decoded.method == "GET");
-    assert!(decoded.url_postfix().is_empty());
-    assert!(decoded.headers.is_empty());
-    assert!(decoded.body.is_empty());
+    assert_eq!(decoded.url_postfix(), "");
+    assert_eq!(
+        decoded.headers,
+        [] as [(std::string::String, std::string::String); 0]
+    );
+    assert_eq!(decoded.body, [] as [u8; 0]);
 }
 
 #[test]
@@ -602,7 +605,7 @@ fn test_http_request_unicode_values() {
 fn test_http_request_large_header_count() {
     let mut headers = Vec::new();
     for i in 0..100 {
-        headers.push((format!("x-header-{}", i), format!("value-{}", i)));
+        headers.push((format!("x-header-{i}"), format!("value-{i}")));
     }
 
     let request = HttpRequest {
@@ -1027,21 +1030,18 @@ async fn test_master_certificate_issue_for_subject() {
     for (field_name, encrypted_value) in &master_cert.certificate.fields {
         assert!(
             plain_fields.contains_key(field_name),
-            "Field '{}' should be a known field",
-            field_name
+            "Field '{field_name}' should be a known field"
         );
         // Encrypted values should not equal the plaintext
         let plain_value = &plain_fields[field_name];
         assert_ne!(
             encrypted_value, plain_value,
-            "Field '{}' should be encrypted, not plaintext",
-            field_name
+            "Field '{field_name}' should be encrypted, not plaintext"
         );
         // Encrypted values should be non-empty
         assert!(
             !encrypted_value.is_empty(),
-            "Encrypted field '{}' should not be empty",
-            field_name
+            "Encrypted field '{field_name}' should not be empty"
         );
     }
 
@@ -1054,8 +1054,7 @@ async fn test_master_certificate_issue_for_subject() {
     for field_name in plain_fields.keys() {
         assert!(
             master_cert.master_keyring.contains_key(field_name),
-            "Master keyring should contain key for field '{}'",
-            field_name
+            "Master keyring should contain key for field '{field_name}'"
         );
     }
 }
@@ -1107,12 +1106,11 @@ async fn test_master_certificate_decrypt_fields() {
     );
     for (field_name, expected_value) in &plain_fields {
         let actual = decrypted.get(field_name).unwrap_or_else(|| {
-            panic!("Decrypted fields should contain '{}'", field_name);
+            panic!("Decrypted fields should contain '{field_name}'");
         });
         assert_eq!(
             actual, expected_value,
-            "Decrypted value for '{}' should match plaintext",
-            field_name
+            "Decrypted value for '{field_name}' should match plaintext"
         );
     }
 }
@@ -1313,12 +1311,11 @@ async fn test_verifiable_certificate_full_chain() {
     );
     for (field_name, expected_value) in &plain_fields {
         let actual = decrypted.get(field_name).unwrap_or_else(|| {
-            panic!("Decrypted fields should contain '{}'", field_name);
+            panic!("Decrypted fields should contain '{field_name}'");
         });
         assert_eq!(
             actual, expected_value,
-            "Decrypted '{}' should match plaintext",
-            field_name
+            "Decrypted '{field_name}' should match plaintext"
         );
     }
 }
@@ -1890,8 +1887,7 @@ async fn test_self_signed_master_certificate() {
         let plain_value = &plain_fields[field_name];
         assert_ne!(
             encrypted_value, plain_value,
-            "Field '{}' should be encrypted, not plaintext",
-            field_name
+            "Field '{field_name}' should be encrypted, not plaintext"
         );
     }
 
@@ -2291,19 +2287,17 @@ async fn test_ts_style_initial_response_through_mock_transport() {
     // The signature verification will fail (fake sig), but the important thing
     // is that we don't get "InitialResponse missing nonce" error
     match result {
-        Ok(_) => {} // Unlikely with fake sig, but not an error
+        Ok(()) => {} // Unlikely with fake sig, but not an error
         Err(e) => {
             let err_msg = e.to_string();
             assert!(
                 !err_msg.contains("missing nonce"),
-                "Should NOT fail with 'missing nonce' for TS-style response. Got: {}",
-                err_msg
+                "Should NOT fail with 'missing nonce' for TS-style response. Got: {err_msg}"
             );
             // Expected: signature verification failure (since we used a fake sig)
             assert!(
                 err_msg.contains("signature") || err_msg.contains("Signature"),
-                "Expected signature error for fake sig, got: {}",
-                err_msg
+                "Expected signature error for fake sig, got: {err_msg}"
             );
         }
     }
@@ -2328,8 +2322,7 @@ fn test_initial_response_missing_both_nonces_fails_validation() {
     let err_msg = result.unwrap_err().to_string();
     assert!(
         err_msg.contains("nonce or initial_nonce"),
-        "Error should mention both fields, got: {}",
-        err_msg
+        "Error should mention both fields, got: {err_msg}"
     );
 }
 

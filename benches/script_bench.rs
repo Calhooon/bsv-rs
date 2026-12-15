@@ -1,6 +1,6 @@
 //! Benchmarks for script operations, template construction, and transaction serialization.
 //!
-//! Run with: cargo bench --bench script_bench
+//! Run with: cargo bench --bench `script_bench`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: bench code: a failed unwrap is the bench failing
 #![allow(missing_docs)] // #135: criterion_group! generates the bench's public function, which takes no doc
 
@@ -19,18 +19,18 @@ fn bench_script_parsing(c: &mut Criterion) {
     // P2PKH script hex
     let p2pkh_hex = "76a914000000000000000000000000000000000000000088ac";
     group.bench_function("Script::from_hex (P2PKH)", |b| {
-        b.iter(|| Script::from_hex(black_box(p2pkh_hex)))
+        b.iter(|| Script::from_hex(black_box(p2pkh_hex)));
     });
 
     let script = Script::from_hex(p2pkh_hex).unwrap();
     let binary = script.to_binary();
     group.bench_function("Script::from_binary (P2PKH)", |b| {
-        b.iter(|| Script::from_binary(black_box(&binary)))
+        b.iter(|| Script::from_binary(black_box(&binary)));
     });
 
     let asm = script.to_asm();
     group.bench_function("Script::from_asm (P2PKH)", |b| {
-        b.iter(|| Script::from_asm(black_box(&asm)))
+        b.iter(|| Script::from_asm(black_box(&asm)));
     });
 
     // The chunk parse and the truncated-push walk over scripts of many
@@ -45,7 +45,7 @@ fn bench_script_parsing(c: &mut Criterion) {
             || Script::from_binary(&opcodes).unwrap(),
             |script| black_box(script).chunks().len(),
             BatchSize::LargeInput,
-        )
+        );
     });
 
     let mut pushes = Vec::with_capacity(33_000);
@@ -58,11 +58,11 @@ fn bench_script_parsing(c: &mut Criterion) {
             || Script::from_binary(&pushes).unwrap(),
             |script| black_box(script).chunks().len(),
             BatchSize::LargeInput,
-        )
+        );
     });
     let pushed = Script::from_binary(&pushes).unwrap();
     group.bench_function("Script::truncated_push (1,000 pushes of 32 bytes)", |b| {
-        b.iter(|| black_box(&pushed).truncated_push())
+        b.iter(|| black_box(&pushed).truncated_push());
     });
 
     // The length-prefixed pushes: 1,000 pushes of 100 bytes in each of the
@@ -86,7 +86,7 @@ fn bench_script_parsing(c: &mut Criterion) {
                     || Script::from_binary(&prefixed).unwrap(),
                     |script| black_box(script).chunks().len(),
                     BatchSize::LargeInput,
-                )
+                );
             },
         );
         let walked = Script::from_binary(&prefixed).unwrap();
@@ -111,18 +111,18 @@ fn bench_script_detection(c: &mut Criterion) {
     let p2pkh_script = P2PKH::new().lock(&pubkey_hash).unwrap();
 
     group.bench_function("is_p2pkh", |b| {
-        b.iter(|| black_box(p2pkh_script.as_script()).is_p2pkh())
+        b.iter(|| black_box(p2pkh_script.as_script()).is_p2pkh());
     });
 
     let p2pk_script = P2PK::new().lock(&key.public_key().to_compressed()).unwrap();
     group.bench_function("is_p2pk", |b| {
-        b.iter(|| black_box(p2pk_script.as_script()).is_p2pk())
+        b.iter(|| black_box(p2pk_script.as_script()).is_p2pk());
     });
 
     let keys: Vec<_> = (0..3).map(|_| PrivateKey::random().public_key()).collect();
     let multisig_script = Multisig::new(2).lock_from_keys(&keys).unwrap();
     group.bench_function("is_multisig (2-of-3)", |b| {
-        b.iter(|| black_box(multisig_script.as_script()).is_multisig())
+        b.iter(|| black_box(multisig_script.as_script()).is_multisig());
     });
 
     group.finish();
@@ -140,22 +140,22 @@ fn bench_template_lock(c: &mut Criterion) {
     let pubkey = key.public_key().to_compressed();
 
     group.bench_function("P2PKH::lock", |b| {
-        b.iter(|| P2PKH::new().lock(black_box(&pubkey_hash)))
+        b.iter(|| P2PKH::new().lock(black_box(&pubkey_hash)));
     });
 
     group.bench_function("P2PK::lock", |b| {
-        b.iter(|| P2PK::new().lock(black_box(&pubkey)))
+        b.iter(|| P2PK::new().lock(black_box(&pubkey)));
     });
 
     let keys: Vec<_> = (0..3).map(|_| PrivateKey::random().public_key()).collect();
     group.bench_function("Multisig::lock_from_keys (2-of-3)", |b| {
-        b.iter(|| Multisig::new(2).lock_from_keys(black_box(&keys)))
+        b.iter(|| Multisig::new(2).lock_from_keys(black_box(&keys)));
     });
 
     let pubkey_obj = key.public_key();
     let fields = vec![b"BSV20".to_vec(), b"transfer".to_vec(), b"1000".to_vec()];
     group.bench_function("PushDrop::lock (3 fields)", |b| {
-        b.iter(|| PushDrop::new(black_box(pubkey_obj.clone()), black_box(fields.clone())).lock())
+        b.iter(|| PushDrop::new(black_box(pubkey_obj.clone()), black_box(fields.clone())).lock());
     });
 
     group.finish();
@@ -179,7 +179,7 @@ fn bench_template_sign(c: &mut Criterion) {
                 bsv_rs::script::SignOutputs::All,
                 false,
             )
-        })
+        });
     });
 
     group.bench_function("P2PK::sign_with_sighash", |b| {
@@ -190,7 +190,7 @@ fn bench_template_sign(c: &mut Criterion) {
                 bsv_rs::script::SignOutputs::All,
                 false,
             )
-        })
+        });
     });
 
     let keys: Vec<PrivateKey> = (0..2).map(|_| PrivateKey::random()).collect();
@@ -202,7 +202,7 @@ fn bench_template_sign(c: &mut Criterion) {
                 bsv_rs::script::SignOutputs::All,
                 false,
             )
-        })
+        });
     });
 
     group.finish();
@@ -222,25 +222,23 @@ fn bench_script_serialization(c: &mut Criterion) {
     group.bench_function("to_hex (P2PKH)", |b| b.iter(|| black_box(&script).to_hex()));
 
     group.bench_function("to_binary (P2PKH)", |b| {
-        b.iter(|| black_box(&script).to_binary())
+        b.iter(|| black_box(&script).to_binary());
     });
 
     group.bench_function("to_asm (P2PKH)", |b| b.iter(|| black_box(&script).to_asm()));
 
     // Larger script: PushDrop with multiple fields
     let pubkey_obj = key.public_key();
-    let fields: Vec<Vec<u8>> = (0..10)
-        .map(|i| format!("field_{}", i).into_bytes())
-        .collect();
+    let fields: Vec<Vec<u8>> = (0..10).map(|i| format!("field_{i}").into_bytes()).collect();
     let pushdrop = PushDrop::new(pubkey_obj, fields);
     let large_script = pushdrop.lock();
 
     group.bench_function("to_hex (PushDrop 10 fields)", |b| {
-        b.iter(|| black_box(&large_script).to_hex())
+        b.iter(|| black_box(&large_script).to_hex());
     });
 
     group.bench_function("to_binary (PushDrop 10 fields)", |b| {
-        b.iter(|| black_box(&large_script).to_binary())
+        b.iter(|| black_box(&large_script).to_binary());
     });
 
     group.finish();

@@ -38,12 +38,12 @@ fn bench_key_generation(c: &mut Criterion) {
     // Public key derivation
     let private_key = PrivateKey::random();
     group.bench_function("PrivateKey::public_key", |b| {
-        b.iter(|| black_box(&private_key).public_key())
+        b.iter(|| black_box(&private_key).public_key());
     });
 
     let p256_private_key = P256PrivateKey::random();
     group.bench_function("P256PrivateKey::public_key", |b| {
-        b.iter(|| black_box(&p256_private_key).public_key())
+        b.iter(|| black_box(&p256_private_key).public_key());
     });
 
     group.finish();
@@ -61,7 +61,7 @@ fn bench_signing(c: &mut Criterion) {
     let msg_hash = hash::sha256(b"benchmark message for signing");
 
     group.bench_function("PrivateKey::sign (secp256k1)", |b| {
-        b.iter(|| black_box(&key).sign(black_box(&msg_hash)))
+        b.iter(|| black_box(&key).sign(black_box(&msg_hash)));
     });
 
     // P-256 ECDSA signing
@@ -69,13 +69,13 @@ fn bench_signing(c: &mut Criterion) {
     let message = b"benchmark message for signing";
 
     group.bench_function("P256PrivateKey::sign", |b| {
-        b.iter(|| black_box(&p256_key).sign(black_box(message)))
+        b.iter(|| black_box(&p256_key).sign(black_box(message)));
     });
 
     // Pre-hashed P-256 signing
     let msg_hash_p256 = hash::sha256(message);
     group.bench_function("P256PrivateKey::sign_hash", |b| {
-        b.iter(|| black_box(&p256_key).sign_hash(black_box(&msg_hash_p256)))
+        b.iter(|| black_box(&p256_key).sign_hash(black_box(&msg_hash_p256)));
     });
 
     group.finish();
@@ -95,7 +95,7 @@ fn bench_verification(c: &mut Criterion) {
     let sig = key.sign(&msg_hash).unwrap();
 
     group.bench_function("PublicKey::verify (secp256k1)", |b| {
-        b.iter(|| black_box(&pubkey).verify(black_box(&msg_hash), black_box(&sig)))
+        b.iter(|| black_box(&pubkey).verify(black_box(&msg_hash), black_box(&sig)));
     });
 
     // P-256 verification
@@ -105,7 +105,7 @@ fn bench_verification(c: &mut Criterion) {
     let p256_sig = p256_key.sign(message);
 
     group.bench_function("P256PublicKey::verify", |b| {
-        b.iter(|| black_box(&p256_pubkey).verify(black_box(message), black_box(&p256_sig)))
+        b.iter(|| black_box(&p256_pubkey).verify(black_box(message), black_box(&p256_sig)));
     });
 
     group.finish();
@@ -125,23 +125,23 @@ fn bench_key_derivation(c: &mut Criterion) {
 
     // BRC-42 private key derivation
     group.bench_function("PrivateKey::derive_child", |b| {
-        b.iter(|| black_box(&alice).derive_child(black_box(&bob_pub), black_box("invoice-123")))
+        b.iter(|| black_box(&alice).derive_child(black_box(&bob_pub), black_box("invoice-123")));
     });
 
     // BRC-42 public key derivation
     group.bench_function("PublicKey::derive_child", |b| {
-        b.iter(|| black_box(&bob_pub).derive_child(black_box(&alice), black_box("invoice-123")))
+        b.iter(|| black_box(&bob_pub).derive_child(black_box(&alice), black_box("invoice-123")));
     });
 
     // ECDH shared secret
     group.bench_function("PrivateKey::derive_shared_secret", |b| {
-        b.iter(|| black_box(&alice).derive_shared_secret(black_box(&bob_pub)))
+        b.iter(|| black_box(&alice).derive_shared_secret(black_box(&bob_pub)));
     });
 
     // Scalar multiplication on public key
     let scalar = [0x42u8; 32];
     group.bench_function("PublicKey::mul_scalar", |b| {
-        b.iter(|| black_box(&alice_pub).mul_scalar(black_box(&scalar)))
+        b.iter(|| black_box(&alice_pub).mul_scalar(black_box(&scalar)));
     });
 
     group.finish();
@@ -165,14 +165,14 @@ fn bench_symmetric_encryption(c: &mut Criterion) {
         group.throughput(Throughput::Bytes(size as u64));
 
         group.bench_with_input(
-            BenchmarkId::new("encrypt", format!("{} bytes", size)),
+            BenchmarkId::new("encrypt", format!("{size} bytes")),
             &plaintext,
             |b, pt| b.iter(|| black_box(&key).encrypt(black_box(pt))),
         );
 
         let ciphertext = key.encrypt(&plaintext).unwrap();
         group.bench_with_input(
-            BenchmarkId::new("decrypt", format!("{} bytes", size)),
+            BenchmarkId::new("decrypt", format!("{size} bytes")),
             &ciphertext,
             |b, ct| b.iter(|| black_box(&key).decrypt(black_box(ct))),
         );
@@ -193,23 +193,23 @@ fn bench_hashing(c: &mut Criterion) {
     group.throughput(Throughput::Bytes(1024));
 
     group.bench_function("sha256 (1KB)", |b| {
-        b.iter(|| hash::sha256(black_box(&data)))
+        b.iter(|| hash::sha256(black_box(&data)));
     });
 
     group.bench_function("sha512 (1KB)", |b| {
-        b.iter(|| hash::sha512(black_box(&data)))
+        b.iter(|| hash::sha512(black_box(&data)));
     });
 
     group.bench_function("sha256d (1KB)", |b| {
-        b.iter(|| hash::sha256d(black_box(&data)))
+        b.iter(|| hash::sha256d(black_box(&data)));
     });
 
     group.bench_function("hash160 (1KB)", |b| {
-        b.iter(|| hash::hash160(black_box(&data)))
+        b.iter(|| hash::hash160(black_box(&data)));
     });
 
     group.bench_function("ripemd160 (1KB)", |b| {
-        b.iter(|| hash::ripemd160(black_box(&data)))
+        b.iter(|| hash::ripemd160(black_box(&data)));
     });
 
     group.bench_function("sha1 (1KB)", |b| b.iter(|| hash::sha1(black_box(&data))));
@@ -217,11 +217,11 @@ fn bench_hashing(c: &mut Criterion) {
     // HMAC benchmarks
     let hmac_key = b"secret key for hmac benchmarking";
     group.bench_function("sha256_hmac (1KB)", |b| {
-        b.iter(|| hash::sha256_hmac(black_box(hmac_key), black_box(&data)))
+        b.iter(|| hash::sha256_hmac(black_box(hmac_key), black_box(&data)));
     });
 
     group.bench_function("sha512_hmac (1KB)", |b| {
-        b.iter(|| hash::sha512_hmac(black_box(hmac_key), black_box(&data)))
+        b.iter(|| hash::sha512_hmac(black_box(hmac_key), black_box(&data)));
     });
 
     group.finish();
@@ -247,17 +247,17 @@ fn bench_encoding(c: &mut Criterion) {
 
     let hex_str = to_hex(&data);
     group.bench_function("from_hex (1KB)", |b| {
-        b.iter(|| from_hex(black_box(&hex_str)))
+        b.iter(|| from_hex(black_box(&hex_str)));
     });
 
     // Base58 encoding
     group.bench_function("to_base58 (1KB)", |b| {
-        b.iter(|| to_base58(black_box(&data)))
+        b.iter(|| to_base58(black_box(&data)));
     });
 
     let b58_str = to_base58(&data);
     group.bench_function("from_base58 (1KB)", |b| {
-        b.iter(|| bsv_rs::primitives::from_base58(black_box(&b58_str)))
+        b.iter(|| bsv_rs::primitives::from_base58(black_box(&b58_str)));
     });
 
     group.finish();
@@ -286,7 +286,7 @@ fn bench_schnorr(c: &mut Criterion) {
                 black_box(&bob.public_key()),
                 black_box(&shared),
             )
-        })
+        });
     });
 
     // Proof verification
@@ -301,7 +301,7 @@ fn bench_schnorr(c: &mut Criterion) {
                 black_box(&shared),
                 black_box(&proof),
             )
-        })
+        });
     });
 
     group.finish();
@@ -320,11 +320,11 @@ fn bench_shamir(c: &mut Criterion) {
 
     // Split key into shares
     group.bench_function("split_private_key (3 of 5)", |b| {
-        b.iter(|| split_private_key(black_box(&key), 3, 5))
+        b.iter(|| split_private_key(black_box(&key), 3, 5));
     });
 
     group.bench_function("split_private_key (5 of 10)", |b| {
-        b.iter(|| split_private_key(black_box(&key), 5, 10))
+        b.iter(|| split_private_key(black_box(&key), 5, 10));
     });
 
     // Recovery: the shares are split from the fixed key with fixed draws, so
@@ -340,7 +340,7 @@ fn bench_shamir(c: &mut Criterion) {
         b.iter(|| {
             let subset = KeyShares::new(shares.points[0..3].to_vec(), 3, shares.integrity.clone());
             black_box(subset.recover_private_key())
-        })
+        });
     });
 
     // Recovery at other sizes (#880): one modular inverse for the set
@@ -373,12 +373,12 @@ fn bench_shamir(c: &mut Criterion) {
 
     // Backup format conversion
     group.bench_function("to_backup_format", |b| {
-        b.iter(|| black_box(&shares).to_backup_format())
+        b.iter(|| black_box(&shares).to_backup_format());
     });
 
     let backup = shares.to_backup_format().unwrap();
     group.bench_function("from_backup_format", |b| {
-        b.iter(|| KeyShares::from_backup_format(black_box(&backup)))
+        b.iter(|| KeyShares::from_backup_format(black_box(&backup)));
     });
 
     group.finish();
@@ -474,7 +474,7 @@ fn bench_sighash(c: &mut Criterion) {
     };
 
     group.bench_function("compute_sighash (5 inputs, 5 outputs)", |b| {
-        b.iter(|| compute_sighash(black_box(&params)))
+        b.iter(|| compute_sighash(black_box(&params)));
     });
 
     // ------------------------------------------------------------------
@@ -519,7 +519,7 @@ fn bench_sighash(c: &mut Criterion) {
                     scope,
                 })));
             }
-        })
+        });
     });
 
     group.bench_function("sighash x50 inputs, SighashCache (midstates once)", |b| {
@@ -532,7 +532,7 @@ fn bench_sighash(c: &mut Criterion) {
                         .unwrap(),
                 );
             }
-        })
+        });
     });
 
     // The exact naive-composition shape the kill-test measured 9.4× against:
@@ -575,7 +575,7 @@ fn bench_sighash(c: &mut Criterion) {
                         .unwrap(),
                     );
                 }
-            })
+            });
         },
     );
 
@@ -594,22 +594,22 @@ fn bench_wif_address(c: &mut Criterion) {
 
     // WIF encoding/decoding
     group.bench_function("PrivateKey::to_wif", |b| {
-        b.iter(|| black_box(&key).to_wif())
+        b.iter(|| black_box(&key).to_wif());
     });
 
     let wif = key.to_wif();
     group.bench_function("PrivateKey::from_wif", |b| {
-        b.iter(|| PrivateKey::from_wif(black_box(&wif)))
+        b.iter(|| PrivateKey::from_wif(black_box(&wif)));
     });
 
     // Address generation
     group.bench_function("PublicKey::to_address", |b| {
-        b.iter(|| black_box(&pub_key).to_address())
+        b.iter(|| black_box(&pub_key).to_address());
     });
 
     // Hash160 (used in address generation)
     group.bench_function("PublicKey::hash160", |b| {
-        b.iter(|| black_box(&pub_key).hash160())
+        b.iter(|| black_box(&pub_key).hash160());
     });
 
     group.finish();

@@ -474,7 +474,7 @@ fn a_released_child_is_folded_one_per_step_under_the_callers_budget() {
                 if pauses.is_multiple_of(100) {
                     let cursor = reader.cursor();
                     assert_eq!(cursor.input_reached(), Some(1));
-                    assert!(cursor.offset() as usize == bytes.len());
+                    assert_eq!(cursor.offset() as usize, bytes.len());
                     let decoded = Cursor::from_binary(&cursor.to_binary()).unwrap();
                     assert_eq!(decoded, cursor);
                     let rest = &bytes[decoded.offset() as usize..];
@@ -491,7 +491,7 @@ fn a_released_child_is_folded_one_per_step_under_the_callers_budget() {
 /// verdict of the whole. This version writes one magic, BSC6, whether or not a
 /// child is held (the held set rides an explicit presence byte); the BSC3 and
 /// BSC4 an earlier version wrote are kept as read pins in
-/// tests/beef_stream_cursor_tip.rs.
+/// `tests/beef_stream_cursor_tip.rs`.
 #[test]
 fn a_cursor_carries_the_held_children_and_resumes() {
     let n = 20;

@@ -92,15 +92,14 @@ fn test_brc42_private_derivation_vectors() {
 
     for (i, v) in vectors.iter().enumerate() {
         let sender_pub = PublicKey::from_hex(&v.sender_public_key)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to parse sender public key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse sender public key: {e}"));
 
-        let recipient_priv = PrivateKey::from_hex(&v.recipient_private_key).unwrap_or_else(|e| {
-            panic!("Vector {}: Failed to parse recipient private key: {}", i, e)
-        });
+        let recipient_priv = PrivateKey::from_hex(&v.recipient_private_key)
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse recipient private key: {e}"));
 
         let derived = recipient_priv
             .derive_child(&sender_pub, &v.invoice_number)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to derive child key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to derive child key: {e}"));
 
         assert_eq!(
             derived.to_hex(),
@@ -118,15 +117,14 @@ fn test_brc42_public_derivation_vectors() {
 
     for (i, v) in vectors.iter().enumerate() {
         let sender_priv = PrivateKey::from_hex(&v.sender_private_key)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to parse sender private key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse sender private key: {e}"));
 
-        let recipient_pub = PublicKey::from_hex(&v.recipient_public_key).unwrap_or_else(|e| {
-            panic!("Vector {}: Failed to parse recipient public key: {}", i, e)
-        });
+        let recipient_pub = PublicKey::from_hex(&v.recipient_public_key)
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse recipient public key: {e}"));
 
         let derived = recipient_pub
             .derive_child(&sender_priv, &v.invoice_number)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to derive child key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to derive child key: {e}"));
 
         assert_eq!(
             derived.to_hex(),
@@ -148,20 +146,20 @@ fn test_symmetric_key_cross_sdk_vectors() {
 
     for (i, v) in vectors.iter().enumerate() {
         // Key is Base64 encoded
-        let key_bytes = from_base64(&v.key)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to decode key: {}", i, e));
+        let key_bytes =
+            from_base64(&v.key).unwrap_or_else(|e| panic!("Vector {i}: Failed to decode key: {e}"));
 
         let key = SymmetricKey::from_bytes(&key_bytes)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to create symmetric key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to create symmetric key: {e}"));
 
         // Ciphertext is Base64 encoded
         let ciphertext = from_base64(&v.ciphertext)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to decode ciphertext: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to decode ciphertext: {e}"));
 
         // Decrypt
         let decrypted = key
             .decrypt(&ciphertext)
-            .unwrap_or_else(|e| panic!("Vector {}: Decryption failed: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Decryption failed: {e}"));
 
         // Plaintext is stored as raw UTF-8 string (not base64 encoded)
         // Note: Some plaintexts happen to BE base64 strings (random bytes for testing)
@@ -169,8 +167,7 @@ fn test_symmetric_key_cross_sdk_vectors() {
 
         assert_eq!(
             decrypted, expected_plaintext,
-            "Symmetric key decryption failed for vector {}",
-            i
+            "Symmetric key decryption failed for vector {i}"
         );
     }
 }
@@ -205,15 +202,14 @@ fn test_31_byte_key_go_ciphertext_compatibility() {
 
     for (i, ct_hex) in test_ciphertexts.iter().enumerate() {
         let ciphertext = from_hex(ct_hex).unwrap();
-        let decrypted = sym_key.decrypt(&ciphertext).unwrap_or_else(|e| {
-            panic!("31-byte key Go ciphertext {}: decryption failed: {}", i, e)
-        });
+        let decrypted = sym_key
+            .decrypt(&ciphertext)
+            .unwrap_or_else(|e| panic!("31-byte key Go ciphertext {i}: decryption failed: {e}"));
 
         let decrypted_str = String::from_utf8(decrypted).unwrap();
         assert_eq!(
             decrypted_str, expected_plaintext,
-            "31-byte key Go ciphertext {} decryption mismatch",
-            i
+            "31-byte key Go ciphertext {i} decryption mismatch"
         );
     }
 }
@@ -243,15 +239,14 @@ fn test_32_byte_key_go_ciphertext_compatibility() {
 
     for (i, ct_hex) in test_ciphertexts.iter().enumerate() {
         let ciphertext = from_hex(ct_hex).unwrap();
-        let decrypted = sym_key.decrypt(&ciphertext).unwrap_or_else(|e| {
-            panic!("32-byte key Go ciphertext {}: decryption failed: {}", i, e)
-        });
+        let decrypted = sym_key
+            .decrypt(&ciphertext)
+            .unwrap_or_else(|e| panic!("32-byte key Go ciphertext {i}: decryption failed: {e}"));
 
         let decrypted_str = String::from_utf8(decrypted).unwrap();
         assert_eq!(
             decrypted_str, expected_plaintext,
-            "32-byte key Go ciphertext {} decryption mismatch",
-            i
+            "32-byte key Go ciphertext {i} decryption mismatch"
         );
     }
 }
@@ -346,18 +341,17 @@ fn test_wif_compatibility_vectors() {
 
     for (wif, expected_hex, is_compressed) in test_cases {
         let key = PrivateKey::from_wif(wif)
-            .unwrap_or_else(|e| panic!("Failed to parse WIF '{}': {}", wif, e));
+            .unwrap_or_else(|e| panic!("Failed to parse WIF '{wif}': {e}"));
 
         assert_eq!(
             key.to_hex(),
             expected_hex,
-            "WIF '{}' produced wrong private key",
-            wif
+            "WIF '{wif}' produced wrong private key"
         );
 
         // For compressed WIFs, roundtrip should work
         if is_compressed {
-            assert_eq!(key.to_wif(), wif, "WIF roundtrip failed for '{}'", wif);
+            assert_eq!(key.to_wif(), wif, "WIF roundtrip failed for '{wif}'");
         }
     }
 }
@@ -387,8 +381,7 @@ fn test_public_key_compatibility_vectors() {
         assert_eq!(
             pub_key.to_hex(),
             expected_pub_hex,
-            "Public key mismatch for private key {}",
-            priv_hex
+            "Public key mismatch for private key {priv_hex}"
         );
     }
 }
@@ -410,8 +403,7 @@ fn test_address_compatibility_vectors() {
 
         assert_eq!(
             address, expected_address,
-            "Address mismatch for public key {}",
-            pub_hex
+            "Address mismatch for public key {pub_hex}"
         );
     }
 }
@@ -461,8 +453,7 @@ fn test_symmetric_encryption_unicode() {
         assert_eq!(
             String::from_utf8(decrypted).unwrap(),
             plaintext,
-            "Unicode roundtrip failed for: {}",
-            plaintext
+            "Unicode roundtrip failed for: {plaintext}"
         );
     }
 }
@@ -479,7 +470,7 @@ fn test_empty_message_encryption() {
     let ciphertext = key.encrypt(plaintext).unwrap();
     let decrypted = key.decrypt(&ciphertext).unwrap();
 
-    assert!(decrypted.is_empty());
+    assert_eq!(decrypted, [] as [u8; 0]);
 }
 
 #[test]

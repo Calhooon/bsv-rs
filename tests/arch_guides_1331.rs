@@ -686,7 +686,10 @@ fn none() -> BTreeSet<String> {
 #[test]
 fn a_guide_in_the_rules_form_past_its_ceiling_fails_and_its_row_is_not_read_1330() {
     let cut = names(&["src/a/CLAUDE.md"]);
-    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING)]), &cut, &[]).is_empty());
+    assert_eq!(
+        ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING)]), &cut, &[]),
+        [] as [std::string::String; 0]
+    );
     let over = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING + 1)]), &cut, &[]);
     assert_eq!(over.len(), 1, "{over:?}");
     assert!(
@@ -698,7 +701,10 @@ fn a_guide_in_the_rules_form_past_its_ceiling_fails_and_its_row_is_not_read_1330
     let lifted = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 7_000)]), &cut, &row);
     assert_eq!(lifted.len(), 1, "{lifted:?}");
     assert!(lifted[0].contains("over its ceiling of 6144"), "{lifted:?}");
-    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &cut, &row).is_empty());
+    assert_eq!(
+        ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &cut, &row),
+        [] as [std::string::String; 0]
+    );
     // the same row of a guide in the older form is still read
     let older = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &none(), &row);
     assert!(older[0].contains("remove the row"), "{older:?}");
@@ -707,7 +713,10 @@ fn a_guide_in_the_rules_form_past_its_ceiling_fails_and_its_row_is_not_read_1330
 #[test]
 fn the_root_guide_past_its_ceiling_fails_1330() {
     let root = |n| sizes(&[(ROOT_GUIDE, n)]);
-    assert!(ceiling_faults(&root(ROOT_CEILING), &none(), &[]).is_empty());
+    assert_eq!(
+        ceiling_faults(&root(ROOT_CEILING), &none(), &[]),
+        [] as [std::string::String; 0]
+    );
     let over = ceiling_faults(&root(ROOT_CEILING + 1), &none(), &[]);
     assert_eq!(over.len(), 1, "{over:?}");
     assert!(
@@ -766,9 +775,15 @@ fn a_guide_past_its_ceiling_fails_naming_it_1331() {
     );
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(faults[0].starts_with("src/a/CLAUDE.md: "), "{faults:?}");
-    assert!(ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING)]), &none(), &[]).is_empty());
+    assert_eq!(
+        ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING)]), &none(), &[]),
+        [] as [std::string::String; 0]
+    );
     let row = [("big/CLAUDE.md", 100_000, "a reason")];
-    assert!(ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_000)]), &none(), &row).is_empty());
+    assert_eq!(
+        ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_000)]), &none(), &row),
+        [] as [std::string::String; 0]
+    );
     let over = ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_001)]), &none(), &row);
     assert!(over[0].contains("over its ceiling of 100000"), "{over:?}");
 }
@@ -952,7 +967,10 @@ fn a_guide_under_the_root_alone_out_of_the_reading_order_fails_1331() {
         "fuzz/fuzz_targets/CLAUDE.md",
     ]);
     // a deeper guide is named by no other and is no fault
-    assert!(naming_faults(&guides, &reading).is_empty());
+    assert_eq!(
+        naming_faults(&guides, &reading),
+        [] as [std::string::String; 0]
+    );
     let short = files(&["CLAUDE.md", "src/CLAUDE.md"]);
     assert_eq!(
         naming_faults(&guides, &short),

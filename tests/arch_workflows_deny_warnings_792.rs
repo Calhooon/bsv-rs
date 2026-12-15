@@ -210,7 +210,7 @@ fn every_workflow_that_runs_cargo_denies_warnings_as_ci_does_792() {
     assert_eq!(read, all.len(), "a workflow with no jobs was read as none");
     assert!(read >= 16, "only {read} workflows read");
     for (_, _, reason) in ALLOWED {
-        assert!(!reason.trim().is_empty());
+        assert_ne!(reason.trim(), "");
     }
 }
 

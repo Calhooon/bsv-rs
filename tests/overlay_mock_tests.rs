@@ -1,6 +1,6 @@
 //! Overlay module mock facilitator tests.
 //!
-//! Tests the LookupResolver and TopicBroadcaster with mock facilitators
+//! Tests the `LookupResolver` and `TopicBroadcaster` with mock facilitators
 //! to verify overlay logic without network access.
 
 #![cfg(feature = "full")]
@@ -65,8 +65,7 @@ impl OverlayLookupFacilitator for MockLookupFacilitator {
 
         if self.should_fail {
             return Err(Error::OverlayError(format!(
-                "Mock lookup failure for {}",
-                url
+                "Mock lookup failure for {url}"
             )));
         }
 
@@ -125,8 +124,7 @@ impl OverlayBroadcastFacilitator for MockBroadcastFacilitator {
 
         if self.should_fail {
             return Err(Error::OverlayError(format!(
-                "Mock broadcast failure for {}",
-                url
+                "Mock broadcast failure for {url}"
             )));
         }
 
@@ -298,7 +296,7 @@ async fn test_lookup_resolver_with_mock() {
     let question = LookupQuestion::new("ls_test_service", serde_json::json!({"query": "abc"}));
     let result = resolver.query(&question, None).await;
 
-    assert!(result.is_ok(), "Query should succeed: {:?}", result);
+    assert!(result.is_ok(), "Query should succeed: {result:?}");
     let answer = result.unwrap();
 
     // Since #815 the resolver answers the merged output list, as the
@@ -460,8 +458,7 @@ async fn test_topic_broadcaster_with_mock_local() {
             // If BEEF serialization fails, that's expected for an empty tx
             assert!(
                 failure.code == "ERR_BEEF_SERIALIZATION" || failure.description.contains("BEEF"),
-                "Expected BEEF error, got: {:?}",
-                failure
+                "Expected BEEF error, got: {failure:?}"
             );
         }
     }

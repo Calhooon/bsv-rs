@@ -50,7 +50,7 @@ const FLOW_01013: Entry = Entry {
 };
 
 /// `corpus/flow/flow.jsonl` `flow-01059` (`flags/v1/sigpushonly/reserved-in-unlock`,
-/// "OP_RESERVED in the unlocking script passes IsPushOnly and fails when
+/// "`OP_RESERVED` in the unlocking script passes `IsPushOnly` and fails when
 /// executed"): scriptSig `5150`; invalid, `SCRIPT_ERR_BAD_OPCODE`.
 const FLOW_01059: Entry = Entry {
     id: "flow-01059",
@@ -143,7 +143,7 @@ fn instruction_count_is_the_get_op_split_flow_01013_seed_000013() {
 /// `into_script` and `From<Script>` keep the scriptSig's bytes, which
 /// `verifyScript` evaluates as given (`lean/BsvScript/Machine.lean:495-509`):
 /// flow-01059's `5150` round-tripped through `Script` still executes
-/// OP_RESERVED and is refused as recorded. Kills `into_script ->
+/// `OP_RESERVED` and is refused as recorded. Kills `into_script ->
 /// Default::default()` and `From<Script>::from -> Default::default()`: an
 /// empty scriptSig under the `51` lock is valid.
 #[test]

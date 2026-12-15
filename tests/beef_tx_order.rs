@@ -63,19 +63,20 @@ fn absent_source(salt: u8) -> String {
 fn root(proven: bool, salt: u8) -> Transaction {
     let mut t = Transaction::new();
     t.set_version(1);
-    t.set_lock_time(salt as u32);
-    let mut input = TransactionInput::new(absent_source(salt).parse().unwrap(), (salt % 4) as u32);
+    t.set_lock_time(u32::from(salt));
+    let mut input =
+        TransactionInput::new(absent_source(salt).parse().unwrap(), u32::from(salt % 4));
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     t.inputs_mut().push(input);
     t.outputs_mut().push(TransactionOutput::new(
-        1000 + salt as u64,
+        1000 + u64::from(salt),
         LockingScript::from_binary(&[0x51]).unwrap(),
     ));
     if proven {
         let id = t.id();
         t.merkle_path = Some(
             MerklePath::new(
-                800_000 + salt as u32,
+                800_000 + u32::from(salt),
                 vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
@@ -198,7 +199,11 @@ fn merge_in_collected_order(beef: &mut Beef, entries: &[Transaction]) {
     for tx in entries {
         beef.merge_transaction(tx.clone());
     }
-    let held: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+    let held: Vec<String> = beef
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     let given: Vec<String> = entries.iter().map(Transaction::id).collect();
     assert_eq!(held, given, "the entries are held in the order given");
 }
@@ -513,7 +518,7 @@ fn generated_root(r: &mut R, mode: u32) -> Transaction {
     let mut input = TransactionInput::new(txid.parse().unwrap(), r.b(4) as u32);
     input.unlocking_script = Some(UnlockingScript::from_binary(&generated_script(r)).unwrap());
     t.inputs_mut().push(input);
-    for _ in 0..1 + r.b(3) {
+    for _ in 0..=r.b(3) {
         t.outputs_mut().push(generated_output(r));
     }
     if mode == 1 && r.b(2) == 0 {
@@ -549,11 +554,11 @@ fn generated_link(r: &mut R, src: &Transaction) -> TransactionInput {
 /// A generated mid of the sweep's population: one to three roots, outputs.
 fn generated_mid(r: &mut R, mode: u32) -> Transaction {
     let mut t = Transaction::new();
-    for _ in 0..1 + r.b(2) {
+    for _ in 0..=r.b(2) {
         let s = generated_root(r, mode);
         t.inputs_mut().push(generated_link(r, &s));
     }
-    for _ in 0..1 + r.b(3) {
+    for _ in 0..=r.b(3) {
         t.outputs_mut().push(generated_output(r));
     }
     t
@@ -565,11 +570,11 @@ fn generated_subject(r: &mut R, mode: u32) -> Transaction {
     let mut c = Transaction::new();
     c.set_version(1 + r.b(2) as u32);
     c.set_lock_time(r.b(500_000) as u32);
-    for _ in 0..1 + r.b(3) {
+    for _ in 0..=r.b(3) {
         let m = generated_mid(r, mode);
         c.inputs_mut().push(generated_link(r, &m));
     }
-    for _ in 0..1 + r.b(3) {
+    for _ in 0..=r.b(3) {
         c.outputs_mut().push(generated_output(r));
     }
     c
@@ -587,7 +592,7 @@ fn generated_tree(r: &mut R, i: u64) -> Transaction {
     );
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     root.inputs_mut().push(input);
-    for o in 0..1 + r.b(3) as usize {
+    for o in 0..=(r.b(3) as usize) {
         root.outputs_mut().push(TransactionOutput::new(
             1000 + o as u64,
             LockingScript::from_binary(&[0x51]).unwrap(),
@@ -607,13 +612,13 @@ fn generated_tree(r: &mut R, i: u64) -> Transaction {
     let mut pool: Vec<(usize, u32)> = (0..nodes[0].outputs().len())
         .map(|o| (0, o as u32))
         .collect();
-    for _ in 0..1 + r.b(4) {
+    for _ in 0..=r.b(4) {
         let mut mid = Transaction::new();
-        for _ in 0..1 + r.b(2) {
+        for _ in 0..=r.b(2) {
             let (ni, oi) = pool[r.b(pool.len() as u64) as usize];
             mid.inputs_mut().push(link(&nodes[ni], oi));
         }
-        for o in 0..1 + r.b(3) as usize {
+        for o in 0..=(r.b(3) as usize) {
             mid.outputs_mut().push(TransactionOutput::new(
                 500 + o as u64,
                 LockingScript::from_binary(&[0x51]).unwrap(),
@@ -626,11 +631,11 @@ fn generated_tree(r: &mut R, i: u64) -> Transaction {
     let mut subject = Transaction::new();
     subject.set_version(1 + r.b(2) as u32);
     subject.set_lock_time(r.b(500_000) as u32);
-    for _ in 0..1 + r.b(3) {
+    for _ in 0..=r.b(3) {
         let (ni, oi) = pool[r.b(pool.len() as u64) as usize];
         subject.inputs_mut().push(link(&nodes[ni], oi));
     }
-    for o in 0..1 + r.b(3) as usize {
+    for o in 0..=(r.b(3) as usize) {
         subject.outputs_mut().push(TransactionOutput::new(
             250 + o as u64,
             LockingScript::from_binary(&[0x51]).unwrap(),
@@ -687,13 +692,13 @@ fn one_graph_holds_the_invariant(tx: &Transaction, corpus: &mut Corpus) {
     );
     let held = tx.to_beef(true).unwrap();
     let sorted = sorted_bytes(&held);
-    if sorted != held {
+    if sorted == held {
+        corpus.stable += 1;
+    } else {
         corpus.divergent += 1;
         if Transaction::from_beef(&sorted, None).unwrap().id() != id {
             corpus.misordered += 1;
         }
-    } else {
-        corpus.stable += 1;
     }
 }
 
@@ -868,7 +873,11 @@ fn beef_level_atomic_order(subject: &Transaction) -> Vec<String> {
     merge_in_collected_order(&mut beef, &entries);
     let atomic = beef.to_binary_atomic(subject.txid()).unwrap();
     let closure = Beef::from_binary(&atomic).unwrap();
-    closure.txs().iter().map(|t| t.id()).collect()
+    closure
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect()
 }
 
 /// The transaction door's atomic order on one graph, checked: its closure is
@@ -882,7 +891,7 @@ fn atomic_door_order_holds(name: &str, tx: &Transaction) -> bool {
         .unwrap()
         .txs()
         .iter()
-        .map(|t| t.id())
+        .map(bsv_rs::transaction::BeefTx::id)
         .collect();
     let mut expected: Vec<String> = beef_level_atomic_order(tx)
         .into_iter()
@@ -895,7 +904,7 @@ fn atomic_door_order_holds(name: &str, tx: &Transaction) -> bool {
     );
     let collected: Vec<String> = ancestry(tx)
         .iter()
-        .map(|t| t.id())
+        .map(bsv_rs::Transaction::id)
         .filter(|t| written.contains(t))
         .collect();
     collected != written

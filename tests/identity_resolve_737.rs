@@ -259,21 +259,18 @@ fn shape(name: &str) -> (Vec<(Vec<u8>, u32)>, Answer, Value) {
 /// The certificates `parseResults` admitted on the shape (the count and
 /// serial numbers), or its refusal, as recorded.
 fn recorded_admitted(case: &Value) -> Admitted {
-    match case["outcome"].as_str().unwrap().strip_prefix("refused: ") {
-        Some(words) => {
-            assert!(case["certificates"].is_null() && case["serial_numbers"].is_null());
-            Err(format!("identity error: {words}"))
-        }
-        None => {
-            let serials: Vec<String> = case["serial_numbers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|s| s.as_str().unwrap().to_string())
-                .collect();
-            assert_eq!(case["certificates"], serials.len());
-            Ok(serials)
-        }
+    if let Some(words) = case["outcome"].as_str().unwrap().strip_prefix("refused: ") {
+        assert!(case["certificates"].is_null() && case["serial_numbers"].is_null());
+        Err(format!("identity error: {words}"))
+    } else {
+        let serials: Vec<String> = case["serial_numbers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(case["certificates"], serials.len());
+        Ok(serials)
     }
 }
 

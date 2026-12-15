@@ -110,7 +110,9 @@ static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Waits for the profiler. A test that failed while holding it poisons the
 /// lock; the next test still runs alone, so its own result stands.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
-    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+    PROFILER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The bytes `f` allocates past what was held before it, at their peak:

@@ -1,7 +1,7 @@
-//! KVStore module integration tests.
+//! `KVStore` module integration tests.
 //!
-//! Tests for the key-value store module including LocalKVStore, GlobalKVStore,
-//! KVStoreConfig, and KVStoreInterpreter. Tests use mock wallets to verify
+//! Tests for the key-value store module including `LocalKVStore`, `GlobalKVStore`,
+//! `KVStoreConfig`, and `KVStoreInterpreter`. Tests use mock wallets to verify
 //! the store operations without requiring a live wallet backend.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 #![cfg(feature = "kvstore")]
@@ -52,32 +52,32 @@ struct MockOutput {
     basket: String,
     /// Tags for this output.
     tags: Vec<String>,
-    /// The mock transaction ID (unique per create_action call).
+    /// The mock transaction ID (unique per `create_action` call).
     txid: bsv_rs::transaction::Txid,
     /// The output index.
     vout: u32,
 }
 
-/// A comprehensive mock wallet for testing KVStore operations.
+/// A comprehensive mock wallet for testing `KVStore` operations.
 /// Provides configurable behavior for success and error cases.
-/// Enhanced to store outputs created by create_action and return
-/// them from list_outputs, enabling set/get roundtrip testing.
+/// Enhanced to store outputs created by `create_action` and return
+/// them from `list_outputs`, enabling set/get roundtrip testing.
 struct MockWallet {
-    /// If true, list_outputs returns an error.
+    /// If true, `list_outputs` returns an error.
     list_outputs_error: AtomicBool,
-    /// If true, create_action returns an error.
+    /// If true, `create_action` returns an error.
     create_action_error: AtomicBool,
     /// Valid public key for testing.
     public_key_hex: String,
     /// The underlying private key (kept for potential future use).
     #[allow(dead_code)]
     private_key: PrivateKey,
-    /// Counter for create_action calls (also used to generate unique txids).
+    /// Counter for `create_action` calls (also used to generate unique txids).
     create_action_count: AtomicU32,
-    /// Counter for list_outputs calls.
+    /// Counter for `list_outputs` calls.
     #[allow(dead_code)]
     list_outputs_count: AtomicU32,
-    /// Stored outputs from create_action calls.
+    /// Stored outputs from `create_action` calls.
     outputs: Arc<Mutex<Vec<MockOutput>>>,
     sign_action_count: Arc<AtomicU32>,
     actions: mock_actions::Actions,
@@ -527,7 +527,7 @@ fn create_signed_token(
     PushDrop::new(lock, fields).lock()
 }
 
-/// Creates a test PushDrop token script for KVStore.
+/// Creates a test PushDrop token script for `KVStore`.
 fn create_test_token(
     protocol_id: &str,
     key: &str,
@@ -631,7 +631,7 @@ fn test_kvstore_entry_creation() {
     assert_eq!(entry.value, "my_value");
     assert_eq!(entry.controller, "02abc123");
     assert_eq!(entry.protocol_id, "kvstore");
-    assert!(entry.tags.is_empty());
+    assert_eq!(entry.tags, [] as [std::string::String; 0]);
     assert!(entry.token.is_none());
     assert!(entry.history.is_none());
 }
@@ -952,7 +952,7 @@ fn test_interpreter_extract_basic_token() {
     assert_eq!(entry.key, "my_key");
     assert_eq!(entry.value, "my_value");
     assert_eq!(entry.protocol_id, "[1,\"kvstore\"]");
-    assert!(entry.tags.is_empty());
+    assert_eq!(entry.tags, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -1230,7 +1230,7 @@ fn test_local_kvstore_new_custom_config() {
 
     let store = LocalKVStore::new(wallet, config).unwrap();
     // Store was created successfully with custom config
-    assert!(format!("{:?}", store).contains("LocalKVStore"));
+    assert!(format!("{store:?}").contains("LocalKVStore"));
 }
 
 // =============================================================================
@@ -1383,7 +1383,7 @@ async fn test_local_kvstore_remove_not_found_returns_empty() {
 
     let result = store.remove("nonexistent", None).await;
     assert!(result.is_ok());
-    assert!(result.unwrap().is_empty());
+    assert_eq!(result.unwrap(), [] as [bsv_rs::Txid; 0]);
 }
 
 #[tokio::test]
@@ -1431,7 +1431,7 @@ async fn test_local_kvstore_keys_empty() {
 
     let result = store.keys().await;
     assert!(result.is_ok());
-    assert!(result.unwrap().is_empty());
+    assert_eq!(result.unwrap(), [] as [std::string::String; 0]);
 }
 
 #[tokio::test]
@@ -1550,22 +1550,22 @@ fn test_pushdrop_field_order_matches_spec() {
 #[test]
 fn test_kvstore_error_types() {
     let empty_context = Error::KvStoreEmptyContext;
-    assert!(format!("{}", empty_context).contains("empty"));
+    assert!(format!("{empty_context}").contains("empty"));
 
     let invalid_key = Error::KvStoreInvalidKey;
-    assert!(format!("{}", invalid_key).contains("key"));
+    assert!(format!("{invalid_key}").contains("key"));
 
     let invalid_value = Error::KvStoreInvalidValue;
-    assert!(format!("{}", invalid_value).contains("value"));
+    assert!(format!("{invalid_value}").contains("value"));
 
     let key_not_found = Error::KvStoreKeyNotFound("test_key".to_string());
-    assert!(format!("{}", key_not_found).contains("test_key"));
+    assert!(format!("{key_not_found}").contains("test_key"));
 
     let general_error = Error::KvStoreError("custom error".to_string());
-    assert!(format!("{}", general_error).contains("custom error"));
+    assert!(format!("{general_error}").contains("custom error"));
 
     let corrupted = Error::KvStoreCorruptedState("bad state".to_string());
-    assert!(format!("{}", corrupted).contains("bad state"));
+    assert!(format!("{corrupted}").contains("bad state"));
 }
 
 // =============================================================================
@@ -1612,13 +1612,13 @@ fn test_kvstore_token_with_large_values() {
 #[test]
 fn test_kvstore_config_empty_topics() {
     let config = KVStoreConfig::new().with_topics(vec![]);
-    assert!(config.topics.is_empty());
+    assert_eq!(config.topics, [] as [std::string::String; 0]);
 }
 
 #[test]
 fn test_kvstore_entry_empty_tags() {
     let entry = KVStoreEntry::new("key", "value", "ctrl", "proto").with_tags(vec![]);
-    assert!(entry.tags.is_empty());
+    assert_eq!(entry.tags, [] as [std::string::String; 0]);
 }
 
 // =============================================================================
@@ -1633,12 +1633,12 @@ async fn test_local_batch_set_and_get() {
     // Batch set multiple values (each calls set() under the hood)
     let entries = vec![("key1", "value1"), ("key2", "value2"), ("key3", "value3")];
     let result = store.batch_set(&entries).await;
-    assert!(result.is_ok(), "batch_set should succeed: {:?}", result);
+    assert!(result.is_ok(), "batch_set should succeed: {result:?}");
 
     // Batch get them back - with enhanced MockWallet, values should be found
     let keys = vec!["key1", "key2", "key3"];
     let result = store.batch_get(&keys).await;
-    assert!(result.is_ok(), "batch_get should succeed: {:?}", result);
+    assert!(result.is_ok(), "batch_get should succeed: {result:?}");
 
     let values = result.unwrap();
     assert_eq!(values.len(), 3);
@@ -1659,7 +1659,7 @@ async fn test_local_batch_remove() {
 
     let keys = vec!["key1", "key2"];
     let result = store.batch_remove(&keys).await;
-    assert!(result.is_ok(), "batch_remove should succeed: {:?}", result);
+    assert!(result.is_ok(), "batch_remove should succeed: {result:?}");
 }
 
 #[tokio::test]
@@ -1692,7 +1692,10 @@ async fn test_local_batch_empty() {
     let empty_get: Vec<&str> = vec![];
     let result = store.batch_get(&empty_get).await;
     assert!(result.is_ok());
-    assert!(result.unwrap().is_empty());
+    assert_eq!(
+        result.unwrap(),
+        [] as [std::option::Option<std::string::String>; 0]
+    );
 
     let empty_set: Vec<(&str, &str)> = vec![];
     let result = store.batch_set(&empty_set).await;
@@ -1779,11 +1782,11 @@ async fn test_local_kvstore_set_get_roundtrip() {
 
     // Set a value
     let outpoint = store.set("greeting", "hello world", None).await;
-    assert!(outpoint.is_ok(), "set should succeed: {:?}", outpoint);
+    assert!(outpoint.is_ok(), "set should succeed: {outpoint:?}");
 
     // Get it back
     let value = store.get("greeting", "not_found").await;
-    assert!(value.is_ok(), "get should succeed: {:?}", value);
+    assert!(value.is_ok(), "get should succeed: {value:?}");
     assert_eq!(value.unwrap(), "hello world");
 }
 
@@ -1832,7 +1835,7 @@ async fn test_local_kvstore_remove() {
 
     // Remove it
     let removed = store.remove("ephemeral", None).await;
-    assert!(removed.is_ok(), "remove should succeed: {:?}", removed);
+    assert!(removed.is_ok(), "remove should succeed: {removed:?}");
 
     // Verify it no longer exists
     let exists_after = store.has("ephemeral").await.unwrap();
@@ -1865,9 +1868,9 @@ async fn test_local_kvstore_concurrent_writes() {
 
     // Write 5 values to the same key sequentially
     for i in 0..5 {
-        let value = format!("value_{}", i);
+        let value = format!("value_{i}");
         let result = store.set("contested", &value, None).await;
-        assert!(result.is_ok(), "Write {} should succeed: {:?}", i, result);
+        assert!(result.is_ok(), "Write {i} should succeed: {result:?}");
     }
 
     // The final value should be the last one written

@@ -80,7 +80,7 @@ async fn test_arc_broadcast_success() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let response = result.unwrap();
     assert_eq!(response.status, BroadcastStatus::Success);
     assert_eq!(
@@ -112,7 +112,7 @@ async fn test_arc_broadcast_success_with_api_key() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
@@ -136,7 +136,7 @@ async fn test_arc_broadcast_error_response() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.status, BroadcastStatus::Error);
     assert_eq!(failure.code, "400");
@@ -163,7 +163,7 @@ async fn test_arc_broadcast_server_error() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.status, BroadcastStatus::Error);
     assert_eq!(failure.code, "500");
@@ -192,7 +192,7 @@ async fn test_arc_broadcast_server_error_empty_detail() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.code, "500");
     // detail is Some("") which takes precedence over title in .or()
@@ -217,8 +217,7 @@ async fn test_arc_broadcast_malformed_json() {
 
     assert!(
         result.is_err(),
-        "Expected failure on malformed JSON, got: {:?}",
-        result
+        "Expected failure on malformed JSON, got: {result:?}"
     );
     let failure = result.unwrap_err();
     assert_eq!(failure.code, "PARSE_ERROR");
@@ -250,7 +249,7 @@ async fn test_arc_broadcast_sends_raw_tx_in_body() {
     let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
@@ -278,11 +277,7 @@ async fn test_arc_broadcast_with_config_timeout() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(
-        result.is_err(),
-        "Expected timeout failure, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected timeout failure, got: {result:?}");
     let failure = result.unwrap_err();
     // The request was written before the timeout: #65, Calhooon/bsv-rs#87
     assert_eq!(failure.code, "MAY_HAVE_BEEN_RECEIVED");
@@ -326,7 +321,7 @@ async fn test_woc_broadcast_success() {
     Mock::given(method("POST"))
         .and(path("/v1/bsv/main/tx/raw"))
         .and(header("Content-Type", "application/json"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(format!("\"{}\"", expected_txid)))
+        .respond_with(ResponseTemplate::new(200).set_body_string(format!("\"{expected_txid}\"")))
         .expect(1)
         .mount(&mock_server)
         .await;
@@ -338,7 +333,7 @@ async fn test_woc_broadcast_success() {
     );
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let response = result.unwrap();
     assert_eq!(response.status, BroadcastStatus::Success);
     assert_eq!(response.txid, expected_txid);
@@ -364,7 +359,7 @@ async fn test_woc_broadcast_success_testnet() {
     );
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[tokio::test]
@@ -383,7 +378,7 @@ async fn test_woc_broadcast_success_stn() {
         WhatsOnChainBroadcaster::with_base_url(&mock_server.uri(), WocBroadcastNetwork::Stn, None);
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[tokio::test]
@@ -405,7 +400,7 @@ async fn test_woc_broadcast_bad_request() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.status, BroadcastStatus::Error);
     assert_eq!(failure.code, "400");
@@ -431,7 +426,7 @@ async fn test_woc_broadcast_unauthorized() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.status, BroadcastStatus::Error);
     assert_eq!(failure.code, "401");
@@ -457,7 +452,7 @@ async fn test_woc_broadcast_server_error() {
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.code, "500");
     assert_eq!(failure.description, "Internal Server Error");
@@ -484,7 +479,7 @@ async fn test_woc_broadcast_with_api_key_header() {
     );
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[tokio::test]
@@ -508,7 +503,7 @@ async fn test_woc_broadcast_sends_raw_hex_body() {
     );
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[tokio::test]
@@ -557,7 +552,7 @@ async fn test_teranode_broadcast_success() {
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let response = result.unwrap();
     assert_eq!(response.status, BroadcastStatus::Success);
     assert_eq!(response.message, "Transaction accepted");
@@ -580,7 +575,7 @@ async fn test_teranode_broadcast_with_api_key() {
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 #[tokio::test]
@@ -598,7 +593,7 @@ async fn test_teranode_broadcast_error_response() {
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.status, BroadcastStatus::Error);
     assert_eq!(failure.code, "400");
@@ -620,7 +615,7 @@ async fn test_teranode_broadcast_server_error() {
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_err(), "Expected failure, got: {:?}", result);
+    assert!(result.is_err(), "Expected failure, got: {result:?}");
     let failure = result.unwrap_err();
     assert_eq!(failure.code, "500");
     assert_eq!(failure.description, "Internal Server Error");
@@ -641,7 +636,7 @@ async fn test_teranode_broadcast_empty_success_body() {
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let response = result.unwrap();
     // Empty body should default to "Success"
     assert_eq!(response.message, "Success");
@@ -707,11 +702,7 @@ async fn test_teranode_broadcast_timeout() {
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
-    assert!(
-        result.is_err(),
-        "Expected timeout failure, got: {:?}",
-        result
-    );
+    assert!(result.is_err(), "Expected timeout failure, got: {result:?}");
     let failure = result.unwrap_err();
     // The request was written before the timeout: #65, Calhooon/bsv-rs#87
     assert_eq!(failure.code, "MAY_HAVE_BEEN_RECEIVED");
@@ -729,8 +720,7 @@ async fn test_teranode_broadcast_ef_serialization_error() {
 
     assert!(
         result.is_err(),
-        "Expected EF serialization error, got: {:?}",
-        result
+        "Expected EF serialization error, got: {result:?}"
     );
     let failure = result.unwrap_err();
     assert_eq!(failure.code, "EF_SERIALIZATION_ERROR");
@@ -875,14 +865,14 @@ fn arc_verdict_mismatch(
             "expected failure {:?}, got success with message {:?}",
             expect.code, response.message
         )),
-        (other, _) => Some(format!("the vector's expect.result {:?} is unknown", other)),
+        (other, _) => Some(format!("the vector's expect.result {other:?} is unknown")),
     }
 }
 
 /// Every recorded 2xx body of the vector, served by a local mock ARC, produces the
-/// vector's verdict: REJECTED, DOUBLE_SPEND_ATTEMPTED, MINED_IN_STALE_BLOCK, the
+/// vector's verdict: REJECTED, `DOUBLE_SPEND_ATTEMPTED`, `MINED_IN_STALE_BLOCK`, the
 /// ORPHAN statuses, an unknown status and a missing `txStatus` fail on HTTP 200;
-/// SEEN_ON_NETWORK and MINED succeed, with the competing transactions carried.
+/// `SEEN_ON_NETWORK` and MINED succeed, with the competing transactions carried.
 #[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn an_arc_2xx_answer_is_judged_by_its_tx_status_not_by_the_http_code() {

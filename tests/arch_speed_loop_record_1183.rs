@@ -209,7 +209,7 @@ fn form_fault(text: &str) -> Option<&'static str> {
     if !line(1).is_some_and(|row| is_rule_line(&row)) {
         return Some("line two is not the table's rule line");
     }
-    if !line(2).is_some_and(|row| !is_rule_line(&row)) {
+    if line(2).is_none_or(|row| is_rule_line(&row)) {
         return Some("line three is not the entry's row");
     }
     match lines.get(3..) {

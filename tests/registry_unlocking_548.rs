@@ -2,7 +2,7 @@
 //! as the reference does (`ts-stack@edf6e03` `RegistryClient.ts:540-548`,
 //! `:630-639`): `PushDrop.unlock(protocol, '1', 'anyone', 'all', false,
 //! satoshis, lockingScript)` (`PushDrop.ts:217-262`), one push of the
-//! wallet's signature over the spend under SIGHASH_ALL | FORKID, keyed by the
+//! wallet's signature over the spend under `SIGHASH_ALL` | FORKID, keyed by the
 //! token's index in the signable transaction; an empty script before #548.
 //! The reference's scripts are recorded by
 //! `tests/support/registry_unlocking_548.mjs` from its own `removeDefinition`
@@ -61,17 +61,16 @@ async fn spend(case: &Value, operator: &str) -> (Vec<(u32, String)>, Counting) {
     });
     let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
     let record = record(case, operator);
-    let stopped = match case["operation"].as_str().unwrap() {
-        "revoke" => client.revoke_own_registry_entry(&record).await.map(|_| ()),
-        _ => {
-            let updated = json!({
-                "definition_type": case["definition_type"],
-                "definition": case["updated"],
-            });
-            (client.update_definition(&record, token_fields::definition(&updated)))
-                .await
-                .map(|_| ())
-        }
+    let stopped = if case["operation"].as_str().unwrap() == "revoke" {
+        client.revoke_own_registry_entry(&record).await.map(|_| ())
+    } else {
+        let updated = json!({
+            "definition_type": case["definition_type"],
+            "definition": case["updated"],
+        });
+        (client.update_definition(&record, token_fields::definition(&updated)))
+            .await
+            .map(|_| ())
     };
     // signAction answers no transaction: the client stops before a broadcast.
     assert!(stopped.is_err());
@@ -245,19 +244,18 @@ async fn a_revoke_and_an_update_send_create_action_their_own_words_1326() {
         );
         assert_eq!(inputs[0].outpoint.vout, 0, "{name}");
         assert_eq!(inputs[0].unlocking_script_length, Some(74), "{name}");
-        match operation {
-            "revoke" => assert!(args.outputs.is_none(), "{name}"),
-            _ => {
-                let outputs = args.outputs.as_ref().unwrap();
-                assert_eq!(outputs.len(), 1, "{name}");
-                assert_eq!(outputs[0].satoshis, 1, "{name}");
-                assert_eq!(
-                    outputs[0].output_description,
-                    format!("Updated {kind} registration token"),
-                    "{name}"
-                );
-                assert_eq!(outputs[0].basket.as_deref(), Some(basket), "{name}");
-            }
+        if operation == "revoke" {
+            assert!(args.outputs.is_none(), "{name}");
+        } else {
+            let outputs = args.outputs.as_ref().unwrap();
+            assert_eq!(outputs.len(), 1, "{name}");
+            assert_eq!(outputs[0].satoshis, 1, "{name}");
+            assert_eq!(
+                outputs[0].output_description,
+                format!("Updated {kind} registration token"),
+                "{name}"
+            );
+            assert_eq!(outputs[0].basket.as_deref(), Some(basket), "{name}");
         }
     }
 }

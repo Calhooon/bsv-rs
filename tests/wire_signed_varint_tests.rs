@@ -9,7 +9,7 @@
 //! (`ts-sdk@9e3ede6` `utils.ts:546-549`,
 //! `writeVarIntNum`: `10` is `0x0A`, `-1` goes through `varIntBn` at `:586`,
 //! `-1 + 2^64`, nine `0xFF`), and Go writes the same (`go-sdk@2ca481c`
-//! `util/writer.go:66-71`, `WriteNegativeOne`). This crate wrote ZigZag:
+//! `util/writer.go:66-71`, `WriteNegativeOne`). This crate wrote `ZigZag`:
 //! `Some(10)` as `0x14`, absence as `0x01`, and read TS's `10` as `5`.
 //!
 //! Each field below: absence is nine `0xFF`, `10` is `0x0A`, the bound

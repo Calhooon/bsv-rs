@@ -140,10 +140,10 @@ fn mask<'a>(bytes: &'a [u8], read: impl FnOnce(&mut Walk<'a>) -> Option<()>) -> 
 /// The skipped bytes of a well-formed BUMP, one flag per byte and one for
 /// the cut at the end; `None` for bytes the walk cannot read to their end.
 pub(crate) fn of_bump(bytes: &[u8]) -> Option<Vec<bool>> {
-    mask(bytes, |walk| walk.bump())
+    mask(bytes, Walk::bump)
 }
 
 /// The skipped bytes of a well-formed BEEF (V1, V2 or atomic).
 pub(crate) fn of_beef(bytes: &[u8]) -> Option<Vec<bool>> {
-    mask(bytes, |walk| walk.beef())
+    mask(bytes, Walk::beef)
 }

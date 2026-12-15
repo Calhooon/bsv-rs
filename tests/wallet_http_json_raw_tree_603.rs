@@ -146,7 +146,7 @@ fn agrees(name: &str) {
                 Some(words.as_str()),
                 c.reference["error"].as_str(),
                 "{name}"
-            )
+            );
         }
         _ => panic!("{name}: {ours:?}; reference {}", c.reference),
     }

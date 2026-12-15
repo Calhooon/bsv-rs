@@ -88,7 +88,7 @@ fn bench(c: &mut Criterion) {
                     let _ = black_box(tracker.is_valid_root_for_height(&root, 800_000).await);
                 }
             });
-        })
+        });
     });
     group.finish();
 }

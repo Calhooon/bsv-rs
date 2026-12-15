@@ -17,7 +17,7 @@
 //! # Quality-gate semantics
 //!
 //! If this test flips red, our TS-parity bytes have drifted and every
-//! downstream consumer (rust-overlay's CloudflareAdvertiser and
+//! downstream consumer (rust-overlay's `CloudflareAdvertiser` and
 //! anything built on top) will emit SHIP/SLAP tokens that peer
 //! validators reject. Silent federation break. Blocking gate; do not
 //! publish a version that fails this test.

@@ -16,7 +16,7 @@
 //! bundle at the pin): a parent and a child spending it, written to a BEEF and
 //! read back; the identity of the object returned, the entry's input link,
 //! the BEEF's hex before and after the returned object is signed (P2PKH,
-//! SIGHASH_ALL | FORKID, the scalar 7).
+//! `SIGHASH_ALL` | FORKID, the scalar 7).
 
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -122,7 +122,7 @@ fn a_signed_copy_returns_through_edit_tx_stated_817() {
 
     let script = signed.inputs()[0].unlocking_script.clone();
     beef.edit_tx(child.parse().unwrap(), |tx| {
-        tx.inputs_mut()[0].unlocking_script = script
+        tx.inputs_mut()[0].unlocking_script = script;
     })
     .unwrap();
     assert_eq!(

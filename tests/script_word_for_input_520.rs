@@ -267,7 +267,7 @@ mod streaming {
                 match (case.expected, verdict) {
                     (Ok(_), Verdict::Valid { .. }) => {}
                     (Err(expected), Verdict::NotJudged { cause, .. }) => {
-                        assert_eq!(cause, expected, "{case:?}")
+                        assert_eq!(cause, expected, "{case:?}");
                     }
                     other => panic!("stream disagreement for {case:?}: {other:?}"),
                 }

@@ -1,4 +1,4 @@
-//! #458: Node 22's fatal UTF-8 and ReaderUint8Array's short-read words.
+//! #458: Node 22's fatal UTF-8 and `ReaderUint8Array`'s short-read words.
 //! Recorded with the #338 processor helper against ts-stack@edf6e03.
 #![cfg(all(feature = "wallet", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

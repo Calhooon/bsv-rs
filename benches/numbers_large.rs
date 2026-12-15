@@ -48,12 +48,12 @@ fn mul(c: &mut Criterion) {
     for n in MUL {
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
         drop((a, b));
         let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
     group.finish();
@@ -64,12 +64,12 @@ fn divrem(c: &mut Criterion) {
     for n in DIVREM {
         let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) / black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) / black_box(&b)));
         });
         drop((a, b));
         let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).div(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).div(black_box(&b))));
         });
     }
     group.finish();
@@ -80,12 +80,12 @@ fn remainder(c: &mut Criterion) {
     for n in MOD {
         let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) % black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) % black_box(&b)));
         });
         drop((a, b));
         let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).mod_floor(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).mod_floor(black_box(&b))));
         });
     }
     group.finish();
@@ -128,7 +128,7 @@ fn op_mul_step(c: &mut Criterion) {
             spend,
             |mut spend| black_box(spend.validate().ok()),
             BatchSize::LargeInput,
-        )
+        );
     });
     group.finish();
 }

@@ -203,10 +203,10 @@ fn a_flat_bump_of_8192_leaves_parses_in_under_the_bound() {
 
 #[test]
 fn a_compound_bump_from_a_block_parses_in_under_the_bound() {
-    let counts: Vec<usize> = std::env::var("BUMP_COMPOUND")
-        .ok()
-        .map(|v| v.split(',').filter_map(|c| c.parse().ok()).collect())
-        .unwrap_or_else(|| vec![1024, 8192]);
+    let counts: Vec<usize> = std::env::var("BUMP_COMPOUND").ok().map_or_else(
+        || vec![1024, 8192],
+        |v| v.split(',').filter_map(|c| c.parse().ok()).collect(),
+    );
     for count in counts {
         let (bytes, txids, root) = compound_bump(14, count);
         let (beef, elapsed) = time_parse(&bytes);
@@ -375,7 +375,7 @@ fn debug_of_a_deep_linked_chain_prints_each_source_as_its_txid() {
         .to_string();
     let (printed, tx) = on_stack("debug", SMALL_STACK, move || {
         let started = Instant::now();
-        let printed = format!("{:?}", tx);
+        let printed = format!("{tx:?}");
         println!(
             "debug: N={n} in {:?}, {} bytes",
             started.elapsed(),

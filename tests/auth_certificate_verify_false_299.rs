@@ -50,7 +50,7 @@ fn witness(name: &str) -> Witness {
 }
 
 fn key(scalar: u8) -> PrivateKey {
-    PrivateKey::from_hex(&format!("{:064x}", scalar)).unwrap()
+    PrivateKey::from_hex(&format!("{scalar:064x}")).unwrap()
 }
 
 /// The script's certificate: certifier 7, subject 9, type 32 x 1, serial

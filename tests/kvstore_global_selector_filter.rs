@@ -1,7 +1,7 @@
-//! GlobalKVStore selector queries enforce the query's controller, protocol and
+//! `GlobalKVStore` selector queries enforce the query's controller, protocol and
 //! tags against the overlay resolver's answer.
 //!
-//! An overlay lookup host is the untrusted-answer source of the GlobalKVStore
+//! An overlay lookup host is the untrusted-answer source of the `GlobalKVStore`
 //! model (the token-authentication advisories): token fields are
 //! controller-signed, so the host cannot forge a token, but it can answer a
 //! selector query with any real, validly-signed token of any controller or
@@ -56,7 +56,7 @@ impl OverlayLookupFacilitator for CannedHost {
     }
 }
 
-/// The reference's signed GlobalKVStore token (#544): `[1, protocol]` as JSON,
+/// The reference's signed `GlobalKVStore` token (#544): `[1, protocol]` as JSON,
 /// the key, the value, the controller, the optional tags, then the
 /// controller's signature over them for `anyone`, locked with its key for
 /// `anyone`, as `GlobalKVStore.ts` writes it; the interpreter reads no other.

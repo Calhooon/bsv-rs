@@ -178,7 +178,7 @@ pub(crate) fn merge_source(name: &str, f: &Fixture) -> Option<Beef> {
         "source_bump_two_leaves_at_one_offset" => {
             let mut b = v1();
             b.edit_bump(0, |p| {
-                p.path[0].push(MerklePathLeaf::new(0, "11".repeat(32).parse().unwrap()))
+                p.path[0].push(MerklePathLeaf::new(0, "11".repeat(32).parse().unwrap()));
             })
             .unwrap();
             b

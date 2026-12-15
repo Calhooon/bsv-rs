@@ -61,7 +61,7 @@ fn assert_refused(case: &Value) {
             assert!(
                 matches!(error, Error::InvalidPublicKey(_)),
                 "{name}: {error}"
-            )
+            );
         }
         other => panic!("{name}: unrecorded reference words {other}"),
     }

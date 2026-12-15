@@ -94,7 +94,7 @@ fn stop(method: &str) -> Error {
     Error::KvStoreError(format!("{method} is not needed for this test"))
 }
 
-/// Builds the `WalletInterface` impl in one block (async_trait rewrites the
+/// Builds the `WalletInterface` impl in one block (`async_trait` rewrites the
 /// whole impl, so the hand-written and generated methods live together): a
 /// valid identity/derived key, the two gated calls, and an error for the rest.
 macro_rules! gate_wallet_impl {

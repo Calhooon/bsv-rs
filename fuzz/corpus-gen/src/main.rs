@@ -430,22 +430,22 @@ fn beef_corpora(base: &Path) {
         let root = |proven: bool, salt: u8| {
             let mut r = Transaction::new();
             r.set_version(1);
-            r.set_lock_time(salt as u32);
+            r.set_lock_time(u32::from(salt));
             let mut input = TransactionInput::new(
                 (format!("{salt:02x}{}", "5e".repeat(31))).parse().unwrap(),
-                (salt % 4) as u32,
+                u32::from(salt % 4),
             );
             input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
             r.inputs_mut().push(input);
             r.outputs_mut().push(TransactionOutput::new(
-                1000 + salt as u64,
+                1000 + u64::from(salt),
                 LockingScript::from_binary(&[0x51]).unwrap(),
             ));
             if proven {
                 let id = r.id();
                 r.merkle_path = Some(
                     MerklePath::new(
-                        800_000 + salt as u32,
+                        800_000 + u32::from(salt),
                         vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
                     )
                     .unwrap(),

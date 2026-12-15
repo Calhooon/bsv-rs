@@ -1,13 +1,13 @@
 //! Integration tests for the wallet module.
 //!
-//! These tests verify the functionality of KeyDeriver, CachedKeyDeriver,
-//! ProtoWallet, and the wire protocol encoding/decoding.
+//! These tests verify the functionality of `KeyDeriver`, `CachedKeyDeriver`,
+//! `ProtoWallet`, and the wire protocol encoding/decoding.
 //!
 //! # Test Categories
 //!
-//! - **KeyDeriver Tests**: BRC-42 key derivation with various protocols and counterparties
-//! - **CachedKeyDeriver Tests**: Caching behavior and LRU eviction
-//! - **ProtoWallet Tests**: Cryptographic operations (encrypt, sign, HMAC)
+//! - **`KeyDeriver` Tests**: BRC-42 key derivation with various protocols and counterparties
+//! - **`CachedKeyDeriver` Tests**: Caching behavior and LRU eviction
+//! - **`ProtoWallet` Tests**: Cryptographic operations (encrypt, sign, HMAC)
 //! - **Wire Protocol Tests**: Binary encoding/decoding round-trips
 //! - **Cross-SDK Compatibility**: Vectors from TypeScript SDK
 
@@ -357,7 +357,7 @@ mod cached_key_deriver_tests {
         let k1_again = cached
             .derive_public_key(&protocol, "key-1", &Counterparty::Self_, true)
             .unwrap();
-        assert!(!k1_again.to_hex().is_empty());
+        assert_ne!(k1_again.to_hex(), "");
     }
 
     #[test]
@@ -466,7 +466,7 @@ mod proto_wallet_tests {
     use super::*;
 
     /// revealSpecificKeyLinkage names the counterparty as the reference's
-    /// ProtoWallet does (`ts-stack@edf6e03` `ProtoWallet.ts:235-240`): self the
+    /// `ProtoWallet` does (`ts-stack@edf6e03` `ProtoWallet.ts:235-240`): self the
     /// prover's identity key, anyone `PrivateKey(1)`'s key, a key itself; the
     /// processor's result check refuses any other (bsv-rs#216).
     #[tokio::test]
@@ -498,7 +498,7 @@ mod proto_wallet_tests {
     #[test]
     fn test_proto_wallet_creation() {
         let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        assert!(!wallet.identity_key_hex().is_empty());
+        assert_ne!(wallet.identity_key_hex(), "");
     }
 
     #[test]
@@ -749,7 +749,7 @@ mod proto_wallet_tests {
             })
             .unwrap();
 
-        assert!(!signed.signature.is_empty());
+        assert_ne!(signed.signature, [] as [u8; 0]);
 
         // Default counterparty for signing is 'anyone'
         let verified = wallet
@@ -930,7 +930,7 @@ mod proto_wallet_tests {
 mod cross_sdk_tests {
     use super::*;
 
-    /// BRC-3 signature compliance vector from TypeScript SDK ProtoWallet tests
+    /// BRC-3 signature compliance vector from TypeScript SDK `ProtoWallet` tests
     #[test]
     fn test_brc3_signature_compliance() {
         let wallet = ProtoWallet::anyone();
@@ -960,7 +960,7 @@ mod cross_sdk_tests {
         assert!(result.unwrap().valid);
     }
 
-    /// BRC-2 HMAC compliance vector from TypeScript SDK ProtoWallet tests
+    /// BRC-2 HMAC compliance vector from TypeScript SDK `ProtoWallet` tests
     #[test]
     fn test_brc2_hmac_compliance() {
         let root_key_hex = "6a2991c9de20e38b31d7ea147bf55f5039e4bbc073160f5e0d541d1f17e321b8";
@@ -989,7 +989,7 @@ mod cross_sdk_tests {
         assert!(result.unwrap().valid);
     }
 
-    /// BRC-2 Encryption compliance vector from TypeScript SDK ProtoWallet tests
+    /// BRC-2 Encryption compliance vector from TypeScript SDK `ProtoWallet` tests
     #[test]
     fn test_brc2_encryption_compliance() {
         let root_key_hex = "6a2991c9de20e38b31d7ea147bf55f5039e4bbc073160f5e0d541d1f17e321b8";
@@ -1048,7 +1048,7 @@ mod cross_sdk_tests {
             .unwrap();
 
         // Verify the derivation produces a valid public key
-        assert!(!derived.to_hex().is_empty());
+        assert_ne!(derived.to_hex(), "");
 
         // Direct verification: use BRC-42 deriveChild
         let expected = counterparty_key
@@ -1194,7 +1194,7 @@ mod wire_protocol_tests {
             Some(Counterparty::Other(pk)) => {
                 assert_eq!(pk.to_hex(), pubkey.to_hex());
             }
-            other => panic!("Expected Other counterparty, got {:?}", other),
+            other => panic!("Expected Other counterparty, got {other:?}"),
         }
     }
 

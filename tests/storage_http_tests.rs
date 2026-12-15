@@ -1,7 +1,7 @@
-//! HTTP integration tests for StorageDownloader.
+//! HTTP integration tests for `StorageDownloader`.
 //!
-//! The StorageDownloader's `download()` method is harder to test end-to-end with wiremock
-//! because it first resolves hosts via the overlay network's LookupResolver, then
+//! The `StorageDownloader`'s `download()` method is harder to test end-to-end with wiremock
+//! because it first resolves hosts via the overlay network's `LookupResolver`, then
 //! downloads from discovered hosts. We test what we can: the configuration, URL
 //! validation, and error paths.
 //!
@@ -27,7 +27,7 @@ use bsv_rs::storage::{get_url_for_file, is_valid_url};
 
 use bsv_rs::storage::{StorageDownloader, StorageDownloaderConfig};
 
-/// Test that the downloader rejects invalid UHRP URLs in the resolve() method.
+/// Test that the downloader rejects invalid UHRP URLs in the `resolve()` method.
 #[tokio::test]
 async fn test_downloader_resolve_rejects_invalid_url() {
     let downloader = StorageDownloader::default();
@@ -35,16 +35,14 @@ async fn test_downloader_resolve_rejects_invalid_url() {
     let result = downloader.resolve("https://example.com").await;
     assert!(
         result.is_err(),
-        "Expected error for invalid UHRP URL, got: {:?}",
-        result
+        "Expected error for invalid UHRP URL, got: {result:?}"
     );
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("Invalid UHRP URL"),
-        "Error should mention invalid URL, got: {}",
-        err_msg
+        "Error should mention invalid URL, got: {err_msg}"
     );
 }
 
@@ -56,8 +54,7 @@ async fn test_downloader_resolve_rejects_empty_url() {
     let result = downloader.resolve("").await;
     assert!(
         result.is_err(),
-        "Expected error for empty URL, got: {:?}",
-        result
+        "Expected error for empty URL, got: {result:?}"
     );
 }
 
@@ -69,12 +66,11 @@ async fn test_downloader_resolve_rejects_http_url() {
     let result = downloader.resolve("http://localhost:8080/file").await;
     assert!(
         result.is_err(),
-        "Expected error for HTTP URL, got: {:?}",
-        result
+        "Expected error for HTTP URL, got: {result:?}"
     );
 }
 
-/// Test that the downloader rejects invalid UHRP URLs in the download() method.
+/// Test that the downloader rejects invalid UHRP URLs in the `download()` method.
 #[tokio::test]
 async fn test_downloader_download_rejects_invalid_url() {
     let downloader = StorageDownloader::default();
@@ -82,16 +78,14 @@ async fn test_downloader_download_rejects_invalid_url() {
     let result = downloader.download("not-a-valid-uhrp-url").await;
     assert!(
         result.is_err(),
-        "Expected error for invalid UHRP URL in download, got: {:?}",
-        result
+        "Expected error for invalid UHRP URL in download, got: {result:?}"
     );
 
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("Invalid UHRP URL"),
-        "Error should mention invalid URL, got: {}",
-        err_msg
+        "Error should mention invalid URL, got: {err_msg}"
     );
 }
 
@@ -105,8 +99,7 @@ async fn test_downloader_resolve_rejects_bad_checksum() {
     let result = downloader.resolve(bad_url).await;
     assert!(
         result.is_err(),
-        "Expected error for bad checksum URL, got: {:?}",
-        result
+        "Expected error for bad checksum URL, got: {result:?}"
     );
 }
 

@@ -130,14 +130,14 @@ fn distinct_keys(c: &mut Criterion) {
             || prepare_to_sign(&unsigned, &keys),
             |tx| black_box(futures::executor::block_on(tx.sign())),
             BatchSize::PerIteration,
-        )
+        );
     });
     group.bench_function("verify_100_p2pkh_distinct_keys", |b| {
         b.iter(|| {
             black_box(futures::executor::block_on(
                 black_box(&signed).verify(&tracker, None, None),
             ))
-        })
+        });
     });
     group.finish();
 }
@@ -154,7 +154,7 @@ fn fresh_public_key(c: &mut Criterion) {
             || PrivateKey::from_bytes(black_box(&bytes)).unwrap(),
             |key| black_box(key.public_key()),
             BatchSize::SmallInput,
-        )
+        );
     });
     group.finish();
 }
@@ -201,7 +201,7 @@ fn cached_deriver(c: &mut Criterion) {
                 hit.derive_private_key(&protocol, black_box("known"), &counterparty)
                     .unwrap(),
             )
-        })
+        });
     });
     group.bench_function("cached_deriver_new_key_id_known_counterparty", |b| {
         b.iter_batched(
@@ -213,7 +213,7 @@ fn cached_deriver(c: &mut Criterion) {
                 )
             },
             BatchSize::SmallInput,
-        )
+        );
     });
     group.finish();
 }
@@ -243,7 +243,7 @@ fn wallet_signature(c: &mut Criterion) {
             || args(next_key_id(&counter)),
             |args| black_box(wallet.create_signature(args).unwrap()),
             BatchSize::SmallInput,
-        )
+        );
     });
     group.finish();
 }
@@ -273,7 +273,7 @@ fn derive_100_key_ids(c: &mut Criterion) {
                         .unwrap(),
                 );
             }
-        })
+        });
     });
     group.finish();
 }

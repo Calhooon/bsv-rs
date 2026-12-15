@@ -73,16 +73,15 @@ fn outcome(
             assert!(valid, "validate returns Ok(true) or an error");
             Valid
         }
-        Err(e) => match e.resource_limit {
-            Some(limit) => {
+        Err(e) => {
+            if let Some(limit) = e.resource_limit {
                 assert!(e.is_resource_limit());
                 Declined(limit)
-            }
-            None => {
+            } else {
                 assert!(!e.is_resource_limit());
                 Verdict(e.message)
             }
-        },
+        }
     }
 }
 

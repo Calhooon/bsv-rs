@@ -183,11 +183,11 @@ fn bench(c: &mut Criterion) {
     group.sample_size(10);
     group.throughput(Throughput::Elements(OWN_PATHS as u64));
     group.bench_function("own_paths_10000", |b| {
-        b.iter(|| black_box(verify(black_box(&own_paths), &tracker)))
+        b.iter(|| black_box(verify(black_box(&own_paths), &tracker)));
     });
     group.throughput(Throughput::Elements(ONE_BUMP as u64));
     group.bench_function("one_bump_256", |b| {
-        b.iter(|| black_box(verify(black_box(&one_bump), &tracker)))
+        b.iter(|| black_box(verify(black_box(&one_bump), &tracker)));
     });
     group.finish();
 }

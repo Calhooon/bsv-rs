@@ -9,7 +9,7 @@
 //! `ts-stack@85a1a4a6`).
 //!
 //! The bytes are #803's recording, `tests/vectors/pushdrop_wallet_unlock_803.json`
-//! (the reference's own template over a ProtoWallet of the scalar 9): each
+//! (the reference's own template over a `ProtoWallet` of the scalar 9): each
 //! script `Transaction::sign` writes is compared with the recorded one and
 //! with the one the borrowed door, `PushDrop::unlock_with_wallet`, writes for
 //! the same input.
@@ -400,7 +400,7 @@ async fn a_wallet_error_at_a_later_input_leaves_the_earlier_inputs_script_writte
         tx.inputs()[index]
             .unlocking_script
             .as_ref()
-            .map(|script| script.to_hex())
+            .map(bsv_rs::UnlockingScript::to_hex)
     };
     let (zero_before, one_before) = (script(&tx, 0), script(&tx, 1));
     assert_ne!(

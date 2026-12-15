@@ -10,7 +10,7 @@
 //! `==` over the bytes): a `PublicKey` can hold a secret point
 //! (`SharedSecret::to_point`, `mul_scalar`).
 //!
-//! (4) `Schnorr::generate_proof` and the RPuzzle signer (`sign_with_k`)
+//! (4) `Schnorr::generate_proof` and the `RPuzzle` signer (`sign_with_k`)
 //! read their scalars through `secret_scalar` and copy no private key out
 //! through `to_bytes`, `to_hex`, `to_wif` or `to_wif_with_prefix`, and the
 //! nonce bytes of `sign_with_k` and `RPuzzle::compute_r_from_k`, converted

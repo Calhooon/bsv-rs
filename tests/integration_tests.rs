@@ -329,8 +329,7 @@ fn test_shamir_different_subsets() {
         assert_eq!(
             key_bytes,
             recovered.to_bytes(),
-            "Subset {} should recover the same key",
-            i
+            "Subset {i} should recover the same key"
         );
     }
 }

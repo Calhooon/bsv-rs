@@ -501,7 +501,7 @@ fn atomic_order(v: &Value, name: &str) -> Vec<String> {
     atomic_read(v, name)
         .txs()
         .iter()
-        .map(|tx| tx.id())
+        .map(bsv_rs::transaction::BeefTx::id)
         .collect()
 }
 

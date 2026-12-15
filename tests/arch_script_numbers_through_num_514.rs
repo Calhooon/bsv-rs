@@ -137,7 +137,7 @@ fn an_inline_test_module_ends_the_scan_and_an_outlined_one_is_left_out_alone_514
     let read: Vec<usize> = code_lines(inline).iter().map(|(n, _)| *n).collect();
     assert_eq!(read, vec![1]);
     let public = "#[cfg(test)]\npub(crate) mod helpers {\n}\nBigNumber\n";
-    assert!(code_lines(public).is_empty());
+    assert_eq!(code_lines(public), [] as [(usize, &str); 0]);
 }
 
 #[test]

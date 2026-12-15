@@ -13,7 +13,7 @@
 //! tokens, and `saveContact`'s refusals before any wallet call.
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 in process; no network, no port.
+//! a `ProtoWallet` of the scalar 9 in process; no network, no port.
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
@@ -43,7 +43,7 @@ fn vector() -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// The contacts manager over the ProtoWallet of 9, listing `script` with
+/// The contacts manager over the `ProtoWallet` of 9, listing `script` with
 /// `instructions`, its contacts loaded.
 async fn loaded(script: &str, instructions: &str) -> Vec<Contact> {
     let wallet = Counting::answering_contacts(9);
@@ -316,7 +316,7 @@ type Asked = Vec<(&'static str, Option<Counterparty>)>;
 
 /// A wallet of the scalar 9 under the manager's read: listOutputs answers
 /// `listed`, verifySignature answers valid without looking, decrypt answers
-/// `plaintext`, getPublicKey is the ProtoWallet's; the counterparty of each
+/// `plaintext`, getPublicKey is the `ProtoWallet`'s; the counterparty of each
 /// of the three requests is kept by the call's name.
 #[derive(Clone)]
 struct Scripted {

@@ -27,7 +27,7 @@ fn test_sighash_vectors() {
     let vectors = load_sighash_vectors();
     let total = vectors.len();
 
-    println!("Running {} sighash test vectors...", total);
+    println!("Running {total} sighash test vectors...");
 
     let mut passed = 0;
     let mut failed = 0;
@@ -40,7 +40,7 @@ fn test_sighash_vectors() {
             Err(e) => {
                 failed += 1;
                 if first_failures.len() < 5 {
-                    first_failures.push(format!("Vector {}: Failed to decode raw_tx: {}", i, e));
+                    first_failures.push(format!("Vector {i}: Failed to decode raw_tx: {e}"));
                 }
                 continue;
             }
@@ -51,7 +51,7 @@ fn test_sighash_vectors() {
             Err(e) => {
                 failed += 1;
                 if first_failures.len() < 5 {
-                    first_failures.push(format!("Vector {}: Failed to parse tx: {}", i, e));
+                    first_failures.push(format!("Vector {i}: Failed to parse tx: {e}"));
                 }
                 continue;
             }
@@ -63,7 +63,7 @@ fn test_sighash_vectors() {
             Err(e) => {
                 failed += 1;
                 if first_failures.len() < 5 {
-                    first_failures.push(format!("Vector {}: Failed to decode script: {}", i, e));
+                    first_failures.push(format!("Vector {i}: Failed to decode script: {e}"));
                 }
                 continue;
             }
@@ -109,29 +109,24 @@ fn test_sighash_vectors() {
             failed += 1;
             if first_failures.len() < 5 {
                 first_failures.push(format!(
-                    "Vector {}: hash_type=0x{:08x}, computed={}, expected={}",
-                    i, scope, computed_hex, expected_hex
+                    "Vector {i}: hash_type=0x{scope:08x}, computed={computed_hex}, expected={expected_hex}"
                 ));
             }
         }
     }
 
-    println!(
-        "Results: {} passed, {} failed out of {}",
-        passed, failed, total
-    );
+    println!("Results: {passed} passed, {failed} failed out of {total}");
 
     if !first_failures.is_empty() {
         println!("\nFirst {} failures:", first_failures.len());
         for failure in &first_failures {
-            println!("  {}", failure);
+            println!("  {failure}");
         }
     }
 
     assert_eq!(
         failed, 0,
-        "Sighash test failures: {} out of {} vectors failed",
-        failed, total
+        "Sighash test failures: {failed} out of {total} vectors failed"
     );
 }
 
@@ -187,7 +182,7 @@ fn test_sighash_first_vector_detailed() {
     });
 
     let computed_hex = hex::encode(sighash);
-    println!("\nComputed sighash: {}", computed_hex);
+    println!("\nComputed sighash: {computed_hex}");
     println!("Expected sighash: {}", v.expected_hash);
 
     assert_eq!(
@@ -203,7 +198,7 @@ fn test_parse_all_vectors_transactions() {
     let vectors = load_sighash_vectors();
     let total = vectors.len();
 
-    println!("Parsing {} transactions...", total);
+    println!("Parsing {total} transactions...");
 
     let mut parse_failures = 0;
     for (i, v) in vectors.iter().enumerate() {
@@ -211,23 +206,22 @@ fn test_parse_all_vectors_transactions() {
             Ok(bytes) => bytes,
             Err(e) => {
                 parse_failures += 1;
-                println!("Vector {}: hex decode failed: {}", i, e);
+                println!("Vector {i}: hex decode failed: {e}");
                 continue;
             }
         };
 
         if let Err(e) = parse_transaction(&raw_tx) {
             parse_failures += 1;
-            println!("Vector {}: parse failed: {}", i, e);
+            println!("Vector {i}: parse failed: {e}");
         }
     }
 
     assert_eq!(
         parse_failures, 0,
-        "Failed to parse {} out of {} transactions",
-        parse_failures, total
+        "Failed to parse {parse_failures} out of {total} transactions"
     );
-    println!("All {} transactions parsed successfully!", total);
+    println!("All {total} transactions parsed successfully!");
 }
 
 /// The midstate-reuse `SighashCache` must be byte-identical to the free
@@ -271,25 +265,20 @@ fn test_sighash_cache_matches_vectors_and_free_functions() {
             assert_eq!(
                 cached_display,
                 compute_sighash(&params),
-                "vector {} input {}: cache vs compute_sighash",
-                i,
-                input_index
+                "vector {i} input {input_index}: cache vs compute_sighash"
             );
             assert_eq!(
                 cache
                     .sighash_for_signing(input_index, &subscript, 0, scope)
                     .expect("in-range index"),
                 compute_sighash_for_signing(&params),
-                "vector {} input {}: cache vs compute_sighash_for_signing",
-                i,
-                input_index
+                "vector {i} input {input_index}: cache vs compute_sighash_for_signing"
             );
             if input_index == v.input_index {
                 assert_eq!(
                     hex::encode(cached_display),
                     v.expected_hash.to_lowercase(),
-                    "vector {}: cache vs expected_hash",
-                    i
+                    "vector {i}: cache vs expected_hash"
                 );
             }
             checked_inputs += 1;

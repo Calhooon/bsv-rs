@@ -107,7 +107,7 @@ fn the_three_enums_keep_their_value_derives_819() {
 fn an_error_value<T: std::error::Error + Clone + Eq + Debug>(value: T) -> T {
     let copy = value.clone();
     assert_eq!(copy, value);
-    assert!(!format!("{value:?}").is_empty());
+    assert_ne!(format!("{value:?}"), "");
     let as_error: &dyn std::error::Error = &value;
     assert!(as_error.source().is_none());
     copy

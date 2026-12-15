@@ -402,7 +402,7 @@ fn a_linked_copy_of_a_beef_entry_holds_no_held_spent_output_1180() {
         let linked = beef.find_atomic_transaction(child.txid()).found();
         // Input 0's full link clones the entry `merge_transaction` stored as
         // given, its held spent output kept; the repeat input's copy drops it.
-        let first = if label == "held" { 1 } else { 0 };
+        let first = usize::from(label == "held");
         if label == "held" {
             let full = linked.inputs()[0].source_transaction.as_deref().unwrap();
             assert!(

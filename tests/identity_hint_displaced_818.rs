@@ -189,7 +189,7 @@ const REFERENCE_TYPE: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
 fn seen(returned: usize, asked: &[&str], resolver: u64, identity: u64) -> Seen {
     Seen {
         returned,
-        asked: asked.iter().map(|name| name.to_string()).collect(),
+        asked: asked.iter().map(std::string::ToString::to_string).collect(),
         resolver,
         identity,
     }

@@ -1,4 +1,4 @@
-//! BRC-42 key derivation and the ProtoWallet: two parties derive matching
+//! BRC-42 key derivation and the `ProtoWallet`: two parties derive matching
 //! keys from their identity keys, then sign and verify under a protocol.
 //!
 //! Run with `cargo run --example brc42 --features wallet`.

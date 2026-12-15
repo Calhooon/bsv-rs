@@ -556,7 +556,7 @@ fn publish_errors(text: &str) -> Vec<String> {
         "uses: ./.github/workflows/release-checks.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads",
     )
         || !has(text, "tag: ${{ github.ref_name }}")
-        || !self::job(text, "checks").is_some_and(|c| needs(c) == ["version"])
+        || self::job(text, "checks").is_none_or(|c| needs(c) != ["version"])
     {
         errors.push(
             "release.yml checks: release-checks.yml is not called on the tag, behind `version`"

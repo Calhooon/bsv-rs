@@ -78,7 +78,7 @@ const SEED_000013: Entry = Entry {
     refused: Some("OP_NEGATE requires at least one item to be on the stack."),
 };
 
-/// `corpus/flow/flow.jsonl` `flow-01061` (`flags/v1/sigpushonly/op16`, "OP_16
+/// `corpus/flow/flow.jsonl` `flow-01061` (`flags/v1/sigpushonly/op16`, "`OP_16`
 /// is the last push-type opcode"): scriptSig `60`; valid.
 const FLOW_01061: Entry = Entry {
     id: "flow-01061",
@@ -184,7 +184,7 @@ fn instruction_count_is_the_get_op_split_flow_01005_seed_000013_flow_01009() {
 
 /// `is_push_only` is `isPushOnly` over the script's bytes
 /// (`lean/BsvScript/Machine.lean:52-59`), the predicate `verifyScript`'s
-/// SIGPUSHONLY gate applies (`:500-503`): `60` (OP_16, the last push-type
+/// SIGPUSHONLY gate applies (`:500-503`): `60` (`OP_16`, the last push-type
 /// opcode) is push-only and flow-01061 accepts it as a scriptSig; `5161`
 /// (`OP_1 OP_NOP`) is not, and flow-01092 refuses it at version 1 for that
 /// rule; the empty lock is push-only (`isPushOnly [] = true`) and seed-000013's

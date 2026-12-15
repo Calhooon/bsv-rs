@@ -17,21 +17,21 @@
 //! this census runs bsv-rs's `Spend` interpreter in the ts-sdk *default*
 //! evaluation mode (no flag word passed). That mode enforces, for transaction
 //! version <= 1, MINIMALDATA (minimal pushes + minimally-encoded numbers),
-//! LOW_S, NULLDUMMY, CLEANSTACK and SIGPUSHONLY (push-only unlocking scripts,
+//! `LOW_S`, NULLDUMMY, CLEANSTACK and SIGPUSHONLY (push-only unlocking scripts,
 //! #816), and at every version strict DER/pubkey encodings. A signature
-//! without SIGHASH_FORKID uses the original digest (#429); it has no NULLFAIL, MINIMALIF or
-//! DISCOURAGE_UPGRADABLE_NOPS rule; and it runs the post-genesis BSV opcode
-//! set (OP_MUL/OP_CAT/OP_LSHIFT... enabled; a second OP_ELSE, an undefined
+//! without `SIGHASH_FORKID` uses the original digest (#429); it has no NULLFAIL, MINIMALIF or
+//! `DISCOURAGE_UPGRADABLE_NOPS` rule; and it runs the post-genesis BSV opcode
+//! set (`OP_MUL/OP_CAT/OP_LSHIFT`... enabled; a second `OP_ELSE`, an undefined
 //! opcode executed and a truncated push reached are failures; no pre-genesis
 //! size/count limits; no P2SH redeem-script evaluation;
-//! OP_CHECKLOCKTIMEVERIFY/OP_CHECKSEQUENCEVERIFY are NOPs), with the Chronicle
-//! opcodes (OP_2MUL, OP_2DIV, OP_VER, OP_VERIF, OP_VERNOTIF, 0xb3-0xb7) taken
-//! from each fixture's UTXO_AFTER_CHRONICLE flag (`set_utxo_after_chronicle`,
+//! `OP_CHECKLOCKTIMEVERIFY/OP_CHECKSEQUENCEVERIFY` are NOPs), with the Chronicle
+//! opcodes (`OP_2MUL`, `OP_2DIV`, `OP_VER`, `OP_VERIF`, `OP_VERNOTIF`, 0xb3-0xb7) taken
+//! from each fixture's `UTXO_AFTER_CHRONICLE` flag (`set_utxo_after_chronicle`,
 //! 0.3.27). The node fixtures, in contrast, are parameterized by node verify
-//! flags (P2SH, STRICTENC, UTXO_AFTER_GENESIS, ...). Since 0.3.26
+//! flags (P2SH, STRICTENC, `UTXO_AFTER_GENESIS`, ...). Since 0.3.26
 //! `Spend::set_flags(ScriptFlags::from_names(..))` can express a node word
 //! (the rules above become the word's, with NULLFAIL, MINIMALIF and
-//! DISCOURAGE_UPGRADABLE_NOPS); the node's own fixtures are driven through
+//! `DISCOURAGE_UPGRADABLE_NOPS`); the node's own fixtures are driven through
 //! the era words by `tests/conformance_node_words_1059.rs` (#1059), read in
 //! place from a bitcoin-sv checkout. Here, in the default mode, vectors whose
 //! expected outcome depends on a flag configuration the default mode cannot
@@ -105,7 +105,7 @@ fn b(v: &Value, key: &str) -> bool {
 }
 
 fn from_hex(hex: &str) -> Vec<u8> {
-    bsv_rs::primitives::from_hex(hex).unwrap_or_else(|e| panic!("bad hex '{}': {}", hex, e))
+    bsv_rs::primitives::from_hex(hex).unwrap_or_else(|e| panic!("bad hex '{hex}': {e}"))
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -140,7 +140,7 @@ impl Summary {
     }
 
     fn print(&self, name: &str) {
-        println!("=== {} summary ===", name);
+        println!("=== {name} summary ===");
         println!(
             "total={} run={} passed={} unsupported={} skipped={} known_failures={} failures={} panics={}",
             self.run + self.unsupported_total() + self.skipped.len(),
@@ -156,7 +156,7 @@ impl Summary {
             println!("  unsupported[{}] = {}", class, ids.len());
         }
         for f in &self.known_failures_hit {
-            println!("  KNOWN FAILURE (SDK divergence, tracked): {}", f);
+            println!("  KNOWN FAILURE (SDK divergence, tracked): {f}");
         }
         if !self.panics.is_empty() {
             println!(
@@ -166,7 +166,7 @@ impl Summary {
             );
         }
         for f in self.failures.iter().take(25) {
-            println!("  FAILURE: {}", f);
+            println!("  FAILURE: {f}");
         }
     }
 }
@@ -192,7 +192,7 @@ fn silence_panics() -> Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send>
 
 /// Builds the crediting transaction exactly like the TS conformance runner
 /// (`buildCreditingTransaction`): version 1, one coinbase-style input
-/// (zero txid, vout 0xffffffff, unlocking script OP_0 OP_0, sequence
+/// (zero txid, vout 0xffffffff, unlocking script `OP_0` `OP_0`, sequence
 /// 0xffffffff), one output carrying the locking script and amount, locktime 0.
 fn crediting_txid(locking_script: &LockingScript, amount: u64) -> [u8; 32] {
     let mut input = TransactionInput::new(
@@ -228,12 +228,12 @@ fn crediting_txid(locking_script: &LockingScript, amount: u64) -> [u8; 32] {
 /// (the TS runner treats evaluation exceptions as `valid=false`).
 fn run_node_script(input: &Value) -> Result<bool, String> {
     let locking = LockingScript::from_hex(s(input, "script_pubkey_hex"))
-        .map_err(|e| format!("locking script parse: {}", e))?;
+        .map_err(|e| format!("locking script parse: {e}"))?;
     let sig_hex = s(input, "script_sig_hex");
     let unlocking = if sig_hex.is_empty() {
         UnlockingScript::new()
     } else {
-        UnlockingScript::from_hex(sig_hex).map_err(|e| format!("unlocking script parse: {}", e))?
+        UnlockingScript::from_hex(sig_hex).map_err(|e| format!("unlocking script parse: {e}"))?
     };
     let amount = n(input, "amount_satoshis") as u64;
     let source_txid = crediting_txid(&locking, amount);
@@ -260,8 +260,7 @@ fn run_node_script(input: &Value) -> Result<bool, String> {
     // the node word the default mode can take without the word.
     let after_chronicle = input["flags"]
         .as_array()
-        .map(|a| a.iter().any(|f| f.as_str() == Some("UTXO_AFTER_CHRONICLE")))
-        .unwrap_or(false);
+        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some("UTXO_AFTER_CHRONICLE")));
     spend.set_utxo_after_chronicle(after_chronicle);
     spend.validate().map_err(|e| e.message)
 }
@@ -270,7 +269,7 @@ fn run_node_script(input: &Value) -> Result<bool, String> {
 ///
 /// A mismatch (bsv-rs result != expected) is only tolerated when it is
 /// attributable to a verify-flag capability the default mode (no word) cannot
-/// express. Anything else is a hard failure (or a pinned KNOWN_FAILURE).
+/// express. Anything else is a hard failure (or a pinned `KNOWN_FAILURE`).
 ///
 /// got=true / expected=false → bsv-rs is missing a flag-ON enforcement:
 ///   classified via the fixture's expected node result code.
@@ -279,67 +278,7 @@ fn run_node_script(input: &Value) -> Result<bool, String> {
 ///   classified via the absence of the corresponding flag.
 fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
     let has = |f: &str| ctx.flags.iter().any(|x| x == f);
-    if !ctx.expected_valid {
-        // bsv-rs accepted a spend the node fixture rejects under these flags.
-        // Attribution uses the fixture's expected node result code (and the
-        // P2SH shape of the locking script, since P2SH failures surface under
-        // many result codes).
-        if has("P2SH") && ctx.locking_is_p2sh {
-            // The fixture expects the redeem script to be evaluated; bsv-rs
-            // (post-genesis rules) treats P2SH as a plain hash puzzle.
-            return Some("no P2SH redeem-script evaluation in bsv-rs (post-genesis rules)");
-        }
-        match ctx.result_code {
-            // Pre-genesis limits (script/number/push/stack/op-count sizes) —
-            // bsv-rs runs BSV unlimited semantics.
-            "SCRIPTNUM_OVERFLOW" | "OPERAND_SIZE" | "SCRIPT_SIZE" | "PUSH_SIZE" | "STACK_SIZE"
-            | "OP_COUNT" | "PUBKEY_COUNT" | "SIG_COUNT" => {
-                Some("pre-genesis limits (bsv-rs runs post-genesis/unlimited rules)")
-            }
-            // Opcodes valid post-genesis but rejected by the fixture's
-            // pre-genesis flag set (OP_MUL, OP_CAT, OP_SPLIT, OP_INVERT, ...),
-            // or Chronicle-era opcode remapping bsv-rs does not implement.
-            "BAD_OPCODE" | "DISABLED_OPCODE" => {
-                Some("flag-dependent opcode set (pre-genesis/Chronicle) not expressible in bsv-rs")
-            }
-            "INVALID_STACK_OPERATION" if has("UTXO_AFTER_CHRONICLE") => {
-                Some("UTXO_AFTER_CHRONICLE opcode semantics not implemented in bsv-rs")
-            }
-            "DISCOURAGE_UPGRADABLE_NOPS" => {
-                Some("DISCOURAGE_UPGRADABLE_NOPS is not in the default mode (only under a word)")
-            }
-            "MINIMALIF" => Some("MINIMALIF is not in the default mode (only under a word)"),
-            "NULLFAIL" => Some("NULLFAIL is not in the default mode (only under a word)"),
-            // OP_CHECKLOCKTIMEVERIFY / OP_CHECKSEQUENCEVERIFY are NOPs in
-            // bsv-rs (post-genesis), so locktime fixtures cannot reject.
-            "UNSATISFIED_LOCKTIME" | "NEGATIVE_LOCKTIME" => {
-                Some("no CLTV/CSV enforcement in bsv-rs (post-genesis NOPs)")
-            }
-            // Pre-genesis: an executed OP_RETURN fails the script. bsv-rs
-            // implements the post-genesis skip-to-end semantics only.
-            "OP_RETURN" => {
-                Some("pre-genesis OP_RETURN semantics (bsv-rs implements post-genesis skip)")
-            }
-            // Flag-dependent conditional structure rules a post-Genesis
-            // interpreter cannot express (none in the corpus since 0.3.27,
-            // which applies the post-Genesis single-ELSE rule and keeps the
-            // conditional balance across a RETURN inside a conditional).
-            "UNBALANCED_CONDITIONAL" => {
-                Some("flag-dependent ELSE/ENDIF structure rules not expressible in bsv-rs")
-            }
-            // STRICTENC without SIGHASH_FORKID: a signature CARRYING the
-            // FORKID bit must be rejected. The default permits that bit.
-            "ILLEGAL_FORKID" => {
-                Some("the default mode permits SIGHASH_FORKID (fixture forbids the bit)")
-            }
-            // node-transaction fixtures carry no result code; attribute via
-            // flags.
-            "" if has("CHECKLOCKTIMEVERIFY") || has("CHECKSEQUENCEVERIFY") => {
-                Some("no CLTV/CSV enforcement in bsv-rs (post-genesis NOPs)")
-            }
-            _ => None,
-        }
-    } else {
+    if ctx.expected_valid {
         // bsv-rs rejected a spend the node fixture accepts: attribute via the
         // interpreter's own error message — an always-ON bsv-rs restriction
         // that the fixture's flag set disables.
@@ -418,6 +357,66 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
             return Some("strict DER/pubkey encodings are always enforced (SIGHASH_FORKID implies STRICTENC on the reference too)");
         }
         None
+    } else {
+        // bsv-rs accepted a spend the node fixture rejects under these flags.
+        // Attribution uses the fixture's expected node result code (and the
+        // P2SH shape of the locking script, since P2SH failures surface under
+        // many result codes).
+        if has("P2SH") && ctx.locking_is_p2sh {
+            // The fixture expects the redeem script to be evaluated; bsv-rs
+            // (post-genesis rules) treats P2SH as a plain hash puzzle.
+            return Some("no P2SH redeem-script evaluation in bsv-rs (post-genesis rules)");
+        }
+        match ctx.result_code {
+            // Pre-genesis limits (script/number/push/stack/op-count sizes) —
+            // bsv-rs runs BSV unlimited semantics.
+            "SCRIPTNUM_OVERFLOW" | "OPERAND_SIZE" | "SCRIPT_SIZE" | "PUSH_SIZE" | "STACK_SIZE"
+            | "OP_COUNT" | "PUBKEY_COUNT" | "SIG_COUNT" => {
+                Some("pre-genesis limits (bsv-rs runs post-genesis/unlimited rules)")
+            }
+            // Opcodes valid post-genesis but rejected by the fixture's
+            // pre-genesis flag set (OP_MUL, OP_CAT, OP_SPLIT, OP_INVERT, ...),
+            // or Chronicle-era opcode remapping bsv-rs does not implement.
+            "BAD_OPCODE" | "DISABLED_OPCODE" => {
+                Some("flag-dependent opcode set (pre-genesis/Chronicle) not expressible in bsv-rs")
+            }
+            "INVALID_STACK_OPERATION" if has("UTXO_AFTER_CHRONICLE") => {
+                Some("UTXO_AFTER_CHRONICLE opcode semantics not implemented in bsv-rs")
+            }
+            "DISCOURAGE_UPGRADABLE_NOPS" => {
+                Some("DISCOURAGE_UPGRADABLE_NOPS is not in the default mode (only under a word)")
+            }
+            "MINIMALIF" => Some("MINIMALIF is not in the default mode (only under a word)"),
+            "NULLFAIL" => Some("NULLFAIL is not in the default mode (only under a word)"),
+            // OP_CHECKLOCKTIMEVERIFY / OP_CHECKSEQUENCEVERIFY are NOPs in
+            // bsv-rs (post-genesis), so locktime fixtures cannot reject.
+            "UNSATISFIED_LOCKTIME" | "NEGATIVE_LOCKTIME" => {
+                Some("no CLTV/CSV enforcement in bsv-rs (post-genesis NOPs)")
+            }
+            // Pre-genesis: an executed OP_RETURN fails the script. bsv-rs
+            // implements the post-genesis skip-to-end semantics only.
+            "OP_RETURN" => {
+                Some("pre-genesis OP_RETURN semantics (bsv-rs implements post-genesis skip)")
+            }
+            // Flag-dependent conditional structure rules a post-Genesis
+            // interpreter cannot express (none in the corpus since 0.3.27,
+            // which applies the post-Genesis single-ELSE rule and keeps the
+            // conditional balance across a RETURN inside a conditional).
+            "UNBALANCED_CONDITIONAL" => {
+                Some("flag-dependent ELSE/ENDIF structure rules not expressible in bsv-rs")
+            }
+            // STRICTENC without SIGHASH_FORKID: a signature CARRYING the
+            // FORKID bit must be rejected. The default permits that bit.
+            "ILLEGAL_FORKID" => {
+                Some("the default mode permits SIGHASH_FORKID (fixture forbids the bit)")
+            }
+            // node-transaction fixtures carry no result code; attribute via
+            // flags.
+            "" if has("CHECKLOCKTIMEVERIFY") || has("CHECKSEQUENCEVERIFY") => {
+                Some("no CLTV/CSV enforcement in bsv-rs (post-genesis NOPs)")
+            }
+            _ => None,
+        }
     }
 }
 
@@ -433,7 +432,7 @@ struct MismatchContext<'a> {
     locking_is_p2sh: bool,
 }
 
-/// Canonical P2SH pattern: OP_HASH160 <20 bytes> OP_EQUAL.
+/// Canonical P2SH pattern: `OP_HASH160` <20 bytes> `OP_EQUAL`.
 fn is_p2sh_hex(script_pubkey_hex: &str) -> bool {
     script_pubkey_hex.len() == 46
         && script_pubkey_hex.starts_with("a914")
@@ -501,8 +500,8 @@ fn checkmultisig_pubkey_gap_is_strict_encoding_not_dersig_1497() {
 /// such a fixture is the strict-encoding flag-expressibility gap classified
 /// unsupported (`classify_node_mismatch`), not a bug.
 ///
-/// *** BUG 2 (script-012), FIXED 2026-07-08: Script::from_binary([0x4c])
-/// (truncated OP_PUSHDATA1) used to PANIC; it now parses to an empty-data
+/// *** BUG 2 (script-012), FIXED 2026-07-08: `Script::from_binary`([0x4c])
+/// (truncated `OP_PUSHDATA1`) used to PANIC; it now parses to an empty-data
 /// chunk like ts-sdk. ***
 const EVALUATION_KNOWN_FAILURES: &[(&str, &str)] = &[
     // (script-012 FIXED 2026-07-08: truncated OP_PUSHDATA1 now parses to an
@@ -712,14 +711,13 @@ fn eval_node_sighash_vector(
     let scope = n(input, "hash_type") as u32;
     let ignore_chronicle = input["sources"]
         .as_array()
-        .map(|a| a.iter().any(|v| v.as_str() == Some("teranode")))
-        .unwrap_or(false);
+        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("teranode")));
     let use_original =
         scope & SIGHASH_FORKID == 0 || (!ignore_chronicle && scope & SIGHASH_CHRONICLE != 0);
 
     let computed = catch(|| -> Result<[String; 2], String> {
         let raw_tx = from_hex(s(input, "tx_hex"));
-        let tx = parse_transaction(&raw_tx).map_err(|e| format!("tx parse failed: {}", e))?;
+        let tx = parse_transaction(&raw_tx).map_err(|e| format!("tx parse failed: {e}"))?;
         let subscript = from_hex(s(input, "script_hex"));
         let index = n(input, "input_index") as usize;
         let original = compute_sighash_original_for_signing(&SighashParams {
@@ -738,7 +736,7 @@ fn eval_node_sighash_vector(
             // Keep the BIP143 side on the midstate-reuse cache API.
             let preimage = SighashCache::new(&tx)
                 .preimage(index, &subscript, 0, scope)
-                .map_err(|e| format!("sighash preimage failed: {}", e))?;
+                .map_err(|e| format!("sighash preimage failed: {e}"))?;
             sha256d(&preimage)
         };
         Ok([regular, original].map(|mut digest| {
@@ -750,7 +748,7 @@ fn eval_node_sighash_vector(
         Some(Ok(hashes)) => hashes,
         Some(Err(e)) => {
             summary.run += 1;
-            summary.failures.push(format!("{}: {}", id, e));
+            summary.failures.push(format!("{id}: {e}"));
             return None;
         }
         None => {
@@ -758,7 +756,7 @@ fn eval_node_sighash_vector(
             summary.panics.push(id.to_string());
             summary
                 .failures
-                .push(format!("{}: panicked computing sighash", id));
+                .push(format!("{id}: panicked computing sighash"));
             return None;
         }
     };
@@ -796,12 +794,11 @@ fn eval_node_transaction_vector(
     let expected_valid = b(expected, "valid");
     let tx_hex = s(input, "tx_hex");
 
-    let parsed = match catch(|| Transaction::from_hex(tx_hex)) {
-        Some(p) => p,
-        None => {
-            summary.panics.push(id.to_string());
-            Err(bsv_rs::Error::TransactionError("panicked".into()))
-        }
+    let parsed = if let Some(p) = catch(|| Transaction::from_hex(tx_hex)) {
+        p
+    } else {
+        summary.panics.push(id.to_string());
+        Err(bsv_rs::Error::TransactionError("panicked".into()))
     };
     // NOTE: `Transaction::from_hex` caches the raw bytes, so `tx.to_hex()`
     // always echoes the input. Re-serialize from the parsed fields instead so
@@ -822,8 +819,7 @@ fn eval_node_transaction_vector(
             summary.run += 1;
             if expected_valid {
                 summary.failures.push(format!(
-                    "{}: expected-valid tx failed to parse/round-trip",
-                    id
+                    "{id}: expected-valid tx failed to parse/round-trip"
                 ));
             } else {
                 summary.passed += 1;
@@ -846,7 +842,7 @@ fn eval_node_transaction_vector(
         let Some(prevout) = prevout else {
             rejected += 1;
             if first_error.is_empty() {
-                first_error = format!("missing prevout fixture for input {}", vin);
+                first_error = format!("missing prevout fixture for input {vin}");
             }
             continue;
         };
@@ -860,7 +856,7 @@ fn eval_node_transaction_vector(
                 }
             }
             None => {
-                summary.panics.push(format!("{} (input {})", id, vin));
+                summary.panics.push(format!("{id} (input {vin})"));
                 rejected += 1;
                 if first_error.is_empty() {
                     first_error = "panicked inside bsv-rs".to_string();
@@ -899,8 +895,7 @@ fn eval_node_transaction_vector(
         summary,
     );
     Some(format!(
-        "{}\tflags={:?}\texpected={}\tgot={}\terr={}\ttx={}",
-        id, flags, expected_valid, got_valid, first_error, tx_hex
+        "{id}\tflags={flags:?}\texpected={expected_valid}\tgot={got_valid}\terr={first_error}\ttx={tx_hex}"
     ))
 }
 
@@ -912,7 +907,7 @@ fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<()
 
     let txin = &tx.inputs()[vin];
     let locking = LockingScript::from_hex(s(prevout, "script_pubkey_hex"))
-        .map_err(|e| format!("prevout script parse: {}", e))?;
+        .map_err(|e| format!("prevout script parse: {e}"))?;
     let unlocking = txin
         .unlocking_script
         .clone()
@@ -929,7 +924,7 @@ fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<()
             script: inp
                 .unlocking_script
                 .as_ref()
-                .map(|u| u.to_binary())
+                .map(bsv_rs::UnlockingScript::to_binary)
                 .unwrap_or_default(),
             sequence: inp.sequence,
         })
@@ -976,12 +971,11 @@ fn eval_misc_vector(
     expected: &Value,
     summary: &mut Summary,
 ) -> Option<String> {
-    let outcome = match catch(|| run_misc_vector(input, expected)) {
-        Some(o) => o,
-        None => {
-            summary.panics.push(id.to_string());
-            MiscOutcome::Fail("panicked inside bsv-rs".to_string())
-        }
+    let outcome = if let Some(o) = catch(|| run_misc_vector(input, expected)) {
+        o
+    } else {
+        summary.panics.push(id.to_string());
+        MiscOutcome::Fail("panicked inside bsv-rs".to_string())
     };
     match outcome {
         MiscOutcome::Unsupported(class) => {
@@ -1002,9 +996,9 @@ fn eval_misc_vector(
             if let Some((_, detail)) = EVALUATION_KNOWN_FAILURES.iter().find(|(k, _)| *k == id) {
                 summary
                     .known_failures_hit
-                    .push(format!("{}: {} — {}", id, msg, detail));
+                    .push(format!("{id}: {msg} — {detail}"));
             } else {
-                summary.failures.push(format!("{}: {}", id, msg));
+                summary.failures.push(format!("{id}: {msg}"));
             }
             Some(format!("{}\t{}", id, "misc failure"))
         }
@@ -1038,7 +1032,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
             source_satoshis: 0,
             locking_script: match LockingScript::from_hex(s(input, "script_pubkey_hex")) {
                 Ok(l) => l,
-                Err(e) => return MiscOutcome::Fail(format!("pubkey parse: {}", e)),
+                Err(e) => return MiscOutcome::Fail(format!("pubkey parse: {e}")),
             },
             transaction_version: 1,
             other_inputs: vec![],
@@ -1051,7 +1045,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
                 } else {
                     match UnlockingScript::from_hex(sig) {
                         Ok(u) => u,
-                        Err(e) => return MiscOutcome::Fail(format!("sig parse: {}", e)),
+                        Err(e) => return MiscOutcome::Fail(format!("sig parse: {e}")),
                     }
                 }
             },
@@ -1062,21 +1056,18 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
         });
         let got = spend.validate().unwrap_or(false);
         let want = b(expected, "valid");
-        return check(got == want, format!("expected valid={}, got {}", want, got));
+        return check(got == want, format!("expected valid={want}, got {got}"));
     }
 
     // Script.fromHex parse vectors.
     if let Some(hex) = input.get("hex").and_then(Value::as_str) {
         let parsed = Script::from_hex(hex);
         if b(expected, "throws") {
-            return check(
-                parsed.is_err(),
-                format!("expected parse error for '{}'", hex),
-            );
+            return check(parsed.is_err(), format!("expected parse error for '{hex}'"));
         }
         let script = match parsed {
             Ok(p) => p,
-            Err(e) => return MiscOutcome::Fail(format!("parse '{}': {}", hex, e)),
+            Err(e) => return MiscOutcome::Fail(format!("parse '{hex}': {e}")),
         };
         return verify_chunk_expectations(&script, expected);
     }
@@ -1086,7 +1077,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
         let bytes: Vec<u8> = bin.iter().map(|x| x.as_u64().unwrap_or(0) as u8).collect();
         let script = match Script::from_binary(&bytes) {
             Ok(p) => p,
-            Err(e) => return MiscOutcome::Fail(format!("from_binary: {}", e)),
+            Err(e) => return MiscOutcome::Fail(format!("from_binary: {e}")),
         };
         return verify_chunk_expectations(&script, expected);
     }
@@ -1099,7 +1090,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
         bytes.extend_from_slice(&[0x88, 0xac]);
         let script = match Script::from_binary(&bytes) {
             Ok(p) => p,
-            Err(e) => return MiscOutcome::Fail(format!("from_binary: {}", e)),
+            Err(e) => return MiscOutcome::Fail(format!("from_binary: {e}")),
         };
         let asm = script.to_asm();
         if script.to_hex() != s(expected, "hex") {
@@ -1110,7 +1101,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
         }
         return check(
             asm.starts_with(s(expected, "asm_prefix")) && asm.ends_with(s(expected, "asm_suffix")),
-            format!("asm affixes: got '{}'", asm),
+            format!("asm affixes: got '{asm}'"),
         );
     }
 
@@ -1120,7 +1111,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
         let fill = parse_fill_byte(s(input, "data_fill_byte"));
         let mut script = Script::new();
         script.write_bin(&vec![fill; len]);
-        let got = script.chunks()[0].op as i64;
+        let got = i64::from(script.chunks()[0].op);
         return check(
             got == n(expected, "chunk_0_op"),
             format!(
@@ -1136,7 +1127,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
         "writeBn" => {
             let mut script = Script::new();
             script.write_number(n(input, "value"));
-            let got = script.chunks()[0].op as i64;
+            let got = i64::from(script.chunks()[0].op);
             return check(
                 got == n(expected, "chunk_0_op"),
                 format!("writeBn({}): chunk op {}", n(input, "value"), got),
@@ -1148,7 +1139,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
             for (value, opcode) in values.iter().zip(opcodes.iter()) {
                 let mut script = Script::new();
                 script.write_number(value.as_i64().unwrap_or(0));
-                if script.chunks()[0].op as i64 != opcode.as_i64().unwrap_or(-1) {
+                if i64::from(script.chunks()[0].op) != opcode.as_i64().unwrap_or(-1) {
                     return MiscOutcome::Fail(format!(
                         "writeBn({}): expected op {}, got {}",
                         value,
@@ -1178,7 +1169,7 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
                 return MiscOutcome::Fail(format!("remaining chunks: {}", chunks.len()));
             }
             return check(
-                chunks[0].op as i64 == n(expected, "remaining_chunk_0_op"),
+                i64::from(chunks[0].op) == n(expected, "remaining_chunk_0_op"),
                 format!("remaining chunk op: {}", chunks[0].op),
             );
         }
@@ -1189,28 +1180,28 @@ fn run_misc_vector(input: &Value, expected: &Value) -> MiscOutcome {
     if let Some(asm) = input.get("script_asm").and_then(Value::as_str) {
         let mut script = match Script::from_asm(asm) {
             Ok(p) => p,
-            Err(e) => return MiscOutcome::Fail(format!("from_asm: {}", e)),
+            Err(e) => return MiscOutcome::Fail(format!("from_asm: {e}")),
         };
         if let Some(append) = input.get("append_asm").and_then(Value::as_str) {
             let other = match Script::from_asm(append) {
                 Ok(p) => p,
-                Err(e) => return MiscOutcome::Fail(format!("from_asm append: {}", e)),
+                Err(e) => return MiscOutcome::Fail(format!("from_asm append: {e}")),
             };
             script.write_script(&other);
             let got = script.to_asm();
             return check(
                 got == s(expected, "result_asm"),
-                format!("result_asm: got '{}'", got),
+                format!("result_asm: got '{got}'"),
             );
         }
         if input.get("index").is_some() {
             let index = n(input, "index") as usize;
             let new_op = n(input, "new_op") as u8;
             script.set_chunk_opcode(index, new_op);
-            let key = format!("chunk_{}_op", index);
+            let key = format!("chunk_{index}_op");
             let want = expected.get(&key).and_then(Value::as_i64).unwrap_or(-1);
             return check(
-                script.chunks()[index].op as i64 == want,
+                i64::from(script.chunks()[index].op) == want,
                 format!("chunk op after set: {}", script.chunks()[index].op),
             );
         }
@@ -1227,7 +1218,7 @@ fn verify_chunk_expectations(script: &Script, expected: &Value) -> MiscOutcome {
         }
     }
     if let Some(op0) = expected.get("chunk_0_op").and_then(Value::as_i64) {
-        if chunks.is_empty() || chunks[0].op as i64 != op0 {
+        if chunks.is_empty() || i64::from(chunks[0].op) != op0 {
             return MiscOutcome::Fail(format!(
                 "chunk_0_op: got {:?}",
                 chunks.first().map(|c| c.op)
@@ -1244,7 +1235,7 @@ fn verify_chunk_expectations(script: &Script, expected: &Value) -> MiscOutcome {
             .and_then(|c| c.data.clone())
             .unwrap_or_default();
         if got != want {
-            return MiscOutcome::Fail(format!("chunk_0_data: got {:?}", got));
+            return MiscOutcome::Fail(format!("chunk_0_data: got {got:?}"));
         }
     }
     if let Some(round) = expected.get("hex_roundtrip").and_then(Value::as_str) {
@@ -1290,7 +1281,7 @@ fn finish_evaluation(summary: Summary) {
     );
 
     // Pinned unsupported classes (populated from the audited first run).
-    let pins: BTreeMap<&str, usize> = EVALUATION_UNSUPPORTED_PINS.iter().cloned().collect();
+    let pins: BTreeMap<&str, usize> = EVALUATION_UNSUPPORTED_PINS.iter().copied().collect();
     let counts: BTreeMap<&str, usize> = summary
         .unsupported
         .iter()
@@ -1329,8 +1320,8 @@ fn finish_evaluation(summary: Summary) {
 // Script-domain regression vectors
 // ============================================================================
 
-/// Builds a minimally-encoded push chunk for `bytes` (OP_0 / OP_1..16 /
-/// OP_1NEGATE / direct push), as required by the always-on MINIMALDATA rule.
+/// Builds a minimally-encoded push chunk for `bytes` (`OP_0` / `OP_1..16` /
+/// `OP_1NEGATE` / direct push), as required by the always-on MINIMALDATA rule.
 fn minimal_push(bytes: &[u8]) -> ScriptChunk {
     if bytes.is_empty() {
         return ScriptChunk {
@@ -1402,13 +1393,13 @@ fn shift_via_interpreter(value: &[u8], shift_bits: i64, shift_op: u8, want: &[u8
 /// isolated here (NOT papered over) and asserted to not grow. Fixing the SDK
 /// makes the corresponding entry stale, which also fails until it is removed.
 ///
-/// *** BUG (ts-sdk#493 class): bsv-rs OP_LSHIFT does not truncate the result
+/// *** BUG (ts-sdk#493 class): bsv-rs `OP_LSHIFT` does not truncate the result
 /// to the input byte length. `Spend` shifts via
 /// `BigNumber::mul(1<<n)` + `to_bytes_be(buf.len())`, and `to_bytes_be`
-/// PANICS ("BigNumber requires N bytes, but only M requested") whenever the
+/// PANICS ("`BigNumber` requires N bytes, but only M requested") whenever the
 /// shifted value overflows the original width, instead of dropping the high
 /// bits like the node and the fixed ts-sdk/go-sdk do. src/script/spend/bitwise.rs
-/// (`shifted`) + src/primitives/bignum.rs::to_bytes_be. ***
+/// (`shifted`) + `src/primitives/bignum.rs::to_bytes_be`. ***
 const REGRESSION_KNOWN_FAILURES: &[(&str, &str)] = &[
     // (lshift-truncation.0001/.0003 FIXED 2026-07-08: OP_LSHIFT/OP_RSHIFT are
     // now width-preserving bitwise byte shifts — no BigNumber, no panic, no
@@ -1438,15 +1429,14 @@ fn conformance_scripts_regressions() {
             let shift_op = match s(input, "operation") {
                 "op_lshift" => op::OP_LSHIFT,
                 "op_rshift" => op::OP_RSHIFT,
-                other => panic!("{}: unknown shift op {}", id, other),
+                other => panic!("{id}: unknown shift op {other}"),
             };
             let value = from_hex(s(input, "value_hex"));
             let want = from_hex(s(expected, "result_hex"));
             assert_eq!(
                 want.len() as i64,
                 n(expected, "result_length_bytes"),
-                "{}: corpus self-consistency",
-                id
+                "{id}: corpus self-consistency"
             );
             summary.run += 1;
             let shift_bits = n(input, "shift_bits");
@@ -1493,7 +1483,7 @@ fn conformance_scripts_regressions() {
         let ok = match s(input, "operation") {
             "script_writeBin_toASM" => script.to_asm() == s(expected, "asm"),
             "script_writeBin_toHex" => script.to_hex() == s(expected, "hex"),
-            other => panic!("{}: unknown operation {}", id, other),
+            other => panic!("{id}: unknown operation {other}"),
         };
         if ok {
             summary.passed += 1;
@@ -1516,7 +1506,7 @@ fn conformance_scripts_regressions() {
     let json = load_json(&dir.join("vectors/regressions/script-fromasm-numeric-token.json"));
     for vector in json["vectors"].as_array().expect("vectors") {
         let id = s(vector, "id");
-        assert_eq!(s(&vector["input"], "operation"), "fromASM_toHex", "{}", id);
+        assert_eq!(s(&vector["input"], "operation"), "fromASM_toHex", "{id}");
         let asm = s(&vector["input"], "asm");
         summary.run += 1;
         match Script::from_asm(asm) {
@@ -1530,7 +1520,7 @@ fn conformance_scripts_regressions() {
             )),
             Err(e) => summary
                 .failures
-                .push(format!("{}: fromASM('{}') failed: {}", id, asm, e)),
+                .push(format!("{id}: fromASM('{asm}') failed: {e}")),
         }
     }
 

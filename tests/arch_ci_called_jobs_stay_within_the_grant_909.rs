@@ -695,7 +695,10 @@ fn owed_by_docs_under_in(tree: &Tree, file: &str, caller: &str) -> Vec<Wanted> {
 fn each_caller_of_one_called_file_is_judged_by_its_own_grant_909() {
     let tree = tree();
     // today's tree: the `docs` job is a caller of docs.yml that grants enough
-    assert!(owed_by_docs_under(&tree, "docs").is_empty());
+    assert_eq!(
+        owed_by_docs_under(&tree, "docs"),
+        [] as [std::vec::Vec<std::string::String>; 0]
+    );
     let widened = planted(
         &tree,
         "docs.yml",
@@ -722,17 +725,23 @@ fn each_caller_of_one_called_file_is_judged_by_its_own_grant_909() {
     let later_enough = with_a_second_caller_of_docs(&widened, enough);
     found(&later_enough);
     let wanted = owed_by_docs_under(&later_enough, "docs");
-    assert!(!wanted.is_empty());
-    assert!(owed_by_docs_under(&later_enough, "docs-again").is_empty());
+    assert_ne!(wanted, [] as [std::vec::Vec<std::string::String>; 0]);
+    assert_eq!(
+        owed_by_docs_under(&later_enough, "docs-again"),
+        [] as [std::vec::Vec<std::string::String>; 0]
+    );
     refused(&later_enough, &wanted);
     // the earlier caller grants enough (today's docs.yml), the later grants nothing: the
     // refusals are the later caller's, in its name and under `{}`
     let later_short = with_a_second_caller_of_docs(&tree, nothing);
     found(&later_short);
     let wanted = owed_by_docs_under(&later_short, "docs-again");
-    assert!(!wanted.is_empty());
+    assert_ne!(wanted, [] as [std::vec::Vec<std::string::String>; 0]);
     assert!(wanted.iter().all(|want| want[0].contains("granting `{}`")));
-    assert!(owed_by_docs_under(&later_short, "docs").is_empty());
+    assert_eq!(
+        owed_by_docs_under(&later_short, "docs"),
+        [] as [std::vec::Vec<std::string::String>; 0]
+    );
     refused(&later_short, &wanted);
     // both short, by different grants: each caller's refusals under its own grant's words, the
     // later caller owing the scope the earlier grants as well

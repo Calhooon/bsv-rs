@@ -313,10 +313,22 @@ fn the_rules_refuse_each_case_on_a_probe_843() {
         probe("pub struct S { pub txid: Option<Box<str>> }"),
         ["field txid"]
     );
-    assert!(probe("pub struct S { pub txid: Txid, pub competing_txs: Vec<String> }").is_empty());
-    assert!(probe("pub struct S { pub txid: Option<Txid>, pub name: String }").is_empty());
-    assert!(probe("struct S { txid: String }").is_empty());
-    assert!(probe("pub struct S { pub return_txid_only: Option<bool> }").is_empty());
+    assert_eq!(
+        probe("pub struct S { pub txid: Txid, pub competing_txs: Vec<String> }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("pub struct S { pub txid: Option<Txid>, pub name: String }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("struct S { txid: String }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("pub struct S { pub return_txid_only: Option<bool> }"),
+        [] as [std::string::String; 0]
+    );
     // An enum variant's named field, and a trait method's parameter.
     assert_eq!(probe("pub enum E { V { txid: String } }"), ["field txid"]);
     // An attribute is no code token, so a field behind one is read too.
@@ -328,9 +340,18 @@ fn the_rules_refuse_each_case_on_a_probe_843() {
         probe("pub enum E { A(String), V { n: u8, source_txid: Box<str> } }"),
         ["field source_txid"]
     );
-    assert!(probe("pub enum E { V { txid: Box<Txid> } }").is_empty());
-    assert!(probe("enum E { V { txid: String } }").is_empty());
-    assert!(probe("pub struct S { txid: String }").is_empty());
+    assert_eq!(
+        probe("pub enum E { V { txid: Box<Txid> } }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("enum E { V { txid: String } }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("pub struct S { txid: String }"),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         probe("pub trait T { fn f(&self, txid: &str); }"),
         ["fn f(txid)"]
@@ -339,7 +360,10 @@ fn the_rules_refuse_each_case_on_a_probe_843() {
         probe("pub trait T { fn txid(&self) -> String; }"),
         ["fn txid -> text"]
     );
-    assert!(probe("trait T { fn f(&self, txid: &str); }").is_empty());
+    assert_eq!(
+        probe("trait T { fn f(&self, txid: &str); }"),
+        [] as [std::string::String; 0]
+    );
     // Parameters.
     assert_eq!(
         probe("impl S { pub fn new(txid: impl Into<String>, n: u32) -> Self { S } }"),
@@ -349,9 +373,18 @@ fn the_rules_refuse_each_case_on_a_probe_843() {
         probe("pub async fn find(&self, prev_txid: &str) -> bool { true }"),
         ["fn find(prev_txid)"]
     );
-    assert!(probe("pub fn new(txid: Txid, name: String) -> Self { S }").is_empty());
-    assert!(probe("fn private(txid: &str) {}").is_empty());
-    assert!(probe("pub(crate) fn inner(txid: &str) {}").is_empty());
+    assert_eq!(
+        probe("pub fn new(txid: Txid, name: String) -> Self { S }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("fn private(txid: &str) {}"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("pub(crate) fn inner(txid: &str) {}"),
+        [] as [std::string::String; 0]
+    );
     // Returns.
     assert_eq!(
         probe("pub fn txid(&self) -> &str { &self.0 }"),
@@ -361,14 +394,23 @@ fn the_rules_refuse_each_case_on_a_probe_843() {
         probe("pub fn txids(&self) -> Vec<String> { vec![] }"),
         ["fn txids -> text"]
     );
-    assert!(probe("pub fn txid(&self) -> Txid { self.0 }").is_empty());
-    assert!(probe("pub fn name(&self) -> String { String::new() }").is_empty());
+    assert_eq!(
+        probe("pub fn txid(&self) -> Txid { self.0 }"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        probe("pub fn name(&self) -> String { String::new() }"),
+        [] as [std::string::String; 0]
+    );
 
     // The list: a site with no row, and a row with no site, are both red.
     let rule = "probe";
     let site = |text: &str| vec![("src/a.rs".to_string(), 1, text.to_string())];
     assert_eq!(site_errors(rule, &site("field txid"), &[]).len(), 1);
-    assert!(site_errors(rule, &site("field txid"), &[("src/a.rs", "field txid", 1)]).is_empty());
+    assert_eq!(
+        site_errors(rule, &site("field txid"), &[("src/a.rs", "field txid", 1)]),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         site_errors(rule, &[], &[("src/a.rs", "field txid", 1)]).len(),
         1
@@ -388,10 +430,14 @@ fn the_rules_refuse_each_case_on_a_probe_843() {
             removed_names(&source(&format!("fn f(_: {name}) {{}}"))).len(),
             1
         );
-        assert!(
-            removed_names(&source(&format!("// {name}\nconst A: &str = \"{name}\";"))).is_empty()
+        assert_eq!(
+            removed_names(&source(&format!("// {name}\nconst A: &str = \"{name}\";"))),
+            [] as [std::string::String; 0]
         );
-        assert!(removed_names(&source(&format!("struct {name}s;"))).is_empty());
+        assert_eq!(
+            removed_names(&source(&format!("struct {name}s;"))),
+            [] as [std::string::String; 0]
+        );
     }
     let second = |path: &str, text: &str| {
         second_answer_type(path, &arch_support::code_tokens(text, false)).len()

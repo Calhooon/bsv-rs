@@ -18,7 +18,7 @@
 //! record its token carries) and resolved from that token.
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 in process, and a resolver whose one
+//! a `ProtoWallet` of the scalar 9 in process, and a resolver whose one
 //! facilitator refuses every question; no network, no port.
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing

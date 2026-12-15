@@ -1,5 +1,5 @@
 //! A certificate's field value is its base64 text (#261): held as that
-//! string, its UTF-8 bytes written and signed as BRC-52 asks ("Field values in CertificateBinary are
+//! string, its UTF-8 bytes written and signed as BRC-52 asks ("Field values in `CertificateBinary` are
 //! the UTF-8 bytes of the Base64 string, not the Base64-decoded ciphertext
 //! bytes", `brcs@5119a9b` `peer-to-peer/0052.md:41,97`), as the reference
 //! writes them (`ts-stack@edf6e03` `Certificate.ts:294-296`) and stores them

@@ -1,6 +1,6 @@
 //! Storage module integration tests.
 //!
-//! Tests for UHRP URL utilities, StorageDownloader, and StorageUploader.
+//! Tests for UHRP URL utilities, `StorageDownloader`, and `StorageUploader`.
 //! Verifies cross-SDK compatibility with TypeScript and Go BSV SDKs.
 
 #![cfg(feature = "storage")]
@@ -157,14 +157,14 @@ fn test_get_hash_from_url_extracts_correct_hash() {
 
 #[test]
 fn test_get_hash_from_url_with_uhrp_prefix() {
-    let url_with_prefix = format!("uhrp://{}", TS_EXAMPLE_URL_BASE58);
+    let url_with_prefix = format!("uhrp://{TS_EXAMPLE_URL_BASE58}");
     let hash = get_hash_from_url(&url_with_prefix).unwrap();
     assert_eq!(hex::encode(hash), TS_EXAMPLE_HASH_HEX);
 }
 
 #[test]
 fn test_get_hash_from_url_with_web_prefix() {
-    let url_with_prefix = format!("web+uhrp://{}", TS_EXAMPLE_URL_BASE58);
+    let url_with_prefix = format!("web+uhrp://{TS_EXAMPLE_URL_BASE58}");
     let hash = get_hash_from_url(&url_with_prefix).unwrap();
     assert_eq!(hex::encode(hash), TS_EXAMPLE_HASH_HEX);
 }
@@ -214,7 +214,7 @@ fn test_get_hash_hex_from_url_correct_hex() {
 
 #[test]
 fn test_get_hash_hex_from_url_with_prefix() {
-    let url = format!("uhrp://{}", TS_EXAMPLE_URL_BASE58);
+    let url = format!("uhrp://{TS_EXAMPLE_URL_BASE58}");
     let hash_hex = get_hash_hex_from_url(&url).unwrap();
     assert_eq!(hash_hex, TS_EXAMPLE_HASH_HEX);
 }
@@ -235,19 +235,16 @@ fn test_is_valid_url_accepts_valid_urls() {
     assert!(is_valid_url(TS_EXAMPLE_URL_BASE58));
 
     // With uhrp:// prefix
-    assert!(is_valid_url(&format!("uhrp://{}", TS_EXAMPLE_URL_BASE58)));
+    assert!(is_valid_url(&format!("uhrp://{TS_EXAMPLE_URL_BASE58}")));
 
     // With web+uhrp:// prefix
-    assert!(is_valid_url(&format!(
-        "web+uhrp://{}",
-        TS_EXAMPLE_URL_BASE58
-    )));
+    assert!(is_valid_url(&format!("web+uhrp://{TS_EXAMPLE_URL_BASE58}")));
 }
 
 #[test]
 fn test_is_valid_url_rejects_invalid_checksum() {
     assert!(!is_valid_url(TS_BAD_CHECKSUM_URL));
-    assert!(!is_valid_url(&format!("uhrp://{}", TS_BAD_CHECKSUM_URL)));
+    assert!(!is_valid_url(&format!("uhrp://{TS_BAD_CHECKSUM_URL}")));
 }
 
 #[test]
@@ -315,11 +312,11 @@ fn test_normalize_url_handles_uhrp_without_double_slash() {
 #[test]
 fn test_normalize_url_handles_various_formats() {
     // Real URL with prefix
-    let url = format!("uhrp://{}", TS_EXAMPLE_URL_BASE58);
+    let url = format!("uhrp://{TS_EXAMPLE_URL_BASE58}");
     assert_eq!(normalize_url(&url), TS_EXAMPLE_URL_BASE58);
 
     // Web prefix
-    let url = format!("web+uhrp://{}", TS_EXAMPLE_URL_BASE58);
+    let url = format!("web+uhrp://{TS_EXAMPLE_URL_BASE58}");
     assert_eq!(normalize_url(&url), TS_EXAMPLE_URL_BASE58);
 
     // Raw
@@ -376,8 +373,7 @@ fn test_roundtrip_various_files() {
 
         assert_eq!(
             hash, expected,
-            "Round-trip failed for test case {}: {:?}",
-            i, data
+            "Round-trip failed for test case {i}: {data:?}"
         );
     }
 }
@@ -467,11 +463,8 @@ fn test_cross_sdk_file_hash_verification() {
 fn test_cross_sdk_is_valid_url() {
     // Valid URLs should return true
     assert!(is_valid_url(TS_EXAMPLE_URL_BASE58));
-    assert!(is_valid_url(&format!("uhrp://{}", TS_EXAMPLE_URL_BASE58)));
-    assert!(is_valid_url(&format!(
-        "web+uhrp://{}",
-        TS_EXAMPLE_URL_BASE58
-    )));
+    assert!(is_valid_url(&format!("uhrp://{TS_EXAMPLE_URL_BASE58}")));
+    assert!(is_valid_url(&format!("web+uhrp://{TS_EXAMPLE_URL_BASE58}")));
 
     // Invalid checksum URL from TypeScript tests should return false
     assert!(!is_valid_url(TS_BAD_CHECKSUM_URL));
@@ -637,7 +630,7 @@ fn test_uploadable_file_creation() {
 #[test]
 fn test_uploadable_file_empty() {
     let file = UploadableFile::new(Vec::new(), "application/octet-stream");
-    assert!(file.data.is_empty());
+    assert_eq!(file.data, [] as [u8; 0]);
     assert_eq!(file.size(), 0);
 }
 
@@ -691,7 +684,7 @@ fn test_download_result_creation() {
 #[test]
 fn test_download_result_empty() {
     let result = DownloadResult::new(Vec::new(), "text/plain");
-    assert!(result.data.is_empty());
+    assert_eq!(result.data, [] as [u8; 0]);
     assert_eq!(result.mime_type, "text/plain");
 }
 
@@ -810,7 +803,7 @@ fn test_summary() {
     // 1. URL generation from file
     let file = hex::decode(TS_EXAMPLE_FILE_HEX).unwrap();
     let url = get_url_for_file(&file).unwrap();
-    println!("  - Generated URL: {}", url);
+    println!("  - Generated URL: {url}");
 
     // 2. URL validation
     assert!(is_valid_url(&url));

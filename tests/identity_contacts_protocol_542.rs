@@ -6,12 +6,12 @@
 //! where it derived them at security level 1. Against
 //! `tests/vectors/contacts_protocol_542.json`, recorded by
 //! `tests/support/contacts_protocol_542.mjs` under Node v22.18.0: the
-//! reference's contact written by its own `saveContact` on the ProtoWallet of
+//! reference's contact written by its own `saveContact` on the `ProtoWallet` of
 //! the scalar 9, and its verdicts on this crate's token from the base and the
 //! tip (recorded by `record_this_crates_contact_token_542` below).
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 in process; no network, no port.
+//! a `ProtoWallet` of the scalar 9 in process; no network, no port.
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
@@ -51,7 +51,7 @@ fn reference_protocol(v: &Value) -> Protocol {
     Protocol::new(level, v["protocol"]["protocol"].as_str().unwrap())
 }
 
-/// The ProtoWallet of the scalar 9: the recorder's wallet.
+/// The `ProtoWallet` of the scalar 9: the recorder's wallet.
 fn proto() -> ProtoWallet {
     let mut scalar = [0u8; 32];
     scalar[31] = 9;

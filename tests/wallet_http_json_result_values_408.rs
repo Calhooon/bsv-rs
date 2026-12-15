@@ -1,4 +1,4 @@
-//! #408's four classes, recorded from HTTPWalletJSON at ts-stack@edf6e03
+//! #408's four classes, recorded from `HTTPWalletJSON` at ts-stack@edf6e03
 //! under Node 22. The fixture owns the reference's words. Every request
 //! goes to a wiremock ephemeral port. Large bounds expand a saved recipe.
 #![cfg(all(feature = "wallet", feature = "http"))]

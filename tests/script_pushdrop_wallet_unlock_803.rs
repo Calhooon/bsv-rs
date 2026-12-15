@@ -10,10 +10,10 @@
 //!
 //! The recording is `tests/vectors/pushdrop_wallet_unlock_803.json`
 //! (`tests/support/pushdrop_wallet_unlock_803.mjs`, the reference's own
-//! template over a ProtoWallet of the scalar 9 under Node 22).
+//! template over a `ProtoWallet` of the scalar 9 under Node 22).
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 that records each call; no network, no port.
+//! a `ProtoWallet` of the scalar 9 that records each call; no network, no port.
 #![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
@@ -293,7 +293,10 @@ fn refusal(error: &Error) -> String {
 async fn an_input_index_past_the_inputs_is_refused_in_the_references_words_before_the_wallet_803() {
     let case = named("refusals", 3, "input_index_past_the_inputs");
     assert_eq!(case["accepted"], false);
-    assert!(case["calls"].as_array().unwrap().is_empty());
+    assert_eq!(
+        case["calls"].as_array().unwrap().as_slice(),
+        [] as [Value; 0]
+    );
     let (wallet, script) = unlock(&case).await;
     let error = script.unwrap_err();
     assert_eq!(refusal(&error), text(&case["refusal"]));
@@ -308,7 +311,10 @@ async fn an_input_index_past_the_inputs_is_refused_in_the_references_words_befor
 async fn a_source_amount_past_21e14_is_refused_in_the_references_words_before_the_wallet_803() {
     let case = named("refusals", 3, "amount_past_21e14");
     assert_eq!(case["accepted"], false);
-    assert!(case["calls"].as_array().unwrap().is_empty());
+    assert_eq!(
+        case["calls"].as_array().unwrap().as_slice(),
+        [] as [Value; 0]
+    );
     assert_eq!(case["source_satoshis"], 2_100_000_000_000_001u64);
     let (wallet, script) = unlock(&case).await;
     let error = script.unwrap_err();
@@ -498,7 +504,10 @@ async fn both_faults_at_once_are_refused_for_the_index_before_the_amount_803() {
     assert_eq!(case["accepted"], false);
     assert_eq!(case["input_index"], 3);
     assert_eq!(case["source_satoshis"], 2_100_000_000_000_001u64);
-    assert!(case["calls"].as_array().unwrap().is_empty());
+    assert_eq!(
+        case["calls"].as_array().unwrap().as_slice(),
+        [] as [Value; 0]
+    );
     let (wallet, script) = unlock(&case).await;
     let error = script.unwrap_err();
     assert_eq!(refusal(&error), text(&case["refusal"]));

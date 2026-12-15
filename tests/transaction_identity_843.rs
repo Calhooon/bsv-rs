@@ -115,7 +115,7 @@ fn fields_bytes(tx: &Transaction) -> Vec<u8> {
         let script = input
             .unlocking_script
             .as_ref()
-            .map(|s| s.to_binary())
+            .map(bsv_rs::UnlockingScript::to_binary)
             .unwrap_or_default();
         var_int(&mut out, script.len() as u64);
         out.extend_from_slice(&script);
@@ -554,7 +554,7 @@ fn step(
                 1 => input.source_output_index = seq % 16,
                 _ => {
                     input.unlocking_script =
-                        Some(UnlockingScript::from_binary(&[0x51, (seq & 0x3f) as u8]).unwrap())
+                        Some(UnlockingScript::from_binary(&[0x51, (seq & 0x3f) as u8]).unwrap());
                 }
             }
             "inputs_mut()[i] edit"
@@ -813,7 +813,11 @@ fn step(
                     .filter(|o| !o.change)
                     .filter_map(|o| o.satoshis)
                     .sum();
-                let funded: u64 = tx.inputs().iter().filter_map(|i| i.source_satoshis()).sum();
+                let funded: u64 = tx
+                    .inputs()
+                    .iter()
+                    .filter_map(bsv_rs::TransactionInput::source_satoshis)
+                    .sum();
                 if funded < paid + 200 {
                     let vout = tx.inputs().len() as u32;
                     tx.add_input_from(
@@ -1034,7 +1038,11 @@ struct Counts {
 fn scripts(tx: &Transaction) -> Vec<Option<Vec<u8>>> {
     tx.inputs()
         .iter()
-        .map(|i| i.unlocking_script.as_ref().map(|s| s.to_binary()))
+        .map(|i| {
+            i.unlocking_script
+                .as_ref()
+                .map(bsv_rs::UnlockingScript::to_binary)
+        })
         .collect()
 }
 

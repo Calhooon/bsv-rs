@@ -56,7 +56,7 @@ async fn check(row: usize) {
             .as_ref()
             .filter(|_| c.name != "row_47_listOutputs_wide_total");
         let matches = if let Some(residue) = residue {
-            assert!(!residue.is_empty());
+            assert_ne!(residue, "");
             c.reference["accepted"] == true
                 && matches!(&ours, Err(Error::WalletError(words)) if
                 if c.call == "getVersion" {

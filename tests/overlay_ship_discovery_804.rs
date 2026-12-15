@@ -605,16 +605,15 @@ async fn the_reference_recorded_ship_admissions_are_this_crates_804() {
         let keys = strings(&case["keys"]);
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
         let ours = broadcast_under(&keys).await;
-        match case["constructor_refusal"].as_str() {
-            Some(words) => assert_eq!(ours, Err(Error::OverlayError(words.into())), "{name}"),
-            None => {
-                assert_eq!(strings(&case["hosts"]), [host("host")], "{name}");
-                let theirs = match case["code"].as_str() {
-                    Some(code) => Err(code.to_string()),
-                    None => Ok(()),
-                };
-                assert_eq!(ours, Ok(theirs), "{name}");
-            }
+        if let Some(words) = case["constructor_refusal"].as_str() {
+            assert_eq!(ours, Err(Error::OverlayError(words.into())), "{name}");
+        } else {
+            assert_eq!(strings(&case["hosts"]), [host("host")], "{name}");
+            let theirs = match case["code"].as_str() {
+                Some(code) => Err(code.to_string()),
+                None => Ok(()),
+            };
+            assert_eq!(ours, Ok(theirs), "{name}");
         }
     }
 }

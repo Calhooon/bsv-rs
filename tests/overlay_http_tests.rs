@@ -45,7 +45,7 @@ async fn test_broadcast_success() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let steak = result.unwrap();
     assert!(steak.contains_key("tm_topic1"));
     let instructions = steak.get("tm_topic1").unwrap();
@@ -82,7 +82,7 @@ async fn test_broadcast_success_multiple_topics() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let steak = result.unwrap();
     assert_eq!(steak.len(), 2);
     assert_eq!(steak["tm_topic1"].outputs_to_admit, vec![0, 1]);
@@ -107,7 +107,7 @@ async fn test_broadcast_content_type_header() {
     let tagged_beef = TaggedBEEF::new(vec![0x01], vec!["tm_test".to_string()]);
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test that broadcast sends the X-Topics header with JSON-serialized topics.
@@ -128,7 +128,7 @@ async fn test_broadcast_x_topics_header() {
     let tagged_beef = TaggedBEEF::new(vec![0x01], vec!["tm_test_topic".to_string()]);
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test that broadcast sends the X-Topics header with multiple topics.
@@ -144,7 +144,7 @@ async fn test_broadcast_x_topics_header_multiple() {
     // breaks JSON array values like ["tm_foo","tm_bar"].
     Mock::given(method("POST"))
         .and(path("/submit"))
-        .and(header_regex("X-Topics", r#".*tm_foo.*tm_bar.*"#))
+        .and(header_regex("X-Topics", r".*tm_foo.*tm_bar.*"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
         .expect(1)
         .mount(&mock_server)
@@ -154,7 +154,7 @@ async fn test_broadcast_x_topics_header_multiple() {
     let tagged_beef = TaggedBEEF::new(vec![0x01], vec!["tm_foo".to_string(), "tm_bar".to_string()]);
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test that broadcast sends the BEEF bytes in the request body.
@@ -180,7 +180,7 @@ async fn test_broadcast_sends_beef_in_body() {
     let tagged_beef = TaggedBEEF::new(beef_data, vec!["tm_test".to_string()]);
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test broadcast with off-chain values includes the appropriate header.
@@ -210,7 +210,7 @@ async fn test_broadcast_with_off_chain_values() {
     );
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test broadcast without off-chain values does NOT include the header.
@@ -236,7 +236,7 @@ async fn test_broadcast_without_off_chain_values_no_header() {
     let tagged_beef = TaggedBEEF::new(vec![0x01], vec!["tm_test".to_string()]);
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test broadcast error response - 400 Bad Request.
@@ -256,13 +256,12 @@ async fn test_broadcast_error_400_bad_request() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("400"),
-        "Expected error to contain status 400, got: {}",
-        err_msg
+        "Expected error to contain status 400, got: {err_msg}"
     );
 }
 
@@ -283,13 +282,12 @@ async fn test_broadcast_error_404_not_found() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("404"),
-        "Expected error to contain status 404, got: {}",
-        err_msg
+        "Expected error to contain status 404, got: {err_msg}"
     );
 }
 
@@ -310,13 +308,12 @@ async fn test_broadcast_error_500_server_error() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("500"),
-        "Expected error to contain status 500, got: {}",
-        err_msg
+        "Expected error to contain status 500, got: {err_msg}"
     );
 }
 
@@ -338,7 +335,7 @@ async fn test_broadcast_empty_steak_response() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let steak = result.unwrap();
     assert!(steak.is_empty(), "Expected empty STEAK");
 }
@@ -362,8 +359,7 @@ async fn test_broadcast_malformed_json_response() {
 
     assert!(
         result.is_err(),
-        "Expected error on malformed JSON, got: {:?}",
-        result
+        "Expected error on malformed JSON, got: {result:?}"
     );
     // The reference's words (`SHIPBroadcaster.ts:317-320`) since #815's
     // fold; `Failed to parse STEAK: <serde's words>` until then
@@ -373,7 +369,7 @@ async fn test_broadcast_malformed_json_response() {
     );
 }
 
-/// Test that broadcast rejects HTTP URLs when allow_http is false.
+/// Test that broadcast rejects HTTP URLs when `allow_http` is false.
 #[tokio::test]
 async fn test_broadcast_rejects_http_when_not_allowed() {
     let facilitator = HttpsOverlayBroadcastFacilitator::new(false);
@@ -383,17 +379,16 @@ async fn test_broadcast_rejects_http_when_not_allowed() {
         .send("http://insecure.host/", &tagged_beef)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("https"),
-        "Expected HTTPS requirement error, got: {}",
-        err_msg
+        "Expected HTTPS requirement error, got: {err_msg}"
     );
 }
 
-/// Test that broadcast allows HTTP URLs when allow_http is true.
+/// Test that broadcast allows HTTP URLs when `allow_http` is true.
 #[tokio::test]
 async fn test_broadcast_allows_http_when_configured() {
     let mock_server = MockServer::start().await;
@@ -412,8 +407,7 @@ async fn test_broadcast_allows_http_when_configured() {
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
     assert!(
         result.is_ok(),
-        "Expected success with allow_http=true, got: {:?}",
-        result
+        "Expected success with allow_http=true, got: {result:?}"
     );
 }
 
@@ -437,8 +431,7 @@ async fn test_broadcast_url_trailing_slash_trimmed() {
     let result = facilitator.send(&url_with_slash, &tagged_beef).await;
     assert!(
         result.is_ok(),
-        "Expected success with trailing slash URL, got: {:?}",
-        result
+        "Expected success with trailing slash URL, got: {result:?}"
     );
 }
 
@@ -465,12 +458,12 @@ async fn test_broadcast_steak_with_coins_removed() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let steak = result.unwrap();
     let instructions = steak.get("tm_test").unwrap();
     assert_eq!(instructions.coins_removed, Some(vec![0, 1, 2]));
-    assert!(instructions.outputs_to_admit.is_empty());
-    assert!(instructions.coins_to_retain.is_empty());
+    assert_eq!(instructions.outputs_to_admit, [] as [u32; 0]);
+    assert_eq!(instructions.coins_to_retain, [] as [u32; 0]);
 }
 
 /// Test that broadcast creates the facilitator with default settings.
@@ -521,14 +514,14 @@ async fn test_lookup_success_output_list() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::OutputList { outputs } = answer {
         assert_eq!(outputs.len(), 1);
         assert_eq!(outputs[0].beef, vec![1, 2, 3, 4]);
         assert_eq!(outputs[0].output_index, 0);
     } else {
-        panic!("Expected OutputList, got: {:?}", answer);
+        panic!("Expected OutputList, got: {answer:?}");
     }
 }
 
@@ -554,12 +547,12 @@ async fn test_lookup_success_freeform() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::Freeform { result: r } = answer {
         assert_eq!(r["status"], "ok");
     } else {
-        panic!("Expected Freeform, got: {:?}", answer);
+        panic!("Expected Freeform, got: {answer:?}");
     }
 }
 
@@ -590,14 +583,14 @@ async fn test_lookup_success_formula() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::Formula { formulas } = answer {
         assert_eq!(formulas.len(), 1);
         assert_eq!(formulas[0].outpoint, "abc123.0");
         assert_eq!(formulas[0].history_fn, "get_history");
     } else {
-        panic!("Expected Formula, got: {:?}", answer);
+        panic!("Expected Formula, got: {answer:?}");
     }
 }
 
@@ -623,12 +616,12 @@ async fn test_lookup_empty_output_list() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::OutputList { outputs } = answer {
         assert!(outputs.is_empty());
     } else {
-        panic!("Expected empty OutputList, got: {:?}", answer);
+        panic!("Expected empty OutputList, got: {answer:?}");
     }
 }
 
@@ -654,7 +647,7 @@ async fn test_lookup_content_type_header() {
     let result = facilitator
         .lookup(&mock_server.uri(), &question, None)
         .await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test that lookup sends the X-Aggregation header.
@@ -679,7 +672,7 @@ async fn test_lookup_x_aggregation_header() {
     let result = facilitator
         .lookup(&mock_server.uri(), &question, None)
         .await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test that lookup sends the correct JSON body with service and query fields.
@@ -709,7 +702,7 @@ async fn test_lookup_request_body_contains_service_and_query() {
     let result = facilitator
         .lookup(&mock_server.uri(), &question, None)
         .await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test lookup error response - 400 Bad Request.
@@ -731,13 +724,12 @@ async fn test_lookup_error_400_bad_request() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("400"),
-        "Expected error to contain status 400, got: {}",
-        err_msg
+        "Expected error to contain status 400, got: {err_msg}"
     );
 }
 
@@ -760,13 +752,12 @@ async fn test_lookup_error_404_not_found() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("404"),
-        "Expected error to contain status 404, got: {}",
-        err_msg
+        "Expected error to contain status 404, got: {err_msg}"
     );
 }
 
@@ -789,13 +780,12 @@ async fn test_lookup_error_500_server_error() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("500"),
-        "Expected error to contain status 500, got: {}",
-        err_msg
+        "Expected error to contain status 500, got: {err_msg}"
     );
 }
 
@@ -824,19 +814,17 @@ async fn test_lookup_malformed_json_response() {
 
     assert!(
         result.is_err(),
-        "Expected error on malformed JSON, got: {:?}",
-        result
+        "Expected error on malformed JSON, got: {result:?}"
     );
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("JSON") || err_msg.contains("parse"),
-        "Expected JSON parse error, got: {}",
-        err_msg
+        "Expected JSON parse error, got: {err_msg}"
     );
 }
 
-/// Test that lookup rejects HTTP URLs when allow_http is false.
+/// Test that lookup rejects HTTP URLs when `allow_http` is false.
 #[tokio::test]
 async fn test_lookup_rejects_http_when_not_allowed() {
     let facilitator = HttpsOverlayLookupFacilitator::new(false);
@@ -846,17 +834,16 @@ async fn test_lookup_rejects_http_when_not_allowed() {
         .lookup("http://insecure.host/", &question, None)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("https"),
-        "Expected HTTPS requirement error, got: {}",
-        err_msg
+        "Expected HTTPS requirement error, got: {err_msg}"
     );
 }
 
-/// Test that lookup allows HTTP URLs when allow_http is true.
+/// Test that lookup allows HTTP URLs when `allow_http` is true.
 #[tokio::test]
 async fn test_lookup_allows_http_when_configured() {
     let mock_server = MockServer::start().await;
@@ -879,8 +866,7 @@ async fn test_lookup_allows_http_when_configured() {
         .await;
     assert!(
         result.is_ok(),
-        "Expected success with allow_http=true, got: {:?}",
-        result
+        "Expected success with allow_http=true, got: {result:?}"
     );
 }
 
@@ -906,8 +892,7 @@ async fn test_lookup_url_trailing_slash_trimmed() {
     let result = facilitator.lookup(&url_with_slash, &question, None).await;
     assert!(
         result.is_ok(),
-        "Expected success with trailing slash URL, got: {:?}",
-        result
+        "Expected success with trailing slash URL, got: {result:?}"
     );
 }
 
@@ -943,7 +928,7 @@ async fn test_lookup_output_list_with_context() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::OutputList { outputs } = answer {
         assert_eq!(outputs.len(), 2);
@@ -958,7 +943,7 @@ async fn test_lookup_output_list_with_context() {
         assert_eq!(outputs[1].output_index, 1);
         assert!(outputs[1].context.is_none());
     } else {
-        panic!("Expected OutputList, got: {:?}", answer);
+        panic!("Expected OutputList, got: {answer:?}");
     }
 }
 
@@ -1022,15 +1007,13 @@ async fn test_lookup_unknown_answer_type() {
 
     assert!(
         result.is_err(),
-        "Expected error for unknown answer type, got: {:?}",
-        result
+        "Expected error for unknown answer type, got: {result:?}"
     );
     let err = result.unwrap_err();
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("unknown-type") || err_msg.contains("Unknown"),
-        "Expected unknown type error, got: {}",
-        err_msg
+        "Expected unknown type error, got: {err_msg}"
     );
 }
 
@@ -1229,7 +1212,7 @@ async fn test_lookup_slap_service_discovery() {
     let result = facilitator
         .lookup(&mock_server.uri(), &question, None)
         .await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
 /// Test lookup with SHIP host discovery query format.
@@ -1255,10 +1238,10 @@ async fn test_lookup_ship_host_discovery() {
     let result = facilitator
         .lookup(&mock_server.uri(), &question, None)
         .await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }
 
-/// Test that lookup facilitator default has allow_http = false.
+/// Test that lookup facilitator default has `allow_http` = false.
 #[tokio::test]
 async fn test_lookup_facilitator_default_rejects_http() {
     let facilitator = HttpsOverlayLookupFacilitator::default();
@@ -1376,12 +1359,12 @@ async fn test_lookup_freeform_null_result() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::Freeform { result: r } = answer {
-        assert!(r.is_null(), "Expected null result, got: {:?}", r);
+        assert!(r.is_null(), "Expected null result, got: {r:?}");
     } else {
-        panic!("Expected Freeform, got: {:?}", answer);
+        panic!("Expected Freeform, got: {answer:?}");
     }
 }
 
@@ -1407,12 +1390,12 @@ async fn test_lookup_formula_empty_formulas() {
         .lookup(&mock_server.uri(), &question, None)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let answer = result.unwrap();
     if let LookupAnswer::Formula { formulas } = answer {
         assert!(formulas.is_empty());
     } else {
-        panic!("Expected Formula, got: {:?}", answer);
+        panic!("Expected Formula, got: {answer:?}");
     }
 }
 
@@ -1462,8 +1445,7 @@ async fn test_lookup_empty_json_response_body() {
     // Empty body should fail JSON parse
     assert!(
         result.is_err(),
-        "Expected error on empty response body, got: {:?}",
-        result
+        "Expected error on empty response body, got: {result:?}"
     );
 }
 
@@ -1509,7 +1491,7 @@ async fn test_broadcast_steak_serialization_roundtrip() {
 
     let result = facilitator.send(&mock_server.uri(), &tagged_beef).await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     let steak = result.unwrap();
     assert_eq!(steak.len(), 3);
 
@@ -1521,7 +1503,7 @@ async fn test_broadcast_steak_serialization_roundtrip() {
 
     // Verify topic2 has empty fields
     let t2 = steak.get("tm_topic2").unwrap();
-    assert!(t2.outputs_to_admit.is_empty());
+    assert_eq!(t2.outputs_to_admit, [] as [u32; 0]);
 
     // Verify topic3 has no coinsRemoved field
     let t3 = steak.get("tm_topic3").unwrap();

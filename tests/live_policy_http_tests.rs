@@ -1,7 +1,7 @@
-//! HTTP integration tests for LivePolicy fee model.
+//! HTTP integration tests for `LivePolicy` fee model.
 //!
 //! These tests use `wiremock` to spin up a local mock HTTP server and verify that
-//! the LivePolicy fee model correctly queries policy endpoints, caches results,
+//! the `LivePolicy` fee model correctly queries policy endpoints, caches results,
 //! and falls back to defaults when the endpoint is unreachable.
 //!
 //! Run with: `cargo test --features "full,http" --test live_policy_http_tests`

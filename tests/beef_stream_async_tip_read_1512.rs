@@ -140,7 +140,7 @@ fn root_of(bump: &[u8]) -> Hash32 {
 // The anchor: a proven parent whose output 0 the child spends
 // ---------------------------------------------------------------------------
 
-/// A proven parent, 61 bytes (not the ambiguous length), output 0 an OP_TRUE
+/// A proven parent, 61 bytes (not the ambiguous length), output 0 an `OP_TRUE`
 /// anyone spends with an empty unlocking script.
 fn anchor() -> Vec<u8> {
     tx(&[([0x2A; 32], 0, SEQ_FINAL)], &[(1_000, vec![OP_TRUE])], 0)

@@ -28,7 +28,7 @@ fn bench_sha256_hmac(c: &mut Criterion) {
     let key = b"secret key for hmac";
     let data = b"hello world this is a benchmark test";
     c.bench_function("sha256_hmac", |b| {
-        b.iter(|| hash::sha256_hmac(black_box(key), black_box(data)))
+        b.iter(|| hash::sha256_hmac(black_box(key), black_box(data)));
     });
 }
 

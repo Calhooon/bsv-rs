@@ -45,12 +45,12 @@ use std::path::PathBuf;
 /// The `zizmor` step of `checks`, whole: its name, its id, the condition every gate of the job
 /// runs under, and a `run:` of the scanner's one command. No `env:`, no `shell:`, no
 /// `continue-on-error`, no second line.
-const ZIZMOR_STEP: &str = r##"      - name: zizmor
+const ZIZMOR_STEP: &str = r#"      - name: zizmor
         id: zizmor
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/zizmor/bin/zizmor" --no-config --offline --persona pedantic --strict-collection --collect=all .github/workflows
-"##;
+"#;
 
 /// The scanner's command: no configuration file, no network, the pedantic persona, every
 /// workflow of the folder whatever a `.gitignore` names, a workflow the tool cannot read a
@@ -62,7 +62,7 @@ const ZIZMOR_LINE: &str = "          \"$RUNNER_TEMP/zizmor/bin/zizmor\" --no-con
 /// and digests its environment names, actionlint over every workflow, shellcheck over the
 /// repository's shell files, the pin grep, zizmor installed with its wheel's hash required,
 /// and the comparison of the files zizmor read with the files git tracks.
-const WORKFLOWS_STEP: &str = r##"      - name: workflows
+const WORKFLOWS_STEP: &str = r#"      - name: workflows
         id: workflows
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
@@ -97,7 +97,7 @@ const WORKFLOWS_STEP: &str = r##"      - name: workflows
             echo "::error::the files zizmor read (>) are not the files git tracks under .github/workflows and .github/actions (<)"
             exit 1
           fi
-"##;
+"#;
 
 const WORKFLOWS_NOT_PINNED: &str = "checks: the `workflows` step is not its pinned text";
 const ZIZMOR_NOT_PINNED: &str = "checks: the `zizmor` step is not its pinned text";

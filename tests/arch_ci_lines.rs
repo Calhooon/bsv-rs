@@ -34,13 +34,13 @@
 //! `release.yml` waits for it.
 //!
 //! An advisory's record (#849; RELEASING.md steps 14 and 23 (f)): the ritual publishes an advisory
-//! of this crate on this repository's Security tab and files it nowhere else. A RustSec file, a
+//! of this crate on this repository's Security tab and files it nowhere else. A `RustSec` file, a
 //! pull request to that database or a CVE request written back as a standing duty of a sitting is
 //! refused by its words (`STALE_ADVISORY_DUTIES_849`), and the sentences that say what is done are
 //! held (`ADVISORY_RECORD_849`). Since the fold of 2026-11-15 those sentences say two things more.
 //! The direction rule's class of a security advisory is true of both kinds: an advisory of this
 //! crate is one drafted on this repository's Security tab, an advisory against a dependency an
-//! entry of the RustSec database; the wording that called both a RustSec entry is refused beside
+//! entry of the `RustSec` database; the wording that called both a `RustSec` entry is refused beside
 //! a security patch's sitting (`STALE_ADVISORY_CLASS_849`). And a CVE is requested from GitHub at
 //! an advisory's publication when the project's owner has said so for the release, as it was for
 //! each of the six advisories of 0.8.5 to 0.8.9; the sentence that no CVE is requested unless the
@@ -336,7 +336,7 @@ fn ci_yml_runs_on_main_alone_and_reads_no_ref_of_a_second_line_1357() {
     }
     // the toolchain named `beta` in a JSON list, and a comment that names the branch, are no line
     assert!(ci.contains("'[\"stable\", \"beta\"]'"));
-    assert!(second_line_refusals("ci.yml", "on:\n  push:\n    branches: [main] # not beta\njobs:\n  a:\n    # refs/heads/beta\n    runs-on: x\n").is_empty());
+    assert_eq!(second_line_refusals("ci.yml", "on:\n  push:\n    branches: [main] # not beta\njobs:\n  a:\n    # refs/heads/beta\n    runs-on: x\n"), [] as [std::string::String; 0]);
 }
 
 /// One line (#1357), over every workflow: no workflow under `.github/workflows` but the judge's
@@ -665,7 +665,7 @@ fn releasing_names_the_settings_that_silence_the_judge_958() {
             "{needle}: {errors:?}"
         );
     }
-    assert!(releasing_refusals("", "").is_empty());
+    assert_eq!(releasing_refusals("", ""), [] as [std::string::String; 0]);
 }
 
 /// What the ritual reads back of the key's environment (#958, the bucket's line on
@@ -725,10 +725,10 @@ fn releasing_reads_back_the_keys_environment_beside_the_protection_958() {
             "{needle}: not refused"
         );
     }
-    assert!(environment_refusals("", "").is_empty());
+    assert_eq!(environment_refusals("", ""), [] as [std::string::String; 0]);
 }
 
-/// What `RELEASING.md` prescribed until #849 and may not prescribe again: a RustSec file, a pull
+/// What `RELEASING.md` prescribed until #849 and may not prescribe again: a `RustSec` file, a pull
 /// request to that database, a CVE request, each of them a standing duty of a release sitting.
 const STALE_ADVISORY_DUTIES_849: &[&str] = &[
     "CVE requested",
@@ -744,15 +744,15 @@ const STALE_ADVISORY_DUTIES_849: &[&str] = &[
 /// again: that no CVE is requested unless the security page names the advisory, and that a
 /// sitting edits that page to name one. Nobody made that rule. A CVE was requested from GitHub
 /// for each of the six advisories of 0.8.5 to 0.8.9 at its publication, and the decision of
-/// 2026-11-13 that the lane cited is about the RustSec advisory database alone.
+/// 2026-11-13 that the lane cited is about the `RustSec` advisory database alone.
 const FORMER_CVE_RULES_849: &[&str] = &[
     "no CVE is requested",
     "to name an advisory for which a CVE is requested",
 ];
 
 /// The direction rule's class of a security advisory as it read until the fold of 2026-11-15, "a
-/// security advisory (a RustSec entry against this crate or a dependency)". No advisory of this
-/// crate published after 2026-11-13 is a RustSec entry, so by that letter the class admitted no
+/// security advisory (a `RustSec` entry against this crate or a dependency)". No advisory of this
+/// crate published after 2026-11-13 is a `RustSec` entry, so by that letter the class admitted no
 /// later security patch of this crate. Refused wherever the ritual describes a security patch's
 /// sitting (its step 23 drafts the advisory on the Security tab); `main`'s older ritual carries
 /// the sentence beside no such step and is not judged for it.
@@ -851,11 +851,11 @@ fn advisory_record_refusals(releasing: &str) -> Vec<String> {
 }
 
 /// #849: the release ritual publishes an advisory on this repository's Security tab and
-/// nowhere else. Until #849 step 23 (f) prescribed "a CVE requested and a RustSec entry filed
-/// from it", its point (iv) was the lessons of filing RustSec files, and step 14 owed that
+/// nowhere else. Until #849 step 23 (f) prescribed "a CVE requested and a `RustSec` entry filed
+/// from it", its point (iv) was the lessons of filing `RustSec` files, and step 14 owed that
 /// database a second pull request for a patched prerelease. The fold of 2026-11-15: the
 /// direction rule's class of a security advisory names both kinds (this crate's, drafted on the
-/// Security tab; a dependency's, an entry of the RustSec database), and a CVE is requested from
+/// Security tab; a dependency's, an entry of the `RustSec` database), and a CVE is requested from
 /// GitHub at an advisory's publication when the project's owner has said so for the release, as
 /// it was for each of the six advisories of 0.8.5 to 0.8.9.
 #[test]
@@ -968,7 +968,10 @@ fn releasing_publishes_an_advisory_on_the_security_tab_and_files_none_with_rusts
     // A ritual that describes no security sitting (`main`'s, until the cut) owes no sentence and
     // is not judged for the class's older sentence, which it carries beside no step 23; it is
     // still refused a stale duty and a rule about CVE requests that nobody made.
-    assert!(advisory_record_refusals(&format!("{older}\n")).is_empty());
+    assert_eq!(
+        advisory_record_refusals(&format!("{older}\n")),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         advisory_record_refusals("a CVE requested and a RustSec entry filed from it\n").len(),
         2
@@ -1531,7 +1534,7 @@ fn python_lint_tree() -> Vec<(String, String)> {
     let mut files = Vec::new();
     for entry in fs::read_dir(&root).expect("read the root") {
         let entry = entry.expect("a root entry");
-        if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+        if entry.file_type().is_ok_and(|t| t.is_file()) {
             files.push((
                 entry.file_name().to_string_lossy().into_owned(),
                 String::new(),
@@ -1577,7 +1580,7 @@ fn the_python_gates_read_every_script_at_the_pinned_versions_1339() {
 #[test]
 fn a_second_configuration_or_a_file_level_suppression_is_refused_1339() {
     let mut files = python_lint_tree();
-    assert!(python_lint_files(&files).is_empty());
+    assert_eq!(python_lint_files(&files), [] as [std::string::String; 0]);
     for config in [
         "pyproject.toml",
         "tools/mypy.ini",
@@ -1611,7 +1614,7 @@ fn a_second_configuration_or_a_file_level_suppression_is_refused_1339() {
     files[script]
         .1
         .push_str("x = 1  # type: ignore[assignment]\n");
-    assert!(python_lint_files(&files).is_empty());
+    assert_eq!(python_lint_files(&files), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -1750,7 +1753,7 @@ fn every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663()
 
 /// The version job's last step (#867), byte for byte: the refusal of a version that is already
 /// published and of a tag an earlier run ran at another commit.
-const PUBLISHED_ONCE: &str = r##"      # A version is published once, from one commit (#867; RELEASING.md steps 8 and 9). The
+const PUBLISHED_ONCE: &str = r#"      # A version is published once, from one commit (#867; RELEASING.md steps 8 and 9). The
       # repository's ruleset forbids moving or deleting a `v*` tag; this step is the workflow's
       # own refusal, should the ruleset ever change. It refuses, before any job that publishes
       # starts (every one of them needs this job), a tag whose version crates.io's index
@@ -1804,7 +1807,7 @@ const PUBLISHED_ONCE: &str = r##"      # A version is published once, from one c
             exit 1
           fi
           echo "bsv-rs ${version}: not on crates.io, no Release page, release.yml ran for ${GITHUB_REF_NAME} at ${GITHUB_SHA} alone"
-"##;
+"#;
 
 /// The ids of the jobs under `jobs:`, in order.
 fn job_ids(text: &str) -> Vec<&str> {
@@ -2826,11 +2829,8 @@ fn rustup_installs_on(line: &str) -> bool {
             .collect();
         matches!(
             words.as_slice(),
-            ["install", ..]
+            ["install" | "update" | "default" | "override", ..]
                 | ["toolchain", "install" | "add", ..]
-                | ["update", ..]
-                | ["default", ..]
-                | ["override", ..]
         )
     })
 }
@@ -3559,7 +3559,10 @@ fn every_tracked_shell_file_is_read_by_the_workflows_shellcheck_1340() {
     }
     let mut python = files.clone();
     python.push(("tools/x", "#!/usr/bin/env python3"));
-    assert!(shell_files_unread_1340(line, &python).is_empty());
+    assert_eq!(
+        shell_files_unread_1340(line, &python),
+        [] as [std::string::String; 0]
+    );
     // the line without the ratchet's launcher names it
     let narrowed = line.replace(" tools/ratchet/run", "");
     assert_eq!(
@@ -3772,11 +3775,17 @@ fn no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1
     );
     // a read at the top, and a write a job states for itself, are not a grant to every job
     for kept in ["permissions: {}\n", "permissions: read-all\n"] {
-        assert!(workflow_grant_refusals_1340(path, &judge.replacen(top, kept, 1)).is_empty());
+        assert_eq!(
+            workflow_grant_refusals_1340(path, &judge.replacen(top, kept, 1)),
+            [] as [std::string::String; 0]
+        );
     }
     let job =
         "permissions:\n  contents: read\n\njobs:\n  a:\n    permissions:\n      contents: write\n";
-    assert!(workflow_grant_refusals_1340(path, job).is_empty());
+    assert_eq!(
+        workflow_grant_refusals_1340(path, job),
+        [] as [std::string::String; 0]
+    );
     // a job's own `permissions` at `write-all` is refused at its line
     let all = job.replacen(
         "    permissions:\n      contents: write\n",

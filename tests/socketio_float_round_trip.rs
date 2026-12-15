@@ -153,7 +153,7 @@ fn a_number_past_the_double_range_is_refused_with_a_reason() {
 
 /// The cases of `socketio_float_round_trip_285.json` whose number this
 /// crate writes back in other text than `JSON.stringify` does; the double is
-/// the reference's in every case (the bits are checked for each). serde_json
+/// the reference's in every case (the bits are checked for each). `serde_json`
 /// writes an integral float with a fraction or an exponent where JavaScript
 /// writes an integral double below 1e21 as an integer, keeps the sign of
 /// negative zero where JavaScript writes `0`, and keeps an integer within

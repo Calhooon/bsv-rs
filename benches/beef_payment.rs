@@ -41,7 +41,7 @@ fn row(c: &mut Criterion, name: &str, payment: &Payment) {
     let mut group = c.benchmark_group("beef_payment");
     group.throughput(Throughput::Bytes(payment.bytes.len() as u64));
     group.bench_function(name, |b| {
-        b.iter(|| black_box(check(black_box(&payment.bytes), &roots)))
+        b.iter(|| black_box(check(black_box(&payment.bytes), &roots)));
     });
     group.finish();
 }

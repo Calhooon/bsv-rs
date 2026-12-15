@@ -139,7 +139,11 @@ fn linked(
     );
     beef.merge_transaction(c);
     after(&mut beef);
-    let held: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+    let held: Vec<String> = beef
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     assert_eq!(
         recorded["held"],
         json!(held),

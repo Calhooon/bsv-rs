@@ -120,7 +120,7 @@ fn an_attribute_map_the_reference_validator_refuses_is_refused_in_its_words_818b
     for case in &cases {
         let got = validate_discover_by_attributes_args(&attribute_args(attributes_of(case), None));
         let shown = format!("{got:?}");
-        if !agrees(got, &case["validator"], |_, accepted| *accepted == true) {
+        if !agrees(got, &case["validator"], |(), accepted| *accepted == true) {
             differ.push(format!("{}: {shown}; {}", case["name"], case["validator"]));
         }
     }
@@ -162,7 +162,7 @@ fn a_limit_outside_1_to_10000_is_refused_by_both_validators_818b() {
         let email = IndexMap::from([("email".to_string(), "bob".to_string())]);
         let by_attributes = validate_discover_by_attributes_args(&attribute_args(email, limit));
         assert!(
-            agrees(by_attributes, &case["validator_attributes"], |_, _| true),
+            agrees(by_attributes, &case["validator_attributes"], |(), _| true),
             "{}: {}",
             case["name"],
             case["validator_attributes"]

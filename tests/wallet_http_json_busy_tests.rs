@@ -174,7 +174,7 @@ async fn an_html_503_from_a_proxy_is_a_transport_fault() {
         err,
         Error::WalletTransport {
             status: Some(503),
-            detail: format!("HTTP 503 Service Unavailable for createAction: {}", html),
+            detail: format!("HTTP 503 Service Unavailable for createAction: {html}"),
         }
     );
     assert!(!matches!(
@@ -259,7 +259,7 @@ async fn a_refused_connection_is_a_transport_fault() {
     };
     let wallet = HttpWalletJson::new(
         Some("app.example.com".into()),
-        Some(format!("http://127.0.0.1:{}", port)),
+        Some(format!("http://127.0.0.1:{port}")),
     )
     .expect("the substrate is configured");
     let err = wallet
@@ -271,7 +271,7 @@ async fn a_refused_connection_is_a_transport_fault() {
             assert_eq!(status, None);
             assert!(detail.starts_with("HTTP request failed: "), "{}", detail);
         }
-        other => panic!("expected WalletTransport, got {:?}", other),
+        other => panic!("expected WalletTransport, got {other:?}"),
     }
 }
 
@@ -288,7 +288,7 @@ async fn a_connection_reset_before_an_answer_is_a_transport_fault() {
     });
     let wallet = HttpWalletJson::new(
         Some("app.example.com".into()),
-        Some(format!("http://{}", addr)),
+        Some(format!("http://{addr}")),
     )
     .expect("the substrate is configured");
     let err = wallet
@@ -301,7 +301,7 @@ async fn a_connection_reset_before_an_answer_is_a_transport_fault() {
             assert_eq!(status, None);
             assert!(detail.starts_with("HTTP request failed: "), "{}", detail);
         }
-        other => panic!("expected WalletTransport, got {:?}", other),
+        other => panic!("expected WalletTransport, got {other:?}"),
     }
 }
 
@@ -329,7 +329,7 @@ async fn a_timeout_is_a_transport_fault() {
             assert_eq!(status, None);
             assert!(detail.starts_with("HTTP request failed: "), "{}", detail);
         }
-        other => panic!("expected WalletTransport, got {:?}", other),
+        other => panic!("expected WalletTransport, got {other:?}"),
     }
 }
 

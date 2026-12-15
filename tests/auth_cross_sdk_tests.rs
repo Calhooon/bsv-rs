@@ -103,34 +103,29 @@ fn test_certificate_vector_parsing() {
         assert_eq!(
             cert.type_base64(),
             v.cert_type,
-            "Vector {}: cert_type mismatch",
-            i
+            "Vector {i}: cert_type mismatch"
         );
         assert_eq!(
             to_base64(&cert.serial_number),
             v.serial_number,
-            "Vector {}: serial_number mismatch",
-            i
+            "Vector {i}: serial_number mismatch"
         );
         assert_eq!(
             to_hex(&cert.subject.to_compressed()),
             v.subject,
-            "Vector {}: subject mismatch",
-            i
+            "Vector {i}: subject mismatch"
         );
         assert_eq!(
             to_hex(&cert.certifier.to_compressed()),
             v.certifier,
-            "Vector {}: certifier mismatch",
-            i
+            "Vector {i}: certifier mismatch"
         );
 
         // Verify field count matches
         assert_eq!(
             cert.fields.len(),
             v.fields.len(),
-            "Vector {}: field count mismatch",
-            i
+            "Vector {i}: field count mismatch"
         );
 
         println!("Vector {}: {} - OK", i, v.description);
@@ -151,7 +146,7 @@ fn test_certificate_binary_roundtrip() {
         // Test binary serialization without signature
         let binary_no_sig = cert.to_binary(false).unwrap();
         let parsed_no_sig = Certificate::from_binary(&binary_no_sig)
-            .unwrap_or_else(|_| panic!("Vector {}: failed to parse binary (no sig)", i));
+            .unwrap_or_else(|_| panic!("Vector {i}: failed to parse binary (no sig)"));
 
         assert_eq!(cert.cert_type, parsed_no_sig.cert_type);
         assert_eq!(cert.serial_number, parsed_no_sig.serial_number);
@@ -169,12 +164,12 @@ fn test_certificate_binary_roundtrip() {
         if cert.signature.is_some() {
             let binary_with_sig = cert.to_binary(true).unwrap();
             let parsed_with_sig = Certificate::from_binary(&binary_with_sig)
-                .unwrap_or_else(|_| panic!("Vector {}: failed to parse binary (with sig)", i));
+                .unwrap_or_else(|_| panic!("Vector {i}: failed to parse binary (with sig)"));
 
             assert_eq!(cert.signature, parsed_with_sig.signature);
         }
 
-        println!("Vector {}: binary roundtrip - OK", i);
+        println!("Vector {i}: binary roundtrip - OK");
     }
 }
 
@@ -191,17 +186,16 @@ fn test_certificate_deterministic_serialization() {
 
         assert_eq!(
             binary1, binary2,
-            "Vector {}: non-deterministic serialization",
-            i
+            "Vector {i}: non-deterministic serialization"
         );
 
         // Parse and re-serialize
         let parsed = Certificate::from_binary(&binary1).unwrap();
         let binary3 = parsed.to_binary(false).unwrap();
 
-        assert_eq!(binary1, binary3, "Vector {}: roundtrip changed binary", i);
+        assert_eq!(binary1, binary3, "Vector {i}: roundtrip changed binary");
 
-        println!("Vector {}: deterministic serialization - OK", i);
+        println!("Vector {i}: deterministic serialization - OK");
     }
 }
 
@@ -228,11 +222,10 @@ fn test_certificate_fields_sorted_alphabetically() {
             let parsed_value = parsed
                 .fields
                 .get(name)
-                .unwrap_or_else(|| panic!("Field {} missing after roundtrip", name));
+                .unwrap_or_else(|| panic!("Field {name} missing after roundtrip"));
             assert_eq!(
                 value, parsed_value,
-                "Field {} value changed after roundtrip",
-                name
+                "Field {name} value changed after roundtrip"
             );
         }
 
@@ -258,8 +251,7 @@ fn test_certificate_with_signature_has_valid_format() {
             // DER signatures start with 0x30 (sequence tag)
             assert_eq!(
                 sig_bytes[0], 0x30,
-                "Vector {}: signature should be DER encoded",
-                i
+                "Vector {i}: signature should be DER encoded"
             );
 
             // Parse as certificate and verify signature is stored
@@ -267,7 +259,7 @@ fn test_certificate_with_signature_has_valid_format() {
             assert!(cert.signature.is_some());
             assert_eq!(cert.signature.as_ref().unwrap(), &sig_bytes);
 
-            println!("Vector {}: signature format valid", i);
+            println!("Vector {i}: signature format valid");
         }
     }
 }
@@ -415,43 +407,39 @@ fn test_certificate_json_roundtrip() {
         let parsed: Certificate = serde_json::from_str(&json).expect("Failed to parse JSON");
 
         // Verify all fields match
-        assert_eq!(cert.cert_type, parsed.cert_type, "Vector {}: cert_type", i);
+        assert_eq!(cert.cert_type, parsed.cert_type, "Vector {i}: cert_type");
         assert_eq!(
             cert.serial_number, parsed.serial_number,
-            "Vector {}: serial_number",
-            i
+            "Vector {i}: serial_number"
         );
         assert_eq!(
             cert.subject.to_compressed(),
             parsed.subject.to_compressed(),
-            "Vector {}: subject",
-            i
+            "Vector {i}: subject"
         );
         assert_eq!(
             cert.certifier.to_compressed(),
             parsed.certifier.to_compressed(),
-            "Vector {}: certifier",
-            i
+            "Vector {i}: certifier"
         );
         assert_eq!(
             cert.fields.len(),
             parsed.fields.len(),
-            "Vector {}: fields count",
-            i
+            "Vector {i}: fields count"
         );
-        assert_eq!(cert.signature, parsed.signature, "Vector {}: signature", i);
+        assert_eq!(cert.signature, parsed.signature, "Vector {i}: signature");
 
         // Verify revocation outpoint
         match (&cert.revocation_outpoint, &parsed.revocation_outpoint) {
             (Some(a), Some(b)) => {
-                assert_eq!(a.txid, b.txid, "Vector {}: outpoint txid", i);
-                assert_eq!(a.vout, b.vout, "Vector {}: outpoint vout", i);
+                assert_eq!(a.txid, b.txid, "Vector {i}: outpoint txid");
+                assert_eq!(a.vout, b.vout, "Vector {i}: outpoint vout");
             }
             (None, None) => {}
-            _ => panic!("Vector {}: revocation_outpoint mismatch", i),
+            _ => panic!("Vector {i}: revocation_outpoint mismatch"),
         }
 
-        println!("Vector {}: JSON roundtrip - OK", i);
+        println!("Vector {i}: JSON roundtrip - OK");
     }
 }
 
@@ -469,14 +457,12 @@ fn test_certificate_type_base64() {
         assert_eq!(
             cert.type_base64(),
             v.cert_type,
-            "Vector {}: type_base64 mismatch",
-            i
+            "Vector {i}: type_base64 mismatch"
         );
         assert_eq!(
             cert.serial_number_base64(),
             v.serial_number,
-            "Vector {}: serial_number_base64 mismatch",
-            i
+            "Vector {i}: serial_number_base64 mismatch"
         );
     }
 }
@@ -556,7 +542,7 @@ fn test_certificate_without_revocation_outpoint() {
 
 /// Tests that the binary format matches TypeScript SDK format:
 /// [type: 32 bytes][serial: 32 bytes][subject: 33 bytes][certifier: 33 bytes]
-/// [txid: 32 bytes][vout: varint][field_count: varint][fields...][signature...]
+/// [txid: 32 bytes][vout: varint][`field_count`: varint][fields...][signature...]
 #[test]
 fn test_certificate_binary_format_structure() {
     // Create a simple certificate with known values

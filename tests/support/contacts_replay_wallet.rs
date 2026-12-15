@@ -1,5 +1,5 @@
 //! The basket wallet of the contacts replay (#904's seventh fold), the twin
-//! of `basketWallet` in `contacts_replay_reference.mjs`: the ProtoWallet of
+//! of `basketWallet` in `contacts_replay_reference.mjs`: the `ProtoWallet` of
 //! the scalar 9 over a basket of contact outputs it keeps. A listing answers
 //! the basket's entries in the order they were added (filtered by a tag when
 //! one is asked; their transactions merged into one BEEF for `entire

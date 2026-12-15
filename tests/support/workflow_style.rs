@@ -342,10 +342,10 @@ pub(crate) fn workflow_folder() -> (Vec<(String, String)>, Vec<String>) {
         .unwrap_or_else(|e| panic!("{dir}: {e}"))
         .map(|entry| entry.expect("an entry"))
         .collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let is_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
         if let Some(error) = entry_error(&name, is_file) {
             errors.push(error);
             continue;

@@ -241,7 +241,12 @@ fn a_graph_merged_twice_moves_no_entry_and_writes_one_merges_bytes_764() {
         beef.to_hex().expect("the BEEF is writable"),
         once["beef"].as_str().unwrap()
     );
-    let order = |b: &Beef| b.txs().iter().map(|t| t.txid()).collect::<Vec<_>>();
+    let order = |b: &Beef| {
+        b.txs()
+            .iter()
+            .map(bsv_rs::transaction::BeefTx::txid)
+            .collect::<Vec<_>>()
+    };
     let first = order(&beef);
     beef.merge_transaction(materialize(&v, &once["merge"]));
     assert_eq!(order(&beef), first, "the second merge moved an entry");

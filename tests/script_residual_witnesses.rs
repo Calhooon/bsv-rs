@@ -1,7 +1,7 @@
 //! Regression: the five consensus divergences left after 0.3.26, on ten
 //! witness transactions of eight rules (Calhooon/bsv-rs#12): two each for the
-//! truncated push and the undefined opcode, one each for the second OP_ELSE,
-//! OP_VER, OP_2DIV, OP_2MUL, 0xb7 as OP_RSHIFTNUM and the FORKID scriptCode.
+//! truncated push and the undefined opcode, one each for the second `OP_ELSE`,
+//! `OP_VER`, `OP_2DIV`, `OP_2MUL`, 0xb7 as `OP_RSHIFTNUM` and the FORKID scriptCode.
 //!
 //! Each witness is a transaction (raw bytes, one input, one output) with the
 //! previous output it spends, the smallest case of a divergence a differential
@@ -119,7 +119,7 @@ const NEGATIVE_SHIFT: &str = "bits to shift must not be negative";
 const NULLFAIL: &str = "requires failing signatures to be empty";
 const EVAL_FALSE: &str = "The top stack element must be truthy";
 
-/// Locking script `OP_1 03 01`: a 3-byte push with one byte present, after OP_1.
+/// Locking script `OP_1 03 01`: a 3-byte push with one byte present, after `OP_1`.
 const PUSH_TRUNCATED_LOCK: Witness = Witness {
     rule: "push.truncated (a truncated direct push in the locking script)",
     tx_hex: "020000000182dd05380a1c756fbfdc6b522fcb7cd480c8472244ac197e126a9bd5d39789910000000000ffffffff010100000000000000015100000000",
@@ -129,7 +129,7 @@ const PUSH_TRUNCATED_LOCK: Witness = Witness {
     default: Err(TRUNCATED),
 };
 
-/// Unlocking script `4c`: a bare OP_PUSHDATA1 with no length byte, against
+/// Unlocking script `4c`: a bare `OP_PUSHDATA1` with no length byte, against
 /// `OP_SIZE OP_0 OP_EQUALVERIFY OP_DROP OP_1` (which the clamped, empty push satisfied).
 const PUSH_TRUNCATED_UNLOCK: Witness = Witness {
     rule: "push.truncated (a bare OP_PUSHDATA1 in the unlocking script)",
@@ -160,7 +160,7 @@ const UNKNOWN_OPCODE_CC: Witness = Witness {
     default: Err(BAD_OPCODE),
 };
 
-/// `OP_IF OP_1 OP_ELSE OP_1 OP_ELSE OP_1 OP_ENDIF` against `OP_1`: a second OP_ELSE.
+/// `OP_IF OP_1 OP_ELSE OP_1 OP_ELSE OP_1 OP_ENDIF` against `OP_1`: a second `OP_ELSE`.
 const SECOND_ELSE_WITNESS: Witness = Witness {
     rule: "flow.else (a second OP_ELSE for one OP_IF)",
     tx_hex: "02000000014a3b5013f0ff6160ba06431b623d6287dffe247cc998f9296dbb3a23a7a56296000000000151ffffffff010100000000000000015100000000",
@@ -170,7 +170,7 @@ const SECOND_ELSE_WITNESS: Witness = Witness {
     default: Err(SECOND_ELSE),
 };
 
-/// `OP_VER OP_IF OP_1 OP_ELSE OP_1 OP_ENDIF`, version 2: OP_VER pushes the
+/// `OP_VER OP_IF OP_1 OP_ELSE OP_1 OP_ENDIF`, version 2: `OP_VER` pushes the
 /// version, a true top; valid for a coin created after Chronicle.
 const OP_VER_WITNESS: Witness = Witness {
     rule: "flow.ver (OP_VER pushes the transaction version after Chronicle)",
@@ -202,7 +202,7 @@ const OP_2MUL_WITNESS: Witness = Witness {
 };
 
 /// `OP_MUL <11 bytes> b7` against two numbers: after Chronicle 0xb7 is
-/// OP_RSHIFTNUM and its count operand (the 11-byte number, negative) is out of
+/// `OP_RSHIFTNUM` and its count operand (the 11-byte number, negative) is out of
 /// range; 0.3.26 ran it as a NOP and accepted the spend.
 const RSHIFTNUM_WITNESS: Witness = Witness {
     rule: "expansion.as-nop (0xb7 is OP_RSHIFTNUM after Chronicle; a negative count)",

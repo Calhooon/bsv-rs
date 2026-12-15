@@ -1,5 +1,5 @@
 //! #452: scope refusals carry an input and typed cause, never a script failure.
-//! #451: supplied ChainParams alone decide Genesis, including the P2SH check.
+//! #451: supplied `ChainParams` alone decide Genesis, including the P2SH check.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -30,11 +30,7 @@ enum Case {
 
 impl Case {
     fn input(self) -> u32 {
-        if matches!(self, Self::Coin) {
-            1
-        } else {
-            0
-        }
+        u32::from(matches!(self, Self::Coin))
     }
 
     fn sentence(self) -> &'static str {

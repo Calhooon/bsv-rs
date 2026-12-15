@@ -4,9 +4,9 @@
 //! from the TypeScript SDK. The vectors ensure cross-SDK compatibility.
 //!
 //! Test Vector Categories:
-//! - spend_valid.json: ~570+ valid spend execution vectors
-//! - script_valid.json: ~590+ valid script parsing vectors
-//! - script_invalid.json: ~500+ invalid scripts that should fail
+//! - `spend_valid.json`: ~570+ valid spend execution vectors
+//! - `script_valid.json`: ~590+ valid script parsing vectors
+//! - `script_invalid.json`: ~500+ invalid scripts that should fail
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
@@ -195,10 +195,7 @@ fn test_spend_valid_vectors() {
 
     // Print summary
     println!("\n=== Spend Valid Vectors Summary ===");
-    println!(
-        "Total: {}, Passed: {}, Known divergences: {}, Failed: {}",
-        total, passed, known, failed
-    );
+    println!("Total: {total}, Passed: {passed}, Known divergences: {known}, Failed: {failed}");
     assert_eq!(
         known,
         SPEND_VALID_KNOWN_DIVERGENCES.len(),
@@ -211,10 +208,7 @@ fn test_spend_valid_vectors() {
             println!("  {}. {}", i + 1, failure);
         }
 
-        panic!(
-            "Spend valid vectors: {}/{} passed ({} failed)",
-            passed, total, failed
-        );
+        panic!("Spend valid vectors: {passed}/{total} passed ({failed} failed)");
     }
 }
 
@@ -231,7 +225,7 @@ fn load_script_valid_vectors() -> Vec<ScriptVector> {
 
 /// Test that valid scripts can be parsed without errors.
 /// Note: This tests parsing only, not execution. Some ASM roundtrip mismatches
-/// may occur due to differences in how data is displayed (e.g., OP_0 vs 0).
+/// may occur due to differences in how data is displayed (e.g., `OP_0` vs 0).
 #[test]
 fn test_script_valid_vectors_parsing() {
     let vectors = load_script_valid_vectors();
@@ -304,7 +298,7 @@ fn test_script_valid_vectors_parsing() {
     }
 
     println!("\n=== Script Valid Vectors (Parsing) Summary ===");
-    println!("Total: {}, Passed: {}, Failed: {}", total, passed, failed);
+    println!("Total: {total}, Passed: {passed}, Failed: {failed}");
 
     if !failures.is_empty() {
         println!("\nFirst 10 failures:");
@@ -313,17 +307,15 @@ fn test_script_valid_vectors_parsing() {
         }
 
         // Parsing should work for all vectors
-        if failed > 10 {
-            panic!(
-                "Script valid vectors (parsing): {}/{} passed ({} failed)",
-                passed, total, failed
-            );
-        }
+        assert!(
+            failed <= 10,
+            "Script valid vectors (parsing): {passed}/{total} passed ({failed} failed)"
+        );
     }
 }
 
 /// Test that valid scripts execute correctly.
-/// Note: The script_valid.vectors file contains both BSV and BTC-specific vectors.
+/// Note: The `script_valid.vectors` file contains both BSV and BTC-specific vectors.
 /// Some vectors may fail because:
 /// - BSV requires push-only unlocking scripts
 /// - BSV requires minimal push encoding
@@ -354,7 +346,7 @@ fn test_script_valid_vectors_execution() {
                 Ok(s) => s,
                 Err(e) => {
                     failed += 1;
-                    failures.push(format!("Vector {}: Parse error: {}", i, e));
+                    failures.push(format!("Vector {i}: Parse error: {e}"));
                     continue;
                 }
             }
@@ -367,7 +359,7 @@ fn test_script_valid_vectors_execution() {
                 Ok(s) => s,
                 Err(e) => {
                     failed += 1;
-                    failures.push(format!("Vector {}: Parse error: {}", i, e));
+                    failures.push(format!("Vector {i}: Parse error: {e}"));
                     continue;
                 }
             }
@@ -412,10 +404,7 @@ fn test_script_valid_vectors_execution() {
     }
 
     println!("\n=== Script Valid Vectors (Execution) Summary ===");
-    println!(
-        "Total: {}, Passed: {}, Skipped: {}, Failed: {}",
-        total, passed, skipped, failed
-    );
+    println!("Total: {total}, Passed: {passed}, Skipped: {skipped}, Failed: {failed}");
 
     if !failures.is_empty() {
         println!("\nFirst 20 failures:");
@@ -435,18 +424,12 @@ fn test_script_valid_vectors_execution() {
     // The script_valid.json vectors include many BTC-specific scripts (P2SH, non-push
     // scriptSig, etc.) that correctly fail under BSV rules. The current baseline is ~39.5%.
     // We set the floor at 35% to catch regressions where BSV-valid scripts start failing.
-    let pass_rate = (passed as f64) / (total as f64) * 100.0;
+    let pass_rate = f64::from(passed) / (total as f64) * 100.0;
     let min_pass_rate = 35.0;
     assert!(
         pass_rate >= min_pass_rate,
-        "Script valid vectors execution pass rate {:.1}% is below minimum {:.1}%. \
-         Passed: {}/{} (skipped: {}, failed: {}). This indicates a regression.",
-        pass_rate,
-        min_pass_rate,
-        passed,
-        total,
-        skipped,
-        failed
+        "Script valid vectors execution pass rate {pass_rate:.1}% is below minimum {min_pass_rate:.1}%. \
+         Passed: {passed}/{total} (skipped: {skipped}, failed: {failed}). This indicates a regression."
     );
 }
 
@@ -490,14 +473,14 @@ fn test_script_invalid_vectors() {
         };
 
         // If parsing fails, that's expected for invalid vectors
-        let (unlocking_script, locking_script) = match (unlocking_result, locking_result) {
-            (Ok(u), Ok(l)) => (u, l),
-            _ => {
+        let (unlocking_script, locking_script) =
+            if let (Ok(u), Ok(l)) = (unlocking_result, locking_result) {
+                (u, l)
+            } else {
                 // Parse failure is valid for invalid vectors
                 passed += 1;
                 continue;
-            }
-        };
+            };
 
         // If parsing succeeded, execution should fail
         let mut spend = Spend::new(SpendParams {
@@ -534,7 +517,7 @@ fn test_script_invalid_vectors() {
     }
 
     println!("\n=== Script Invalid Vectors Summary ===");
-    println!("Total: {}, Passed: {}, Failed: {}", total, passed, failed);
+    println!("Total: {total}, Passed: {passed}, Failed: {failed}");
 
     if !failures.is_empty() {
         println!("\nFirst 20 failures (vectors that passed but should have failed):");
@@ -574,7 +557,7 @@ fn test_arithmetic_script() {
     assert!(spend.validate().unwrap(), "1 + 2 should equal 3");
 }
 
-/// Test OP_DEPTH
+/// Test `OP_DEPTH`
 #[test]
 fn test_op_depth() {
     // Simplest valid: push nothing, depth should be 0, check 0 == 0
@@ -628,7 +611,7 @@ fn test_conditional() {
     assert!(spend.validate().unwrap());
 }
 
-/// Test OP_CAT (BSV re-enabled)
+/// Test `OP_CAT` (BSV re-enabled)
 #[test]
 fn test_op_cat() {
     // Simpler: just check CAT produces expected result
@@ -654,7 +637,7 @@ fn test_op_cat() {
     assert!(spend.validate().unwrap());
 }
 
-/// Test OP_SPLIT (BSV re-enabled)
+/// Test `OP_SPLIT` (BSV re-enabled)
 #[test]
 fn test_op_split() {
     // Push "abcd", split at position 2
@@ -682,7 +665,7 @@ fn test_op_split() {
     assert!(spend.validate().unwrap());
 }
 
-/// Test multiplication (BSV re-enabled OP_MUL)
+/// Test multiplication (BSV re-enabled `OP_MUL`)
 #[test]
 fn test_op_mul() {
     // 3 * 7 = 21
@@ -708,7 +691,7 @@ fn test_op_mul() {
     assert!(spend.validate().unwrap());
 }
 
-/// Test division (BSV re-enabled OP_DIV)
+/// Test division (BSV re-enabled `OP_DIV`)
 #[test]
 fn test_op_div() {
     // 21 / 7 = 3
@@ -819,6 +802,6 @@ fn test_first_spend_vector_detailed() {
     });
 
     let result = spend.validate();
-    println!("  result: {:?}", result);
+    println!("  result: {result:?}");
     assert!(result.is_ok() && result.unwrap());
 }

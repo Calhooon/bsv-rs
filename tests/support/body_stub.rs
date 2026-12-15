@@ -211,7 +211,10 @@ pub(crate) async fn bounded<F: Future>(what: &str, call: F) -> F::Output {
     };
     let waited = started.elapsed();
     assert!(
-        waited >= DOOR_TIMEOUT - Duration::from_millis(100),
+        waited
+            >= DOOR_TIMEOUT
+                .checked_sub(Duration::from_millis(100))
+                .unwrap(),
         "{what}: answered after {waited:?}, before the door's timeout"
     );
     answer

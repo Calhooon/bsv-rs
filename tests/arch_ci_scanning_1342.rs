@@ -8,7 +8,7 @@
 //!   file of the judge beside the crate's. No other ecosystem is named: the crate's own
 //!   dependencies move by the checks a pull request runs, the dependents' builds and the daily
 //!   advisories run.
-//! - `.github/workflows/codeql-rust.yml` analyses the Rust sources with CodeQL without a build, a
+//! - `.github/workflows/codeql-rust.yml` analyses the Rust sources with `CodeQL` without a build, a
 //!   measurement read before it is kept or dropped: started by its weekly schedule or a dispatch
 //!   alone (no push, pull request, merge queue group or call), named by no other workflow, so no
 //!   check a pull request reports is one of its jobs; the workflow's grant `contents: read`

@@ -8,7 +8,7 @@
 //! `#skipUnavailablePreChronicleOpcode` returns false without explicit flags
 //! (`:827-828`), so its default runs them at version 1; under a word the
 //! word's `UTXO_AFTER_CHRONICLE` bit decides, the NOPs and the
-//! DISCOURAGE_UPGRADABLE_NOPS refusal where it is off. The second fold extends
+//! `DISCOURAGE_UPGRADABLE_NOPS` refusal where it is off. The second fold extends
 //! this gate to the other five opcodes (`script_chronicle_default_397.rs`);
 //! the word's number length and the hash-type gate remain separate. A caller's
 //! `set_utxo_after_chronicle` sets the opcodes and the word's number length.

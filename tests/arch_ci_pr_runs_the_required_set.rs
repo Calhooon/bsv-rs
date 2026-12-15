@@ -1259,8 +1259,14 @@ fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
     ));
     assert!(checks.contains("          cargo doc --no-deps --all-features\n"));
     assert!(REQUIRED_ON_MAIN.contains(&"checks"));
-    assert!(pr_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
-    assert!(push_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
+    assert_eq!(
+        pr_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        push_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        [] as [std::string::String; 0]
+    );
     assert!(
         !read(".github/workflows/docs.yml").contains("cargo doc"),
         "release.yml already runs Documentation through ci.yml"
@@ -1432,7 +1438,7 @@ fn no_job_that_judges_what_a_change_reaches_passes_on_a_failure() {
 /// The step of `fuzz-corpus` that answers which targets a change reaches, whole: its outputs
 /// are what every step after it is conditioned on, so a line added to it could say that
 /// nothing is reached.
-const FUZZ_PLAN_STEP: &str = r##"      - name: Plan the fuzz targets the change reaches
+const FUZZ_PLAN_STEP: &str = r#"      - name: Plan the fuzz targets the change reaches
         id: plan
         shell: bash
         env:
@@ -1454,12 +1460,12 @@ const FUZZ_PLAN_STEP: &str = r##"      - name: Plan the fuzz targets the change 
           echo "reach=$RUNNER_TEMP/fuzz-reach.json" >> "$GITHUB_OUTPUT"
           python3 -B .github/scripts/speed_guards.py reach --base "$base" --head "$head" \
             --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" | tee -a "$GITHUB_OUTPUT"
-"##;
+"#;
 
 /// The step of `fuzz-corpus` that replays the corpora, whole: every reached target is built
 /// and run, the count of the targets run is held to the count reached, and the step ends
 /// with a failure when a target did.
-const FUZZ_REPLAY_STEP: &str = r##"      - name: Replay the corpus of each reached target
+const FUZZ_REPLAY_STEP: &str = r#"      - name: Replay the corpus of each reached target
         if: steps.plan.outputs.fuzz_count != '0'
         env:
           REACH: ${{ steps.plan.outputs.reach }}
@@ -1494,7 +1500,7 @@ const FUZZ_REPLAY_STEP: &str = r##"      - name: Replay the corpus of each reach
             echo "::error::the checked-in corpus failed on: ${red[*]}"
             exit 1
           fi
-"##;
+"#;
 
 /// The condition of every step of `fuzz-corpus` after its plan but the last.
 const FUZZ_REACHED: &str = "steps.plan.outputs.fuzz_count != '0'";
@@ -1832,15 +1838,14 @@ fn probe_pin_refusals(ci: &str, budgets: &str) -> Vec<String> {
         errors
             .push("checks: `PROBE_TOOLCHAIN` is set somewhere other than the job's env".to_owned());
     }
-    let pin = match pins.as_slice() {
-        [one] => one.trim_matches('\''),
-        _ => {
-            errors.push(format!(
-                "checks: {} `PROBE_TOOLCHAIN` entries in the job's env, not one",
-                pins.len()
-            ));
-            ""
-        }
+    let pin = if let [one] = pins.as_slice() {
+        one.trim_matches('\'')
+    } else {
+        errors.push(format!(
+            "checks: {} `PROBE_TOOLCHAIN` entries in the job's env, not one",
+            pins.len()
+        ));
+        ""
     };
     if !pin.is_empty()
         && !pin
@@ -2171,7 +2176,7 @@ fn msrv_step_refusals(ci: &str, manifest: &str, msrv_yml: &str) -> Vec<String> {
 /// verdict. Any edit of these lines is red until this pin moves with it in the same diff, so
 /// a planted reset of the verdict, a looser `RUSTFLAGS` or a build changed by a word is read
 /// here; [`msrv_step_refusals`] holds the pin's relations to `Cargo.toml` and msrv.yml.
-const MSRV_STEP: &str = r##"      # The library on the minimum compiler, on every event: the number is `rust-version` of
+const MSRV_STEP: &str = r#"      # The library on the minimum compiler, on every event: the number is `rust-version` of
       # Cargo.toml, read here when the step runs, so a change of the minimum is that one line.
       # The compiler is installed by its number beside the job's (stable stays every other
       # step's default) and builds what msrv.yml checks before a tag, with every feature, native
@@ -2198,7 +2203,7 @@ const MSRV_STEP: &str = r##"      # The library on the minimum compiler, on ever
           if [ "$tracked" = false ]; then rm -f Cargo.lock; fi
           if [ -f "$RUNNER_TEMP/Cargo.lock.job" ]; then mv "$RUNNER_TEMP/Cargo.lock.job" Cargo.lock; fi
           exit "$verdict"
-"##;
+"#;
 
 /// The `msrv` step of `checks` as it stands: the comment lines directly above its `- name:`
 /// line, the step, and every line up to the next step or comment at the steps' indent, the
@@ -2472,7 +2477,10 @@ fn an_unrequired_job_left_on_pull_requests_is_refused() {
         &read(".github/workflows/ci.yml"),
         Some("github.event_name != 'pull_request'"),
     );
-    assert!(pr_refusals(&ci, "main", REQUIRED_ON_MAIN).is_empty());
+    assert_eq!(
+        pr_refusals(&ci, "main", REQUIRED_ON_MAIN),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         push_refusals(&ci, "main", REQUIRED_ON_MAIN),
         ["job `extra` runs `Unrequired check` on a push to main, not a required context there"]
@@ -2742,7 +2750,7 @@ fn the_sibling_cache_is_saved_by_a_dispatch_on_main_alone_1357() {
 /// step as `steps.pin.outputs.sibling`, so a pin moves by a pull request of that file and the
 /// re-recorded column alone, never by an edit of this job (`tests/arch_ci_sibling_judge_97.rs`
 /// holds the file). The constant is data: the YAML as it stands.
-const SIBLING_JOB: &str = r##"  sibling:
+const SIBLING_JOB: &str = r#"  sibling:
     name: sibling
     if: >-
       github.event_name != 'pull_request' && github.event_name != 'merge_group' &&
@@ -2832,7 +2840,7 @@ const SIBLING_JOB: &str = r##"  sibling:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
-"##;
+"#;
 
 /// What every job of ci.yml inherits from the workflow, each block byte for byte (#853's third
 /// fold): a workflow `env:` key (`BASH_ENV` among them) reaches the judging step's shell, the
@@ -2842,23 +2850,23 @@ const SIBLING_JOB: &str = r##"  sibling:
 const SIBLING_INHERITS: &[(&str, &str)] = &[
     (
         "permissions",
-        r##"permissions:
+        r"permissions:
   contents: read
-"##,
+",
     ),
     (
         "concurrency",
-        r##"concurrency:
+        r"concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
-"##,
+",
     ),
     (
         "env",
-        r##"env:
+        r"env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
-"##,
+",
     ),
 ];
 
@@ -3629,7 +3637,7 @@ fn the_sibling_job_and_what_it_inherits_are_pinned_whole_97() {
         ("the sibling checkout's ref changed", "          ref: ${{ steps.pin.outputs.sibling }}\n", "          ref: main\n".into()),
         ("the pin back in the job's env", pin, format!("{pin}      SIBLING_PIN: 1c051eaef1077cc95e5d1618686d5efacc4aa097\n")),
         ("the pin's file check loosened", "          [[ \"$pin\" =~ ^[0-9a-f]{40}$ ]]\n", "          [[ \"$pin\" =~ ^[0-9a-fA-F]+$ ]]\n".into()),
-        ("the pin step dropped from the judging step's comparison", "          test \"$(git -C sibling rev-parse HEAD)\" = \"$PIN\"\n", "".into()),
+        ("the pin step dropped from the judging step's comparison", "          test \"$(git -C sibling rev-parse HEAD)\" = \"$PIN\"\n", String::new()),
         ("a step after the judging one on failure()", "          exit \"$rc\"\n", "          exit \"$rc\"\n\n      - name: rescue\n        if: failure()\n        run: exit 0\n".into()),
         ("timeout-minutes: 0", at_runs_on, job_key("    timeout-minutes: 0\n")),
         ("runs-on changed", at_runs_on, at_runs_on.replace("ubuntu-latest", "self-hosted")),

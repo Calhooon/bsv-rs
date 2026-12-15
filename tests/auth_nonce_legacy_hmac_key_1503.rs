@@ -196,7 +196,7 @@ fn seed_with_leading_zero_older_key(
 /// key) produced the tag below; its derived key opens with a zero byte, so the
 /// legacy and minimal encodings differ. Recorded by
 /// `cargo test --no-default-features --features wallet --test fu1503_fixture_gen
-/// -- --nocapture emit` on a `git archive v0.8.17` checkout (random_for(116)).
+/// -- --nocapture emit` on a `git archive v0.8.17` checkout (`random_for(116)`).
 const FIXTURE_0_8_17_RANDOM: [u8; NONCE_RANDOM_SIZE] = [
     0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84, 0x39, 0xc0, 0xad, 0x0d, 0x28, 0x23, 0xb1,
 ];
@@ -742,7 +742,7 @@ async fn the_opt_in_reads_an_invalid_hmac_refusal_as_a_clean_miss_1503() {
 }
 
 /// An in-process loopback: the transceiver's frames go to a processor over a
-/// real `ProtoWallet`, so a verify_hmac miss comes back framed as the wire
+/// real `ProtoWallet`, so a `verify_hmac` miss comes back framed as the wire
 /// frames it (code 1, `Wallet operation failed`), with no network.
 struct LoopbackWire {
     processor: WalletWireProcessor<ProtoWallet>,

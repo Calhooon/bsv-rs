@@ -116,7 +116,7 @@ impl Chain {
         }
     }
     fn add(&mut self, interval: i64, bits: u32) {
-        self.time = (self.time as i64 + interval) as u32;
+        self.time = (i64::from(self.time) + interval) as u32;
         let height = self.links.len() as u32;
         self.links.push(link(height, self.time, bits));
     }

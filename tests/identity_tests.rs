@@ -1,10 +1,10 @@
 //! Identity module integration tests.
 //!
-//! Tests for IdentityClient, ContactsManager, and identity types including
+//! Tests for `IdentityClient`, `ContactsManager`, and identity types including
 //! certificate type handling, identity resolution, and contact management.
 //!
-//! Note: IdentityClient requires `W: WalletInterface + Clone`, but ProtoWallet
-//! does not implement Clone. The IdentityClient tests focus on configuration
+//! Note: `IdentityClient` requires `W: WalletInterface + Clone`, but `ProtoWallet`
+//! does not implement Clone. The `IdentityClient` tests focus on configuration
 //! and static methods that don't require a Clone wallet.
 
 #![cfg(feature = "identity")]
@@ -100,7 +100,7 @@ fn test_known_certificate_type_from_type_id() {
     for cert_type in KnownCertificateType::all() {
         let type_id = cert_type.type_id();
         let recovered = KnownCertificateType::from_type_id(type_id);
-        assert_eq!(recovered, Some(*cert_type), "Failed for {:?}", cert_type);
+        assert_eq!(recovered, Some(*cert_type), "Failed for {cert_type:?}");
     }
 }
 
@@ -187,8 +187,8 @@ fn test_displayable_identity_unknown() {
 
     assert_eq!(identity.name, DefaultIdentityValues::NAME);
     assert_eq!(identity.avatar_url, DefaultIdentityValues::AVATAR_URL);
-    assert!(identity.identity_key.is_empty());
-    assert!(identity.abbreviated_key.is_empty());
+    assert_eq!(identity.identity_key, "");
+    assert_eq!(identity.abbreviated_key, "");
     assert_eq!(identity.badge_label, DefaultIdentityValues::BADGE_LABEL);
 }
 
@@ -272,12 +272,12 @@ fn test_contact_creation() {
 fn test_contact_new_defaults() {
     let contact = Contact::new("", "");
 
-    assert!(contact.identity_key.is_empty());
-    assert!(contact.name.is_empty());
+    assert_eq!(contact.identity_key, "");
+    assert_eq!(contact.name, "");
     assert!(contact.avatar_url.is_none());
     assert_eq!(contact.added_at, 0);
     assert!(contact.notes.is_none());
-    assert!(contact.tags.is_empty());
+    assert_eq!(contact.tags, [] as [std::string::String; 0]);
     assert!(contact.metadata.is_none());
 }
 
@@ -293,7 +293,7 @@ fn test_contact_from_identity() {
     assert!(contact.avatar_url.is_some());
     assert!(contact.added_at > 0); // Should have current timestamp
     assert!(contact.notes.is_none());
-    assert!(contact.tags.is_empty());
+    assert_eq!(contact.tags, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -618,7 +618,7 @@ fn test_default_identity_values() {
     assert_eq!(DefaultIdentityValues::NAME, "Unknown Identity");
     assert!(DefaultIdentityValues::AVATAR_URL.starts_with("XU"));
     assert!(DefaultIdentityValues::BADGE_ICON_URL.starts_with("XU"));
-    assert!(!DefaultIdentityValues::BADGE_LABEL.is_empty());
+    assert_ne!(DefaultIdentityValues::BADGE_LABEL, "");
     assert!(DefaultIdentityValues::BADGE_CLICK_URL.starts_with("https://"));
 }
 
@@ -1005,8 +1005,7 @@ fn test_certificate_type_ids_are_base64() {
         let decoded = bsv_rs::primitives::from_base64(type_id);
         assert!(
             decoded.is_ok(),
-            "Type ID for {:?} is not valid base64",
-            cert_type
+            "Type ID for {cert_type:?} is not valid base64"
         );
 
         // Should decode to 32 bytes (SHA-256 hash)
@@ -1014,8 +1013,7 @@ fn test_certificate_type_ids_are_base64() {
         assert_eq!(
             bytes.len(),
             32,
-            "Type ID for {:?} should be 32 bytes",
-            cert_type
+            "Type ID for {cert_type:?} should be 32 bytes"
         );
     }
 }

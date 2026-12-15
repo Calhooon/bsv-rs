@@ -69,14 +69,14 @@ fn bench(c: &mut Criterion) {
             || prepare_to_sign(&unsigned, &key),
             |tx| black_box(futures::executor::block_on(tx.sign())),
             BatchSize::PerIteration,
-        )
+        );
     });
     group.bench_function("verify_100_p2pkh", |b| {
         b.iter(|| {
             black_box(futures::executor::block_on(
                 black_box(&signed).verify(&tracker, None, None),
             ))
-        })
+        });
     });
     group.finish();
 }

@@ -60,7 +60,7 @@ fn plaintext() -> &'static [u8] {
 
 #[test]
 fn an_electrum_envelope_one_byte_over_the_reference_bound_is_refused_before_reading() {
-    let data = &electrum_envelope()[..ENVELOPE_BOUND + 1];
+    let data = &electrum_envelope()[..=ENVELOPE_BOUND];
     for sender in [None, Some(key(2).public_key())] {
         assert_eq!(
             electrum_decrypt(data, &key(1), sender.as_ref()).err(),

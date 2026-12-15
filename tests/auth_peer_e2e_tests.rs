@@ -51,7 +51,7 @@ impl Transport for ChannelTransport {
     async fn send(&self, message: &AuthMessage) -> Result<()> {
         self.sender
             .send(message.clone())
-            .map_err(|e| bsv_rs::Error::AuthError(format!("Channel send failed: {}", e)))?;
+            .map_err(|e| bsv_rs::Error::AuthError(format!("Channel send failed: {e}")))?;
         Ok(())
     }
 
@@ -77,9 +77,9 @@ impl Transport for ChannelTransport {
 // =============================================================================
 
 /// Creates two Peers connected by channel-based transports.
-/// Spawns background tasks that route messages between them via handle_incoming_message.
+/// Spawns background tasks that route messages between them via `handle_incoming_message`.
 ///
-/// Returns (alice_peer, bob_peer) both wrapped in Arc for shared access.
+/// Returns (`alice_peer`, `bob_peer`) both wrapped in Arc for shared access.
 async fn create_connected_peers(
     alice_key: &PrivateKey,
     bob_key: &PrivateKey,
@@ -119,7 +119,7 @@ async fn create_connected_peers(
     tokio::spawn(async move {
         while let Some(msg) = alice_rx.recv().await {
             if let Err(e) = alice_clone.handle_incoming_message(msg).await {
-                eprintln!("Alice routing error: {}", e);
+                eprintln!("Alice routing error: {e}");
             }
         }
     });
@@ -129,7 +129,7 @@ async fn create_connected_peers(
     tokio::spawn(async move {
         while let Some(msg) = bob_rx.recv().await {
             if let Err(e) = bob_clone.handle_incoming_message(msg).await {
-                eprintln!("Bob routing error: {}", e);
+                eprintln!("Bob routing error: {e}");
             }
         }
     });
@@ -342,7 +342,7 @@ async fn test_session_persistence_multiple_messages() {
 // Test 4: get_authenticated_session establishes session
 // =============================================================================
 
-/// Calling get_authenticated_session explicitly initiates the handshake
+/// Calling `get_authenticated_session` explicitly initiates the handshake
 /// without sending a general message.
 #[tokio::test]
 async fn test_get_authenticated_session() {
@@ -405,8 +405,7 @@ async fn test_invalid_auth_version_rejected() {
     let err_msg = result.unwrap_err().to_string();
     assert!(
         err_msg.contains("Invalid auth version"),
-        "Error should mention invalid version, got: {}",
-        err_msg
+        "Error should mention invalid version, got: {err_msg}"
     );
 }
 
@@ -414,8 +413,8 @@ async fn test_invalid_auth_version_rejected() {
 // Test 6: handle_incoming_message processes InitialRequest correctly
 // =============================================================================
 
-/// When Bob receives an InitialRequest via handle_incoming_message, he creates
-/// a session and sends an InitialResponse back through the transport.
+/// When Bob receives an `InitialRequest` via `handle_incoming_message`, he creates
+/// a session and sends an `InitialResponse` back through the transport.
 #[tokio::test]
 async fn test_handle_initial_request_creates_session() {
     let alice_key = PrivateKey::random();
@@ -950,9 +949,9 @@ async fn test_random_key_handshake() {
         let session = alice
             .get_authenticated_session(Some(&bob_hex), Some(5000))
             .await
-            .unwrap_or_else(|e| panic!("Round {}: handshake failed: {}", i, e));
+            .unwrap_or_else(|e| panic!("Round {i}: handshake failed: {e}"));
 
-        assert!(session.is_authenticated, "Round {}: not authenticated", i);
+        assert!(session.is_authenticated, "Round {i}: not authenticated");
     }
 }
 
@@ -1004,7 +1003,7 @@ async fn test_both_peers_have_sessions_after_handshake() {
 // Test 20: TS-style server (no nonce field in InitialResponse) works
 // =============================================================================
 
-/// Simulates a TS-style server that sends InitialResponse without a `nonce` field.
+/// Simulates a TS-style server that sends `InitialResponse` without a `nonce` field.
 /// The responder manually crafts a TS-shaped response to verify cross-SDK compat.
 #[tokio::test]
 async fn test_ts_style_server_no_nonce_field() {
@@ -1034,7 +1033,7 @@ async fn test_ts_style_server_no_nonce_field() {
     tokio::spawn(async move {
         while let Some(msg) = alice_rx.recv().await {
             if let Err(e) = alice_clone.handle_incoming_message(msg).await {
-                eprintln!("Alice routing error: {}", e);
+                eprintln!("Alice routing error: {e}");
             }
         }
     });
@@ -1079,7 +1078,7 @@ async fn test_ts_style_server_no_nonce_field() {
 
     // Sign using bob's wallet (sync ProtoWallet method)
     use bsv_rs::wallet::{Counterparty, CreateSignatureArgs, Protocol, SecurityLevel};
-    let key_id = format!("{} {}", initiator_nonce, responder_nonce);
+    let key_id = format!("{initiator_nonce} {responder_nonce}");
     let sig_result = bob_wallet
         .create_signature(CreateSignatureArgs {
             data: Some(signing_data),
@@ -1126,7 +1125,7 @@ async fn test_ts_style_server_no_nonce_field() {
 // Test 21: Error from start() callback reaches caller (not swallowed as timeout)
 // =============================================================================
 
-/// When the start() callback encounters a processing error for an InitialResponse,
+/// When the `start()` callback encounters a processing error for an `InitialResponse`,
 /// the error should be delivered through the oneshot channel so the caller
 /// gets the actual error instead of a generic timeout.
 #[tokio::test]

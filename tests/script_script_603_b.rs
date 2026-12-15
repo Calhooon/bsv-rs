@@ -546,7 +546,7 @@ fn verif_opens_a_conditional_cpp_sighash_00018() {
 
 /// The node's `script_tests.json` #74 in the ts-stack corpus
 /// (`conformance/vectors/sdk/scripts/evaluation.json` at `edf6e03`,
-/// `node.script.bitcoin-sv.0074`, "UNBALANCED_CONDITIONAL"): scriptSig `00`,
+/// `node.script.bitcoin-sv.0074`, "`UNBALANCED_CONDITIONAL")`: scriptSig `00`,
 /// scriptPubKey `IF 1 IF RETURN ELSE RETURN ELSE RETURN ENDIF ELSE 1 IF 1 ELSE
 /// RETURN ELSE 1 ENDIF ELSE RETURN ENDIF ADD 2 EQUAL`, refused. Every byte is
 /// an instruction of its own (`Machine.lean:29-50`), and every `OP_RETURN` sits

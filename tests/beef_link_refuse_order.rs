@@ -118,7 +118,9 @@ fn shared_parent_beef() -> Vec<u8> {
 
 #[test]
 fn a_refused_link_is_refused_before_it_clones_the_stub() {
-    let _serial = PROFILER.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = PROFILER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     // The first input links the ~6 MiB parent in full (its own bytes — parsed,
     // cloned into the memoized stub, probed with to_binary and hashed — always

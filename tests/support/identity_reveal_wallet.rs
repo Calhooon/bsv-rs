@@ -1,5 +1,5 @@
 //! The counting wallet of the identity reveal's tests (#307, #310): a
-//! ProtoWallet under a client that records each call, answers
+//! `ProtoWallet` under a client that records each call, answers
 //! proveCertificate with a keyring it is given and createAction with no
 //! transaction, so nothing is broadcast; createAction's arguments and
 //! originator kept (#315); every call's originator kept, and with a
@@ -93,7 +93,7 @@ pub(crate) type KeyForm = fn(&str) -> String;
 /// #803: a rewrite of createSignature's answer (the DER bytes).
 pub(crate) type SignatureForm = fn(Vec<u8>) -> Vec<u8>;
 
-/// A ProtoWallet that records each call by name; proveCertificate answers
+/// A `ProtoWallet` that records each call by name; proveCertificate answers
 /// a keyring of the names asked (or of `keyring` when set), createAction
 /// no transaction; getPublicKey's and createSignature's arguments kept.
 #[derive(Clone)]
@@ -113,7 +113,7 @@ pub(crate) struct Counting {
     pub list_args: Arc<Mutex<Vec<ListOutputsArgs>>>,
     pub paginate: Arc<Mutex<bool>>,
     pub signed: Arc<Mutex<Option<SignActionArgs>>>,
-    /// What listOutputs answers when set; the ProtoWallet's answer otherwise
+    /// What listOutputs answers when set; the `ProtoWallet`'s answer otherwise
     /// (#326).
     pub listed: Arc<Mutex<Option<ListOutputsResult>>>,
     /// A source transaction: when set, createAction answers a signable
@@ -508,7 +508,7 @@ fn mutate_bound_answer(answer: &mut SignableTransaction, mode: &str) {
             "sequence" => tx.inputs_mut()[0].sequence = 0,
             "duplicate_input" => {
                 let first = tx.inputs()[0].clone();
-                tx.inputs_mut().push(first)
+                tx.inputs_mut().push(first);
             }
             "output" => tx.outputs_mut()[0].satoshis = Some(0),
             "inflation" | "unrequested_output" => {
@@ -551,12 +551,12 @@ fn bound_sign_answer(
             "signed_extra_input" => {
                 let mut other = tx.inputs()[0].clone();
                 other.source_output_index += 7;
-                tx.inputs_mut().push(other)
+                tx.inputs_mut().push(other);
             }
             "signed_output" => tx.outputs_mut()[0].satoshis = Some(0),
             "signed_script" => {
                 tx.inputs_mut()[0].unlocking_script =
-                    Some(bsv_rs::script::UnlockingScript::from_binary(&[0]).unwrap())
+                    Some(bsv_rs::script::UnlockingScript::from_binary(&[0]).unwrap());
             }
             _ => {}
         }

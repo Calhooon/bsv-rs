@@ -338,7 +338,7 @@ fn every_item_the_appendix_names_has_a_row_910() {
         if LINTS_NAMED_BY_LINT.contains(&lint) {
             continue;
         }
-        let items = items.split_once("): ").map(|(_, i)| i).unwrap_or("");
+        let items = items.split_once("): ").map_or("", |(_, i)| i);
         for span in spans(items) {
             for path in appendix_paths(&span) {
                 seen += 1;

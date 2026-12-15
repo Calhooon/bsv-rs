@@ -74,7 +74,7 @@ fn every_readme_snippet_is_an_example_file_and_every_example_is_in_the_readme() 
 
     let mut example_files: Vec<String> = fs::read_dir(root.join("examples"))
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| n.ends_with(".rs"))
         .map(|n| n.trim_end_matches(".rs").to_string())

@@ -2,7 +2,7 @@
 //! reads it (Calhooon/bsv-rs#110). The reference's `decodeString` reads the
 //! run after the namespace as the packet's id on every type and its
 //! `isPayloadValid` judges the payload by the type; this crate read the id
-//! only to drop it on CONNECT, DISCONNECT and CONNECT_ERROR and took any JSON
+//! only to drop it on CONNECT, DISCONNECT and `CONNECT_ERROR` and took any JSON
 //! as their payload, so `0\n0\n` decoded to a CONNECT carrying `0`, which
 //! encoded as `00`, a CONNECT with an id and no payload.
 //!
@@ -149,7 +149,7 @@ fn every_frame_the_reference_refuses_is_refused_in_its_words() {
                 assert!(text.starts_with("invalid payload"), "{}: {text}", case.name);
             }
             CodecError::UnknownType(_) => {
-                assert!(words.starts_with("unknown packet type"), "{}", case.name)
+                assert!(words.starts_with("unknown packet type"), "{}", case.name);
             }
             CodecError::EmptyPacket => panic!("{}: refused as empty", case.name),
             other => panic!("unknown variant: {other:?}"),

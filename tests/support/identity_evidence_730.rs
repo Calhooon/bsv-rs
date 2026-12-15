@@ -64,7 +64,7 @@ fn proven(beef: &mut Beef, tx: &Transaction, height: u32) {
         .expect("the bytes are one transaction");
 }
 
-/// A push of `n` zero bytes under OP_PUSHDATA4, as a locking script.
+/// A push of `n` zero bytes under `OP_PUSHDATA4`, as a locking script.
 fn padding(n: usize) -> LockingScript {
     let mut writer = Writer::new();
     writer.write_u8(0x4e);

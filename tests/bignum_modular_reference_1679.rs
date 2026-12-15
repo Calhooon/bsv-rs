@@ -67,7 +67,7 @@ fn recorded(cell: &Value) -> Option<BigNumber> {
     if cell["ok"].as_bool().unwrap() {
         Some(BigNumber::from_dec_str(cell["answer"].as_str().unwrap()).unwrap())
     } else {
-        assert!(!cell["error"].as_str().unwrap().is_empty());
+        assert_ne!(cell["error"].as_str().unwrap(), "");
         None
     }
 }

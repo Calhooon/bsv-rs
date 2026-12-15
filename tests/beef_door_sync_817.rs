@@ -138,7 +138,7 @@ fn apply(v: &Value, beef: &mut Beef, steps: &Value, answers: &mut Vec<Value>) {
                 // The lock time set to its own value, as the recorder's
                 // `e.tx.lockTime = e.tx.lockTime`.
                 beef.edit_tx(txid(v, arg).parse().unwrap(), |t| {
-                    t.set_lock_time(std::hint::black_box(t.lock_time()))
+                    t.set_lock_time(std::hint::black_box(t.lock_time()));
                 })
                 .unwrap();
                 None
@@ -184,7 +184,7 @@ fn apply(v: &Value, beef: &mut Beef, steps: &Value, answers: &mut Vec<Value>) {
             "edit" if arg == "u_input_to_y" => {
                 let cc = "cc".repeat(32);
                 beef.edit_tx(txid(v, "u").parse().unwrap(), |t| {
-                    t.inputs_mut()[0].source_txid = Some(cc.parse().unwrap())
+                    t.inputs_mut()[0].source_txid = Some(cc.parse().unwrap());
                 })
                 .unwrap();
                 None
@@ -192,7 +192,7 @@ fn apply(v: &Value, beef: &mut Beef, steps: &Value, answers: &mut Vec<Value>) {
             "edit" if arg == "y_input_to_u" => {
                 let u = txid(v, "u");
                 beef.edit_tx(txid(v, "y").parse().unwrap(), |t| {
-                    t.inputs_mut()[0].source_txid = Some(u.parse().unwrap())
+                    t.inputs_mut()[0].source_txid = Some(u.parse().unwrap());
                 })
                 .unwrap();
                 None

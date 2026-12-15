@@ -443,7 +443,7 @@ fn figures(text: &str) -> Vec<(String, &'static str)> {
             let end = k + u.len();
             if end <= chars.len()
                 && chars[k..end] == u[..]
-                && !chars.get(end).is_some_and(|c| c.is_ascii_alphanumeric())
+                && !chars.get(end).is_some_and(char::is_ascii_alphanumeric)
                 && !(unit == "x" && k != j)
             {
                 found.push((number, unit));

@@ -7,10 +7,10 @@
 //!   - `json`: The structured arguments or result
 //!   - `wire`: The canonical hex encoding
 //!
-//! Request wire format: call_code(1) + originator_len(1, always 0) + params
-//! Response wire format: error_byte(1, always 0x00) + result_data
+//! Request wire format: `call_code(1)` + `originator_len(1`, always 0) + params
+//! Response wire format: `error_byte(1`, always 0x00) + `result_data`
 //!
-//! Strategy: We use the Rust SDK's WalletWireProcessor to process Go-encoded
+//! Strategy: We use the Rust SDK's `WalletWireProcessor` to process Go-encoded
 //! request messages, and verify that Rust can decode Go-encoded response data.
 //! This proves cross-SDK interoperability at the byte level.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -29,7 +29,7 @@ fn vector_exists(filename: &str) -> bool {
     .exists()
 }
 
-/// Load a vector file and return (json_value, wire_bytes).
+/// Load a vector file and return (`json_value`, `wire_bytes`).
 fn load_vector(filename: &str) -> (Value, Vec<u8>) {
     let path = format!(
         "{}/tests/vectors/wallet_wire/{}",
@@ -37,14 +37,14 @@ fn load_vector(filename: &str) -> (Value, Vec<u8>) {
         filename
     );
     let content =
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("Failed to read {}: {}", path, e));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("Failed to read {path}: {e}"));
     let parsed: Value = serde_json::from_str(&content).unwrap();
     let wire_hex = parsed["wire"].as_str().unwrap();
     let wire_bytes = hex::decode(wire_hex).unwrap();
     (parsed["json"].clone(), wire_bytes)
 }
 
-/// Extract params from request frame (after call_code + originator).
+/// Extract params from request frame (after `call_code` + originator).
 fn extract_params(wire: &[u8]) -> &[u8] {
     assert!(wire.len() >= 2);
     let orig_len = wire[1] as usize;
@@ -53,7 +53,7 @@ fn extract_params(wire: &[u8]) -> &[u8] {
 
 /// Extract result data from response frame (after error byte).
 fn extract_result(wire: &[u8]) -> &[u8] {
-    assert!(!wire.is_empty());
+    assert_ne!(wire, [] as [u8; 0]);
     assert_eq!(wire[0], 0x00, "expected success error byte");
     &wire[1..]
 }
@@ -119,7 +119,7 @@ fn test_all_call_codes_match_go_sdk() {
 
     for (code, name) in &expected {
         let call = WalletCall::try_from(*code).unwrap();
-        assert_eq!(call.method_name(), *name, "call code {} mismatch", code);
+        assert_eq!(call.method_name(), *name, "call code {code} mismatch");
     }
 }
 
@@ -157,7 +157,7 @@ fn test_all_request_call_codes() {
 
     for (filename, expected_code) in &vectors {
         let (_, wire) = load_vector(filename);
-        assert_eq!(wire[0], *expected_code, "wrong call code in {}", filename);
+        assert_eq!(wire[0], *expected_code, "wrong call code in {filename}");
     }
 }
 
@@ -195,7 +195,7 @@ fn test_all_response_success_byte() {
 
     for filename in &result_files {
         let (_, wire) = load_vector(filename);
-        assert_eq!(wire[0], 0x00, "expected success byte in {}", filename);
+        assert_eq!(wire[0], 0x00, "expected success byte in {filename}");
     }
 }
 
@@ -273,7 +273,7 @@ fn test_verify_hmac_result_cross_sdk() {
     let (_json, wire) = load_vector("verifyHmac-simple-result.json");
     let result_data = extract_result(&wire);
     // valid=true → empty result
-    assert!(result_data.is_empty());
+    assert_eq!(result_data, [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -284,7 +284,7 @@ fn test_verify_hmac_result_cross_sdk() {
 fn test_verify_signature_result_cross_sdk() {
     let (_json, wire) = load_vector("verifySignature-simple-result.json");
     let result_data = extract_result(&wire);
-    assert!(result_data.is_empty());
+    assert_eq!(result_data, [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -296,7 +296,7 @@ fn test_get_height_args_cross_sdk() {
     let (_json, wire) = load_vector("getHeight-simple-args.json");
     assert_eq!(wire[0], 25);
     let params = extract_params(&wire);
-    assert!(params.is_empty());
+    assert_eq!(params, [] as [u8; 0]);
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn test_get_version_result_cross_sdk() {
 fn test_is_authenticated_args_cross_sdk() {
     let (_json, wire) = load_vector("isAuthenticated-simple-args.json");
     assert_eq!(wire[0], 23);
-    assert!(extract_params(&wire).is_empty());
+    assert_eq!(extract_params(&wire), [] as [u8; 0]);
 }
 
 #[test]
@@ -404,14 +404,14 @@ fn test_is_authenticated_result_cross_sdk() {
 fn test_wait_for_authentication_args_cross_sdk() {
     let (_json, wire) = load_vector("waitForAuthentication-simple-args.json");
     assert_eq!(wire[0], 24);
-    assert!(extract_params(&wire).is_empty());
+    assert_eq!(extract_params(&wire), [] as [u8; 0]);
 }
 
 #[test]
 fn test_wait_for_authentication_result_cross_sdk() {
     let (_json, wire) = load_vector("waitForAuthentication-simple-result.json");
     let result_data = extract_result(&wire);
-    assert!(result_data.is_empty());
+    assert_eq!(result_data, [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -431,7 +431,7 @@ fn test_abort_action_args_cross_sdk() {
 #[test]
 fn test_abort_action_result_cross_sdk() {
     let (_json, wire) = load_vector("abortAction-simple-result.json");
-    assert!(extract_result(&wire).is_empty());
+    assert_eq!(extract_result(&wire), [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -455,7 +455,7 @@ fn test_relinquish_output_args_cross_sdk() {
 #[test]
 fn test_relinquish_output_result_cross_sdk() {
     let (_json, wire) = load_vector("relinquishOutput-simple-result.json");
-    assert!(extract_result(&wire).is_empty());
+    assert_eq!(extract_result(&wire), [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -482,7 +482,7 @@ fn test_relinquish_certificate_args_cross_sdk() {
 #[test]
 fn test_relinquish_certificate_result_cross_sdk() {
     let (_json, wire) = load_vector("relinquishCertificate-simple-result.json");
-    assert!(extract_result(&wire).is_empty());
+    assert_eq!(extract_result(&wire), [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -492,7 +492,7 @@ fn test_relinquish_certificate_result_cross_sdk() {
 #[test]
 fn test_internalize_action_result_cross_sdk() {
     let (_json, wire) = load_vector("internalizeAction-simple-result.json");
-    assert!(extract_result(&wire).is_empty());
+    assert_eq!(extract_result(&wire), [] as [u8; 0]);
 }
 
 // ============================================================================
@@ -1086,7 +1086,7 @@ async fn test_process_go_get_version_request() {
     assert_eq!(response[0], 0x00);
     // Go encodes version as raw UTF-8 bytes (no length prefix)
     let version = std::str::from_utf8(&response[1..]).unwrap();
-    assert!(!version.is_empty());
+    assert_ne!(version, "");
 }
 
 #[tokio::test]
@@ -1430,7 +1430,7 @@ async fn processor_writes_the_vector_wire(filename: &str) -> Result<(), String> 
     // The call's own Go args vector where there is one, so the result answers
     // the request it was made for (the processor checks a linkage result
     // against its request, bsv-rs#216); else the recording's case 0 request
-    let args_vector = format!("{}-simple-args.json", call);
+    let args_vector = format!("{call}-simple-args.json");
     let request = if vector_exists(&args_vector) {
         load_vector(&args_vector).1
     } else {

@@ -39,7 +39,7 @@ struct Answers {
     version: Option<String>,
 }
 
-/// A ProtoWallet that counts the calls it receives and answers with the
+/// A `ProtoWallet` that counts the calls it receives and answers with the
 /// replacements a test sets.
 struct Wallet {
     inner: ProtoWallet,
@@ -620,7 +620,7 @@ async fn a_signature_past_72_bytes_or_not_canonical_der_is_refused_with_code_6()
 /// ahead of the trailing-data check.
 #[tokio::test]
 async fn a_header_height_outside_1_to_u32_max_is_refused_in_the_reference_words() {
-    for height in [0u64, u32::MAX as u64 + 1] {
+    for height in [0u64, u64::from(u32::MAX) + 1] {
         refused(
             &header_request(height),
             &refusal(
@@ -687,7 +687,7 @@ async fn valid_arguments_at_the_bounds_reach_the_wallet() {
         identity_key_request(1, &Some("fives".into())),
         reveal_counterparty_request(1, &Some("fives".into())),
         header_request(1),
-        header_request(u32::MAX as u64),
+        header_request(u64::from(u32::MAX)),
         bare_request(WalletCall::GetHeight),
         bare_request(WalletCall::IsAuthenticated),
         bare_request(WalletCall::WaitForAuthentication),
@@ -1137,9 +1137,9 @@ async fn a_specific_linkage_result_the_reference_refuses_is_refused_with_code_1(
     }
 }
 
-/// The crate's ProtoWallet answers both linkages in the shape the reference's
+/// The crate's `ProtoWallet` answers both linkages in the shape the reference's
 /// result checks accept, for self, anyone and a key: the anyone key is
-/// `PrivateKey(1)`'s, as the reference's ProtoWallet answers
+/// `PrivateKey(1)`'s, as the reference's `ProtoWallet` answers
 /// (`ProtoWallet.ts:235-240`).
 #[tokio::test]
 async fn the_proto_wallet_linkages_pass_the_result_checks() {

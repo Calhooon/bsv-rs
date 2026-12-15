@@ -237,7 +237,7 @@ fn steps(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Step> {
                 "--lib" => (selector, lib) = (true, true),
                 "--doc" => (selector, doc) = (true, true),
                 "--bins" | "--bin" | "--examples" | "--example" | "--benches" | "--bench" => {
-                    selector = true
+                    selector = true;
                 }
                 _ => {}
             }
@@ -1623,8 +1623,11 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     assert_eq!(whole, [false, true, false, false, false]);
     let lib: Vec<bool> = found.iter().map(|s| s.lib).collect();
     assert_eq!(lib, [true, false, false, false, false]);
-    assert!(found[1].named.is_empty());
-    assert!(shared_build_refusals(ci, &table).is_empty());
+    assert_eq!(found[1].named, [] as [std::string::String; 0]);
+    assert_eq!(
+        shared_build_refusals(ci, &table),
+        [] as [std::string::String; 0]
+    );
     let files = [
         file("a", ""),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
@@ -1638,7 +1641,10 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
             "#![cfg(feature = \"tracing\")]",
         ),
     ];
-    assert!(refusals(ci, MANIFEST, &files).is_empty());
+    assert_eq!(
+        refusals(ci, MANIFEST, &files),
+        [] as [std::string::String; 0]
+    );
 
     // `--tests` runs the lib's unit target a second time
     let twice = ci.replace("--test '*'", "--tests");
@@ -1669,7 +1675,10 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
         "run: cargo nextest run --lib --all-features\n",
         "run: cargo nextest run --lib --all-features\nrun: cargo nextest run --lib --features \"full,http\"\n",
     );
-    assert!(shared_build_refusals(&shipped, &unstable_table).is_empty());
+    assert_eq!(
+        shared_build_refusals(&shipped, &unstable_table),
+        [] as [std::string::String; 0]
+    );
     let third = shipped.replace(
         "run: cargo nextest run --lib --features \"full,http\"\n",
         "run: cargo nextest run --lib --features \"full,http\"\nrun: cargo nextest run --lib --features full\n",
@@ -1704,7 +1713,10 @@ fn the_dependencies_level_is_written_before_the_cache_and_every_build() {
       - uses: Swatinem/rust-cache@PINNED_COMMIT
       - run: cargo nextest run --lib --all-features
 "#;
-    assert!(dependency_profile_refusals(ci).is_empty());
+    assert_eq!(
+        dependency_profile_refusals(ci),
+        [] as [std::string::String; 0]
+    );
 
     let unnamed = ci.replace("CARGO_DEPENDENCIES_TEST_OPT_LEVEL: \"1\"", "OTHER: \"1\"");
     let errors = dependency_profile_refusals(&unnamed);

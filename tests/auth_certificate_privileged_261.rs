@@ -21,7 +21,7 @@ const REASON: &str = "prove the field";
 /// One wallet call the certificate made: its name and the pair it carried.
 type Call = (&'static str, Option<bool>, Option<String>);
 
-/// A ProtoWallet that records the privileged pair of each `encrypt` and
+/// A `ProtoWallet` that records the privileged pair of each `encrypt` and
 /// `decrypt` it answers.
 struct Recording {
     inner: ProtoWallet,

@@ -147,9 +147,9 @@ fn a_two_chunk_lock_after_is_refused_for_its_checksig_or_key_pushdrop_ts_79_94_t
 #[test]
 fn tokens_the_reference_reads_alike_are_equal_pushdrop_ts_63_121_locks_603() {
     let before = entry("locks_603", "minimal_pushes_before");
-    assert!(decoded("minimal_pushes_before") == reference_token(&before));
+    assert_eq!(decoded("minimal_pushes_before"), reference_token(&before));
     let after = entry("locks_603", "minimal_pushes_after");
-    assert!(decoded("minimal_pushes_after") == reference_token(&after));
+    assert_eq!(decoded("minimal_pushes_after"), reference_token(&after));
 
     let uncompressed = entry("locks_603", "minimal_pushes_before_uncompressed_key");
     assert_eq!(uncompressed["reading"], before["reading"]);
@@ -161,7 +161,10 @@ fn tokens_the_reference_reads_alike_are_equal_pushdrop_ts_63_121_locks_603() {
             .len(),
         65
     );
-    assert!(decoded("minimal_pushes_before_uncompressed_key") == decoded("minimal_pushes_before"));
+    assert_eq!(
+        decoded("minimal_pushes_before_uncompressed_key"),
+        decoded("minimal_pushes_before")
+    );
 }
 
 /// Kills `eq` to `true` (`pushdrop.rs:463:9`) and the second `&&` to `||`
@@ -172,7 +175,10 @@ fn tokens_differing_in_position_alone_are_unequal_pushdrop_ts_197_201_locks_603(
     let before = entry("locks_603", "minimal_pushes_before");
     let after = entry("locks_603", "minimal_pushes_after");
     assert_eq!(before["reading"], after["reading"]);
-    assert!(decoded("minimal_pushes_before") != decoded("minimal_pushes_after"));
+    assert_ne!(
+        decoded("minimal_pushes_before"),
+        decoded("minimal_pushes_after")
+    );
 }
 
 /// Kills the first `&&` to `||` (`pushdrop.rs:464:13`), from each side: the
@@ -187,7 +193,10 @@ fn tokens_differing_in_key_or_fields_alone_are_unequal_pushdrop_ts_63_121_locks_
         base["reading"]["locking_public_key"]
     );
     assert_ne!(other_fields["reading"]["fields"], base["reading"]["fields"]);
-    assert!(decoded("minimal_pushes_before") != decoded("other_fields_before"));
+    assert_ne!(
+        decoded("minimal_pushes_before"),
+        decoded("other_fields_before")
+    );
 
     let other_key = entry("locks_603", "minimal_pushes_before_other_key");
     assert_eq!(other_key["reading"]["fields"], base["reading"]["fields"]);
@@ -195,7 +204,10 @@ fn tokens_differing_in_key_or_fields_alone_are_unequal_pushdrop_ts_63_121_locks_
         other_key["reading"]["locking_public_key"],
         base["reading"]["locking_public_key"]
     );
-    assert!(decoded("minimal_pushes_before") != decoded("minimal_pushes_before_other_key"));
+    assert_ne!(
+        decoded("minimal_pushes_before"),
+        decoded("minimal_pushes_before_other_key")
+    );
 }
 
 #[test]

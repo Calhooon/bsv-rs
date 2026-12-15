@@ -258,14 +258,14 @@ fn a_size_step_dropped_or_changed_on_a_planted_copy_is_refused() {
                 "{job_name}: dropped unnoticed:\n{step}"
             );
             let conditional =
-                workflow.replacen(step, &step.replacen("\n", "\n        if: false\n", 1), 1);
+                workflow.replacen(step, &step.replacen('\n', "\n        if: false\n", 1), 1);
             assert!(
                 !workflow_errors(&conditional, &budgets).is_empty(),
                 "{job_name}: made conditional unnoticed:\n{step}"
             );
             let tolerated = workflow.replacen(
                 step,
-                &step.replacen("\n", "\n        continue-on-error: true\n", 1),
+                &step.replacen('\n', "\n        continue-on-error: true\n", 1),
                 1,
             );
             assert!(
@@ -476,7 +476,10 @@ fn the_scoreboard_reads_the_size_record_beside_the_other_records_1352() {
     let errors = scoreboard_errors(&bench, &features);
     assert!(errors.is_empty(), "{errors:#?}");
     // the record it names is there and is the slices' file
-    assert!(!budget_names(&read("docs/wasm-budgets.json")).is_empty());
+    assert_ne!(
+        budget_names(&read("docs/wasm-budgets.json")),
+        [] as [std::string::String; 0]
+    );
 
     let with_record = format!(", {WASM_BASELINE}");
     let plants = [

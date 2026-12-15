@@ -70,7 +70,10 @@ fn a_non_canonical_header_count_reads_at_the_payload_decoder_where_the_strict_re
     let decoded =
         HttpResponse::from_payload(&payload).expect("the payload decoder reads the value");
     assert_eq!(decoded.status, 200);
-    assert!(decoded.headers.is_empty());
+    assert_eq!(
+        decoded.headers,
+        [] as [(std::string::String, std::string::String); 0]
+    );
     assert_eq!(
         strict(&payload).expect_err("the strict reader refuses the non-canonical length"),
         Error::AuthError("non-canonical varInt".to_string())
@@ -87,7 +90,10 @@ fn the_all_ones_length_reads_as_empty_at_the_payload_decoder_where_the_strict_re
     let decoded =
         HttpResponse::from_payload(&payload).expect("the payload decoder reads the sentinel");
     assert_eq!(decoded.status, 200);
-    assert!(decoded.headers.is_empty());
+    assert_eq!(
+        decoded.headers,
+        [] as [(std::string::String, std::string::String); 0]
+    );
     assert_eq!(
         strict(&payload).expect_err("the strict reader refuses the over-large length"),
         Error::AuthError("number too large to retain precision - use readVarIntBn".to_string())
@@ -139,7 +145,7 @@ fn a_non_canonical_body_length_reads_at_the_payload_decoder_where_the_strict_rea
     let decoded =
         HttpResponse::from_payload(&payload).expect("the payload decoder reads the value");
     assert_eq!(decoded.status, 200);
-    assert!(decoded.body.is_empty());
+    assert_eq!(decoded.body, [] as [u8; 0]);
     assert_eq!(
         strict(&payload).expect_err("the strict reader refuses the non-canonical length"),
         Error::AuthError("non-canonical varInt".to_string())

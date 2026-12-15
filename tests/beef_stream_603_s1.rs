@@ -177,7 +177,7 @@ fn a_frame_ends_at_its_last_element_and_a_cut_one_at_its_field_wire_beef_023_031
             other => panic!("{other:?} before the third element"),
         }
     }
-    assert!(input.is_empty());
+    assert_eq!(input, [] as [u8; 0]);
     assert_eq!(decoder.finish(), Ok(()));
 
     let cut = row("beef-031");
@@ -445,7 +445,7 @@ fn resumed_after(bytes: &[u8], k: usize, budget: Option<u64>) -> (Vec<u8>, Optio
 /// one magic, BSC6: the charged work and the held set ride explicit presence
 /// bytes, not the magic, so one magic stands for what BSC3, BSC4 and BSC5 stood
 /// for. The BSC4 and BSC5 read paths an earlier version wrote are kept as read
-/// pins in tests/beef_stream_cursor_tip.rs.
+/// pins in `tests/beef_stream_cursor_tip.rs`.
 #[test]
 fn every_cursor_between_elements_resumes_to_the_one_pass_verdict_wire_rows() {
     let mut magics = std::collections::BTreeSet::new();

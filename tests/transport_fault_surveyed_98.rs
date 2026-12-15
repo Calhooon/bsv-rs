@@ -1,5 +1,5 @@
 //! The doors the chaos suite had not surveyed (Calhooon/bsv-rs#98, the
-//! census's row 7): the live fee policy and AuthFetch, each under the fault
+//! census's row 7): the live fee policy and `AuthFetch`, each under the fault
 //! patterns of the suite (the storage uploader's and downloader's cells are
 //! their unit tests', `src/storage/uploader_timeout_1162_tests.rs` and
 //! `src/storage/downloader_tests.rs`, since their loopback doors are the
@@ -12,7 +12,7 @@
 //!   a status the host states and a body that is not the policy stay
 //!   `Error::FeeModelError` (#98; `FeeModelError` for every failure until
 //!   then).
-//! - AuthFetch reaches the host through `SimplifiedFetchTransport`, whose
+//! - `AuthFetch` reaches the host through `SimplifiedFetchTransport`, whose
 //!   faults are the one class since #87: a connection never made is
 //!   `TransportFault::NeverSent`, a handshake answered 503 is
 //!   `MayHaveBeenReceived` with its status. Its unauthenticated fallback

@@ -167,19 +167,19 @@ async fn message(p: &mut Pair, kind: MessageType) -> AuthMessage {
             p.b.peer
                 .request_certificates(policy(), Some(&identity), None)
                 .await
-                .unwrap()
+                .unwrap();
         }
         MessageType::CertificateResponse => {
             p.b.peer
                 .send_certificate_response(&identity, vec![certificate().await])
                 .await
-                .unwrap()
+                .unwrap();
         }
         MessageType::General => {
             p.b.peer
                 .to_peer(&[1, 2, 3], Some(&identity), None)
                 .await
-                .unwrap()
+                .unwrap();
         }
         other => panic!("unknown variant: {other:?}"),
     }
@@ -258,7 +258,7 @@ async fn certificate_fault(kind: MessageType, fault: &str) {
                 create_nonce(&TestWallet::new(key(41), true), None, Some("test"))
                     .await
                     .unwrap(),
-            )
+            );
         }
         "identity_mismatch" => m.identity_key = key(43).public_key(),
         "invalid_signature" => m.signature = Some(vec![48, 6, 2, 1, 1, 2, 1, 1]),
@@ -399,7 +399,7 @@ async fn general_message_waits_for_pending_certificate_validation_364() {
     let mut delivery = Box::pin(p.a.deliver(general));
     tokio::select! {
         result = &mut delivery => panic!("general message passed pending validation: {result:?}"),
-        _ = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
+        () = tokio::time::sleep(std::time::Duration::from_millis(30)) => {}
     }
     assert_eq!(
         calls.load(Ordering::SeqCst) as u64,

@@ -1,4 +1,4 @@
-//! The KVStore interpreter matches a token's controller against its context,
+//! The `KVStore` interpreter matches a token's controller against its context,
 //! as the reference's does (#843, closing #544's residue).
 //!
 //! The reference's `KVContext` carries `key`, `protocolID` and `controller`

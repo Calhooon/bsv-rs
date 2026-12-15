@@ -175,7 +175,7 @@ fn no_file_under_src_but_the_module_names_a_random_source() {
         }
     }
     for (file, reason) in SEEDED {
-        assert!(!reason.is_empty());
+        assert_ne!(reason, "");
         if !seen.iter().any(|p| p == file) {
             errors.push(format!(
                 "SEEDED names {file}, which names no `rand`: drop the row"

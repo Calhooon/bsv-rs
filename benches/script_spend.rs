@@ -183,7 +183,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             for case in black_box(&cases) {
                 case.run();
             }
-        })
+        });
     });
     group.finish();
     c.final_summary();

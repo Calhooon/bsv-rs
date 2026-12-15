@@ -115,7 +115,7 @@ async fn remove_refuses_first_empty_page_with_positive_total_479() {
 
     // A refusal releases the per-key lock; the next operation can complete.
     *wallet.listed.lock().unwrap() = Some(empty_page(0));
-    assert!(remove(&store).await.unwrap().is_empty());
+    assert_eq!(remove(&store).await.unwrap(), [] as [bsv_rs::Txid; 0]);
 }
 
 #[tokio::test]
@@ -206,7 +206,10 @@ async fn remove_consistent_two_pages_keeps_wallet_requests_479() {
 async fn remove_consistent_empty_store_is_a_noop_479() {
     let wallet = Counting::of_scalar(9);
     *wallet.listed.lock().unwrap() = Some(empty_page(0));
-    assert!(remove(&store(&wallet)).await.unwrap().is_empty());
+    assert_eq!(
+        remove(&store(&wallet)).await.unwrap(),
+        [] as [bsv_rs::Txid; 0]
+    );
     assert_eq!(wallet.list_args.lock().unwrap().len(), 1);
     assert!(wallet.creates.lock().unwrap().is_empty());
 }

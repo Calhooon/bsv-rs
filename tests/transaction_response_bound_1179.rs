@@ -199,7 +199,7 @@ async fn a_whatsonchain_tracker_answer_over_the_bound_is_refused_1179() {
             assert!(
                 m.contains("exceeds") && m.contains("response limit"),
                 "got {m}"
-            )
+            );
         }
         other => panic!("expected a response-limit refusal, got {other:?}"),
     }
@@ -220,7 +220,7 @@ async fn a_block_headers_service_answer_over_the_bound_is_refused_1179() {
             assert!(
                 m.contains("exceeds") && m.contains("response limit"),
                 "got {m}"
-            )
+            );
         }
         other => panic!("expected a response-limit refusal, got {other:?}"),
     }
@@ -246,7 +246,7 @@ async fn a_fee_policy_answer_over_the_bound_is_refused_1179() {
             assert!(
                 m.contains("exceeds") && m.contains("response limit"),
                 "got {m}"
-            )
+            );
         }
         other => panic!("expected a response-limit refusal, got {other:?}"),
     }

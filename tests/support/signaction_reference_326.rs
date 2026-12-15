@@ -128,9 +128,7 @@ pub(crate) fn assert_reference_sign_metadata(
                 carried(their_create),
                 "{name}: the reference's options carried from its createAction's"
             );
-            let our_create = create
-                .map(|o| serde_json::to_value(o).unwrap())
-                .unwrap_or_else(|| json!({}));
+            let our_create = create.map_or_else(|| json!({}), |o| serde_json::to_value(o).unwrap());
             assert_eq!(
                 mine["options"],
                 carried(&our_create),
