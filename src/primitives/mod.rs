@@ -15,15 +15,17 @@
 
 pub mod bignum;
 // `BigNumber`'s engine (#514): `num-bigint`'s `BigInt`, or with the UNSTABLE
-// `a8-numbers` the crate-private `Int`, whose large form is the first engine.
+// `a8-numbers` the crate-private `Int`, whose large form is this crate's own
+// engine.
 #[cfg(not(feature = "a8-numbers"))]
 #[path = "bignum_engine.rs"]
 mod bignum_engine;
-// Every function is the oracle's in the tests; the large form uses some.
 #[cfg(feature = "a8-numbers")]
 #[path = "bignum_engine_int.rs"]
 mod bignum_engine;
-#[cfg(feature = "a8-numbers")]
+// The first engine's functions under `a8-numbers`: the unit tests' oracle
+// alone, no operation of the flag's engine reaching them (#514, step L7).
+#[cfg(all(feature = "a8-numbers", test))]
 #[allow(dead_code)]
 #[path = "bignum_engine.rs"]
 mod bignum_engine_big;

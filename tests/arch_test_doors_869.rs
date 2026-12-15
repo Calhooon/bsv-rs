@@ -36,7 +36,8 @@
 //! the WebSocket transport's reading of an upgrade answer held in memory,
 //! which `fuzz_websocket_upgrade` drives with no socket; and (#1328) the
 //! two `ls_identity` parsers on one lookup output, which
-//! `fuzz_identity_lookup_output` holds to each other.
+//! `fuzz_identity_lookup_output` holds to each other; and (#514) the
+//! divide's step multiple, which `tests/number_div_peak_514.rs` measures.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -134,6 +135,14 @@ const DOORS: &[(&str, &str)] = &[
         "pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test};",
     ),
     ("src/script/script.rs", "source_bytes_of_binary_for_test"),
+    (
+        "src/script/spend/mod.rs",
+        "pub const STEP_PEAK_DIV_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_DIV;",
+    ),
+    (
+        "src/script/spend/mod.rs",
+        "pub const STEP_PEAK_MUL_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL;",
+    ),
     (
         "src/script/spend/mod.rs",
         "pub use num_int::number_engine_agree_for_test;",

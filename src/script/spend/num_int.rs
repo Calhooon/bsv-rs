@@ -230,6 +230,22 @@ mod agree {
 
     use super::super::num::{Num, Number};
 
+    /// A read both engines refuse: their words where they are the same, else
+    /// the difference named.
+    fn refused_alike<T>(
+        bytes: &[u8],
+        today: String,
+        int: &str,
+    ) -> Result<Result<T, String>, String> {
+        if today == int {
+            Ok(Err(today))
+        } else {
+            Err(format!(
+                "the read of {bytes:02x?}: today {today:?}, Int {int:?}"
+            ))
+        }
+    }
+
     /// The longest shift count the door takes, so one input cannot ask for an
     /// unbounded result.
     const SHIFT_COUNT_MAX: u64 = 1 << 16;
@@ -282,7 +298,7 @@ mod agree {
                     same(&x, &y, "the read")?;
                     Ok(Ok((x, y)))
                 }
-                (Err(x), Err(y)) if x == y => Ok(Err(x)),
+                (Err(x), Err(y)) => refused_alike(bytes, x, &y),
                 (x, y) => Err(format!("the read of {bytes:02x?}: today {x:?}, Int {y:?}")),
             }
         };
@@ -440,9 +456,23 @@ mod agree {
     // or that compared two readings as one, would let a difference pass.
     #[cfg(test)]
     mod tests {
-        use super::{big_of_script_bytes, compare, same, script_bytes_of_big, Readings};
+        use super::{
+            big_of_script_bytes, compare, refused_alike, same, script_bytes_of_big, Readings,
+        };
         use crate::script::spend::num::Num;
         use num_bigint::BigInt;
+
+        #[test]
+        fn two_refusals_agree_only_in_the_same_words_514() {
+            let alike = refused_alike::<()>(&[1], "too long".into(), "too long");
+            assert_eq!(alike, Ok(Err("too long".to_string())));
+            let apart = refused_alike::<()>(&[1], "too long".into(), "not minimal");
+            let words = apart.expect_err("two refusals in other words are a difference");
+            assert!(
+                words.contains("too long") && words.contains("not minimal"),
+                "{words}"
+            );
+        }
 
         /// The readings of 5 on both sides.
         fn agreeing() -> (Readings, Readings) {

@@ -63,7 +63,7 @@ const STEP_PEAK_LINEAR: u64 = 2;
 /// default build's engine, at most 5.15 times the operands' bytes. Under the
 /// unstable `a8-numbers` the figure below is the step's.
 #[cfg(not(feature = "a8-numbers"))]
-const STEP_PEAK_MUL: u64 = 6;
+pub(super) const STEP_PEAK_MUL: u64 = 6;
 /// `OP_MUL` under the unstable `a8-numbers`, where a product past
 /// `MUL_NTT_THRESHOLD` takes this crate's transform (#514, the design's
 /// steps L3 and L4): its buffers at most five times the operands' limbs
@@ -74,7 +74,7 @@ const STEP_PEAK_MUL: u64 = 6;
 /// (`tests/number_mul_peak_ntt_514.rs`), 7 by construction. The twiddle
 /// tables are charged beside it (`num_int::transform_tables`).
 #[cfg(feature = "a8-numbers")]
-const STEP_PEAK_MUL: u64 = 7;
+pub(super) const STEP_PEAK_MUL: u64 = 7;
 /// `OP_DIV`, `OP_MOD`: num-bigint 0.4.8's Burnikel-Ziegler division, which
 /// pads the dividend to a power of two of digits (doubled once when its top
 /// block is not below the divisor) and recurses on copies of those blocks;
@@ -83,7 +83,7 @@ const STEP_PEAK_MUL: u64 = 7;
 /// unstable `a8-numbers` on 32-bit pointers, where the engine's divide has
 /// not been measured on a 32-bit target, the same figure.
 #[cfg(not(all(feature = "a8-numbers", target_pointer_width = "64")))]
-const STEP_PEAK_DIV: u64 = 12;
+pub(super) const STEP_PEAK_DIV: u64 = 12;
 /// `OP_DIV`, `OP_MOD` under the unstable `a8-numbers` on 64-bit pointers
 /// (#514, the design's step L6): this crate's own divide at every length,
 /// the basecase, the recursive division and, where the engine's rule on the
@@ -97,7 +97,7 @@ const STEP_PEAK_DIV: u64 = 12;
 /// or divisor, or both, read no more than the minimal operands': the divide
 /// works on the magnitudes and the multiple is of the encodings' bytes.
 #[cfg(all(feature = "a8-numbers", target_pointer_width = "64"))]
-const STEP_PEAK_DIV: u64 = 6;
+pub(super) const STEP_PEAK_DIV: u64 = 6;
 
 impl Spend {
     /// Room for `opcode`'s result on `operands` (in stack order, the deepest

@@ -70,7 +70,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
 ];
 
 /// The item lines of `docs/public-surface.txt` on the tip this budget was set on.
-const PUBLIC_ITEMS: usize = 5024;
+const PUBLIC_ITEMS: usize = 5026;
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

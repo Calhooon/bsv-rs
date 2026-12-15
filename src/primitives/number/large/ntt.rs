@@ -114,7 +114,9 @@ thread_local! {
 
 /// The root of order `2^log` modulo `pr.p`, and its inverse.
 fn roots(pr: &Prime, log: u32) -> (u64, u64) {
-    let root = powmod(pr.g, (pr.p - 1) >> log, pr.p);
+    // `(p - 1) / 2^log`: `p` is odd and every caller's `log` is at least one,
+    // so the shift drops the bit `p - 1` clears
+    let root = powmod(pr.g, pr.p >> log, pr.p);
     (root, invmod(root, pr.p))
 }
 

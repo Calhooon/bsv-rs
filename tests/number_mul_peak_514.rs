@@ -32,13 +32,27 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 /// hold under the flag too.
 const RUNGS_PEAK: f64 = 6.0;
 
-/// The build's `STEP_PEAK_MUL`: 7 under the unstable `a8-numbers`, where a
-/// product past `MUL_NTT_THRESHOLD` takes the transform (steps L3 and L4).
-const STEP_PEAK_MUL: f64 = if cfg!(feature = "a8-numbers") {
-    7.0
-} else {
-    6.0
-};
+/// The build's `STEP_PEAK_MUL` as this file writes it: 7 under the unstable
+/// `a8-numbers`, where a product past `MUL_NTT_THRESHOLD` takes the transform
+/// (steps L3 and L4), else 6. With `internal-test-doors` the tests read the
+/// library's own figure and this one is held to it
+/// (a `const` assertion below); without that feature,
+/// the figure as written.
+const WRITTEN_STEP_PEAK_MUL: u64 = if cfg!(feature = "a8-numbers") { 7 } else { 6 };
+
+/// The build's `STEP_PEAK_MUL`, read from the library through
+/// `internal-test-doors`, so the constant lowered below what a product holds
+/// fails here.
+#[cfg(feature = "internal-test-doors")]
+const STEP_PEAK_MUL: f64 = bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST as f64;
+#[cfg(not(feature = "internal-test-doors"))]
+const STEP_PEAK_MUL: f64 = WRITTEN_STEP_PEAK_MUL as f64;
+
+#[cfg(feature = "internal-test-doors")]
+const _: () = assert!(
+    WRITTEN_STEP_PEAK_MUL == bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST,
+    "the figure this file writes is not the library's"
+);
 
 /// The transform's twiddle tables (`NTT_TABLE_BYTES`, the target's), which
 /// the step charges beside its multiple under the flag where the shorter

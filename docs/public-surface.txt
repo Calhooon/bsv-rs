@@ -2745,6 +2745,8 @@ script/spend/mod.rs			pub struct TxSpendParams
 script/spend/mod.rs			pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT
 script/spend/mod.rs		#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]	pub use num_int::number_engine_agree_for_test
 script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test}
+script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_DIV_FOR_TEST: u64
+script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_MUL_FOR_TEST: u64
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
 script/spend/mod.rs	impl Spend		pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError>
@@ -2769,7 +2771,7 @@ script/spend/mod.rs	struct TxSpendParams		pub source_satoshis: u64
 script/spend/mod.rs	struct TxSpendParams		pub transaction: Arc<TxSighashCache>
 script/spend/mod.rs	struct TxSpendParams		pub unlocking_script: UnlockingScript
 script/spend/mod.rs	struct TxSpendParams		pub work_limit: Option<u64>
-script/spend/num.rs			impl Number for BigNumber
+script/spend/num.rs		#[cfg(not(feature = "a8-numbers"))]	impl Number for BigNumber
 script/spend/num.rs	impl Spend		pub fn max_script_num_length(&self) -> Option<usize>
 script/spend/num.rs	impl Spend		pub fn set_script_num_length_policy(&mut self, bytes: usize)
 script/spend/num_int.rs			impl Number for Int

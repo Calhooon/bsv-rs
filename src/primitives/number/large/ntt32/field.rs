@@ -137,11 +137,8 @@ impl Field {
 
     /// The root of order `2h`, `h` a power of two, or its inverse.
     pub(super) const fn root(&self, h: usize, inverse: bool) -> Word {
-        let w = power(
-            self.generator,
-            (self.p - 1) >> (h.trailing_zeros() + 1),
-            self.p,
-        );
+        // `(p - 1) / 2h`: `p` is odd, so the shift drops the bit `p - 1` clears
+        let w = power(self.generator, self.p >> (h.trailing_zeros() + 1), self.p);
         if inverse {
             power(w, self.p - 2, self.p)
         } else {
@@ -194,7 +191,8 @@ impl Field {
     /// The factor that undoes a transform of length `n` and the `2^-32` of
     /// the pointwise products.
     pub(super) fn scale(&self, n: usize) -> Twiddle {
-        let n = low(n as u64) % self.p;
+        // `times` reduces each product, so `n` is taken as it is
+        let n = low(n as u64);
         twiddle(
             times(power(n, self.p - 2, self.p), self.r[0], self.p),
             self.p,
@@ -220,14 +218,12 @@ pub(super) const FIELDS: [Field; 3] = [
 ];
 
 /// Garner's constants: `p0^-1 mod p1`, `p0 mod p2` and `(p0 p1)^-1 mod p2`.
-const INVERSE_0_1: Twiddle = twiddle(
-    power(PRIMES[0] % PRIMES[1], PRIMES[1] - 2, PRIMES[1]),
-    PRIMES[1],
-);
+// `times` reduces each product of `power`, so `p0` is taken as it is
+const INVERSE_0_1: Twiddle = twiddle(power(PRIMES[0], PRIMES[1] - 2, PRIMES[1]), PRIMES[1]);
 const PRIME_0_2: Twiddle = twiddle(PRIMES[0] % PRIMES[2], PRIMES[2]);
 const INVERSE_01_2: Twiddle = twiddle(
     power(
-        times(PRIMES[0] % PRIMES[2], PRIMES[1] % PRIMES[2], PRIMES[2]),
+        times(PRIMES[0], PRIMES[1], PRIMES[2]),
         PRIMES[2] - 2,
         PRIMES[2],
     ),
@@ -276,11 +272,11 @@ pub(super) const fn bound_holds(terms: u128, bits: u32) -> bool {
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
-const fn the_terms_are_the_bounds() -> bool {
+const fn the_terms_are_the_bounds(table: &[u32]) -> bool {
     let mut bits = MIN_BITS;
     let mut at = 0;
-    while at < MAX_TERMS.len() {
-        let terms = MAX_TERMS[at] as u128;
+    while at < table.len() {
+        let terms = table[at] as u128;
         if !bound_holds(terms, bits) || bound_holds(terms + 1, bits) {
             return false;
         }
@@ -290,9 +286,10 @@ const fn the_terms_are_the_bounds() -> bool {
     true
 }
 
-/// Whether prime `i` is one, by Lucas's test: its generator's order is
+/// Whether `p` is a prime, by Lucas's test: its generator `g`'s order is
 /// `p - 1` (`g^(p-1)` is one, and no `g^((p-1)/q)` is, for each prime `q` of
-/// `p - 1`, which the listed factors divide whole).
+/// `p - 1`: two and the `odd` ones listed, which with `2^log` divide it
+/// whole).
 #[allow(
     dead_code,
     reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
@@ -301,16 +298,15 @@ const fn the_terms_are_the_bounds() -> bool {
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
-const fn is_prime_with_its_generator(i: usize) -> bool {
-    let (p, g) = (PRIMES[i], GENERATORS[i]);
-    let (odd, log) = FACTORS[i];
-    if (p - 1).trailing_zeros() != log || power(g, p - 1, p) != 1 || power(g, (p - 1) / 2, p) == 1 {
+const fn is_prime_with_its_generator(p: Word, g: Word, (odd, log): (&[Word], u32)) -> bool {
+    let order = p - 1;
+    if order.trailing_zeros() != log || power(g, order, p) != 1 || power(g, order / 2, p) == 1 {
         return false;
     }
-    let mut rest = (p - 1) >> log;
+    let mut rest = order >> log;
     let mut at = 0;
     while at < odd.len() {
-        if !rest.is_multiple_of(odd[at]) || power(g, (p - 1) / odd[at], p) == 1 {
+        if !rest.is_multiple_of(odd[at]) || power(g, order / odd[at], p) == 1 {
             return false;
         }
         while rest.is_multiple_of(odd[at]) {
@@ -322,9 +318,9 @@ const fn is_prime_with_its_generator(i: usize) -> bool {
 }
 
 const _: () = assert!(
-    is_prime_with_its_generator(0)
-        && is_prime_with_its_generator(1)
-        && is_prime_with_its_generator(2),
+    is_prime_with_its_generator(PRIMES[0], GENERATORS[0], FACTORS[0])
+        && is_prime_with_its_generator(PRIMES[1], GENERATORS[1], FACTORS[1])
+        && is_prime_with_its_generator(PRIMES[2], GENERATORS[2], FACTORS[2]),
     "a transform prime or its generator is wrong"
 );
 const _: () = assert!(
@@ -338,7 +334,7 @@ const _: () = assert!(
     FACTORS[0].1 == NTT_MAX_LOG && FACTORS[1].1 >= NTT_MAX_LOG && FACTORS[2].1 >= NTT_MAX_LOG
 );
 const _: () = assert!(
-    the_terms_are_the_bounds(),
+    the_terms_are_the_bounds(&MAX_TERMS),
     "a width's admitted terms are not the bound's"
 );
 // at the longest length the shorter operand holds at most half its words
@@ -350,11 +346,12 @@ const _: () = assert!(
         && PRIMES[2].wrapping_mul(FIELDS[2].neg_inv) == Word::MAX
 );
 // Garner's constants, and the ranges its two reductions read
-const _: () = assert!(times(INVERSE_0_1[0], PRIMES[0] % PRIMES[1], PRIMES[1]) == 1);
+// `times` reduces each product, so each prime is taken as it is
+const _: () = assert!(times(INVERSE_0_1[0], PRIMES[0], PRIMES[1]) == 1);
 const _: () = assert!(
     times(
         INVERSE_01_2[0],
-        times(PRIME_0_2[0], PRIMES[1] % PRIMES[2], PRIMES[2]),
+        times(PRIME_0_2[0], PRIMES[1], PRIMES[2]),
         PRIMES[2]
     ) == 1
 );
@@ -364,3 +361,7 @@ const _: () = assert!(
     NTT_TABLE_BYTES == 786_432,
     "the tables' cap, a fixed figure"
 );
+
+#[cfg(test)]
+#[path = "field_tests.rs"]
+mod tests;

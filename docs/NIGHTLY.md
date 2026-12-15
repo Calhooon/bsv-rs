@@ -1731,7 +1731,15 @@ measured whole-set baseline (BEEF: 7.0 minutes, 28.0 a re-run), and a shard's fi
 minutes are read without the re-runs it happened to meet (`timing` writes each
 shard's `reruns`, `rerun_minutes` and `whole_set_baseline_minutes`). Two is the most
 any of that run's 57 shards met (17 timeouts in all; each of the 16 re-runs that
-ended timed out again). A third timeout in the slowest planned shard still ends
+ended timed out again), and two is the floor: a surface whose measured shards ended
+more holds the most one of them ended (`surface_measure`'s `reruns`). The numbers
+surface's complete run of 2026-12-14 (run 49339916726, fourteen shards planned with
+two held) met 46 stage-one timeouts, a shard ended six lone re-runs and two shards
+reached their deadline inside theirs; from its minutes
+(`docs/census/shard-minutes-2026-12-14b.json`: 2.101 minutes a mutant on the slowest
+shard, 11.6 a re-run) the surface takes twenty-six shards of at most 76 mutants,
+237.7 minutes (159.7 of mutants, 8.4 fixed, 69.6 held for six re-runs). A third
+timeout in the slowest planned shard of the other surfaces still ends
 inside the 315-minute deadline (`test_one_more_re_run_than_the_reserve_still_ends_
 before_the_deadline`). No timeout or multiplier was lowered, because a lower limit
 is the one change here that could hide a survivor: a mutant that passes every test

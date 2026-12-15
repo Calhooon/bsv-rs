@@ -4999,7 +4999,7 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 28, "numbers": 17})
+                          "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
@@ -5450,6 +5450,75 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
             self.assertIsNotNone(row["whole_set_baseline_minutes"], row)
 
 
+class NumberShardsHoldTheReRunsTheirRunMet(unittest.TestCase):
+    """The numbers surface's complete run of 2026-12-14 (run 49339916726 at `2eb99c70`),
+    planned at fourteen shards with two lone re-runs held in each: 46 mutants timed out in
+    stage one, a shard ended six lone re-runs, and shards 2/14 and 12/14 reached their
+    315-minute deadline inside theirs. Its shard minutes, read by `timing`, are
+    `docs/census/shard-minutes-2026-12-14b.json` (named, so the next record in the tree
+    does not turn these red)."""
+
+    CENSUS = "docs/census/shard-minutes-2026-12-14b.json"
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def rows(self):
+        return json.loads((self.ROOT / self.CENSUS).read_text())["shards"]
+
+    def derived(self, rows, listed):
+        return nightly.derived_shards(sources=[(self.CENSUS, rows)], listed=listed)
+
+    def test_the_run_met_three_times_the_re_runs_its_plan_held(self):
+        rows = self.rows()
+        self.assertEqual({r["surface"] for r in rows}, {"numbers"})
+        self.assertEqual([(r["shard"], r["ended"], r["job_minutes"]) for r in rows
+                          if r["ended"] != "complete"],
+                         [("2/14", "failure", 316.9), ("12/14", "failure", 316.8)])
+        # The 37 re-runs that ended (each timed out again); the two stopped shards' nine
+        # stage-one timeouts are no re-run read.
+        self.assertEqual([r["reruns"] for r in rows], [0, 3, 0, 1, 4, 4, 2, 4, 3, 3, 3, 4, 0, 6])
+        measure = nightly.surface_measure(rows)
+        self.assertEqual((round(measure["per_mutant"], 3), measure["fixed"], measure["rerun"],
+                          measure["reruns"]), (2.101, 8.4, 11.6, 6))
+
+    def test_the_surface_takes_twenty_six_shards_with_six_re_runs_held(self):
+        # RED before the change: twenty, with two re-runs held (23.2 minutes) where the
+        # run's shards met up to six. 76 mutants a shard at 2.101 minutes, 8.4 fixed and
+        # six lone re-runs of 11.6 held: 237.7 minutes, inside the 240.
+        plan = self.derived(self.rows(), {"numbers": 1972})["numbers"]
+        self.assertEqual((plan["shards"], plan["longest"], plan["rerun_reserve"]),
+                         (26, 237.7, 69.6))
+        self.assertEqual(plan["basis"], f"{self.CENSUS}, two stages, 6 lone re-runs "
+                         "reserved, 1972 mutants listed over 1939 measured")
+        self.assertLessEqual(plan["longest"], nightly.SHARD_BOUND_MINUTES)
+        # The tree's plan reads this run or a newer one for the surface.
+        self.assertLess([path for path, _ in nightly.measured_sources(self.ROOT)]
+                        .index(self.CENSUS),
+                        [path for path, _ in nightly.measured_sources(self.ROOT)]
+                        .index("docs/census/shard-minutes-2026-12-14.json"))
+
+    def test_the_reserve_is_the_most_a_measured_shard_ended_and_never_under_two(self):
+        def synthetic(*reruns):
+            return [{"surface": "beef", "shard": f"{i}/{len(reruns)}", "ended": "complete",
+                     "mutants": 100, "mutant_minutes": 100.0, "fixed_minutes": 20.0,
+                     "stages": 2, "whole_set_baseline_minutes": 6.0, "rerun_minutes": 0.0,
+                     "reruns": met} for i, met in enumerate(reruns)]
+        # One re-run is 24 minutes at a six-minute baseline. A shard that ended five holds
+        # five: (240 - 20 - 120) / 1 = 100 mutants a shard, 400 in four.
+        five = self.derived(synthetic(1, 5), {"beef": 400})["beef"]
+        self.assertEqual((five["shards"], five["rerun_reserve"], five["longest"]),
+                         (4, 120.0, 240.0))
+        self.assertIn(", 5 lone re-runs reserved", five["basis"])
+        # None, one or two ended: the floor of two, as before.
+        for met in ((0, 0), (1, 0), (2, 1)):
+            floor = self.derived(synthetic(*met), {"beef": 400})["beef"]
+            self.assertEqual((floor["shards"], floor["rerun_reserve"]), (3, 48.0), met)
+        # A row that names no count (the rows before the reserve) reads as none.
+        bare = synthetic(0, 0)
+        for row in bare:
+            del row["reruns"]
+        self.assertEqual(self.derived(bare, {"beef": 400})["beef"]["rerun_reserve"], 48.0)
+
+
 class NumberSurface514(unittest.TestCase):
     """#514: the number type of the unstable `a8-numbers` is measured under its feature and
     the interpreter's shipped arm without it, so no mutant of either arm rewrites unbuilt
@@ -5518,7 +5587,9 @@ class NumberSurface514(unittest.TestCase):
                           "src/primitives/number/large/ntt32/field.rs",
                           "src/primitives/number/large/plan.rs",
                           "src/primitives/number/large/text.rs",
-                          "src/primitives/number/mod.rs", "src/script/spend/num_int.rs"])
+                          "src/primitives/number/mod.rs",
+                          "src/primitives/number/powers.rs",
+                          "src/script/spend/num_int.rs"])
         self.assertEqual(nightly.surface_of("src/script/spend/num_int.rs"), "numbers")
         self.assertEqual(nightly.surface_of("src/script/spend/num.rs"), "script")
         self.assertIn("a8-numbers", nightly.surface_features("numbers").split(","))

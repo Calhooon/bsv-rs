@@ -130,7 +130,9 @@ fn lengthen_tables(n: usize) -> Result<(), TryReserveError> {
 /// The twiddles of a level above the tables' cap, in Montgomery's form,
 /// each from the one before it.
 fn powers(f: &Field, h: usize, inverse: bool) -> impl Iterator<Item = Word> + '_ {
-    let step = f.canonical(f.shoup(f.root(h, inverse), f.r));
+    // `montgomery` takes a factor below `2p` beside one below `p`, and its
+    // answer is brought below `p`, so the step is taken as Shoup leaves it
+    let step = f.shoup(f.root(h, inverse), f.r);
     let mut next = f.r[0];
     std::iter::repeat_with(move || {
         let w = next;
@@ -274,9 +276,10 @@ fn peel(out: &mut [Word], a: Coefficients, b: Coefficients, f: &Field) {
     let mut ys = [0; NTT_PEEL_LIMIT];
     a.load(&mut xs, 0, out.len(), f);
     b.load(&mut ys, 0, out.len(), f);
-    // one factor of each term in Montgomery's form
+    // one factor of each term in Montgomery's form, below `2p` as Shoup
+    // leaves it: `montgomery` takes it beside an `x` below `p`
     for y in &mut ys {
-        *y = f.canonical(f.shoup(*y, f.r));
+        *y = f.shoup(*y, f.r);
     }
     for (t, slot) in out.iter_mut().enumerate() {
         let terms = xs.iter().zip(ys.iter().take(t + 1).rev());

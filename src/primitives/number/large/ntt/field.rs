@@ -20,6 +20,10 @@ pub(super) const PRIMES: [u64; 3] = [
 pub(super) const GENERATORS: [u64; 3] = [3, 5, 7];
 
 /// The power of two in each `p - 1`.
+#[allow(
+    dead_code,
+    reason = "read by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do)"
+)]
 pub(super) const TWO_ADICITY: [u32; 3] = [57, 55, 55];
 
 /// The longest transform the form admits, as a power of two: the least
@@ -103,10 +107,11 @@ pub(super) const fn mulmod(a: u64, b: u64, p: u64) -> u64 {
     lo((wide(a) * wide(b)) % wide(p))
 }
 
-/// `base^exp mod p`.
+/// `base^exp mod p`, `p` above one (each product reduced by `mulmod`, so
+/// `base` may be any word).
 pub(super) const fn powmod(base: u64, mut exp: u64, p: u64) -> u64 {
-    let mut acc = 1 % p;
-    let mut b = base % p;
+    let mut acc = 1;
+    let mut b = base;
     while exp > 0 {
         if exp & 1 == 1 {
             acc = mulmod(acc, b, p);
@@ -127,15 +132,16 @@ pub(super) const fn shoup(w: u64, p: u64) -> u64 {
     lo((wide(w) << 64) / wide(p))
 }
 
-/// `-p^-1 mod 2^64`, by Newton's iteration on the 2-adic inverse.
+/// One step of Newton's iteration on the 2-adic inverse of `p`: twice as
+/// many bits of `inv` right.
+const fn newton(p: u64, inv: u64) -> u64 {
+    inv.wrapping_mul(2u64.wrapping_sub(p.wrapping_mul(inv)))
+}
+
+/// `-p^-1 mod 2^64`, `p` odd: `p` is its own inverse to three bits, and five
+/// steps make 96.
 pub(super) const fn neg_inv(p: u64) -> u64 {
-    let mut inv = p; // right to three bits for odd p
-    let mut i = 0;
-    while i < 6 {
-        inv = inv.wrapping_mul(2u64.wrapping_sub(p.wrapping_mul(inv)));
-        i += 1;
-    }
-    inv.wrapping_neg()
+    newton(p, newton(p, newton(p, newton(p, newton(p, p))))).wrapping_neg()
 }
 
 /// One prime's constants.
@@ -193,9 +199,10 @@ pub(super) struct Garner {
 
 /// Garner's constants from the three primes.
 pub(super) const fn garner(p: [u64; 3]) -> Garner {
-    let inv01 = invmod(p[0] % p[1], p[1]);
+    let inv01 = invmod(p[0], p[1]);
     let p0_mod_p2 = p[0] % p[2];
-    let inv012 = invmod(mulmod(p0_mod_p2, p[1] % p[2], p[2]), p[2]);
+    // `mulmod` reduces the product, so `p0` is taken as it is
+    let inv012 = invmod(mulmod(p[0], p[1], p[2]), p[2]);
     Garner {
         inv01,
         inv01_q: shoup(inv01, p[1]),
@@ -245,8 +252,11 @@ pub(super) const fn less5(a: Wide5, b: Wide5) -> bool {
     let mut i = 5;
     while i > 0 {
         i -= 1;
-        if a[i] != b[i] {
-            return a[i] < b[i];
+        if a[i] < b[i] {
+            return true;
+        }
+        if a[i] > b[i] {
+            return false;
         }
     }
     false
@@ -262,11 +272,13 @@ pub(super) const fn all_ones(bits: u32) -> Wide5 {
     let mut i = 0;
     let mut from = 0u32;
     while i < 5 {
-        if bits >= from + 64 {
-            out[i] = u64::MAX;
-        } else if bits > from {
-            out[i] = (1u64 << (bits - from)) - 1;
-        }
+        // the bits left for this limb and those above it
+        let left = bits.saturating_sub(from);
+        out[i] = if left >= 64 {
+            u64::MAX
+        } else {
+            (1u64 << left) - 1
+        };
         i += 1;
         from += 64;
     }
@@ -317,11 +329,11 @@ pub(super) const fn bound_holds(terms: u64, bits: u32) -> bool {
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
-pub(super) const fn table_is_the_bound() -> bool {
+pub(super) const fn table_is_the_bound(table: &[u64]) -> bool {
     let mut i = 0;
     let mut bits = MIN_BITS;
-    while i < MAX_TERMS.len() {
-        if !bound_holds(MAX_TERMS[i], bits) || bound_holds(MAX_TERMS[i] + 1, bits) {
+    while i < table.len() {
+        if !bound_holds(table[i], bits) || bound_holds(table[i] + 1, bits) {
             return false;
         }
         i += 1;
@@ -342,31 +354,33 @@ pub(super) const fn table_is_the_bound() -> bool {
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
-pub(super) const fn primes_hold() -> bool {
+pub(super) const fn primes_hold(primes: [u64; 3], adicity: [u32; 3], generators: [u64; 3]) -> bool {
     let odd_factors: [&[u64]; 3] = [&[29], &[3, 23], &[3, 19]];
     let mut i = 0;
     while i < 3 {
-        let p = PRIMES[i];
-        if p >= 1 << 62 || p.checked_mul(4).is_none() {
+        let p = primes[i];
+        // below 2^62 is `4p` below the word: the one test says both
+        if p >= 1 << 62 {
             return false;
         }
-        if (p - 1).trailing_zeros() != TWO_ADICITY[i] || TWO_ADICITY[i] < NTT_MAX_LOG {
+        let order = p - 1;
+        if order.trailing_zeros() != adicity[i] || adicity[i] < NTT_MAX_LOG {
             return false;
         }
         // the odd cofactor is the product of the factors listed
-        let mut odd = (p - 1) >> TWO_ADICITY[i];
+        let mut odd = order >> adicity[i];
         let fs = odd_factors[i];
         let mut j = 0;
         while j < fs.len() {
             while odd.is_multiple_of(fs[j]) {
                 odd /= fs[j];
             }
-            if powmod(GENERATORS[i], (p - 1) / fs[j], p) == 1 {
+            if powmod(generators[i], order / fs[j], p) == 1 {
                 return false;
             }
             j += 1;
         }
-        if odd != 1 || powmod(GENERATORS[i], (p - 1) / 2, p) == 1 {
+        if odd != 1 || powmod(generators[i], order / 2, p) == 1 {
             return false;
         }
         // Fermat's test to several bases: each is prime (a composite of this
@@ -375,31 +389,39 @@ pub(super) const fn primes_hold() -> bool {
         let bases = [2u64, 3, 5, 7, 11, 13];
         let mut k = 0;
         while k < bases.len() {
-            if powmod(bases[k], p - 1, p) != 1 {
+            if powmod(bases[k], order, p) != 1 {
                 return false;
             }
             k += 1;
         }
-        // Montgomery's constant and Garner's
-        if p.wrapping_mul(P[i].neg_inv) != u64::MAX {
-            return false;
-        }
         i += 1;
     }
-    mulmod(GARNER.inv01, PRIMES[0] % PRIMES[1], PRIMES[1]) == 1
-        && mulmod(
-            GARNER.inv012,
-            mulmod(GARNER.p0_mod_p2, PRIMES[1] % PRIMES[2], PRIMES[2]),
-            PRIMES[2],
-        ) == 1
+    true
 }
 
 const _: () = assert!(
-    primes_hold(),
-    "a transform prime, root or constant is wrong"
+    primes_hold(PRIMES, TWO_ADICITY, GENERATORS),
+    "a transform prime or its generator is wrong"
+);
+// Montgomery's constants: p * -p^-1 is -1
+const _: () = assert!(
+    PRIMES[0].wrapping_mul(P[0].neg_inv) == u64::MAX
+        && PRIMES[1].wrapping_mul(P[1].neg_inv) == u64::MAX
+        && PRIMES[2].wrapping_mul(P[2].neg_inv) == u64::MAX,
+    "a Montgomery constant is wrong"
+);
+// Garner's constants
+const _: () = assert!(
+    mulmod(GARNER.inv01, PRIMES[0], PRIMES[1]) == 1
+        && mulmod(
+            GARNER.inv012,
+            mulmod(GARNER.p0_mod_p2, PRIMES[1], PRIMES[2]),
+            PRIMES[2],
+        ) == 1,
+    "a Garner constant is wrong"
 );
 const _: () = assert!(
-    table_is_the_bound(),
+    table_is_the_bound(&MAX_TERMS),
     "a width's admitted terms break the bound"
 );
 // at the longest length, one-limb coefficients: the shorter operand holds at
@@ -460,8 +482,8 @@ pub(super) type Twiddle = [u64; 2];
 /// The scale that undoes a transform of length `n` and Montgomery's
 /// `2^-64`.
 pub(super) fn scale_for(n: usize, pr: &Prime) -> Twiddle {
-    let n_mod = (n as u64) % pr.p;
-    let s = mulmod(invmod(n_mod, pr.p), pr.r, pr.p);
+    // `powmod` reduces each product, so `n` is taken as it is
+    let s = mulmod(invmod(n as u64, pr.p), pr.r, pr.p);
     [s, shoup(s, pr.p)]
 }
 
@@ -495,3 +517,7 @@ pub(super) fn recombine(r: [u64; 3]) -> [u64; 3] {
     let s2 = wide(hi(b_hi)) + (s1 >> 64);
     [lo(s0), lo(s1), lo(s2)]
 }
+
+#[cfg(test)]
+#[path = "field_tests.rs"]
+mod tests;

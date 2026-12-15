@@ -37,7 +37,7 @@ fn div_limb_in_place(mag: &mut Vec<Limb>, divisor: Limb) -> Limb {
     let mut rem: Wide = 0;
     let d = Wide::from(divisor);
     for limb in mag.iter_mut().rev() {
-        let cur = (rem << LIMB_BITS) | Wide::from(*limb);
+        let cur = (rem << LIMB_BITS) + Wide::from(*limb);
         // below 2^LIMB_BITS: rem < divisor
         *limb = Limb::try_from(cur / d).unwrap_or(Limb::MAX);
         rem = cur % d;

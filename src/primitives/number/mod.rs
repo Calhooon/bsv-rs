@@ -9,8 +9,8 @@
 //! small, a value outside it always large). The large form is this crate's
 //! own engine ([`large`]: a sign and a magnitude of limbs, its multiply its
 //! own at every length, the rungs below the transform's threshold and the
-//! transform above it, and every divide through `num-bigint` until the
-//! design's later steps), so nothing
+//! transform above it, its divide its own at every length, and the powers
+//! and the greatest common divisor over them), so nothing
 //! outside this module names its implementation. The node's own `CScriptNum` has the same
 //! two-form shape (a machine integer and a big integer).
 //!
@@ -23,8 +23,10 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod large;
+mod powers;
 
 use large::Large;
+#[cfg(test)]
 use num_bigint::BigInt;
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -143,7 +145,7 @@ impl Int {
     /// The small form's value, if this is one.
     fn as_small(&self) -> Option<i128> {
         match &self.0 {
-            Repr::Small { lo, hi } => Some((i128::from(*hi) << 64) | i128::from(*lo)),
+            Repr::Small { lo, hi } => Some((i128::from(*hi) << 64) + i128::from(*lo)),
             Repr::Large(_) => None,
         }
     }
@@ -200,19 +202,9 @@ impl Int {
     // The doors `BigNumber`'s engine on `Int` uses (`bignum_engine_int.rs`)
     // ------------------------------------------------------------------
 
-    /// The small form's value, if this is one.
-    pub(crate) fn small_value(&self) -> Option<i128> {
-        self.as_small()
-    }
-
-    /// A value of the small range in the small form, or `None` outside it
-    /// (`i128::MIN`).
-    pub(crate) fn from_small_value(value: i128) -> Option<Self> {
-        Self::checked(Some(value))
-    }
-
     /// The value as `num-bigint`'s `BigInt`, converted for the call: the
-    /// bridge of an operation with no rung of the engine's own.
+    /// unit tests' reading of the oracle's value.
+    #[cfg(test)]
     pub(crate) fn bigint(&self) -> Cow<'_, BigInt> {
         let value = match &self.0 {
             Repr::Large(value) => refused(large::to_bigint(value)),
@@ -228,6 +220,7 @@ impl Int {
     }
 
     /// A `BigInt` in its canonical form.
+    #[cfg(test)]
     pub(crate) fn from_bigint(value: BigInt) -> Self {
         let held = refused(Self::try_from_bigint(&value));
         // today's value freed once the engine holds its copy
@@ -236,11 +229,13 @@ impl Int {
     }
 
     /// A `BigInt` in its canonical form, the engine's buffer reserved first.
+    #[cfg(test)]
     fn try_from_bigint(value: &BigInt) -> Result<Self, TryReserveError> {
         Ok(Self::from_large(large::from_bigint(value)?))
     }
 
     /// The value as a `BigInt`, moved out.
+    #[cfg(test)]
     pub(crate) fn into_bigint(self) -> BigInt {
         self.bigint().into_owned()
     }
@@ -323,37 +318,37 @@ impl Int {
     /// threshold (step L2), and at and above it the engine's transform (step
     /// L3 on 64-bit pointers, step L4 on 32-bit ones).
     pub(crate) fn try_mul(self, other: Self) -> Result<Self, TryReserveError> {
-        self.try_bridged(other, i128::checked_mul, large::mul)
+        self.try_on_engine(other, i128::checked_mul, large::mul)
     }
 
     /// `self / other`, truncated toward zero: the engine's divide at every
     /// length (step L5). The caller has
     /// refused a zero divisor (`i128::MIN / -1` cannot arise: `i128::MIN` is not small).
     pub(crate) fn try_div(self, other: Self) -> Result<Self, TryReserveError> {
-        self.try_bridged(other, i128::checked_div, large::div)
+        self.try_on_engine(other, i128::checked_div, large::div)
     }
 
     /// `self % other`, of the dividend's sign. The caller has refused a zero
     /// divisor.
     pub(crate) fn try_rem(self, other: Self) -> Result<Self, TryReserveError> {
-        self.try_bridged(other, i128::checked_rem, large::rem)
+        self.try_on_engine(other, i128::checked_rem, large::rem)
     }
 
     /// A binary operation of the large form's engine: the small form's
     /// where both operands are small and its result stays in the small
     /// range.
-    fn try_bridged(
+    fn try_on_engine(
         self,
         other: Self,
         small: impl FnOnce(i128, i128) -> Option<i128>,
-        bridged: impl FnOnce(Large, Large) -> Result<Large, TryReserveError>,
+        engine: impl FnOnce(Large, Large) -> Result<Large, TryReserveError>,
     ) -> Result<Self, TryReserveError> {
         if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
             if let Some(result) = Self::checked(small(a, b)) {
                 return Ok(result);
             }
         }
-        Ok(Self::from_large(bridged(
+        Ok(Self::from_large(engine(
             self.into_large()?,
             other.into_large()?,
         )?))
@@ -416,7 +411,11 @@ impl Int {
             if width.saturating_add(bits) <= 127 {
                 // below 2^127: the width test above
                 let shifted = i128::try_from(magnitude << bits).unwrap_or(i128::MAX);
-                return Ok(Self::small(if a < 0 { -shifted } else { shifted }));
+                return Ok(Self::small(if a.is_negative() {
+                    -shifted
+                } else {
+                    shifted
+                }));
             }
         }
         Ok(Self::from_large(large::shl(&*self.large_ref()?, bits)?))

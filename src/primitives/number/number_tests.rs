@@ -80,6 +80,36 @@ fn the_small_range_is_symmetric_and_its_bounds_promote_514() {
     assert_eq!(max.div(Int::from_i64(-1)), Int::small(-i128::MAX));
 }
 
+/// A left shift whose answer the small form holds is computed there, and no
+/// large-engine value is built for it; one bit past the range builds one.
+#[test]
+fn a_left_shift_that_stays_small_builds_no_large_value_514() {
+    use super::BIG_FROM_SMALL;
+    let built_by = |value: i128, bits: u64| {
+        BIG_FROM_SMALL.with(|made| made.set(0));
+        let shifted = Int::small(value).shl_bits(bits);
+        (shifted, BIG_FROM_SMALL.with(std::cell::Cell::get))
+    };
+    for (value, bits) in [
+        (1i128, 0u64),
+        (1, 126),
+        (-1, 126),
+        (3, 125),
+        (i128::MAX, 0),
+        (-(1 << 100), 26),
+    ] {
+        let (shifted, built) = built_by(value, bits);
+        assert_eq!(built, 0, "{value} << {bits}");
+        assert!(shifted.is_small());
+        assert_eq!(shifted, Int::small(value << bits));
+    }
+    for value in [1i128, -1] {
+        let (shifted, built) = built_by(value, 127);
+        assert_eq!(built, 1, "{value} << 127");
+        assert!(!shifted.is_small());
+    }
+}
+
 #[test]
 fn every_length_to_33_bytes_reads_and_writes_as_today_514() {
     for len in 0..=33usize {
@@ -212,4 +242,14 @@ fn a_sum_is_written_into_the_longer_operands_buffer_514() {
     let sum = super::with_engine_grants(0, move || longer.try_add(shorter))
         .unwrap_or_else(|e| panic!("the longer buffer's room was asked again: {e}"));
     agree(&expected, &sum);
+}
+
+#[test]
+fn an_int_prints_its_decimal_value_514() {
+    assert_eq!(format!("{:?}", Int::from_i64(-12_345)), "Int(-12345)");
+    let wide = BigInt::from(7u8) << 200u32;
+    assert_eq!(
+        format!("{:?}", Int::from_bigint(wide.clone())),
+        format!("Int({wide})")
+    );
 }
