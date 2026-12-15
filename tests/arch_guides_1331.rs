@@ -18,14 +18,19 @@
 //!   `PAGES` less `docs/ARCHITECTURE.md`, so a page added to or dropped from one list and not
 //!   the other fails, naming it (#1330);
 //! - the root guide opens with `## Reading order`, a list numbered from 1 with no gap whose
-//!   every item opens with a code span naming a file of the tree;
+//!   every item opens with a code span naming a file of the tree, an item followed by the
+//!   deeper guides that stand under it, each an indented `- ` line opening with a code span
+//!   naming a guide of the tree;
 //! - every top-level module of `src/lib.rs` has a guide at `src/<module>/CLAUDE.md` or is a
 //!   row of `NO_GUIDE` with its reason (a row for a module that has a guide, or that
 //!   `src/lib.rs` does not declare, fails);
 //! - every module guide stands in the reading order, after the guides of the modules it may
 //!   use, as `ORDER` in `tests/arch_module_graph_1331.rs` gives them;
-//! - every guide whose nearest guide above it is the root's stands in the reading order; a
-//!   deeper guide is found by its folder (#1330), so deleting one asks no edit of another.
+//! - every guide of the tree stands in the reading order exactly once, and every name in it
+//!   that names a guide names one the tree holds (#1330): a guide whose nearest guide above it
+//!   is the root's as a numbered item, a deeper guide under the item of its nearest guide
+//!   above (or after that guide under the same item), so a guide added to the tree and to no
+//!   list fails.
 //!
 //! The guides are the repository's own: the files git lists for the checkout (a host's own
 //! ignore file not read), or where git does not list them a walk that leaves out a folder
@@ -285,8 +290,28 @@ fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> 
     faults
 }
 
-/// The reading order of the root guide, as the file each item names, or the faults found.
-fn reading_order(text: &str, exists: &dyn Fn(&str) -> bool) -> Result<Vec<String>, Vec<String>> {
+/// An item of the reading order: the file it names and the deeper guides under it, in order.
+#[derive(Debug, PartialEq, Eq)]
+struct Item {
+    file: String,
+    deeper: Vec<String>,
+}
+
+/// The file each numbered item of the reading order names, in order.
+fn item_files(order: &[Item]) -> Vec<String> {
+    order.iter().map(|item| item.file.clone()).collect()
+}
+
+/// The name a line's leading code span holds, if the line opens with one.
+fn leading_span(rest: &str) -> Option<String> {
+    rest.strip_prefix('`')
+        .and_then(|tail| tail.split_once('`'))
+        .map(|(span, _)| span.to_string())
+}
+
+/// The reading order of the root guide, as its items with the deeper guides under each, or
+/// the faults found. A deeper guide is an indented `- ` line under its item.
+fn reading_order(text: &str, exists: &dyn Fn(&str) -> bool) -> Result<Vec<Item>, Vec<String>> {
     let mut faults = Vec::new();
     let mut lines = text.lines().enumerate();
     let opened = lines.by_ref().find(|(_, line)| line.starts_with("## "));
@@ -301,10 +326,32 @@ fn reading_order(text: &str, exists: &dyn Fn(&str) -> bool) -> Result<Vec<String
         }
         None => return Err(vec![format!("{ROOT_GUIDE}: no `{READING_ORDER}` section")]),
     }
-    let mut files = Vec::new();
+    let mut files: Vec<Item> = Vec::new();
     for (number, line) in lines {
         if line.starts_with("## ") {
             break;
+        }
+        if line.starts_with(' ') {
+            if let Some(rest) = line.trim_start().strip_prefix("- ") {
+                let at = number + 1;
+                match (files.last_mut(), leading_span(rest)) {
+                    (None, _) => faults.push(format!(
+                        "{ROOT_GUIDE}:{at}: a deeper guide before the first numbered item"
+                    )),
+                    (Some(_), None) => faults.push(format!(
+                        "{ROOT_GUIDE}:{at}: the deeper guide opens with no code span naming it"
+                    )),
+                    (Some(item), Some(file)) => {
+                        if !exists(&file) {
+                            faults.push(format!(
+                                "{ROOT_GUIDE}:{at}: `{file}` is no file of the tree"
+                            ));
+                        }
+                        item.deeper.push(file);
+                    }
+                }
+                continue;
+            }
         }
         let Some((digits, rest)) = line.split_once(". ") else {
             continue;
@@ -319,25 +366,25 @@ fn reading_order(text: &str, exists: &dyn Fn(&str) -> bool) -> Result<Vec<String
                 "{ROOT_GUIDE}:{at}: item `{digits}.` where the list's next number is {expected}"
             ));
         }
-        let named = rest
-            .strip_prefix('`')
-            .and_then(|tail| tail.split_once('`'))
-            .map(|(span, _)| span.to_string());
-        match named {
-            Some(file) if exists(&file) => files.push(file),
+        let file = match leading_span(rest) {
+            Some(file) if exists(&file) => file,
             Some(file) => {
                 faults.push(format!(
                     "{ROOT_GUIDE}:{at}: `{file}` is no file of the tree"
                 ));
-                files.push(file);
+                file
             }
             None => {
                 faults.push(format!(
                     "{ROOT_GUIDE}:{at}: the item opens with no code span naming its file"
                 ));
-                files.push(String::new());
+                String::new()
             }
-        }
+        };
+        files.push(Item {
+            file,
+            deeper: Vec::new(),
+        });
     }
     if files.is_empty() {
         faults.push(format!(
@@ -478,42 +525,117 @@ fn folder(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// The faults of guides the reading order leaves out: each guide whose nearest guide in a
-/// folder above it is the root's stands in the reading order. A deeper guide is found by its
-/// folder and named by no other (#1330): a guide in the rules form holds no line to name it in,
-/// and a guide deleted asks no edit of the guide above it.
-fn naming_faults(guides: &[String], reading: &[String]) -> Vec<String> {
+/// The nearest guide in a folder above `guide`, the root's when no other stands between.
+fn nearest_guide(held: &BTreeSet<&str>, guide: &str) -> String {
+    let mut dir = folder(folder(guide));
+    loop {
+        if dir.is_empty() {
+            return ROOT_GUIDE.to_string();
+        }
+        let candidate = format!("{dir}/{GUIDE}");
+        if held.contains(candidate.as_str()) {
+            return candidate;
+        }
+        dir = folder(dir);
+    }
+}
+
+/// The guides whose child guides are numbered items of the reading order: the root's, and the
+/// crate root's, whose every module guide is an item of its own placed by the module order.
+/// Every other guide's children stand under its item.
+const ITEM_PARENTS: [&str; 2] = [ROOT_GUIDE, "src/CLAUDE.md"];
+
+/// Whether a name of the reading order names a guide (a file named `CLAUDE.md`).
+fn names_a_guide(name: &str) -> bool {
+    name == GUIDE || name.ends_with(&format!("/{GUIDE}"))
+}
+
+/// The faults of the reading order against the guides of the tree (#1330): every guide stands
+/// in it exactly once, a guide whose nearest guide above is one of `ITEM_PARENTS` as a numbered
+/// item after that guide's item, and any other under the item that names its nearest guide
+/// above (as the item or a deeper guide before it); every name of a guide in the order, and every deeper name, is a guide of the
+/// tree. A deeper guide is found by its folder, so a guide added to the tree and to no list
+/// fails.
+fn naming_faults(guides: &[String], order: &[Item]) -> Vec<String> {
     let held: BTreeSet<&str> = guides.iter().map(String::as_str).collect();
     let mut faults = Vec::new();
+    // Each name of the order with the number of its item and whether it stands under it.
+    let mut named: Vec<(&str, usize, bool)> = Vec::new();
+    for (index, item) in order.iter().enumerate() {
+        named.push((item.file.as_str(), index + 1, false));
+        named.extend(item.deeper.iter().map(|d| (d.as_str(), index + 1, true)));
+    }
+    for (name, at, deeper) in &named {
+        if (*deeper || names_a_guide(name)) && !held.contains(name) {
+            faults.push(format!(
+                "`{name}` (item {at} of the reading order of {ROOT_GUIDE}) is no guide of the tree"
+            ));
+        }
+    }
     for guide in guides {
         if guide == ROOT_GUIDE {
             continue;
         }
-        let mut dir = folder(folder(guide));
-        let parent = loop {
-            let candidate = if dir.is_empty() {
-                ROOT_GUIDE.to_string()
-            } else {
-                format!("{dir}/{GUIDE}")
-            };
-            if held.contains(candidate.as_str()) || dir.is_empty() {
-                break candidate;
+        let parent = nearest_guide(&held, guide);
+        let places: Vec<&(&str, usize, bool)> =
+            named.iter().filter(|(name, _, _)| name == guide).collect();
+        let place = match places.as_slice() {
+            [] if parent == ROOT_GUIDE => {
+                faults.push(format!(
+                    "{guide} is named by no guide: name it in the reading order of {ROOT_GUIDE}"
+                ));
+                continue;
             }
-            dir = folder(dir);
+            [] => {
+                faults.push(format!(
+                    "{guide} is named by no guide: name it in the reading order of {ROOT_GUIDE} \
+                     under the item of {parent}"
+                ));
+                continue;
+            }
+            [one] => *one,
+            many => {
+                faults.push(format!(
+                    "{guide} stands {} times in the reading order of {ROOT_GUIDE}: name it once",
+                    many.len()
+                ));
+                continue;
+            }
         };
-        if parent != ROOT_GUIDE {
+        let (_, at, deeper) = *place;
+        if ITEM_PARENTS.contains(&parent.as_str()) {
+            let parent_at = named
+                .iter()
+                .find(|(name, _, under)| *name == parent && !under)
+                .map(|(_, n, _)| *n);
+            if deeper {
+                faults.push(format!(
+                    "{guide} stands under item {at}; its nearest guide above is {parent}: make \
+                     it a numbered item"
+                ));
+            } else if parent != ROOT_GUIDE && parent_at.is_none_or(|n| n >= at) {
+                faults.push(format!(
+                    "{guide} (item {at}) stands before the item of {parent}, its nearest guide \
+                     above"
+                ));
+            }
             continue;
         }
-        if !reading.iter().any(|f| f == guide) {
+        let parent_before = order.get(at - 1).is_some_and(|item| {
+            let before = item.deeper.iter().take_while(|d| *d != guide);
+            item.file == parent || before.into_iter().any(|d| *d == parent)
+        });
+        if !deeper || !parent_before {
             faults.push(format!(
-                "{guide} is named by no guide: name it in the reading order of {ROOT_GUIDE}"
+                "{guide} stands at item {at}; it stands under the item of {parent}, its nearest \
+                 guide above, after that guide"
             ));
         }
     }
     faults
 }
 
-fn tree_reading_order() -> Vec<String> {
+fn tree_reading_order() -> Vec<Item> {
     let exists = |path: &str| !path.is_empty() && root().join(path).is_file();
     reading_order(&read(ROOT_GUIDE), &exists)
         .unwrap_or_else(|faults| panic!("the reading order:\n{}", faults.join("\n")))
@@ -611,7 +733,7 @@ fn the_root_guide_names_the_pages_of_its_moved_sections_and_holds_none_of_their_
 
 #[test]
 fn the_root_guide_opens_with_a_numbered_reading_order_1331() {
-    let order = tree_reading_order();
+    let order = item_files(&tree_reading_order());
     assert!(order.contains(&ROOT_GUIDE.to_string()));
 }
 
@@ -625,13 +747,13 @@ fn every_module_has_a_guide_in_the_reading_order_or_a_row_1331() {
         &modules,
         &has_guide,
         &order,
-        &tree_reading_order(),
+        &item_files(&tree_reading_order()),
         NO_GUIDE,
     ));
 }
 
 #[test]
-fn every_guide_under_the_root_alone_is_in_the_reading_order_1331() {
+fn every_guide_stands_in_the_reading_order_once_beside_its_parent_1330() {
     let guides = guides();
     assert!(guides.len() > 20, "the walk found {} guides", guides.len());
     report(naming_faults(&guides, &tree_reading_order()));
@@ -773,7 +895,7 @@ fn a_stale_or_loose_row_of_larger_fails_1331() {
     assert!(bare[0].contains("no reason"), "{bare:?}");
 }
 
-const ORDERED: &str = "# T\n\nintro\n\n## Reading order\n\nprose\n\n1. `a.md`: one.\n2. `CLAUDE.md`: two.\n\n## Next\n\n3. `x.md`\n";
+const ORDERED: &str = "# T\n\nintro\n\n## Reading order\n\nprose\n\n1. `a.md`: one.\n2. `CLAUDE.md`: two.\n   - `b/CLAUDE.md`: deeper.\n\n## Next\n\n3. `x.md`\n   - `y.md`\n";
 
 fn every_file(path: &str) -> bool {
     !path.is_empty()
@@ -783,7 +905,16 @@ fn every_file(path: &str) -> bool {
 fn a_reading_order_is_read_to_its_section_end_1331() {
     assert_eq!(
         reading_order(ORDERED, &every_file),
-        Ok(vec!["a.md".to_string(), "CLAUDE.md".to_string()])
+        Ok(vec![
+            Item {
+                file: "a.md".to_string(),
+                deeper: Vec::new(),
+            },
+            Item {
+                file: "CLAUDE.md".to_string(),
+                deeper: files(&["b/CLAUDE.md"]),
+            },
+        ])
     );
 }
 
@@ -911,30 +1042,38 @@ fn a_module_guide_out_of_the_order_or_before_its_uses_fails_1331() {
     );
 }
 
-#[test]
-fn a_guide_under_the_root_alone_out_of_the_reading_order_fails_1331() {
-    let guides = files(&[
+/// The planted tree of the naming tests: two guides under the root alone, a deeper one and
+/// one deeper still.
+fn planted_guides() -> Vec<String> {
+    files(&[
         "CLAUDE.md",
         "src/CLAUDE.md",
         "src/a/CLAUDE.md",
         "src/a/deep/inner/CLAUDE.md",
         "tests/CLAUDE.md",
         "fuzz/fuzz_targets/CLAUDE.md",
-    ]);
-    let reading = files(&[
-        "CLAUDE.md",
-        "src/CLAUDE.md",
-        "tests/CLAUDE.md",
-        "fuzz/fuzz_targets/CLAUDE.md",
-    ]);
-    // a deeper guide is named by no other and is no fault
+    ])
+}
+
+/// The planted root guide's reading order, each deeper guide under its parent.
+const PLANTED_ORDER: &str = "## Reading order\n\n1. `CLAUDE.md`: this.\n2. `src/CLAUDE.md`: \
+     the root.\n3. `src/a/CLAUDE.md`: a.\n   - `src/a/deep/inner/CLAUDE.md`: inner.\n4. \
+     `tests/CLAUDE.md`: tests.\n5. `fuzz/fuzz_targets/CLAUDE.md`: fuzz.\n";
+
+/// The naming faults of the planted guides against a planted order (every name a file).
+fn planted_faults(guides: &[String], text: &str) -> Vec<String> {
+    let order = reading_order(text, &every_file).expect("the planted order reads");
+    naming_faults(guides, &order)
+}
+
+#[test]
+fn a_guide_under_the_root_alone_out_of_the_reading_order_fails_1331() {
+    let guides = planted_guides();
+    assert_eq!(planted_faults(&guides, PLANTED_ORDER), [] as [String; 0]);
+    let short = "## Reading order\n\n1. `CLAUDE.md`\n2. `src/CLAUDE.md`\n3. `src/a/CLAUDE.md`\n   \
+                 - `src/a/deep/inner/CLAUDE.md`\n";
     assert_eq!(
-        naming_faults(&guides, &reading),
-        [] as [std::string::String; 0]
-    );
-    let short = files(&["CLAUDE.md", "src/CLAUDE.md"]);
-    assert_eq!(
-        naming_faults(&guides, &short),
+        planted_faults(&guides, short),
         vec![
             "tests/CLAUDE.md is named by no guide: name it in the reading order of CLAUDE.md"
                 .to_string(),
@@ -942,6 +1081,141 @@ fn a_guide_under_the_root_alone_out_of_the_reading_order_fails_1331() {
              CLAUDE.md"
                 .to_string(),
         ]
+    );
+}
+
+#[test]
+fn a_deeper_guide_out_of_the_reading_order_fails_1330() {
+    let without = PLANTED_ORDER.replace("   - `src/a/deep/inner/CLAUDE.md`: inner.\n", "");
+    assert_eq!(
+        planted_faults(&planted_guides(), &without),
+        vec![
+            "src/a/deep/inner/CLAUDE.md is named by no guide: name it in the reading order of \
+             CLAUDE.md under the item of src/a/CLAUDE.md"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_new_deeper_guide_in_the_tree_and_not_in_the_order_fails_1330() {
+    let mut guides = planted_guides();
+    guides.push("tests/new/CLAUDE.md".to_string());
+    assert_eq!(
+        planted_faults(&guides, PLANTED_ORDER),
+        vec![
+            "tests/new/CLAUDE.md is named by no guide: name it in the reading order of CLAUDE.md \
+             under the item of tests/CLAUDE.md"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_guide_named_twice_fails_1330() {
+    let twice = PLANTED_ORDER.replace(
+        "5. `fuzz/fuzz_targets/CLAUDE.md`: fuzz.\n",
+        "5. `fuzz/fuzz_targets/CLAUDE.md`: fuzz.\n   - `src/a/deep/inner/CLAUDE.md`: again.\n",
+    );
+    assert_eq!(
+        planted_faults(&planted_guides(), &twice),
+        vec![
+            "src/a/deep/inner/CLAUDE.md stands 2 times in the reading order of CLAUDE.md: name \
+             it once"
+                .to_string()
+        ]
+    );
+    let item_twice = PLANTED_ORDER.replace("5. `fuzz", "5. `tests/CLAUDE.md`\n6. `fuzz");
+    assert_eq!(
+        planted_faults(&planted_guides(), &item_twice),
+        vec![
+            "tests/CLAUDE.md stands 2 times in the reading order of CLAUDE.md: name it once"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_name_in_the_order_that_is_no_guide_fails_1330() {
+    let missing = PLANTED_ORDER.replace("inner.\n", "inner.\n   - `src/a/gone/CLAUDE.md`: gone.\n");
+    let only_planted = |path: &str| planted_guides().iter().any(|g| g == path);
+    let faults = reading_order(&missing, &only_planted).expect_err("a missing deeper file");
+    assert_eq!(
+        faults,
+        vec!["CLAUDE.md:7: `src/a/gone/CLAUDE.md` is no file of the tree".to_string()]
+    );
+    // A file that is there but no guide of the tree (another spelling of a guide, a page put
+    // as a deeper guide) is refused by the set the walk found, not by the disk.
+    let spelled = PLANTED_ORDER.replace("- `src/a/deep", "- `./src/a/deep");
+    assert_eq!(
+        planted_faults(&planted_guides(), &spelled),
+        vec![
+            "`./src/a/deep/inner/CLAUDE.md` (item 3 of the reading order of CLAUDE.md) is no \
+             guide of the tree"
+                .to_string(),
+            "src/a/deep/inner/CLAUDE.md is named by no guide: name it in the reading order of \
+             CLAUDE.md under the item of src/a/CLAUDE.md"
+                .to_string(),
+        ]
+    );
+    let page = PLANTED_ORDER.replace("inner.\n", "inner.\n   - `README.md`: a page.\n");
+    assert_eq!(
+        planted_faults(&planted_guides(), &page),
+        vec![
+            "`README.md` (item 3 of the reading order of CLAUDE.md) is no guide of the tree"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_guide_beside_the_wrong_item_fails_1330() {
+    let moved = PLANTED_ORDER
+        .replace("   - `src/a/deep/inner/CLAUDE.md`: inner.\n", "")
+        .replace(
+            "tests.\n",
+            "tests.\n   - `src/a/deep/inner/CLAUDE.md`: inner.\n",
+        );
+    assert_eq!(
+        planted_faults(&planted_guides(), &moved),
+        vec![
+            "src/a/deep/inner/CLAUDE.md stands at item 4; it stands under the item of \
+             src/a/CLAUDE.md, its nearest guide above, after that guide"
+                .to_string()
+        ]
+    );
+    let numbered = "## Reading order\n\n1. `CLAUDE.md`\n   - `src/CLAUDE.md`\n2. \
+                    `src/a/CLAUDE.md`\n3. `src/a/deep/inner/CLAUDE.md`\n4. `tests/CLAUDE.md`\n5. \
+                    `fuzz/fuzz_targets/CLAUDE.md`\n";
+    assert_eq!(
+        planted_faults(&planted_guides(), numbered),
+        vec![
+            "src/CLAUDE.md stands under item 1; its nearest guide above is CLAUDE.md: make it a \
+             numbered item"
+                .to_string(),
+            "src/a/CLAUDE.md (item 2) stands before the item of src/CLAUDE.md, its nearest \
+             guide above"
+                .to_string(),
+            "src/a/deep/inner/CLAUDE.md stands at item 3; it stands under the item of \
+             src/a/CLAUDE.md, its nearest guide above, after that guide"
+                .to_string(),
+        ]
+    );
+}
+
+#[test]
+fn a_deeper_line_with_no_span_or_before_any_item_fails_1330() {
+    let bare = PLANTED_ORDER.replace("- `src/a/deep/inner/CLAUDE.md`: inner.", "- inner");
+    let faults = reading_order(&bare, &every_file).expect_err("a bare deeper line");
+    assert!(
+        faults[0].contains("opens with no code span naming it"),
+        "{faults:?}"
+    );
+    let early = PLANTED_ORDER.replace("1. `CLAUDE.md`", "   - `src/a/CLAUDE.md`\n1. `CLAUDE.md`");
+    let faults = reading_order(&early, &every_file).expect_err("a deeper line first");
+    assert!(
+        faults[0].contains("before the first numbered item"),
+        "{faults:?}"
     );
 }
 

@@ -727,8 +727,11 @@ order`, a list numbered from 1 with no gap, each item opening with a code span
 that names a file of the tree. Every top-level module of `src/lib.rs` has a
 guide at `src/<module>/CLAUDE.md` that stands in the reading order after the
 guides of the modules it may use (as `ORDER` of rule 10 gives them), or is a
-row of `NO_GUIDE`. Every guide whose nearest guide above it is the root's
-stands in the reading order; a deeper guide is found by its folder. The root
+row of `NO_GUIDE`. Every guide of the tree stands in the reading order exactly
+once and every guide the order names is one the tree holds: a guide whose nearest
+guide above is the root's or `src/CLAUDE.md` as a numbered item, any other as an
+indented `- ` line under the item of its nearest guide above; a deeper guide is
+found by its folder, so one added to the tree and to no list fails. The root
 guide names `docs/LAYOUT.md` and `docs/CONTRACTS.md` and holds no row of either.
 **Allowlist:** `LARGER`, each `(path, ceiling, reason)`: the list of
 cross-SDK divergences `docs/DIVERGENCES.md`; a row that names a guide, whose file is within

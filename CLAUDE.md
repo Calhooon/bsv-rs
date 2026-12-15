@@ -4,7 +4,7 @@ The working rules for this crate. `README.md` is the guide for users (what it is
 
 ## Reading order
 
-For whoever is new to the crate, in this order. A module's guide comes after the guides of the modules it may use (the order `tests/arch_module_graph_1331.rs` holds). `tests/arch_guides_1331.rs` holds this list: it opens the guide, its numbers run from 1, and every guide whose nearest guide above is this one stands in it, each module guide after the guides of the modules it may use.
+For whoever is new to the crate, in this order. A module's guide comes after the guides of the modules it may use (the order `tests/arch_module_graph_1331.rs` holds). A guide one folder deeper stands under its parent's item, read after it. `tests/arch_guides_1331.rs` holds this list: it opens the guide, its numbers run from 1, every guide of the tree stands in it once, a deeper guide under the item of its nearest guide above, and each module guide after the guides of the modules it may use.
 
 1. `README.md`: what the crate is for its users, the quick start and the examples (the contracts in full are `docs/CONTRACTS.md`).
 2. `CLAUDE.md`: this file, the rules for whoever changes the crate, read with `docs/RULES.md`, the rules of a change beside the numbered ones below; the layout of the tree is `docs/LAYOUT.md`, the contracts in short are `docs/CONTRACTS.md`, "The contracts in short", and the divergence list is `docs/DIVERGENCES.md`, each read for the matter at hand.
@@ -12,20 +12,33 @@ For whoever is new to the crate, in this order. A module's guide comes after the
 4. `docs/ARCH-RULES.md`: the architecture tests, each with its rule and its list.
 5. `src/CLAUDE.md`: the crate root's rules: the one `Error` enum, the Send rule and outward requests (the map of the modules is `docs/ARCHITECTURE.md`'s, item 3).
 6. `src/primitives/CLAUDE.md`: hashes, keys, signatures, encodings and the symmetric cipher.
+   - `src/primitives/ec/CLAUDE.md`: secret keys, public keys and the reading of keys and signatures.
+   - `src/primitives/bsv/CLAUDE.md`: sighash and transaction signatures, Schnorr and Shamir backups.
 7. `src/script/CLAUDE.md`: scripts, the interpreter and the templates.
+   - `src/script/templates/CLAUDE.md`: P2PKH, P2PK, multisig, R-puzzle and PushDrop.
 8. `src/block/CLAUDE.md`: block headers, proof of work and merkle roots.
 9. `src/compat/CLAUDE.md`: BIP-32, BIP-39 and the older message and encryption forms.
+   - `src/compat/bip39/CLAUDE.md`: mnemonic phrases and their wordlists.
 10. `src/totp/CLAUDE.md`: one-time passwords.
 11. `src/transaction/CLAUDE.md`: transactions, BEEF, merkle paths, fees, broadcasters and chain trackers.
+   - `src/transaction/fee_models/CLAUDE.md`: the fee models.
+   - `src/transaction/broadcasters/CLAUDE.md`: ARC, Teranode and WhatsOnChain broadcasts and their verdicts.
+   - `src/transaction/chain_trackers/CLAUDE.md`: the chain trackers.
 12. `src/wallet/CLAUDE.md`: key derivation, the wallet interface, its wire and its substrates.
+   - `src/wallet/wire/CLAUDE.md`: the wire's frames, processor and transceiver.
+   - `src/wallet/substrates/CLAUDE.md`: the HTTP substrates, their requests and answers.
 13. `src/messages/CLAUDE.md`: signed and encrypted messages.
 14. `src/auth/CLAUDE.md`: the authenticated peer, certificates and transports.
+   - `src/auth/utils/CLAUDE.md`: nonces and the certificate helpers.
+   - `src/auth/certificates/CLAUDE.md`: certificates, their binary and JSON forms and verdicts.
+   - `src/auth/transports/CLAUDE.md`: the HTTP and WebSocket transports.
 15. `src/overlay/CLAUDE.md`: lookup, topic broadcast and host reputation.
 16. `src/storage/CLAUDE.md`: UHRP storage upload and download.
 17. `src/registry/CLAUDE.md`: the definition registry.
 18. `src/kvstore/CLAUDE.md`: the local and global key-value stores.
 19. `src/identity/CLAUDE.md`: identity resolution and contacts.
 20. `tests/CLAUDE.md`: the integration tests' rules.
+   - `tests/sibling/CLAUDE.md`: the sibling judge, its column and its pin.
 21. `fuzz/fuzz_targets/CLAUDE.md`: the fuzz targets' rules.
 22. `benches/CLAUDE.md`: the benchmarks' rules.
 23. `RELEASING.md`: the release, step by step.

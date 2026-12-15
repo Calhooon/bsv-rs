@@ -1,0 +1,6 @@
+### Documentation: the root guide's reading order names every guide (#1330)
+
+- **What changed.** The reading order at the top of `CLAUDE.md` names all 32 guides of the tree. The 13 guides one folder below a module guide or `tests/CLAUDE.md` (`src/primitives/ec/CLAUDE.md`, `tests/sibling/CLAUDE.md` and the others) each stand as an indented line under their parent's item, so they are read right after it. `tests/arch_guides_1331.rs` now requires every guide of the tree to stand in the order exactly once, a guide under the root or `src/CLAUDE.md` alone as a numbered item and any other under the item of its nearest guide above, and every guide the order names to be one the tree holds.
+- **Why.** The order named 19 of the 32 guides; the deeper ones were in no list, so a new maintainer reading the order missed them, and a guide added one folder deeper was asked to stand nowhere.
+- **Pinned by.** `tests/arch_guides_1331.rs`: `every_guide_stands_in_the_reading_order_once_beside_its_parent_1330` fails on the old root guide, and the planted faults (a deeper guide out of the order, a guide named twice, a name that is no file or no guide, a guide beside the wrong item, a new deeper guide in the tree and in no list) each fail.
+- **Migration.** None. No public item, answer or behavior changed.
