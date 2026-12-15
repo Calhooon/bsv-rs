@@ -156,7 +156,7 @@ fn test_displayable_identity_serialization() {
 fn test_contact_serialization() {
     let contact = Contact::new("Bob", "02abc123")
         .with_avatar_url("https://example.com/avatar.png")
-        .with_added_at(1700000000000)
+        .with_added_at(1_700_000_000_000)
         .with_notes("Friend")
         .with_tags(["work", "friend"]);
 
@@ -283,7 +283,7 @@ fn test_contact_to_displayable_identity() {
         "02abc123def456789012345678901234567890123456789012345678901234567890",
     )
     .with_avatar_url("https://example.com/avatar.png")
-    .with_added_at(1700000000000);
+    .with_added_at(1_700_000_000_000);
 
     let identity = contact.to_displayable_identity();
     assert_eq!(identity.name, "Test User");

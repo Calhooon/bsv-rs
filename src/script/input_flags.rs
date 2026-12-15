@@ -169,11 +169,11 @@ mod tests {
     fn transaction_era_and_both_utxo_markers_follow_their_own_heights() {
         let chain = ChainParams::regtest();
         for (spend, source, standard, block) in [
-            (10_000, Some(10_000), 0x0d47ff, 0x0d462f),
-            (14_999, None, 0x0d47ff, 0x0d462f),
-            (15_000, Some(14_999), 0x1d47ff, 0x1d462f),
-            (15_000, Some(15_000), 0x3d47ff, 0x3d462f),
-            (15_000, None, 0x3d47ff, 0x3d462f),
+            (10_000, Some(10_000), 0x000d_47ff, 0x000d_462f),
+            (14_999, None, 0x000d_47ff, 0x000d_462f),
+            (15_000, Some(14_999), 0x001d_47ff, 0x001d_462f),
+            (15_000, Some(15_000), 0x003d_47ff, 0x003d_462f),
+            (15_000, None, 0x003d_47ff, 0x003d_462f),
         ] {
             assert_eq!(
                 input_script_flags(&chain, spend, source, false)
@@ -202,7 +202,7 @@ mod tests {
             input_script_flags(&chain, 200, Some(100), false)
                 .unwrap()
                 .bits(),
-            0x1d47ff
+            0x001d_47ff
         );
     }
 

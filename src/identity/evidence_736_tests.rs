@@ -186,7 +186,7 @@ fn a_parent_written_twice_is_read_by_its_later_entry_736() {
         assert_eq!(
             admit(
                 &output,
-                &Default::default(),
+                &HintContradictions::default(),
                 &crate::transaction::BeefParseBudget::unbounded()
             )
             .map(|t| t.map(|t| t.id())),

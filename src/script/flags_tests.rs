@@ -13,11 +13,11 @@ use super::*;
 fn the_post_chronicle_block_and_standard_words_have_the_reference_values() {
     assert_eq!(
         ScriptFlags::block(ProtocolEra::PostChronicle).bits(),
-        0x3D462F
+        0x003D_462F
     );
     assert_eq!(
         ScriptFlags::standard(ProtocolEra::PostChronicle).bits(),
-        0x3D47FF
+        0x003D_47FF
     );
 }
 
@@ -161,7 +161,7 @@ fn names_round_trip_through_the_references_table() {
 #[test]
 fn from_bits_refuses_a_bit_the_crate_does_not_know() {
     assert_eq!(
-        ScriptFlags::from_bits(0x3D462F).unwrap(),
+        ScriptFlags::from_bits(0x003D_462F).unwrap(),
         ScriptFlags::block(ProtocolEra::PostChronicle)
     );
     assert_eq!(
@@ -169,7 +169,7 @@ fn from_bits_refuses_a_bit_the_crate_does_not_know() {
         ScriptFlagsError::UnknownBits(1 << 11)
     );
     assert_eq!(
-        ScriptFlags::from_bits(0x3D462F | (1 << 22)).unwrap_err(),
+        ScriptFlags::from_bits(0x003D_462F | (1 << 22)).unwrap_err(),
         ScriptFlagsError::UnknownBits(1 << 22)
     );
 }

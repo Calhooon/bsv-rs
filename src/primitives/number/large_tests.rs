@@ -155,7 +155,8 @@ fn p_dec(a: &Plain) -> String {
 }
 
 fn p_hex(a: &Plain) -> String {
-    let text: String = a.mag.iter().rev().map(|b| format!("{b:02x}")).collect();
+    let big_endian: Vec<u8> = a.mag.iter().rev().copied().collect();
+    let text = crate::primitives::to_hex(&big_endian);
     let trimmed = text.trim_start_matches('0');
     if trimmed.is_empty() {
         "0".to_string()
@@ -619,6 +620,13 @@ fn to_bigint_reserves_the_magnitude_bytes_alone_514() {
 #[test]
 fn the_decimal_chunk_room_holds_every_chunk_at_both_limb_widths_514() {
     use num_bigint::BigUint;
+    // The engine's own chunk on this target: its bits and its decimal digits.
+    #[cfg(target_pointer_width = "64")]
+    const CHUNK: (u32, usize) = (63, 19);
+    #[cfg(target_pointer_width = "32")]
+    const CHUNK: (u32, usize) = (29, 9);
+    #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
+    compile_error!("the decimal chunk's width is pinned for 64-bit and 32-bit limbs alone");
     let widths = [
         (10_000_000_000_000_000_000u64.ilog2(), 19u64),
         (1_000_000_000u32.ilog2(), 9),
@@ -647,13 +655,7 @@ fn the_decimal_chunk_room_holds_every_chunk_at_both_limb_widths_514() {
     // (63 over 64-bit limbs, 29 over 32-bit ones), it holds every chunk
     // written, and the text asks three reservations alone (the copy, the
     // chunks, the text), so a room short of the chunks, which would grow in
-    // the loop and ask a fourth, is refused
-    #[cfg(target_pointer_width = "64")]
-    const CHUNK: (u32, usize) = (63, 19);
-    #[cfg(target_pointer_width = "32")]
-    const CHUNK: (u32, usize) = (29, 9);
-    #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
-    compile_error!("the decimal chunk's width is pinned for 64-bit and 32-bit limbs alone");
+    // the loop and ask a fourth, is refused (`CHUNK` above)
     let lengths = (1u64..=256).chain([
         511,
         512,

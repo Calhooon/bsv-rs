@@ -29,7 +29,7 @@ async fn test_uploader_find_file_success() {
                 "name": "cdn/abc123",
                 "size": "1024",
                 "mimeType": "text/plain",
-                "expiryTime": 1700000000
+                "expiryTime": 1_700_000_000
             }
         })))
         .expect(1)
@@ -49,7 +49,7 @@ async fn test_uploader_find_file_success() {
     assert_eq!(data.name, Some("cdn/abc123".to_string()));
     assert_eq!(data.size, "1024");
     assert_eq!(data.mime_type, "text/plain");
-    assert_eq!(data.expiry_time, 1700000000);
+    assert_eq!(data.expiry_time, 1_700_000_000);
 }
 
 /// Test `find_file` when the server returns an error status in the JSON response.
@@ -125,8 +125,8 @@ async fn test_uploader_list_uploads_success() {
     let mock_server = MockServer::start().await;
 
     let mock_uploads = serde_json::json!([
-        { "uhrpUrl": "uhrp://hash1", "expiryTime": 111111 },
-        { "uhrpUrl": "uhrp://hash2", "expiryTime": 222222 }
+        { "uhrpUrl": "uhrp://hash1", "expiryTime": 111_111 },
+        { "uhrpUrl": "uhrp://hash2", "expiryTime": 222_222 }
     ]);
 
     Mock::given(method("GET"))
@@ -151,7 +151,7 @@ async fn test_uploader_list_uploads_success() {
     let arr = uploads.as_array().unwrap();
     assert_eq!(arr.len(), 2, "Expected 2 uploads");
     assert_eq!(arr[0]["uhrpUrl"], "uhrp://hash1");
-    assert_eq!(arr[1]["expiryTime"], 222222);
+    assert_eq!(arr[1]["expiryTime"], 222_222);
 }
 
 /// Test `list_uploads` when the server returns an empty list.
@@ -263,8 +263,8 @@ async fn test_uploader_renew_file_success() {
         .and(body_string_contains("\"additionalMinutes\":1440"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "status": "success",
-            "prevExpiryTime": 1700000000,
-            "newExpiryTime": 1700086400,
+            "prevExpiryTime": 1_700_000_000,
+            "newExpiryTime": 1_700_086_400,
             "amount": 50
         })))
         .expect(1)
@@ -279,8 +279,8 @@ async fn test_uploader_renew_file_success() {
 
     let renewal = result.unwrap();
     assert_eq!(renewal.status, "success");
-    assert_eq!(renewal.previous_expiry, 1700000000);
-    assert_eq!(renewal.new_expiry, 1700086400);
+    assert_eq!(renewal.previous_expiry, 1_700_000_000);
+    assert_eq!(renewal.new_expiry, 1_700_086_400);
     assert_eq!(renewal.amount, 50);
     assert!(renewal.is_success());
 }

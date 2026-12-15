@@ -480,14 +480,14 @@ mod tests {
 
     #[test]
     fn test_all_zero_signature_fails_verification() {
+        use crate::primitives::hash::sha256;
+        use crate::primitives::PrivateKey;
         // All-zero R and S should parse but fail verification
         let sig = Signature::from_compact_slice(&[0u8; 64]).unwrap();
         assert_eq!(sig.r(), &[0u8; 32]);
         assert_eq!(sig.s(), &[0u8; 32]);
 
         // Verification must fail with any public key and message
-        use crate::primitives::hash::sha256;
-        use crate::primitives::PrivateKey;
         let pubkey = PrivateKey::random().public_key();
         let msg_hash = sha256(b"test");
         assert!(!pubkey.verify(&msg_hash, &sig));
@@ -495,6 +495,8 @@ mod tests {
 
     #[test]
     fn test_signature_r_at_curve_order() {
+        use crate::primitives::hash::sha256;
+        use crate::primitives::PrivateKey;
         // R = secp256k1 curve order N (should fail verification)
         // N = FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
         let r = hex::decode("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141")
@@ -505,8 +507,6 @@ mod tests {
         s_arr[31] = 1;
         let sig = Signature::new(r_arr, s_arr);
 
-        use crate::primitives::hash::sha256;
-        use crate::primitives::PrivateKey;
         let pubkey = PrivateKey::random().public_key();
         let msg_hash = sha256(b"test");
         assert!(!pubkey.verify(&msg_hash, &sig));
@@ -514,6 +514,8 @@ mod tests {
 
     #[test]
     fn test_signature_s_at_curve_order() {
+        use crate::primitives::hash::sha256;
+        use crate::primitives::PrivateKey;
         // S = secp256k1 curve order N (should fail verification)
         let s = hex::decode("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141")
             .unwrap();
@@ -523,8 +525,6 @@ mod tests {
         s_arr.copy_from_slice(&s);
         let sig = Signature::new(r_arr, s_arr);
 
-        use crate::primitives::hash::sha256;
-        use crate::primitives::PrivateKey;
         let pubkey = PrivateKey::random().public_key();
         let msg_hash = sha256(b"test");
         assert!(!pubkey.verify(&msg_hash, &sig));

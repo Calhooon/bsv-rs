@@ -173,7 +173,7 @@ mod tests {
     fn test_mod_pow_large() {
         let base = BigNumber::from_i64(2);
         let exp = BigNumber::from_i64(100);
-        let modulus = BigNumber::from_i64(1000000007);
+        let modulus = BigNumber::from_i64(1_000_000_007);
         let result = base.mod_pow(&exp, &modulus);
         // 2^100 mod 1000000007 should be a specific value
         assert_eq!(result.compare(&modulus), Ordering::Less);
@@ -289,14 +289,14 @@ mod tests {
         let values = [0u64, 1, 255, 256, 65535, 65536, u64::MAX];
         for val in values {
             let n = BigNumber::from_u64(val);
-            let bytes_be = n.to_bytes_be_min();
-            let bytes_le = n.to_bytes_le_min();
+            let big_endian = n.to_bytes_be_min();
+            let little_endian = n.to_bytes_le_min();
 
-            let from_be = BigNumber::from_bytes_be(&bytes_be);
-            let from_le = BigNumber::from_bytes_le(&bytes_le);
+            let read_big = BigNumber::from_bytes_be(&big_endian);
+            let read_little = BigNumber::from_bytes_le(&little_endian);
 
-            assert_eq!(n, from_be, "BE roundtrip failed for {val}");
-            assert_eq!(n, from_le, "LE roundtrip failed for {val}");
+            assert_eq!(n, read_big, "BE roundtrip failed for {val}");
+            assert_eq!(n, read_little, "LE roundtrip failed for {val}");
         }
     }
 

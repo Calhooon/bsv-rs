@@ -117,7 +117,7 @@ fn plaintexts(r: &serde_json::Value) -> SeededIndexMap<String, String> {
 #[tokio::test]
 async fn a_reference_issued_certificate_published_for_anyone_parses_verifies_and_decrypts() {
     let r = reference_issued();
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
 
     let parsed = client
         .parse_output_to_certificate(&published(&r))
@@ -137,7 +137,7 @@ async fn a_reference_issued_certificate_published_for_anyone_parses_verifies_and
 #[tokio::test]
 async fn a_reference_issued_certificate_published_for_anyone_parses_to_a_verifying_certificate() {
     let r = reference_issued();
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
 
     let mut cert = client
         .parse_output_to_verifiable_certificate(&published(&r))
@@ -191,8 +191,11 @@ async fn a_malformed_signature_skips_its_output_and_the_resolution_goes_on() {
         })
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        IdentityClientConfig::default(),
+        resolver,
+    );
 
     // The certificate's own value, so the attribute filter keeps it (#751)
     let attributes =
@@ -242,7 +245,7 @@ fn published_with_txid_alone() -> (Certificate, OutputListItem) {
 #[tokio::test]
 async fn a_published_txid_alone_revocation_outpoint_parses_as_index_zero() {
     let (cert, output) = published_with_txid_alone();
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
     let parsed = client
         .parse_output_to_certificate(&output)
         .await
@@ -257,7 +260,7 @@ async fn a_published_txid_alone_revocation_outpoint_parses_as_index_zero() {
 #[tokio::test]
 async fn a_published_txid_alone_revocation_outpoint_parses_to_a_verifying_certificate() {
     let (cert, output) = published_with_txid_alone();
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
     let parsed = client
         .parse_output_to_verifiable_certificate(&output)
         .unwrap()
@@ -287,7 +290,7 @@ async fn a_published_certificate_key_in_a_lenient_form_is_skipped_498() {
     // One keyring entry naming a field, as the reference's record check
     // requires of a published token (#553, `identityUtils.ts:112-125`)
     json["keyring"] = serde_json::json!({ "name": "QWxpY2U=" });
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
     assert!(client
         .parse_output_to_verifiable_certificate(&publish_by(&json, &subject_key))
         .unwrap()

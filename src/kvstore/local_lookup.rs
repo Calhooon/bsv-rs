@@ -368,9 +368,9 @@ mod value_validity_tests {
 
     /// The shared check and the independent oracle reach the same verdict, and
     /// the same text when it is valid, for these bytes under this store mode.
-    fn agrees(bytes: Vec<u8>, encrypt: bool) {
-        let got = validated_value(&bytes, encrypt);
-        match oracle(&bytes, encrypt) {
+    fn agrees(bytes: &[u8], encrypt: bool) {
+        let got = validated_value(bytes, encrypt);
+        match oracle(bytes, encrypt) {
             Ok(text) => assert_eq!(
                 got.as_deref().ok(),
                 Some(text.as_str()),
@@ -409,8 +409,8 @@ mod value_validity_tests {
             vec![b'a'; MAX_LOCAL_TOKEN_BYTES + 1],
         ];
         for bytes in shapes {
-            agrees(bytes.clone(), false);
-            agrees(bytes, true);
+            agrees(&bytes, false);
+            agrees(&bytes, true);
         }
     }
 
@@ -430,7 +430,7 @@ mod value_validity_tests {
             let len = usize::try_from(next() % 24).unwrap_or(0);
             let bytes: Vec<u8> = (0..len).map(|_| (next() & 0xff) as u8).collect();
             let encrypt = next() & 1 == 0;
-            agrees(bytes, encrypt);
+            agrees(&bytes, encrypt);
         }
     }
 }

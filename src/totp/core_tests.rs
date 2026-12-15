@@ -51,7 +51,7 @@ fn test_rfc6238_sha1_time_1111111109() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha1,
-        timestamp: Some(1111111109),
+        timestamp: Some(1_111_111_109),
         ..Default::default()
     };
     let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
@@ -63,7 +63,7 @@ fn test_rfc6238_sha256_time_1111111109() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha256,
-        timestamp: Some(1111111109),
+        timestamp: Some(1_111_111_109),
         ..Default::default()
     };
     let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
@@ -75,7 +75,7 @@ fn test_rfc6238_sha512_time_1111111109() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha512,
-        timestamp: Some(1111111109),
+        timestamp: Some(1_111_111_109),
         ..Default::default()
     };
     let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
@@ -87,7 +87,7 @@ fn test_rfc6238_sha1_time_1111111111() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha1,
-        timestamp: Some(1111111111),
+        timestamp: Some(1_111_111_111),
         ..Default::default()
     };
     let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
@@ -99,7 +99,7 @@ fn test_rfc6238_sha256_time_1111111111() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha256,
-        timestamp: Some(1111111111),
+        timestamp: Some(1_111_111_111),
         ..Default::default()
     };
     let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
@@ -111,7 +111,7 @@ fn test_rfc6238_sha512_time_1111111111() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha512,
-        timestamp: Some(1111111111),
+        timestamp: Some(1_111_111_111),
         ..Default::default()
     };
     let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
@@ -123,7 +123,7 @@ fn test_rfc6238_sha1_time_1234567890() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha1,
-        timestamp: Some(1234567890),
+        timestamp: Some(1_234_567_890),
         ..Default::default()
     };
     let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
@@ -135,7 +135,7 @@ fn test_rfc6238_sha256_time_1234567890() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha256,
-        timestamp: Some(1234567890),
+        timestamp: Some(1_234_567_890),
         ..Default::default()
     };
     let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
@@ -147,7 +147,7 @@ fn test_rfc6238_sha512_time_1234567890() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha512,
-        timestamp: Some(1234567890),
+        timestamp: Some(1_234_567_890),
         ..Default::default()
     };
     let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
@@ -159,7 +159,7 @@ fn test_rfc6238_sha1_time_2000000000() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha1,
-        timestamp: Some(2000000000),
+        timestamp: Some(2_000_000_000),
         ..Default::default()
     };
     let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
@@ -171,7 +171,7 @@ fn test_rfc6238_sha256_time_2000000000() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha256,
-        timestamp: Some(2000000000),
+        timestamp: Some(2_000_000_000),
         ..Default::default()
     };
     let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
@@ -183,7 +183,7 @@ fn test_rfc6238_sha512_time_2000000000() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha512,
-        timestamp: Some(2000000000),
+        timestamp: Some(2_000_000_000),
         ..Default::default()
     };
     let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
@@ -195,7 +195,7 @@ fn test_rfc6238_sha1_time_20000000000() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha1,
-        timestamp: Some(20000000000),
+        timestamp: Some(20_000_000_000),
         ..Default::default()
     };
     let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
@@ -207,7 +207,7 @@ fn test_rfc6238_sha256_time_20000000000() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha256,
-        timestamp: Some(20000000000),
+        timestamp: Some(20_000_000_000),
         ..Default::default()
     };
     let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
@@ -219,7 +219,7 @@ fn test_rfc6238_sha512_time_20000000000() {
     let options = TotpOptions {
         digits: 8,
         algorithm: Algorithm::Sha512,
-        timestamp: Some(20000000000),
+        timestamp: Some(20_000_000_000),
         ..Default::default()
     };
     let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
@@ -437,7 +437,7 @@ fn test_ts_sdk_compat_2016_timestamp() {
         digits: 6,
         algorithm: Algorithm::Sha1,
         period: 30,
-        timestamp: Some(1465324707),
+        timestamp: Some(1_465_324_707),
     };
     let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "341128");
@@ -451,7 +451,7 @@ fn test_ts_sdk_compat_leading_zero() {
         digits: 6,
         algorithm: Algorithm::Sha1,
         period: 30,
-        timestamp: Some(1365324707),
+        timestamp: Some(1_365_324_707),
     };
     let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "089029");
@@ -465,7 +465,7 @@ fn test_ts_sdk_compat_cycle_boundary_start() {
         digits: 6,
         algorithm: Algorithm::Sha1,
         period: 30,
-        timestamp: Some(1665644340),
+        timestamp: Some(1_665_644_340),
     };
     let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "886842");
@@ -479,7 +479,7 @@ fn test_ts_sdk_compat_cycle_boundary_end() {
         digits: 6,
         algorithm: Algorithm::Sha1,
         period: 30,
-        timestamp: Some(1665644339),
+        timestamp: Some(1_665_644_339),
     };
     let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "134996");
@@ -529,7 +529,7 @@ fn test_counter_near_zero() {
 
 #[test]
 fn test_algorithm_enum_default() {
-    let algo: Algorithm = Default::default();
+    let algo: Algorithm = Algorithm::default();
     assert_eq!(algo, Algorithm::Sha1);
 }
 

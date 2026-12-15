@@ -34,7 +34,7 @@ mod tests {
     #[test]
     fn test_from_u64() {
         assert_eq!(BigNumber::from_u64(0).to_hex(), "0");
-        assert_eq!(BigNumber::from_u64(0xdeadbeef).to_hex(), "deadbeef");
+        assert_eq!(BigNumber::from_u64(0xdead_beef).to_hex(), "deadbeef");
     }
 
     // ========================================================================
@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(BigNumber::from_i64(1).byte_length(), 1);
         assert_eq!(BigNumber::from_i64(255).byte_length(), 1);
         assert_eq!(BigNumber::from_i64(256).byte_length(), 2);
-        assert_eq!(BigNumber::from_i64(0x123456).byte_length(), 3);
+        assert_eq!(BigNumber::from_i64(0x0012_3456).byte_length(), 3);
     }
 
     // ========================================================================

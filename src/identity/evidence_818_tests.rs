@@ -270,13 +270,18 @@ fn the_evidence_read_declines_a_disproportionate_beef_under_a_low_budget_1390() 
     // admit: the decline surfaces as its own answer, failing the discovery,
     // not skipped as invalid-evidence.
     let output = sdk::overlay::OutputListItem::new(bytes, 0);
-    let under_low = admit(&output, &Default::default(), &low);
+    let under_low = admit(&output, &HintContradictions::default(), &low);
     assert!(
         matches!(under_low, Err(ref e) if e.is_decline()),
         "the door answers the decline as its own answer: {under_low:?}"
     );
     assert!(
-        admit(&output, &Default::default(), &BeefParseBudget::unbounded()).is_ok(),
+        admit(
+            &output,
+            &HintContradictions::default(),
+            &BeefParseBudget::unbounded()
+        )
+        .is_ok(),
         "an unbounded budget admits the evidence"
     );
 }

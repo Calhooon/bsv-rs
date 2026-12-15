@@ -58,7 +58,6 @@ fn under_ceiling(
     opcode: u8,
     stack: &[Vec<u8>],
 ) -> Result<bool, ScriptEvaluationError> {
-    let mut spend = at(opcode, stack);
     // The ceiling is the thread's, and the harness runs each test on its own
     // thread; the guard restores it on unwind too.
     struct Restore;
@@ -67,6 +66,7 @@ fn under_ceiling(
             ELEMENT_CEILING.with(|c| c.set(usize::MAX));
         }
     }
+    let mut spend = at(opcode, stack);
     let _restore = Restore;
     ELEMENT_CEILING.with(|c| c.set(ceiling));
     spend.step()

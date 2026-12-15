@@ -38,7 +38,7 @@ fn message(r: Result<bool, ScriptEvaluationError>) -> String {
 }
 
 fn valid(r: Result<bool, ScriptEvaluationError>) -> bool {
-    matches!(r, Ok(true))
+    r.is_ok_and(|valid| valid)
 }
 
 fn block() -> ScriptFlags {

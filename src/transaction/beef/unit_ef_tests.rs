@@ -252,27 +252,27 @@ mod tests {
         // Create a BEEF with 2 proven parents + 1 new tx with 2 inputs
         let mut beef = Beef::new();
 
-        let parent_a_raw = make_raw_tx(None, 5000, None);
-        let parent_a_txid = add_proven_tx(&mut beef, parent_a_raw.clone(), 100);
+        let first_parent_raw = make_raw_tx(None, 5000, None);
+        let first_parent_txid = add_proven_tx(&mut beef, first_parent_raw.clone(), 100);
 
-        let parent_b_raw = make_raw_tx(None, 7000, None);
-        let parent_b_txid = add_proven_tx(&mut beef, parent_b_raw.clone(), 101);
+        let second_parent_raw = make_raw_tx(None, 7000, None);
+        let second_parent_txid = add_proven_tx(&mut beef, second_parent_raw.clone(), 101);
 
         // New tx spends both parents
-        let new_raw = make_raw_tx_2_inputs(&parent_a_txid, &parent_b_txid, 11_000);
+        let new_raw = make_raw_tx_2_inputs(&first_parent_txid, &second_parent_txid, 11_000);
         let new_txid = add_raw_tx(&mut beef, new_raw.clone(), None);
 
         // Parse and attach source_transactions
         let mut new_tx = Transaction::from_binary(&new_raw).unwrap();
         assert_eq!(new_tx.inputs().len(), 2);
 
-        let parent_a_tx = Transaction::from_binary(&parent_a_raw).unwrap();
-        let parent_b_tx = Transaction::from_binary(&parent_b_raw).unwrap();
+        let first_parent_tx = Transaction::from_binary(&first_parent_raw).unwrap();
+        let second_parent_tx = Transaction::from_binary(&second_parent_raw).unwrap();
 
-        new_tx.inputs_mut()[0].source_transaction = Some(Box::new(parent_a_tx));
+        new_tx.inputs_mut()[0].source_transaction = Some(Box::new(first_parent_tx));
         new_tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::new());
 
-        new_tx.inputs_mut()[1].source_transaction = Some(Box::new(parent_b_tx));
+        new_tx.inputs_mut()[1].source_transaction = Some(Box::new(second_parent_tx));
         new_tx.inputs_mut()[1].unlocking_script = Some(UnlockingScript::new());
 
         // Call to_ef() — should succeed with both inputs

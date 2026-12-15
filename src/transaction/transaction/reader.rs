@@ -541,7 +541,7 @@ mod tests {
             "a locking script replaced by one built from its chunks",
         );
         tx.inputs_mut()[0].unlocking_script =
-            Some(UnlockingScript::from_binary(&[0xab; 65_536]).unwrap());
+            Some(UnlockingScript::from_binary(&vec![0xab; 65_536]).unwrap());
         assert_wire_len(&tx, "an unlocking script replaced after the read");
     }
 }

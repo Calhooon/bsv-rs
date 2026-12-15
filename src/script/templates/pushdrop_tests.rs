@@ -114,11 +114,11 @@ mod tests {
         let script = pushdrop.lock();
 
         let chunks = script.chunks();
-        let drop_count = chunks.iter().filter(|c| c.op == OP_DROP).count();
-        let drop2_count = chunks.iter().filter(|c| c.op == OP_2DROP).count();
+        let single_drops = chunks.iter().filter(|c| c.op == OP_DROP).count();
+        let double_drops = chunks.iter().filter(|c| c.op == OP_2DROP).count();
 
-        assert_eq!(drop2_count, 2);
-        assert_eq!(drop_count, 1);
+        assert_eq!(double_drops, 2);
+        assert_eq!(single_drops, 1);
     }
 
     #[test]

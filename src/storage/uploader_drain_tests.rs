@@ -67,8 +67,8 @@ fn uploader_at(url: String, gap_ms: u64) -> StorageUploader {
 // was cut one gap after the connection took the body's last frame.
 #[tokio::test(start_paused = true)]
 async fn a_host_that_reads_the_body_then_answers_past_the_gap_is_answered_idle_drain() {
-    hold_to_wall_pace();
     const GAP_MS: u64 = 1_000;
+    hold_to_wall_pace();
     let wait = Duration::from_millis(2_500);
     let uploader = uploader_at(spawn_host(wait, true).await, GAP_MS);
     let file = UploadableFile::new(vec![7u8; 1024 * 1024], "application/octet-stream");

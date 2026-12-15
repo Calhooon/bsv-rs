@@ -298,10 +298,10 @@ fn every_packed_width_at_the_most_terms_it_admits_is_num_bigints_514() {
             "{bits}"
         );
         // a longer operand beside it, as a product
-        let long = words.operand(len + 5, Ones);
-        let want = number(&ones) * number(&long);
+        let longer = words.operand(len + 5, Ones);
+        let want = number(&ones) * number(&longer);
         assert_eq!(
-            whole_by(&long, &ones, log + 1, bits),
+            whole_by(&longer, &ones, log + 1, bits),
             want,
             "{bits} product"
         );

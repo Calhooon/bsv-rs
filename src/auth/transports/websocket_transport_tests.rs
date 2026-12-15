@@ -485,7 +485,7 @@ async fn spawn_ws_pinging_server(every_ms: u64) -> (String, tokio::sync::oneshot
             tokio::select! {
                 _ = &mut stopped => break,
                 () = tokio::time::sleep(std::time::Duration::from_millis(every_ms)) => {
-                    if ws.send(Message::Ping(Default::default())).await.is_err() {
+                    if ws.send(Message::Ping(tokio_tungstenite::tungstenite::Bytes::default())).await.is_err() {
                         return;
                     }
                 }
@@ -582,7 +582,9 @@ fn a_frame_write_on_a_closed_connection_is_never_sent_98() {
         WsError::AlreadyClosed,
         WsError::ConnectionClosed,
         WsError::Protocol(ProtocolError::SendAfterClosing),
-        WsError::WriteBufferFull(Box::new(Message::Text(Default::default()))),
+        WsError::WriteBufferFull(Box::new(Message::Text(
+            tokio_tungstenite::tungstenite::Utf8Bytes::default(),
+        ))),
         WsError::Capacity(CapacityError::MessageTooLong {
             size: 2,
             max_size: 1,

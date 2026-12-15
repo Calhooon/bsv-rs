@@ -102,27 +102,27 @@ mod tests {
             b_bytes[0] = b;
             let alice = crate::primitives::ec::PrivateKey::from_bytes(&a_bytes).unwrap();
             let bob = crate::primitives::ec::PrivateKey::from_bytes(&b_bytes).unwrap();
-            let by_bytes = bob.public_key().mul_scalar(&alice.to_bytes()).unwrap();
+            let by_scalar = bob.public_key().mul_scalar(&alice.to_bytes()).unwrap();
             let by_key = bob.public_key().mul_secret(&alice).unwrap();
-            assert_eq!(by_key.to_compressed(), by_bytes.to_compressed());
+            assert_eq!(by_key.to_compressed(), by_scalar.to_compressed());
             assert_eq!(
                 alice
                     .derive_shared_secret(&bob.public_key())
                     .unwrap()
                     .to_compressed(),
-                by_bytes.to_compressed()
+                by_scalar.to_compressed()
             );
             assert_eq!(
                 bob.public_key()
                     .derive_shared_secret(&alice)
                     .unwrap()
                     .to_compressed(),
-                by_bytes.to_compressed()
+                by_scalar.to_compressed()
             );
             // a * B = b * A
             assert_eq!(
                 alice.public_key().mul_secret(&bob).unwrap().to_compressed(),
-                by_bytes.to_compressed()
+                by_scalar.to_compressed()
             );
         }
     }
@@ -426,14 +426,14 @@ mod tests {
             let gen_k = PublicKey::from_scalar_mul_generator(&k)
                 .ok()
                 .map(|p| p.to_compressed());
-            let gen_rk = PublicKey::from_scalar_mul_generator(&rk)
+            let gen_reduced = PublicKey::from_scalar_mul_generator(&rk)
                 .ok()
                 .map(|p| p.to_compressed());
-            assert_eq!(gen_k, gen_rk, "from_scalar_mul_generator at {k:02x?}");
+            assert_eq!(gen_k, gen_reduced, "from_scalar_mul_generator at {k:02x?}");
 
             let mul_k = base.mul_scalar(&k).ok().map(|p| p.to_compressed());
-            let mul_rk = base.mul_scalar(&rk).ok().map(|p| p.to_compressed());
-            assert_eq!(mul_k, mul_rk, "mul_scalar at {k:02x?}");
+            let mul_reduced = base.mul_scalar(&rk).ok().map(|p| p.to_compressed());
+            assert_eq!(mul_k, mul_reduced, "mul_scalar at {k:02x?}");
         }
     }
 }

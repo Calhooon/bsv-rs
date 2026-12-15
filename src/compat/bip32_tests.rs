@@ -274,7 +274,7 @@ mod tests {
         // Derive m/0'/1/2'/2 privately, then neuter, then derive /1000000000 publicly
         let child_priv = master.derive_path("m/0'/1/2'/2").unwrap();
         let child_pub = child_priv.neuter().unwrap();
-        let child2 = child_pub.derive_child(1000000000).unwrap();
+        let child2 = child_pub.derive_child(1_000_000_000).unwrap();
 
         assert_eq!(
             child2.to_string(),

@@ -4,7 +4,7 @@
 use super::*;
 
 /// An answer as text (`LookupAnswer` holds no `PartialEq`).
-fn text(answer: Result<LookupAnswer>) -> String {
+fn text(answer: &Result<LookupAnswer>) -> String {
     format!("{answer:?}")
 }
 
@@ -82,8 +82,8 @@ fn a_signed_length_is_no_length_815() {
 fn a_json_answer_behind_a_bom_is_read_815() {
     let body = b"\xef\xbb\xbf{\"type\":\"output-list\",\"outputs\":[]}";
     assert_eq!(
-        text(read_json_answer(body, 4096)),
-        text(Ok(LookupAnswer::OutputList { outputs: vec![] }))
+        text(&read_json_answer(body, 4096)),
+        text(&Ok(LookupAnswer::OutputList { outputs: vec![] }))
     );
     // One BOM is dropped, as `TextDecoder` drops one; a second is the
     // parse's
@@ -199,7 +199,7 @@ fn the_counting_pass_and_the_tree_path_agree_815() {
         let tree = tree_path(&body, max);
         let both = read_json_answer(body.as_bytes(), max);
         let shown = &body[..body.len().min(80)];
-        assert_eq!(text(both), text(tree), "{shown} under {max}");
+        assert_eq!(text(&both), text(&tree), "{shown} under {max}");
     }
 }
 
@@ -437,8 +437,8 @@ fn a_null_txid_hint_is_refused_by_the_json_reader_1296() {
             r#"{{"type":"output-list","outputs":[{{"beef":[1],"outputIndex":0,"txid":{hint}}}]}}"#
         );
         assert_eq!(
-            text(read_json_answer(body.as_bytes(), 4096)),
-            text(Err(Error::OverlayError(
+            text(&read_json_answer(body.as_bytes(), 4096)),
+            text(&Err(Error::OverlayError(
                 "Malformed lookup response: output 0 txid is not 64 hex digits".into()
             ))),
             "{hint}"

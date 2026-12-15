@@ -290,17 +290,17 @@ mod cases {
         match rng.below(10) {
             // the largest magnitude of the length, either sign
             0 => {
-                bytes.iter_mut().for_each(|b| *b = 0xff);
+                bytes.fill(0xff);
                 bytes[len - 1] = if rng.below(2) == 0 { 0x7f } else { 0xff };
             }
             // a single high bit of the magnitude
             1 => {
-                bytes.iter_mut().for_each(|b| *b = 0);
+                bytes.fill(0);
                 bytes[len - 1] = 0x40 | (rng.below(2) as u8) << 7;
             }
             // negative zero and zero in this length (non-minimal)
             2 => {
-                bytes.iter_mut().for_each(|b| *b = 0);
+                bytes.fill(0);
                 bytes[len - 1] = if rng.below(2) == 0 { 0x80 } else { 0 };
             }
             // a sign byte of its own (minimal where the byte under it is high)

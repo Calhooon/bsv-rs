@@ -49,8 +49,10 @@ fn beef() -> (Vec<u8>, MerklePath) {
 struct Whole(Option<Vec<u8>>);
 
 impl AsyncByteSource for Whole {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(
+        &mut self,
+    ) -> impl std::future::Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        core::future::ready(Ok(self.0.take()))
     }
 }
 

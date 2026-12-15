@@ -140,7 +140,7 @@ fn judged_as_recorded(name: &str) {
     assert_eq!(
         admit(
             &output,
-            &Default::default(),
+            &HintContradictions::default(),
             &crate::transaction::BeefParseBudget::unbounded()
         )
         .map(|t| t.map(|t| t.id())),
@@ -209,6 +209,7 @@ impl sdk::transaction::beef_stream::Headers for EveryRoot {
 #[test]
 fn the_stream_and_the_evidence_door_on_a_subject_written_twice_stated_817() {
     use sdk::transaction::beef_stream::{verify_stream, verify_stream_structure, Verdict};
+    const NOT_PROVEN: &str = "invalid: StubNotProven";
     let mut seen = Vec::new();
     for name in build::names() {
         let (beef, _, case) = rebuilt(&name);
@@ -237,7 +238,6 @@ fn the_stream_and_the_evidence_door_on_a_subject_written_twice_stated_817() {
         .iter()
         .map(|(n, s, t, w, d)| (n.as_str(), s.as_str(), t.as_str(), *w, *d))
         .collect();
-    const NOT_PROVEN: &str = "invalid: StubNotProven";
     assert_eq!(
         seen,
         [

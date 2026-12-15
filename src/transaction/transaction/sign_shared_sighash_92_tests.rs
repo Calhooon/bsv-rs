@@ -366,7 +366,7 @@ fn a_template_that_signs_another_transaction_leaves_the_outer_midstates_lent_92(
                     futures::FutureExt::now_or_never(inner.sign())
                         .expect("a P2PKH signing finishes at once")?;
                     for (index, input) in inner.inputs().iter().enumerate() {
-                        let parsed = SigningContext::new(
+                        let inner_context = SigningContext::new(
                             &inner_raw,
                             index,
                             1_000 + index as u64,
@@ -374,7 +374,7 @@ fn a_template_that_signs_another_transaction_leaves_the_outer_midstates_lent_92(
                         );
                         assert_eq!(
                             input.unlocking_script.as_ref(),
-                            Some(&p2pkh(&key).sign(&parsed)?),
+                            Some(&p2pkh(&key).sign(&inner_context)?),
                             "inner input {index}"
                         );
                     }

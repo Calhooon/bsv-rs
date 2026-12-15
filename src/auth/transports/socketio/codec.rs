@@ -736,9 +736,8 @@ mod tests {
         // The full wire form a client sends for `socket.emit("test","hi")`
         // on the default namespace: `42["test","hi"]`.
         let eio = EngineIoPacket::decode("42[\"test\",\"hi\"]").unwrap();
-        let payload = match eio {
-            EngineIoPacket::Message(p) => p,
-            _ => panic!("expected message"),
+        let EngineIoPacket::Message(payload) = eio else {
+            panic!("expected message")
         };
         let sio = SocketIoPacket::decode(&payload).unwrap();
         match sio {

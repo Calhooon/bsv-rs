@@ -24,7 +24,7 @@ fn spend(lock_asm: &str, unlock_asm: &str, version: i32) -> Spend {
 }
 
 fn valid(r: Result<bool, ScriptEvaluationError>) -> bool {
-    matches!(r, Ok(true))
+    r.is_ok_and(|valid| valid)
 }
 
 fn message(r: Result<bool, ScriptEvaluationError>) -> String {

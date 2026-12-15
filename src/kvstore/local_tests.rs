@@ -50,8 +50,8 @@ impl MockWallet {
             list_outputs_error: AtomicBool::new(false),
             create_action_error: AtomicBool::new(false),
             public_key_hex: pubkey_hex,
-            actions: Default::default(),
-            events: Default::default(),
+            actions: mock_actions::Actions::default(),
+            events: std::sync::Mutex::default(),
         }
     }
 
