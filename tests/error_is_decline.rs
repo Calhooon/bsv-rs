@@ -20,8 +20,8 @@ use bsv_rs::script::op::{OP_DROP, OP_DUP};
 use bsv_rs::script::{LockingScript, Script, UnlockingScript, LEGACY_DEFAULT_MEMORY_LIMIT};
 use bsv_rs::transaction::beef_stream::SpendRefusal;
 use bsv_rs::transaction::{
-    Beef, BeefParseBudget, MerklePath, MockChainTracker, StreamVerifier, Transaction,
-    TransactionInput, TransactionOutput, Verdict,
+    Beef, BeefParseBudget, HeaderRefusal, MerklePath, MockChainTracker, StreamVerifier,
+    Transaction, TransactionInput, TransactionOutput, Verdict,
 };
 use bsv_rs::Error;
 
@@ -267,6 +267,12 @@ fn every_decline_variant_answers_true_and_a_verdict_false() {
         Error::TransactionError("bad".into()),
         Error::ScriptExecutionError("bad".into()),
         Error::OverlayError("bad".into()),
+        // A header window judged the header (#93): a refusal, not a budget.
+        Error::HeaderRefused(HeaderRefusal::HeightHeld { height: 1 }),
+        Error::HeaderRefused(HeaderRefusal::DoesNotLink {
+            height: 2,
+            neighbour: 1,
+        }),
     ] {
         assert!(!e.is_decline(), "{e:?}");
     }

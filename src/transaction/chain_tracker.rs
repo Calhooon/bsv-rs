@@ -207,6 +207,28 @@ pub trait ChainTracker: Send + Sync {
     }
 }
 
+/// A shared tracker is a tracker: an `Arc<dyn ChainTracker>` can be handed
+/// where a `ChainTracker` is wanted, and wrapped (#93). All three methods,
+/// `mining_tip` included, are the shared tracker's answers.
+#[async_trait]
+impl<T: ChainTracker + ?Sized> ChainTracker for std::sync::Arc<T> {
+    async fn is_valid_root_for_height(
+        &self,
+        root: &str,
+        height: u32,
+    ) -> Result<bool, ChainTrackerError> {
+        (**self).is_valid_root_for_height(root, height).await
+    }
+
+    async fn current_height(&self) -> Result<u32, ChainTrackerError> {
+        (**self).current_height().await
+    }
+
+    async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError> {
+        (**self).mining_tip().await
+    }
+}
+
 /// A mock chain tracker for testing purposes.
 ///
 /// This tracker stores merkle roots in memory and can be configured with

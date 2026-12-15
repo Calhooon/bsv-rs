@@ -785,6 +785,7 @@ error.rs	enum Error	#[cfg(feature = "transaction")]	BeefElementResourceLimit(Str
 error.rs	enum Error	#[cfg(feature = "transaction")]	BeefError(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	BeefResourceLimit(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	FeeModelError(String)
+error.rs	enum Error	#[cfg(feature = "transaction")]	HeaderRefused(crate::transaction::HeaderRefusal)
 error.rs	enum Error	#[cfg(feature = "transaction")]	MerklePathError(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	ScriptEvaluationDeclined { input_index: usize, limit: crate::script::ScriptResourceLimit}
 error.rs	enum Error	#[cfg(feature = "transaction")]	TransactionError(String)
@@ -3568,6 +3569,7 @@ transaction/chain_tracker.rs			impl From<ChainTrackerError> for crate::Error
 transaction/chain_tracker.rs			impl Headers for MockChainTracker
 transaction/chain_tracker.rs		#[async_trait]	impl ChainTracker for AlwaysValidChainTracker
 transaction/chain_tracker.rs		#[async_trait]	impl ChainTracker for MockChainTracker
+transaction/chain_tracker.rs		#[async_trait]	impl<T: ChainTracker + ?Sized> ChainTracker for std::sync::Arc<T>
 transaction/chain_tracker.rs		#[async_trait]	pub trait ChainTracker: Send + Sync
 transaction/chain_tracker.rs		#[derive(Debug, Clone, Copy)] #[non_exhaustive]	pub struct AlwaysValidChainTracker
 transaction/chain_tracker.rs		#[derive(Debug, Clone, Default)]	pub struct MockChainTracker
@@ -3608,7 +3610,20 @@ transaction/chain_trackers/block_headers_service.rs	impl BlockHeadersServiceTrac
 transaction/chain_trackers/block_headers_service.rs	struct BlockHeadersServiceConfig		pub auth_token: Option<String>
 transaction/chain_trackers/block_headers_service.rs	struct BlockHeadersServiceConfig		pub base_url: String
 transaction/chain_trackers/block_headers_service.rs	struct BlockHeadersServiceConfig		pub timeout_ms: u64
+transaction/chain_trackers/header_window.rs			impl fmt::Debug for HeaderWindow
+transaction/chain_trackers/header_window.rs			impl fmt::Display for HeaderRefusal
+transaction/chain_trackers/header_window.rs			pub struct HeaderWindow
+transaction/chain_trackers/header_window.rs		#[async_trait]	impl<T: ChainTracker> ChainTracker for WindowedChainTracker<T>
+transaction/chain_trackers/header_window.rs		#[derive(Debug)]	pub struct WindowedChainTracker<T>
+transaction/chain_trackers/header_window.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum HeaderRefusal
+transaction/chain_trackers/header_window.rs	enum HeaderRefusal		DoesNotLink { height: u32, neighbour: u32}
+transaction/chain_trackers/header_window.rs	enum HeaderRefusal		HeightHeld { height: u32}
+transaction/chain_trackers/header_window.rs	impl HeaderWindow		pub fn insert(&self, height: u32, header: BlockHeader) -> crate::Result<()>
+transaction/chain_trackers/header_window.rs	impl HeaderWindow		pub fn invalidate_from(&self, height: u32)
+transaction/chain_trackers/header_window.rs	impl HeaderWindow		pub fn new(capacity: usize, min_depth: u32) -> Self
+transaction/chain_trackers/header_window.rs	impl<T> WindowedChainTracker<T>		pub fn new(inner: T, window: Arc<HeaderWindow>) -> Self
 transaction/chain_trackers/mod.rs			pub use block_headers_service::{ BlockHeadersServiceConfig, BlockHeadersServiceTracker, DEFAULT_HEADERS_URL}
+transaction/chain_trackers/mod.rs			pub use header_window::{HeaderRefusal, HeaderWindow, WindowedChainTracker}
 transaction/chain_trackers/mod.rs			pub use whatsonchain::{WhatsOnChainTracker, WocNetwork, DEFAULT_WOC_TIMEOUT_MS}
 transaction/chain_trackers/whatsonchain.rs			impl Default for WhatsOnChainTracker
 transaction/chain_trackers/whatsonchain.rs			impl std::fmt::Debug for WhatsOnChainTracker
@@ -3771,7 +3786,7 @@ transaction/mod.rs			pub use beef_tx::{BeefTx, TxDataFormat, ATOMIC_BEEF, BEEF_V
 transaction/mod.rs			pub use broadcaster::{ is_broadcast_failure, is_broadcast_success, BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster}
 transaction/mod.rs			pub use broadcasters::{ ArcBroadcaster, ArcConfig, TeranodeBroadcaster, TeranodeConfig, WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork}
 transaction/mod.rs			pub use chain_tracker::{ AlwaysValidChainTracker, ChainTracker, ChainTrackerError, MockChainTracker}
-transaction/mod.rs			pub use chain_trackers::{ BlockHeadersServiceConfig, BlockHeadersServiceTracker, WhatsOnChainTracker, WocNetwork, DEFAULT_HEADERS_URL, DEFAULT_WOC_TIMEOUT_MS}
+transaction/mod.rs			pub use chain_trackers::{ BlockHeadersServiceConfig, BlockHeadersServiceTracker, HeaderRefusal, HeaderWindow, WhatsOnChainTracker, WindowedChainTracker, WocNetwork, DEFAULT_HEADERS_URL, DEFAULT_WOC_TIMEOUT_MS}
 transaction/mod.rs			pub use crate::error::TransportFault
 transaction/mod.rs			pub use crate::primitives::bsv::sighash::{ SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE}
 transaction/mod.rs			pub use fee_model::{FeeModel, FixedFee}

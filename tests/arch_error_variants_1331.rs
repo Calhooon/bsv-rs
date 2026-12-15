@@ -26,7 +26,7 @@ const ERROR_RS: &str = "src/error.rs";
 const THIS: &str = "tests/arch_error_variants_1331.rs";
 
 /// The variants of `Error` on the tip this cap was set on.
-const ERROR_VARIANTS: usize = 86;
+const ERROR_VARIANTS: usize = 87;
 /// The variants of `Error` whose payload is an untyped `String`, on the same tip.
 const STRING_VARIANTS: usize = 52;
 

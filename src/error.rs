@@ -258,6 +258,11 @@ pub enum Error {
     #[error("fee model error: {0}")]
     FeeModelError(String),
 
+    /// A header window refused a header ([`crate::transaction::HeaderRefusal`], #93).
+    #[cfg(feature = "transaction")]
+    #[error("header refused: {0}")]
+    HeaderRefused(crate::transaction::HeaderRefusal),
+
     // ===================
     // Wallet errors
     // ===================

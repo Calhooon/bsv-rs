@@ -130,23 +130,35 @@ reference's (`Transaction.ts:1311`): Q93.2. Proof: RED `one_verify_asks_a_root_o
 counting tracker; `transaction_sign_verify` bench not worse; harness identical.
 Risk 0.3. One lane, one PR, after #734 (same function).
 
-**R4. The header window.** New `src/transaction/chain_trackers/header_window.rs`
-(no `http`, no time, `std::sync::RwLock`, builds on wasm32):
-`HeaderWindow` holds at most `capacity` entries height to `block::BlockHeader`,
-contiguous by `prev_hash` where neighbours are held; `insert(height, header)`
-refuses a header that does not link to a held neighbour; `invalidate_from(height)`
-drops that height and above (the host's reorg and invalidation events, the
-tracker charter's section 4). `WindowedChainTracker<T: ChainTracker>` answers
-`is_valid_root_for_height` from a held header (`merkle_root_hex`,
-`src/block/header.rs:207`) with no request and passes a miss to `T`; a miss is
-never an answer and a negative is never held (fail closed, matrix row 27).
-`current_height` and `mining_tip` pass through. Feeding is Q93.3 and Q93.4.
-Moves requests to zero for held heights (bench `chain_tracker/window_hit_10000`). Identical:
-the two HTTP trackers and the trait untouched under the recommended options.
-Proof: RED `a_held_height_asks_no_network_93` (the inner tracker errs),
-`a_reorg_invalidates_from_the_fork_height_93`,
-`a_header_that_does_not_link_is_refused_93`; hermetic. Risk 0.45 (a stale window is a wrong verdict;
-the shape is the owner's). One lane, one PR, parallel with P0 to R2.
+**R4. The header window.** The shape as built (decided 2026-12-14, recorded on
+#93): `src/transaction/chain_trackers/header_window.rs` (no `http`, no time,
+`std::sync::RwLock`, builds on wasm32), re-exported at `bsv_rs::transaction`.
+`HeaderWindow::new(capacity, min_depth)`, both required, no `Default`, no
+`Clone`: at most `capacity` headers by height, the lowest leaving first, a
+header fed below a full window's lowest not held (`Ok(())`), capacity 0
+holding and refusing nothing. `insert(&self, height, BlockHeader)` refuses a
+header that does not link by `prev_hash` to a held neighbour
+(`HeaderRefusal::DoesNotLink { height, neighbour }`) and a different header at
+a held height (`HeightHeld { height }`, never replaced), both as
+`Error::HeaderRefused`, not a decline; a repeat and a gap are accepted, and a
+header held below a gap confirms nothing until a header that links fills it.
+`invalidate_from(&self, height)` drops that height and above.
+`WindowedChainTracker::new(inner, Arc<HeaderWindow>)` answers `Ok(true)` with no
+request for a root (compared without case) that a held header carries, one
+linked by `prev_hash` through held headers with no height missing to the
+highest held header and at least `min_depth` below it (the lowest height of
+that run is kept as state by `insert`, `invalidate_from` and the eviction, so a
+question reads it and walks nothing); every other question, a held height's
+disagreeing root included, goes to the wrapped tracker, and nothing it answers
+is held: the window may save a request, never answer `false`. `current_height`
+and `mining_tip` pass through. `impl ChainTracker for Arc<T>` lets a tracker
+held as `Arc<dyn ChainTracker>` be wrapped. Nothing is wrapped by default.
+Bench `chain_tracker/window_hit_10000`. Proof: `tests/header_window_93.rs`
+(`a_held_height_asks_no_network_93`, `a_reorg_invalidates_from_the_fork_height_93`,
+`a_header_that_does_not_link_is_refused_93`,
+`a_root_below_a_gap_is_sent_on_though_deep_by_height_93` and seventeen more, a seeded property
+against a plain model among them), `tests/chain_tracker_arc_93.rs`; hermetic.
+A `docs/DIVERGENCES.md` row names the two types this crate's additions.
 
 **R5. The record.** A captain's dispatch records the lower rows per machine
 (`-f bench_baseline_record=true`), reviewed and committed alone. Risk 0.1.
@@ -187,6 +199,7 @@ Recommendation: (b), additive and opaque, so the toolbox's
 `src/storage/sqlx/proof_root_checks.rs:141` can share nodes across its own loop. Cost: (a) no
 gain outside `verify`; (b) and (c) one additive item, taken by the toolbox at
 its re-pin, invisible to the workers.
+Decided (2026-12-14, on #93): (a), crate-private; (b) stays additive later.
 
 **Q93.2 Fewer tracker calls than the reference in one `verify`.** (a) memoize
 `(height, root)` per call; (b) keep one call per proven transaction
@@ -204,6 +217,7 @@ required methods and two optional context members (`ChainTracker.ts:26-42`). Rec
 step when a consumer asks; never (c), which is the toolbox `RootCache`'s
 unlinked positive. Cost: (a) the toolbox wires its `find_header_for_height`
 into `insert`; (b) every implementer inherits a default; (c) no linkage evidence.
+Decided (2026-12-14, on #93): (a), the host alone, through `insert`.
 
 **Q93.4 Reorg semantics.** (a) the host must call `invalidate_from`; a window
 never fed an event serves a root until evicted; (b) also hold only headers at
@@ -211,6 +225,7 @@ least `k` below the fed tip. Reference default: none. The charter: a reorg
 rechecks every `mined(h')` at or above the fork height (`docs/charters/tracker.md`
 section 4). Recommendation: (a) with (b) at a caller-set `k` whose default is
 0, named in the door's brief like the work budget. Cost: a host with no event feed should not enable the window.
+Decided (2026-12-14, on #93): the host calls `invalidate_from`, a different header at a held height is refused, and `min_depth` is a required argument of `HeaderWindow::new` with no default.
 
 **Q93.5 The toolbox consumer.** The issue names "the toolbox's HeaderStore";
 none is on record. (a) the toolbox replaces `RootCache` with `HeaderWindow`;
@@ -220,6 +235,7 @@ Recommendation: (a), filed on the toolbox by its captain; R4 does not wait.
 **Q93.6 The capacity default and whether any tracker is windowed by default.**
 Recommendation: no default wrapping (behaviour unchanged for every dependent);
 capacity a required constructor argument, no constant of this crate's.
+Decided (2026-12-14, on #93): no tracker is windowed by default; `capacity` is required, with no constant of this crate's.
 
 ## 7. Stack alignment
 

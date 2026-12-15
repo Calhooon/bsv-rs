@@ -169,6 +169,7 @@ const ROWS: &[(&str, &str, usize, &str)] = &[
     ("src/error.rs", "limit: crate::script::ScriptResourceLimit,", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
     ("src/error.rs", "WalletReviewActions(Box<crate::wallet::ReviewActionsRefusal>),", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
     ("src/error.rs", "txid: Box<crate::transaction::Txid>,", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
+    ("src/error.rs", "HeaderRefused(crate::transaction::HeaderRefusal),", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
     ("src/error.rs", "cause: crate::script::NotJudgedCause,", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
     ("src/error/unresolved_payment.rs", "use crate::transaction::Txid;", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
     ("src/error/wallet_fault.rs", "pub txid: Option<crate::transaction::Txid>,", 1, "the one `Error` enum carries the typed payload of the module whose refusal it unifies, under that module's feature"),
