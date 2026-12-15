@@ -24,7 +24,7 @@ async fn the_parsers_read_or_skip_each_725_beef_as_the_reference_725() {
     .unwrap();
     let shapes = v["shapes"].as_array().unwrap();
     assert_eq!(shapes.len(), 5, "the vector's five BEEFs of three shapes");
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
     let mut differ = Vec::new();
     for case in shapes {
         let name = case["name"].as_str().unwrap();

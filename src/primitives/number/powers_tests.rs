@@ -298,13 +298,10 @@ fn refused_until_granted(
     op: impl Fn() -> Result<Int, std::collections::TryReserveError>,
 ) -> usize {
     for grants in 0..10_000 {
-        match with_engine_grants(grants, &op) {
-            Ok(got) => {
-                same(what, expected, &got);
-                assert!(grants > 0, "{what}: answered with no reservation");
-                return grants;
-            }
-            Err(_) => continue,
+        if let Ok(got) = with_engine_grants(grants, &op) {
+            same(what, expected, &got);
+            assert!(grants > 0, "{what}: answered with no reservation");
+            return grants;
         }
     }
     panic!("{what}: no answer in 10,000 grants");

@@ -35,8 +35,16 @@ fn charge(opcode: u8, operands: &[Vec<u8>]) -> u64 {
 #[test]
 fn a_zero_padded_divisor_that_takes_the_top_rung_is_charged_its_tables_514() {
     let shapes = [
-        (widest(65_536), padded(&[0xff; 32_768], 17), 1_179_852_u64),
-        (widest(131_072), padded(&[0xff; 65_536], 32_785), 2_752_716),
+        (
+            widest(65_536),
+            padded(&vec![0xff; 32_768], 17),
+            1_179_852_u64,
+        ),
+        (
+            widest(131_072),
+            padded(&vec![0xff; 65_536], 32_785),
+            2_752_716,
+        ),
     ];
     for (dividend, divisor, multiple) in shapes {
         let operands = [dividend, divisor];

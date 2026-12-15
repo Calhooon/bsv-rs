@@ -76,7 +76,7 @@ fn cases() -> Vec<(String, OutputListItem, bool)> {
 
 #[tokio::test]
 async fn an_uncompressed_published_key_is_skipped_by_the_certificate_parser_585() {
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
     for (label, output, verified) in cases() {
         let read = client.parse_output_to_certificate(&output).await.unwrap();
         assert_eq!(read.is_some(), verified, "{label}");
@@ -85,7 +85,7 @@ async fn an_uncompressed_published_key_is_skipped_by_the_certificate_parser_585(
 
 #[tokio::test]
 async fn an_uncompressed_published_key_is_skipped_by_the_verifiable_certificate_parser_585() {
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
     for (label, output, verified) in cases() {
         let read = client
             .parse_output_to_verifiable_certificate(&output)

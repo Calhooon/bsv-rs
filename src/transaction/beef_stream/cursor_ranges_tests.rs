@@ -174,11 +174,11 @@ fn a_cursor_whose_later_proven_position_is_not_later_or_names_no_bump_is_refused
         (other, 1),
     ];
     for (named, place) in changes {
-        let mut changed = cursor.clone();
-        changed.index.proven_again.remove(&(txid, 1));
-        changed.index.proven_again.insert((named, place));
+        let mut edited = cursor.clone();
+        edited.index.proven_again.remove(&(txid, 1));
+        edited.index.proven_again.insert((named, place));
         assert_eq!(
-            reread(&changed).unwrap_err(),
+            reread(&edited).unwrap_err(),
             not_a_cursor("a later proven position"),
             "{place}"
         );
@@ -439,12 +439,11 @@ fn a_resume_under_a_subject_from_a_cursor_whose_counters_stand_at_their_limit_ne
         let rest = &bytes[stepped.offset() as usize..];
         let mut resumed = StreamVerifier::resume(back, rest, &headers);
         loop {
-            match resumed.step_until(&mut || false).unwrap() {
-                Timed::Progress(Progress::Verdict(verdict)) => {
-                    assert!(verdict.is_valid(), "field {n}: {verdict:?}");
-                    break;
-                }
-                _ => continue,
+            if let Timed::Progress(Progress::Verdict(verdict)) =
+                resumed.step_until(&mut || false).unwrap()
+            {
+                assert!(verdict.is_valid(), "field {n}: {verdict:?}");
+                break;
             }
         }
         assert_eq!(resumed.cursor().index().model_work(), u64::MAX, "field {n}");

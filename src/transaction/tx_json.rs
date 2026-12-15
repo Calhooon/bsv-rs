@@ -362,7 +362,7 @@ mod tests {
             source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("00").unwrap()),
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         });
 
         tx.inputs_mut().push(TransactionInput {
@@ -376,7 +376,7 @@ mod tests {
             source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("5151").unwrap()),
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFE,
+            sequence: 0xFFFF_FFFE,
         });
 
         tx.outputs_mut().push(TransactionOutput::new(
@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(inputs.len(), 2);
         assert_eq!(inputs[0]["vout"], 0);
         assert_eq!(inputs[1]["vout"], 2);
-        assert_eq!(inputs[1]["sequence"], 0xFFFFFFFEu32);
+        assert_eq!(inputs[1]["sequence"], 0xFFFF_FFFE_u32);
 
         let outputs = parsed["outputs"].as_array().unwrap();
         assert_eq!(outputs.len(), 2);
@@ -456,7 +456,7 @@ mod tests {
             "3c8edde27cb9a9132c22038dac4391496be9db16fd21351565cc1006966fdad5"
         );
         assert_eq!(tx.inputs()[0].source_output_index, 0);
-        assert_eq!(tx.inputs()[0].sequence, 0xFFFFFFFF);
+        assert_eq!(tx.inputs()[0].sequence, 0xFFFF_FFFF);
         assert_eq!(tx.outputs()[0].satoshis, Some(1000));
     }
 
@@ -553,7 +553,7 @@ mod tests {
             "3c8edde27cb9a9132c22038dac4391496be9db16fd21351565cc1006966fdad5"
         );
         assert_eq!(inputs[0]["vout"], 0);
-        assert_eq!(inputs[0]["sequence"], 4294967295u64);
+        assert_eq!(inputs[0]["sequence"], 4_294_967_295_u64);
 
         assert_eq!(
             inputs[1]["txid"].as_str().unwrap(),

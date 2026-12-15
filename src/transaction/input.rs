@@ -399,7 +399,7 @@ mod tests {
 
         assert_eq!(input.source_txid, Some(txid));
         assert_eq!(input.source_output_index, 0);
-        assert_eq!(input.sequence, 0xFFFFFFFF);
+        assert_eq!(input.sequence, 0xFFFF_FFFF);
         assert!(input.unlocking_script.is_none());
     }
 

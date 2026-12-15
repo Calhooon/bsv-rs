@@ -51,10 +51,8 @@ fn same_result_refuses_every_differing_field() {
     }
     let mut other = base.clone();
     other.context = match base.context {
-        crate::script::evaluation_error::ExecutionContext::UnlockingScript => {
-            crate::script::evaluation_error::ExecutionContext::LockingScript
-        }
-        _ => crate::script::evaluation_error::ExecutionContext::UnlockingScript,
+        ExecutionContext::UnlockingScript => ExecutionContext::LockingScript,
+        ExecutionContext::LockingScript => ExecutionContext::UnlockingScript,
     };
     assert!(!same_result(&Err(base), &Err(other)), "context not seen");
     assert!(shown(&err("a")).contains("\"a\""));

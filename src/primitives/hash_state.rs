@@ -141,11 +141,11 @@ impl BuildHasher for SeededState {
 /// target ([`std::collections::hash_map::RandomState`]) for that state alone,
 /// not cached, so a later state asks the source again.
 fn process_seed() -> (u64, u64) {
+    static SEED: OnceLock<(u64, u64)> = OnceLock::new();
     #[cfg(test)]
     if let Some(host) = tests::model::host() {
         return seed_in(&host.seed, host.draw);
     }
-    static SEED: OnceLock<(u64, u64)> = OnceLock::new();
     seed_in(&SEED, draw_os)
 }
 

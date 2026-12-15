@@ -364,7 +364,7 @@ pub(super) mod iterative_equivalence_tests {
         beef.txs().iter().map(BeefTx::id).collect()
     }
 
-    fn sorted(v: Vec<Txid>) -> Vec<String> {
+    fn sorted(v: &[Txid]) -> Vec<String> {
         let mut v: Vec<String> = v.iter().map(Txid::to_string).collect();
         v.sort();
         v
@@ -399,7 +399,7 @@ pub(super) mod iterative_equivalence_tests {
                 "round {round}"
             );
             assert_eq!(a.txid_only, b.txid_only, "round {round}");
-            assert_eq!(sorted(a.valid), sorted(b.valid), "round {round}");
+            assert_eq!(sorted(&a.valid), sorted(&b.valid), "round {round}");
             assert_eq!(new.to_binary(), old.to_binary(), "round {round}: the bytes");
         }
     }

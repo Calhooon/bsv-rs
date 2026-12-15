@@ -197,8 +197,7 @@ mod tests {
         script.write_bin(&data);
         let bytes = script.to_binary();
         assert_eq!(bytes[0], OP_PUSHDATA2);
-        assert_eq!(bytes[1], (300 & 0xff) as u8);
-        assert_eq!(bytes[2], ((300 >> 8) & 0xff) as u8);
+        assert_eq!(bytes[1..3], 300_u16.to_le_bytes());
         assert_eq!(&bytes[3..], &data[..]);
     }
 

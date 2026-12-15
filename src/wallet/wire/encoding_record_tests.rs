@@ -223,7 +223,7 @@ mod tests {
             source_locking_script: Some(vec![0x76, 0xa9, 0x14]),
             unlocking_script: Some(vec![0x48, 0x30, 0x45]),
             input_description: "spending utxo".to_string(),
-            sequence_number: 0xfffffffe,
+            sequence_number: 0xffff_fffe,
         };
 
         let mut writer = WireWriter::new();
@@ -245,7 +245,7 @@ mod tests {
             source_locking_script: None,
             unlocking_script: None,
             input_description: String::new(),
-            sequence_number: 0xffffffff,
+            sequence_number: 0xffff_ffff,
         };
 
         let mut writer = WireWriter::new();
@@ -325,7 +325,7 @@ mod tests {
                 source_locking_script: Some(vec![0x76, 0xa9]),
                 unlocking_script: Some(vec![0x48, 0x30]),
                 input_description: "funding utxo".to_string(),
-                sequence_number: 0xffffffff,
+                sequence_number: 0xffff_ffff,
             }]),
             outputs: Some(vec![WalletActionOutput {
                 satoshis: 50_000,

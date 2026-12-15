@@ -96,7 +96,7 @@ fn the_batch_proof_merge_writes_the_bytes_the_per_path_fold_writes() {
 /// bytes whether the first path is a lone proof or a compound of several.
 #[test]
 fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
-    let mut rng = StdRng::seed_from_u64(0xC0FFEE);
+    let mut rng = StdRng::seed_from_u64(0x00C0_FFEE);
     for &n in &[8usize, 64, 128] {
         let levels = block_tree(&mut rng, n);
         let mut all: Vec<u64> = (0..n as u64).collect();

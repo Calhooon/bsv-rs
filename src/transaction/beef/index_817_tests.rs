@@ -173,6 +173,9 @@ fn append_and_replace_keep_the_index_the_rows_843b() {
 /// (`Beef.ts:690`); `swap_parse` of the same transaction moves neither.
 #[test]
 fn each_door_sets_the_marks_it_owes_843b() {
+    // An entry's door, and a BUMP's door or an entry's BUMP position.
+    type EntryDoor = fn(&mut Beef, &Transaction);
+    type BumpDoor = Box<dyn Fn(&mut Beef)>;
     let read = || {
         let (mut beef, [x, _, _]) = three();
         let bytes = beef.to_binary().unwrap();
@@ -188,7 +191,6 @@ fn each_door_sets_the_marks_it_owes_843b() {
     assert!(!beef.wire_order() && !beef.needs_sort(), "sorted");
 
     // The entries' doors: both marks.
-    type EntryDoor = fn(&mut Beef, &Transaction);
     let doors: [(&str, EntryDoor); 4] = [
         ("append", |b, _| {
             b.append_entry(entry(&tx("cc", 1)));
@@ -212,7 +214,6 @@ fn each_door_sets_the_marks_it_owes_843b() {
 
     // The BUMP's doors and an entry's BUMP position: the wire mark alone.
     let bump = crate::transaction::MerklePath::from_coinbase_txid(x.txid(), 7);
-    type BumpDoor = Box<dyn Fn(&mut Beef)>;
     let wire_only: [(&str, BumpDoor); 3] = [
         ("push_bump", {
             let bump = bump.clone();

@@ -37,7 +37,7 @@ fn reference_token() -> (LockingScript, PublicKey) {
 #[test]
 fn a_lock_after_revelation_is_refused_by_the_parsers_decode_site_744() {
     let (before, subject) = reference_token();
-    let client = IdentityClient::new(ProtoWallet::new(None), Default::default());
+    let client = IdentityClient::new(ProtoWallet::new(None), IdentityClientConfig::default());
 
     // The control: the reference's token, read at the site and authenticated.
     let read = decode_token(&before).expect("the reference's lock-before token is read");

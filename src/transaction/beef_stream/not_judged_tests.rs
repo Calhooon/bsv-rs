@@ -10,7 +10,7 @@ use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionO
 #[cfg(test)] // Keep the fixture visibly test-only to the lexical architecture guard.
 fn stop(chain: ChainParams, coin: u32, tip_height: u32) -> Stop {
     stop_with_evaluation(
-        Evaluation {
+        &Evaluation {
             chain: Some(chain),
             ..Evaluation::NONE
         },
@@ -20,7 +20,7 @@ fn stop(chain: ChainParams, coin: u32, tip_height: u32) -> Stop {
 }
 
 #[cfg(test)]
-fn stop_with_evaluation(evaluation: Evaluation, coin: u32, tip_height: u32) -> Stop {
+fn stop_with_evaluation(evaluation: &Evaluation, coin: u32, tip_height: u32) -> Stop {
     let mut parent = Transaction::new();
     let mut input = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::new());
@@ -51,7 +51,7 @@ fn stop_with_evaluation(evaluation: Evaluation, coin: u32, tip_height: u32) -> S
         let result = match element.unwrap() {
             Element::Bump(bump) => index.fold_bump_decoded(&bump, true),
             element => index
-                .fold_one(&element, 0, &mut || false, &evaluation, tip)
+                .fold_one(&element, 0, &mut || false, evaluation, tip)
                 .map(|_| ()),
         };
         if let Err(stop) = result {
@@ -116,7 +116,7 @@ fn a_zero_activation_returns_a_not_judged_spend_refusal_452() {
 fn work_exhaustion_returns_a_not_judged_spend_refusal_378() {
     assert_refusal(
         stop_with_evaluation(
-            Evaluation {
+            &Evaluation {
                 work: crate::transaction::WorkBudget::default().with_per_input(Some(0)),
                 ..Evaluation::NONE
             },

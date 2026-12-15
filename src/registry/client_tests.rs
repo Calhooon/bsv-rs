@@ -122,6 +122,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
     use crate::script::{LockingScript, UnlockingScript};
     use crate::transaction::{Beef, MerklePath, Transaction, TransactionInput, TransactionOutput};
     use crate::wallet::ProtoWallet;
+    const FAN: usize = 120;
 
     let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
     let operator_hex = operator.identity_key().to_hex();
@@ -138,8 +139,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
     // A hostile amplifying BEEF: a shared parent of 120 x 2 KiB outputs spent
     // by 120 inputs re-materializes ~29 MiB past the 16 MiB default, so a
     // linking parse refuses it; the subject carries the signed definition at
-    // output 0 (1 satoshi, the overlay admission value).
-    const FAN: usize = 120;
+    // output 0 (1 satoshi, the overlay admission value), `FAN` above.
     let filler = LockingScript::from_binary(&vec![0u8; 2 * 1024]).unwrap();
     let mut parent = Transaction::new();
     let mut funding = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
@@ -216,9 +216,6 @@ async fn read_definitions_reads_under_its_parse_budget_1390() {
     use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
     use crate::wallet::ProtoWallet;
 
-    let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
-    let operator_hex = operator.identity_key().to_hex();
-
     // An answer whose subject carries the signed basket definition at output 0
     // and `extra` further empty-script outputs: its per-element struct overhead
     // grows with the output count while a valid definition sits at the subject.
@@ -248,6 +245,9 @@ async fn read_definitions_reads_under_its_parse_budget_1390() {
         beef.merge_raw_tx(subject.to_binary(), None).unwrap();
         beef.to_binary().unwrap()
     }
+
+    let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
+    let operator_hex = operator.identity_key().to_hex();
 
     let item = |beef: Vec<u8>| OutputListItem {
         beef,

@@ -615,7 +615,8 @@ mod tests {
 
     #[test]
     fn test_varint_roundtrip() {
-        let test_values: Vec<i64> = vec![0, 1, 127, 128, 252, 253, 255, 256, 65535, 65536, 1000000];
+        let test_values: Vec<i64> =
+            vec![0, 1, 127, 128, 252, 253, 255, 256, 65535, 65536, 1_000_000];
 
         for value in test_values {
             let encoded = write_varint(value);

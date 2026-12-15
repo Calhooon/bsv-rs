@@ -387,7 +387,7 @@ mod tests {
         // With sequence number
         let spend = SignActionSpend {
             unlocking_script: vec![0x48, 0x30, 0x45, 0x02, 0x21],
-            sequence_number: Some(0xfffffffe),
+            sequence_number: Some(0xffff_fffe),
         };
 
         let mut writer = WireWriter::new();
@@ -418,7 +418,7 @@ mod tests {
             0,
             SignActionSpend {
                 unlocking_script: vec![0x01, 0x02, 0x03],
-                sequence_number: Some(0xffffffff),
+                sequence_number: Some(0xffff_ffff),
             },
         );
         spends.insert(

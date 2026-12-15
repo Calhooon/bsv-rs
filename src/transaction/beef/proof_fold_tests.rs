@@ -23,6 +23,7 @@ use super::proof_fold::one_pass_is_exact;
 use super::proof_fold_trim_tests::{refused_by_the_trim_check_alone, trim_alone};
 use super::Beef;
 use crate::primitives::{to_hex, SeededHashSet};
+use crate::script::LockingScript;
 use crate::transaction::merkle_path_walk::hash_pair;
 use crate::transaction::{
     MerkleHash, MerkleNode, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
@@ -39,7 +40,7 @@ pub(super) fn tx(tag: u8, n: u32) -> Transaction {
     });
     t.outputs_mut().push(TransactionOutput::new(
         1_000 + u64::from(n),
-        Default::default(),
+        LockingScript::default(),
     ));
     t
 }
@@ -52,7 +53,7 @@ pub(super) struct Block {
 
 impl Block {
     pub(super) fn new(height: u32, leaves: Vec<String>) -> Block {
-        let leaves: Vec<MerkleHash> = leaves.iter().map(|l| l.parse().unwrap()).collect();
+        let leaves: Vec<MerkleHash> = leaves.into_iter().map(|l| l.parse().unwrap()).collect();
         let mut levels = vec![leaves];
         while levels.last().unwrap().len() > 1 {
             let below = levels.last().unwrap().clone();
@@ -401,7 +402,7 @@ fn to_beef_writes_the_recursive_walks_bytes_on_generated_graphs() {
         }
         subject
             .outputs_mut()
-            .push(TransactionOutput::new(500, Default::default()));
+            .push(TransactionOutput::new(500, LockingScript::default()));
         for atomic in [false, true] {
             let new = if atomic {
                 subject.to_atomic_beef(true)
@@ -451,7 +452,7 @@ fn to_beef_keeps_apart_the_proofs_the_walk_keeps_apart() {
     }
     subject
         .outputs_mut()
-        .push(TransactionOutput::new(500, Default::default()));
+        .push(TransactionOutput::new(500, LockingScript::default()));
     let written = subject.to_beef(true).unwrap();
     assert_eq!(written, legacy_to_beef(&subject, true, false).unwrap());
     assert_eq!(written[4], 2, "two BUMPs, the count after the version word");
@@ -612,7 +613,7 @@ fn to_beef_keeps_a_path_that_is_not_whole_as_the_walk_keeps_it() {
     }
     subject
         .outputs_mut()
-        .push(TransactionOutput::new(500, Default::default()));
+        .push(TransactionOutput::new(500, LockingScript::default()));
     for atomic in [false, true] {
         let new = if atomic {
             subject.to_atomic_beef(true)
@@ -773,7 +774,7 @@ fn a_whole_path_whose_trim_drops_its_level_one_node_is_merged_as_the_loop_merges
         }
         subject
             .outputs_mut()
-            .push(TransactionOutput::new(500, Default::default()));
+            .push(TransactionOutput::new(500, LockingScript::default()));
         for atomic in [false, true] {
             let new = if atomic {
                 subject.to_atomic_beef(true)

@@ -36,14 +36,14 @@ mod tests {
     fn test_reader_u32_le() {
         let data = vec![0x01, 0x02, 0x03, 0x04];
         let mut reader = Reader::new(&data);
-        assert_eq!(reader.read_u32_le().unwrap(), 0x04030201);
+        assert_eq!(reader.read_u32_le().unwrap(), 0x0403_0201);
     }
 
     #[test]
     fn test_reader_u64_le() {
         let data = vec![0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
         let mut reader = Reader::new(&data);
-        assert_eq!(reader.read_u64_le().unwrap(), 0x0807060504030201);
+        assert_eq!(reader.read_u64_le().unwrap(), 0x0807_0605_0403_0201);
     }
 
     #[test]
@@ -132,7 +132,7 @@ mod tests {
 
         let data = vec![0xFE, 0xFF, 0xFF, 0xFF, 0xFF];
         let mut reader = Reader::new(&data);
-        assert_eq!(reader.read_var_int().unwrap(), 0xFFFFFFFF);
+        assert_eq!(reader.read_var_int().unwrap(), 0xFFFF_FFFF);
     }
 
     #[test]
@@ -140,7 +140,7 @@ mod tests {
         // Values > 0xFFFFFFFF use 0xFF prefix + 8 bytes
         let data = vec![0xFF, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
         let mut reader = Reader::new(&data);
-        assert_eq!(reader.read_var_int().unwrap(), 0x100000000);
+        assert_eq!(reader.read_var_int().unwrap(), 0x0001_0000_0000);
 
         let data = vec![0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
         let mut reader = Reader::new(&data);
@@ -189,14 +189,14 @@ mod tests {
     #[test]
     fn test_writer_u32_le() {
         let mut writer = Writer::new();
-        writer.write_u32_le(0x04030201);
+        writer.write_u32_le(0x0403_0201);
         assert_eq!(writer.into_bytes(), vec![0x01, 0x02, 0x03, 0x04]);
     }
 
     #[test]
     fn test_writer_u64_le() {
         let mut writer = Writer::new();
-        writer.write_u64_le(0x0807060504030201);
+        writer.write_u64_le(0x0807_0605_0403_0201);
         assert_eq!(
             writer.into_bytes(),
             vec![0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(writer.as_bytes(), &[0xFE, 0x00, 0x00, 0x01, 0x00]);
 
         let mut writer = Writer::new();
-        writer.write_var_int(0xFFFFFFFF);
+        writer.write_var_int(0xFFFF_FFFF);
         assert_eq!(writer.len(), 5);
         assert_eq!(writer.as_bytes(), &[0xFE, 0xFF, 0xFF, 0xFF, 0xFF]);
     }
@@ -271,7 +271,7 @@ mod tests {
     fn test_writer_varint_nine_bytes() {
         // Values > 0xFFFFFFFF use 0xFF prefix + 8 bytes
         let mut writer = Writer::new();
-        writer.write_var_int(0x100000000);
+        writer.write_var_int(0x0001_0000_0000);
         assert_eq!(writer.len(), 9);
         assert_eq!(
             writer.as_bytes(),
@@ -310,7 +310,7 @@ mod tests {
         writer
             .write_u8(0x01)
             .write_u16_le(0x0302)
-            .write_u32_le(0x07060504);
+            .write_u32_le(0x0706_0504);
         assert_eq!(
             writer.into_bytes(),
             vec![0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]
@@ -325,7 +325,7 @@ mod tests {
     fn test_reader_writer_roundtrip() {
         let mut writer = Writer::new();
         writer.write_u8(0x01);
-        writer.write_u32_le(0x12345678);
+        writer.write_u32_le(0x1234_5678);
         writer.write_var_int(0xFFFFF);
         writer.write_var_bytes(b"hello");
 
@@ -333,7 +333,7 @@ mod tests {
         let mut reader = Reader::new(&data);
 
         assert_eq!(reader.read_u8().unwrap(), 0x01);
-        assert_eq!(reader.read_u32_le().unwrap(), 0x12345678);
+        assert_eq!(reader.read_u32_le().unwrap(), 0x1234_5678);
         assert_eq!(reader.read_var_int().unwrap(), 0xFFFFF);
         assert_eq!(reader.read_var_bytes().unwrap(), b"hello");
         assert!(reader.is_empty());
@@ -358,10 +358,10 @@ mod tests {
 
         // 5-byte form (0xFE prefix)
         assert_varint_roundtrip(0x10000);
-        assert_varint_roundtrip(0xFFFFFFFF);
+        assert_varint_roundtrip(0xFFFF_FFFF);
 
         // 9-byte form (0xFF prefix)
-        assert_varint_roundtrip(0x100000000);
+        assert_varint_roundtrip(0x0001_0000_0000);
         assert_varint_roundtrip(u64::MAX);
     }
 
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(w.len(), 5);
 
         let mut w = Writer::new();
-        w.write_var_int(0x100000000);
+        w.write_var_int(0x0001_0000_0000);
         assert_eq!(w.len(), 9);
     }
 
@@ -602,10 +602,10 @@ mod tests {
     /// refusal; this holds every one of those sentences.
     #[test]
     fn a_refused_read_leaves_the_reader_where_its_errors_section_says() {
+        type Read = fn(&mut Reader<'_>) -> bool;
         // The fixed-width readers and `read_bytes`, one byte in: the position is unchanged
         // (not back at the start).
         let bytes = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
-        type Read = fn(&mut Reader<'_>) -> bool;
         let refusals: [(usize, Read); 9] = [
             (1, |r| r.read_u8().is_err()),
             (1, |r| r.read_i8().is_err()),

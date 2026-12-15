@@ -386,7 +386,7 @@ mod tests {
                     }
                 }
                 if kind == 5 {
-                    bytes.iter_mut().for_each(|b| *b = 0xff);
+                    bytes.fill(0xff);
                 }
                 // the first engine's reading and writing, with no `BigNumber` between
                 let first = big_of_script_bytes(&bytes);

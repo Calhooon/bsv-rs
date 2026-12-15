@@ -33,8 +33,8 @@ mod tests {
         assert_eq!(tx.inputs.len(), 1);
         assert_eq!(tx.outputs.len(), 1);
         assert_eq!(tx.locktime, 0);
-        assert_eq!(tx.inputs[0].output_index, 0xffffffff); // Coinbase marker
-        assert_eq!(tx.inputs[0].sequence, 0xffffffff);
+        assert_eq!(tx.inputs[0].output_index, 0xffff_ffff); // Coinbase marker
+        assert_eq!(tx.inputs[0].sequence, 0xffff_ffff);
     }
 
     #[test]
@@ -66,7 +66,7 @@ mod tests {
             txid: [1u8; 32],
             output_index: 0,
             script: vec![],
-            sequence: 0xffffffff,
+            sequence: 0xffff_ffff,
         }];
 
         // With ANYONECANPAY, should return zeros
@@ -84,7 +84,7 @@ mod tests {
             txid: [1u8; 32],
             output_index: 0,
             script: vec![],
-            sequence: 0xffffffff,
+            sequence: 0xffff_ffff,
         }];
 
         // ANYONECANPAY: zeros

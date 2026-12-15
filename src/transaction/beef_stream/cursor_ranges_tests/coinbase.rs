@@ -162,6 +162,7 @@ fn the_coinbase_check_reads_the_re_proven_set_once_1170() {
     // re-proven set, so the coinbase branch runs for every entry. The reads it
     // makes of that set are counted; on `n` and on `4n` they stay within a
     // constant times `n log n` (the constant cancels in the comparison below).
+    const SLACK: u64 = 2;
     fn valid_state(n: u64) -> BeefIndex {
         const BASE: u64 = 500_000;
         let mut idx = BeefIndex::structure_only();
@@ -202,7 +203,6 @@ fn the_coinbase_check_reads_the_re_proven_set_once_1170() {
     // `x * bit_length(x)`, a stand-in for `x log x`; the growth check is
     // constant-free: reads_big / f(big) <= SLACK * reads_n / f(n).
     let f = |x: u64| x * u64::from(u64::BITS - x.max(1).leading_zeros());
-    const SLACK: u64 = 2;
     assert!(
         reads_big * f(n) <= SLACK * reads_n * f(big),
         "coinbase reads exceeded a constant times n log n: n={n} reads={reads_n}, 4n={big} reads={reads_big}"

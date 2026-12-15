@@ -283,14 +283,14 @@ pub(super) mod tests {
                     .parse()
                     .unwrap(),
             ),
-            source_output_index: 0xFFFFFFFF,
+            source_output_index: 0xFFFF_FFFF,
             source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("03a75e0b").unwrap()),
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         });
         coinbase_tx.outputs_mut().push(TransactionOutput::new(
-            5000000000,
+            5_000_000_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
         assert!(coinbase_tx.is_coinbase());
@@ -308,11 +308,11 @@ pub(super) mod tests {
                     .parse()
                     .unwrap(),
             ),
-            source_output_index: 0xFFFFFFFF,
+            source_output_index: 0xFFFF_FFFF,
             source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         });
         two_input_tx.inputs_mut().push(TransactionInput {
             source_transaction: None,
@@ -321,7 +321,7 @@ pub(super) mod tests {
             source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
-            sequence: 0xFFFFFFFF,
+            sequence: 0xFFFF_FFFF,
         });
         assert!(!two_input_tx.is_coinbase());
     }

@@ -270,6 +270,9 @@ fn verify_counterparty_proof(
     verifier_key: PrivateKey,
     result: RevealCounterpartyKeyLinkageResult,
 ) {
+    use crate::primitives::bsv::schnorr::{Schnorr, SchnorrProof};
+    use crate::primitives::BigNumber;
+
     // Verifier decrypts and validates the Schnorr proof.
     let verifier_wallet = ProtoWallet::new(Some(verifier_key));
     let protocol = Protocol::new(
@@ -303,9 +306,6 @@ fn verify_counterparty_proof(
     // Parse the 98-byte proof: R (33) || S' (33) || z (32)
     let proof_bytes = &decrypted_proof.plaintext;
     assert_eq!(proof_bytes.len(), 98);
-
-    use crate::primitives::bsv::schnorr::{Schnorr, SchnorrProof};
-    use crate::primitives::BigNumber;
 
     let r = PublicKey::from_bytes(&proof_bytes[0..33]).unwrap();
     let s_prime = PublicKey::from_bytes(&proof_bytes[33..66]).unwrap();

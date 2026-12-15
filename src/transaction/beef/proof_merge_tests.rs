@@ -6,6 +6,7 @@
 //! the whole growing compound per proof.
 
 use crate::primitives::to_hex;
+use crate::script::LockingScript;
 use crate::transaction::merkle_path_walk::hash_pair;
 use crate::transaction::pairs_hashed;
 use crate::transaction::{
@@ -34,8 +35,10 @@ fn one_block_sweep(k: usize) -> Transaction {
                 source_output_index: i as u32,
                 ..Default::default()
             });
-            p.outputs_mut()
-                .push(TransactionOutput::new(1_000 + i as u64, Default::default()));
+            p.outputs_mut().push(TransactionOutput::new(
+                1_000 + i as u64,
+                LockingScript::default(),
+            ));
             p
         })
         .collect();
@@ -92,7 +95,7 @@ fn one_block_sweep(k: usize) -> Transaction {
     }
     spend
         .outputs_mut()
-        .push(TransactionOutput::new(500, Default::default()));
+        .push(TransactionOutput::new(500, LockingScript::default()));
     spend
 }
 
@@ -107,8 +110,10 @@ pub(crate) fn same_block_source_beefs(k: usize) -> Vec<Beef> {
                 source_output_index: i as u32,
                 ..Default::default()
             });
-            t.outputs_mut()
-                .push(TransactionOutput::new(2_000 + i as u64, Default::default()));
+            t.outputs_mut().push(TransactionOutput::new(
+                2_000 + i as u64,
+                LockingScript::default(),
+            ));
             t
         })
         .collect();
@@ -201,7 +206,7 @@ fn merge_beefs_writes_the_bytes_the_merge_beef_fold_writes() {
             });
             t.outputs_mut().push(TransactionOutput::new(
                 5_000 + u64::from(i),
-                Default::default(),
+                LockingScript::default(),
             ));
             let mut sib = [0u8; 32];
             sib[0] = 0xdd;
@@ -288,8 +293,10 @@ fn same_block_with_sibling_entries(k: usize) -> Vec<Beef> {
                 source_output_index: i as u32,
                 ..Default::default()
             });
-            t.outputs_mut()
-                .push(TransactionOutput::new(3_000 + i as u64, Default::default()));
+            t.outputs_mut().push(TransactionOutput::new(
+                3_000 + i as u64,
+                LockingScript::default(),
+            ));
             t
         })
         .collect();

@@ -15,6 +15,7 @@ use super::proof_fold::{block_groups, exact_but_for_the_trim_check, one_pass_is_
 use super::proof_fold_tests::{compare, index, tx, Block};
 use super::Beef;
 use crate::primitives::{to_hex, SeededHashSet};
+use crate::script::LockingScript;
 use crate::transaction::merkle_path_walk::PAIRS_HASHED;
 use crate::transaction::{
     MerkleHash, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
@@ -215,7 +216,7 @@ fn to_beef_keeps_a_path_whose_junk_pair_its_trim_drops_as_the_walk_keeps_it() {
     }
     subject
         .outputs_mut()
-        .push(TransactionOutput::new(500, Default::default()));
+        .push(TransactionOutput::new(500, LockingScript::default()));
     for atomic in [false, true] {
         let new = if atomic {
             subject.to_atomic_beef(true)

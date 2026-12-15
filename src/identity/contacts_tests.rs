@@ -93,7 +93,7 @@ const CHARLIE: &str = "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f11
 fn create_test_contact(key: &str, name: &str) -> Contact {
     Contact::new(name, key)
         .with_avatar_url("https://example.com/avatar.png")
-        .with_added_at(1700000000000)
+        .with_added_at(1_700_000_000_000)
 }
 
 #[tokio::test]
@@ -334,8 +334,8 @@ async fn test_add_contact_replaces_existing() {
     let contact2 = Contact::new("Alice V2", ALICE).with_notes("Updated");
     manager.add_contact(contact2).await.unwrap();
 
-    let contacts = manager.list_contacts().await.unwrap();
-    assert_eq!(contacts.len(), 1);
+    let listed = manager.list_contacts().await.unwrap();
+    assert_eq!(listed.len(), 1);
 
     let retrieved = manager.get_contact(ALICE).await.unwrap().unwrap();
     assert_eq!(retrieved.name, "Alice V2");

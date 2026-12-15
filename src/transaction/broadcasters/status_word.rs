@@ -133,6 +133,7 @@ pub(crate) fn teranode_status_fields(body: &str) -> TeranodeStatusFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn a_status_is_kept_as_the_reference_keeps_a_safe_integer() {
@@ -175,7 +176,10 @@ mod tests {
         for body in ["", "OK", "[]", "null", "\"SEEN_ON_NETWORK\"", "{}"] {
             assert_eq!(teranode_status_fields(body), (None, None, None), "{body:?}");
         }
-        let many: String = (0..32).map(|i| format!(",\"m{i}\":0")).collect();
+        let many = (0..32).fold(String::new(), |mut out, i| {
+            let _ = write!(out, ",\"m{i}\":0");
+            out
+        });
         let over = format!("{{\"txStatus\":\"MINED\"{many}}}");
         assert_eq!(teranode_status_fields(&over), (None, None, None));
         let at = format!(

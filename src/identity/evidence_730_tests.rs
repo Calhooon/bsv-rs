@@ -50,8 +50,8 @@ fn each_730_shape_is_judged_as_the_reference_parse_evidence_judges_it_730() {
     assert_eq!(shapes.len(), 12);
     for case in shapes {
         let name = case["name"].as_str().unwrap();
-        let size = case["size"].as_u64().map(|n| n as usize);
-        let built = build::build(name, size);
+        let stated_size = case["size"].as_u64().map(|n| n as usize);
+        let built = build::build(name, stated_size);
         assert_eq!(
             (built.beef.len() as u64, to_hex(&sha256(&built.beef))),
             (
@@ -169,7 +169,7 @@ fn admit_skips_invalid_evidence_and_refuses_a_limit_in_the_reference_words_730()
         assert_eq!(
             admit(
                 &output,
-                &Default::default(),
+                &HintContradictions::default(),
                 &crate::transaction::BeefParseBudget::unbounded()
             )
             .map(|t| t.map(|t| t.id())),

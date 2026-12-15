@@ -68,7 +68,7 @@ fn test_varint_encode() {
     assert_eq!(varint_encode(253), vec![0xfd, 253, 0]);
     assert_eq!(varint_encode(0x1234), vec![0xfd, 0x34, 0x12]);
     assert_eq!(
-        varint_encode(0x12345678),
+        varint_encode(0x1234_5678),
         vec![0xfe, 0x78, 0x56, 0x34, 0x12]
     );
 }

@@ -454,13 +454,13 @@ fn no_generated_proof_needs_more_than_the_stated_ceiling_1293() {
     let mut most = 0u64;
     for h in 1..=DEEPEST {
         let full = 1u128 << h;
-        let least = (full >> 1) + 1;
-        let drawn_n = if least < full {
-            draw.within(least, full)
+        let fewest = (full >> 1) + 1;
+        let drawn_n = if fewest < full {
+            draw.within(fewest, full)
         } else {
             full
         };
-        for n in [least.max(2), full, drawn_n] {
+        for n in [fewest.max(2), full, drawn_n] {
             let last = u64::try_from(n - 1).unwrap();
             let drawn = u64::try_from(draw.within(0, n)).unwrap();
             let mut positions = vec![0, 1, last, last / 2, drawn];
