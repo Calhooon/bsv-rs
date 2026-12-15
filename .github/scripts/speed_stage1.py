@@ -198,6 +198,19 @@ leaves such a binary unread is not shown here. The setting acts on the link alon
 the same object files and places them. The cell records the setting (a cell that names none was
 linked unchanged), `compare` refuses cells of two settings, naming them, and prints which layout
 was counted beside its heading.
+
+An engine behind its flag (#1519; `docs/SPEED-LOOP.md`, "The large sizes of an engine behind its
+flag"). `benches --base-features <f>,<f> --head-features <f>,<f>` names the
+features each side is built with beside `FEATURES` (`side_features`: each a feature of B's
+manifest, else refused; none named, `FEATURES` alone, the build of every run before them), and
+prints them as `features_base` and `features_head`; `--narrow true`, the narrowing the run uses
+(the workflow's `NARROWED`: never when the benches are named by hand), with any other feature is
+refused, as `affected` reads the build with `FEATURES` alone. `measure --features` builds with
+the side's set and records it in the cell. `compare` refuses cells of one side built with two
+sets and an A' built with other features than A's; a run whose A and B were built with
+different features compares two builds of the code, not a change, so `stage1.json` names it
+`record_only` with the verdict `record`, `compare` and `verdict` print `RECORD ONLY` with both
+sets, and `verdict` exits 1 on it, as on a refusal: such a run records rows and judges no entry.
 """
 
 from __future__ import annotations
@@ -235,8 +248,13 @@ EXCLUDED = {
     "wallet_http": "needs the `http` feature and times a loopback socket, outside the comparison",
 }
 
-# The features the bench tool measures with (`tools/bench-compare`).
+# The features the bench tool measures with (`tools/bench-compare`), and every side's build
+# with no other feature named for it (`side_features`).
 FEATURES = "wallet"
+
+# The line `verdict` and `compare` print for a run whose sides were built with different
+# features: a record of rows, which judges no entry (#1519).
+RECORD_ONLY = "RECORD ONLY: A is built with the features `{base}` and B with `{head}`, so this run records rows and judges no entry"
 
 # The two words `affected` prints beside a list of targets, which `benches --only` reads too.
 EVERY_TARGET = "every target"
@@ -405,6 +423,23 @@ def selected_benches(manifest: str, only: str | None) -> tuple[list[str], list[s
     return [n for n in chosen if n in named], [n for n in chosen if n not in named]
 
 
+def side_features(extra: str | None, manifest: str) -> str:
+    """The features one side is built with: `FEATURES`, then the features the dispatch names for
+    that side (separated by commas, semicolons or spaces), each once, in the order named; with
+    none named, `FEATURES` alone, the build of every run before #1519. A name that is no feature
+    of the manifest's `[features]` table is refused (`ValueError`), naming it."""
+    try:
+        table = tomllib.loads(manifest).get("features", {})
+    except tomllib.TOMLDecodeError as fault:
+        raise ValueError(f"the manifest's `[features]` cannot be read: {fault}") from fault
+    base = [name for name in FEATURES.split(",") if name]
+    named = [name for name in re.split(r"[,;\s]+", extra or "") if name]
+    unknown = [name for name in dict.fromkeys(named) if name not in table]
+    if unknown:
+        raise ValueError(", ".join(f"`{name}`" for name in unknown) + " names no feature of the manifest")
+    return ",".join(dict.fromkeys(base + named))
+
+
 def cmd_benches(args: argparse.Namespace) -> int:
     manifest = (Path(args.tree) / "Cargo.toml").read_text(encoding="utf-8")
     try:
@@ -412,10 +447,24 @@ def cmd_benches(args: argparse.Namespace) -> int:
     except ValueError as refusal:
         print(f"::error::the benches input is refused: {refusal}", file=sys.stderr)
         return 1
+    features = {}
+    for side in ("base", "head"):
+        try:
+            features[side] = side_features(getattr(args, f"{side}_features"), manifest)
+        except ValueError as refusal:
+            print(f"::error::the {side}_features input is refused: {refusal}", file=sys.stderr)
+            return 1
+    # the narrowing reads which files the build with `FEATURES` compiles, so it cannot place a
+    # change for a build with other features
+    if args.narrow == "true" and set(features.values()) != {FEATURES}:
+        print("::error::narrow reads the build with the features `" + FEATURES + "` alone: name the benches of a run with other features", file=sys.stderr)
+        return 1
     print("matrix=" + json.dumps({"bench": benches}, separators=(",", ":")))
     print("benches=" + json.dumps(benches, separators=(",", ":")))
     print("not_run=" + json.dumps(not_run, separators=(",", ":")))
     print(f"count={len(benches)}")
+    print(f"features_base={features['base']}")
+    print(f"features_head={features['head']}")
     return 0
 
 
@@ -1155,11 +1204,12 @@ def layouts_named(settings: list[str]) -> str:
     return ", ".join(f"{s} ({LINK_LAYOUTS[s][1]})" if s in LINK_LAYOUTS else s for s in settings)
 
 
-def build(tree: Path, bench: str, units: int | None = None, layout: str = UNNAMED_LINK_LAYOUT) -> Path:
-    """Build one bench of the tree and give its executable, with the bench profile's codegen
-    units set to `units` when given and linked by the layout `layout` (`LINK_LAYOUTS`)."""
+def build(tree: Path, bench: str, units: int | None = None, layout: str = UNNAMED_LINK_LAYOUT, features: str = FEATURES) -> Path:
+    """Build one bench of the tree with `features` and give its executable, with the bench
+    profile's codegen units set to `units` when given and linked by the layout `layout`
+    (`LINK_LAYOUTS`)."""
     out = subprocess.run(
-        ["cargo", "bench", "--no-run", "--features", FEATURES, "--bench", bench, "--message-format=json-render-diagnostics"],
+        ["cargo", "bench", "--no-run", "--features", features, "--bench", bench, "--message-format=json-render-diagnostics"],
         cwd=tree,
         env=build_env(dict(os.environ), units, layout),
         check=True,
@@ -1508,6 +1558,7 @@ def cmd_measure(args: argparse.Namespace) -> int:
     cell: dict[str, Any] = {"bench": args.bench, "side": args.side, "sha": args.sha, "repeats": args.repeats}
     cell["codegen_units"] = units
     cell["link_layout"] = args.link_layout
+    cell["features"] = args.features
     cell["rustc"] = version(["rustc", "--version"])
     cell["valgrind"] = version(["valgrind", "--version"])
     manifest = (tree / "Cargo.toml").read_text(encoding="utf-8")
@@ -1520,7 +1571,7 @@ def cmd_measure(args: argparse.Namespace) -> int:
     if args.bench not in bench_names(manifest):
         cell["absent"] = True
     else:
-        exe = build(tree, args.bench, units, args.link_layout)
+        exe = build(tree, args.bench, units, args.link_layout, args.features)
         ids = listed(
             subprocess.run([str(exe), "--bench", "--list"], cwd=tree, check=True, stdout=subprocess.PIPE, text=True).stdout
         )
@@ -1587,6 +1638,8 @@ def compare(
     read_in: dict[str, set[str]] = {}
     sides: dict[str, dict[str, dict[str, list[int]]]] = {side: {} for side in SIDES}
     tools: dict[str, set[str]] = {"rustc": set(), "valgrind": set(), "recipe": set(), "codegen_units": set(), "link_layout": set()}
+    # the features each side was built with, a cell of a script before #1519 built with `FEATURES`
+    features: dict[str, set[str]] = {side: set() for side in SIDES}
     for bench in benches:
         if all(len([c for c in cells if c["bench"] == bench and c["side"] == side]) == 1 for side in SIDES):
             whole.add(bench)
@@ -1601,6 +1654,7 @@ def compare(
                 refused.append(f"{bench} on {side}: read at {cell.get('sha')}, not {expected}")
             for key in tools:
                 tools[key].add(str(cell.get(key, UNNAMED_LINK_LAYOUT if key == "link_layout" else None)))
+            features[side].add(str(cell.get("features", FEATURES)))
             for row, counts in cell["rows"].items():
                 read_in.setdefault(row, set()).add(bench)
                 if row in sides[side]:
@@ -1615,6 +1669,11 @@ def compare(
             refused.append(f"the cells were linked under more than one link layout: {layouts_named(sorted(seen))}")
         elif len(seen) > 1:
             refused.append(f"the cells were read with more than one {key}: {sorted(seen)}")
+    for side in SIDES:
+        if len(features[side]) > 1:
+            refused.append(f"the cells of {side} were built with more than one feature set: {sorted(features[side])}")
+    if features["base"] != features["again"]:
+        refused.append(f"A' was built with the features {sorted(features['again'])}, not A's {sorted(features['base'])}")
 
     read = set().union(*(set(sides[side]) for side in SIDES))
     rows: dict[str, Any] = {}
@@ -1653,6 +1712,10 @@ def compare(
         "recipe": sorted(tools["recipe"]),
         "codegen_units": sorted(tools["codegen_units"]),
         "link_layout": sorted(tools["link_layout"]),
+        "features": {side: sorted(features[side]) for side in SIDES},
+        # a run whose A and B were built with different features compares two builds, not a
+        # change: its rows are a record and its verdict is no entry's
+        "record_only": features["base"] != features["head"],
         "benches": benches,
         "not_run": list(not_run or []),
         "excluded": EXCLUDED,
@@ -1667,7 +1730,7 @@ def compare(
         "claimed_not_read": [row for row in claimed if row not in read],
         "setup_counted": [row for row in rows if row in with_setup],
         "refused": refused,
-        "verdict": "refused" if refused else "read",
+        "verdict": "refused" if refused else "record" if features["base"] != features["head"] else "read",
         "rows": rows,
     }
 
@@ -1709,6 +1772,9 @@ def verdict_lines(result: dict[str, Any]) -> list[str]:
             lines.append(f"NOT EXACT {row}: its counts are not exact on this run, so it is read neither way")
     if not result.get("benches"):
         lines.append(NO_TARGET_COUNTED)
+    if result.get("verdict") == "record":
+        features = result.get("features", {})
+        lines.append(RECORD_ONLY.format(base="; ".join(features.get("base", [])), head="; ".join(features.get("head", []))))
     for reason in result.get("refused", []):
         lines.append(f"REFUSED {reason}")
     return lines
@@ -1718,7 +1784,8 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     result = json.loads(Path(args.result).read_text(encoding="utf-8"))
     for line in verdict_lines(result):
         print(line)
-    return 1 if result.get("refused") else 0
+    # a refused record holds no verdict, and a record of two builds' rows judges no entry
+    return 1 if result.get("refused") or result.get("verdict") == "record" else 0
 
 
 def build_heading(result: dict[str, Any]) -> str:
@@ -1813,6 +1880,9 @@ def main(argv: list[str] | None = None) -> int:
     benches = sub.add_parser("benches")
     benches.add_argument("--tree", default=str(ROOT))
     benches.add_argument("--only", default="", help="the bench targets to count, separated by semicolons; empty, every one")
+    benches.add_argument("--base-features", default="", help="the features A and A' are built with beside FEATURES (the workflow's input `base_features`)")
+    benches.add_argument("--head-features", default="", help="the features B is built with beside FEATURES (the workflow's input `head_features`)")
+    benches.add_argument("--narrow", default="false", choices=("true", "false"), help="whether the run uses the narrowing (the workflow's `NARROWED`: the input `narrow` with no benches named), which other features refuse")
     benches.set_defaults(func=cmd_benches)
 
     measure = sub.add_parser("measure")
@@ -1821,6 +1891,7 @@ def main(argv: list[str] | None = None) -> int:
     measure.add_argument("--side", required=True, choices=SIDES)
     measure.add_argument("--sha", required=True)
     measure.add_argument("--repeats", type=int, default=2)
+    measure.add_argument("--features", default=FEATURES, help="the features the bench is built with, the plan's `features_base` or `features_head`; FEATURES by default")
     measure.add_argument("--codegen-units", default=DEFAULT_CODEGEN_UNITS, help="the bench profile's codegen units for the build, 1 by default; empty, as the manifest sets them (the workflow's `manifest`)")
     measure.add_argument("--link-layout", default=DEFAULT_LINK_LAYOUT, choices=tuple(LINK_LAYOUTS), help="how the counted bench build is linked, the same on every side: system-linker (the default) or unchanged, the build's own layout (the workflow's input `link_layout`)")
     measure.add_argument("--diagnose", default="false", choices=("true", "false"), help="print the diagnostic of the bench's opening row once, on a row that counts (the workflow's input `diagnose`)")

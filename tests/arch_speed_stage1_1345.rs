@@ -12,7 +12,8 @@
 //!   else, and the counts hand `measure` an empty setting for the word; the input `diagnose`,
 //!   off by default, reaches `measure` through the same line, and so does the input
 //!   `link_layout`, a choice of the script's two link layouts whose default links by the system's
-//!   linker;
+//!   linker; the inputs `base_features` and `head_features` (#1519) reach the plan's script, which
+//!   checks them, and each side's set reaches that side's `measure` line;
 //! - its permissions: none at the workflow's level, and in each job `contents: read` alone; no
 //!   line reads a secret and no job dispatches a workflow;
 //! - its counts: the job `counts` installs valgrind and runs `speed_stage1.py measure` on three
@@ -79,6 +80,11 @@ const DECIDING: &[(&str, &str)] = &[
     ("counts", "--codegen-units \"$units\""),
     ("counts", "--diagnose \"$DIAGNOSE\""),
     ("counts", "--link-layout \"$LINK_LAYOUT\""),
+    (
+        "plan",
+        "--base-features=\"$BASE_FEATURES\" --head-features=\"$HEAD_FEATURES\" --narrow=\"$NARROWED\"",
+    ),
+    ("counts", "--features \"$FEATURES\""),
     ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
     ("stage1", "--not-run \"$NOT_RUN\""),
@@ -94,6 +100,34 @@ const RECIPE: [&str; 4] = [
     "SIDES = (\"base\", \"head\", \"again\")",
     "a[0] != again[0]",
 ];
+
+/// Every input of the dispatch this test reads: a rule above or below holds each.
+const INPUTS: [&str; 10] = [
+    "base",
+    "head",
+    "rows",
+    "benches",
+    "narrow",
+    "codegen_units",
+    "diagnose",
+    "link_layout",
+    "base_features",
+    "head_features",
+];
+
+/// The inputs the workflow declares: the keys at six spaces under `    inputs:`, in its order.
+fn declared_inputs(text: &str) -> Vec<String> {
+    text.split_once("\n    inputs:\n")
+        .map(|(_, rest)| {
+            rest.lines()
+                .take_while(|line| line.is_empty() || line.starts_with("      "))
+                .filter(|line| !line.starts_with("       "))
+                .filter_map(|line| line.trim().strip_suffix(':'))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// The keys under a job's `permissions:` (at six spaces), as `name: value`.
 fn permissions(lines: &[&str]) -> Option<Vec<String>> {
@@ -133,17 +167,21 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
             ));
         }
     }
-    for input in [
-        "rows",
-        "benches",
-        "narrow",
-        "codegen_units",
-        "diagnose",
-        "link_layout",
-    ] {
-        if !text.contains(&format!("      {input}:\n")) {
+    // every input the workflow declares, read from its own text, is one this test reads, so an
+    // input added unread is refused
+    let declared = declared_inputs(text);
+    for input in INPUTS {
+        if !declared.iter().any(|name| name == input) {
             errors.push(format!("{FILE}: no input `{input}`"));
         }
+    }
+    for name in declared
+        .iter()
+        .filter(|name| !INPUTS.contains(&name.as_str()))
+    {
+        errors.push(format!(
+            "{FILE}: the input `{name}` is read by no rule of this test"
+        ));
     }
     // the counts build under one codegen unit unless a dispatch asks for another number, so a
     // pull request's counts and a release's are read from the same build
@@ -333,6 +371,24 @@ fn a_trigger_or_an_input_changed_is_refused_1345() {
     refused(
         &planted(|t| t.replacen("      narrow:\n", "      reach:\n", 1)),
         "no input `narrow`",
+    );
+    refused(
+        &planted(|t| t.replacen("      base_features:\n", "      a_features:\n", 1)),
+        "no input `base_features`",
+    );
+    refused(
+        &planted(|t| t.replacen("      head_features:\n", "      b_features:\n", 1)),
+        "no input `head_features`",
+    );
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "      base_features:\n",
+                "      extra_features:\n        description: planted\n        required: false\n        default: ''\n      base_features:\n",
+                1,
+            )
+        }),
+        "the input `extra_features` is read by no rule of this test",
     );
     refused(
         &planted(|t| t.replacen("      codegen_units:\n", "      units:\n", 1)),

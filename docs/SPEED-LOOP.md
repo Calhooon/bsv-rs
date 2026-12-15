@@ -410,11 +410,46 @@ change to `BigNumber`'s files, [benches/README.md](../benches/README.md),
 "Which benches reach which modules"): the product, the square of two equal operands
 (`OP_DUP OP_MUL`'s shape) and the quotient at 4 KiB and 64 KiB, one each side
 of the transform multiply's crossover as the large form's design reads it
-(`docs/a8/design-514-large-form.md`, section 3.6), and at 1 MiB. The counts build with fixed features, so they read an engine behind a
-feature only once it is the default, and until then a change wholly in code
-that feature gates is narrowed to no target; until then these rows are read with
-`--measure --extra-features <feature>` on the quiet host, a confirmation and
-never a gate.
+(`docs/a8/design-514-large-form.md`, section 3.6), and at 1 MiB. A run with
+no feature input builds with the script's fixed features, so it reads an
+engine behind a feature only once it is the default, and a change wholly in
+code that feature gates is narrowed to no target; an engine behind its flag is
+recorded on these rows by the run of the next section, and judged on them at
+the switch of the default.
+
+## The large sizes of an engine behind its flag
+
+The counts read a number engine on the rows above: `numbers` and `numbers_mib`,
+up to 1 MiB, the largest size a count holds in a job's time
+(`docs/a8/design-514-large-form.md`, section 3.6). `numbers_large` stays out
+of every hosted run: its rows take about 145 seconds a pass natively
+(`benches/baseline.json`), against about 3 seconds for the six rows at 1 MiB
+that alone took a hosted side 21 to 33 minutes, and a 16 MiB product passes
+the 30 minutes a row's run under one tool may take.
+
+An engine behind a feature is read with two inputs of `speed-stage1.yml`,
+`base_features` and `head_features`: the features A (and A', its second count)
+and B are built with beside the script's own (`wallet`), each side its own,
+both empty by default, which is the build of every run before them. One
+commit given to both sides, A with no feature and B with the engine's, counts
+the engine as shipped against the engine behind its flag on the same tree:
+
+`gh workflow run speed-stage1.yml --ref main -f base=<commit> -f head=<commit> -f benches='numbers; numbers_mib' -f head_features=a8-numbers`
+
+The plan refuses a feature the manifest does not declare, and a narrowing it
+would use with any feature named, as the narrowing reads which files the build
+with `wallet` alone compiles; a run whose benches are named by hand uses no
+narrowing, so `narrow` is then no refusal. A run whose two sides are built with different features
+compares two builds, not a change: `stage1.json` names it `record_only`, with
+the verdict `record` and each side's features; the summary and `verdict` print
+`RECORD ONLY` with both sets, and `verdict` exits 1 on it as on a refusal. Its
+rows are a record and decide no entry: no `KEEP`, `REVERT` or `DECLINE` cites
+such a run. Its rows are written as figures measured beside the open entry
+they bear on, in that entry's own file under `docs/speed-loop.d/` under its
+heading `## Measured beside the entry` (the number engine's:
+`docs/speed-loop.d/2026-12-03-514-number-share.md`). A run with the same
+features on both sides (an engine's change behind its flag, A and B both
+built with the flag) is read by the rule above like any other.
 
 `beef_payment` (#1183; [benches/README.md](../benches/README.md), "The
 payment rows") reads two payment shapes through the streaming reader as a
