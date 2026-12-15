@@ -146,11 +146,10 @@ async fn every_by_key_question_is_admitted_by_the_reference_allowlist_754() {
         .is_empty());
     asked.extend(record.lock().unwrap().clone());
     let (door, record) = client("census-resolve");
-    assert!(door
-        .resolve_by_identity_key(KEY, false)
-        .await
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        door.resolve_by_identity_key(KEY, false).await.unwrap(),
+        [] as [bsv_rs::DisplayableIdentity; 0]
+    );
     asked.extend(record.lock().unwrap().clone());
     let (door, record) = client("census-query");
     let mut query = IdentityQuery::by_identity_key(KEY);

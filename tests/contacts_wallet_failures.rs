@@ -930,7 +930,7 @@ async fn a_failed_forced_refresh_over_a_loaded_empty_cache_leaves_it_to_list_aga
     assert!(read.is_empty());
     let after: Vec<String> = wallet.calls()[before..]
         .iter()
-        .map(|c| c.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     assert_eq!(
         after,
@@ -1178,7 +1178,7 @@ async fn clear_cache_leaves_the_next_plain_read_to_list_again_904() {
     assert_eq!(read.len(), 1, "the read after clear_cache");
     let after: Vec<String> = wallet.calls()[before..]
         .iter()
-        .map(|c| c.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     assert_eq!(
         after[0], "list_outputs",

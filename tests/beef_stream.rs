@@ -902,7 +902,11 @@ fn the_brc62_example_is_cut_as_the_lean_cuts_it_and_is_accepted() {
             _ => None,
         })
         .collect();
-    let memory_txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+    let memory_txids: Vec<String> = beef
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     assert_eq!(stream_txids, memory_txids);
     assert!(beef.verify_valid(false).valid);
 
@@ -998,7 +1002,7 @@ fn the_example_reads_the_same_in_chunks_of_every_size_and_resumes_at_every_k() {
             while let Step::Element(e) = decoder.next(&mut input).unwrap() {
                 got.push(e);
             }
-            assert!(input.is_empty());
+            assert_eq!(input, [] as [u8; 0]);
         }
         decoder.finish().unwrap();
         assert_eq!(got, whole, "chunks of {size}");
@@ -2070,7 +2074,7 @@ async fn the_asynchronous_reader_refuses_a_transaction_with_no_output() {
 // ---------------------------------------------------------------------------
 
 /// A transaction of `inputs` (each spending `(source, vout)` with an empty
-/// unlocking script) and `outputs` locked by OP_TRUE.
+/// unlocking script) and `outputs` locked by `OP_TRUE`.
 fn linked(inputs: &[(&Transaction, u32)], outputs: &[u64]) -> Transaction {
     let mut tx = Transaction::new();
     for (source, vout) in inputs {
@@ -2172,7 +2176,7 @@ fn mining_invalid(bytes: &[u8], headers: &HashMap<u64, Hash32>, at: u64, name: &
     for answer in [scripts(bytes, headers), structure(bytes, headers)] {
         match answer {
             Verdict::Invalid { offset, kind, .. } => {
-                assert_eq!((offset, format!("{kind:?}")), (at, name.into()))
+                assert_eq!((offset, format!("{kind:?}")), (at, name.into()));
             }
             other => panic!("expected {name} at {at}, got {other:?}"),
         }

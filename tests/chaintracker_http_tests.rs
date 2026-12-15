@@ -1,4 +1,4 @@
-//! HTTP integration tests for ChainTracker implementations.
+//! HTTP integration tests for `ChainTracker` implementations.
 //!
 //! These tests use `wiremock` to spin up a local mock HTTP server and verify that
 //! the WhatsOnChain chain tracker sends the correct requests and handles various
@@ -28,7 +28,7 @@ async fn test_woc_tracker_valid_root_success() {
     let mock_server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path(format!("/block/{}/header", TEST_HEIGHT)))
+        .and(path(format!("/block/{TEST_HEIGHT}/header")))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "hash": "00000000000000000000abc123",
             "height": TEST_HEIGHT,
@@ -45,7 +45,7 @@ async fn test_woc_tracker_valid_root_success() {
         .is_valid_root_for_height(TEST_MERKLE_ROOT, TEST_HEIGHT)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     assert!(result.unwrap(), "Expected root to be valid");
 }
 
@@ -54,7 +54,7 @@ async fn test_woc_tracker_invalid_root() {
     let mock_server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path(format!("/block/{}/header", TEST_HEIGHT)))
+        .and(path(format!("/block/{TEST_HEIGHT}/header")))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "merkleroot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         })))
@@ -67,7 +67,7 @@ async fn test_woc_tracker_invalid_root() {
         .is_valid_root_for_height(TEST_MERKLE_ROOT, TEST_HEIGHT)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     assert!(!result.unwrap(), "Expected root to be invalid (mismatch)");
 }
 
@@ -79,7 +79,7 @@ async fn test_woc_tracker_case_insensitive_root() {
     let uppercase_root = TEST_MERKLE_ROOT.to_uppercase();
 
     Mock::given(method("GET"))
-        .and(path(format!("/block/{}/header", TEST_HEIGHT)))
+        .and(path(format!("/block/{TEST_HEIGHT}/header")))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "merkleroot": uppercase_root
         })))
@@ -92,7 +92,7 @@ async fn test_woc_tracker_case_insensitive_root() {
         .is_valid_root_for_height(TEST_MERKLE_ROOT, TEST_HEIGHT)
         .await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     assert!(
         result.unwrap(),
         "Expected case-insensitive comparison to match"
@@ -115,12 +115,11 @@ async fn test_woc_tracker_block_not_found() {
         .is_valid_root_for_height(TEST_MERKLE_ROOT, 999_999_999)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     assert!(
         matches!(err, ChainTrackerError::BlockNotFound(999_999_999)),
-        "Expected BlockNotFound, got: {:?}",
-        err
+        "Expected BlockNotFound, got: {err:?}"
     );
 }
 
@@ -129,7 +128,7 @@ async fn test_woc_tracker_server_error() {
     let mock_server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path(format!("/block/{}/header", TEST_HEIGHT)))
+        .and(path(format!("/block/{TEST_HEIGHT}/header")))
         .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
         .expect(1)
         .mount(&mock_server)
@@ -140,17 +139,15 @@ async fn test_woc_tracker_server_error() {
         .is_valid_root_for_height(TEST_MERKLE_ROOT, TEST_HEIGHT)
         .await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     assert!(
         matches!(err, ChainTrackerError::InvalidResponse(_)),
-        "Expected InvalidResponse, got: {:?}",
-        err
+        "Expected InvalidResponse, got: {err:?}"
     );
     assert!(
         err.to_string().contains("500"),
-        "Expected error to contain status code 500, got: {}",
-        err
+        "Expected error to contain status code 500, got: {err}"
     );
 }
 
@@ -159,7 +156,7 @@ async fn test_woc_tracker_malformed_json() {
     let mock_server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path(format!("/block/{}/header", TEST_HEIGHT)))
+        .and(path(format!("/block/{TEST_HEIGHT}/header")))
         .respond_with(ResponseTemplate::new(200).set_body_string("this is not json at all"))
         .expect(1)
         .mount(&mock_server)
@@ -172,14 +169,12 @@ async fn test_woc_tracker_malformed_json() {
 
     assert!(
         result.is_err(),
-        "Expected error on malformed JSON, got: {:?}",
-        result
+        "Expected error on malformed JSON, got: {result:?}"
     );
     let err = result.unwrap_err();
     assert!(
         matches!(err, ChainTrackerError::InvalidResponse(_)),
-        "Expected InvalidResponse, got: {:?}",
-        err
+        "Expected InvalidResponse, got: {err:?}"
     );
 }
 
@@ -206,7 +201,7 @@ async fn test_woc_tracker_current_height_success() {
     let tracker = WhatsOnChainTracker::with_base_url(&mock_server.uri(), WocNetwork::Mainnet);
     let result = tracker.current_height().await;
 
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
     assert_eq!(result.unwrap(), 800_000);
 }
 
@@ -224,7 +219,7 @@ async fn test_woc_tracker_current_height_server_error() {
     let tracker = WhatsOnChainTracker::with_base_url(&mock_server.uri(), WocNetwork::Mainnet);
     let result = tracker.current_height().await;
 
-    assert!(result.is_err(), "Expected error, got: {:?}", result);
+    assert!(result.is_err(), "Expected error, got: {result:?}");
     let err = result.unwrap_err();
     // A bare 503 is a transport fault, not the provider's answer (#87)
     assert!(
@@ -236,8 +231,7 @@ async fn test_woc_tracker_current_height_server_error() {
                 ..
             }
         ),
-        "Expected TransportFault, got: {:?}",
-        err
+        "Expected TransportFault, got: {err:?}"
     );
 }
 
@@ -257,8 +251,7 @@ async fn test_woc_tracker_current_height_malformed_json() {
 
     assert!(
         result.is_err(),
-        "Expected error on malformed JSON, got: {:?}",
-        result
+        "Expected error on malformed JSON, got: {result:?}"
     );
 }
 
@@ -274,7 +267,7 @@ async fn test_woc_tracker_testnet_uses_correct_path() {
     // because with_base_url overrides the entire base URL.
     // The tracker appends /block/{height}/header to whatever base URL is configured.
     Mock::given(method("GET"))
-        .and(path(format!("/block/{}/header", TEST_HEIGHT)))
+        .and(path(format!("/block/{TEST_HEIGHT}/header")))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "merkleroot": TEST_MERKLE_ROOT
         })))
@@ -288,5 +281,5 @@ async fn test_woc_tracker_testnet_uses_correct_path() {
     let result = tracker
         .is_valid_root_for_height(TEST_MERKLE_ROOT, TEST_HEIGHT)
         .await;
-    assert!(result.is_ok(), "Expected success, got: {:?}", result);
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
 }

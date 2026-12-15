@@ -228,7 +228,7 @@ fn sites(tokens: &[Token<'_>]) -> Vec<Site> {
                     k += 1;
                 }
             }
-            if !tokens.get(k).is_some_and(|t| t.text == "(") {
+            if tokens.get(k).is_none_or(|t| t.text != "(") {
                 continue;
             }
             k = after(tokens, k);
@@ -415,7 +415,10 @@ fn a_site_without_a_row_and_a_row_naming_nothing_are_each_refused_843dall() {
     };
     let rows: &[(&str, &str, &str)] = &[("src/a.rs", "WORDS", "closed")];
     // A row for each site: nothing refused.
-    assert!(refusals(&[("src/a.rs".to_string(), site("WORDS"))], rows).is_empty());
+    assert_eq!(
+        refusals(&[("src/a.rs".to_string(), site("WORDS"))], rows),
+        [] as [std::string::String; 0]
+    );
     // A site with no row, named by file, line and name.
     let errors = refusals(
         &[

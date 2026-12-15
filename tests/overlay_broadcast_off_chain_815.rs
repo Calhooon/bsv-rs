@@ -253,7 +253,7 @@ async fn an_unwritable_beef_is_described_by_the_references_sentence_and_its_caus
     let mut tx = with_off_chain(json!([1, 2, 3]));
     tx.outputs_mut()[0].satoshis = Some(1 << 53);
     let cause = tx.to_beef(true).unwrap_err().to_string();
-    assert!(!cause.is_empty());
+    assert_ne!(cause, "");
     let failure = b.broadcast_tx(&tx).await.unwrap_err();
     assert_eq!(failure.code, "ERR_BEEF_SERIALIZATION");
     assert_eq!(failure.description, format!("{BEEF_SENTENCE}: {cause}"));

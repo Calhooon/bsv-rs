@@ -16,7 +16,7 @@
 //! tokens with its verdict.
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 in process; no network, no port. The tests
+//! a `ProtoWallet` of the scalar 9 in process; no network, no port. The tests
 //! name no new member of `Contact`, so they compile on the base and fail there.
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing

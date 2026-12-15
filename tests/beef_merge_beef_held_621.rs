@@ -105,7 +105,7 @@ fn apply(v: &Value, beef: &mut Beef, steps: &Value) {
                 let c = tx(v, "c").id();
                 let t = tx(v, "t");
                 beef.edit_tx(c.parse().unwrap(), |c| {
-                    c.inputs_mut()[0].source_transaction = Some(Box::new(t))
+                    c.inputs_mut()[0].source_transaction = Some(Box::new(t));
                 })
                 .unwrap();
             }
@@ -141,7 +141,11 @@ fn assert_merged_as_recorded(name: &str) {
     let c = case(&v, name);
     let mut source = Beef::new();
     apply(&v, &mut source, &c["source"]);
-    let held: Vec<String> = source.txs().iter().map(|t| t.id()).collect();
+    let held: Vec<String> = source
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     let read_back = Beef::from_hex(c["source_beef"].as_str().unwrap()).unwrap();
     for (how, source) in [("as built", &source), ("read back", &read_back)] {
         let mut target = Beef::new();
@@ -198,7 +202,11 @@ fn assert_merged_as_recorded(name: &str) {
             assert_eq!(linked, recorded, "{name} ({how}): C's source links");
         }
     }
-    let after: Vec<String> = source.txs().iter().map(|t| t.id()).collect();
+    let after: Vec<String> = source
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     assert_eq!(
         after, held,
         "{name}: merge_beef left the source's order as held"

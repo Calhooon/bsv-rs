@@ -1,12 +1,12 @@
-//! Comprehensive wire protocol roundtrip tests for ALL WalletInterface methods.
+//! Comprehensive wire protocol roundtrip tests for ALL `WalletInterface` methods.
 //!
 //! This file tests the binary wire protocol serialization/deserialization for every
-//! WalletInterface method (28 total). It uses a loopback wire pattern that connects
-//! a WalletWireTransceiver (client) to a WalletWireProcessor (server) via an in-memory
+//! `WalletInterface` method (28 total). It uses a loopback wire pattern that connects
+//! a `WalletWireTransceiver` (client) to a `WalletWireProcessor` (server) via an in-memory
 //! transport, verifying that args serialize correctly and responses deserialize correctly.
 //!
 //! Additionally, it tests low-level WireReader/WireWriter roundtrips for all complex
-//! wallet types (WalletAction, WalletOutput, WalletCertificate, IdentityCertificate, etc.).
+//! wallet types (`WalletAction`, `WalletOutput`, `WalletCertificate`, `IdentityCertificate`, etc.).
 //!
 //! # Test Categories
 //!
@@ -40,7 +40,7 @@ use std::sync::Arc;
 // Loopback Wire Transport
 // ============================================================================
 
-/// A wire transport that loops messages through a WalletWireProcessor.
+/// A wire transport that loops messages through a `WalletWireProcessor`.
 /// This simulates a full client-server roundtrip in memory.
 struct LoopbackWire {
     processor: Arc<WalletWireProcessor<ProtoWallet>>,
@@ -53,7 +53,7 @@ impl WalletWire for LoopbackWire {
     }
 }
 
-/// Creates a loopback transceiver with a fresh ProtoWallet.
+/// Creates a loopback transceiver with a fresh `ProtoWallet`.
 fn create_loopback() -> WalletWireTransceiver<LoopbackWire> {
     let wallet = ProtoWallet::new(Some(PrivateKey::random()));
     let processor = Arc::new(WalletWireProcessor::new(wallet));
@@ -61,7 +61,7 @@ fn create_loopback() -> WalletWireTransceiver<LoopbackWire> {
     WalletWireTransceiver::new(wire)
 }
 
-/// Creates a loopback transceiver with two ProtoWallets for two-party operations.
+/// Creates a loopback transceiver with two `ProtoWallets` for two-party operations.
 fn create_two_party_loopback() -> (
     WalletWireTransceiver<LoopbackWire>,
     ProtoWallet,
@@ -103,7 +103,7 @@ fn sample_outpoint_string() -> String {
     format!("{}.0", bsv_rs::primitives::to_hex(&txid))
 }
 
-/// Helper to create a sample WalletCertificate.
+/// Helper to create a sample `WalletCertificate`.
 fn sample_wallet_certificate() -> WalletCertificate {
     // certificate_type and serial_number must be valid base64 encoding of 32 bytes
     use bsv_rs::primitives::to_base64;
@@ -130,7 +130,7 @@ fn sample_wallet_certificate() -> WalletCertificate {
 mod get_public_key_tests {
     use super::*;
 
-    /// Tests getPublicKey with identity_key=true (returns root public key).
+    /// Tests getPublicKey with `identity_key=true` (returns root public key).
     #[tokio::test]
     async fn test_roundtrip_get_public_key_identity() {
         let transceiver = create_loopback();
@@ -154,7 +154,7 @@ mod get_public_key_tests {
         assert!(result.public_key.starts_with("02") || result.public_key.starts_with("03"));
     }
 
-    /// Tests getPublicKey with derived key using protocol, key_id, and counterparty.
+    /// Tests getPublicKey with derived key using protocol, `key_id`, and counterparty.
     #[tokio::test]
     async fn test_roundtrip_get_public_key_derived() {
         let transceiver = create_loopback();
@@ -451,13 +451,12 @@ mod hmac_tests {
                 "expected valid=false or error for tampered HMAC"
             ),
             Err(e) => {
-                let err_msg = format!("{}", e);
+                let err_msg = format!("{e}");
                 assert!(
                     err_msg.contains("HMAC")
                         || err_msg.contains("hmac")
                         || err_msg.contains("wallet error"),
-                    "expected HMAC-related error, got: {}",
-                    err_msg
+                    "expected HMAC-related error, got: {err_msg}"
                 );
             }
         }
@@ -491,7 +490,7 @@ mod signature_tests {
         // A DER signature: it parses, re-encodes to the same bytes and is 8 to
         // 72 bytes long (`r` and `s` are 1 to 33 bytes each); a fixed lower
         // bound fails on a key whose `r` or `s` has leading zero bytes (#16).
-        assert!(!sig_result.signature.is_empty());
+        assert_ne!(sig_result.signature, [] as [u8; 0]);
         let parsed = bsv_rs::primitives::Signature::from_der(&sig_result.signature)
             .expect("a DER signature");
         assert_eq!(parsed.to_der(), sig_result.signature);
@@ -517,7 +516,7 @@ mod signature_tests {
         assert!(verify_result.valid);
     }
 
-    /// Tests createSignature with hash_to_directly_sign.
+    /// Tests createSignature with `hash_to_directly_sign`.
     #[tokio::test]
     async fn test_roundtrip_signature_with_direct_hash() {
         let transceiver = create_loopback();
@@ -538,7 +537,7 @@ mod signature_tests {
             .await
             .unwrap();
 
-        assert!(!sig_result.signature.is_empty());
+        assert_ne!(sig_result.signature, [] as [u8; 0]);
 
         let verify_result = transceiver
             .verify_signature(
@@ -803,7 +802,7 @@ mod reference_request_frames {
                 )
             );
         }
-        assert!(last_request(&client).is_empty());
+        assert_eq!(last_request(&client), [] as [u8; 0]);
     }
 }
 
@@ -835,8 +834,8 @@ mod permission_field_tests {
     }
 
     /// #193: each of the seven calls crosses the wire with the privileged
-    /// pair and seekPermission present and absent, and the ProtoWallet,
-    /// which reads neither (as the reference's ProtoWallet does not), answers
+    /// pair and seekPermission present and absent, and the `ProtoWallet`,
+    /// which reads neither (as the reference's `ProtoWallet` does not), answers
     /// both alike: a field the processor misread would shift every byte after
     /// it, as the privileged flag once became the plaintext's length.
     #[tokio::test]
@@ -1024,8 +1023,8 @@ mod key_linkage_tests {
         assert_eq!(verifier_bytes, verifier_key.to_compressed());
         assert_eq!(counterparty_bytes, bob.identity_key().to_compressed());
         // Revelation time should be a non-empty ISO timestamp
-        assert!(!revelation_time.is_empty());
-        assert!(!linkage.is_empty());
+        assert_ne!(revelation_time, "");
+        assert_ne!(linkage, [] as [u8; 0]);
     }
 
     /// The reason's length is an `i8`, -1 absent or 0 to 127; another negative
@@ -1095,7 +1094,7 @@ mod key_linkage_tests {
 
         assert_eq!(verifier, verifier_key.to_compressed());
         assert_eq!(counterparty, bob_pub.to_compressed());
-        assert!(!linkage.is_empty());
+        assert_ne!(linkage, [] as [u8; 0]);
         assert_eq!(protocol.security_level, SecurityLevel::App);
         assert_eq!(protocol.protocol_name, "linkage test app");
         assert_eq!(key_id, "link-key-1");
@@ -1111,7 +1110,7 @@ mod key_linkage_tests {
 mod status_tests {
     use super::*;
 
-    /// Tests isAuthenticated roundtrip (ProtoWallet always returns true).
+    /// Tests isAuthenticated roundtrip (`ProtoWallet` always returns true).
     #[tokio::test]
     async fn test_roundtrip_is_authenticated() {
         let transceiver = create_loopback();
@@ -1119,7 +1118,7 @@ mod status_tests {
         assert!(result);
     }
 
-    /// Tests waitForAuthentication roundtrip (ProtoWallet returns immediately).
+    /// Tests waitForAuthentication roundtrip (`ProtoWallet` returns immediately).
     #[tokio::test]
     async fn test_roundtrip_wait_for_authentication() {
         let transceiver = create_loopback();
@@ -1130,7 +1129,7 @@ mod status_tests {
         assert!(result);
     }
 
-    /// Tests getHeight roundtrip: ProtoWallet answers 0, a height the
+    /// Tests getHeight roundtrip: `ProtoWallet` answers 0, a height the
     /// reference's result check refuses (`WalletResultValidation.ts:2293-2295`,
     /// bsv-rs#216), so the client reads the processor's refusal.
     #[tokio::test]
@@ -1146,7 +1145,7 @@ mod status_tests {
         );
     }
 
-    /// Tests getNetwork roundtrip (the wallet's answer, ProtoWallet's mainnet; #222).
+    /// Tests getNetwork roundtrip (the wallet's answer, `ProtoWallet`'s mainnet; #222).
     #[tokio::test]
     async fn test_roundtrip_get_network_mainnet() {
         let transceiver = create_loopback();
@@ -1186,7 +1185,7 @@ mod status_tests {
         assert_eq!(result, expected);
     }
 
-    /// Tests getHeaderForHeight roundtrip. ProtoWallet doesn't support this,
+    /// Tests getHeaderForHeight roundtrip. `ProtoWallet` doesn't support this,
     /// so we expect an error, but it verifies request serialization works.
     #[tokio::test]
     async fn test_roundtrip_get_header_for_height_error() {
@@ -1198,8 +1197,7 @@ mod status_tests {
         // ProtoWallet doesn't support get_header_for_height, so we expect an error
         assert!(
             matches!(result, Err(Error::WalletError(_))),
-            "expected WalletError, got {:?}",
-            result
+            "expected WalletError, got {result:?}"
         );
     }
 }
@@ -1529,7 +1527,7 @@ mod output_tests {
         assert!(matches!(result, Err(Error::WalletError(_))));
     }
 
-    /// Tests listOutputs with EntireTransactions include mode.
+    /// Tests listOutputs with `EntireTransactions` include mode.
     #[tokio::test]
     async fn test_roundtrip_list_outputs_entire_transactions() {
         let transceiver = create_loopback();
@@ -1829,7 +1827,7 @@ mod discovery_tests {
 mod complex_type_roundtrips {
     use super::*;
 
-    /// Tests WalletCertificate write/read roundtrip.
+    /// Tests `WalletCertificate` write/read roundtrip.
     #[test]
     fn test_wallet_certificate_roundtrip() {
         let cert = sample_wallet_certificate();
@@ -1850,7 +1848,7 @@ mod complex_type_roundtrips {
         assert!(reader.is_empty());
     }
 
-    /// Tests optional WalletCertificate roundtrip (Some).
+    /// Tests optional `WalletCertificate` roundtrip (Some).
     #[test]
     fn test_optional_wallet_certificate_some_roundtrip() {
         let cert = sample_wallet_certificate();
@@ -1867,7 +1865,7 @@ mod complex_type_roundtrips {
         assert_eq!(read_cert.certificate_type, cert.certificate_type);
     }
 
-    /// Tests optional WalletCertificate roundtrip (None).
+    /// Tests optional `WalletCertificate` roundtrip (None).
     #[test]
     fn test_optional_wallet_certificate_none_roundtrip() {
         let mut writer = WireWriter::new();
@@ -1878,7 +1876,7 @@ mod complex_type_roundtrips {
         assert!(read_cert.is_none());
     }
 
-    /// Tests IdentityCertifier write/read roundtrip.
+    /// Tests `IdentityCertifier` write/read roundtrip.
     #[test]
     fn test_identity_certifier_roundtrip() {
         let certifier = IdentityCertifier {
@@ -1903,7 +1901,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.trust, certifier.trust);
     }
 
-    /// Tests the optional IdentityCertifier read of a minimal entry: the
+    /// Tests the optional `IdentityCertifier` read of a minimal entry: the
     /// reference's layout has no present flag, an empty iconUrl or description
     /// is length 0 and reads as `""`, as the transceiver reads it (#184).
     #[test]
@@ -1925,7 +1923,7 @@ mod complex_type_roundtrips {
         assert_eq!(reader.remaining(), 0);
     }
 
-    /// Tests WalletPayment write/read roundtrip.
+    /// Tests `WalletPayment` write/read roundtrip.
     #[test]
     fn test_wallet_payment_roundtrip() {
         let payment = WalletPayment {
@@ -1945,7 +1943,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.sender_identity_key, payment.sender_identity_key);
     }
 
-    /// Tests optional WalletPayment roundtrip (None).
+    /// Tests optional `WalletPayment` roundtrip (None).
     #[test]
     fn test_optional_wallet_payment_none_roundtrip() {
         let mut writer = WireWriter::new();
@@ -1956,7 +1954,7 @@ mod complex_type_roundtrips {
         assert!(read.is_none());
     }
 
-    /// Tests BasketInsertion write/read roundtrip with all fields.
+    /// Tests `BasketInsertion` write/read roundtrip with all fields.
     #[test]
     fn test_basket_insertion_roundtrip() {
         let insertion = BasketInsertion {
@@ -1976,7 +1974,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.tags, insertion.tags);
     }
 
-    /// Tests BasketInsertion with None optional fields.
+    /// Tests `BasketInsertion` with None optional fields.
     #[test]
     fn test_basket_insertion_minimal_roundtrip() {
         let insertion = BasketInsertion {
@@ -1997,7 +1995,7 @@ mod complex_type_roundtrips {
         assert!(read.tags.is_none());
     }
 
-    /// Tests InternalizeOutput write/read roundtrip.
+    /// Tests `InternalizeOutput` write/read roundtrip.
     #[test]
     fn test_internalize_output_roundtrip() {
         let output = InternalizeOutput {
@@ -2023,7 +2021,7 @@ mod complex_type_roundtrips {
         assert!(read.insertion_remittance.is_none());
     }
 
-    /// Tests WalletActionInput write/read roundtrip.
+    /// Tests `WalletActionInput` write/read roundtrip.
     #[test]
     fn test_wallet_action_input_roundtrip() {
         let input = WalletActionInput {
@@ -2050,7 +2048,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.sequence_number, 0xFFFFFFFE);
     }
 
-    /// Tests WalletActionInput with None optional fields.
+    /// Tests `WalletActionInput` with None optional fields.
     #[test]
     fn test_wallet_action_input_minimal_roundtrip() {
         let input = WalletActionInput {
@@ -2076,7 +2074,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.sequence_number, 0xFFFFFFFF);
     }
 
-    /// Tests WalletActionOutput write/read roundtrip.
+    /// Tests `WalletActionOutput` write/read roundtrip.
     #[test]
     fn test_wallet_action_output_roundtrip() {
         let output = WalletActionOutput {
@@ -2106,7 +2104,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.basket, "change");
     }
 
-    /// Tests WalletAction write/read roundtrip with all fields populated.
+    /// Tests `WalletAction` write/read roundtrip with all fields populated.
     #[test]
     fn test_wallet_action_full_roundtrip() {
         let action = WalletAction {
@@ -2161,7 +2159,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.outputs.as_ref().unwrap().len(), 1);
     }
 
-    /// Tests WalletAction with None inputs/outputs/labels.
+    /// Tests `WalletAction` with None inputs/outputs/labels.
     #[test]
     fn test_wallet_action_minimal_roundtrip() {
         let action = WalletAction {
@@ -2194,7 +2192,7 @@ mod complex_type_roundtrips {
         assert!(read.outputs.is_none());
     }
 
-    /// Tests WalletAction with all status variants.
+    /// Tests `WalletAction` with all status variants.
     #[test]
     fn test_wallet_action_all_statuses() {
         let statuses = [
@@ -2227,11 +2225,11 @@ mod complex_type_roundtrips {
 
             let mut reader = WireReader::new(writer.as_bytes());
             let read = reader.read_wallet_action().unwrap();
-            assert_eq!(read.status, status, "status mismatch for {:?}", status);
+            assert_eq!(read.status, status, "status mismatch for {status:?}");
         }
     }
 
-    /// Tests WalletOutput write/read roundtrip with all fields.
+    /// Tests `WalletOutput` write/read roundtrip with all fields.
     #[test]
     fn test_wallet_output_full_roundtrip() {
         let output = WalletOutput {
@@ -2260,7 +2258,7 @@ mod complex_type_roundtrips {
         assert_eq!(read.labels, output.labels);
     }
 
-    /// Tests WalletOutput with None optional fields.
+    /// Tests `WalletOutput` with None optional fields.
     #[test]
     fn test_wallet_output_minimal_roundtrip() {
         let output = WalletOutput {
@@ -2288,7 +2286,7 @@ mod complex_type_roundtrips {
         assert!(read.labels.is_none());
     }
 
-    /// Tests SendWithResult roundtrip.
+    /// Tests `SendWithResult` roundtrip.
     #[test]
     fn test_send_with_result_roundtrip() {
         let results = vec![
@@ -2320,7 +2318,7 @@ mod complex_type_roundtrips {
         assert_eq!(read[2].status, SendWithResultStatus::Failed);
     }
 
-    /// Tests SendWithResult array None roundtrip.
+    /// Tests `SendWithResult` array None roundtrip.
     #[test]
     fn test_send_with_result_array_none_roundtrip() {
         let mut writer = WireWriter::new();
@@ -2331,7 +2329,7 @@ mod complex_type_roundtrips {
         assert!(read.is_none());
     }
 
-    /// Tests SignActionSpend map roundtrip.
+    /// Tests `SignActionSpend` map roundtrip.
     #[test]
     fn test_sign_action_spends_roundtrip() {
         let mut spends = std::collections::HashMap::new();
@@ -2405,7 +2403,7 @@ mod complex_type_roundtrips {
         writer.write_optional_string_array(None);
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_string_array().unwrap();
-        assert!(read.is_empty());
+        assert_eq!(read, [] as [std::string::String; 0]);
     }
 
     /// Tests optional protocol ID roundtrip.
@@ -2430,7 +2428,7 @@ mod complex_type_roundtrips {
         assert!(read.is_none());
     }
 
-    /// Tests all SecurityLevel variants through protocol roundtrip.
+    /// Tests all `SecurityLevel` variants through protocol roundtrip.
     #[test]
     fn test_all_security_levels_roundtrip() {
         let levels = [
@@ -2447,8 +2445,7 @@ mod complex_type_roundtrips {
             let read = reader.read_protocol_id().unwrap();
             assert_eq!(
                 read.security_level, level,
-                "security level mismatch for {:?}",
-                level
+                "security level mismatch for {level:?}"
             );
         }
     }
@@ -2462,7 +2459,7 @@ mod complex_type_roundtrips {
             writer.write_optional_query_mode(mode);
             let mut reader = WireReader::new(writer.as_bytes());
             let read = reader.read_optional_query_mode().unwrap();
-            assert_eq!(read, mode, "query mode mismatch for {:?}", mode);
+            assert_eq!(read, mode, "query mode mismatch for {mode:?}");
         }
     }
 
@@ -2474,7 +2471,7 @@ mod complex_type_roundtrips {
             "Привет мир".to_string(),   // Russian
             "日本語テスト".to_string(), // Japanese
             "🎉🚀💰".to_string(),       // Emoji
-            "".to_string(),             // Empty
+            String::new(),              // Empty
         ];
 
         for s in &strings {
@@ -2540,9 +2537,9 @@ mod complex_type_roundtrips {
 mod response_roundtrips {
     use super::*;
 
-    /// Tests CreateActionResult response wire format roundtrip.
-    /// This verifies the complex response with optional txid, tx, no_send_change,
-    /// send_with_results, and signable_transaction.
+    /// Tests `CreateActionResult` response wire format roundtrip.
+    /// This verifies the complex response with optional txid, tx, `no_send_change`,
+    /// `send_with_results`, and `signable_transaction`.
     #[test]
     fn test_create_action_result_wire_roundtrip() {
         // Simulate processor serializing a CreateActionResult
@@ -2611,7 +2608,7 @@ mod response_roundtrips {
         assert!(reader.is_empty());
     }
 
-    /// Tests SignActionResult response wire format roundtrip.
+    /// Tests `SignActionResult` response wire format roundtrip.
     #[test]
     fn test_sign_action_result_wire_roundtrip() {
         let mut writer = WireWriter::new();
@@ -2650,7 +2647,7 @@ mod response_roundtrips {
         assert_eq!(swr[1].status, SendWithResultStatus::Failed);
     }
 
-    /// Tests ListActionsResult response wire format roundtrip.
+    /// Tests `ListActionsResult` response wire format roundtrip.
     #[test]
     fn test_list_actions_result_wire_roundtrip() {
         let mut writer = WireWriter::new();
@@ -2701,7 +2698,7 @@ mod response_roundtrips {
         assert!(read2.is_outgoing);
     }
 
-    /// Tests ListOutputsResult response wire format roundtrip.
+    /// Tests `ListOutputsResult` response wire format roundtrip.
     #[test]
     fn test_list_outputs_result_wire_roundtrip() {
         let mut writer = WireWriter::new();
@@ -2758,7 +2755,7 @@ mod call_code_tests {
             let call = WalletCall::try_from(code).unwrap();
             assert_eq!(call.as_u8(), code);
             // Verify method name is non-empty
-            assert!(!call.method_name().is_empty());
+            assert_ne!(call.method_name(), "");
         }
     }
 
@@ -3035,10 +3032,10 @@ mod index_bounds_tests {
     /// writer's 9-byte varint for `u32::MAX + 1`, leaving every other byte.
     fn widen_index_past_u32(frame: &[u8], at: usize) -> Vec<u8> {
         let mut max = WireWriter::new();
-        max.write_var_int(u32::MAX as u64);
+        max.write_var_int(u64::from(u32::MAX));
         assert_eq!(&frame[at..at + 5], max.as_bytes());
         let mut over = WireWriter::new();
-        over.write_var_int(u32::MAX as u64 + 1);
+        over.write_var_int(u64::from(u32::MAX) + 1);
         let mut out = frame[..at].to_vec();
         out.extend_from_slice(over.as_bytes());
         out.extend_from_slice(&frame[at + 5..]);
@@ -3049,8 +3046,7 @@ mod index_bounds_tests {
         assert_eq!(
             err,
             Error::WalletError(format!(
-                "Invalid {}: expected an integer from 0 to 4294967295, received 4294967296",
-                field
+                "Invalid {field}: expected an integer from 0 to 4294967295, received 4294967296"
             ))
         );
     }

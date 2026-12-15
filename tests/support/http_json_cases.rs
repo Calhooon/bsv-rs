@@ -82,11 +82,10 @@ pub(crate) async fn invoke(wallet: &HttpWalletJson, c: &Case) -> Result<(), Erro
         "relinquishCertificate" => call!(relinquish_certificate),
         "discoverByIdentityKey" => call!(discover_by_identity_key),
         "discoverByAttributes" => {
-            let args = c
-                .args_text
-                .as_ref()
-                .map(|text| serde_json::from_str(text).unwrap())
-                .unwrap_or_else(|| FixtureJson::from_fixture(c.args.clone()));
+            let args = c.args_text.as_ref().map_or_else(
+                || FixtureJson::from_fixture(c.args.clone()),
+                |text| serde_json::from_str(text).unwrap(),
+            );
             wallet.discover_by_attributes(args, None).await.map(|_| ())
         }
         "getPublicKey" => call!(get_public_key),

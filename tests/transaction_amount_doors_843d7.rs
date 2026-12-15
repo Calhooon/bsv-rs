@@ -357,7 +357,7 @@ fn place_unnamed(tx: &mut Transaction, at: usize, position: &str, value: u64) {
                 .as_mut()
                 .unwrap()
                 .outputs_mut()[0]
-                .satoshis = Some(value)
+                .satoshis = Some(value);
         }
     }
 }
@@ -1016,7 +1016,7 @@ struct Plan {
 
 impl Plan {
     fn random(rng: &mut Rng, outputs: usize, link: impl Fn(&mut Rng) -> bool) -> Self {
-        let inputs = (0..1 + rng.below(3))
+        let inputs = (0..=rng.below(3))
             .map(|_| PlanInput {
                 txid: rng.txid(),
                 vout: rng.below(3) as u32,
@@ -1173,7 +1173,7 @@ fn the_writer_is_the_nodes_serializer_stated_843d7() {
                 let outputs = 3 + rng.below(4) as usize;
                 let mut plan = Plan::random(&mut rng, outputs, |_| false);
                 // One output in five of the others draws from every `u64`.
-                for output in plan.outputs.iter_mut() {
+                for output in &mut plan.outputs {
                     if rng.below(5) == 0 {
                         output.0 = rng.next();
                     }
@@ -1289,8 +1289,8 @@ fn class<T>(answer: Result<T, Error>, bytes: impl Fn(&T) -> Vec<u8>) -> String {
 /// past 2^53; a third of the linked inputs naming no txid since the fold),
 /// one line per call with its class.
 /// Run on a scratch copy of the base and on the tip, then diff:
-///   AMOUNT_DOORS_843D7_OUT=<file> cargo test --features "full,http" \
-///     --test transaction_amount_doors_843d7 -- --ignored record_the_differential
+///   `AMOUNT_DOORS_843D7_OUT`=<file> cargo test --features "full,http" \
+///     --test `transaction_amount_doors_843d7` -- --ignored `record_the_differential`
 #[test]
 #[ignore = "the differential's recorder: run by hand on the base and on the tip"]
 fn record_the_differential_843d7() {
@@ -1307,7 +1307,7 @@ fn record_the_differential_843d7() {
         // One input in twenty unlinked, so `to_ef`'s older refusal is met.
         let mut plan = Plan::random(&mut rng, outputs, |rng| rng.below(20) != 0);
         // A third of the linked inputs name no txid (the fold).
-        for input in plan.inputs.iter_mut() {
+        for input in &mut plan.inputs {
             if input.source.is_some() && rng.below(3) == 0 {
                 input.named = false;
                 unnamed_inputs += 1;
@@ -1351,11 +1351,14 @@ fn record_the_differential_843d7() {
         }
         let tx = plan.build();
         let calls: [(&str, String); 8] = [
-            ("to_binary", class(Ok(tx.to_binary()), |b| b.clone())),
+            (
+                "to_binary",
+                class(Ok(tx.to_binary()), std::clone::Clone::clone),
+            ),
             ("to_hex", class(Ok(tx.to_hex()), |s| s.clone().into_bytes())),
             ("id", class(Ok(tx.id()), |s| s.clone().into_bytes())),
             ("to_json", class(tx.to_json(), |s| s.clone().into_bytes())),
-            ("to_ef", class(tx.to_ef(), |b| b.clone())),
+            ("to_ef", class(tx.to_ef(), std::clone::Clone::clone)),
             (
                 "to_hex_ef",
                 class(tx.to_hex_ef(), |s| s.clone().into_bytes()),

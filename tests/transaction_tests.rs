@@ -2,9 +2,9 @@
 //!
 //! These tests cover:
 //! - Transaction serialization/deserialization
-//! - Fee models (SatoshisPerKilobyte)
-//! - Broadcaster and ChainTracker traits (async)
-//! - BEEF and MerklePath parsing
+//! - Fee models (`SatoshisPerKilobyte`)
+//! - Broadcaster and `ChainTracker` traits (async)
+//! - BEEF and `MerklePath` parsing
 //! - SPV verification
 //! - Invalid transaction and BUMP vectors
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -80,7 +80,7 @@ mod transaction_tests {
         assert_eq!(tx.version(), 1);
         assert_eq!(tx.lock_time(), 0);
         assert!(tx.inputs().is_empty());
-        assert!(tx.outputs().is_empty());
+        assert_eq!(tx.outputs(), []);
     }
 
     // ===================
@@ -106,9 +106,7 @@ mod transaction_tests {
             assert_eq!(
                 tx.to_hex().to_lowercase(),
                 hex.to_lowercase(),
-                "Vector {}: '{}' hex roundtrip mismatch",
-                i,
-                desc
+                "Vector {i}: '{desc}' hex roundtrip mismatch"
             );
         }
     }
@@ -134,9 +132,7 @@ mod transaction_tests {
             let result = Transaction::from_hex(hex);
             assert!(
                 result.is_err(),
-                "Malformed vector {}: '{}' should fail to parse but got Ok",
-                i,
-                desc
+                "Malformed vector {i}: '{desc}' should fail to parse but got Ok"
             );
         }
     }
@@ -314,7 +310,10 @@ mod transaction_tests {
         for bump_hex in BUMP_VALID_VECTORS {
             let bump = MerklePath::from_hex(bump_hex).expect("Should parse BUMP");
             assert!(bump.block_height > 0);
-            assert!(!bump.path.is_empty());
+            assert_ne!(
+                bump.path,
+                [] as [std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]
+            );
         }
     }
 
@@ -338,7 +337,10 @@ mod transaction_tests {
         let txid = "a".repeat(64);
         let bump = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 100);
         assert_eq!(bump.block_height, 100);
-        assert!(!bump.path.is_empty());
+        assert_ne!(
+            bump.path,
+            [] as [std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]
+        );
         assert!(bump.contains(txid.parse().unwrap()));
     }
 
@@ -381,13 +383,11 @@ mod transaction_tests {
             // Some may parse OK but fail on verify(), others may fail on parse
             assert!(
                 !vector.bump.is_empty(),
-                "Vector {} should have non-empty bump data",
-                i
+                "Vector {i} should have non-empty bump data"
             );
             assert!(
                 !vector.error.is_empty(),
-                "Vector {} should have error description",
-                i
+                "Vector {i} should have error description"
             );
         }
     }
@@ -471,7 +471,7 @@ mod transaction_tests {
 
         // Estimation should be close to actual (within 10 bytes)
         let diff = (estimated as i64 - actual as i64).abs();
-        assert!(diff < 10, "Size estimation diff {} too large", diff);
+        assert!(diff < 10, "Size estimation diff {diff} too large");
     }
 
     #[test]
@@ -617,7 +617,11 @@ mod transaction_tests {
             beef.sort_txs();
 
             // Verify order: grandparent, parent, child
-            let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+            let txids: Vec<String> = beef
+                .txs()
+                .iter()
+                .map(bsv_rs::transaction::BeefTx::id)
+                .collect();
             let gp_idx = txids.iter().position(|t| t == &grandparent.id());
             let p_idx = txids.iter().position(|t| t == &parent.id());
             let c_idx = txids.iter().position(|t| t == &child.id());
@@ -794,7 +798,7 @@ mod transaction_tests {
             // Add bumps at different heights
             for height in [100u32, 1000, 10000, 100000, 1000000] {
                 let bump = MerklePath::from_coinbase_txid(
-                    (format!("{:064x}", height)).parse().unwrap(),
+                    (format!("{height:064x}")).parse().unwrap(),
                     height,
                 );
                 beef.merge_bump(bump);
@@ -1099,7 +1103,11 @@ mod transaction_tests {
             let beef_bytes = child.to_beef(true).unwrap();
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
-            let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+            let txids: Vec<String> = beef
+                .txs()
+                .iter()
+                .map(bsv_rs::transaction::BeefTx::id)
+                .collect();
 
             let gp_idx = txids.iter().position(|t| t == &grandparent.id()).unwrap();
             let p_idx = txids.iter().position(|t| t == &parent.id()).unwrap();
@@ -1260,14 +1268,17 @@ mod transaction_tests {
                 );
 
                 // Verify the order: proven roots should come before their children
-                let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+                let txids: Vec<String> = beef
+                    .txs()
+                    .iter()
+                    .map(bsv_rs::transaction::BeefTx::id)
+                    .collect();
                 let last_idx = txids.len() - 1;
                 let consolidation_idx =
                     txids.iter().position(|t| t == &consolidation_txid).unwrap();
                 assert_eq!(
                     consolidation_idx, last_idx,
-                    "{}: Consolidation TX at index {} but should be at {} (last)",
-                    name, consolidation_idx, last_idx
+                    "{name}: Consolidation TX at index {consolidation_idx} but should be at {last_idx} (last)"
                 );
             }
         }
@@ -1322,7 +1333,11 @@ mod transaction_tests {
 
             // The consolidation TX MUST be last
             let last_tx = beef.txs().last().expect("BEEF should have transactions");
-            let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+            let txids: Vec<String> = beef
+                .txs()
+                .iter()
+                .map(bsv_rs::transaction::BeefTx::id)
+                .collect();
             assert_eq!(
                 last_tx.txid(),
                 consolidation_txid,
@@ -1372,7 +1387,10 @@ mod transaction_tests {
         fn test_brc74_merkle_path_from_hex() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse BRC74 MerklePath");
             assert_eq!(mp.block_height, BRC74_BLOCK_HEIGHT);
-            assert!(!mp.path.is_empty());
+            assert_ne!(
+                mp.path,
+                [] as [std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]
+            );
         }
 
         #[test]
@@ -1455,8 +1473,7 @@ mod transaction_tests {
             let tx = beef.find_txid(BRC62_EXPECTED_TXID.parse().unwrap());
             assert!(
                 tx.is_some(),
-                "Should find transaction {}",
-                BRC62_EXPECTED_TXID
+                "Should find transaction {BRC62_EXPECTED_TXID}"
             );
         }
 
@@ -1472,11 +1489,7 @@ mod transaction_tests {
         fn test_beef_set_find_transaction() {
             let beef = Beef::from_hex(BEEF_SET_HEX).expect("Should parse");
             let tx = beef.find_txid(BEEF_SET_FIND_TXID.parse().unwrap());
-            assert!(
-                tx.is_some(),
-                "Should find transaction {}",
-                BEEF_SET_FIND_TXID
-            );
+            assert!(tx.is_some(), "Should find transaction {BEEF_SET_FIND_TXID}");
         }
 
         #[test]
@@ -1528,7 +1541,7 @@ mod transaction_tests {
             source_tx
         }
 
-        /// End-to-end: create source tx, spending tx, call fee(), sign(), verify all assertions.
+        /// End-to-end: create source tx, spending tx, call `fee()`, `sign()`, verify all assertions.
         /// This is the most fundamental missing test per the audit (P0-TX-1 + P0-TX-2).
         #[tokio::test]
         async fn test_p2pkh_sign_fee_verify_e2e() {
@@ -1588,11 +1601,10 @@ mod transaction_tests {
             // change = 100,000 - 1,000 - fee; total_out = 1,000 + change
             // total_out + fee should equal 100,000
             let fee = 100_000 - total_out;
-            assert!(fee > 0, "Fee should be positive, got {}", fee);
+            assert!(fee > 0, "Fee should be positive, got {fee}");
             assert!(
                 fee < 1000,
-                "Fee should be reasonable (< 1000 sats for a simple tx), got {}",
-                fee
+                "Fee should be reasonable (< 1000 sats for a simple tx), got {fee}"
             );
             assert_eq!(
                 total_out + fee,
@@ -1607,8 +1619,7 @@ mod transaction_tests {
             for (i, input) in spend_tx.inputs().iter().enumerate() {
                 assert!(
                     input.unlocking_script.is_some(),
-                    "Input {} should have unlocking_script after sign()",
-                    i
+                    "Input {i} should have unlocking_script after sign()"
                 );
                 let unlocking = input.unlocking_script.as_ref().unwrap();
                 // P2PKH unlocking script has 2 chunks: signature + pubkey
@@ -1655,8 +1666,8 @@ mod transaction_tests {
             assert_eq!(parsed.id(), txid, "Parsed tx should have same TXID");
         }
 
-        /// Test verify() with AlwaysValidChainTracker on a signed P2PKH transaction.
-        /// Matches the Go SDK pattern of building a tx and calling verify().
+        /// Test `verify()` with `AlwaysValidChainTracker` on a signed P2PKH transaction.
+        /// Matches the Go SDK pattern of building a tx and calling `verify()`.
         #[tokio::test]
         async fn test_p2pkh_verify_with_chain_tracker() {
             let private_key = PrivateKey::from_hex(
@@ -1701,8 +1712,8 @@ mod transaction_tests {
             assert!(result.unwrap(), "verify() should return true");
         }
 
-        /// Test verify() with fee model validation.
-        /// The source tx needs a merkle_path so verify() doesn't try to check its fee.
+        /// Test `verify()` with fee model validation.
+        /// The source tx needs a `merkle_path` so `verify()` doesn't try to check its fee.
         #[tokio::test]
         async fn test_p2pkh_verify_with_fee_model() {
             use bsv_rs::transaction::MerklePath;
@@ -1748,7 +1759,7 @@ mod transaction_tests {
             assert!(result.unwrap());
         }
 
-        /// Test that verify() fails when the fee is too low.
+        /// Test that `verify()` fails when the fee is too low.
         #[tokio::test]
         async fn test_p2pkh_verify_fee_too_low() {
             use bsv_rs::transaction::MerklePath;
@@ -1791,12 +1802,11 @@ mod transaction_tests {
             let err = result.unwrap_err();
             assert!(
                 err.to_string().contains("Fee is too low"),
-                "Error should mention fee, got: {}",
-                err
+                "Error should mention fee, got: {err}"
             );
         }
 
-        /// Test fee() with a fixed fee amount (TS SDK pattern: computeFee returns 1033)
+        /// Test `fee()` with a fixed fee amount (TS SDK pattern: computeFee returns 1033)
         #[tokio::test]
         async fn test_fee_with_fixed_amount() {
             let private_key = PrivateKey::from_hex(
@@ -1838,7 +1848,7 @@ mod transaction_tests {
             );
         }
 
-        /// Test that signing before fee() fails with appropriate error.
+        /// Test that signing before `fee()` fails with appropriate error.
         /// Matches TS SDK test: "Throws an Error if signing before the fee is computed"
         #[tokio::test]
         async fn test_sign_before_fee_fails() {
@@ -1876,8 +1886,7 @@ mod transaction_tests {
             let err = result.unwrap_err();
             assert!(
                 err.to_string().contains("change outputs"),
-                "Error should mention change outputs, got: {}",
-                err
+                "Error should mention change outputs, got: {err}"
             );
         }
     }
@@ -1894,7 +1903,7 @@ mod transaction_tests {
         };
 
         /// Build a transaction of approximately the given size.
-        /// Returns (transaction, actual_size).
+        /// Returns (transaction, `actual_size`).
         fn build_tx_of_approx_size(target_bytes: usize) -> Transaction {
             // A minimal transaction is: version(4) + varint_in(1) + varint_out(1) + locktime(4) = 10 bytes
             // Each input adds: txid(32) + vout(4) + varint(1) + script + seq(4) = 41 + script_len
@@ -1934,7 +1943,7 @@ mod transaction_tests {
             tx
         }
 
-        /// Port of Go SDK TestCalculateFee vectors, updated to the post-
+        /// Port of Go SDK `TestCalculateFee` vectors, updated to the post-
         /// go-sdk#267 node formula: floor(txSize * satoshisPerKB / 1000),
         /// minimum 1 sat (see conformance regression fee-model-mismatch).
         #[test]
@@ -1998,8 +2007,7 @@ mod transaction_tests {
                 // The model fee should match the manually computed ceiling division
                 assert_eq!(
                     model_fee, computed_fee,
-                    "Fee model and manual calculation should agree for {}",
-                    description
+                    "Fee model and manual calculation should agree for {description}"
                 );
 
                 // Also verify the node formula directly for the exact target
@@ -2008,8 +2016,7 @@ mod transaction_tests {
                 let direct_fee = ((*tx_size as u64 * sats_per_kb) / 1000).max(1);
                 assert_eq!(
                     direct_fee, *expected_fee,
-                    "Direct formula should match Go expected fee for {}",
-                    description
+                    "Direct formula should match Go expected fee for {description}"
                 );
             }
         }
@@ -2096,11 +2103,7 @@ mod transaction_tests {
 
             assert_eq!(payment_sats, 1_000, "Payment output should be 1,000 sats");
             assert!(change_sats > 0, "Change should be positive");
-            assert!(
-                implied_fee > 0,
-                "Fee should be positive, got {}",
-                implied_fee
-            );
+            assert!(implied_fee > 0, "Fee should be positive, got {implied_fee}");
             assert_eq!(
                 payment_sats + change_sats + implied_fee,
                 input_sats,
@@ -2116,7 +2119,7 @@ mod transaction_tests {
             );
         }
 
-        /// Test fee() with a specific fixed fee
+        /// Test `fee()` with a specific fixed fee
         #[tokio::test]
         async fn test_fee_with_explicit_amount() {
             let private_key = PrivateKey::from_hex(
@@ -2170,7 +2173,7 @@ mod transaction_tests {
         use bsv_rs::script::LockingScript;
         use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 
-        /// Test: create tx with input lacking unlocking_script_template, call sign(), assert error.
+        /// Test: create tx with input lacking `unlocking_script_template`, call `sign()`, assert error.
         #[tokio::test]
         async fn test_sign_error_when_template_missing() {
             let mut tx = Transaction::new();
@@ -2219,8 +2222,7 @@ mod transaction_tests {
             let err = result.unwrap_err();
             assert!(
                 err.to_string().contains("unlocking script or template"),
-                "Error should mention missing unlocking script/template, got: {}",
-                err
+                "Error should mention missing unlocking script/template, got: {err}"
             );
         }
     }
@@ -2229,7 +2231,7 @@ mod transaction_tests {
         use crate::transaction::vectors::beef_cross_sdk::*;
         use bsv_rs::transaction::{ChainTracker, MerklePath, MockChainTracker};
 
-        /// Tests MerklePath verification using ChainTracker.
+        /// Tests `MerklePath` verification using `ChainTracker`.
         /// This manually computes the root and compares with tracker.
         #[tokio::test]
         async fn test_merkle_path_verify_with_chain_tracker() {
@@ -2317,7 +2319,7 @@ mod transaction_tests {
             let txids = mp.txids();
 
             // Should contain the marked txids
-            assert!(!txids.is_empty());
+            assert_ne!(txids, [] as [bsv_rs::Txid; 0]);
         }
 
         #[test]
@@ -2369,7 +2371,7 @@ mod transaction_tests {
             source_tx
         }
 
-        /// Test that ChangeDistribution::Equal distributes change approximately equally
+        /// Test that `ChangeDistribution::Equal` distributes change approximately equally
         /// among 3 change outputs and that no satoshis are lost.
         #[tokio::test]
         async fn test_change_distribution_equal_multi_output() {
@@ -2410,8 +2412,7 @@ mod transaction_tests {
             for i in 1..=3 {
                 assert!(
                     spend_tx.outputs()[i].satoshis.is_none(),
-                    "Change output {} should not have satoshis before fee()",
-                    i
+                    "Change output {i} should not have satoshis before fee()"
                 );
             }
 
@@ -2425,8 +2426,7 @@ mod transaction_tests {
             for i in 1..=3 {
                 assert!(
                     spend_tx.outputs()[i].satoshis.is_some(),
-                    "Change output {} should have satoshis after fee()",
-                    i
+                    "Change output {i} should have satoshis after fee()"
                 );
             }
 
@@ -2438,21 +2438,16 @@ mod transaction_tests {
             // The reference's equal arm (`Transaction.ts:886-892` at ts-stack@edf6e03,
             // #868): floor(change / 3) to each, the remainder (under 3) to the last.
             let per_output = change_amounts[0];
-            assert_eq!(
-                change_amounts[1], per_output,
-                "amounts: {:?}",
-                change_amounts
-            );
+            assert_eq!(change_amounts[1], per_output, "amounts: {change_amounts:?}");
             assert!(
                 change_amounts[2] >= per_output && change_amounts[2] - per_output < 3,
-                "the last change output takes the remainder: {:?}",
-                change_amounts
+                "the last change output takes the remainder: {change_amounts:?}"
             );
 
             // Verify total output = total input (no sats lost)
             let total_output = spend_tx.total_output_satoshis();
             let fee = 100_000 - total_output;
-            assert!(fee > 0, "Fee should be positive, got {}", fee);
+            assert!(fee > 0, "Fee should be positive, got {fee}");
             assert_eq!(
                 total_output + fee,
                 100_000,
@@ -2476,9 +2471,9 @@ mod transaction_tests {
     mod ef_format_tests {
         use bsv_rs::transaction::Beef;
 
-        /// Go SDK TestEF exact vector: parse BEEF hex -> link source txs -> serialize to EF hex -> compare.
-        /// Input: BRC62Hex (Go SDK constant, also in beef_cross_sdk.rs).
-        /// Expected EF hex from Go SDK TestEF.
+        /// Go SDK `TestEF` exact vector: parse BEEF hex -> link source txs -> serialize to EF hex -> compare.
+        /// Input: `BRC62Hex` (Go SDK constant, also in `beef_cross_sdk.rs`).
+        /// Expected EF hex from Go SDK `TestEF`.
         #[test]
         fn test_ef_hex_cross_sdk_go_vector() {
             use crate::transaction::vectors::beef_cross_sdk::BRC62_HEX;
@@ -2535,7 +2530,7 @@ mod transaction_tests {
         use bsv_rs::script::{LockingScript, ScriptTemplate, SignOutputs};
         use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 
-        /// Test that sign() on a transaction where one input has no template
+        /// Test that `sign()` on a transaction where one input has no template
         /// leaves that input without an unlocking script, while inputs WITH
         /// templates get properly signed.
         #[tokio::test]
@@ -2597,7 +2592,7 @@ mod transaction_tests {
             );
         }
 
-        /// Test that sign() returns an error if there are change outputs
+        /// Test that `sign()` returns an error if there are change outputs
         /// with uncomputed amounts (satoshis is None and change is true).
         #[tokio::test]
         async fn test_sign_error_uncomputed_change() {
@@ -2634,8 +2629,7 @@ mod transaction_tests {
             let err_msg = result.unwrap_err().to_string();
             assert!(
                 err_msg.contains("change outputs"),
-                "Error should mention change outputs, got: {}",
-                err_msg
+                "Error should mention change outputs, got: {err_msg}"
             );
         }
     }

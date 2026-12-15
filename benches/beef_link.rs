@@ -58,7 +58,7 @@ fn bench(c: &mut Criterion) {
     let mut group = c.benchmark_group("beef_link");
     group.throughput(Throughput::Bytes(bytes.len() as u64));
     group.bench_function("chain", |b| {
-        b.iter(|| black_box(Transaction::from_beef(black_box(&bytes), None).unwrap()))
+        b.iter(|| black_box(Transaction::from_beef(black_box(&bytes), None).unwrap()));
     });
     group.finish();
 }

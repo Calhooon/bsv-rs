@@ -1,5 +1,5 @@
-//! #420's five ProtoWallet validators and encoded-counterparty intake.
-//! Recorded by support/wallet_proto_args_415.mjs --remaining under Node 22.
+//! #420's five `ProtoWallet` validators and encoded-counterparty intake.
+//! Recorded by `support/wallet_proto_args_415.mjs` --remaining under Node 22.
 #![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

@@ -56,14 +56,19 @@ fn overriding(service: &str, hosts: &[&str], limits: LookupLimits) -> LookupReso
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(HashMap::from([(
             service.to_string(),
-            hosts.iter().map(|host| host.to_string()).collect(),
+            hosts.iter().map(std::string::ToString::to_string).collect(),
         )])))
         .with_limits(limits)
 }
 
 fn tracking(trackers: &[&str], limits: LookupLimits) -> LookupResolverConfig {
     LookupResolverConfig::default()
-        .with_slap_trackers(Some(trackers.iter().map(|t| t.to_string()).collect()))
+        .with_slap_trackers(Some(
+            trackers
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
+        ))
         .with_limits(limits)
 }
 
@@ -395,7 +400,7 @@ mod http {
         let over = host_answering("application/json", body(4097));
         match bounded(&over, &raised).await {
             Err(Error::OverlayError(words)) => {
-                assert!(words.starts_with("Malformed lookup response"), "{words}")
+                assert!(words.starts_with("Malformed lookup response"), "{words}");
             }
             other => panic!("{:?}", other.map(|_| "an answer")),
         }

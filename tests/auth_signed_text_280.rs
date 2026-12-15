@@ -96,8 +96,7 @@ fn verifies(receiver: &PrivateKey, message: &AuthMessage, data: &[u8]) -> bool {
             counterparty: Some(Counterparty::Other(message.identity_key.clone())),
             ..Default::default()
         })
-        .map(|r| r.valid)
-        .unwrap_or(false)
+        .is_ok_and(|r| r.valid)
 }
 
 /// A member's text inside a message's text

@@ -5,7 +5,7 @@
 //! `templates`: the reference's fourth comparison, its stock templates'
 //! `resolveSourceDetails` (`script/templates/SignatureUtils.ts:94-106`), which
 //! refuses an input whose `sourceTXID` is not its linked source's id, a
-//! descriptor without inputs included, at P2PKH, PushDrop, RPuzzle and the
+//! descriptor without inputs included, at P2PKH, PushDrop, `RPuzzle` and the
 //! overlay admin template. This crate's `sign` signs such a descriptor (the
 //! input `add_input_from` and `add_inputs_from_utxos` build, and `from_ef`'s):
 //! stated, held cell by cell. Its signature is the one the reference makes
@@ -312,7 +312,7 @@ fn a_complete_source_under_another_txid_is_refused_before_any_template_as_the_re
         let mut t = build_template_cell(cell);
         t.inputs_mut()[0].set_unlocking_script_template(template(name, &calls));
         assert_eq!(
-            sign(&mut t).map(|_| Value::Null),
+            sign(&mut t).map(|()| Value::Null),
             recorded(&cell["sign"]),
             "{name}"
         );

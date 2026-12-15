@@ -3,7 +3,7 @@
 //! interpreter does not read through it under a word. After the strict
 //! encoding check (`is_valid_signature_encoding`, the node's BIP 66
 //! `IsValidSignatureEncoding`, bitcoin-sv v1.2.2 `interpreter.cpp:177-245`,
-//! run in every mode: every word carries SIGHASH_FORKID and the node then
+//! run in every mode: every word carries `SIGHASH_FORKID` and the node then
 //! forces STRICTENC, `:2315-2318`), a signature is read
 //!
 //! - under a word by the node's lax parse, ported whole
@@ -23,7 +23,7 @@
 //! sequence, R or S, an unneeded zero before R or S, six bytes), each in the
 //! default mode at versions 1 and 2, under `ScriptFlags::block(era)` and
 //! `ScriptFlags::standard(era)` of both eras and each era's block word with
-//! DERSIG, STRICTENC and LOW_S cleared, at versions 1 and 2.
+//! DERSIG, STRICTENC and `LOW_S` cleared, at versions 1 and 2.
 //!
 //! The node's verdict under a word, from its lines:
 //! - a shape of #842 fails BIP 66: `SCRIPT_ERR_SIG_DER` at

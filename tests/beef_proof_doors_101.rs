@@ -294,7 +294,11 @@ fn a_link_that_attaches_nothing_leaves_a_beef_read_from_bytes_as_read_101() {
     let merged = |source: &Beef| -> Vec<Txid> {
         let mut target = Beef::new();
         target.merge_beef(source).unwrap();
-        target.txs().iter().map(|t| t.txid()).collect()
+        target
+            .txs()
+            .iter()
+            .map(bsv_rs::transaction::BeefTx::txid)
+            .collect()
     };
     let as_read = [child.txid(), parent.txid()];
     assert_eq!(merged(&Beef::from_binary(&bytes).unwrap()), as_read);

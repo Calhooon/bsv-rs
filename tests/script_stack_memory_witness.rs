@@ -130,7 +130,7 @@ static HEAVY: Mutex<()> = Mutex::new(());
 fn heavy() -> MutexGuard<'static, ()> {
     HEAVY
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Runs `lock` against the input of `tx_hex` (its own unlocking script, or
@@ -1008,7 +1008,7 @@ fn a_left_shift_under_a_word_is_charged_the_count_plus_its_result_705() {
 fn the_stack_memory_consensus_figure_admits_exactly_itself_705() {
     let block_under = |figure: usize| {
         outcome(TX_READ_32000001, None, "51", Mode::Block, None, |s| {
-            s.set_stack_memory_consensus(figure)
+            s.set_stack_memory_consensus(figure);
         })
     };
     assert_eq!(block_under(33), Valid);

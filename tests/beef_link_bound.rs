@@ -352,7 +352,7 @@ fn modeled_onset(script: &LockingScript, wire: u64) -> usize {
     // The charges grow with `n`, so the admitted counts are one run from 1.
     let (mut admitted, mut refused) = (1, 1 << 16);
     while refused - admitted > 1 {
-        let mid = (admitted + refused) / 2;
+        let mid = usize::midpoint(admitted, refused);
         if admits(mid) {
             admitted = mid;
         } else {

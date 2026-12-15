@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 /// Each call's name and the originator it received.
 type Seen = Vec<(&'static str, Option<String>)>;
 
-/// A ProtoWallet that records each call's name and the originator it
+/// A `ProtoWallet` that records each call's name and the originator it
 /// received, as given.
 #[derive(Clone, Debug)]
 struct Recording {

@@ -37,7 +37,9 @@ static PROFILER: Mutex<()> = Mutex::new(());
 
 /// Waits for the guard; a poisoned lock still serializes the next test.
 fn serial() -> MutexGuard<'static, ()> {
-    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+    PROFILER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The guard as its holder lends it: a measuring helper asks for it, so it

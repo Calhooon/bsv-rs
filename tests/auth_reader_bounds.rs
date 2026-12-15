@@ -39,7 +39,7 @@ fn a_certificate_length_that_wraps_the_bounds_check_is_refused() {
     assert!(
         matches!(
             result,
-            Err(Error::ReaderUnderflow { .. }) | Err(Error::CertificateValidationError(_))
+            Err(Error::ReaderUnderflow { .. } | Error::CertificateValidationError(_))
         ),
         "{result:?}"
     );

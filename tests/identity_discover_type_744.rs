@@ -199,13 +199,15 @@ async fn a_by_type_discovery_keeps_only_the_asked_types_certificates_744() {
     );
     assert_eq!(by_type(outputs(), &key, &other).await, vec![other.clone()]);
     // Another type alone answers nothing.
-    assert!(by_type(
-        vec![output("22", retyped_token([3u8; 32], &subject))],
-        &key,
-        ASKED
-    )
-    .await
-    .is_empty());
+    assert_eq!(
+        by_type(
+            vec![output("22", retyped_token([3u8; 32], &subject))],
+            &key,
+            ASKED
+        )
+        .await,
+        [] as [std::string::String; 0]
+    );
 }
 
 /// The comparison is the canonical text, exactly: the asked type written
@@ -261,7 +263,10 @@ async fn the_asked_type_under_another_subject_is_dropped_beside_the_type_filter_
         "the foreign subject's certificate of the asked type"
     );
     // The foreign subject's alone answers nothing
-    assert!(read(vec![foreign_subject()]).await.is_empty());
+    assert_eq!(
+        read(vec![foreign_subject()]).await,
+        [] as [(std::string::String, std::string::String); 0]
+    );
 
     // With the asked key's certificate of another type beside them: the
     // asked key's and type's certificate alone

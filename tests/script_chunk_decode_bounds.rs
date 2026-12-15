@@ -18,7 +18,7 @@ fn key() -> bsv_rs::primitives::ec::PublicKey {
     PrivateKey::from_bytes(&[7u8; 32]).unwrap().public_key()
 }
 
-/// The default decoder's chunk-header ceiling (DEFAULT_CHUNK_HEADER_LIMIT): 32 MB.
+/// The default decoder's chunk-header ceiling (`DEFAULT_CHUNK_HEADER_LIMIT)`: 32 MB.
 const DEFAULT_CEILING: usize = 32_000_000;
 
 /// The chunks the default ceiling holds on this target: the budget charges
@@ -97,7 +97,7 @@ fn a_token_past_the_default_is_admitted_through_the_per_call_form() {
     // And a caller may LOWER it below the token and get a clean resource decline.
     match PushDrop::decode_within(&script, Some(1_000_000)) {
         Err(Error::ScriptResourceLimit(limit)) => {
-            assert_eq!(limit.resource, ScriptResource::ElementSize)
+            assert_eq!(limit.resource, ScriptResource::ElementSize);
         }
         other => panic!("a lowered ceiling must decline in the resource class, got {other:?}"),
     }
@@ -113,7 +113,7 @@ fn chunks_bounded_declines_at_some_and_reads_whole_at_none() {
     // Some(default): a clean resource decline, not a truncation.
     match script.as_script().chunks_bounded(Some(DEFAULT_CEILING)) {
         Err(Error::ScriptResourceLimit(limit)) => {
-            assert_eq!(limit.resource, ScriptResource::ElementSize)
+            assert_eq!(limit.resource, ScriptResource::ElementSize);
         }
         other => panic!("a bounded read must decline past its ceiling, got {other:?}"),
     }

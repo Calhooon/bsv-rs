@@ -1,4 +1,4 @@
-//! The wire_codec bench's frames and layouts, shared with `tests/wire_codec_bench_bytes.rs`.
+//! The `wire_codec` bench's frames and layouts, shared with `tests/wire_codec_bench_bytes.rs`.
 //!
 //! The bytes are #76's recordings (`tests/fixtures/wire/<method>.json`, the `full`
 //! case): `request_hex`, the frame the transceiver wrote, and `response_hex`, the
@@ -416,14 +416,14 @@ pub(crate) fn error_layout() -> Vec<Layout> {
 /// The key-related parameters: the protocol, the key ID, the counterparty,
 /// the privileged flag and reason (#193).
 fn common() -> Vec<Layout> {
-    use Layout::*;
+    use Layout::{Counterparty, OptBool, Protocol, Reason, Str};
     vec![Protocol, Str, Counterparty, OptBool, Reason]
 }
 
 /// The certificate as `prove_certificate`'s request writes it:
 /// type, subject, serial, certifier, outpoint, a prefixed signature, the fields.
 fn transceiver_certificate() -> Vec<Layout> {
-    use Layout::*;
+    use Layout::{Blob, Map, Outpoint, Raw};
     vec![Raw(32), Raw(33), Raw(32), Raw(33), Outpoint, Blob, Map]
 }
 
@@ -431,7 +431,7 @@ fn transceiver_certificate() -> Vec<Layout> {
 /// and the transceiver reads since #177 (`parse_certificate_from_binary`):
 /// type, serial, subject, certifier, outpoint, the fields, the signature unprefixed.
 fn writer_certificate() -> Vec<Layout> {
-    use Layout::*;
+    use Layout::{Map, Outpoint, Raw, Rest};
     vec![Raw(32), Raw(32), Raw(33), Raw(33), Outpoint, Map, Rest]
 }
 
@@ -448,7 +448,10 @@ fn keyring() -> Layout {
 }
 
 fn request_args(call: WalletCall) -> Vec<Layout> {
-    use Layout::*;
+    use Layout::{
+        Array, Blob, Branch, Counterparty, Flag, Map, OptBlob, OptBool, OptStr, OptStrs, OptVar,
+        Outpoint, Protocol, Raw, Reason, Rest, Spends, Str, Strs, Unlock, Var, I8,
+    };
     use WalletCall as C;
     let txids = || Array(vec![Raw(32)]);
     match call {
@@ -580,7 +583,10 @@ fn request_args(call: WalletCall) -> Vec<Layout> {
 }
 
 fn result_fields(call: WalletCall) -> Vec<Layout> {
-    use Layout::*;
+    use Layout::{
+        Action, Array, Blob, Flag, Framed, Map, OptBool, Outpoint, Outputs, Protocol, Raw, Rest,
+        SendResults, Str, Var, U8,
+    };
     use WalletCall as C;
     // The three keys open both linkage results (#194).
     let keys = || vec![Raw(33), Raw(33), Raw(33)];

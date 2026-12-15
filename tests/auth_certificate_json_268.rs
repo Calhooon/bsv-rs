@@ -226,7 +226,7 @@ async fn a_fresh_issuance_writes_the_reference_names_and_encodings() {
         "signature",
         "keyring",
     ];
-    want.sort();
+    want.sort_unstable();
     assert_eq!(keys, want);
     assert_eq!(
         json["signature"],

@@ -1527,7 +1527,7 @@ fn builds_refusals(text: &str) -> Vec<String> {
         return vec![format!("no step `{BUILDS_STEP}`")];
     };
     let mut errors = Vec::new();
-    if !at(ATTEMPT_2).is_some_and(|a| a < own) || !at(RETAIN_STEP).is_some_and(|r| own < r) {
+    if at(ATTEMPT_2).is_none_or(|a| a >= own) || at(RETAIN_STEP).is_none_or(|r| own >= r) {
         errors.push(format!(
             "`{BUILDS_STEP}` must stand after `{ATTEMPT_2}`, so it cannot hold attempt 2 back, and before `{RETAIN_STEP}`, so its record is kept"
         ));

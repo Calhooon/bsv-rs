@@ -1,5 +1,5 @@
 //! Arithmetic guard metadata stays off the heap (#378). For single-digit
-//! operands num-bigint allocates the two decode buffers and ScriptNum the
+//! operands num-bigint allocates the two decode buffers and `ScriptNum` the
 //! one-byte result; the interpreter needs no additional allocation. Under the
 //! unstable `a8-numbers` the operands are read into the engine's inline form
 //! and only the result's encoding is allocated: one block of one byte (#514,

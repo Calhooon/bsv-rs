@@ -271,7 +271,10 @@ fn a_planted_path_the_surface_does_not_list_is_refused() {
     // this file's own source names no module of it.
     let crate_name = concat!("bsv", "_rs");
     let control = "fn a() { CRATE::transaction::Transaction::from_binary(&[]); }";
-    assert!(missing(&control.replace("CRATE", crate_name), &surface).is_empty());
+    assert_eq!(
+        missing(&control.replace("CRATE", crate_name), &surface),
+        [] as [std::string::String; 0]
+    );
     for (source, path) in [
         ("fn a() { CRATE::transaction::NoSuchDoor::new(); }", "transaction::NoSuchDoor::new"),
         ("fn a() { CRATE::transaction::Transaction::from_nothing(&[]); }", "transaction::Transaction::from_nothing"),

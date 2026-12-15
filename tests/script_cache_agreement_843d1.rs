@@ -155,7 +155,7 @@ impl Run {
         let chunks_bytes = Script::from_chunks(s.chunks().to_vec()).to_binary();
         match (&origin.given, edited) {
             (Some(given), false) => {
-                assert_eq!(&bytes, given, "seed {SEED:#x}, {at}: the bytes given")
+                assert_eq!(&bytes, given, "seed {SEED:#x}, {at}: the bytes given");
             }
             _ => assert_eq!(
                 bytes, chunks_bytes,
@@ -267,18 +267,15 @@ impl Run {
             }
             _ => {
                 let bytes = self.rng.script_bytes();
-                match Script::from_asm(&Script::from_binary(&bytes).unwrap().to_asm()) {
-                    Ok(s) => {
-                        self.count("build from_asm");
-                        (s, Origin { given: None })
-                    }
-                    Err(_) => {
-                        self.count("build from_asm refused");
-                        (
-                            Script::from_binary(&bytes).unwrap(),
-                            Origin { given: Some(bytes) },
-                        )
-                    }
+                if let Ok(s) = Script::from_asm(&Script::from_binary(&bytes).unwrap().to_asm()) {
+                    self.count("build from_asm");
+                    (s, Origin { given: None })
+                } else {
+                    self.count("build from_asm refused");
+                    (
+                        Script::from_binary(&bytes).unwrap(),
+                        Origin { given: Some(bytes) },
+                    )
                 }
             }
         }

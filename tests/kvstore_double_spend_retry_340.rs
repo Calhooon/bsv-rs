@@ -49,7 +49,10 @@ async fn local_single_attempt(name: &str) {
     assert_eq!(h.case["abort_actions"].as_array().unwrap().len(), 1);
     assert_eq!(result.unwrap_err().to_string(), h.case["error"]["message"]);
     assert!(h.sent.lock().unwrap().is_empty());
-    assert!(h.case["broadcasts"].as_array().unwrap().is_empty());
+    assert_eq!(
+        h.case["broadcasts"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 macro_rules! retry_case {

@@ -1,4 +1,4 @@
-//! Public-surface golden files. Only BSV_FIXTURES_RECORD=1 writes snapshots.
+//! Public-surface golden files. Only `BSV_FIXTURES_RECORD=1` writes snapshots.
 #![cfg(all(feature = "wallet", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

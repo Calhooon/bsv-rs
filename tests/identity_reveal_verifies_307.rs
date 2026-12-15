@@ -96,7 +96,7 @@ fn assert_refusal(result: &bsv_rs::Result<BroadcastResult>, w: &Witness, words: 
             assert_eq!(message, words, "{}", w.name);
         }
         (None | Some("Error"), Err(Error::IdentityError(found))) => {
-            assert_eq!(found, words, "{}", w.name)
+            assert_eq!(found, words, "{}", w.name);
         }
         (_, other) => panic!("{}: expected {words:?}, got {other:?}", w.name),
     }
@@ -114,7 +114,7 @@ fn assert_reached_create_action(
             assert_eq!(
                 found, "Public reveal failed: failed to create action!",
                 "{name}"
-            )
+            );
         }
         other => panic!("{name}: expected createAction's empty answer refused, got {other:?}"),
     }
@@ -149,24 +149,21 @@ async fn every_reference_verdict_on_the_reveal_is_this_crates() {
         let mut wallet = Counting::new();
         wallet.keyring = w.keyring.clone().map(|m| m.into_iter().collect());
         let result = reveal(&wallet, w.certificate.clone(), w.fields_to_reveal.clone()).await;
-        match &w.refusal {
-            Some(words) => {
-                assert_refusal(&result, &w, words);
-                assert_eq!(
-                    wallet.calls().len(),
-                    w.wallet_calls,
-                    "{}: {:?}",
-                    w.name,
-                    wallet.calls()
-                );
-            }
-            None => {
-                assert_reached_create_action(&result, &wallet, &w.name);
-                assert_eq!(wallet.calls().len() - 1, w.wallet_calls, "{}", w.name);
-                if let Some(keyring) = &w.published_keyring {
-                    let expected = serde_json::to_value(keyring).unwrap();
-                    assert_eq!(published_keyring(&wallet), expected, "{}", w.name);
-                }
+        if let Some(words) = &w.refusal {
+            assert_refusal(&result, &w, words);
+            assert_eq!(
+                wallet.calls().len(),
+                w.wallet_calls,
+                "{}: {:?}",
+                w.name,
+                wallet.calls()
+            );
+        } else {
+            assert_reached_create_action(&result, &wallet, &w.name);
+            assert_eq!(wallet.calls().len() - 1, w.wallet_calls, "{}", w.name);
+            if let Some(keyring) = &w.published_keyring {
+                let expected = serde_json::to_value(keyring).unwrap();
+                assert_eq!(published_keyring(&wallet), expected, "{}", w.name);
             }
         }
     }

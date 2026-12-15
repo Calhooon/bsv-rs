@@ -456,7 +456,7 @@ fn refusals(sources: &[Source], uses: &[Use], rows: &[(&str, &str, usize, &str)]
         .filter(|u| !allowed(&u.from, &u.to))
         .zip(&against)
     {
-        for e in errors.iter_mut() {
+        for e in &mut errors {
             if e.starts_with(&format!("{file}:{line}:")) && !e.contains(" uses ") {
                 e.push_str(&format!(" (`{}` uses `{}`)", u.from, u.to));
             }

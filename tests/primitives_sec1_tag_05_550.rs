@@ -50,7 +50,7 @@ fn input(name: &str) -> Vec<u8> {
 fn refused_as_unknown_point_format(result: Result<impl std::fmt::Debug, Error>) {
     match result {
         Err(Error::InvalidPublicKey(words)) => {
-            assert_eq!(words, "Invalid public key encoding: unknown point format")
+            assert_eq!(words, "Invalid public key encoding: unknown point format");
         }
         other => panic!("expected the unknown point format refusal, got {other:?}"),
     }

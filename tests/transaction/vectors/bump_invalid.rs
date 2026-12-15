@@ -1,4 +1,4 @@
-//! Invalid BUMP (MerklePath) test vectors.
+//! Invalid BUMP (`MerklePath`) test vectors.
 //!
 //! These vectors are derived from the TypeScript SDK and contain
 //! malformed merkle paths that should fail validation.

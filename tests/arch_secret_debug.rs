@@ -576,7 +576,14 @@ fn the_widened_rule_catches_the_cold_reads_five_misses() {
     assert!(missed.is_empty(), "not caught: {missed:?}");
     // And still not caught: what it states it cannot see.
     let unseen = "#[derive(Debug)]\npub struct Material(pub [u8; 32]);\n\n#[derive(Debug)]\npub struct Blob {\n    bytes: Vec<u8>,\n}\n";
-    assert!(findings(unseen).is_empty());
+    assert_eq!(
+        findings(unseen),
+        [] as [(
+            usize,
+            std::string::String,
+            std::vec::Vec<std::string::String>
+        ); 0]
+    );
 }
 
 /// The second fold's class, each arm planted: a header set and a URL under
@@ -616,7 +623,14 @@ fn the_rule_catches_a_derived_header_set_or_url() {
         .collect();
     assert!(missed.is_empty(), "not caught: {missed:?}");
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub urlish: String,\n    pub header: String,\n}\n";
-    assert!(findings(unseen).is_empty());
+    assert_eq!(
+        findings(unseen),
+        [] as [(
+            usize,
+            std::string::String,
+            std::vec::Vec<std::string::String>
+        ); 0]
+    );
 }
 
 /// The content and host class on the derived-type rule, each field planted: a
@@ -644,7 +658,14 @@ fn the_rule_catches_a_derived_content_or_host_field_1669() {
     // and `data` is a field that says nothing of its own (the key_args! marker
     // guards a key-related call's `data`, not the derived rule).
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub host_count: u32,\n    pub data: Vec<u8>,\n}\n";
-    assert!(findings(unseen).is_empty());
+    assert_eq!(
+        findings(unseen),
+        [] as [(
+            usize,
+            std::string::String,
+            std::vec::Vec<std::string::String>
+        ); 0]
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,7 +1128,7 @@ fn the_hand_written_url_rule_catches_a_raw_field_and_passes_a_redacted_one_1624(
          .field(\"base_url_override\", &OptionUrl(&self.base_url_override))\
          .field(\"timeout_ms\", &self.timeout_ms).finish()",
     );
-    assert!(raw_names(&redacted).is_empty());
+    assert_eq!(raw_names(&redacted), [] as [std::string::String; 0]);
     assert_eq!(hand_written_url_fields(&redacted).len(), 2);
 
     let no_url = planted("", ".field(\"network\", &self.network).finish()");
@@ -1141,7 +1162,7 @@ fn the_hand_written_rule_catches_a_raw_host_or_content_field_1669() {
          .field(\"decrypted_fields\", &crate::util::debug_redact::RedactedMap(&self.decrypted_fields))\
          .field(\"valid\", &self.valid).finish()",
     );
-    assert!(raw_names(&redacted).is_empty());
+    assert_eq!(raw_names(&redacted), [] as [std::string::String; 0]);
     assert_eq!(hand_written_url_fields(&redacted).len(), 4);
 
     // An optional decrypted-fields map routes through `OptionRedactedMap`.
@@ -1149,7 +1170,7 @@ fn the_hand_written_rule_catches_a_raw_host_or_content_field_1669() {
         "",
         ".field(\"decrypted_fields\", &crate::util::debug_redact::OptionRedactedMap(&self.decrypted_fields)).finish()",
     );
-    assert!(raw_names(&optional).is_empty());
+    assert_eq!(raw_names(&optional), [] as [std::string::String; 0]);
     assert_eq!(hand_written_url_fields(&optional).len(), 1);
 
     // `data` outside the key_args! marker, and a name that says nothing, pass.
@@ -1365,11 +1386,14 @@ fn the_hand_written_url_rule_reads_every_shape_of_a_field_call_1624() {
         let source = planted(attribute, non_exhaustive);
         assert_eq!(raw_names(&source), ["base_url"], "not read: {attribute}");
     }
-    assert!(raw_names(&planted("#[cfg(test)]", non_exhaustive)).is_empty());
+    assert_eq!(
+        raw_names(&planted("#[cfg(test)]", non_exhaustive)),
+        [] as [std::string::String; 0]
+    );
 
     let routed = ".field(\n            \"base_url\",\n            &crate::util::debug_redact::Url(&self.base_url),\n        )\n        .field(r\"policy_url\", &crate::util::debug_redact::Url(&self.policy_url))\n        .finish_non_exhaustive()";
     let source = planted("#[cfg_attr(feature = \"x\", allow(dead_code))]", routed);
-    assert!(raw_names(&source).is_empty());
+    assert_eq!(raw_names(&source), [] as [std::string::String; 0]);
     assert_eq!(hand_written_url_fields(&source).len(), 2);
 }
 
@@ -1928,7 +1952,7 @@ fn the_form_rule_refuses_each_form_the_url_rule_cannot_read_1624() {
          .field(\"shown\", &shown)\n            \
          .finish_non_exhaustive()",
     );
-    assert!(refused_forms(&builder).is_empty());
+    assert_eq!(refused_forms(&builder), [] as [std::string::String; 0]);
     assert_eq!(
         held_debug_impls(
             &builder,
@@ -1937,7 +1961,7 @@ fn the_form_rule_refuses_each_form_the_url_rule_cannot_read_1624() {
         [(5, "T".to_owned())]
     );
     let no_url = planted_type("label", "write!(f, \"T({})\", self.label)");
-    assert!(refused_forms(&no_url).is_empty());
+    assert_eq!(refused_forms(&no_url), [] as [std::string::String; 0]);
 
     // The impl's type is read by its name behind a reference, a lifetime,
     // `mut`, `dyn` and a path with generics: held when it holds a URL field,
@@ -2124,7 +2148,10 @@ fn the_wrapper_name_rule_refuses_each_binding_it_does_not_read_1624() {
         "base_url",
         "use crate::util::debug_redact::Url;\n        f.debug_struct(\"T\").field(\"base_url\", &Url(&self.base_url)).finish()",
     );
-    assert!(unread_wrapper_names(&inner_use.tokens()).is_empty());
+    assert_eq!(
+        unread_wrapper_names(&inner_use.tokens()),
+        [] as [(usize, std::string::String); 0]
+    );
 }
 
 /// The form rule's allowance table (#1624): an entry silences the forms of
@@ -2135,7 +2162,10 @@ fn the_form_rule_allowance_holds_its_count_1624() {
     let source = planted_type("base_url", "f.pad(&self.base_url)");
     let sources = [source];
     assert_eq!(form_findings(&sources, &[]).len(), 1);
-    assert!(form_findings(&sources, &[("planted.rs", "T", 1, "reviewed")]).is_empty());
+    assert_eq!(
+        form_findings(&sources, &[("planted.rs", "T", 1, "reviewed")]),
+        [] as [std::string::String; 0]
+    );
     for count in [0, 2] {
         let found = form_findings(&sources, &[("planted.rs", "T", count, "reviewed")]);
         assert_eq!(found.len(), 1, "{found:?}");

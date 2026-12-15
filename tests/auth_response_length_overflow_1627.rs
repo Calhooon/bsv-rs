@@ -94,7 +94,7 @@ fn the_all_ones_sentinel_and_an_honest_response_still_decode_1627() {
     let decoded =
         HttpResponse::from_payload(&payload).expect("the all-ones body length reads as empty");
     assert_eq!(decoded.status, 200);
-    assert!(decoded.body.is_empty());
+    assert_eq!(decoded.body, [] as [u8; 0]);
 
     // An honest response round-trips.
     let response = HttpResponse {

@@ -472,7 +472,7 @@ fn writer_door_here(door: &str, position: usize, value: u64, txid: &str) -> Resu
         "Beef.toBinary (edited in place)" => {
             let (mut beef, held) = three_outputs_beef();
             beef.edit_tx(held.parse().unwrap(), |t| {
-                t.outputs_mut()[position].satoshis = Some(value)
+                t.outputs_mut()[position].satoshis = Some(value);
             })?;
             hex_of(beef.to_binary()?)
         }

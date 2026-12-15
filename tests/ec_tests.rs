@@ -46,12 +46,11 @@ fn test_brc42_private_derivation() {
     for (i, v) in vectors.iter().enumerate() {
         // Parse sender's public key
         let sender_pub = PublicKey::from_hex(&v.sender_public_key)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to parse sender public key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse sender public key: {e}"));
 
         // Parse recipient's private key
-        let recipient_priv = PrivateKey::from_hex(&v.recipient_private_key).unwrap_or_else(|e| {
-            panic!("Vector {}: Failed to parse recipient private key: {}", i, e)
-        });
+        let recipient_priv = PrivateKey::from_hex(&v.recipient_private_key)
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse recipient private key: {e}"));
 
         // The invoice number is used directly as a string (the base64 string is the invoice number)
         // This matches the Go SDK behavior where the JSON string is passed directly
@@ -60,14 +59,13 @@ fn test_brc42_private_derivation() {
         // Derive child private key
         let derived = recipient_priv
             .derive_child(&sender_pub, invoice_str)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to derive child key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to derive child key: {e}"));
 
         // Compare result
         assert_eq!(
             derived.to_hex(),
             v.private_key,
-            "Vector {}: Derived private key does not match expected",
-            i
+            "Vector {i}: Derived private key does not match expected"
         );
     }
 }
@@ -79,12 +77,11 @@ fn test_brc42_public_derivation() {
     for (i, v) in vectors.iter().enumerate() {
         // Parse sender's private key
         let sender_priv = PrivateKey::from_hex(&v.sender_private_key)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to parse sender private key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse sender private key: {e}"));
 
         // Parse recipient's public key
-        let recipient_pub = PublicKey::from_hex(&v.recipient_public_key).unwrap_or_else(|e| {
-            panic!("Vector {}: Failed to parse recipient public key: {}", i, e)
-        });
+        let recipient_pub = PublicKey::from_hex(&v.recipient_public_key)
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to parse recipient public key: {e}"));
 
         // The invoice number is used directly as a string (the base64 string is the invoice number)
         let invoice_str = &v.invoice_number;
@@ -92,14 +89,13 @@ fn test_brc42_public_derivation() {
         // Derive child public key
         let derived = recipient_pub
             .derive_child(&sender_priv, invoice_str)
-            .unwrap_or_else(|e| panic!("Vector {}: Failed to derive child key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: Failed to derive child key: {e}"));
 
         // Compare result
         assert_eq!(
             derived.to_hex(),
             v.public_key,
-            "Vector {}: Derived public key does not match expected",
-            i
+            "Vector {i}: Derived public key does not match expected"
         );
     }
 }
@@ -128,8 +124,7 @@ fn test_brc42_consistency() {
         // Verify the public key from the derived private key is valid
         assert!(
             derived_pub_from_priv.to_hex().len() == 66,
-            "Vector {}: Derived public key has wrong length",
-            i
+            "Vector {i}: Derived public key has wrong length"
         );
     }
 }
@@ -150,12 +145,7 @@ fn test_wif_roundtrip_known_vectors() {
 
     for (wif, expected_hex) in test_cases {
         let key = PrivateKey::from_wif(wif).expect("Failed to parse WIF");
-        assert_eq!(
-            key.to_hex(),
-            expected_hex,
-            "WIF {} decoded incorrectly",
-            wif
-        );
+        assert_eq!(key.to_hex(), expected_hex, "WIF {wif} decoded incorrectly");
         assert_eq!(key.to_wif(), wif, "WIF roundtrip failed");
     }
 }
@@ -184,8 +174,7 @@ fn test_public_key_known_vectors() {
         assert_eq!(
             pub_key.to_hex(),
             expected_pub_hex,
-            "Public key mismatch for private key {}",
-            priv_hex
+            "Public key mismatch for private key {priv_hex}"
         );
     }
 }
@@ -204,11 +193,7 @@ fn test_address_generation_known_vectors() {
     for (pub_hex, expected_address) in test_cases {
         let pub_key = PublicKey::from_hex(pub_hex).expect("Failed to parse public key");
         let address = pub_key.to_address();
-        assert_eq!(
-            address, expected_address,
-            "Address mismatch for {}",
-            pub_hex
-        );
+        assert_eq!(address, expected_address, "Address mismatch for {pub_hex}");
     }
 }
 
@@ -780,8 +765,7 @@ mod custom_k_tests {
         let err_msg = result.unwrap_err().to_string();
         assert!(
             err_msg.contains("Invalid K value"),
-            "Error should mention invalid K value, got: {}",
-            err_msg
+            "Error should mention invalid K value, got: {err_msg}"
         );
     }
 
@@ -797,13 +781,12 @@ mod custom_k_tests {
         let err_msg = result.unwrap_err().to_string();
         assert!(
             err_msg.contains("Invalid K value"),
-            "Error should mention invalid K value, got: {}",
-            err_msg
+            "Error should mention invalid K value, got: {err_msg}"
         );
     }
 
-    /// Full RPuzzle lock/unlock end-to-end test with a known K value.
-    /// Creates a source transaction, locks with RPuzzle (raw), unlocks with known K,
+    /// Full `RPuzzle` lock/unlock end-to-end test with a known K value.
+    /// Creates a source transaction, locks with `RPuzzle` (raw), unlocks with known K,
     /// and verifies the signature R-value matches the expected value.
     #[tokio::test]
     async fn test_rpuzzle_lock_unlock_e2e() {
@@ -887,7 +870,7 @@ mod custom_k_tests {
         );
     }
 
-    /// Test RPuzzle with Hash160 puzzle type end-to-end.
+    /// Test `RPuzzle` with Hash160 puzzle type end-to-end.
     #[tokio::test]
     async fn test_rpuzzle_hash160_lock_unlock_e2e() {
         use bsv_rs::primitives::hash::hash160;

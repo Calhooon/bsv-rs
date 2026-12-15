@@ -237,7 +237,7 @@ fn node_block_proof_and_wrapping_chain_work() {
         assert_eq!(value.as_u256().to_hex(), value.to_hex());
     }
     for bad in [
-        "".to_string(),
+        String::new(),
         "f".repeat(65),
         "0x01".into(),
         "+1".into(),
@@ -274,14 +274,14 @@ fn u256_arithmetic_against_independent_big_integer_oracle() {
         let b = values[(i * 73 + 7) % values.len()];
         let (aa, bb) = (big(a), big(b));
         assert_eq!(a.cmp(&b), aa.cmp(&bb));
-        assert_eq!(a.bits() as u64, aa.bits());
+        assert_eq!(u64::from(a.bits()), aa.bits());
         assert_eq!(U256::from_be_bytes(a.to_be_bytes()), a);
         assert_eq!(U256::from_hex(&a.to_hex()).unwrap(), a);
         assert_eq!(big(a.not()), &mask ^ &aa);
         assert_eq!(big(a.wrapping_add(b)), (&aa + &bb) % &modulus);
         assert_eq!(big(a.wrapping_sub(b)), (&aa + &modulus - &bb) % &modulus);
         assert_eq!(big(a.wrapping_neg()), (&modulus - &aa) % &modulus);
-        for factor in [0, 1, u32::MAX as u64, u64::MAX] {
+        for factor in [0, 1, u64::from(u32::MAX), u64::MAX] {
             assert_eq!(big(a.wrapping_mul_u64(factor)), (&aa * factor) % &modulus);
         }
         for divisor in [U256::ZERO, U256::ONE, b, U256::MAX] {
@@ -423,7 +423,7 @@ mod merkle_paths {
         let (mut cases, mut paths) = (0, 0);
         for count in 0..=16usize {
             let txs: Vec<_> = (0..count as u32).map(transaction).collect();
-            let leaves: Vec<_> = txs.iter().map(|tx| tx.hash()).collect();
+            let leaves: Vec<_> = txs.iter().map(bsv_rs::Transaction::hash).collect();
             let root = merkle_root(&leaves);
             assert!(!root.mutated);
             assert_eq!(block_merkle_root(&txs), root);

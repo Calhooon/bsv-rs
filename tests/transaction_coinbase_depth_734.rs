@@ -199,7 +199,7 @@ fn at_or_above(c: &Value) -> bool {
 }
 
 async fn check(v: &Value, selected: Vec<&Value>) {
-    assert!(!selected.is_empty());
+    assert_ne!(selected, [] as [&serde_json::Value; 0]);
     for cell in selected {
         let label = format!(
             "{} at {} tip {:+} root_known {} door {}",

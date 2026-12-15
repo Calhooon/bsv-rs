@@ -46,7 +46,7 @@ fn test_network_preset_slap_trackers() {
 
     // Testnet has at least one tracker
     let testnet_trackers = NetworkPreset::Testnet.slap_trackers();
-    assert!(!testnet_trackers.is_empty());
+    assert_ne!(testnet_trackers, [] as [&str; 0]);
     for tracker in &testnet_trackers {
         assert!(tracker.starts_with("https://"));
     }
@@ -217,8 +217,8 @@ fn test_tagged_beef_with_off_chain_values() {
 fn test_admittance_instructions_empty() {
     let instructions = AdmittanceInstructions::default();
 
-    assert!(instructions.outputs_to_admit.is_empty());
-    assert!(instructions.coins_to_retain.is_empty());
+    assert_eq!(instructions.outputs_to_admit, [] as [u32; 0]);
+    assert_eq!(instructions.coins_to_retain, [] as [u32; 0]);
     assert!(instructions.coins_removed.is_none());
     assert!(!instructions.has_activity());
 }
@@ -643,7 +643,7 @@ fn test_host_reputation_tracker_json_export_import() {
 
     // Export to JSON
     let json = tracker.to_json();
-    assert!(!json.is_empty());
+    assert_ne!(json, "");
     assert!(json.contains("https://host1.com"));
     assert!(json.contains("https://host2.com"));
 
@@ -677,7 +677,7 @@ fn create_test_transaction(id_modifier: u8, source: Option<Transaction>) -> Tran
 
     // Add an output
     tx.outputs_mut().push(TransactionOutput::new(
-        1000 + id_modifier as u64,
+        1000 + u64::from(id_modifier),
         LockingScript::from_asm("OP_TRUE").unwrap(),
     ));
 
@@ -742,7 +742,7 @@ fn test_sync_historian_filtering() {
     let history = historian.build_history(&tx, None);
 
     // tx has output with 1001 satoshis, should be filtered
-    assert!(history.is_empty());
+    assert_eq!(history, [] as [u64; 0]);
 }
 
 #[test]
@@ -750,7 +750,7 @@ fn test_sync_historian_with_context() {
     let tx = create_test_transaction(1, None);
 
     let historian = SyncHistorian::<String, String>::new(|_tx, _output_idx, ctx| {
-        ctx.map(|c| format!("context: {}", c))
+        ctx.map(|c| format!("context: {c}"))
     });
 
     // With context
@@ -760,7 +760,7 @@ fn test_sync_historian_with_context() {
 
     // Without context
     let history_without_ctx = historian.build_history(&tx, None);
-    assert!(history_without_ctx.is_empty());
+    assert_eq!(history_without_ctx, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -974,7 +974,7 @@ fn test_host_response_failure() {
 fn test_service_metadata_default() {
     let metadata = bsv_rs::overlay::ServiceMetadata::default();
 
-    assert!(metadata.name.is_empty());
+    assert_eq!(metadata.name, "");
     assert!(metadata.description.is_none());
     assert!(metadata.icon_url.is_none());
     assert!(metadata.version.is_none());
@@ -1205,14 +1205,11 @@ async fn test_find_competent_hosts_with_custom_config() {
     let result = resolver.find_competent_hosts("ls_custom_service").await;
 
     // With a non-existent tracker, the query will fail or return empty
-    match result {
-        Ok(hosts) => {
-            // Tracker unreachable means no hosts discovered
-            assert!(hosts.is_empty());
-        }
-        Err(_) => {
-            // Also acceptable - tracker query failed
-        }
+    if let Ok(hosts) = result {
+        // Tracker unreachable means no hosts discovered
+        assert_eq!(hosts, [] as [std::string::String; 0]);
+    } else {
+        // Also acceptable - tracker query failed
     }
 }
 

@@ -107,7 +107,7 @@ fn run(c: &Case, mode: Mode) -> Result<bool, String> {
             Mode::Block => spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle)),
             Mode::Standard => spend.set_flags(ScriptFlags::standard(ProtocolEra::PostChronicle)),
             Mode::PreChronicleBlock => {
-                spend.set_flags(ScriptFlags::block(ProtocolEra::PostGenesis))
+                spend.set_flags(ScriptFlags::block(ProtocolEra::PostGenesis));
             }
             Mode::Default => {}
         }
@@ -122,7 +122,7 @@ fn run(c: &Case, mode: Mode) -> Result<bool, String> {
 }
 
 fn expected(c: &Case) -> Result<bool, String> {
-    c.reference.map_err(|m| m.to_string())
+    c.reference.map_err(std::string::ToString::to_string)
 }
 
 /// The witness (the first row of the table) alone, under the block word.

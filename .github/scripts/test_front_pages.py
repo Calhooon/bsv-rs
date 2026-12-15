@@ -371,7 +371,7 @@ class Producers(unittest.TestCase):
     def test_the_corpus_summary_line_has_its_producer(self):
         self.assertIn('"=== sdk.scripts.evaluation summary ==="', self.source())
         conformance = self.text("tests/conformance_scripts.rs")
-        self.assertIn('println!("=== {} summary ===", name);', conformance)
+        self.assertIn('println!("=== {name} summary ===");', conformance)
         self.assertIn('summary.print("sdk.scripts.evaluation");', conformance)
         self.assertIn('"total={} run={} passed={}', conformance)
         # the job the block reads it from runs that test with its output shown

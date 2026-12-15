@@ -395,9 +395,12 @@ redundant_feature_names = \"deny\"\nwildcard_dependencies = \"deny\"\n";
 
 #[test]
 fn the_table_reader_refuses_each_planted_fault_1334() {
-    assert!(declined_refusals(GOOD).is_empty());
-    assert!(denied_refusals(GOOD, &[]).is_empty());
-    assert!(form_refusals(GOOD, "1.100.1").is_empty());
+    assert_eq!(declined_refusals(GOOD), [] as [std::string::String; 0]);
+    assert_eq!(denied_refusals(GOOD, &[]), [] as [std::string::String; 0]);
+    assert_eq!(
+        form_refusals(GOOD, "1.100.1"),
+        [] as [std::string::String; 0]
+    );
 
     let no_reason = GOOD.replace("# c\n", "");
     assert_eq!(
@@ -429,14 +432,20 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
         "negative_feature_names = \"deny\"",
         "negative_feature_names = { level = \"deny\", priority = 1 }",
     );
-    assert!(denied_refusals(&table_form, &[]).is_empty());
+    assert_eq!(
+        denied_refusals(&table_form, &[]),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         denied_refusals(GOOD, &["use_self"]),
         ["use_self is [] in the table, not one \"deny\""]
     );
     let adopted_allowed = format!("{GOOD}use_self = \"allow\"\n");
     assert_eq!(denied_refusals(&adopted_allowed, &["use_self"]).len(), 1);
-    assert!(denied_refusals(&format!("{GOOD}use_self = \"deny\"\n"), &["use_self"]).is_empty());
+    assert_eq!(
+        denied_refusals(&format!("{GOOD}use_self = \"deny\"\n"), &["use_self"]),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         denied_refusals(GOOD, &["suboptimal_flops"]).len(),
         2,

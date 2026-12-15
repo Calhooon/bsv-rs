@@ -107,7 +107,11 @@ fn an_input_repointed_through_edit_tx_is_what_every_reader_reads() {
     );
     assert!(sorted.find_txid(c.txid()).is_none(), "the old name is gone");
     // The sort places it after `Q`, the parent it now has.
-    let order: Vec<String> = sorted.txs().iter().map(|t| t.id()).collect();
+    let order: Vec<String> = sorted
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     let at = |id: &str| order.iter().position(|t| t == id).unwrap();
     assert!(at(&q.id()) < at(&mutated.id()), "{order:?}");
 
@@ -123,9 +127,16 @@ fn an_input_repointed_through_edit_tx_is_what_every_reader_reads() {
     // is `Q` (proven) and the subject: `P` is no longer an ancestor.
     let atomic = beef.clone().to_binary_atomic(mutated.txid()).unwrap();
     let reread = Beef::from_binary(&atomic).unwrap();
-    let ids: Vec<String> = reread.txs().iter().map(|t| t.id()).collect();
+    let ids: Vec<String> = reread
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     assert_eq!(ids, vec![q.id(), mutated.id()]);
-    assert!(Transaction::from_atomic_beef(&atomic).unwrap().id() == mutated.id());
+    assert_eq!(
+        Transaction::from_atomic_beef(&atomic).unwrap().id(),
+        mutated.id()
+    );
 
     // The written bytes carry the mutated transaction, and read back they
     // are the BEEF the readers judged.
@@ -156,11 +167,11 @@ fn an_input_repointed_outside_the_beef_through_edit_tx_is_missing() {
         beef.find_txid(mutated.txid()).unwrap().input_txids(),
         [q.txid()]
     );
-    assert!(beef.sort_txs().missing_inputs.is_empty());
+    assert_eq!(beef.sort_txs().missing_inputs, [] as [bsv_rs::Txid; 0]);
     // A second edit of the same entry, found by its new name.
     let outside = "f0".repeat(32);
     beef.edit_tx(mutated.txid(), |t| {
-        t.inputs_mut()[0].source_txid = Some(outside.parse().unwrap())
+        t.inputs_mut()[0].source_txid = Some(outside.parse().unwrap());
     })
     .unwrap();
     let sr = beef.clone().sort_txs();

@@ -152,7 +152,7 @@ fn txid(tx: &Transaction) -> Txid {
 /// A BUMP of [`TREE_HEIGHT`] levels proving `txid` at block `height`, its
 /// siblings drawn from the seed, and the root it computes in wire order.
 fn bump(txid: Txid, height: u32, index: usize) -> (MerklePath, [u8; 32]) {
-    let offset = (draw("offset", index)[0] as u64) * 13 + 7;
+    let offset = u64::from(draw("offset", index)[0]) * 13 + 7;
     let sibling = |level: usize| MerkleHash::from_wire_bytes(draw("sibling", index * 64 + level));
     let mut levels = Vec::with_capacity(TREE_HEIGHT);
     let mut level0 = vec![

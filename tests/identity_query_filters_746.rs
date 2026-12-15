@@ -240,12 +240,18 @@ async fn a_query_by_key_keeps_only_the_asked_subjects_certificates_746() {
         vec![asked()]
     );
     // Another subject's alone answers nothing
-    assert!(kept(
-        vec![output("77", other_subject_token())],
-        IdentityQuery::by_identity_key(&key)
-    )
-    .await
-    .is_empty());
+    assert_eq!(
+        kept(
+            vec![output("77", other_subject_token())],
+            IdentityQuery::by_identity_key(&key)
+        )
+        .await,
+        [] as [(
+            std::string::String,
+            std::string::String,
+            std::string::String
+        ); 0]
+    );
 }
 
 #[tokio::test]

@@ -100,6 +100,20 @@ fn installs_an_allocator(text: &str) -> bool {
     text.lines().any(|l| l.trim() == "#[global_allocator]")
 }
 
+/// The two spellings of a lock taken whatever a panicking holder left in it: a closure, or the
+/// method itself (what Clippy's `redundant_closure_for_method_calls` writes).
+const POISON_TOLERANT: &[&str] = &[
+    "PROFILER.lock().unwrap_or_else(|e|e.into_inner())",
+    "PROFILER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+];
+
+/// Whether `text` takes the `PROFILER` lock poison-tolerantly, read with its whitespace
+/// removed, so a call that rustfmt breaks over lines reads as the same call.
+fn takes_the_lock_poison_tolerantly(text: &str) -> bool {
+    let compact: String = text.split_whitespace().collect();
+    POISON_TOLERANT.iter().any(|form| compact.contains(form))
+}
+
 /// Whether `line` is an attribute that declares a test: `#[test]`, or a path
 /// ending in `::test` with or without arguments (`#[tokio::test]`).
 fn is_a_test_attribute(line: &str) -> bool {
@@ -194,9 +208,7 @@ fn every_test_beside_a_heap_measurement_takes_the_guard_for_its_whole_body() {
             continue;
         }
         bound.push(name.clone());
-        if !text.contains("fn serial() ->")
-            || !text.contains("PROFILER.lock().unwrap_or_else(|e| e.into_inner())")
-        {
+        if !text.contains("fn serial() ->") || !takes_the_lock_poison_tolerantly(&text) {
             refusals.push(format!(
                 "{name}: no `fn serial()` over a poison-tolerant `PROFILER` lock"
             ));
@@ -331,4 +343,23 @@ fn the_scan_refuses_a_count_read_once_by_hand() {
         count_refusal("planted.rs", "fn f() { x.total_blocks; }\n"),
         None
     );
+}
+
+#[test]
+fn the_lock_check_takes_either_spelling_and_refuses_any_other_1369() {
+    assert!(takes_the_lock_poison_tolerantly(
+        "PROFILER\n        .lock()\n        .unwrap_or_else(std::sync::PoisonError::into_inner)"
+    ));
+    assert!(takes_the_lock_poison_tolerantly(
+        "PROFILER.lock().unwrap_or_else(|e| e.into_inner())"
+    ));
+    assert!(!takes_the_lock_poison_tolerantly(
+        "PROFILER.lock().unwrap()"
+    ));
+    assert!(!takes_the_lock_poison_tolerantly(
+        "PROFILER.lock().unwrap_or_else(|_| panic!())"
+    ));
+    assert!(!takes_the_lock_poison_tolerantly(
+        "OTHER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
+    ));
 }

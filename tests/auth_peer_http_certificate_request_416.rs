@@ -142,7 +142,7 @@ async fn server(case: &Value) -> MockServer {
     mock
 }
 
-/// Observe what the real HTTP transport hands to Peer::start; forward intact.
+/// Observe what the real HTTP transport hands to `Peer::start`; forward intact.
 struct ObservedTransport {
     inner: SimplifiedFetchTransport,
     seen: Arc<Mutex<Vec<AuthMessage>>>,
@@ -257,7 +257,7 @@ async fn accepted(name: &str) {
         serde_json::to_value(observed.requests).unwrap(),
         serde_json::to_value(vec![expected]).unwrap()
     );
-    assert!(observed.general.is_empty());
+    assert_eq!(observed.general, [] as [std::vec::Vec<u8>; 0]);
 }
 
 #[tokio::test]
@@ -286,7 +286,7 @@ async fn issue_416_http_certificate_request_refuses_a_general_payload_signature(
         MessageType::CertificateRequest
     );
     assert!(observed.requests.is_empty());
-    assert!(observed.general.is_empty());
+    assert_eq!(observed.general, [] as [std::vec::Vec<u8>; 0]);
 }
 
 // #426 flips #422's four behavior pins to the recorded reference verdicts.
@@ -322,7 +322,7 @@ async fn same_as_reference(name: &str) {
     } else {
         assert!(observed.requests.is_empty(), "{name}");
     }
-    assert!(observed.general.is_empty());
+    assert_eq!(observed.general, [] as [std::vec::Vec<u8>; 0]);
     assert_eq!(
         case["requests"].as_array().unwrap().len(),
         usize::from(expected.is_ok())
@@ -406,5 +406,5 @@ async fn issue_445_http_certificate_request_missing_initial_nonce_is_refused_at_
         ))
     );
     assert!(observed.requests.is_empty());
-    assert!(observed.general.is_empty());
+    assert_eq!(observed.general, [] as [std::vec::Vec<u8>; 0]);
 }

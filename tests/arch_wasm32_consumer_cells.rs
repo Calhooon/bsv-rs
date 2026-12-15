@@ -278,11 +278,7 @@ fn the_documents_name_each_cell_with_its_set() {
         missing.push("docs/ARCH-RULES.md: the combined row".to_string());
     }
     for (_, _, list, cell) in LINES {
-        let set = CELLS
-            .iter()
-            .find(|(n, _)| n == cell)
-            .map(|c| c.1)
-            .unwrap_or("");
+        let set = CELLS.iter().find(|(n, _)| n == cell).map_or("", |c| c.1);
         let held = format!("`wasm32 ({cell})`: `{set}`");
         if !dependents.contains(&held) {
             missing.push(format!("docs/DEPENDENTS.md: {held} (for `{list}`)"));

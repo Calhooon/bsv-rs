@@ -73,7 +73,7 @@ fn small(c: &mut Criterion) {
                     let x = ScriptNum::from_bytes(black_box(&a), true).unwrap();
                     let y = ScriptNum::from_bytes(black_box(&b), true).unwrap();
                     black_box(ScriptNum::to_bytes(&op(&x, &y)))
-                })
+                });
             });
         }
     }
@@ -106,7 +106,7 @@ fn spend_loop(c: &mut Criterion) {
                     || spend(&lock, &unlock, None),
                     |mut spend| black_box(spend.validate().ok()),
                     BatchSize::SmallInput,
-                )
+                );
             });
         }
     }
@@ -140,11 +140,11 @@ fn pairs(c: &mut Criterion) {
     for n in pair_sizes() {
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
         let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
     group.finish();
@@ -153,11 +153,11 @@ fn pairs(c: &mut Criterion) {
     for n in COUNTED {
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
         let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
     group.finish();
@@ -166,11 +166,11 @@ fn pairs(c: &mut Criterion) {
     for n in pair_sizes() {
         let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) / black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) / black_box(&b)));
         });
         let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).div(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).div(black_box(&b))));
         });
     }
     group.finish();
@@ -179,11 +179,11 @@ fn pairs(c: &mut Criterion) {
     let n = 16_384;
     let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-        bench.iter(|| black_box(black_box(&a) % black_box(&b)))
+        bench.iter(|| black_box(black_box(&a) % black_box(&b)));
     });
     let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
-        bench.iter(|| black_box(black_box(&a).mod_floor(black_box(&b))))
+        bench.iter(|| black_box(black_box(&a).mod_floor(black_box(&b))));
     });
     group.finish();
 }

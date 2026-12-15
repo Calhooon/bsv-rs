@@ -685,7 +685,10 @@ fn a_planted_question_mark_send_is_refused_843() {
         assert!(refusals[0].starts_with("src/planted.rs:1: `?Send`"));
     }
     let plain = "#[async_trait]\npub trait Broadcaster: Send + Sync {}\nfn f<T: ?Sized>() {}\n";
-    assert!(question_mark_send(&source("src/planted.rs", plain)).is_empty());
+    assert_eq!(
+        question_mark_send(&source("src/planted.rs", plain)),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

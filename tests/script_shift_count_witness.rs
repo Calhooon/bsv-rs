@@ -150,7 +150,7 @@ fn the_witness_is_the_references_int_max_refusal_in_the_default_mode() {
     );
 }
 
-/// A right shift by `INT_MAX` fits the count's bound: 1 >> INT_MAX is 0, valid.
+/// A right shift by `INT_MAX` fits the count's bound: 1 >> `INT_MAX` is 0, valid.
 #[test]
 fn a_right_shift_by_int_max_is_valid() {
     assert_eq!(

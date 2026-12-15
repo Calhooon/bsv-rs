@@ -91,7 +91,7 @@ fn node_transaction_expected(tx: &Transaction, vin: usize, prevout: &Value) -> R
     let unlock = txin
         .unlocking_script
         .as_ref()
-        .map(|u| u.to_binary())
+        .map(bsv_rs::UnlockingScript::to_binary)
         .unwrap_or_default();
     let (Ok(()), Some((before, redeem))) = (&first, redeem_split(&lock, &unlock)) else {
         return first;
@@ -107,7 +107,7 @@ fn node_transaction_expected(tx: &Transaction, vin: usize, prevout: &Value) -> R
             script: inp
                 .unlocking_script
                 .as_ref()
-                .map(|u| u.to_binary())
+                .map(bsv_rs::UnlockingScript::to_binary)
                 .unwrap_or_default(),
             sequence: inp.sequence,
         })
@@ -144,7 +144,7 @@ fn door_words(
 ) -> Result<(), String> {
     match answer {
         Ok(_) => Ok(()),
-        Err(InputRefusal::Invalid(e)) | Err(InputRefusal::Declined(e)) => Err(e.message),
+        Err(InputRefusal::Invalid(e) | InputRefusal::Declined(e)) => Err(e.message),
         Err(other) => Err(format!("refused before evaluation: {other}")),
     }
 }

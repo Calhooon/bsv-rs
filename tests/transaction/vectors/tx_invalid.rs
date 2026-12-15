@@ -78,7 +78,7 @@ mod tests {
         // but they should still be parseable as raw transactions
         for (i, (hex, desc)) in TX_INVALID_VECTORS.iter().enumerate() {
             // Just verify the hex is valid - parsing test is in main test file
-            assert!(!hex.is_empty(), "Vector {}: {} has empty hex", i, desc);
+            assert!(!hex.is_empty(), "Vector {i}: {desc} has empty hex");
         }
     }
 }

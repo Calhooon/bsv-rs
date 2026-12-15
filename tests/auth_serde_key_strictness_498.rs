@@ -117,7 +117,7 @@ fn a_keyring_revealer_is_read_as_the_reference_validate_public_key_reads_it_582(
         if wallet["ok"] == true {
             match read {
                 Ok(KeyringRevealer::PublicKey(key)) => {
-                    assert_eq!(key.to_hex(), wallet["returned"].as_str().unwrap(), "{name}")
+                    assert_eq!(key.to_hex(), wallet["returned"].as_str().unwrap(), "{name}");
                 }
                 other => panic!("{name}: {other:?}"),
             }

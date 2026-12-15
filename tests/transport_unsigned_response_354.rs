@@ -142,12 +142,11 @@ fn status_line_origin(case: &Case, reason: &str) -> String {
 /// through the transport: the send's result, the messages the callback saw,
 /// and the server's origin.
 async fn sent(case: &Case) -> (bsv_rs::Result<()>, Vec<AuthMessage>, String) {
-    let (_server, origin) = match &case.reason {
-        Some(reason) => (None, status_line_origin(case, reason)),
-        None => {
-            let (server, origin) = wiremock_origin(case).await;
-            (Some(server), origin)
-        }
+    let (_server, origin) = if let Some(reason) = &case.reason {
+        (None, status_line_origin(case, reason))
+    } else {
+        let (server, origin) = wiremock_origin(case).await;
+        (Some(server), origin)
     };
     let transport = SimplifiedFetchTransport::new(&origin);
     let seen = Arc::new(Mutex::new(Vec::new()));

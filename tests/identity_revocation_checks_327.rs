@@ -568,7 +568,7 @@ async fn a_review_without_double_spend_evidence_is_not_retried() {
         .await;
         assert_eq!(verdict, Err(refused));
         assert_eq!(wallet.creates.lock().unwrap().len(), 1);
-        assert!(sent.is_empty());
+        assert_eq!(sent, [] as [std::string::String; 0]);
     }
 }
 

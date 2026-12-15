@@ -172,8 +172,7 @@ fn text_errors(features: &str, release: &str, weekly: &str, ci: &str) -> Vec<Str
     let pin = ci
         .lines()
         .find(|l| l.trim_start().starts_with("uses: Swatinem/rust-cache@"))
-        .map(str::trim_start)
-        .unwrap_or("ci.yml has no rust-cache step");
+        .map_or("ci.yml has no rust-cache step", str::trim_start);
     for (id, job) in all.iter().filter(|(id, _)| id != SELECT) {
         if !job.contains("\n    needs: select\n") {
             errors.push(format!("{id}: does not need `select`"));
@@ -452,14 +451,20 @@ fn each_planted_breach_of_the_text_is_refused() {
         1,
     );
     assert_ne!(release_with, release, "the plant found release.yml's call");
-    assert!(!text_errors(&features, &release_with, &weekly, &ci).is_empty());
+    assert_ne!(
+        text_errors(&features, &release_with, &weekly, &ci),
+        [] as [std::string::String; 0]
+    );
     let weekly_with = weekly.replacen(
         "gh workflow run features.yml",
         "gh workflow run features.yml -f jobs=tests-32-bit",
         1,
     );
     assert_ne!(weekly_with, weekly, "the plant found weekly.yml's dispatch");
-    assert!(!text_errors(&features, &release, &weekly_with, &ci).is_empty());
+    assert_ne!(
+        text_errors(&features, &release, &weekly_with, &ci),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

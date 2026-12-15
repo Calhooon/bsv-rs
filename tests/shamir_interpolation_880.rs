@@ -651,7 +651,7 @@ fn recovery_at_128_of_128_costs_a_fraction_of_the_pairwise_oracle_880() {
         || {
             values
                 .borrow_mut()
-                .push(oracle_value_at(&shares.points, 128, &zero))
+                .push(oracle_value_at(&shares.points, 128, &zero));
         },
     );
     let values = values.into_inner();

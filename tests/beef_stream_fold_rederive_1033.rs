@@ -111,7 +111,7 @@ fn fold_refuses_a_bump_whose_root_does_not_follow_from_its_levels_1033() {
         (bump.offset, "ElementDisagrees".into())
     );
     assert_eq!(asked.get(), 0, "the headers are not asked for such a root");
-    assert!(index.roots().is_empty());
+    assert_eq!(index.roots(), []);
 }
 
 #[test]

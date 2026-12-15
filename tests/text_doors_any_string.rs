@@ -188,7 +188,7 @@ fn honest_text(rng: &mut Rng) -> String {
             if rng.below(2) == 0 {
                 let at = rng.below(text.len() as u64) as usize;
                 let with = ASCII[rng.below(ASCII.len() as u64) as usize] as char;
-                text.replace_range(at..at + 1, &with.to_string());
+                text.replace_range(at..=at, &with.to_string());
             }
             if rng.below(4) == 0 {
                 text.truncate(rng.below(text.len() as u64 + 1) as usize);
@@ -741,7 +741,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     let other = hook.clone();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().id() != me {
-            other(info)
+            other(info);
         }
     }));
     let mut stopped = Vec::new();

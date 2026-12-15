@@ -47,7 +47,7 @@ fn witness(name: &str) -> Witness {
 }
 
 fn key(scalar: u8) -> PrivateKey {
-    PrivateKey::from_hex(&format!("{:064x}", scalar)).unwrap()
+    PrivateKey::from_hex(&format!("{scalar:064x}")).unwrap()
 }
 
 /// The six names of #249's witness, each valued the base64 text of

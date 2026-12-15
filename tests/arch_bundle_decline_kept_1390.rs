@@ -907,7 +907,7 @@ fn sources() -> Vec<(String, String)> {
 /// The carriers of a door's error over `files`, to a fixed point, beside
 /// the doors.
 fn watched(files: &[(String, String)]) -> BTreeSet<String> {
-    let mut names: BTreeSet<String> = DOORS.iter().map(|d| d.to_string()).collect();
+    let mut names: BTreeSet<String> = DOORS.iter().map(std::string::ToString::to_string).collect();
     loop {
         let mut grown = names.clone();
         for (rel, text) in files {
@@ -1026,7 +1026,7 @@ fn every_exempt_site_is_one_the_scan_reads_1390() {
     let files = sources();
     let found = sites(&files);
     for (file, func, callee, reason) in EXEMPT {
-        assert!(!reason.is_empty());
+        assert_ne!(*reason, "");
         assert!(
             found.iter().any(|s| s.file == *file
                 && s.function == *func

@@ -1,4 +1,4 @@
-//! #471: the header uses TextDecoder's one-leading-BOM rule before validation.
+//! #471: the header uses `TextDecoder`'s one-leading-BOM rule before validation.
 //! The #338 recorder captures both the decoded string and the wallet argument.
 //! The three hostname cases are controls: validation already trims edge BOMs.
 #![cfg(all(feature = "wallet", feature = "http"))]

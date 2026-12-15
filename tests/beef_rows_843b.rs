@@ -310,48 +310,45 @@ fn check(beef: &Beef, pool: &Pool, absent: Txid, at: &str, counts: &mut Counts) 
             .find_txid(txid)
             .unwrap_or_else(|| panic!("{at}: row {i} not found"));
         assert!(
-            std::ptr::eq(found, &beef.txs()[want]),
+            std::ptr::eq(found, &raw const beef.txs()[want]),
             "{at}: row {i}: find_txid is not the last row holding {txid}"
         );
         let upper: Txid = txid.to_string().to_uppercase().parse().unwrap();
         assert!(
-            std::ptr::eq(beef.find_txid(upper).unwrap(), &beef.txs()[want]),
+            std::ptr::eq(beef.find_txid(upper).unwrap(), &raw const beef.txs()[want]),
             "{at}: row {i}: the upper-case text"
         );
         counts.upper_case_lookups += 1;
         let copied = copy.find_txid(txid).unwrap();
         assert!(
-            std::ptr::eq(copied, &copy.txs()[want]),
+            std::ptr::eq(copied, &raw const copy.txs()[want]),
             "{at}: row {i}: a clone's lookup"
         );
         // 2. The row's identity and input list are its written bytes'.
         assert_eq!(row.id(), txid.to_string(), "{at}: row {i}: id()");
-        match row.raw_tx_or_compute() {
-            Some(bytes) => {
-                let parsed = Transaction::from_binary(&bytes)
-                    .unwrap_or_else(|e| panic!("{at}: row {i}: its bytes: {e}"));
-                assert_eq!(
-                    parsed.txid(),
-                    txid,
-                    "{at}: row {i}: txid() is its bytes' hash"
-                );
-                let want_inputs = if row.bump_index().is_some() {
-                    Vec::new()
-                } else {
-                    inputs_of(&bytes)
-                };
-                assert_eq!(
-                    row.input_txids(),
-                    want_inputs,
-                    "{at}: row {i}: input_txids()"
-                );
-                assert!(!row.is_txid_only(), "{at}: row {i}");
-            }
-            None => {
-                counts.txid_only_checked += 1;
-                assert!(row.is_txid_only(), "{at}: row {i}: no bytes, a txid alone");
-                assert!(row.input_txids().is_empty(), "{at}: row {i}");
-            }
+        if let Some(bytes) = row.raw_tx_or_compute() {
+            let parsed = Transaction::from_binary(&bytes)
+                .unwrap_or_else(|e| panic!("{at}: row {i}: its bytes: {e}"));
+            assert_eq!(
+                parsed.txid(),
+                txid,
+                "{at}: row {i}: txid() is its bytes' hash"
+            );
+            let want_inputs = if row.bump_index().is_some() {
+                Vec::new()
+            } else {
+                inputs_of(&bytes)
+            };
+            assert_eq!(
+                row.input_txids(),
+                want_inputs,
+                "{at}: row {i}: input_txids()"
+            );
+            assert!(!row.is_txid_only(), "{at}: row {i}");
+        } else {
+            counts.txid_only_checked += 1;
+            assert!(row.is_txid_only(), "{at}: row {i}: no bytes, a txid alone");
+            assert!(row.input_txids().is_empty(), "{at}: row {i}");
         }
         if row.bump_index().is_some_and(|b| b >= beef.bumps().len()) {
             counts.dangling_checked += 1;
@@ -516,7 +513,7 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
                 Some(read) if rng.chance(2) => read,
                 _ => {
                     let mut other = Beef::new();
-                    for _ in 0..1 + rng.below(4) {
+                    for _ in 0..=rng.below(4) {
                         let j = rng.below(POOL);
                         match rng.below(3) {
                             0 => {
@@ -537,13 +534,12 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
                 other.version = BEEF_V1;
             }
             let source_rows = rows(&other);
-            match beef.merge_beef(&other) {
-                Ok(()) => counts.outcome("merge_beef merged"),
-                Err(_) => {
-                    assert_eq!(rows(beef), before_rows, "{at}: untouched on Err");
-                    assert_eq!(heights(beef), before_heights, "{at}: untouched on Err");
-                    counts.outcome("merge_beef refused its source");
-                }
+            if beef.merge_beef(&other) == Ok(()) {
+                counts.outcome("merge_beef merged");
+            } else {
+                assert_eq!(rows(beef), before_rows, "{at}: untouched on Err");
+                assert_eq!(heights(beef), before_heights, "{at}: untouched on Err");
+                counts.outcome("merge_beef refused its source");
             }
             assert_eq!(rows(&other), source_rows, "{at}: the source is unchanged");
         }
@@ -580,7 +576,7 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
             marks = true;
             let salt = rng.next();
             let keep = |entry: &BeefTx| {
-                let b = entry.txid().as_wire_bytes()[0] as u64;
+                let b = u64::from(entry.txid().as_wire_bytes()[0]);
                 !(b ^ salt).is_multiple_of(4)
             };
             let want: Vec<Row> = beef
@@ -673,17 +669,14 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
                 }
                 bump.block_height
             });
-            match edited {
-                Ok(height) => {
-                    marks = true;
-                    assert_eq!(height, before_heights[index], "{at}");
-                    counts.outcome("edit_bump edited");
-                }
-                Err(_) => {
-                    assert!(index >= before_heights.len(), "{at}");
-                    assert_eq!(beef.bumps().len(), before_heights.len(), "{at}");
-                    counts.outcome("edit_bump of an index naming no BUMP");
-                }
+            if let Ok(height) = edited {
+                marks = true;
+                assert_eq!(height, before_heights[index], "{at}");
+                counts.outcome("edit_bump edited");
+            } else {
+                assert!(index >= before_heights.len(), "{at}");
+                assert_eq!(beef.bumps().len(), before_heights.len(), "{at}");
+                counts.outcome("edit_bump of an index naming no BUMP");
             }
         }
         "set_bump_index" => {
@@ -692,17 +685,14 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
                 1 => Some(rng.below(beef.bumps().len() + 1)),
                 _ => Some(9 + rng.below(3)),
             };
-            match beef.set_bump_index(txid, index) {
-                Ok(()) => {
-                    let entry = beef.find_txid(txid).unwrap();
-                    assert_eq!(entry.bump_index(), index, "{at}: stored as given");
-                    marks = true;
-                    counts.outcome("set_bump_index set");
-                }
-                Err(_) => {
-                    assert_eq!(rows(beef), before_rows, "{at}: untouched on Err");
-                    counts.outcome("set_bump_index of a txid not held");
-                }
+            if beef.set_bump_index(txid, index) == Ok(()) {
+                let entry = beef.find_txid(txid).unwrap();
+                assert_eq!(entry.bump_index(), index, "{at}: stored as given");
+                marks = true;
+                counts.outcome("set_bump_index set");
+            } else {
+                assert_eq!(rows(beef), before_rows, "{at}: untouched on Err");
+                counts.outcome("set_bump_index of a txid not held");
             }
         }
         "trim_known_proven" => {

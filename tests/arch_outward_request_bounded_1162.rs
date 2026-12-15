@@ -601,7 +601,7 @@ fn the_comment_strip_does_not_hide_a_send_behind_a_string_with_a_double_slash_11
          completeness guard)"
     );
     // A genuine trailing comment is still stripped.
-    let commented = r#"    let x = 1; // this .send() is a comment"#;
+    let commented = r"    let x = 1; // this .send() is a comment";
     assert!(
         !code_only(commented).contains(".send()"),
         "a `.send()` written in a real trailing comment is stripped"
@@ -794,7 +794,7 @@ fn every_outward_door_names_the_one_classifier_98() {
                 if calls.is_empty() && reason.is_empty() {
                     errors.push(format!("{door}: neither a classifier call nor a reason"));
                 }
-                for call in calls.iter() {
+                for call in *calls {
                     if !code.contains(call) {
                         errors.push(format!("{door}: does not call {call}"));
                     }

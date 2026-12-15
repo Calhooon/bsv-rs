@@ -202,11 +202,10 @@ fn each_class_carries_the_references_name_and_code() {
 /// `WERR_*` is in the file. Skipped loudly without the tree.
 #[test]
 fn every_werr_class_of_the_toolbox_file_is_a_class() {
-    let root = std::env::var("BSV_CONFORMANCE_DIR")
-        .map(|dir| std::path::PathBuf::from(dir).join(".."))
-        .unwrap_or_else(|_| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ts-stack")
-        });
+    let root = std::env::var("BSV_CONFORMANCE_DIR").map_or_else(
+        |_| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ts-stack"),
+        |dir| std::path::PathBuf::from(dir).join(".."),
+    );
     let file = root.join("packages/wallet/wallet-toolbox/src/sdk/WERR_errors.ts");
     let Ok(source) = std::fs::read_to_string(&file) else {
         eprintln!(
@@ -226,7 +225,7 @@ fn every_werr_class_of_the_toolbox_file_is_a_class() {
     names.sort_unstable();
     let mut ours: Vec<&str> = WalletRefusalClass::ALL
         .iter()
-        .map(|class| class.name())
+        .map(bsv_rs::WalletRefusalClass::name)
         .filter(|name| name.starts_with("WERR_"))
         .collect();
     ours.sort_unstable();

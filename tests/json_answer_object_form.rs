@@ -616,18 +616,15 @@ async fn a_requested_certificates_header_is_read_from_its_named_members_alone_16
         }));
         let answer = transport.send(&message).await;
         let seen = std::mem::take(&mut *seen.lock().unwrap());
-        match &delivered {
-            None => {
-                assert!(
-                    matches!(&answer, Err(Error::AuthError(words)) if words.starts_with("Failed to parse x-bsv-auth-requested-certificates")),
-                    "{header}: {answer:?}"
-                );
-                assert!(seen.is_empty(), "{header}: {seen:?}");
-            }
-            Some(_) => {
-                assert!(answer.is_ok(), "{header}: {answer:?}");
-                assert_eq!(seen, std::slice::from_ref(&delivered), "{header}");
-            }
+        if delivered.is_none() {
+            assert!(
+                matches!(&answer, Err(Error::AuthError(words)) if words.starts_with("Failed to parse x-bsv-auth-requested-certificates")),
+                "{header}: {answer:?}"
+            );
+            assert!(seen.is_empty(), "{header}: {seen:?}");
+        } else {
+            assert!(answer.is_ok(), "{header}: {answer:?}");
+            assert_eq!(seen, std::slice::from_ref(&delivered), "{header}");
         }
     }
 }

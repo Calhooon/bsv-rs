@@ -1,6 +1,6 @@
 //! Advisories are read by the clock that moves them, never by a pull request (#1034).
 //!
-//! The RustSec database is an outside clock: a new entry against a transitive dependency
+//! The `RustSec` database is an outside clock: a new entry against a transitive dependency
 //! is no change of any pull request, and it turned a required check red on pull requests
 //! that changed nothing related (the stack's ruling of 2026-11-17, `bsv-stack-lean`
 //! `docs/DECISIONS-2026-10-19.md` 27.5, adopted here by #1034). So the four checks of
@@ -45,7 +45,7 @@ const DENY_TOML: &str = "deny.toml";
 /// run's report without changing what cargo-deny checks, and none of them is caught by a named
 /// rule (the strength read of #1035; 27 of 28 such plants passed the suite before this pin).
 /// A deliberate change of the workflow moves this constant in the same commit.
-const DAILY_PINNED: &str = r##"on:
+const DAILY_PINNED: &str = r#"on:
   schedule:
     - cron: "23 6 * * *"
   workflow_dispatch:
@@ -184,7 +184,7 @@ jobs:
             echo "finding: opened an issue"
           fi
           printf '%s' "$findings"
-"##;
+"#;
 
 /// `release.yml`'s `advisories` job, from its key's line to the line before the next job's key,
 /// byte for byte (#1034's third fold). Any key added, removed or changed anywhere in the job
@@ -196,7 +196,7 @@ jobs:
 /// `defaults: {run: {shell: "true {0}"}}` after `runs-on:`, and `shell: "true {0}"` on the step,
 /// and each passed the named rules of [`tag_errors`]. A deliberate change of the job moves this
 /// constant in the same commit.
-const ADVISORIES_JOB: &str = r##"  advisories:
+const ADVISORIES_JOB: &str = r#"  advisories:
     name: Advisories
     needs: version
     runs-on: ubuntu-latest
@@ -232,7 +232,7 @@ const ADVISORIES_JOB: &str = r##"  advisories:
           cargo-deny --locked check advisories bans licenses sources || result=1
           exit "$result"
 
-"##;
+"#;
 
 /// `release.yml`'s top-level keys, in order: each line at column 0 that is no comment and not
 /// blank. `defaults`, `run-name` and `cache-mode` are absent, and so is a second document or a
@@ -1184,7 +1184,7 @@ fn deny_toml_ignores_no_advisory_1034() {
 /// workflow: a deliberate change of `deny.toml` (a new parent of a banned crate, a license)
 /// edits this text in the same diff, where a reviewer reads it. No tool of the repository
 /// writes `deny.toml`.
-const DENY_PINNED: &str = r##"# Adapted from bsv-stack-lean's paved-road policy for bsv-rs 0.8.2.
+const DENY_PINNED: &str = r#"# Adapted from bsv-stack-lean's paved-road policy for bsv-rs 0.8.2.
 # cargo-deny 0.20.2; check normal, build and development dependencies.
 
 # https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html
@@ -1234,7 +1234,7 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
-"##;
+"#;
 
 /// The files cargo-deny 0.20.2 reads beside `deny.toml` or in its place, from the manifest's
 /// folder (`src/cargo-deny/common.rs:165-221`: the first of `deny.toml`, `.deny.toml`,

@@ -12,7 +12,7 @@
 //!
 //! Not a parser: the helpers walk the fixed header and the two raw-entry
 //! regions (which are start-relative), then copy the variable sections (bumps,
-//! proven, proven_again, txs, edges, wanted) verbatim by an end-relative tail.
+//! proven, `proven_again`, txs, edges, wanted) verbatim by an end-relative tail.
 //! They model only the between-elements cursors the pins use (no pause, no held
 //! set, no metered work), and assert that shape.
 #![allow(dead_code)]

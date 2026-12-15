@@ -193,7 +193,7 @@ pub(crate) fn record(suite: &mut Suite) {
         ),
         (
             "examples/overlay.rs",
-            "92b8a27d659563366ab8b09989d5f698929b37d0087bce605b48297c22b655af",
+            "c579fafde82ba82e4636aa6bbbb566dcb25bb2dd8c9941e4b9431dec71b50631",
         ),
     ] {
         // Git may check Rust sources out with CRLF on Windows. This guard is

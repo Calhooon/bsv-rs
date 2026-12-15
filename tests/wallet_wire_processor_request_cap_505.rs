@@ -2,7 +2,7 @@
 //! The reference's two transport guards are WalletWireProcessor.ts:248-250
 //! and :265-269 at ts-stack@edf6e03. They throw an uncoded Error before
 //! #processMessage's try (:274), so no error frame is written: here
-//! process_message returns Err(WalletError) in the same words.
+//! `process_message` returns Err(WalletError) in the same words.
 #![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: tests
 
@@ -134,7 +134,9 @@ fn request_frame_above_cap_is_an_error_before_decoding_or_wallet_dispatch_505() 
 #[test]
 fn request_frame_exactly_at_cap_reaches_the_wallet_and_returns_its_answer_505() {
     // Recover a poisoned lock so both base observations run after the RED case.
-    let _serial = FRAME_CASE.lock().unwrap_or_else(|error| error.into_inner());
+    let _serial = FRAME_CASE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (response, calls) = process(CAP);
     assert_eq!(calls, 1);
     let response = response.unwrap();

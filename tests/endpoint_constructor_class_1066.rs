@@ -40,7 +40,9 @@ fn trackers(hosts: &[&str], preset: NetworkPreset) -> Option<Error> {
     LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(preset)
-            .with_slap_trackers(Some(hosts.iter().map(|h| h.to_string()).collect())),
+            .with_slap_trackers(Some(
+                hosts.iter().map(std::string::ToString::to_string).collect(),
+            )),
     )
     .err()
 }
@@ -48,7 +50,7 @@ fn trackers(hosts: &[&str], preset: NetworkPreset) -> Option<Error> {
 fn map(service: &str, hosts: &[&str]) -> HashMap<String, Vec<String>> {
     HashMap::from([(
         service.to_string(),
-        hosts.iter().map(|h| h.to_string()).collect(),
+        hosts.iter().map(std::string::ToString::to_string).collect(),
     )])
 }
 

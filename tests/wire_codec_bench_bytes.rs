@@ -1,4 +1,4 @@
-//! The wire_codec bench's bytes are #76's recordings (#138).
+//! The `wire_codec` bench's bytes are #76's recordings (#138).
 //!
 //! The bench decodes each call's recorded request and result frames through its
 //! layout and encodes the values back. Here, for all 28 calls and both recorded

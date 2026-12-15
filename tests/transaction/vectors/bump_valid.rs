@@ -1,4 +1,4 @@
-//! Valid BUMP (BRC-74 MerklePath) test vectors.
+//! Valid BUMP (BRC-74 `MerklePath`) test vectors.
 //!
 //! These vectors are derived from the TypeScript SDK.
 

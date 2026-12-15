@@ -41,9 +41,9 @@ async fn a_single_current_token_keeps_one_input_and_unlocker_343() {
         for remove in [false, true] {
             let h = setup(global, 1).await;
             if remove {
-                h.store.remove().await
+                h.store.remove().await;
             } else {
-                h.store.set("two").await
+                h.store.set("two").await;
             }
             assert_spends(&h);
         }
@@ -89,9 +89,9 @@ async fn global_mutations_only_spend_authenticated_exact_namespace_tokens_343() 
                 0,
             ));
         if remove {
-            h.store.remove().await
+            h.store.remove().await;
         } else {
-            h.store.set("two").await
+            h.store.set("two").await;
         }
         assert_spends(&h);
     }
@@ -104,9 +104,9 @@ async fn repeated_lookup_outpoints_have_one_input_and_unlocker_343() {
         let duplicate = h.lookup.lock().unwrap()[0].clone();
         h.lookup.lock().unwrap().push(duplicate);
         if remove {
-            h.store.remove().await
+            h.store.remove().await;
         } else {
-            h.store.set("two").await
+            h.store.set("two").await;
         }
         assert_spends(&h);
     }

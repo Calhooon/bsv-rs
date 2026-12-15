@@ -47,7 +47,7 @@ fn the_parse_budget_carries_no_default_or_recommended_figure_1244() {
 }
 
 /// Every in-memory reader door keeps a budget sibling: the three `from_binary`
-/// doors (Beef, Transaction, MerklePath) and the three BEEF doors.
+/// doors (Beef, Transaction, `MerklePath`) and the three BEEF doors.
 #[test]
 fn every_in_memory_reader_keeps_a_budget_door_1244() {
     let src = parse_budget_source();

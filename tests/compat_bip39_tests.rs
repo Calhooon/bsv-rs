@@ -197,7 +197,7 @@ fn test_mnemonic_validation() {
     }
 }
 
-/// Bad mnemonic sentences from Go SDK badMnemonicSentences()
+/// Bad mnemonic sentences from Go SDK `badMnemonicSentences()`
 fn bad_mnemonic_sentences() -> Vec<&'static str> {
     vec![
         // Wrong word count (11 words)
@@ -240,8 +240,7 @@ fn test_invalid_mnemonic_bad_sentences() {
     for phrase in bad_mnemonic_sentences() {
         assert!(
             Mnemonic::from_phrase(phrase).is_err(),
-            "Should reject invalid mnemonic: {}",
-            phrase
+            "Should reject invalid mnemonic: {phrase}"
         );
     }
 }
@@ -255,8 +254,7 @@ fn test_invalid_mnemonic_wrong_word_count() {
     for phrase in &phrases {
         assert!(
             Mnemonic::from_phrase(phrase).is_err(),
-            "Should reject invalid word count: {}",
-            phrase
+            "Should reject invalid word count: {phrase}"
         );
     }
 }
@@ -337,8 +335,7 @@ fn test_valid_entropy_lengths() {
         let entropy = vec![0u8; len];
         assert!(
             Mnemonic::from_entropy(&entropy).is_ok(),
-            "Should accept {} byte entropy",
-            len
+            "Should accept {len} byte entropy"
         );
     }
 }
@@ -408,7 +405,7 @@ fn test_language_default() {
 fn test_mnemonic_display() {
     let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     let mnemonic = Mnemonic::from_phrase(phrase).unwrap();
-    assert_eq!(format!("{}", mnemonic), phrase);
+    assert_eq!(format!("{mnemonic}"), phrase);
 }
 
 // Cross-SDK compatibility tests with zero-leading entropy
@@ -500,8 +497,7 @@ fn test_zero_leading_entropy() {
         let extracted = mnemonic.entropy();
         assert_eq!(
             entropy, extracted,
-            "Zero-leading entropy roundtrip failed for: {}",
-            entropy_hex
+            "Zero-leading entropy roundtrip failed for: {entropy_hex}"
         );
     }
 }

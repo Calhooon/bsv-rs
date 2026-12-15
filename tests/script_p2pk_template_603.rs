@@ -14,7 +14,7 @@
 //! and their signatures are deterministic (RFC 6979), so the template signing
 //! the unsigned transaction must write the recorded unlocking script byte for
 //! byte. The reference has no P2PK template at `ts-stack@edf6e03`
-//! (`packages/sdk/src/script/templates/`: P2PKH, PushDrop, RPuzzle), nor
+//! (`packages/sdk/src/script/templates/`: P2PKH, PushDrop, `RPuzzle`), nor
 //! go-sdk at `2ca481c` (`transaction/template/`: p2pkh, pushdrop).
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing

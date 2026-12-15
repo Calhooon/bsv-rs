@@ -410,9 +410,7 @@ fn paths_of(bytes: &[u8], out: &mut Vec<MerklePath>) {
     let magic = bytes.get(..4);
     let beefish = matches!(
         magic,
-        Some([0x01, 0x00, 0xbe, 0xef])
-            | Some([0x02, 0x00, 0xbe, 0xef])
-            | Some([0x01, 0x01, 0x01, 0x01])
+        Some([0x01 | 0x02, 0x00, 0xbe, 0xef] | [0x01, 0x01, 0x01, 0x01])
     );
     if beefish {
         if let Ok(beef) = Beef::from_binary(bytes) {

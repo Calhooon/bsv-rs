@@ -299,7 +299,11 @@ async fn a_txid_only_entry_written_last_is_skipped_by_both_parsers_728() {
         )
     );
     let parsed = Beef::from_binary(&beef).unwrap();
-    let order: Vec<String> = parsed.txs().iter().map(|tx| tx.id()).collect();
+    let order: Vec<String> = parsed
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::id)
+        .collect();
     assert_eq!(order, [t.alone.id(), t.parent.id()]);
     assert!(parsed.atomic_txid.is_none());
     assert!(Transaction::from_beef(&beef, None).is_err());

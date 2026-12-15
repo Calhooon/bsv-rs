@@ -319,9 +319,10 @@ async fn a_revocation_and_an_update_the_overlay_refuses_are_returned_failures_84
             RegistryClientConfig::new().with_resolver(no_interested_host("spend")),
         );
         let record = record(case, operator);
-        let answer: bsv_rs::Result<BroadcastResult> = match case["operation"].as_str().unwrap() {
-            "revoke" => client.revoke_own_registry_entry(&record).await,
-            _ => {
+        let answer: bsv_rs::Result<BroadcastResult> =
+            if case["operation"].as_str().unwrap() == "revoke" {
+                client.revoke_own_registry_entry(&record).await
+            } else {
                 let updated = json!({
                     "definition_type": case["definition_type"],
                     "definition": case["updated"],
@@ -329,8 +330,7 @@ async fn a_revocation_and_an_update_the_overlay_refuses_are_returned_failures_84
                 client
                     .update_definition(&record, token_fields::definition(&updated))
                     .await
-            }
-        };
+            };
         let failure = assert_no_host(answer, &name);
         let broadcast = Transaction::from_beef(&signable, None).unwrap();
         assert_eq!(failure.txid, Some(broadcast.txid()), "{name}");

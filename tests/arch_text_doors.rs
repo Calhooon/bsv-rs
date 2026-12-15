@@ -397,7 +397,7 @@ fn text_doors(code: &str) -> Vec<String> {
                     ')' => depth -= 1,
                     _ => {}
                 }
-                (depth == 0).then(|| &rest[open..open + i + 1])
+                (depth == 0).then(|| &rest[open..=(open + i)])
             })
             .unwrap_or("");
         let compact: String = params.split_whitespace().collect();

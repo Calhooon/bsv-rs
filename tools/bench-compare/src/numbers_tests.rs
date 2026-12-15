@@ -133,11 +133,11 @@ const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
     for n in COUNTED {
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-            bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+            bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
         let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
-            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+            bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
     group.finish();
@@ -148,11 +148,11 @@ const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
 const SQUARE_GROUP_MIB: &str = r#"    let mut group = flat(c, "numbers/sqr");
     let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-        bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+        bench.iter(|| black_box(black_box(&a) * black_box(&b)));
     });
     let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
-        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
     });
     group.finish();
 "#;

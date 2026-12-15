@@ -92,11 +92,7 @@ fn instructions(admit: bool) -> AdmittanceInstructions {
 impl OverlayBroadcastFacilitator for Behaving {
     async fn send(&self, url: &str, tagged: &TaggedBEEF) -> bsv_rs::Result<Steak> {
         self.sent.lock().unwrap().push(url.to_string());
-        let behaviour = self
-            .behaviours
-            .get(url)
-            .map(String::as_str)
-            .unwrap_or("fail");
+        let behaviour = self.behaviours.get(url).map_or("fail", String::as_str);
         let each = |admit: &dyn Fn(&str) -> bool| -> Steak {
             tagged
                 .topics

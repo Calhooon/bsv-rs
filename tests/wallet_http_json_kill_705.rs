@@ -69,12 +69,11 @@ fn vector() -> Value {
 
 /// The reference's answer as this crate's: `Ok(())` or the wallet error's words.
 fn reference(answer: &Value) -> Result<(), Error> {
-    match answer["error"].as_str() {
-        Some(words) => Err(Error::WalletError(words.to_owned())),
-        None => {
-            assert_eq!(answer["accepted"], true);
-            Ok(())
-        }
+    if let Some(words) = answer["error"].as_str() {
+        Err(Error::WalletError(words.to_owned()))
+    } else {
+        assert_eq!(answer["accepted"], true);
+        Ok(())
     }
 }
 

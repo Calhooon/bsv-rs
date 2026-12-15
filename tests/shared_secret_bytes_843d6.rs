@@ -85,7 +85,7 @@ fn the_shared_secret_bytes_are_the_references_from_every_door_843d6() {
         // x is the compressed form's last 32 bytes.
         assert_eq!(to_hex(&from_private.x()), expected[2..], "x at ({a}, {b})");
         // The two doors' values are equal (constant-time equality).
-        assert!(from_private == from_public);
+        assert_eq!(from_private, from_public);
 
         for child in case["children"].as_array().unwrap() {
             let invoice = child["invoice"].as_str().unwrap();

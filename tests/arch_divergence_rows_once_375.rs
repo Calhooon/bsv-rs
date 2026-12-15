@@ -568,7 +568,10 @@ fn no_feature_line_of_the_root_guide_stands_twice() {
         !guide.contains(FEATURES_HEADING) && !guide.contains("\ninternal-test-doors = "),
         "the root guide holds a Features block again: the manifest's `[features]` is the list"
     );
-    assert!(feature_line_faults(FEATURES_SAMPLE).is_empty());
+    assert_eq!(
+        feature_line_faults(FEATURES_SAMPLE),
+        [] as [std::string::String; 0]
+    );
     let line = FEATURES_SAMPLE
         .lines()
         .find(|l| l.starts_with("tracing = "))

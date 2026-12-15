@@ -152,8 +152,7 @@ fn signed_headers(case: &Case, values: &mut Vec<(String, String)>) {
 fn response_headers(case: &Case) -> Vec<(String, String)> {
     let signature = case.signature.clone().unwrap_or_else(|| {
         case.signature_chars
-            .map(|size| "a".repeat(size))
-            .unwrap_or_else(|| "3006020101020101".into())
+            .map_or_else(|| "3006020101020101".into(), |size| "a".repeat(size))
     });
     let mut values = vec![
         (headers::VERSION.into(), "0.1".into()),

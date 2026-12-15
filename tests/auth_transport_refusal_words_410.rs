@@ -1,5 +1,5 @@
 //! #410: replay the reference transport's refusal words, recorded under
-//! Node 22.18.0 with fake fetch (native fetch + MockAgent for redirects).
+//! Node 22.18.0 with fake fetch (native fetch + `MockAgent` for redirects).
 //! All HTTP here uses wiremock's ephemeral listeners, never a default URL.
 #![cfg(all(feature = "auth", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

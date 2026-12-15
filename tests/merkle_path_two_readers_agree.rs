@@ -413,7 +413,7 @@ fn lone_leaves(seeds: &mut Vec<(String, Vec<u8>)>) {
         253,
         65535,
         65536,
-        u32::MAX as u64,
+        u64::from(u32::MAX),
         u64::MAX,
     ] {
         let path = MerklePath {

@@ -44,33 +44,33 @@ fn pairs(c: &mut Criterion) {
     let mut group = flat(c, "numbers/mul");
     let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-        bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+        bench.iter(|| black_box(black_box(&a) * black_box(&b)));
     });
     let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
-        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
     });
     group.finish();
 
     let mut group = flat(c, "numbers/sqr");
     let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-        bench.iter(|| black_box(black_box(&a) * black_box(&b)))
+        bench.iter(|| black_box(black_box(&a) * black_box(&b)));
     });
     let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
-        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))))
+        bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
     });
     group.finish();
 
     let mut group = flat(c, "numbers/divrem");
     let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
-        bench.iter(|| black_box(black_box(&a) / black_box(&b)))
+        bench.iter(|| black_box(black_box(&a) / black_box(&b)));
     });
     let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
-        bench.iter(|| black_box(black_box(&a).div(black_box(&b))))
+        bench.iter(|| black_box(black_box(&a).div(black_box(&b))));
     });
     group.finish();
 }

@@ -41,8 +41,7 @@ fn refused_tokens_are_refused_in_the_reference_words_543() {
                 &token_fields::script(&case),
             ),
             Err(Error::RegistryError(words.to_string())),
-            "{}",
-            case
+            "{case}"
         );
     }
 }

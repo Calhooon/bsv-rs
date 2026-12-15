@@ -1,4 +1,4 @@
-//! #1081: AuthFetch signs a `multipart/form-data` content type whole and sends
+//! #1081: `AuthFetch` signs a `multipart/form-data` content type whole and sends
 //! it so, boundary and parameters included, as the reference's
 //! `authenticatedContentType` does (`ts-stack@57c5f130`
 //! `packages/sdk/src/auth/clients/AuthFetch.ts:742-743`,

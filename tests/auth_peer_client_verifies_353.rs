@@ -306,8 +306,10 @@ fn expected(case: &str, kind: &str) -> Value {
     STATED
         .iter()
         .find(|(c, k, _)| *c == case && *k == kind)
-        .map(|(_, _, words)| Value::String(words.to_string()))
-        .unwrap_or_else(|| vector()["cases"][case][kind].clone())
+        .map_or_else(
+            || vector()["cases"][case][kind].clone(),
+            |(_, _, words)| Value::String(words.to_string()),
+        )
 }
 
 /// The client asks for a session pinned to the server and is given the

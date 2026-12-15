@@ -153,7 +153,10 @@ fn answers() -> Vec<u8> {
                     &format!("{signed:?}").into_bytes(),
                 );
                 for (i, input) in tx.inputs().iter().enumerate() {
-                    let script = input.unlocking_script.as_ref().map(|u| u.to_hex());
+                    let script = input
+                        .unlocking_script
+                        .as_ref()
+                        .map(bsv_rs::UnlockingScript::to_hex);
                     fold(
                         &mut out,
                         &format!("{tag}s{s}u{i}"),

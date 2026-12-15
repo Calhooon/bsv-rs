@@ -438,7 +438,10 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     assert_eq!(alias_refusals("tests/some_test.rs", &planted).len(), 1);
     assert_eq!(alias_refusals("fuzz/fuzz_targets/x.rs", &planted).len(), 1);
     let quiet = format!("// the old {alias}\nconst A: &str = \"{alias}\";\nstruct Txid;\n");
-    assert!(alias_refusals("src/wallet/types.rs", &quiet).is_empty());
+    assert_eq!(
+        alias_refusals("src/wallet/types.rs", &quiet),
+        [] as [std::string::String; 0]
+    );
 
     // (b)
     let planted = "fn f(t: Txid) -> [u8; 32] { t.to_display_bytes() }\n";
@@ -455,11 +458,23 @@ fn each_refusal_refuses_a_planted_line_843w1() {
         display_door_refusals("src/auth/certificates/certificate.rs", planted).len(),
         1
     );
-    assert!(display_door_refusals(PAIR, planted).is_empty());
-    assert!(display_door_refusals("src/transaction/txid.rs", planted).is_empty());
-    assert!(display_door_refusals("src/wallet/wire/some_tests.rs", planted).is_empty());
+    assert_eq!(
+        display_door_refusals(PAIR, planted),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        display_door_refusals("src/transaction/txid.rs", planted),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        display_door_refusals("src/wallet/wire/some_tests.rs", planted),
+        [] as [std::string::String; 0]
+    );
     let in_tests = format!("#[cfg(test)]\nmod tests {{\n{planted}}}\n");
-    assert!(display_door_refusals("src/wallet/wire/encoding.rs", &in_tests).is_empty());
+    assert_eq!(
+        display_door_refusals("src/wallet/wire/encoding.rs", &in_tests),
+        [] as [std::string::String; 0]
+    );
 
     // (c)
     let planted = "fn f(t: &Txid, w: &mut W) { w.write_bytes(t.as_wire_bytes()); }\n";
@@ -470,11 +485,17 @@ fn each_refusal_refuses_a_planted_line_843w1() {
         wire_door_refusals("src/auth/peer.rs", planted, WIRE_DOORS).len(),
         1
     );
-    assert!(wire_door_refusals("src/kvstore/local.rs", planted, WIRE_DOORS).is_empty());
+    assert_eq!(
+        wire_door_refusals("src/kvstore/local.rs", planted, WIRE_DOORS),
+        [] as [std::string::String; 0]
+    );
     // The listed file at its count passes, one more is refused, one fewer stale.
     let listed = WIRE_DOORS[0].0;
     let twice = format!("{planted}{planted}");
-    assert!(wire_door_refusals(listed, &twice, WIRE_DOORS).is_empty());
+    assert_eq!(
+        wire_door_refusals(listed, &twice, WIRE_DOORS),
+        [] as [std::string::String; 0]
+    );
     let thrice = format!("{twice}{planted}");
     assert_eq!(wire_door_refusals(listed, &thrice, WIRE_DOORS).len(), 1);
     let stale = wire_door_refusals(listed, planted, WIRE_DOORS);
@@ -496,7 +517,10 @@ fn each_refusal_refuses_a_planted_line_843w1() {
         1
     );
     let quiet = "fn reverse() {}\nfn g() { reverse(); let s = \".reverse()\"; }\n";
-    assert!(wire_door_refusals("src/wallet/types.rs", quiet, &[]).is_empty());
+    assert_eq!(
+        wire_door_refusals("src/wallet/types.rs", quiet, &[]),
+        [] as [std::string::String; 0]
+    );
 
     // (d), fields and parameters
     for planted in [
@@ -507,7 +531,10 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     ] {
         let refused = byte_holder_refusals("src/wallet/types.rs", planted, BYTE_HOLDERS);
         assert_eq!(refused.len(), 1, "{planted}: {refused:?}");
-        assert!(byte_holder_refusals("src/transaction/input.rs", planted, BYTE_HOLDERS).is_empty());
+        assert_eq!(
+            byte_holder_refusals("src/transaction/input.rs", planted, BYTE_HOLDERS),
+            [] as [std::string::String; 0]
+        );
     }
     for quiet in [
         "pub struct S { pub txid: Txid, pub hash: [u8; 32] }\n",
@@ -520,7 +547,10 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     // A listed holder at its count passes; one more is refused; gone is stale.
     let (file, name, ..) = BYTE_HOLDERS[0];
     let one = format!("pub struct TxInput {{ pub {name}: [u8; 32] }}\n");
-    assert!(byte_holder_refusals(file, &one, BYTE_HOLDERS).is_empty());
+    assert_eq!(
+        byte_holder_refusals(file, &one, BYTE_HOLDERS),
+        [] as [std::string::String; 0]
+    );
     let two = format!("{one}pub struct Other {{ pub {name}: [u8; 32] }}\n");
     assert_eq!(byte_holder_refusals(file, &two, BYTE_HOLDERS).len(), 1);
     let gone = byte_holder_refusals(
@@ -549,7 +579,10 @@ fn each_refusal_refuses_a_planted_line_843w1() {
             local_refusals("src/auth/certificates/certificate.rs", planted).len(),
             1
         );
-        assert!(local_refusals("src/registry/client.rs", planted).is_empty());
+        assert_eq!(
+            local_refusals("src/registry/client.rs", planted),
+            [] as [std::string::String; 0]
+        );
     }
     for quiet in [
         "fn f() { let txid = Txid::from_hex(text)?; }\n",

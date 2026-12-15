@@ -431,7 +431,7 @@ fn a_discovery_entry_without_a_required_member_is_refused_naming_it() {
         .iter()
         .filter(|c| c["call"].as_str().unwrap().starts_with("discoverBy"))
         .collect();
-    assert!(!cases.is_empty());
+    assert_ne!(cases, [] as [&serde_json::Value; 0]);
     let mut read_without = Vec::new();
     for case in cases {
         let name = &case["name"];

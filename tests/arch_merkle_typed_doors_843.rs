@@ -266,11 +266,13 @@ fn the_rule_refuses_each_case_on_a_planted_text_843() {
         "PartialEq < MerkleHash > for Txid",
     );
     // A comment or a text naming one is no conversion.
-    assert!(with("src/transaction/planted_843.rs", &|_| {
-        "// impl From<Txid> for MerkleHash\nconst T: &str = \"From<Txid> for MerkleHash\";"
-            .to_string()
-    })
-    .is_empty());
+    assert_eq!(
+        with("src/transaction/planted_843.rs", &|_| {
+            "// impl From<Txid> for MerkleHash\nconst T: &str = \"From<Txid> for MerkleHash\";"
+                .to_string()
+        }),
+        [] as [std::string::String; 0]
+    );
 
     // Claim 5: the tracker's root typed.
     one(

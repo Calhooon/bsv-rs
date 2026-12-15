@@ -217,7 +217,11 @@ fn every_vector_beef_is_written_and_read_back_and_a_v1_one_refuses_a_stub_817() 
         };
         read += 1;
         let shape = |b: &Beef| {
-            let mut txids: Vec<String> = b.txs().iter().map(|t| t.id()).collect();
+            let mut txids: Vec<String> = b
+                .txs()
+                .iter()
+                .map(bsv_rs::transaction::BeefTx::id)
+                .collect();
             txids.sort();
             let bumps: Vec<Vec<u8>> = b.bumps().iter().map(|p| p.to_binary().unwrap()).collect();
             (txids, bumps, b.version)

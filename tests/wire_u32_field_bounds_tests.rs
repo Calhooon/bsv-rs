@@ -24,8 +24,7 @@ const OVER: u64 = u32::MAX as u64 + 1;
 /// `WalletWireTransceiver.ts:2018-2025`) with its name for the field (#255).
 fn refusal(field: &str) -> Error {
     Error::WalletError(format!(
-        "Invalid {}: expected an integer from 0 to 4294967295, received 4294967296",
-        field
+        "Invalid {field}: expected an integer from 0 to 4294967295, received 4294967296"
     ))
 }
 
@@ -38,7 +37,7 @@ fn var_int(value: u64) -> Vec<u8> {
 /// Replaces the writer's 5-byte varint for `u32::MAX`, found once in `frame`,
 /// with the writer's 9-byte varint for `u32::MAX + 1`.
 fn widen_past_u32(frame: &[u8]) -> Vec<u8> {
-    let max = var_int(u32::MAX as u64);
+    let max = var_int(u64::from(u32::MAX));
     let at: Vec<_> = (0..=frame.len() - max.len())
         .filter(|&i| frame[i..i + max.len()] == max[..])
         .collect();
@@ -242,7 +241,7 @@ fn get_header_frame(height: u64) -> Vec<u8> {
 async fn a_header_height_of_u32_max_reaches_the_wallet() {
     let processor = WalletWireProcessor::new(HeightWallet::default());
     let answer = processor
-        .process_message(&get_header_frame(u32::MAX as u64))
+        .process_message(&get_header_frame(u64::from(u32::MAX)))
         .await
         .unwrap();
     assert_eq!(answer[0], 0, "success byte");
@@ -256,7 +255,7 @@ async fn a_header_height_above_u32_max_is_refused_not_truncated() {
     let processor = WalletWireProcessor::new(HeightWallet::default());
 
     let answer = processor
-        .process_message(&get_header_frame(u32::MAX as u64))
+        .process_message(&get_header_frame(u64::from(u32::MAX)))
         .await
         .unwrap();
     assert_eq!(answer[0], 0, "success byte");
@@ -326,7 +325,7 @@ async fn a_list_actions_total_above_u32_max_is_refused_not_truncated() {
     let read = list_actions(0).await.unwrap();
     assert_eq!(read.total_actions, 0);
     // #473: the reference reads the page to EOF, independently of its total.
-    let read = list_actions(u32::MAX as u64).await.unwrap();
+    let read = list_actions(u64::from(u32::MAX)).await.unwrap();
     assert_eq!(read.total_actions, u32::MAX);
     assert!(read.actions.is_empty());
     assert_eq!(
@@ -361,7 +360,7 @@ async fn list_outputs(total: u64) -> bsv_rs::Result<ListOutputsResult> {
 async fn a_list_outputs_total_above_u32_max_is_refused_not_truncated() {
     let read = list_outputs(0).await.unwrap();
     assert_eq!((read.total_outputs, read.beef), (0, None));
-    let read = list_outputs(u32::MAX as u64).await.unwrap();
+    let read = list_outputs(u64::from(u32::MAX)).await.unwrap();
     assert_eq!(read.total_outputs, u64::from(u32::MAX));
     assert!(read.outputs.is_empty());
     assert_eq!(
@@ -391,7 +390,7 @@ async fn a_list_certificates_total_above_u32_max_is_refused_not_truncated() {
     // The page is read to the end of the frame, not to the total (#190;
     // `ts-stack@edf6e03` `WalletWireTransceiver.ts:1501-1506,1508,1550`):
     // `u32::MAX` with no entry after it reads back as an empty page.
-    let read = list_certificates(u32::MAX as u64).await.unwrap();
+    let read = list_certificates(u64::from(u32::MAX)).await.unwrap();
     assert_eq!(
         (read.total_certificates, read.certificates.len()),
         (u32::MAX, 0)
@@ -422,7 +421,7 @@ async fn a_discovered_certificates_total_above_u32_max_is_refused_not_truncated(
     assert_eq!(read.total_certificates, 0);
     // The page is read to the end of the frame, not to the total (#190;
     // `WalletWireTransceiver.ts:1676-1681,1699,1759`).
-    let read = discover_by_identity_key(u32::MAX as u64).await.unwrap();
+    let read = discover_by_identity_key(u64::from(u32::MAX)).await.unwrap();
     assert_eq!(
         (read.total_certificates, read.certificates.len()),
         (u32::MAX, 0)

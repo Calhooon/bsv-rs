@@ -348,7 +348,7 @@ fn an_appended_entry_is_found_at_once_and_merged_into_its_place_843b() {
         .expect("the bytes are one transaction");
     assert!(std::ptr::eq(
         beef.find_txid(y.txid()).unwrap(),
-        &beef.txs()[3]
+        &raw const beef.txs()[3]
     ));
     assert!(beef.find_txid(x.txid()).is_some());
     let held = beef.txs().len();
@@ -359,7 +359,7 @@ fn an_appended_entry_is_found_at_once_and_merged_into_its_place_843b() {
     assert_eq!(beef.txs().len(), held, "Y held once");
     assert!(std::ptr::eq(
         beef.find_txid(y.txid()).unwrap(),
-        &beef.txs()[3]
+        &raw const beef.txs()[3]
     ));
 }
 
@@ -377,11 +377,11 @@ fn a_beef_read_in_another_order_finds_each_entry_and_merges_into_its_place_843b(
     let mut beef = read(&[&u, &x, &w]);
     assert!(std::ptr::eq(
         beef.find_txid(x.txid()).unwrap(),
-        &beef.txs()[1]
+        &raw const beef.txs()[1]
     ));
     assert!(std::ptr::eq(
         beef.find_txid(u.txid()).unwrap(),
-        &beef.txs()[0]
+        &raw const beef.txs()[0]
     ));
     beef.merge_raw_tx(x.to_binary(), None)
         .expect("the bytes are one transaction");
@@ -394,7 +394,7 @@ fn a_beef_read_in_another_order_finds_each_entry_and_merges_into_its_place_843b(
     for (at, t) in [&w, &u, &x].into_iter().enumerate() {
         assert!(std::ptr::eq(
             reversed.find_txid(t.txid()).unwrap(),
-            &reversed.txs()[at]
+            &raw const reversed.txs()[at]
         ));
     }
 }
@@ -418,7 +418,7 @@ fn a_replacement_in_place_is_found_at_once_and_held_once_843b() {
     assert_eq!(beef.txs().len(), 3, "the count kept");
     assert!(std::ptr::eq(
         beef.find_txid(y.txid()).unwrap(),
-        &beef.txs()[0]
+        &raw const beef.txs()[0]
     ));
     assert!(beef.find_txid(x.txid()).is_none(), "the replaced X is gone");
     let copy = beef.clone();
@@ -475,7 +475,7 @@ fn an_append_a_lookup_then_a_retain_back_to_the_count_finds_the_appended_entry_8
     assert_eq!(beef.txs().len(), 3);
     assert!(std::ptr::eq(
         beef.find_txid(z.txid()).unwrap(),
-        &beef.txs()[2]
+        &raw const beef.txs()[2]
     ));
     let held = beef.txs().len();
     beef.merge_raw_tx(z.to_binary(), None).unwrap();
@@ -496,13 +496,13 @@ fn a_txid_held_twice_is_answered_by_the_later_entry_before_and_after_a_door_843b
     let mut beef = read(&[&x, &u, &w, &x]);
     let found = beef.find_txid(x.txid()).unwrap();
     assert!(
-        std::ptr::eq(found, &beef.txs()[3]),
+        std::ptr::eq(found, &raw const beef.txs()[3]),
         "the later, before any door"
     );
     beef.merge_txid_only("ab".repeat(32).parse().unwrap());
     let found = beef.find_txid(x.txid()).unwrap();
     assert!(
-        std::ptr::eq(found, &beef.txs()[3]),
+        std::ptr::eq(found, &raw const beef.txs()[3]),
         "the later after a door"
     );
     assert_eq!(
@@ -640,7 +640,7 @@ fn a_retain_then_two_appends_finds_each_appended_entry_843b() {
     for (at, t) in [&u, &w, &p, &q].into_iter().enumerate() {
         assert!(std::ptr::eq(
             beef.find_txid(t.txid()).unwrap(),
-            &beef.txs()[at]
+            &raw const beef.txs()[at]
         ));
     }
     beef.merge_raw_tx(p.to_binary(), None).unwrap();
@@ -659,7 +659,10 @@ fn two_twins_read_from_bytes_are_answered_by_the_later_843b() {
     let y = tx(&"cc".repeat(32), 7_000);
     let beef = read(&[&x, &u, &w, &y, &y]);
     let found = beef.find_txid(y.txid()).unwrap();
-    assert!(std::ptr::eq(found, &beef.txs()[4]), "the later twin");
+    assert!(
+        std::ptr::eq(found, &raw const beef.txs()[4]),
+        "the later twin"
+    );
 }
 
 /// The second fold of the rebuild, the strength read's F1, with two raw
@@ -679,17 +682,17 @@ fn an_edit_of_a_twin_read_from_bytes_keeps_the_other_entry_found_843b() {
     beef.edit_tx(u.txid(), |t| t.set_lock_time(1)).unwrap();
     assert!(std::ptr::eq(
         beef.find_txid(u.txid()).unwrap(),
-        &beef.txs()[1]
+        &raw const beef.txs()[1]
     ));
     assert!(std::ptr::eq(
         beef.find_txid(v.txid()).unwrap(),
-        &beef.txs()[3]
+        &raw const beef.txs()[3]
     ));
     beef.merge_txid_only(u.txid());
     assert_eq!(beef.txs().len(), 4, "U not stored again");
     assert!(std::ptr::eq(
         beef.find_txid(u.txid()).unwrap(),
-        &beef.txs()[1]
+        &raw const beef.txs()[1]
     ));
 }
 
@@ -707,18 +710,18 @@ fn an_edit_of_a_twin_on_a_copy_keeps_the_other_entry_found_843b() {
     let beef = read(&[&x, &u, &w, &u]);
     assert!(std::ptr::eq(
         beef.find_txid(u.txid()).unwrap(),
-        &beef.txs()[3]
+        &raw const beef.txs()[3]
     ));
     let mut copy = beef.clone();
     copy.edit_tx(u.txid(), |t| t.set_lock_time(1)).unwrap();
     assert!(std::ptr::eq(
         copy.find_txid(u.txid()).unwrap(),
-        &copy.txs()[1]
+        &raw const copy.txs()[1]
     ));
     copy.merge_txid_only(u.txid());
     assert_eq!(copy.txs().len(), 4, "U not stored again");
     assert!(
-        std::ptr::eq(beef.find_txid(u.txid()).unwrap(), &beef.txs()[3]),
+        std::ptr::eq(beef.find_txid(u.txid()).unwrap(), &raw const beef.txs()[3]),
         "the BEEF copied is untouched"
     );
 }

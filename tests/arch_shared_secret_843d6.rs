@@ -394,11 +394,13 @@ fn the_rules_refuse_their_plants_843d6() {
     ] {
         assert!(!equality_refusals(refused).is_empty(), "{refused}");
     }
-    assert!(equality_refusals(
-        "impl PartialEq for SharedSecret { fn eq(&self, o: &Self) -> bool { \
+    assert_eq!(
+        equality_refusals(
+            "impl PartialEq for SharedSecret { fn eq(&self, o: &Self) -> bool { \
          self.to_compressed().ct_eq(&o.to_compressed()).into() } }"
-    )
-    .is_empty());
+        ),
+        [] as [std::string::String; 0]
+    );
     // The door count: a seventh door, a door under `Self` (the stated bound).
     let seventh = plant("pub fn ecdh(&self, k: &PublicKey) -> Result<SharedSecret> { x }");
     assert_eq!(
@@ -418,11 +420,13 @@ fn the_rules_refuse_their_plants_843d6() {
             "{unseen}"
         );
     }
-    assert!(type_file_refusals(
-        "#[derive(Clone)]\npub struct SharedSecret { point: PublicKey }\n\
+    assert_eq!(
+        type_file_refusals(
+            "#[derive(Clone)]\npub struct SharedSecret { point: PublicKey }\n\
          impl SharedSecret { pub(crate) fn from_point(p: PublicKey) -> Self { x }\n\
          pub fn to_compressed(&self) {} pub fn x(&self) {} pub fn to_point(&self) {} }\n\
          impl std::fmt::Debug for SharedSecret {}\nimpl PartialEq for SharedSecret {}"
-    )
-    .is_empty());
+        ),
+        [] as [std::string::String; 0]
+    );
 }

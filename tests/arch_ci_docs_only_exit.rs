@@ -120,25 +120,22 @@ fn implies_build(condition: &str) -> bool {
 /// fold: a cache restore, an install or a cargo run placed above the plan would run on a
 /// docs-only change with no condition the plan could set).
 fn after_plan(steps: Vec<Step>, job: &str, errors: &mut Vec<String>) -> Vec<Step> {
-    match steps.iter().position(|s| s.id.as_deref() == Some("plan")) {
-        Some(at) => {
-            for step in &steps[..at] {
-                let checkout = step.name.starts_with("actions/checkout@")
-                    && !step.text.contains("run:")
-                    && !step.text.contains("cargo");
-                if !checkout {
-                    errors.push(format!(
-                        "{job}: `{}` runs before the plan: only a checkout may, a docs-only run would reach it",
-                        step.name
-                    ));
-                }
+    if let Some(at) = steps.iter().position(|s| s.id.as_deref() == Some("plan")) {
+        for step in &steps[..at] {
+            let checkout = step.name.starts_with("actions/checkout@")
+                && !step.text.contains("run:")
+                && !step.text.contains("cargo");
+            if !checkout {
+                errors.push(format!(
+                    "{job}: `{}` runs before the plan: only a checkout may, a docs-only run would reach it",
+                    step.name
+                ));
             }
-            steps.into_iter().skip(at + 1).collect()
         }
-        None => {
-            errors.push(format!("{job}: no plan step (`id: plan`)"));
-            Vec::new()
-        }
+        steps.into_iter().skip(at + 1).collect()
+    } else {
+        errors.push(format!("{job}: no plan step (`id: plan`)"));
+        Vec::new()
     }
 }
 
@@ -336,9 +333,7 @@ fn a_group_of_the_merge_queue_is_planned_over_its_own_diff() {
             .find("if [ \"$EVENT\" = merge_group ]; then\n")
             .unwrap_or_else(|| panic!("{name}: no group branch"));
         let door = text[group..]
-            .find("affected_tests.py plan --group \"$GROUP_BASE\" \"$GROUP_HEAD\" --runs \"$runs\" --output ")
-            .map(|at| group + at)
-            .unwrap_or_else(|| panic!("{name}: the group branch does not call the plan's group door"));
+            .find("affected_tests.py plan --group \"$GROUP_BASE\" \"$GROUP_HEAD\" --runs \"$runs\" --output ").map_or_else(|| panic!("{name}: the group branch does not call the plan's group door"), |at| group + at);
         let end = group
             + text[group..]
                 .find("\n          fi\n")

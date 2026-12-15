@@ -366,7 +366,7 @@ fn a_mutated_new_field_is_refused_or_read_never_a_panic() {
 }
 
 /// The offset of the last raw transaction's proof tag in a BSC6 cursor: after
-/// the magic, check_spends, the two optional subjects, the frame and index
+/// the magic, `check_spends`, the two optional subjects, the frame and index
 /// counts, then the last-raw presence, txid, offset and length.
 fn proof_tag_offset(stored: &[u8]) -> usize {
     let skip_opt = |bin: &[u8], at: &mut usize| {

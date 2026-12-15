@@ -9,10 +9,10 @@
 //!
 //! The recording is `tests/vectors/pushdrop_wallet_lock_782.json`
 //! (`tests/support/pushdrop_wallet_lock_782.mjs`, the reference's own
-//! template over a ProtoWallet of the scalar 9 under Node 22).
+//! template over a `ProtoWallet` of the scalar 9 under Node 22).
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 that records each call; no network, no port.
+//! a `ProtoWallet` of the scalar 9 that records each call; no network, no port.
 #![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 

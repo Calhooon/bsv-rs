@@ -335,7 +335,7 @@ fn declined(answer: &Result<InputVerified, InputRefusal>) -> bool {
     matches!(answer, Err(InputRefusal::Declined(_)))
 }
 
-/// 600 bytes pushed, dropped, then OP_1: the node's count 632 bytes.
+/// 600 bytes pushed, dropped, then `OP_1`: the node's count 632 bytes.
 fn six_hundred() -> (Vec<u8>, Vec<u8>) {
     let mut unlock = vec![0x4d, 0x58, 0x02];
     unlock.extend([0xab; 600]);
@@ -627,16 +627,16 @@ fn evaluation_fields() -> Vec<(&'static str, EvaluationChange)> {
 fn resource_fields() -> Vec<(&'static str, EvaluationChange)> {
     vec![
         ("resource_limit.resource", |e| {
-            e.resource_limit = Some(work_with(|l| l.resource = ScriptResource::Stack))
+            e.resource_limit = Some(work_with(|l| l.resource = ScriptResource::Stack));
         }),
         ("resource_limit.limit", |e| {
-            e.resource_limit = Some(work_with(|l| l.limit = 4))
+            e.resource_limit = Some(work_with(|l| l.limit = 4));
         }),
         ("resource_limit.attempted", |e| {
-            e.resource_limit = Some(work_with(|l| l.attempted = 5))
+            e.resource_limit = Some(work_with(|l| l.attempted = 5));
         }),
         ("resource_limit.work_spent", |e| {
-            e.resource_limit = Some(work_with(|l| l.work_spent = Some(2)))
+            e.resource_limit = Some(work_with(|l| l.work_spent = Some(2)));
         }),
     ]
 }

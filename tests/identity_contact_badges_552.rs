@@ -13,7 +13,7 @@
 //! base's the badges erased).
 //!
 //! Hermetic: the counting wallet of #318 (`tests/support/identity_reveal_wallet.rs`),
-//! a ProtoWallet of the scalar 9 in process; no network, no port. The tests
+//! a `ProtoWallet` of the scalar 9 in process; no network, no port. The tests
 //! name no badge field of `Contact` (they read its JSON), so they compile on
 //! the base and fail there.
 #![cfg(feature = "identity")]

@@ -193,9 +193,10 @@ async fn a_host_answering_an_attribute_question_with_another_certificate_is_not_
         ["carol@example.com"]
     );
     // A value no certificate carries, and the reference's `any`
-    assert!(emails(IdentityQuery::by_attributes(email("dave")))
-        .await
-        .is_empty());
+    assert_eq!(
+        emails(IdentityQuery::by_attributes(email("dave"))).await,
+        [] as [std::string::String; 0]
+    );
     let any = IndexMap::from([("any".to_string(), "carol".to_string())]);
     assert_eq!(
         emails(IdentityQuery::by_attributes(any)).await,
@@ -206,9 +207,10 @@ async fn a_host_answering_an_attribute_question_with_another_certificate_is_not_
 /// Only blank values: nothing usable, nothing kept (`identityUtils.ts:291`).
 #[tokio::test]
 async fn an_attribute_question_with_nothing_usable_keeps_nothing_751() {
-    assert!(emails(IdentityQuery::by_attributes(email("   ")))
-        .await
-        .is_empty());
+    assert_eq!(
+        emails(IdentityQuery::by_attributes(email("   "))).await,
+        [] as [std::string::String; 0]
+    );
 }
 
 /// The undecryptable certificate carries no field and matches no attribute,
@@ -255,11 +257,13 @@ async fn a_host_answering_an_attribute_question_with_another_certificate_is_not_
         ("name".to_string(), "carol".to_string()),
     ]);
     // `name` is not revealed: no certificate carries it decrypted
-    assert!(client(three())
-        .resolve_by_attributes(two, false)
-        .await
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        client(three())
+            .resolve_by_attributes(two, false)
+            .await
+            .unwrap(),
+        [] as [bsv_rs::DisplayableIdentity; 0]
+    );
     // The empty map: nothing kept until #818b; since #818b refused before
     // the network in the wallet door's words (`validationHelpers.ts:1559-1562`)
     assert_eq!(
@@ -285,5 +289,5 @@ async fn a_type_beside_attributes_filters_by_both_751() {
         ["alice@example.com", "carol@example.com"]
     );
     question.certificate_type = Some("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=".into());
-    assert!(emails(question).await.is_empty());
+    assert_eq!(emails(question).await, [] as [std::string::String; 0]);
 }

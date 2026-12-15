@@ -420,7 +420,7 @@ fn methods(path: &str, tokens: &[Token<'_>]) -> Impls {
                     break;
                 }
                 t if t.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
-                    last_ident = Some(t.to_string())
+                    last_ident = Some(t.to_string());
                 }
                 _ => {}
             }
@@ -895,7 +895,7 @@ fn errors(
                 f.line
             )),
             (true, Some(_)) => {
-                out.push(format!("{row}: attributed and still a row: remove the row"))
+                out.push(format!("{row}: attributed and still a row: remove the row"));
             }
             _ => {}
         }
@@ -1085,7 +1085,11 @@ fn the_scan_reads_every_form_by_name_843d8a() {
     let rows = |pick: &dyn Fn(&Found) -> bool| -> BTreeSet<String> {
         public.iter().filter(|f| pick(f)).map(|f| f.row()).collect()
     };
-    let set = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+    let set = |list: &[&str]| {
+        list.iter()
+            .map(std::string::ToString::to_string)
+            .collect::<BTreeSet<_>>()
+    };
     assert_eq!(
         rows(&|f| f.generic),
         set(GENERIC),
@@ -1231,18 +1235,18 @@ fn the_scanner_reads_each_form_and_refuses_what_it_cannot_read_843d8a() {
 /// reference line.
 #[test]
 fn the_rule_refuses_each_case_on_a_probe_843d8a() {
-    let text = r#"
+    let text = r"
         pub struct Planted { pub a: u8 }
         #[non_exhaustive]
         pub struct Open { pub a: u8, pub b: u8 }
         impl Open { pub fn new(a: u8) -> Self { Self { a, b: 0 } } pub fn with_b(mut self, b: u8) -> Self { self.b = b; self } }
         pub struct Listed { pub a: u8 }
-    "#;
-    let half = r#"
+    ";
+    let half = r"
         #[non_exhaustive]
         pub struct Half { pub a: u8, pub b: u8 }
         impl Half { pub fn new(a: u8) -> Self { Self { a, b: 0 } } }
-    "#;
+    ";
     let tokens = arch_support::scan_tokens_with_attributes(half);
     let (found, refused) = scan("probe.rs", &tokens);
     let got = errors(&found, &refused, &methods("probe.rs", &tokens), &[]);
@@ -1603,7 +1607,7 @@ fn the_enum_rule_refuses_each_case_on_a_probe_843d9() {
 /// a `&self` receiver and a named setter without `self` are not.
 #[test]
 fn a_setter_is_a_chainable_self_method_the_receiver_read_843() {
-    let text = r#"
+    let text = r"
         #[non_exhaustive]
         pub struct Cfg { pub a: u8, pub b: u8, pub c: u8, pub d: u8, pub e: u8, pub f: u8 }
         impl Cfg {
@@ -1614,7 +1618,7 @@ fn a_setter_is_a_chainable_self_method_the_receiver_read_843() {
             pub fn with_e(&self, e: u8) -> Self { todo!() }
             pub fn with_f(self) -> Self where Self: Sized { self }
         }
-    "#;
+    ";
     let tokens = arch_support::scan_tokens_with_attributes(text);
     let (found, refused) = scan("probe.rs", &tokens);
     let impls = methods("probe.rs", &tokens);

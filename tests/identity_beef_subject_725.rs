@@ -311,7 +311,11 @@ async fn a_three_transaction_chain_is_read_from_its_subject_by_both_parsers_725(
             "{name}: the reference"
         );
         let parsed = Beef::from_binary(&beef).unwrap();
-        let order: Vec<String> = parsed.txs().iter().map(|tx| tx.id()).collect();
+        let order: Vec<String> = parsed
+            .txs()
+            .iter()
+            .map(bsv_rs::transaction::BeefTx::id)
+            .collect();
         assert_eq!(
             order,
             [t.parent.id(), t.middle.id(), t.tip.id()],

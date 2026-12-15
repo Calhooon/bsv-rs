@@ -84,8 +84,7 @@ fn the_size_is_the_serialized_length_of_a_built_transaction_1067() {
         assert_eq!(
             tx.estimate_size(),
             tx.to_binary().len(),
-            "estimate_size, inputs {:?}",
-            inputs
+            "estimate_size, inputs {inputs:?}"
         );
         for (o, &len) in tx.outputs().iter().zip(outputs.iter()) {
             assert_eq!(o.serialized_size(), transaction_output_size(len));

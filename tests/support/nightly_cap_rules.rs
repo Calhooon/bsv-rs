@@ -118,8 +118,7 @@ pub(crate) fn text_of<'a>(workflows: &'a [(String, String)], file: &str) -> &'a 
     workflows
         .iter()
         .find(|(name, _)| name == file)
-        .map(|(_, text)| text.as_str())
-        .unwrap_or_else(|| panic!("{file}: not found"))
+        .map_or_else(|| panic!("{file}: not found"), |(_, text)| text.as_str())
 }
 
 /// The keys at two spaces under the top-level `key:`, each with the lines under it.

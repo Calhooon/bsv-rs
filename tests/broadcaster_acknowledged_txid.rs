@@ -345,7 +345,7 @@ async fn twenty_thousand_honest_answers_are_answered_as_before() {
                     all.push_str(&format!(
                         "ok {:?} {} {} {:?}\n",
                         ok.status, written, ok.message, ok.competing_txs
-                    ))
+                    ));
                 }
                 Err(e) => all.push_str(&format!(
                     "err {:?} {} {:?} {} {:?}\n",

@@ -1,4 +1,4 @@
-//! Shared client receivers match WalletInterface and the reference (#404).
+//! Shared client receivers match `WalletInterface` and the reference (#404).
 //! On #335 both calls are compile errors; the replies and originators below
 //! also pin forwarding without discovery or an HTTP request.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions

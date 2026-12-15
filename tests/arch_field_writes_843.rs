@@ -298,7 +298,11 @@ fn sealed_errors(fields: &Source, spec: &Sealed) -> Vec<String> {
     let mut errors = Vec::new();
     let mut found = Vec::new();
     items(body, "", &mut found);
-    let want: Vec<String> = spec.items.iter().map(|s| s.to_string()).collect();
+    let want: Vec<String> = spec
+        .items
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
     let count = |list: &[String], item: &String| list.iter().filter(|i| *i == item).count();
     let mut seen = Vec::new();
     for item in found.iter().filter(|i| count(&found, i) > count(&want, i)) {
@@ -964,7 +968,7 @@ fn the_module_rule_refuses_another_file_for_the_rows_843b() {
         "{errors:#?}"
     );
     sources[rows].text = saved;
-    assert!(module_errors(&sources).is_empty());
+    assert_eq!(module_errors(&sources), [] as [std::string::String; 0]);
 }
 
 /// Rule (b) on probes: plant Q and its siblings.
@@ -1030,7 +1034,7 @@ fn the_module_rule_refuses_another_file_869() {
         "{errors:#?}"
     );
     sources[module].text = saved;
-    assert!(module_errors(&sources).is_empty());
+    assert_eq!(module_errors(&sources), [] as [std::string::String; 0]);
 }
 
 /// Rule (c) on probes: a cache named or filled outside the listed

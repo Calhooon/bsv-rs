@@ -1,6 +1,6 @@
 //! Integration tests for script templates.
 //!
-//! These tests verify end-to-end functionality of the P2PKH and RPuzzle templates,
+//! These tests verify end-to-end functionality of the P2PKH and `RPuzzle` templates,
 //! including script creation, signing, and spend validation.
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -93,7 +93,7 @@ fn test_p2pkh_from_address() {
     assert_eq!(locking_from_address.to_hex(), locking_from_hash.to_hex());
 }
 
-/// Test RPuzzle locking script structure.
+/// Test `RPuzzle` locking script structure.
 #[test]
 fn test_rpuzzle_lock_script_structure() {
     // Create a K value
@@ -122,7 +122,7 @@ fn test_rpuzzle_lock_script_structure() {
     assert!(asm.contains("OP_CHECKSIG"));
 }
 
-/// Test RPuzzle with hashed R value.
+/// Test `RPuzzle` with hashed R value.
 #[test]
 fn test_rpuzzle_hashed_lock() {
     let r_value = [0x42u8; 32];
@@ -142,7 +142,7 @@ fn test_rpuzzle_hashed_lock() {
     assert!(locking.to_asm().contains("OP_SHA256"));
 }
 
-/// Test that RPuzzle unlock uses the correct K value.
+/// Test that `RPuzzle` unlock uses the correct K value.
 #[test]
 fn test_rpuzzle_unlock_k_value() {
     // Create a specific K value
@@ -183,7 +183,7 @@ fn test_rpuzzle_unlock_k_value() {
     );
 }
 
-/// Test script template unlock estimate_length.
+/// Test script template unlock `estimate_length`.
 #[test]
 fn test_template_unlock_estimate_length() {
     let private_key = PrivateKey::random();
@@ -277,12 +277,12 @@ fn test_p2pkh_spend_validation() {
     // The actual signature verification would fail with a mock sighash.
 
     // Verify the scripts are well-formed
-    assert!(!locking_script.to_binary().is_empty());
-    assert!(!unlocking_script.to_binary().is_empty());
+    assert_ne!(locking_script.to_binary(), [] as [u8; 0]);
+    assert_ne!(unlocking_script.to_binary(), [] as [u8; 0]);
     assert_eq!(unlocking_script.chunks().len(), 2);
 }
 
-/// Test RPuzzle type hash functions.
+/// Test `RPuzzle` type hash functions.
 #[test]
 fn test_rpuzzle_type_hash_functions() {
     let data = b"test data for hashing";
@@ -306,7 +306,7 @@ fn test_rpuzzle_type_hash_functions() {
     );
 }
 
-/// Test compute_r_from_k with known values.
+/// Test `compute_r_from_k` with known values.
 #[test]
 fn test_compute_r_from_k_known_values() {
     // k = 1 should give R = x-coordinate of generator point G
@@ -483,7 +483,7 @@ fn test_multisig_1_of_1() {
 #[test]
 fn test_multisig_3_of_3() {
     let keys: Vec<PrivateKey> = (0..3).map(|_| PrivateKey::random()).collect();
-    let pubkeys: Vec<_> = keys.iter().map(|k| k.public_key()).collect();
+    let pubkeys: Vec<_> = keys.iter().map(bsv_rs::PrivateKey::public_key).collect();
 
     let template = Multisig::new(3);
     let locking = template.lock_from_keys(&pubkeys).unwrap();
@@ -503,7 +503,7 @@ fn test_multisig_3_of_3() {
     assert_eq!(unlocking.chunks().len(), 4);
 }
 
-/// Test multisig ScriptTemplate::lock with concatenated keys.
+/// Test multisig `ScriptTemplate::lock` with concatenated keys.
 #[test]
 fn test_multisig_script_template_trait() {
     let key1 = PrivateKey::random();
@@ -589,7 +589,7 @@ fn test_multisig_estimate_length_scaling() {
 #[test]
 fn test_multisig_max_keys() {
     let keys: Vec<PrivateKey> = (0..16).map(|_| PrivateKey::random()).collect();
-    let pubkeys: Vec<_> = keys.iter().map(|k| k.public_key()).collect();
+    let pubkeys: Vec<_> = keys.iter().map(bsv_rs::PrivateKey::public_key).collect();
 
     let template = Multisig::new(16);
     let locking = template.lock_from_keys(&pubkeys).unwrap();

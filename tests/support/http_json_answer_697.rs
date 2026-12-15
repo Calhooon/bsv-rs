@@ -29,7 +29,7 @@ pub(crate) struct Answer {
 /// transaction for its source: the answer is a real transaction of 128 KiB
 /// framed as the reference's atomic BEEF with its own txid, spending one
 /// output of a proven funding transaction (the one transaction of its block,
-/// as `examples/transaction.rs` builds it) into one OP_FALSE OP_RETURN output
+/// as `examples/transaction.rs` builds it) into one `OP_FALSE` `OP_RETURN` output
 /// pushing `TX_PUSH` bytes of `i % 256`.
 pub(crate) fn answer() -> Answer {
     let mut funding = Transaction::new();

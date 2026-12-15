@@ -234,7 +234,7 @@ fn a_version_at_or_above_2_31_is_strict_under_a_word_as_the_node_reads_int32_418
     }
 }
 
-/// OP_VER writes the version's four little-endian bytes in every mode, the
+/// `OP_VER` writes the version's four little-endian bytes in every mode, the
 /// reference's (`Spend.ts:984-990`): `00000080` is negative zero, false, at
 /// 0x80000000; `ffffffff` true. 0x7FFFFFFF relaxed in every mode.
 #[test]

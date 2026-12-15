@@ -153,7 +153,7 @@ fn a_certificate_signed_here_keeps_the_preimage_it_signed() {
 }
 
 fn key(scalar: u8) -> PrivateKey {
-    PrivateKey::from_hex(&format!("{:064x}", scalar)).unwrap()
+    PrivateKey::from_hex(&format!("{scalar:064x}")).unwrap()
 }
 
 #[test]

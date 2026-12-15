@@ -1,17 +1,17 @@
-//! GlobalKVStore integration tests.
+//! `GlobalKVStore` integration tests.
 //!
-//! Comprehensive tests for the public on-chain key-value store (GlobalKVStore).
+//! Comprehensive tests for the public on-chain key-value store (`GlobalKVStore`).
 //! Tests cover construction, get/set/remove operations, query building, batch
 //! operations, empty key validation, unicode handling, config customization,
 //! PushDrop token interpretation, key locking, and identity key caching.
 //!
-//! Since GlobalKVStore relies on the overlay network for actual storage and
+//! Since `GlobalKVStore` relies on the overlay network for actual storage and
 //! retrieval, many tests focus on:
 //! - Validating input (empty key, etc.)
 //! - Config and query type construction
 //! - The interpreter layer (PushDrop token parsing, signature verification)
 //! - Token field layout correctness
-//! - Wallet interaction patterns via a MockWallet
+//! - Wallet interaction patterns via a `MockWallet`
 //!
 //! Every store operation uses an injected resolver with no hosts or trackers,
 //! so wallet calls, validation, and error propagation cannot reach a live overlay.
@@ -97,23 +97,23 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 // Mock Wallet Implementation
 // =============================================================================
 
-/// Mock wallet for testing GlobalKVStore operations.
+/// Mock wallet for testing `GlobalKVStore` operations.
 ///
-/// Provides configurable error injection for create_action and get_public_key
+/// Provides configurable error injection for `create_action` and `get_public_key`
 /// calls, plus counters for call tracking.
 #[derive(Debug)]
 struct MockWallet {
-    /// If true, create_action returns an error.
+    /// If true, `create_action` returns an error.
     create_action_error: AtomicBool,
-    /// If true, get_public_key returns an error.
+    /// If true, `get_public_key` returns an error.
     get_public_key_error: AtomicBool,
     /// Valid public key (hex) for testing.
     public_key_hex: String,
-    /// Counter for create_action calls.
+    /// Counter for `create_action` calls.
     create_action_count: AtomicU32,
-    /// Counter for get_public_key calls.
+    /// Counter for `get_public_key` calls.
     get_public_key_count: AtomicU32,
-    /// Counter for create_signature calls.
+    /// Counter for `create_signature` calls.
     create_signature_count: AtomicU32,
 }
 
@@ -447,7 +447,7 @@ fn create_signed_token(
     PushDrop::new(lock, fields).lock()
 }
 
-/// Creates a test PushDrop token script for KVStore.
+/// Creates a test PushDrop token script for `KVStore`.
 fn create_test_token(
     protocol_id: &str,
     key: &str,
@@ -542,10 +542,9 @@ async fn test_global_get_empty_key_returns_error() {
     match result.unwrap_err() {
         Error::KvStoreError(msg) => assert!(
             msg.contains("empty"),
-            "Error should mention empty key: {}",
-            msg
+            "Error should mention empty key: {msg}"
         ),
-        other => panic!("Expected KvStoreError, got: {:?}", other),
+        other => panic!("Expected KvStoreError, got: {other:?}"),
     }
 }
 
@@ -564,10 +563,9 @@ async fn test_global_set_empty_key_returns_error() {
     match result.unwrap_err() {
         Error::KvStoreError(msg) => assert!(
             msg.contains("empty"),
-            "Error should mention empty key: {}",
-            msg
+            "Error should mention empty key: {msg}"
         ),
-        other => panic!("Expected KvStoreError, got: {:?}", other),
+        other => panic!("Expected KvStoreError, got: {other:?}"),
     }
 }
 
@@ -586,10 +584,9 @@ async fn test_global_remove_empty_key_returns_error() {
     match result.unwrap_err() {
         Error::KvStoreError(msg) => assert!(
             msg.contains("empty"),
-            "Error should mention empty key: {}",
-            msg
+            "Error should mention empty key: {msg}"
         ),
-        other => panic!("Expected KvStoreError, got: {:?}", other),
+        other => panic!("Expected KvStoreError, got: {other:?}"),
     }
 }
 
@@ -663,7 +660,7 @@ async fn test_global_get_nonexistent_key_overlay_error() {
     assert!(result.is_err());
     match result.unwrap_err() {
         Error::OverlayError(_) | Error::NoHostsFound(_) => {} // Expected
-        other => panic!("Expected OverlayError or NoHostsFound, got: {:?}", other),
+        other => panic!("Expected OverlayError or NoHostsFound, got: {other:?}"),
     }
 }
 
@@ -682,7 +679,7 @@ async fn test_global_query_overlay_error_propagation() {
     assert!(result.is_err());
     match result.unwrap_err() {
         Error::OverlayError(_) | Error::NoHostsFound(_) => {} // Expected
-        other => panic!("Expected OverlayError or NoHostsFound, got: {:?}", other),
+        other => panic!("Expected OverlayError or NoHostsFound, got: {other:?}"),
     }
 }
 
@@ -700,7 +697,7 @@ async fn test_global_get_by_controller_overlay_error() {
     assert!(result.is_err());
     match result.unwrap_err() {
         Error::OverlayError(_) | Error::NoHostsFound(_) => {} // Expected
-        other => panic!("Expected OverlayError or NoHostsFound, got: {:?}", other),
+        other => panic!("Expected OverlayError or NoHostsFound, got: {other:?}"),
     }
 }
 
@@ -718,7 +715,7 @@ async fn test_global_get_by_tags_overlay_error() {
     assert!(result.is_err());
     match result.unwrap_err() {
         Error::OverlayError(_) | Error::NoHostsFound(_) => {} // Expected
-        other => panic!("Expected OverlayError or NoHostsFound, got: {:?}", other),
+        other => panic!("Expected OverlayError or NoHostsFound, got: {other:?}"),
     }
 }
 
@@ -894,7 +891,7 @@ fn test_interpreter_global_token_with_empty_tags() {
 
     let entry = entry.unwrap();
     // Empty tags array still results in empty tags vector.
-    assert!(entry.tags.is_empty());
+    assert_eq!(entry.tags, [] as [std::string::String; 0]);
 }
 
 // =============================================================================
@@ -1576,7 +1573,7 @@ fn test_interpreter_old_format_without_tags() {
     assert_eq!(entry.key, "old_key");
     assert_eq!(entry.value, "old_value");
     // Old format should have no tags.
-    assert!(entry.tags.is_empty());
+    assert_eq!(entry.tags, [] as [std::string::String; 0]);
 }
 
 // =============================================================================
@@ -1662,7 +1659,7 @@ fn test_kvstore_query_json_camel_case() {
 #[test]
 fn test_kvstore_error_message() {
     let error = Error::KvStoreError("custom error message".to_string());
-    let display = format!("{}", error);
+    let display = format!("{error}");
     assert!(display.contains("custom error message"));
 }
 
@@ -1673,7 +1670,7 @@ fn test_kvstore_error_message() {
 #[test]
 fn test_kvstore_key_not_found_error() {
     let error = Error::KvStoreKeyNotFound("missing_key".to_string());
-    let display = format!("{}", error);
+    let display = format!("{error}");
     assert!(display.contains("missing_key"));
 }
 
@@ -1687,13 +1684,10 @@ fn test_interpreter_non_pushdrop_returns_none() {
     // We test with a minimal script that is not PushDrop.
     let script_bytes = vec![0x76, 0xa9, 0x14]; // OP_DUP OP_HASH160 PUSH20 (incomplete)
     let script = LockingScript::from_binary(&script_bytes);
-    match script {
-        Ok(s) => {
-            assert!(KVStoreInterpreter::interpret_script(&s, None).is_none());
-        }
-        Err(_) => {
-            // If the script itself is invalid, that is also acceptable.
-        }
+    if let Ok(s) = script {
+        assert!(KVStoreInterpreter::interpret_script(&s, None).is_none());
+    } else {
+        // If the script itself is invalid, that is also acceptable.
     }
 }
 
@@ -1844,14 +1838,13 @@ async fn test_global_set_progresses_past_wallet_calls() {
         "Expected error from overlay (no live SLAP hosts)"
     );
     match result.unwrap_err() {
-        Error::WalletError(msg) => panic!(
-            "Expected OverlayError (wallet calls should succeed), got WalletError: {}",
-            msg
-        ),
+        Error::WalletError(msg) => {
+            panic!("Expected OverlayError (wallet calls should succeed), got WalletError: {msg}")
+        }
         Error::OverlayError(_) | Error::NoHostsFound(_) => {
             // Expected: wallet calls succeeded, overlay query failed
         }
-        other => panic!("Expected OverlayError or NoHostsFound, got: {:?}", other),
+        other => panic!("Expected OverlayError or NoHostsFound, got: {other:?}"),
     }
 }
 
@@ -1870,15 +1863,12 @@ async fn test_global_remove_progresses_past_wallet_calls() {
     assert!(result.is_err());
     // The error should NOT be a WalletError.
     let err = result.unwrap_err();
-    match &err {
-        Error::WalletError(_) => panic!(
-            "Expected overlay/network error (proving wallet calls succeeded), got WalletError: {:?}",
-            err
-        ),
-        _ => {
-            // Non-WalletError means get_public_key succeeded.
-        }
+    if let Error::WalletError(_) = &err {
+        panic!(
+            "Expected overlay/network error (proving wallet calls succeeded), got WalletError: {err:?}"
+        )
     }
+    // Non-WalletError means get_public_key succeeded.
 }
 
 // =============================================================================
@@ -1956,7 +1946,7 @@ fn test_entry_with_tags_builder() {
 #[test]
 fn test_config_empty_topics() {
     let config = KVStoreConfig::new().with_topics(vec![]);
-    assert!(config.topics.is_empty());
+    assert_eq!(config.topics, [] as [std::string::String; 0]);
 }
 
 // =============================================================================

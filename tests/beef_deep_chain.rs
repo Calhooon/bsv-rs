@@ -96,7 +96,7 @@ fn op_true() -> LockingScript {
 }
 
 /// A transaction spending each of `spends` with an empty unlock, paying
-/// `outputs` OP_TRUE outputs of `SATS` each.
+/// `outputs` `OP_TRUE` outputs of `SATS` each.
 fn spend(spends: &[(String, u32)], outputs: usize) -> Transaction {
     let mut tx = Transaction::new();
     for (txid, vout) in spends {

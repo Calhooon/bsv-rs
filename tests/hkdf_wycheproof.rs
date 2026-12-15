@@ -5,7 +5,7 @@
 //! commit e0df04e0c033f2d25c5051dd06230336c7822358 (Apache-2.0), copied byte
 //! for byte under `tests/vectors/wycheproof/`; their sha256 is pinned below so
 //! an edited file fails here. Every `valid` test's OKM is checked; every
-//! `invalid` test (`SizeTooLarge`, L = 255 * HashLen + 1) must be refused.
+//! `invalid` test (`SizeTooLarge`, L = 255 * `HashLen` + 1) must be refused.
 #![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 

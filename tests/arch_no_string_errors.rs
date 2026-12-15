@@ -1,5 +1,5 @@
 //! Refuse new text classification in the transport directories (#87), the
-//! overlay facilitators, the storage doors, AuthFetch's fallback and the live
+//! overlay facilitators, the storage doors, `AuthFetch`'s fallback and the live
 //! fee policy among them since #98.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 

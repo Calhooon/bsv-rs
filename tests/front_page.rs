@@ -27,7 +27,7 @@
 //! crates.io's trusted publisher names `release.yml`.
 //!
 //! The security page (#849): `SECURITY.md` says where an advisory of this crate is published (this
-//! repository's Security tab and nowhere else), that none is filed with the RustSec database since
+//! repository's Security tab and nowhere else), that none is filed with the `RustSec` database since
 //! 2026-11-13, so `cargo audit` and `cargo deny` report no later one, and, since the fold of
 //! 2026-11-15, what is true of CVE ids: a CVE was requested from GitHub for each of the six
 //! advisories published through 2026-11-13, at its publication (`CVE_REQUESTED_849` holds the
@@ -186,7 +186,7 @@ fn figures(prose: &str) -> Vec<u64> {
             let c = chars[j];
             if c.is_ascii_digit() {
                 digits.push(c);
-            } else if c == ',' && chars.get(j + 1).is_some_and(|d| d.is_ascii_digit()) {
+            } else if c == ',' && chars.get(j + 1).is_some_and(char::is_ascii_digit) {
                 // a thousands comma: three digits follow
             } else {
                 break;
@@ -196,7 +196,7 @@ fn figures(prose: &str) -> Vec<u64> {
         let word = chars
             .get(j)
             .is_some_and(|&c| c.is_alphanumeric() || c == '_' || c == '-')
-            || (chars.get(j) == Some(&'.') && chars.get(j + 1).is_some_and(|d| d.is_ascii_digit()));
+            || (chars.get(j) == Some(&'.') && chars.get(j + 1).is_some_and(char::is_ascii_digit));
         if !word {
             out.push(digits.parse().unwrap());
         }
@@ -1211,7 +1211,7 @@ fn performance_unit(prose: &str) -> Option<&'static str> {
     ];
     let bytes = prose.as_bytes();
     for (i, c) in prose.char_indices() {
-        if !c.is_ascii_digit() || bytes.get(i + 1).is_some_and(|b| b.is_ascii_digit()) {
+        if !c.is_ascii_digit() || bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
             continue;
         }
         let after = &prose[i + 1..];
@@ -2650,7 +2650,7 @@ fn the_about_fields_are_set_before_the_tag_that_ships_them_1026() {
 }
 
 /// The advisories published through 2026-11-13, in the order of publication (#849): the GHSA id,
-/// the stable patch its record names, and the ids under which the public RustSec database lists
+/// the stable patch its record names, and the ids under which the public `RustSec` database lists
 /// it (none: it lists it under no id), as `crates/bsv-rs/` of `rustsec/advisory-db` read at
 /// `4ef2df8e` on 2026-11-14 (the read is in `docs/lanes/fix-849-security-page.md`). The table of
 /// `SECURITY.md` is these rows and no other: it is closed, so a row added, dropped or changed
@@ -2752,7 +2752,7 @@ const SECURITY_PAGE_SAYS_849: &[(&str, &str)] = &[
 ];
 
 /// What the page said until #849 and may not say again: each a claim that an advisory of this
-/// crate is filed with the RustSec database or reaches `cargo audit` or `cargo deny`, or the
+/// crate is filed with the `RustSec` database or reaches `cargo audit` or `cargo deny`, or the
 /// page's older words that every advisory is published with a CVE requested (what is true of a
 /// CVE since the fold of 2026-11-15 is `SECURITY_PAGE_SAYS_849`'s and `CVE_REQUESTED_849`'s).
 const STALE_ADVISORY_CLAIMS_849: &[&str] = &[
@@ -2766,7 +2766,7 @@ const STALE_ADVISORY_CLAIMS_849: &[&str] = &[
 
 /// What the page said of a CVE from #849's lane until its fold of 2026-11-15 and may not say
 /// again. That no CVE is requested, or one only where the page names the advisory: nobody made
-/// that rule (the decision of 2026-11-13 is about the RustSec advisory database alone), and a CVE
+/// that rule (the decision of 2026-11-13 is about the `RustSec` advisory database alone), and a CVE
 /// was requested from GitHub for each of the six advisories. That no advisory of this crate has a
 /// CVE id: read so on 2026-11-14, but written in the present tense of advisories for each of which
 /// a CVE was requested, so the page gives the dated reading of the six in its place.
@@ -2807,7 +2807,7 @@ fn cve_requests_listed() -> String {
     }
 }
 
-/// A row of the page's table as read: the GHSA id, the patch, the RustSec ids.
+/// A row of the page's table as read: the GHSA id, the patch, the `RustSec` ids.
 type AdvisoryRow = (String, String, Vec<String>);
 
 /// A row of the page's table: `| [<id>](<the id's page>) | <patch> | <yes: ids, or no> |`.
@@ -2895,7 +2895,7 @@ fn security_page_refusals(page: &str) -> Vec<String> {
     let pinned: Vec<AdvisoryRow> = ADVISORIES_849
         .iter()
         .map(|(id, patch, ids)| {
-            let ids = ids.iter().map(|i| i.to_string()).collect();
+            let ids = ids.iter().map(std::string::ToString::to_string).collect();
             (id.to_string(), patch.to_string(), ids)
         })
         .collect();
@@ -2915,9 +2915,9 @@ fn security_page_refusals(page: &str) -> Vec<String> {
 }
 
 /// #849: the security page says where an advisory of this crate is published and that none is
-/// filed with the RustSec database since 2026-11-13, so that a reader who relies on `cargo audit`
+/// filed with the `RustSec` database since 2026-11-13, so that a reader who relies on `cargo audit`
 /// or `cargo deny` is told they report no later advisory. Until #849 it said every advisory is
-/// published "on GitHub (with a CVE requested) and in the RustSec advisory database" and reaches
+/// published "on GitHub (with a CVE requested) and in the `RustSec` advisory database" and reaches
 /// users "through `cargo audit` and `cargo deny`". The fold of 2026-11-15: the page says what is
 /// true of CVE ids (a CVE was requested from GitHub for each of the six advisories at its
 /// publication, each named with its day; none had a CVE id on 2026-11-15; a later advisory's is
@@ -3232,7 +3232,10 @@ fn the_security_policy_names_its_lines_by_version_never_by_branch() {
         1,
     );
     assert_ne!(planted, page);
-    assert!(!security_policy_names_a_branch(&planted).is_empty());
+    assert_ne!(
+        security_policy_names_a_branch(&planted),
+        [] as [std::string::String; 0]
+    );
     let planted = page.replacen(
         "for every line that will carry the fix",
         "for `beta` and for the stable line",
@@ -3246,7 +3249,7 @@ fn the_security_policy_names_its_lines_by_version_never_by_branch() {
 
 /// `main`'s semver steps as its `ci.yml` wrote them before the one step (`origin/main` at
 /// `6298954e`, the install and the check): the stable rule alone, which F7 refuses.
-const MAIN_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.51.0
+const MAIN_SEMVER_STEPS: &str = r#"      - name: Install cargo-semver-checks 0.51.0
         if: steps.semver-tool.outputs.cache-hit != 'true'
         env:
           RUSTFLAGS: ""
@@ -3277,11 +3280,11 @@ const MAIN_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.
           fi
           echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
           "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features "${release_type[@]}"
-"##;
+"#;
 
 /// `beta`'s semver steps as its `ci.yml` wrote them before the one step (the install and the
 /// check, comments aside): the label rule chosen by the base branch alone, which F7 refuses.
-const BETA_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.51.0
+const BETA_SEMVER_STEPS: &str = r#"      - name: Install cargo-semver-checks 0.51.0
         if: steps.plan.outputs.docs_only != 'true' && steps.semver-tool.outputs.cache-hit != 'true'
         env:
           RUSTFLAGS: ""
@@ -3317,7 +3320,7 @@ const BETA_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.
           git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
           cd "$RUNNER_TEMP/semver-source"
           "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features
-"##;
+"#;
 
 /// F7 asks the tree for one semver step serving both lines, whatever its version: each line's
 /// own step of #909 (`main`'s, `beta`'s) is refused, each line it asks of the step or the rule's
@@ -3872,9 +3875,15 @@ fn a_features_table_that_drifts_from_the_manifest_is_refused() {
     let readme = readme();
     let mut features = manifest_features().unwrap();
     features.insert("a-new-feature".into());
-    assert!(!feature_table_refusals(&readme, &features).is_empty());
+    assert_ne!(
+        feature_table_refusals(&readme, &features),
+        [] as [std::string::String; 0]
+    );
     let features = manifest_features().unwrap();
     let planted = readme.replacen("| `tracing` |", "| `tracking` |", 1);
     assert_ne!(planted, readme);
-    assert!(!feature_table_refusals(&planted, &features).is_empty());
+    assert_ne!(
+        feature_table_refusals(&planted, &features),
+        [] as [std::string::String; 0]
+    );
 }

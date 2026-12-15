@@ -60,10 +60,10 @@ fn root_key() -> PrivateKey {
 }
 
 fn counterparty(row: &Row) -> Counterparty {
-    if row.counterparty != "self" {
-        Counterparty::Other(PublicKey::from_hex(COUNTERPARTY_PUB).unwrap())
-    } else {
+    if row.counterparty == "self" {
         Counterparty::Self_
+    } else {
+        Counterparty::Other(PublicKey::from_hex(COUNTERPARTY_PUB).unwrap())
     }
 }
 
@@ -76,7 +76,7 @@ fn args(row: &Row, hmac: [u8; 32]) -> VerifyHmacArgs {
         data: DATA.to_vec(),
         hmac,
         protocol_id: protocol(),
-        key_id: row.key_id.to_string(),
+        key_id: row.key_id.clone(),
         counterparty: Some(counterparty(row)),
         ..Default::default()
     }
@@ -125,7 +125,7 @@ fn create_hmac_reproduces_the_six_brc56_tags() {
             .create_hmac(CreateHmacArgs {
                 data: DATA.to_vec(),
                 protocol_id: protocol(),
-                key_id: row.key_id.to_string(),
+                key_id: row.key_id.clone(),
                 counterparty: Some(counterparty(row)),
                 ..Default::default()
             })
@@ -154,7 +154,7 @@ fn verify_hmac_accepts_the_six_standard_minimal_length_tags() {
                 data: DATA.to_vec(),
                 hmac: tag(&row.tag),
                 protocol_id: protocol(),
-                key_id: row.key_id.to_string(),
+                key_id: row.key_id.clone(),
                 counterparty: Some(Counterparty::Other(root_key().public_key())),
                 ..Default::default()
             })

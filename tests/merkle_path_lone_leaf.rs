@@ -93,7 +93,17 @@ fn lone_compute_root_accepts_offset_zero() {
 
 #[test]
 fn lone_compute_root_refuses_every_nonzero_offset_class() {
-    for offset in [1, 2, 3, 252, 253, 65535, 65536, u32::MAX as u64, u64::MAX] {
+    for offset in [
+        1,
+        2,
+        3,
+        252,
+        253,
+        65535,
+        65536,
+        u64::from(u32::MAX),
+        u64::MAX,
+    ] {
         for txid in [None, Some(TXID.parse().unwrap())] {
             assert_eq!(
                 in_memory(offset).compute_root(txid).unwrap_err(),
@@ -186,7 +196,7 @@ fn beef_and_merkle_path_agree_on_both_owned_bodies() {
         let stream = verify_stream_structure(bytes.as_slice(), &headers, None).unwrap();
         // `merge_bump` into an empty BEEF appends the BUMP as given.
         let mut whole = Beef::new();
-        whole.merge_bump(in_memory(if accepted { 0 } else { 1 }));
+        whole.merge_bump(in_memory(u64::from(!accepted)));
         if accepted {
             assert!(stream.is_valid());
             for roots in [

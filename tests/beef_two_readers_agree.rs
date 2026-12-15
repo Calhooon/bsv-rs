@@ -115,7 +115,7 @@ fn whole(bytes: &[u8]) -> Answer {
         }
     };
     match beef.verify_structure() {
-        Ok(roots) => Answer::Valid(roots.into_iter().map(|(h, r)| (h as u64, r)).collect()),
+        Ok(roots) => Answer::Valid(roots.into_iter().map(|(h, r)| (u64::from(h), r)).collect()),
         Err(kind) => Answer::Refused {
             kind: Some(kind),
             offset: None,

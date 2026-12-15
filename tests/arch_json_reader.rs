@@ -438,7 +438,10 @@ fn every_json_read_goes_through_the_one_reader_1670() {
     );
     // The reader itself holds the calls it wraps.
     let reader = arch_support::read(READER);
-    assert!(!sites(&code_tokens(&reader, false), &[]).is_empty());
+    assert_ne!(
+        sites(&code_tokens(&reader, false), &[]),
+        [] as [std::string::String; 0]
+    );
 }
 
 /// The sites of a fixture's text, read as the guard reads a file under

@@ -771,12 +771,12 @@ fn the_stream_failures_say_what_stopped_the_stream_wire_beef_031() {
     assert!(case("s4_truncated")["read"]["error"].is_string());
     let bytes = row("beef-031");
     let err = BeefStream::new(bytes.as_slice())
-        .find_map(|e| e.err())
+        .find_map(std::result::Result::err)
         .expect("beef-031 is refused");
     let StreamError::Refused(refusal) = &err else {
         panic!("expected a refusal, got {err:?}")
     };
-    assert!(!refusal.to_string().is_empty());
+    assert_ne!(refusal.to_string(), "");
     assert_eq!(err.to_string(), refusal.to_string());
 }
 

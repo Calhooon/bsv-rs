@@ -46,12 +46,11 @@ fn recorded(name: &str) -> (Value, Result<u64, String>) {
         .unwrap_or_else(|| panic!("no recorded case {name}"))
         .clone();
     let reference = &case["reference"];
-    let answer = match reference["error"].as_str() {
-        Some(words) => Err(words.to_owned()),
-        None => {
-            assert_eq!(reference["accepted"], true, "{name}");
-            Ok(reference["height"].as_u64().unwrap())
-        }
+    let answer = if let Some(words) = reference["error"].as_str() {
+        Err(words.to_owned())
+    } else {
+        assert_eq!(reference["accepted"], true, "{name}");
+        Ok(reference["height"].as_u64().unwrap())
     };
     (case, answer)
 }

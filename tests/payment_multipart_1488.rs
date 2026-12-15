@@ -98,7 +98,7 @@ fn assert_refusal(name: &Value, error: &PaymentTransportError, expected: &Value)
 fn the_builder_writes_the_references_bytes_1488() {
     let vector = vector();
     let cases = vector["builder"].as_array().unwrap();
-    assert!(!cases.is_empty());
+    assert_ne!(cases.as_slice(), [] as [Value; 0]);
     for case in cases {
         let name = &case["name"];
         let payload = case["payload"].as_object().map(|payload| {
@@ -128,7 +128,7 @@ fn the_builder_writes_the_references_bytes_1488() {
 fn the_reader_answers_as_the_references_door_reads_1488() {
     let vector = vector();
     let cases = vector["reader"].as_array().unwrap();
-    assert!(!cases.is_empty());
+    assert_ne!(cases.as_slice(), [] as [Value; 0]);
     for case in cases {
         let name = &case["name"];
         let got = parse_multipart_payment(
@@ -812,7 +812,7 @@ mod client {
             panic!("{error:?}")
         };
         assert_eq!(record.txid, Some(default_txid()));
-        assert!(record.header.is_empty());
+        assert_eq!(record.header, "");
         assert_eq!(record.message, not_aborted(&default_txid().to_string()));
     }
 
@@ -936,7 +936,7 @@ mod client {
         let actions = env.actions.lock().unwrap();
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0]["options"], env.row["actions"][0]["options"]);
-        assert!(actions[0]["options"]["noSend"].as_bool() != Some(true));
+        assert_ne!(actions[0]["options"]["noSend"].as_bool(), Some(true));
         assert!(env.sends.lock().unwrap().is_empty());
         assert!(env.aborts.lock().unwrap().is_empty());
         assert!(paid_requests(&env).is_empty());

@@ -89,7 +89,7 @@ const PERMISSIONS: &str =
 /// The step that runs the tool, whole: from its `name:` to the last line of its `run:` block,
 /// as it stands in `ci.yml` after the step's `      - `. A change to the step is a change here,
 /// read by whoever reviews it.
-const SEMVER_STEP: &str = r##"name: Check the public API against the base line's baseline
+const SEMVER_STEP: &str = r#"name: Check the public API against the base line's baseline
         if: steps.plan.outputs.docs_only != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -171,7 +171,7 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
           fi
           echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
           "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}
-          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}"##;
+          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}"#;
 const STEP_PINNED: &str = "the step that runs the tool is not SEMVER_STEP byte for byte";
 /// The job's id and its keys beside `steps:`, whole, comments aside.
 const JOB_HEAD: &str = "  semver:

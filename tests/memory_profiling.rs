@@ -1,7 +1,7 @@
 //! Detailed heap analysis tests using dhat profiler.
 //!
-//! Run with: cargo test --test memory_profiling --all-features -- --test-threads=1
-//! CI runs: RUST_TEST_THREADS=1 cargo nextest run --test memory_profiling --all-features
+//! Run with: cargo test --test `memory_profiling` --all-features -- --test-threads=1
+//! CI runs: `RUST_TEST_THREADS=1` cargo nextest run --test `memory_profiling` --all-features
 //!
 //! These tests provide detailed heap allocation tracking:
 //! - Total allocations per operation
@@ -42,7 +42,9 @@ static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Waits for the profiler. A test that failed while holding it poisons the lock; the next
 /// test still runs alone, so its own result stands.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
-    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+    PROFILER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// #487, following #339: construct the request and answer before profiling.
@@ -74,11 +76,10 @@ fn wire_64_mib_create_action_costs_the_typed_reading_487() {
 
 /// Profiling artifacts belong outside the source tree, including in CI.
 fn heap_profile() -> dhat::Profiler {
-    let path = std::env::var_os("BSV_DHAT_FILE")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("bsv-rs-dhat-{}.json", std::process::id()))
-        });
+    let path = std::env::var_os("BSV_DHAT_FILE").map_or_else(
+        || std::env::temp_dir().join(format!("bsv-rs-dhat-{}.json", std::process::id())),
+        std::path::PathBuf::from,
+    );
     dhat::Profiler::builder().file_name(path).build()
 }
 
@@ -95,7 +96,7 @@ where
     }
 
     let stats = dhat::HeapStats::get();
-    println!("\n=== {} ({} iterations) ===", name, iterations);
+    println!("\n=== {name} ({iterations} iterations) ===");
     println!("  Total allocations: {}", stats.total_blocks);
     println!("  Total bytes allocated: {}", stats.total_bytes);
     println!("  Peak heap bytes: {}", stats.max_bytes);
@@ -124,10 +125,7 @@ fn test_encryption_allocations() {
         }
 
         let stats = dhat::HeapStats::get();
-        println!(
-            "\n=== AES-GCM Encrypt/Decrypt {} bytes (100 cycles) ===",
-            size
-        );
+        println!("\n=== AES-GCM Encrypt/Decrypt {size} bytes (100 cycles) ===");
         println!("  Total allocations: {}", stats.total_blocks);
         println!("  Total bytes allocated: {}", stats.total_bytes);
         println!("  Peak heap bytes: {}", stats.max_bytes);
@@ -147,7 +145,7 @@ fn test_key_derivation_allocations() {
         let _profiler = heap_profile();
 
         for i in 0..100 {
-            let invoice_id = format!("invoice-{}", i);
+            let invoice_id = format!("invoice-{i}");
             let _ = alice.derive_child(&bob_pub, &invoice_id);
         }
 
@@ -737,9 +735,10 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
         bytes
     }
 
-    let depths: Vec<usize> = std::env::var("BEEF_REVERSED_DEPTHS")
-        .map(|v| v.split(',').map(|d| d.trim().parse().unwrap()).collect())
-        .unwrap_or_else(|_| vec![10_000]);
+    let depths: Vec<usize> = std::env::var("BEEF_REVERSED_DEPTHS").map_or_else(
+        |_| vec![10_000],
+        |v| v.split(',').map(|d| d.trim().parse().unwrap()).collect(),
+    );
     let headers = HashMap::from([(HEIGHT, funding_root())]);
     println!("\n=== BEEF readers on the deep chain, parents first and newest first ===");
     let mut rows = Vec::new();

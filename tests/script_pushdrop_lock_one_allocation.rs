@@ -26,7 +26,9 @@ static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Waits for the guard; a poisoned lock still serializes the next test.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
-    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+    PROFILER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn key() -> bsv_rs::primitives::PublicKey {

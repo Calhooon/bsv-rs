@@ -222,7 +222,7 @@ fn a_reading_with_no_slice_never_pauses() {
     // And a slice that is never spent is the same reading.
     let (verdict, pauses) = sliced(&bytes, &headers, subject, u64::MAX);
     assert!(verdict.is_valid());
-    assert!(pauses.is_empty());
+    assert_eq!(pauses, [] as [(u64, std::option::Option<u32>); 0]);
 }
 
 struct Chunks {

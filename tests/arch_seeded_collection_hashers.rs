@@ -320,15 +320,27 @@ fn the_lint_names_the_four_collections_and_is_denied_in_the_library() {
 #[test]
 fn the_allowance_rule_refuses_each_planted_escape() {
     let ok = "#[allow(clippy::disallowed_types, reason = \"keyed by a name this crate itself defines\")]\nstatic X: u8 = 0;";
-    assert!(judge("src/a.rs", ok).0.is_empty());
+    assert_eq!(judge("src/a.rs", ok).0, [] as [std::string::String; 0]);
     let multiline = "#[allow(\n    clippy::disallowed_types,\n    reason = \"a door taking its caller's map\"\n)]\nfn f() {}";
-    assert!(judge("src/a.rs", multiline).0.is_empty());
+    assert_eq!(
+        judge("src/a.rs", multiline).0,
+        [] as [std::string::String; 0]
+    );
     let statement = "fn f() {\n    #[allow(clippy::disallowed_types, reason = \"keyed by a value this crate derives within the call\")]\n    let mut spends = std::collections::HashMap::new();\n}";
-    assert!(judge("src/a.rs", statement).0.is_empty());
+    assert_eq!(
+        judge("src/a.rs", statement).0,
+        [] as [std::string::String; 0]
+    );
     let conditional = "#[cfg_attr(all(), allow(clippy::disallowed_types, reason = \"a door taking its caller's map\"))]\nfn f() {}";
-    assert!(judge("src/a.rs", conditional).0.is_empty());
+    assert_eq!(
+        judge("src/a.rs", conditional).0,
+        [] as [std::string::String; 0]
+    );
     // the library's own level is a `cfg_attr` that carries no `allow`
-    assert!(judge("src/lib.rs", LIB_LEVEL).0.is_empty());
+    assert_eq!(
+        judge("src/lib.rs", LIB_LEVEL).0,
+        [] as [std::string::String; 0]
+    );
 
     let planted: &[(&str, &str)] = &[
         (
@@ -385,7 +397,10 @@ fn the_allowance_rule_refuses_each_planted_escape() {
     }
     // The alias reason is the alias file's.
     let alias = "#[allow(clippy::disallowed_types, reason = \"the alias names the standard type with this crate's hasher\")]\npub type T = u8;";
-    assert!(judge("src/primitives/hash_state.rs", alias).0.is_empty());
+    assert_eq!(
+        judge("src/primitives/hash_state.rs", alias).0,
+        [] as [std::string::String; 0]
+    );
 }
 
 /// The full matrix of 2026-12-02 (run 46968256619) walked `src` on Windows and handed `judge`
@@ -423,5 +438,8 @@ fn a_windows_walked_path_names_the_alias_file_and_the_crate_root_matrix_b13() {
         assert!(judge(path, &root).0.is_empty(), "{path}");
     }
     // and a file that only ends in `lib.rs` is not the crate root
-    assert!(!judge("src/a/stdlib.rs", &root).0.is_empty());
+    assert_ne!(
+        judge("src/a/stdlib.rs", &root).0,
+        [] as [std::string::String; 0]
+    );
 }

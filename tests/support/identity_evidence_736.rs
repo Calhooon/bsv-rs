@@ -80,7 +80,7 @@ fn proven(beef: &mut Beef, tx: &Transaction, height: u32) {
         .expect("the bytes are one transaction");
 }
 
-/// A push of `n` zero bytes under OP_PUSHDATA4, as a locking script.
+/// A push of `n` zero bytes under `OP_PUSHDATA4`, as a locking script.
 fn padding(n: usize) -> LockingScript {
     let mut writer = Writer::new();
     writer.write_u8(0x4e);
@@ -115,7 +115,7 @@ pub(crate) fn build(name: &str, size: Option<usize>) -> Built {
     let mut built = BUILT
         .get_or_init(Default::default)
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     built
         .entry((name.to_string(), size))
         .or_insert_with(|| build_once(name, size))

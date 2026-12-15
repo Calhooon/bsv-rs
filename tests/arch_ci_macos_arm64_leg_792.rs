@@ -156,12 +156,11 @@ fn leg_errors(workflows: &[(String, String)], pages: &[(String, String)]) -> Vec
     let jobs = block(leg, "jobs");
     let names: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
     let empty = Vec::new();
-    let suite = match jobs.as_slice() {
-        [(_, lines)] => lines,
-        _ => {
-            errors.push(format!("{LEG}: its jobs are {names:?}, not one"));
-            &empty
-        }
+    let suite = if let [(_, lines)] = jobs.as_slice() {
+        lines
+    } else {
+        errors.push(format!("{LEG}: its jobs are {names:?}, not one"));
+        &empty
     };
     if field(suite, "runs-on") != Some(IMAGE) {
         errors.push(format!(

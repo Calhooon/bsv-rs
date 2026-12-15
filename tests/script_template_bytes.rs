@@ -267,7 +267,7 @@ fn honest_script(r: &mut Rng, keys: &[PrivateKey]) -> Option<LockingScript> {
         }
         6 => {
             let mut s = Script::new();
-            for _ in 0..1 + r.below(4) {
+            for _ in 0..=r.below(4) {
                 let len = r.below(300) as usize;
                 s.write_bin(&r.bytes(len));
             }

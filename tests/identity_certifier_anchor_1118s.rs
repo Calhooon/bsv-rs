@@ -180,9 +180,8 @@ async fn token_of_type(
     )
     .await
     .unwrap();
-    let certifier_hex = certifier_in_json
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| certifier_pub.to_hex());
+    let certifier_hex =
+        certifier_in_json.map_or_else(|| certifier_pub.to_hex(), std::string::ToString::to_string);
     let json = serde_json::json!({
         "type": to_base64(&cert_type),
         "serialNumber": to_base64(&serial),

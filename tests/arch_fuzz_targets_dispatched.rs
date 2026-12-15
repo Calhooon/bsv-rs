@@ -8,10 +8,10 @@
 //! entry no `[[bin]]` builds, and a target without a checked-in seed corpus;
 //! and it pins the three targets built without a sanitizer
 //! (`fuzz_script_spend_default`, whose legitimate runs under a 128 MiB budget
-//! AddressSanitizer takes past libFuzzer's RSS limit,
+//! `AddressSanitizer` takes past libFuzzer's RSS limit,
 //! `fuzz_script_read_in_place`, two evaluations per mode under the node's
 //! 100 MB policy figure, #601 step 3, and `fuzz_number_engine`, whose
-//! operands to three times Newton's threshold AddressSanitizer's accounting
+//! operands to three times Newton's threshold `AddressSanitizer`'s accounting
 //! takes past the same limit, #514 step L5).
 //! It also holds that the fuzz job builds from source: no step of it restores
 //! or saves a build cache, since the job needs no saved state between runs.
@@ -159,9 +159,7 @@ fn the_default_mode_spend_target_is_fuzzed_without_a_sanitizer() {
 fn every_fuzz_target_has_a_seed_corpus() {
     for name in built() {
         let dir = root().join("fuzz/corpus").join(&name);
-        let seeds = fs::read_dir(&dir)
-            .map(|entries| entries.count())
-            .unwrap_or(0);
+        let seeds = fs::read_dir(&dir).map_or(0, std::iter::Iterator::count);
         assert!(seeds > 0, "{name} has no seeds under fuzz/corpus/{name}/");
     }
 }

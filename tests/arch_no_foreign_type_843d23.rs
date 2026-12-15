@@ -704,7 +704,7 @@ fn use_tree(tokens: &[Token<'_>], krate: &'static str, out: &mut BTreeMap<String
             continue;
         }
         let next = tokens.get(k + 1).map(|t| t.text);
-        let leaf = matches!(next, None | Some(",") | Some("}"));
+        let leaf = matches!(next, None | Some("," | "}"));
         if !leaf {
             continue;
         }
@@ -1222,9 +1222,9 @@ fn the_scan_refuses_a_planted_bigint_return_843d23() {
         vec![("fn BigNumber::as_bigint".to_string(), "num_bigint")]
     );
     // A test module is not read
-    assert!(
-        planted("#[cfg(test)]\nmod tests { pub fn t() -> num_bigint::BigInt { todo!() } }")
-            .is_empty()
+    assert_eq!(
+        planted("#[cfg(test)]\nmod tests { pub fn t() -> num_bigint::BigInt { todo!() } }"),
+        [] as [(std::string::String, &str); 0]
     );
 }
 
@@ -1252,10 +1252,12 @@ fn the_scan_refuses_an_imported_identifier_843d23() {
         vec![("fn Facilitator::lookup".to_string(), "serde_json")]
     );
     // A local type of the same name as a path segment is not the import
-    assert!(planted(
-        "use serde_json::Value;\npub fn f(v: crate::json::Value2) -> crate::Value3 { todo!() }"
-    )
-    .is_empty());
+    assert_eq!(
+        planted(
+            "use serde_json::Value;\npub fn f(v: crate::json::Value2) -> crate::Value3 { todo!() }"
+        ),
+        [] as [(std::string::String, &str); 0]
+    );
 }
 
 #[test]
@@ -1415,12 +1417,14 @@ fn the_scan_refuses_a_planted_tokio_receiver_843dforeign() {
         ]
     );
     // This crate's own types over a private lock are no site
-    assert!(planted(
-        "use tokio::sync::RwLock;\n\
+    assert_eq!(
+        planted(
+            "use tokio::sync::RwLock;\n\
          pub struct Handle { inner: Arc<RwLock<SessionManager>> }\n\
          impl Peer { pub fn session_manager(&self) -> &Handle { todo!() } }"
-    )
-    .is_empty());
+        ),
+        [] as [(std::string::String, &str); 0]
+    );
 }
 
 #[test]

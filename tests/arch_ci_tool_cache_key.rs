@@ -231,10 +231,7 @@ fn a_cache_key_that_misses_the_installed_version_is_refused_699() {
     let job_level = "      CARGO_MUTANTS_VERSION: '27.1.0'\n    steps:\n";
     let install =
         "        run: |\n          trap 'if [ $? -eq 0 ]; then echo \"PASS mutants-entries\"";
-    let step_level = format!(
-        "        env:\n          CARGO_MUTANTS_VERSION: '27.1.0'\n{}",
-        install
-    );
+    let step_level = format!("        env:\n          CARGO_MUTANTS_VERSION: '27.1.0'\n{install}");
     let back_to_the_step = edited(
         &edited(&ci, job_level, "    steps:\n"),
         install,

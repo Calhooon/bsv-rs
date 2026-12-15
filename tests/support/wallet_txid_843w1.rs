@@ -368,7 +368,7 @@ pub(crate) fn door_cells(text: &str) -> Value {
                 &valid
                     .no_send_change
                     .iter()
-                    .map(|o| o.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect::<Vec<_>>(),
             ));
             let mut options: CreateActionOptions = typed(json!({}));

@@ -21,7 +21,7 @@ use bsv_rs::wallet::*;
 use bsv_rs::{Error, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// A ProtoWallet that lists the given certificates and proves each with an
+/// A `ProtoWallet` that lists the given certificates and proves each with an
 /// empty keyring, counting the proofs.
 struct ListingWallet {
     inner: ProtoWallet,

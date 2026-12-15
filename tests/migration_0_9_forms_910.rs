@@ -119,7 +119,7 @@ fn the_beef_writers_and_merges_answer_a_result_910() -> bsv_rs::Result<()> {
     target.merge_beef(&source)?;
     let entry_txid = target.merge_raw_tx(tx.to_binary(), None)?.txid();
     assert_eq!(entry_txid, tx.txid());
-    assert!(!bytes.is_empty());
+    assert_ne!(bytes, [] as [u8; 0]);
     Ok(())
 }
 
@@ -356,7 +356,7 @@ fn the_certificate_writers_answer_a_result_910() -> bsv_rs::Result<()> {
         bsv_rs::auth::Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
     cert.sign(&certifier)?;
     let bytes: Vec<u8> = cert.to_binary(true)?;
-    assert!(!bytes.is_empty());
+    assert_ne!(bytes, [] as [u8; 0]);
     let master = bsv_rs::auth::MasterCertificate::new(cert, Vec::<(String, String)>::new())?;
     assert!(master.master_keyring.is_empty());
     Ok(())
@@ -673,12 +673,16 @@ fn a_beef_is_changed_through_its_doors_910() -> bsv_rs::Result<()> {
     let raw = entry
         .raw_tx()
         .map(<[u8]>::to_vec)
-        .or_else(|| entry.tx().map(|t| t.to_binary()))
+        .or_else(|| entry.tx().map(bsv_rs::Transaction::to_binary))
         .unwrap();
     let index = entry.bump_index();
     beef.retain_txs(|e| e.txid() != p);
     beef.merge_raw_tx(raw, index)?;
-    let order: Vec<Txid> = beef.txs().iter().map(|e| e.txid()).collect();
+    let order: Vec<Txid> = beef
+        .txs()
+        .iter()
+        .map(bsv_rs::transaction::BeefTx::txid)
+        .collect();
     assert_eq!(order, [o, p]);
     assert_eq!(beef.find_txid(p).unwrap().bump_index(), Some(0));
     // a BUMP edited in place

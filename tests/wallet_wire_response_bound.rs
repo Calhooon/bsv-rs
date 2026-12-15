@@ -85,7 +85,7 @@ fn declared_length(head: &[u8]) -> usize {
         .unwrap_or(0)
 }
 
-/// A minimal valid wire frame: call code 1 (a valid WalletCall), no originator,
+/// A minimal valid wire frame: call code 1 (a valid `WalletCall`), no originator,
 /// empty payload. The raw host ignores the path and returns the canned answer.
 const FRAME: &[u8] = &[1, 0];
 

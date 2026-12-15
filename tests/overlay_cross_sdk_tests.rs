@@ -162,15 +162,14 @@ fn test_admin_token_creation_and_decoding() {
 
         // Parse identity key
         let identity_key = PublicKey::from_hex(&v.identity_key_hex)
-            .unwrap_or_else(|e| panic!("Vector {}: invalid identity key: {}", i, e));
+            .unwrap_or_else(|e| panic!("Vector {i}: invalid identity key: {e}"));
 
         // The legacy token is refused
         let legacy = legacy_admin_token(protocol, &identity_key, &v.domain, &v.topic_or_service);
         assert_eq!(
             decode_overlay_admin_token(&legacy).unwrap_err(),
             bsv_rs::Error::OverlayError("Unexpected PushDrop token field count".into()),
-            "Vector {}",
-            i
+            "Vector {i}"
         );
 
         // The signed token over the same fields
@@ -181,28 +180,21 @@ fn test_admin_token_creation_and_decoding() {
             assert_eq!(
                 decoded.unwrap_err(),
                 bsv_rs::Error::OverlayError("Discovery advertisement URI is invalid".into()),
-                "Vector {}",
-                i
+                "Vector {i}"
             );
             continue;
         }
-        let decoded = decoded.unwrap_or_else(|e| panic!("Vector {}: failed to decode: {}", i, e));
-        assert_eq!(
-            decoded.protocol, protocol,
-            "Vector {}: protocol mismatch",
-            i
-        );
+        let decoded = decoded.unwrap_or_else(|e| panic!("Vector {i}: failed to decode: {e}"));
+        assert_eq!(decoded.protocol, protocol, "Vector {i}: protocol mismatch");
         assert_eq!(
             decoded.identity_key_hex(),
             root.public_key().to_hex(),
-            "Vector {}: identity key mismatch",
-            i
+            "Vector {i}: identity key mismatch"
         );
-        assert_eq!(decoded.domain, v.domain, "Vector {}: domain mismatch", i);
+        assert_eq!(decoded.domain, v.domain, "Vector {i}: domain mismatch");
         assert_eq!(
             decoded.topic_or_service, v.topic_or_service,
-            "Vector {}: topic/service mismatch",
-            i
+            "Vector {i}: topic/service mismatch"
         );
         println!("Vector {}: {} - OK", i, v.description);
     }
@@ -221,8 +213,7 @@ fn test_admin_token_protocol_detection() {
         let legacy = legacy_admin_token(protocol, &identity_key, &v.domain, &v.topic_or_service);
         assert!(
             !bsv_rs::overlay::is_overlay_admin_token(&legacy),
-            "Vector {}",
-            i
+            "Vector {i}"
         );
 
         if v.domain.starts_with("http://") {
@@ -236,16 +227,16 @@ fn test_admin_token_protocol_detection() {
         let is_slap = bsv_rs::overlay::is_slap_token(&script);
         let is_admin = bsv_rs::overlay::is_overlay_admin_token(&script);
 
-        assert!(is_admin, "Vector {}: should be admin token", i);
+        assert!(is_admin, "Vector {i}: should be admin token");
 
         match protocol {
             Protocol::Ship => {
-                assert!(is_ship, "Vector {}: should be SHIP token", i);
-                assert!(!is_slap, "Vector {}: should not be SLAP token", i);
+                assert!(is_ship, "Vector {i}: should be SHIP token");
+                assert!(!is_slap, "Vector {i}: should not be SLAP token");
             }
             Protocol::Slap => {
-                assert!(is_slap, "Vector {}: should be SLAP token", i);
-                assert!(!is_ship, "Vector {}: should not be SHIP token", i);
+                assert!(is_slap, "Vector {i}: should be SLAP token");
+                assert!(!is_ship, "Vector {i}: should not be SHIP token");
             }
         }
     }
@@ -269,8 +260,7 @@ fn test_admin_token_deterministic_encoding() {
         assert_eq!(
             script1.to_binary(),
             script2.to_binary(),
-            "Vector {}: non-deterministic encoding",
-            i
+            "Vector {i}: non-deterministic encoding"
         );
     }
 }
@@ -339,12 +329,8 @@ fn test_lookup_question_creation() {
     for (i, v) in vectors.lookup_questions.iter().enumerate() {
         let question = LookupQuestion::new(v.service.clone(), v.query.clone());
 
-        assert_eq!(
-            question.service, v.service,
-            "Vector {}: service mismatch",
-            i
-        );
-        assert_eq!(question.query, v.query, "Vector {}: query mismatch", i);
+        assert_eq!(question.service, v.service, "Vector {i}: service mismatch");
+        assert_eq!(question.query, v.query, "Vector {i}: query mismatch");
 
         // Test JSON roundtrip
         let json = serde_json::to_string(&question).unwrap();
@@ -429,8 +415,7 @@ fn test_admittance_instructions_json() {
         assert_eq!(
             instructions.has_activity(),
             expected_activity,
-            "Vector {}: has_activity mismatch",
-            i
+            "Vector {i}: has_activity mismatch"
         );
 
         // Test JSON roundtrip
@@ -462,20 +447,18 @@ fn test_tagged_beef_creation() {
             TaggedBEEF::new(beef_bytes.clone(), v.topics.clone())
         };
 
-        assert_eq!(tagged.beef, beef_bytes, "Vector {}: beef mismatch", i);
-        assert_eq!(tagged.topics, v.topics, "Vector {}: topics mismatch", i);
+        assert_eq!(tagged.beef, beef_bytes, "Vector {i}: beef mismatch");
+        assert_eq!(tagged.topics, v.topics, "Vector {i}: topics mismatch");
 
         if v.off_chain_values.is_some() {
             assert!(
                 tagged.off_chain_values.is_some(),
-                "Vector {}: expected off_chain_values",
-                i
+                "Vector {i}: expected off_chain_values"
             );
         } else {
             assert!(
                 tagged.off_chain_values.is_none(),
-                "Vector {}: unexpected off_chain_values",
-                i
+                "Vector {i}: unexpected off_chain_values"
             );
         }
 

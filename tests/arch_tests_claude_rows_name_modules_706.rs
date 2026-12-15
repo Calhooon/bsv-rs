@@ -70,7 +70,7 @@ fn word_ends(text: &str, word: &str) -> Vec<usize> {
 fn modules(root: &Path) -> BTreeSet<String> {
     fs::read_dir(root.join("src"))
         .expect("src/")
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|m| !UNNAMED.contains(&m.as_str()))
@@ -298,12 +298,11 @@ fn module_sources(root: &Path, file: &Path) -> Vec<PathBuf> {
             path.with_extension("")
         };
         for (attribute, name) in declarations(&text) {
-            match attribute {
-                Some(target) => todo.push(normalize(&parent.join(target))),
-                None => {
-                    todo.push(home.join(format!("{name}.rs")));
-                    todo.push(home.join(&name).join("mod.rs"));
-                }
+            if let Some(target) = attribute {
+                todo.push(normalize(&parent.join(target)));
+            } else {
+                todo.push(home.join(format!("{name}.rs")));
+                todo.push(home.join(&name).join("mod.rs"));
             }
         }
     }
@@ -396,7 +395,12 @@ fn table_rows(text: &str) -> Vec<Row> {
 /// The files of `tests/rows/`, by name.
 fn row_files_of(root: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(root.join(ROWS))
-        .map(|entries| entries.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+        .map(|entries| {
+            entries
+                .filter_map(std::result::Result::ok)
+                .map(|e| e.path())
+                .collect()
+        })
         .unwrap_or_default();
     files.sort();
     files
@@ -580,7 +584,10 @@ fn shared_cell(cell: &str) -> Option<BTreeMap<String, Vec<String>>> {
         if let Some(file) = names.first().filter(|n| n.ends_with(".rs")) {
             let stem = stem(file);
             let own = names[1..].iter().filter(|n| !n.ends_with(".rs"));
-            parts.insert(stem.to_string(), own.map(|n| n.to_string()).collect());
+            parts.insert(
+                stem.to_string(),
+                own.map(std::string::ToString::to_string).collect(),
+            );
         }
     }
     Some(parts)
@@ -605,7 +612,7 @@ fn row_modules(row: &str, modules: &BTreeSet<String>, stem: &str) -> BTreeSet<St
 /// The `.rs` names of a row's File cell.
 fn row_files(row: &str) -> Vec<String> {
     let cells = cells(row);
-    let file = cells.first().map(String::as_str).unwrap_or("");
+    let file = cells.first().map_or("", String::as_str);
     ticked(file)
         .into_iter()
         .filter(|n| n.ends_with(".rs"))
@@ -697,7 +704,7 @@ fn tree_sources(root: &Path) -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<St
     let mut sources = BTreeMap::new();
     for entry in fs::read_dir(root.join("tests"))
         .expect("tests/")
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
     {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "rs") {
@@ -859,7 +866,10 @@ fn a_shared_row_names_each_file_apart_and_its_union_is_no_file_s_708() {
     ]
     .into();
     let none = BTreeMap::new();
-    assert!(refusals(&sources, &rows, &fixture_modules(), &none).is_empty());
+    assert_eq!(
+        refusals(&sources, &rows, &fixture_modules(), &none),
+        [] as [std::string::String; 0]
+    );
     // a union cell over a shared row is refused for each file
     let union = test_rows(
         "## Files\n| `x_537.rs`, `y_537.rs` | 2 each | `a`, `b` | `auth`, `script` | d |\n",
@@ -889,7 +899,10 @@ fn a_lowercase_root_re_export_is_a_use_708() {
     assert_eq!(used("let h = KRATE::sha256(b\"x\");"), ["script"]);
     assert_eq!(used("use KRATE::{sign, Script};"), ["script", "wallet"]);
     // a glob reads a function only as a bare call, never a word, a method or a definition
-    assert!(used("use KRATE::*;\n// sign here\nx.sign();\nfn sign() {}").is_empty());
+    assert_eq!(
+        used("use KRATE::*;\n// sign here\nx.sign();\nfn sign() {}"),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(used("use KRATE::*;\nlet s = sign(&k);"), ["wallet"]);
 }
 
@@ -904,7 +917,10 @@ fn a_row_dropping_a_frozen_caller_module_is_refused_708() {
     )]
     .into();
     let kept = test_rows("## Files\n| `b_623.rs` | 1 | d | `script`, `transaction` | d |\n");
-    assert!(refusals(&sources, &kept, &fixture_modules(), &pinned).is_empty());
+    assert_eq!(
+        refusals(&sources, &kept, &fixture_modules(), &pinned),
+        [] as [std::string::String; 0]
+    );
     let dropped = test_rows("## Files\n| `b_623.rs` | 1 | d | `transaction` | d |\n");
     assert_eq!(
         refusals(&sources, &dropped, &fixture_modules(), &pinned),
@@ -992,7 +1008,10 @@ fn a_file_named_in_two_rows_is_refused_with_both_places_712() {
              (the readers key the rows by the stem and keep the last)",
         ]
     );
-    assert!(doubled_rows(&table_rows("## Files\n| `a.rs` | 1 |\n| `b.rs` | 1 |\n")).is_empty());
+    assert_eq!(
+        doubled_rows(&table_rows("## Files\n| `a.rs` | 1 |\n| `b.rs` | 1 |\n")),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -1080,7 +1099,7 @@ fn a_row_is_read_from_its_file_and_the_folder_s_form_is_held() {
         keyed(&rows).keys().collect::<Vec<_>>(),
         ["a", "b", "h", "unit_tests"]
     );
-    assert!(doubled_rows(&rows).is_empty());
+    assert_eq!(doubled_rows(&rows), [] as [std::string::String; 0]);
     assert_eq!(folder_refusals(&tree.0).1, Vec::<String>::new());
 
     // each plant is refused, in the script's words

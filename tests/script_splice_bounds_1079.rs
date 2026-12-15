@@ -67,12 +67,11 @@ fn default_mode(version: i32, pushes: &[String], lock: &str) -> Result<bool, Str
 
 /// A recorded outcome as `default_mode` answers it.
 fn outcome(recorded: &Value) -> Result<bool, String> {
-    match recorded.get("valid") {
-        Some(v) => Ok(v.as_bool().unwrap()),
-        None => {
-            let text = recorded["error"].as_str().unwrap();
-            Err(text.strip_prefix(PREFIX).unwrap_or(text).to_string())
-        }
+    if let Some(v) = recorded.get("valid") {
+        Ok(v.as_bool().unwrap())
+    } else {
+        let text = recorded["error"].as_str().unwrap();
+        Err(text.strip_prefix(PREFIX).unwrap_or(text).to_string())
     }
 }
 

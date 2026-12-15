@@ -71,7 +71,7 @@ fn cell<'a>(v: &'a Value, group: &str, name: &str) -> &'a Value {
 /// The words of a refusal of either class this change returns.
 fn words<T: std::fmt::Debug>(result: bsv_rs::Result<T>) -> String {
     match result {
-        Err(Error::BeefError(w)) | Err(Error::MerklePathError(w)) => w,
+        Err(Error::BeefError(w) | Error::MerklePathError(w)) => w,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }
@@ -283,7 +283,9 @@ fn the_raw_door_refuses_bytes_that_are_not_one_transaction_817() {
         let bytes = raw(name);
         let mut beef = Beef::new();
         let before = beef.to_hex().unwrap();
-        let ours = beef.merge_raw_tx(bytes.clone(), index).map(|t| t.txid());
+        let ours = beef
+            .merge_raw_tx(bytes.clone(), index)
+            .map(bsv_rs::transaction::BeefTx::txid);
         let entry = BeefTx::from_raw_tx(bytes, index).map(|t| t.txid());
         assert_eq!(ours, entry, "{name} {index:?}: the two doors agree");
         if name == "one_transaction" {

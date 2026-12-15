@@ -331,8 +331,7 @@ fn needs(lines: &[&str]) -> Vec<String> {
         .iter()
         .filter(|line| line.len() - line.trim_start().len() == 4)
         .find_map(|line| line.trim().strip_prefix("needs:"))
-        .map(str::trim)
-        .unwrap_or("");
+        .map_or("", str::trim);
     value
         .trim_start_matches('[')
         .trim_end_matches(']')
@@ -775,7 +774,10 @@ fn the_nightly_names_no_second_line_1357() {
         assert_ne!(planted, nightly, "{now}");
         assert_eq!(second_line_remnants(&planted).len(), 1, "{old}");
     }
-    assert!(second_line_remnants("toolchain: alphabeta_x\n").is_empty());
+    assert_eq!(
+        second_line_remnants("toolchain: alphabeta_x\n"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -1220,7 +1222,7 @@ fn probe_base_errors(nightly: &str) -> Vec<String> {
     match input {
         None => errors.push("nightly.yml: no `probe_base` dispatch input".to_owned()),
         Some(input) if !input.contains("        required: false\n        default: ''") => {
-            errors.push("nightly.yml: the `probe_base` input is not off by default".to_owned())
+            errors.push("nightly.yml: the `probe_base` input is not off by default".to_owned());
         }
         Some(_) => {}
     }
@@ -1443,7 +1445,7 @@ fn probe_head_errors(nightly: &str) -> Vec<String> {
     match input {
         None => errors.push("nightly.yml: no `probe_head` dispatch input".to_owned()),
         Some(input) if !input.contains("        required: false\n        default: ''") => {
-            errors.push("nightly.yml: the `probe_head` input is not off by default".to_owned())
+            errors.push("nightly.yml: the `probe_head` input is not off by default".to_owned());
         }
         Some(_) => {}
     }
@@ -1520,7 +1522,7 @@ fn probe_head_errors(nightly: &str) -> Vec<String> {
             Some(at) if name != "source" && first_read.is_none_or(|r| at > r) => {
                 errors.push(format!(
                     "nightly.yml {name}: a script runs before the dispatched scripts are in place"
-                ))
+                ));
             }
             Some(_) => {}
         }

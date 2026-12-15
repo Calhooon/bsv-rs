@@ -10,7 +10,7 @@
 //! record a contact built by `new` and the setters writes is the lane's
 //! vector's (`tests/vectors/contact_badges_552.json`, `reverse.contact`).
 //!
-//! Hermetic: the counting wallet of #318, a ProtoWallet of the scalar 9 in
+//! Hermetic: the counting wallet of #318, a `ProtoWallet` of the scalar 9 in
 //! process; no network, no port.
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -48,7 +48,7 @@ fn new_and_the_setters_set_their_fields_552() {
     assert_eq!(bare.avatar_url, None);
     assert_eq!(bare.added_at, 0);
     assert_eq!(bare.notes, None);
-    assert!(bare.tags.is_empty());
+    assert_eq!(bare.tags, [] as [std::string::String; 0]);
     assert_eq!(bare.metadata, None);
     assert_eq!(bare.badge_icon_url, "");
     assert_eq!(bare.badge_label, "");
