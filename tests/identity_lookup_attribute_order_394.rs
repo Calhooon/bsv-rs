@@ -65,8 +65,11 @@ async fn resolve(server: &MockServer, attributes: IndexMap<String, String>) {
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let found = client
         .resolve_by_attributes(attributes, false)
         .await
@@ -113,8 +116,11 @@ async fn query_sends_its_attributes_in_insertion_order_751() {
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([
         ("zeta".to_string(), "z".to_string()),
         ("alpha".to_string(), "a".to_string()),
@@ -203,8 +209,11 @@ async fn a_facilitator_with_the_default_is_asked_through_lookup() {
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([
         ("zeta".to_string(), "z".to_string()),
         ("alpha".to_string(), "a".to_string()),

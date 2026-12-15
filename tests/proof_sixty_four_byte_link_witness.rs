@@ -93,7 +93,7 @@ fn proof_of(leaf: &str, bh: u32) -> (MerklePath, String) {
 fn prevout_of(parent: &Transaction) -> String {
     let mut wire = hex_bytes(&parent.id());
     wire.reverse();
-    wire.iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(wire)
 }
 
 // A transaction spending `parent`'s output 0 with an empty unlocking script and
@@ -141,8 +141,8 @@ fn beef_parent_and_child() -> (Beef, MockChainTracker, String, String) {
     tracker.add_root(800_000, froot);
 
     let beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
         ],
@@ -217,8 +217,8 @@ fn a_linked_sixty_four_byte_ancestor_at_depth_two_carries_no_path() {
     tracker.add_root(800_000, froot);
 
     let mut beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
             BeefTx::from_tx(s, None),
@@ -304,8 +304,8 @@ fn a_sixty_four_byte_parent_spent_twice_gives_a_stub_with_no_path() {
     let s2_txid = s2.id();
 
     let mut beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
             BeefTx::from_tx(s2, None),
@@ -334,7 +334,7 @@ fn a_linked_sixty_four_byte_subject_whose_source_is_absent_is_returned_unproven(
     let f_txid = f.id();
     let (fp, _froot) = proof_of(&f_txid, 800_000);
 
-    let mut beef = beef_frame::beef_of(vec![fp], vec![BeefTx::from_tx(f, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[fp], &[BeefTx::from_tx(f, Some(0))]);
     let bytes = beef.to_binary().expect("serialize");
 
     let subject =
@@ -367,8 +367,8 @@ fn an_ordinary_linked_parent_still_carries_its_path() {
     let _ = proot;
 
     let mut beef = beef_frame::beef_of(
-        vec![pp],
-        vec![BeefTx::from_tx(parent, Some(0)), BeefTx::from_tx(s, None)],
+        &[pp],
+        &[BeefTx::from_tx(parent, Some(0)), BeefTx::from_tx(s, None)],
     );
     let bytes = beef.to_binary().expect("serialize");
 
@@ -494,8 +494,8 @@ async fn the_linked_form_does_not_check_the_unused_path_of_a_set_aside_entry() {
     let f_txid = f.id();
     let (fp, froot) = proof_of(&f_txid, 800_000);
     let mut beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
         ],

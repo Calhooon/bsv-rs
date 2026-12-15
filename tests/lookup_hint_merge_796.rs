@@ -135,7 +135,7 @@ fn shapes() -> Value {
 /// Prints the recorder's input: the three BEEFs and txids and the shapes.
 /// `cargo test --features overlay --test lookup_hint_merge_796 -- --ignored --nocapture`
 #[test]
-#[ignore]
+#[ignore = "recorder: prints the input of the reference recorder, run by hand"]
 fn emit_the_recorders_input_796() {
     let (a, a_txid) = beef_of("A");
     let (b, b_txid) = beef_of("B");

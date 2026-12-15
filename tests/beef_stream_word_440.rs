@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::Cursor;
 
 use bsv_rs::block::ChainParams;
@@ -334,8 +335,8 @@ async fn whole_transaction_and_async_reader_use_the_same_height_facts() {
 
 struct Chunk(Option<Vec<u8>>);
 impl bsv_rs::transaction::AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 
@@ -375,7 +376,9 @@ fn pause_inside_a_transaction_reapplies_chain_facts_after_decoding_the_cursor() 
         match reader.step_until(&mut || true).unwrap() {
             bsv_rs::transaction::Timed::Paused => break,
             bsv_rs::transaction::Timed::Progress(Progress::Stepped) => {}
-            other => panic!("expected an input pause: {other:?}"),
+            other @ bsv_rs::transaction::Timed::Progress(_) => {
+                panic!("expected an input pause: {other:?}")
+            }
         }
     }
     let cursor = bsv_rs::transaction::Cursor::from_binary(&reader.cursor().to_binary()).unwrap();

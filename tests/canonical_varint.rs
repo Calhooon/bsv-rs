@@ -50,7 +50,7 @@ fn beef_noncanonical_count_is_refused() {
     use bsv_rs::transaction::Beef;
     let mut writer = Writer::new();
     writer
-        .write_u32_le(0xefbe0002)
+        .write_u32_le(0xefbe_0002)
         .write_var_int(0)
         .write_var_int(0);
     let mut bytes = writer.into_bytes();
@@ -104,7 +104,7 @@ fn streaming_noncanonical_refusal_survives_every_chunk_boundary() {
     for encoded in ["fd0000", "fe00000000", "ff0000000000000000"] {
         let mut writer = Writer::new();
         writer
-            .write_u32_le(0xefbe0002)
+            .write_u32_le(0xefbe_0002)
             .write_bytes(&hex::decode(encoded).unwrap())
             .write_var_int(0);
         let bytes = writer.into_bytes();

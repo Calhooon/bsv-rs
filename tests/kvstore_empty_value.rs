@@ -128,7 +128,7 @@ async fn a_token_signed_over_an_empty_value_is_no_entry() {
     scalar[31] = 9;
     let signer = ProtoWallet::new(Some(PrivateKey::from_bytes(&scalar).unwrap()));
     let data_fields = fields.clone();
-    let signed = |value: &[u8]| {
+    let signature_over = |value: &[u8]| {
         let data = [
             &data_fields[0][..],
             &data_fields[1][..],
@@ -149,13 +149,13 @@ async fn a_token_signed_over_an_empty_value_is_no_entry() {
     };
     // The zero-byte signature reproduces the writer's token: the signer is the writer's.
     let last = fields.len() - 1;
-    fields[last] = signed(&[0]);
+    fields[last] = signature_over(&[0]);
     let control = PushDrop::new(decoded.locking_public_key.clone(), fields.clone()).lock();
     assert_eq!(
         KVStoreInterpreter::interpret_script(&control, None).map(|e| e.value),
         Some("\0".to_string())
     );
-    fields[last] = signed(&[]);
+    fields[last] = signature_over(&[]);
     let empty = PushDrop::new(decoded.locking_public_key, fields).lock();
     assert!(KVStoreInterpreter::interpret_script(&empty, None).is_none());
 }

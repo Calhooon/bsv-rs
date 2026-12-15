@@ -71,14 +71,15 @@ fn tracker_resolver(
     (resolver, asked)
 }
 
-fn formula() -> bsv_rs::Result<LookupAnswer> {
-    Ok(LookupAnswer::Formula { formulas: vec![] })
+fn formula() -> LookupAnswer {
+    LookupAnswer::Formula { formulas: vec![] }
 }
 
 #[tokio::test]
 async fn three_formula_answers_from_a_slap_tracker_back_it_off_762() {
     let tracker = "https://formula-tracker-762.invalid";
-    let (resolver, asked) = tracker_resolver(tracker, vec![formula(), formula(), formula()]);
+    let (resolver, asked) =
+        tracker_resolver(tracker, vec![Ok(formula()), Ok(formula()), Ok(formula())]);
     for n in 1..=3 {
         let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
         assert!(hosts.is_empty(), "discovery {n}: {hosts:?}");

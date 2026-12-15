@@ -327,11 +327,11 @@ struct Scripted {
 }
 
 impl Scripted {
-    fn note(&self, call: &'static str, counterparty: &Option<Counterparty>) {
+    fn note(&self, call: &'static str, counterparty: Option<&Counterparty>) {
         self.asked
             .lock()
             .unwrap()
-            .push((call, counterparty.clone()));
+            .push((call, counterparty.cloned()));
     }
 }
 
@@ -357,7 +357,7 @@ macro_rules! scripted {
                 args: GetPublicKeyArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<GetPublicKeyResult> {
-                self.note("get_public_key", &args.counterparty);
+                self.note("get_public_key", args.counterparty.as_ref());
                 WalletInterface::get_public_key(&*self.inner, args, o).await
             }
             async fn verify_signature(
@@ -365,7 +365,7 @@ macro_rules! scripted {
                 args: VerifySignatureArgs,
                 _: Option<&str>,
             ) -> bsv_rs::Result<VerifySignatureResult> {
-                self.note("verify_signature", &args.counterparty);
+                self.note("verify_signature", args.counterparty.as_ref());
                 Ok(VerifySignatureResult { valid: true })
             }
             async fn decrypt(
@@ -373,7 +373,7 @@ macro_rules! scripted {
                 args: DecryptArgs,
                 _: Option<&str>,
             ) -> bsv_rs::Result<DecryptResult> {
-                self.note("decrypt", &args.counterparty);
+                self.note("decrypt", args.counterparty.as_ref());
                 Ok(DecryptResult {
                     plaintext: self.plaintext.clone(),
                 })

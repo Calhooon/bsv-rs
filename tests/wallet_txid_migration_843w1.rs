@@ -240,6 +240,10 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
     mod my_hex_option {
         use serde::{Deserialize, Deserializer, Serializer};
 
+        #[allow(
+            clippy::ref_option,
+            reason = "serde's `with` fixes the signature of `serialize`, `fn(&Option<T>, S)`"
+        )]
         pub(crate) fn serialize<S: Serializer>(
             bytes: &Option<Vec<u8>>,
             serializer: S,
@@ -262,6 +266,10 @@ fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
         use bsv_rs::transaction::Txid;
         use serde::{Deserialize, Deserializer, Serializer};
 
+        #[allow(
+            clippy::ref_option,
+            reason = "serde's `with` fixes the signature of `serialize`, `fn(&Option<T>, S)`"
+        )]
         pub(crate) fn serialize<S: Serializer>(
             txids: &Option<Vec<Txid>>,
             serializer: S,

@@ -13,13 +13,13 @@ use bsv_rs::compat::bip39::verify_english_wordlist;
 use bsv_rs::compat::bip39::wordlists::*;
 use bsv_rs::primitives::{sha256, to_hex};
 
-fn check(text: &str, sha: &str, list: &[&str; 2048], first: &str, last: &str) {
+fn check(text: &str, sha: &str, words: &[&str; 2048], first: &str, last: &str) {
     assert_eq!(to_hex(&sha256(text.as_bytes())), sha);
     let lines: Vec<&str> = text.split_terminator('\n').collect();
     assert_eq!(lines.len(), 2048);
-    assert_eq!(lines.as_slice(), list.as_slice());
-    assert_eq!(list[0], first);
-    assert_eq!(list[2047], last);
+    assert_eq!(lines.as_slice(), words.as_slice());
+    assert_eq!(words[0], first);
+    assert_eq!(words[2047], last);
 }
 
 macro_rules! pin {

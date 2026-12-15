@@ -237,9 +237,8 @@ fn test_sighash_cache_matches_vectors_and_free_functions() {
 
     for (i, v) in vectors.iter().enumerate() {
         let raw_tx = hex::decode(&v.raw_tx).expect("raw_tx hex");
-        let tx = match parse_transaction(&raw_tx) {
-            Ok(tx) => tx,
-            Err(_) => continue,
+        let Ok(tx) = parse_transaction(&raw_tx) else {
+            continue;
         };
         let subscript = hex::decode(&v.script).expect("script hex");
         let scope = v.hash_type as u32;

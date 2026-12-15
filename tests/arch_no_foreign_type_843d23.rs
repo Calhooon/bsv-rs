@@ -859,13 +859,13 @@ struct Scan<'f> {
 }
 
 impl Scan<'_> {
-    fn record(&mut self, tokens: &[Token<'_>], item: String) {
+    fn record(&mut self, tokens: &[Token<'_>], item: &str) {
         let line = tokens.first().map_or(0, |t| t.line);
         for krate in named_crates(tokens, &self.imported, self.aliases) {
             self.sites.push(Site {
                 file: self.file.to_string(),
                 line,
-                item: item.clone(),
+                item: item.to_string(),
                 krate,
             });
         }
@@ -888,7 +888,7 @@ impl Scan<'_> {
                 if let Some(for_at) = top_level_for(header) {
                     let _ = for_at;
                     let label = label(header);
-                    self.record(header, label);
+                    self.record(header, &label);
                 } else if brace < end && tokens[brace].text == "{" {
                     let ty = self_type(&header[1..]);
                     self.walk(tokens, brace + 1, body_end - 1, ty.as_deref());
@@ -957,7 +957,7 @@ impl Scan<'_> {
                     Some(ty) => format!("fn {ty}::{name}"),
                     None => format!("fn {name}"),
                 };
-                self.record(&tokens[i..brace], item);
+                self.record(&tokens[i..brace], &item);
                 if brace < end && tokens[brace].text == "{" {
                     group_end(tokens, brace)
                 } else {
@@ -977,7 +977,7 @@ impl Scan<'_> {
                         if field.first().is_some_and(|t| t.text == "pub")
                             && field.get(1).is_some_and(|t| t.text != "(")
                         {
-                            self.record(&field[1..], format!("{name}.{n}"));
+                            self.record(&field[1..], &format!("{name}.{n}"));
                         }
                     }
                 }
@@ -988,7 +988,7 @@ impl Scan<'_> {
                             && field.get(1).is_some_and(|t| t.text != "(")
                         {
                             let field_name = field.get(1).map_or("", |t| t.text);
-                            self.record(&field[2..], format!("{name}.{field_name}"));
+                            self.record(&field[2..], &format!("{name}.{field_name}"));
                         }
                     }
                     close
@@ -1005,7 +1005,7 @@ impl Scan<'_> {
                             continue;
                         };
                         if variant.len() > 1 {
-                            self.record(&variant[1..], format!("{name}::{variant_name}"));
+                            self.record(&variant[1..], &format!("{name}::{variant_name}"));
                         }
                     }
                     close
@@ -1015,7 +1015,7 @@ impl Scan<'_> {
             }
             "type" => {
                 let semi = (i..end).find(|&k| tokens[k].text == ";").unwrap_or(end);
-                self.record(&tokens[i + 2..semi], format!("type {name}"));
+                self.record(&tokens[i + 2..semi], &format!("type {name}"));
                 semi + 1
             }
             "trait" => {
@@ -1032,7 +1032,7 @@ impl Scan<'_> {
                         "fn" => {
                             let stop = to_brace_or_semi(tokens, k, close - 1);
                             let method = tokens.get(k + 1).map_or("", |t| t.text);
-                            self.record(&tokens[k..stop], format!("fn {name}::{method}"));
+                            self.record(&tokens[k..stop], &format!("fn {name}::{method}"));
                             k = if stop < close - 1 && tokens[stop].text == "{" {
                                 group_end(tokens, stop)
                             } else {

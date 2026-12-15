@@ -87,7 +87,8 @@ fn a_value_handed_through_into_names_its_collection_1166() {
 fn a_public_alias_is_built_by_the_hasher_generic_constructors_1166() {
     use bsv_rs::auth::RequestedCertificateTypes;
     let types = RequestedCertificateTypes::from_iter([("t".to_string(), vec![])]);
-    let sized = RequestedCertificateTypes::with_capacity_and_hasher(4, Default::default());
+    let sized =
+        RequestedCertificateTypes::with_capacity_and_hasher(4, bsv_rs::SeededState::default());
     let steak = bsv_rs::overlay::Steak::default();
     assert_eq!((types.len(), sized.len(), steak.len()), (1, 0, 0));
 

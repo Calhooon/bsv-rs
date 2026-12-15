@@ -62,7 +62,11 @@ fn client() -> (IdentityClient<ProtoWallet>, Arc<Mutex<Vec<Value>>>) {
         .expect("a resolver"),
     );
     (
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver),
+        IdentityClient::with_resolver(
+            ProtoWallet::new(None),
+            bsv_rs::identity::IdentityClientConfig::default(),
+            resolver,
+        ),
         asked,
     )
 }

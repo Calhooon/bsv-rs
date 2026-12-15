@@ -57,7 +57,7 @@ fn node_seven_compact_size_refusals() {
         ("fe00000000", 5, 0),
         ("feffff0000", 5, 65535),
         ("ff0000000000000000", 9, 0),
-        ("ffffffff0100000000", 9, 0x1ffffff),
+        ("ffffffff0100000000", 9, 0x01ff_ffff),
         ("ff0000000001000000", 9, 0x1_0000_0000),
     ];
     for (raw, width, value) in rows {

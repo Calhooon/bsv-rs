@@ -66,7 +66,7 @@ async fn read(kind: DefinitionType, script: LockingScript) -> (Vec<Vec<Vec<u8>>>
         wallet_listing(Some(&script)),
         RegistryClientConfig::new().with_resolver(resolver),
     );
-    let resolved: Vec<DefinitionData> = match kind {
+    let definitions: Vec<DefinitionData> = match kind {
         DefinitionType::Basket => (client.resolve_basket(BasketQuery::default()).await)
             .unwrap()
             .into_iter()
@@ -87,7 +87,7 @@ async fn read(kind: DefinitionType, script: LockingScript) -> (Vec<Vec<Vec<u8>>>
         other => panic!("unknown variant: {other:?}"),
     };
     let listed = client.list_own_registry_entries(kind).await.unwrap().len();
-    let fields = resolved
+    let fields = definitions
         .iter()
         .map(|d| d.to_pushdrop_fields(d.get_registry_operator()).unwrap())
         .collect();

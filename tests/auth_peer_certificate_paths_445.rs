@@ -724,7 +724,7 @@ async fn empty_subset_and_extra_keyrings_keep_the_reference_verdicts() {
             vec!["name".into(), "email".into()]
         };
         let ring = if reveal.is_empty() {
-            Default::default()
+            bsv_rs::SeededIndexMap::default()
         } else {
             MasterCertificate::create_keyring_for_verifier(
                 &ProtoWallet::new(Some(key(42))),

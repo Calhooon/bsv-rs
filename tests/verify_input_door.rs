@@ -118,7 +118,7 @@ fn by_hand(
         spend.set_flags(word);
     }
     let verdict = spend.validate();
-    let work = spend.work_spent();
+    let counted = spend.work_spent();
     match (&verdict, word, redeem_step(lock, unlock)) {
         (Ok(true), None, Some((unlocking, redeem))) => {
             let mut step = Spend::new(SpendParams {
@@ -134,14 +134,14 @@ fn by_hand(
                 input_sequence: 0xffff_ffff,
                 lock_time: 0,
                 memory_limit: budget.memory,
-                work_limit: Some(budget.work.unwrap_or(u64::MAX).saturating_sub(work)),
+                work_limit: Some(budget.work.unwrap_or(u64::MAX).saturating_sub(counted)),
             });
             step.set_require_push_only(true);
             step.set_utxo_after_chronicle(false);
             let verdict = step.validate();
-            (verdict, work + step.work_spent())
+            (verdict, counted + step.work_spent())
         }
-        _ => (verdict, work),
+        _ => (verdict, counted),
     }
 }
 

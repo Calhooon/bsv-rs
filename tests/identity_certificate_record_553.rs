@@ -67,8 +67,11 @@ fn script(v: &Value, case: &Value) -> LockingScript {
 /// How many identities and certificates the two parsers return for `script`.
 async fn read(script: LockingScript, subject: &str) -> Result<(usize, usize), String> {
     let resolver = lock_position::answering("ls_identity", script);
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     // `query` with no filter, the same parser as `resolve_by_attributes`,
     // whose answer the attribute matcher judges since #751
     let identities = client

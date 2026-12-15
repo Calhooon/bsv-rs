@@ -116,7 +116,7 @@ fn proof_of(leaf: &str, bh: u32) -> (MerklePath, String) {
 fn child_spending(parent: &Transaction) -> Transaction {
     let mut wire = hex_bytes(&parent.id());
     wire.reverse();
-    let prevout: String = wire.iter().map(|b| format!("{b:02x}")).collect();
+    let prevout = hex::encode(wire);
     let f_hex = format!(
         "{}{}{}{}{}{}{}{}{}{}{}",
         "01000000",
@@ -164,8 +164,8 @@ fn beef_parent_and_child(
     tracker.add_root(800_000, froot);
 
     let beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, f_bump_index),
         ],
@@ -262,7 +262,7 @@ fn a_forged_standalone_sixty_four_byte_entry_with_a_false_claim_is_refused() {
     // by the false-claim check (the claim is judged before the set-aside).
     let f = tx_from_hex(SIXTYFOUR_BYTE_TX);
     let (bump, _root) = proof_of(&"cd".repeat(32), 800_000); // carries a stranger, not F
-    let mut beef = beef_frame::beef_of(vec![bump], vec![BeefTx::from_tx(f, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[bump], &[BeefTx::from_tx(f, Some(0))]);
     assert!(
         !beef.verify_valid(false).valid,
         "a forged 64-byte entry with a non-carrying bump claim must be refused"
@@ -347,8 +347,8 @@ fn beef_set_aside_named_root_at(f_height: u32) -> (Beef, String, (u32, String), 
     let f_txid = f.id();
     let (fp, froot) = proof_of(&f.id(), f_height);
     let beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
         ],
@@ -652,8 +652,8 @@ fn beef_sixty_four_ancestor() -> (Beef, MockChainTracker) {
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
     let beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
             BeefTx::from_tx(child, None),

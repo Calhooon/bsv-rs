@@ -1049,7 +1049,11 @@ fn every_public_mut_door_of_beef_is_exercised_843b() {
     for entry in std::fs::read_dir(root.join("beef")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if name.ends_with(".rs") && !name.ends_with("_tests.rs") {
+        if std::path::Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext == "rs")
+            && !name.ends_with("_tests.rs")
+        {
             files.push(path);
         }
     }
@@ -1340,7 +1344,7 @@ fn a_trim_keeps_the_parse_of_a_proven_entry_held_raw_843b() {
 /// reversed id.
 #[test]
 fn a_txid_only_entry_is_framed_in_wire_order_by_its_own_reader_and_writer_843b() {
-    let text: String = (0u8..32).map(|b| format!("{b:02x}")).collect();
+    let text = hex::encode((0u8..32).collect::<Vec<u8>>());
     let txid: Txid = text.parse().unwrap();
     let entry = BeefTx::from_txid(txid);
     let mut writer = Writer::new();

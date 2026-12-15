@@ -323,7 +323,10 @@ fn rust_files(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
             ) {
                 rust_files(root, &path, out);
             }
-        } else if name.ends_with(".rs") {
+        } else if std::path::Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext == "rs")
+        {
             let relative = path
                 .strip_prefix(root)
                 .unwrap()

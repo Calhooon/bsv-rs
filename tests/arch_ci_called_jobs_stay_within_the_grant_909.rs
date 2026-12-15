@@ -98,7 +98,13 @@ fn tree() -> Tree {
             .and_then(|n| n.to_str())
             .expect("a file name")
             .to_string();
-        if name.ends_with(".yml") || name.ends_with(".yaml") {
+        if std::path::Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext == "yml")
+            || std::path::Path::new(&name)
+                .extension()
+                .is_some_and(|ext| ext == "yaml")
+        {
             let text = fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
                 .replace("\r\n", "\n");

@@ -150,8 +150,8 @@ fn node_valid(shape: &str, mode: &str, version: i32) -> Option<bool> {
 /// reference's reading changes this function: an off-curve point refused in
 /// `The public key is in an unknown format.` (the CHECKMULTISIG form in its
 /// own wrapper's words), the others valid.
-fn default_valid(_point: &str, _shape: &str) -> Result<bool, String> {
-    Ok(true)
+fn default_valid(_point: &str, _shape: &str) -> bool {
+    true
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn the_default_mode_reads_the_point_as_the_node_reads_it_660() {
             for version in [1, 2] {
                 assert_eq!(
                     run(&unlock, &lock, "default", version),
-                    default_valid(name, shape),
+                    Ok(default_valid(name, shape)),
                     "{name} | {shape} | v{version}"
                 );
             }

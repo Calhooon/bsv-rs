@@ -358,7 +358,7 @@ fn certificate_fields_serialize_as_the_base64_strings_they_hold() {
 /// (`tests/support/certificate_field_value_261.mjs`). Run by hand:
 /// `cargo test --features auth --test auth_certificate_field_value_261 -- --ignored --nocapture`
 #[tokio::test]
-#[ignore]
+#[ignore = "prints a certificate for the reference script, run by hand"]
 async fn print_a_certificate_issued_here_for_the_reference() {
     let (certifier, subject, verifier) = (key(43), key(47), key(41));
     let plaintexts: IndexMap<String, String> = [

@@ -28,7 +28,7 @@ const SUBJECT: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815
 const CERTIFIER: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
 
 /// One entry of a wallet's discovery answer, in BRC-100's JSON.
-fn entry(type_id: &str, decrypted: serde_json::Value) -> serde_json::Value {
+fn entry(type_id: &str, decrypted: &serde_json::Value) -> serde_json::Value {
     json!({
         "type": type_id,
         "subject": SUBJECT,
@@ -48,7 +48,7 @@ fn entry(type_id: &str, decrypted: serde_json::Value) -> serde_json::Value {
     })
 }
 
-fn answer(entries: Vec<serde_json::Value>) -> DiscoverCertificatesResult {
+fn answer(entries: &[serde_json::Value]) -> DiscoverCertificatesResult {
     serde_json::from_value(json!({
         "totalCertificates": entries.len(),
         "certificates": entries
@@ -58,14 +58,14 @@ fn answer(entries: Vec<serde_json::Value>) -> DiscoverCertificatesResult {
 
 #[test]
 fn a_wallet_answer_is_parsed_843() {
-    let result = answer(vec![
+    let result = answer(&[
         entry(
             KnownCertificateType::XCert.type_id(),
-            json!({ "userName": "alice", "profilePhoto": "https://example.com/alice.png" }),
+            &json!({ "userName": "alice", "profilePhoto": "https://example.com/alice.png" }),
         ),
         entry(
             KnownCertificateType::EmailCert.type_id(),
-            json!({ "email": "alice@example.com" }),
+            &json!({ "email": "alice@example.com" }),
         ),
     ]);
     let x = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[0]).unwrap();
@@ -93,9 +93,9 @@ fn a_wallet_answer_is_parsed_843() {
 /// their user name and photo, each badge naming its own account (#1328).
 #[test]
 fn a_discord_answer_names_its_own_account_1328() {
-    let result = answer(vec![entry(
+    let result = answer(&[entry(
         KnownCertificateType::DiscordCert.type_id(),
-        json!({ "userName": "bob", "profilePhoto": "https://example.com/bob.png" }),
+        &json!({ "userName": "bob", "profilePhoto": "https://example.com/bob.png" }),
     )]);
     let discord = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[0]).unwrap();
     assert_eq!(discord.name, "bob");
@@ -118,9 +118,9 @@ fn the_identity_paths_name_the_wallets_types_843() {
     fn certifiers(info: bsv_rs::wallet::IdentityCertifier) -> bsv_rs::identity::IdentityCertifier {
         info
     }
-    let result = answer(vec![entry(
+    let result = answer(&[entry(
         KnownCertificateType::XCert.type_id(),
-        json!({ "userName": "alice" }),
+        &json!({ "userName": "alice" }),
     )]);
     let cert = wallets(result.certificates[0].clone());
     assert_eq!(certifiers(cert.certifier_info.clone()).trust, 5);
@@ -132,9 +132,9 @@ fn the_identity_paths_name_the_wallets_types_843() {
 /// displayed, never a panic.
 #[test]
 fn a_subject_that_is_no_key_is_abbreviated_by_character_843() {
-    let mut result = answer(vec![entry(
+    let mut result = answer(&[entry(
         KnownCertificateType::XCert.type_id(),
-        json!({ "userName": "alice" }),
+        &json!({ "userName": "alice" }),
     )]);
     let cert = &mut result.certificates[0];
     cert.certificate.subject = "\u{e9}".repeat(12);
@@ -155,22 +155,22 @@ fn a_subject_that_is_no_key_is_abbreviated_by_character_843() {
 #[test]
 fn a_cool_field_and_a_lone_first_name_display_as_the_reference_reads_them_705() {
     let unknown = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
-    let result = answer(vec![
+    let result = answer(&[
         entry(
             KnownCertificateType::CoolCert.type_id(),
-            json!({ "cool": "true" }),
+            &json!({ "cool": "true" }),
         ),
         entry(
             KnownCertificateType::CoolCert.type_id(),
-            json!({ "cool": "false" }),
+            &json!({ "cool": "false" }),
         ),
         entry(
             unknown,
-            json!({ "firstName": "Ada", "email": "ada@example.com" }),
+            &json!({ "firstName": "Ada", "email": "ada@example.com" }),
         ),
         entry(
             unknown,
-            json!({ "lastName": "Lovelace", "email": "ada@example.com" }),
+            &json!({ "lastName": "Lovelace", "email": "ada@example.com" }),
         ),
     ]);
     let names: Vec<String> = result

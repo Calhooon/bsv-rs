@@ -571,7 +571,7 @@ fn conformance_scripts_evaluation() {
         eprintln!("wrote {} debug lines to {}", debug_lines.len(), out);
     }
 
-    finish_evaluation(summary);
+    finish_evaluation(&summary);
 }
 
 /// The door as a second runner over the same vectors (#855): every
@@ -1261,7 +1261,7 @@ fn parse_fill_byte(text: &str) -> u8 {
 /// changes behavior, these assertions fire and force a human review. This is
 /// the "enumerated allowlist" — silent drops are impossible because
 /// run + unsupported + skipped must equal the (also pinned) total.
-fn finish_evaluation(summary: Summary) {
+fn finish_evaluation(summary: &Summary) {
     summary.print("sdk.scripts.evaluation");
 
     // Every mismatch must be classified, known, or fail loudly.

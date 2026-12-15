@@ -77,7 +77,7 @@ fn p256_from_hex_refuses_a_tag_05_key() {
     let key = sample_key();
     let mut forged = key.to_compressed();
     forged[0] = 0x05;
-    let hex: String = forged.iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = hex::encode(forged);
     assert!(
         P256PublicKey::from_hex(&hex).is_err(),
         "from_hex must refuse a 05-tag compact P-256 key through the one root"

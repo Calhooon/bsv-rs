@@ -30,6 +30,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use std::collections::HashMap;
+use std::future::Future;
 
 use bsv_rs::primitives::{sha256d, to_hex, Writer};
 use bsv_rs::transaction::{
@@ -212,14 +213,14 @@ async fn async_answer(bytes: &[u8], roots: &HashMap<u64, Hash32>) -> (Verdict, L
         at: usize,
     }
     impl AsyncByteSource for Chunks {
-        async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+        fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
             if self.at == self.bytes.len() {
-                return Ok(None);
+                return std::future::ready(Ok(None));
             }
             let end = (self.at + 7).min(self.bytes.len());
             let chunk = self.bytes[self.at..end].to_vec();
             self.at = end;
-            Ok(Some(chunk))
+            std::future::ready(Ok(Some(chunk)))
         }
     }
 
@@ -587,6 +588,13 @@ fn a_trailing_stub_of_the_txid_of_the_last_entry_is_not_a_repeat_1296() {
 async fn an_async_resume_past_the_last_entry_is_not_determined_1296() {
     use bsv_rs::transaction::{AsyncByteSource, AsyncStreamVerifier};
 
+    struct Once(Option<Vec<u8>>);
+    impl AsyncByteSource for Once {
+        fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+            std::future::ready(Ok(self.0.take()))
+        }
+    }
+
     let (parent, child) = parent_and_child();
     let funding_txid = txid_of(&beef_chain::funding());
     // A trailing stub so the cursor, taken when the whole frame has been read,
@@ -603,12 +611,6 @@ async fn an_async_resume_past_the_last_entry_is_not_determined_1296() {
     // Run to the end, take a cursor past the last transaction, and resume with
     // no more bytes: a resumed reader does not carry the candidate, so it
     // answers NotDetermined(Resumed), not a wrong NoUnprovenSpender.
-    struct Once(Option<Vec<u8>>);
-    impl AsyncByteSource for Once {
-        async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-            Ok(self.0.take())
-        }
-    }
     let mut tracker = MockChainTracker::new(900_000);
     tracker.add_root(HEIGHT as u32, display(&beef_chain::funding_root()));
     let mut reader = AsyncStreamVerifier::new(None);
@@ -678,6 +680,13 @@ fn the_two_readers_agree_on_every_shape_1296() {
 async fn a_leading_stub_of_the_txid_of_the_last_entry_is_not_determined_1296() {
     use bsv_rs::transaction::AsyncStreamVerifier;
 
+    struct Once(Option<Vec<u8>>);
+    impl bsv_rs::transaction::AsyncByteSource for Once {
+        fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+            std::future::ready(Ok(self.0.take()))
+        }
+    }
+
     let (parent, child) = parent_and_child();
     let bump = funding_bump();
     let mut w = Writer::new();
@@ -717,12 +726,6 @@ async fn a_leading_stub_of_the_txid_of_the_last_entry_is_not_determined_1296() {
 
     let mut tracker = MockChainTracker::new(900_000);
     tracker.add_root(HEIGHT as u32, display(&beef_chain::funding_root()));
-    struct Once(Option<Vec<u8>>);
-    impl bsv_rs::transaction::AsyncByteSource for Once {
-        async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-            Ok(self.0.take())
-        }
-    }
     let mut reader = AsyncStreamVerifier::structure_only(None);
     let verdict = reader
         .run(&mut Once(Some(bytes.clone())), &tracker)

@@ -108,7 +108,7 @@ fn proof_of(leaf: &str, bh: u32) -> (MerklePath, String) {
 fn prevout_of(parent: &Transaction) -> String {
     let mut wire = hex_bytes(&parent.id());
     wire.reverse();
-    wire.iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(wire)
 }
 
 // A transaction spending `parent`'s output 0 (empty unlocking script) with one
@@ -342,7 +342,7 @@ fn the_structure_door_refuses_a_set_aside_coinbase_shaped_entry_as_unproven() {
     assert_eq!(e.to_binary().len(), 64);
     let p = MerklePath::from_coinbase_txid(e.txid(), BELOW_GENESIS);
     let root = p.compute_root(Some(e.txid())).expect("root");
-    let mut beef = beef_frame::beef_of(vec![p], vec![BeefTx::from_tx(e, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[p], &[BeefTx::from_tx(e, Some(0))]);
 
     assert_eq!(
         beef.verify_structure(),
@@ -381,7 +381,7 @@ fn a_sixty_four_byte_txid_only_stub_is_proven_by_its_bump() {
     let t = tx_from_hex(SIXTYFOUR_BYTE_COINBASE);
     assert_eq!(t.to_binary().len(), 64);
     let (p, root) = proof_of(&t.id(), BELOW_GENESIS);
-    let mut beef = beef_frame::beef_of(vec![p], vec![BeefTx::from_txid(t.txid())]);
+    let mut beef = beef_frame::beef_of(&[p], &[BeefTx::from_txid(t.txid())]);
 
     let structure = beef.verify_structure();
     assert!(

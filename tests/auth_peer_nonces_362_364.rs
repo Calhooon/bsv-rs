@@ -197,8 +197,8 @@ fn words(id: &str, nonce: &str) -> String {
         .unwrap()
         .replace("<nonce>", nonce)
 }
-fn assert_ref(result: Result<()>, id: &str, nonce: &str) {
-    assert_eq!(result, Err(Error::AuthError(words(id, nonce))), "{id}");
+fn assert_ref(result: &Result<()>, id: &str, nonce: &str) {
+    assert_eq!(*result, Err(Error::AuthError(words(id, nonce))), "{id}");
 }
 async fn replay(kind: MessageType) {
     let mut p = pair(kind == MessageType::CertificateResponse).await;
@@ -211,7 +211,7 @@ async fn replay(kind: MessageType) {
     if !kind.is_handshake() {
         target.deliver(m.clone()).await.unwrap();
     }
-    assert_ref(target.deliver(m).await, &format!("replay_{kind}"), "");
+    assert_ref(&target.deliver(m).await, &format!("replay_{kind}"), "");
 }
 #[tokio::test]
 async fn initial_request_nonce_is_claimed_362() {
@@ -309,7 +309,7 @@ async fn certificate_fault(kind: MessageType, fault: &str) {
             Err(Error::AuthError(row["error"].as_str().unwrap().into()))
         );
     } else {
-        assert_ref(actual, &format!("{kind}_{fault}"), &nonce);
+        assert_ref(&actual, &format!("{kind}_{fault}"), &nonce);
     }
 }
 #[tokio::test]
@@ -424,9 +424,9 @@ async fn general_message_validation_timeout_uses_reference_words_364() {
     let m = message(&mut p, MessageType::General).await;
     let second = message(&mut p, MessageType::General).await;
     let (first_result, second_result) = tokio::join!(p.a.deliver(m.clone()), p.a.deliver(second));
-    assert_ref(first_result, "validation_timeout", "");
-    assert_ref(second_result, "validation_timeout", "");
-    assert_ref(p.a.deliver(m).await, "replay_general", "");
+    assert_ref(&first_result, "validation_timeout", "");
+    assert_ref(&second_result, "validation_timeout", "");
+    assert_ref(&p.a.deliver(m).await, "replay_general", "");
 }
 
 #[tokio::test]
@@ -443,7 +443,7 @@ async fn concurrent_general_replay_is_delivered_once_362() {
         .await;
     let (a, b) = tokio::join!(p.a.deliver(m.clone()), p.a.deliver(m));
     assert!(a.is_ok() ^ b.is_ok());
-    assert_ref(a.and(b), "replay_general", "");
+    assert_ref(&a.and(b), "replay_general", "");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
@@ -454,7 +454,7 @@ async fn rejected_signature_does_not_claim_a_nonce_and_claims_span_message_kinds
     let mut bad = request.clone();
     bad.signature = Some(vec![48, 6, 2, 1, 1, 2, 1, 1]);
     assert_ref(
-        p.a.deliver(bad).await,
+        &p.a.deliver(bad).await,
         "certificateRequest_invalid_signature",
         "",
     );
@@ -465,7 +465,7 @@ async fn rejected_signature_does_not_claim_a_nonce_and_claims_span_message_kinds
         &mut general,
         p.a.session(42).await.session_nonce.as_deref().unwrap(),
     );
-    assert_ref(p.a.deliver(general).await, "replay_general", "");
+    assert_ref(&p.a.deliver(general).await, "replay_general", "");
 }
 
 #[tokio::test]

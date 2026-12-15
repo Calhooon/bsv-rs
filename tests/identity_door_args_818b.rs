@@ -105,7 +105,11 @@ fn client_over<W: bsv_rs::wallet::WalletInterface + Clone>(
         .expect("a resolver"),
     );
     (
-        IdentityClient::with_resolver(wallet, Default::default(), resolver),
+        IdentityClient::with_resolver(
+            wallet,
+            bsv_rs::identity::IdentityClientConfig::default(),
+            resolver,
+        ),
         asked,
     )
 }

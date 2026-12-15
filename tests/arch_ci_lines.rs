@@ -184,7 +184,13 @@ fn no_workflow_syncs_main_into_beta_1357() {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        if !(name.ends_with(".yml") || name.ends_with(".yaml")) {
+        if !(std::path::Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext == "yml")
+            || std::path::Path::new(&name)
+                .extension()
+                .is_some_and(|ext| ext == "yaml"))
+        {
             continue;
         }
         if read(&format!(".github/workflows/{name}")).contains(REMOVED) {
@@ -1075,7 +1081,7 @@ fn bundle(ci: &str, id: &str, gates: &[(&str, &str)]) -> Vec<String> {
         errors.push(format!("{id}: {caches} cache restores, not one"));
     }
     let steps = steps(&job);
-    let gated: Vec<&str> = steps
+    let named_steps: Vec<&str> = steps
         .iter()
         .filter_map(|s| {
             s.lines()
@@ -1084,7 +1090,7 @@ fn bundle(ci: &str, id: &str, gates: &[(&str, &str)]) -> Vec<String> {
                 .filter(|i| *i != "ready" && *i != "plan")
         })
         .collect();
-    for gate_id in &gated {
+    for gate_id in &named_steps {
         if !gates.iter().any(|(g, _)| g == gate_id) {
             errors.push(format!(
                 "{id}: step `{gate_id}` is no gate of the verdict list"
@@ -1511,7 +1517,9 @@ fn python_lint_files(files: &[(String, String)]) -> Vec<String> {
                 "{path}: a second ruff or mypy configuration can leave a path out"
             ));
         }
-        if path.ends_with(".py")
+        if std::path::Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext == "py")
             && text.lines().any(|l| {
                 let t = l.trim();
                 t.starts_with("# ruff: noqa")
@@ -1554,7 +1562,10 @@ fn python_lint_tree() -> Vec<(String, String)> {
                     folders.push(path);
                 }
             } else if kind.is_file() {
-                let text = if name.ends_with(".py") {
+                let text = if std::path::Path::new(&name)
+                    .extension()
+                    .is_some_and(|ext| ext == "py")
+                {
                     read(&path)
                 } else {
                     String::new()
@@ -1598,7 +1609,11 @@ fn a_second_configuration_or_a_file_level_suppression_is_refused_1339() {
     }
     let script = files
         .iter()
-        .position(|(path, _)| path.ends_with(".py"))
+        .position(|(path, _)| {
+            std::path::Path::new(path)
+                .extension()
+                .is_some_and(|ext| ext == "py")
+        })
         .expect("a script");
     for suppression in ["# ruff: noqa", "# mypy: ignore-errors", "# type: ignore"] {
         let mut planted = files.clone();
@@ -3455,7 +3470,13 @@ fn names_a_shell(first_line: &str) -> bool {
 
 /// Whether a tracked file is a shell file: by its name, `.sh` or `.bash`, or by its `#!` line.
 fn is_shell_file(path: &str, first_line: &str) -> bool {
-    path.ends_with(".sh") || path.ends_with(".bash") || names_a_shell(first_line)
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext == "sh")
+        || std::path::Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext == "bash")
+        || names_a_shell(first_line)
 }
 
 /// Whether `path` is one of the operands of the shellcheck line: a path named whole, or a
@@ -3464,9 +3485,12 @@ fn read_by(operands: &[&str], path: &str) -> bool {
     operands
         .iter()
         .any(|operand| match operand.strip_suffix("*.sh") {
-            Some(dir) => path
-                .strip_prefix(dir)
-                .is_some_and(|name| !name.contains('/') && name.ends_with(".sh")),
+            Some(dir) => path.strip_prefix(dir).is_some_and(|name| {
+                !name.contains('/')
+                    && std::path::Path::new(name)
+                        .extension()
+                        .is_some_and(|ext| ext == "sh")
+            }),
             None => *operand == path,
         })
 }
@@ -3537,9 +3561,10 @@ fn every_tracked_shell_file_is_read_by_the_workflows_shellcheck_1340() {
         .map(|(p, _)| *p)
         .collect();
     assert!(read_now.contains(&"tools/ratchet/run"), "{read_now:?}");
-    assert!(read_now
-        .iter()
-        .any(|p| p.starts_with(".github/scripts/") && p.ends_with(".sh")));
+    assert!(read_now.iter().any(|p| p.starts_with(".github/scripts/")
+        && std::path::Path::new(p)
+            .extension()
+            .is_some_and(|ext| ext == "sh")));
     // planted: a shell file by name elsewhere, one by its `#!` line alone, one below the glob's
     // directory, each refused; a `#!` line of another language passes
     for (path, first) in [

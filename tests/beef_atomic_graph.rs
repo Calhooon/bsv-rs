@@ -956,7 +956,7 @@ fn a_cursor_whose_edges_are_not_strictly_ascending_is_refused() {
 fn xy_pair(parent_earlier: bool) -> (Vec<u8>, HashMap<u64, Hash32>, Node, Node) {
     let trie_order = |txid: &str| internal(txid).map(u8::reverse_bits);
     let s = tx(&[(&"2e".repeat(32), 0)], &[1_000]);
-    let (y, x) = (1_000u64..)
+    let (y, x) = (1_000u64..=u64::MAX)
         .map(|amount| {
             let y = tx(&[(&"2f".repeat(32), 0)], &[amount]);
             let x = tx(&[(&y.id(), 0)], &[1]);

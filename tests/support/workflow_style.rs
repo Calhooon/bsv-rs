@@ -327,7 +327,11 @@ pub(crate) fn style_errors(file: &str, text: &str) -> Vec<String> {
 /// folder, a file under another extension, in any case): the style reads those two alone, so a
 /// file the runner might read under another name is refused rather than left unread.
 pub(crate) fn entry_error(name: &str, is_file: bool) -> Option<String> {
-    (!is_file || !(name.ends_with(".yml") || name.ends_with(".yaml"))).then(|| {
+    (!is_file || !(std::path::Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext == "yml") || std::path::Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext == "yaml"))).then(|| {
         format!(".github/workflows/{name}: an entry of the workflows folder that is not a `.yml` or `.yaml` file (the plain style reads those alone, #1034)")
     })
 }

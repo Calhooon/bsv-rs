@@ -2,6 +2,8 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::future::Future;
+
 use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::Writer;
 use bsv_rs::script::{LockingScript, NotJudgedCause, Script, Spend, SpendParams, UnlockingScript};
@@ -124,8 +126,8 @@ impl Fixture {
 
 struct Chunk(Option<Vec<u8>>);
 impl AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 
@@ -171,16 +173,16 @@ fn assert_stream(f: &Fixture, result: (Verdict, u64)) {
     }
 }
 
-fn assert_whole(f: &Fixture, error: Error) {
+fn assert_whole(f: &Fixture, error: &Error) {
     assert_eq!(
-        error,
+        *error,
         Error::TransactionNotJudged {
             txid: Box::new(f.tx.txid()),
             input_index: 1,
             cause: cause(),
         }
     );
-    assert_eq!(error, error.clone());
+    assert_eq!(*error, error.clone());
     assert_eq!(error.to_string(), format!(
         "transaction {} input 1 not judged: exceeded transaction work budget 70 units after 74 units of work.", f.tx.id(),
     ));
@@ -192,7 +194,7 @@ async fn individually_green_inputs_cross_the_transaction_budget_in_order_519() {
     for word in [false, true] {
         assert_whole(
             &f,
-            f.whole(budget(Some(68), Some(70)), word).await.unwrap_err(),
+            &f.whole(budget(Some(68), Some(70)), word).await.unwrap_err(),
         );
         for deferred in [false, true] {
             let bytes = f.bytes(deferred);
@@ -258,7 +260,10 @@ async fn exact_and_higher_totals_preserve_the_verdict_on_every_path_519() {
 async fn a_transaction_only_budget_enables_the_same_input_counter_519() {
     let f = Fixture::new();
     for word in [false, true] {
-        assert_whole(&f, f.whole(budget(None, Some(70)), word).await.unwrap_err());
+        assert_whole(
+            &f,
+            &f.whole(budget(None, Some(70)), word).await.unwrap_err(),
+        );
         for deferred in [false, true] {
             let bytes = f.bytes(deferred);
             assert_stream(&f, f.sync(&bytes, budget(None, Some(70)), word));

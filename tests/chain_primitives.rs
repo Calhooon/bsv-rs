@@ -41,23 +41,23 @@ fn node_compact_tables_and_limits() {
         );
     }
     // bitcoin-sv@6504a3af src/test/arith_uint256_tests.cpp:640-642.
-    assert_eq!(U256::from_u64(0x80).to_compact(), 0x02008000);
+    assert_eq!(U256::from_u64(0x80).to_compact(), 0x0200_8000);
     assert_eq!(U256::ZERO.to_compact_signed(true), 0);
     // bitcoin-sv@6504a3af src/chainparams.cpp:1047-1048,1214,1343-1344,1471-1472.
     for limit in [POW_LIMIT_MAIN, POW_LIMIT_TEST, POW_LIMIT_STN] {
-        assert_eq!(limit.to_compact(), 0x1d00ffff);
+        assert_eq!(limit.to_compact(), 0x1d00_ffff);
         assert_eq!(limit, U256::MAX.shr(32));
     }
     assert_eq!(POW_LIMIT_REGTEST, U256::MAX.shr(1));
-    assert_eq!(POW_LIMIT_REGTEST.to_compact(), 0x207fffff);
+    assert_eq!(POW_LIMIT_REGTEST.to_compact(), 0x207f_ffff);
     // Exponent/mantissa boundaries from arith_uint256.cpp:197-199.
     for (bits, overflow) in [
-        (0x220000ff, false),
-        (0x22000100, true),
-        (0x2100ffff, false),
-        (0x21010000, true),
-        (0x23000001, true),
-        (0xff000000, false),
+        (0x2200_00ff, false),
+        (0x2200_0100, true),
+        (0x2100_ffff, false),
+        (0x2101_0000, true),
+        (0x2300_0001, true),
+        (0xff00_0000, false),
     ] {
         assert_eq!(CompactTarget::from_bits(bits).overflow, overflow);
     }
@@ -67,13 +67,13 @@ fn node_compact_tables_and_limits() {
 fn node_pow_refusals_and_equality() {
     // bitcoin-sv@6504a3af src/pow.cpp:159-167. Zero precedes overflow.
     let rows = [
-        (0x1d80ffff, PowError::BitsNegative { bits: 0x1d80ffff }),
-        (0x00123456, PowError::BitsZero { bits: 0x00123456 }),
-        (0x01803456, PowError::BitsZero { bits: 0x01803456 }),
-        (0xff123456, PowError::BitsZero { bits: 0xff123456 }),
-        (0x407fffff, PowError::BitsZero { bits: 0x407fffff }),
-        (0x21123456, PowError::BitsOverflow { bits: 0x21123456 }),
-        (0x1d01ffff, PowError::BitsAboveLimit { bits: 0x1d01ffff }),
+        (0x1d80_ffff, PowError::BitsNegative { bits: 0x1d80_ffff }),
+        (0x0012_3456, PowError::BitsZero { bits: 0x0012_3456 }),
+        (0x0180_3456, PowError::BitsZero { bits: 0x0180_3456 }),
+        (0xff12_3456, PowError::BitsZero { bits: 0xff12_3456 }),
+        (0x407f_ffff, PowError::BitsZero { bits: 0x407f_ffff }),
+        (0x2112_3456, PowError::BitsOverflow { bits: 0x2112_3456 }),
+        (0x1d01_ffff, PowError::BitsAboveLimit { bits: 0x1d01_ffff }),
     ];
     for (bits, error) in rows {
         assert_eq!(error.reject_reason(), "high-hash");
@@ -82,18 +82,18 @@ fn node_pow_refusals_and_equality() {
             Err(error)
         );
     }
-    let target = CompactTarget::from_bits(0x1d00ffff).target;
+    let target = CompactTarget::from_bits(0x1d00_ffff).target;
     assert_eq!(
-        check_proof_of_work(&target.to_le_bytes(), 0x1d00ffff, &POW_LIMIT_MAIN),
+        check_proof_of_work(&target.to_le_bytes(), 0x1d00_ffff, &POW_LIMIT_MAIN),
         Ok(())
     );
     assert_eq!(
         check_proof_of_work(
             &target.wrapping_add(U256::ONE).to_le_bytes(),
-            0x1d00ffff,
+            0x1d00_ffff,
             &POW_LIMIT_MAIN
         ),
-        Err(PowError::HighHash { bits: 0x1d00ffff })
+        Err(PowError::HighHash { bits: 0x1d00_ffff })
     );
     let mut header = BlockHeader::from_hex(GENESIS).unwrap();
     assert_eq!(header.check_proof_of_work(&POW_LIMIT_MAIN), Ok(()));
@@ -122,7 +122,7 @@ fn node_genesis_header_and_exact_frame() {
     assert_eq!(header.prev_id(), "0".repeat(64));
     assert_eq!(
         (header.version, header.time, header.bits, header.nonce),
-        (1, 1231006505, 0x1d00ffff, 2083236893)
+        (1, 1_231_006_505, 0x1d00_ffff, 2_083_236_893)
     );
     assert_eq!(header.hash_number().to_le_bytes(), header.hash());
     assert_eq!(header.hash_number().to_hex(), header.id());
@@ -214,10 +214,10 @@ fn teranode_header_runs_link_work_and_pow() {
 fn node_block_proof_and_wrapping_chain_work() {
     // bitcoin-sv@6504a3af src/block_index.cpp:114-127 and block_index.h:663-664.
     assert_eq!(
-        ChainWork::from_bits(0x1d00ffff),
+        ChainWork::from_bits(0x1d00_ffff),
         ChainWork::from_hex("100010001").unwrap()
     );
-    for bits in [0x01803456, 0x1d80ffff, 0xff123456, 0] {
+    for bits in [0x0180_3456, 0x1d80_ffff, 0xff12_3456, 0] {
         assert_eq!(ChainWork::from_bits(bits), ChainWork::ZERO);
     }
     let max = ChainWork::from_be_bytes([255; 32]);
@@ -230,7 +230,7 @@ fn node_block_proof_and_wrapping_chain_work() {
         ChainWork::from_hex("10000000000000000").unwrap()
             > ChainWork::from_hex("ffffffffffffffff").unwrap()
     );
-    for value in [max, one, ChainWork::ZERO, ChainWork::from_bits(0x207fffff)] {
+    for value in [max, one, ChainWork::ZERO, ChainWork::from_bits(0x207f_ffff)] {
         assert_eq!(value.to_hex().len(), 64);
         assert_eq!(ChainWork::from_hex(&value.to_hex()).unwrap(), value);
         assert_eq!(ChainWork::from_be_bytes(value.to_be_bytes()), value);

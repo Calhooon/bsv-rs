@@ -55,8 +55,8 @@ async fn read(kind: DefinitionType, script: LockingScript) -> (usize, usize) {
             custom_instructions: None,
         }],
     });
-    let resolver = lock_position::answering(kind.lookup_service(), script);
-    let client = RegistryClient::new(wallet, RegistryClientConfig::new().with_resolver(resolver));
+    let lookup = lock_position::answering(kind.lookup_service(), script);
+    let client = RegistryClient::new(wallet, RegistryClientConfig::new().with_resolver(lookup));
     let resolved = match kind {
         DefinitionType::Basket => client
             .resolve_basket(BasketQuery::default())

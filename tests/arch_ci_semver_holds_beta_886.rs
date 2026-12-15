@@ -1313,10 +1313,10 @@ fn commit(dir: &std::path::Path, version: &str, subject: &str) -> String {
 /// The step's selection, run as the step runs it: the rule's file sourced, the rule chosen by
 /// the pinned line, and on the stable rule the baseline and the release type by the pinned
 /// lines; `HEAD` is the event's merge ref, `HEAD^1` the base commit, which the lines read
-/// alone: `base_rev` is the event's copy of the base, set as the step's `BASE_REV` and read by
+/// alone: `base_commit` is the event's copy of the base, set as the step's `BASE_REV` and read by
 /// no selection line. The tree's version is given, as the step reads it from the tree by
 /// `cargo metadata`.
-fn select(dir: &std::path::Path, base_ref: &str, base_rev: &str, version: &str) -> String {
+fn select(dir: &std::path::Path, base_ref: &str, base_commit: &str, version: &str) -> String {
     let rules = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/scripts/semver_rule.sh");
     let script = format!(
         "set -euo pipefail\n. '{}'\n{RULE}\necho \"rule=$rule\"\nif [ \"$rule\" = stable ]; then\n{TAG_BASELINE}\nrelease_type=()\n{PATCH_ASKED}\n{PATCH_HOLD}\nfi\necho \"baseline=$baseline release_type=${{release_type[*]:-inferred}}\"\nfi\n",
@@ -1327,7 +1327,7 @@ fn select(dir: &std::path::Path, base_ref: &str, base_rev: &str, version: &str) 
         .arg(script)
         .current_dir(dir)
         .env("BASE_REF", base_ref)
-        .env("BASE_REV", base_rev)
+        .env("BASE_REV", base_commit)
         .env("version", version)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")

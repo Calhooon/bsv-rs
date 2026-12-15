@@ -86,7 +86,7 @@ async fn create(requested: &[(u64, &str)], options: Value, body: Value) -> Resul
         .map(|_| ())
 }
 
-fn signable(tx: Vec<u8>, reference: &str) -> Value {
+fn signable(tx: &[u8], reference: &str) -> Value {
     json!({ "signableTransaction": { "tx": tx, "reference": reference } })
 }
 
@@ -110,7 +110,7 @@ async fn two_requested_outputs_in_any_order_are_found_once_each_705() {
     create(
         &requested,
         json!({ "signAndProcess": false }),
-        signable(tx, "Zml4dHVyZQ=="),
+        signable(&tx, "Zml4dHVyZQ=="),
     )
     .await
     .unwrap();
@@ -118,7 +118,7 @@ async fn two_requested_outputs_in_any_order_are_found_once_each_705() {
     create(
         &requested,
         json!({ "signAndProcess": false }),
-        signable(tx, "Zml4dHVyZQ=="),
+        signable(&tx, "Zml4dHVyZQ=="),
     )
     .await
     .unwrap();
@@ -131,7 +131,7 @@ async fn a_requested_output_asked_twice_needs_two_outputs_705() {
     let answer = create(
         &[(400, "51"), (400, "51")],
         json!({ "signAndProcess": false }),
-        signable(tx, "Zml4dHVyZQ=="),
+        signable(&tx, "Zml4dHVyZQ=="),
     )
     .await;
     assert_eq!(refused(answer), OUTPUTS_REFUSED);
@@ -147,11 +147,11 @@ async fn an_output_at_its_position_differing_in_amount_or_script_alone_is_refuse
                  requested position";
     for held in [(400, 0x52), (401, 0x51)] {
         let (tx, _) = atomic(&[held]);
-        let answer = create(&[(400, "51")], fixed.clone(), signable(tx, "Zml4dHVyZQ==")).await;
+        let answer = create(&[(400, "51")], fixed.clone(), signable(&tx, "Zml4dHVyZQ==")).await;
         assert_eq!(refused(answer), words, "{held:?}");
     }
     let (tx, _) = atomic(&[(400, 0x51)]);
-    create(&[(400, "51")], fixed, signable(tx, "Zml4dHVyZQ=="))
+    create(&[(400, "51")], fixed, signable(&tx, "Zml4dHVyZQ=="))
         .await
         .unwrap();
 }
@@ -190,7 +190,7 @@ async fn a_reference_with_three_padding_characters_is_refused_705() {
     let answer = create(
         &[(400, "51")],
         json!({ "signAndProcess": false }),
-        signable(tx, "AAAAA==="),
+        signable(&tx, "AAAAA==="),
     )
     .await;
     assert_eq!(

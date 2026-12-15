@@ -60,9 +60,9 @@ fn bench_script_parsing(c: &mut Criterion) {
             BatchSize::LargeInput,
         );
     });
-    let pushed = Script::from_binary(&pushes).unwrap();
+    let push_script = Script::from_binary(&pushes).unwrap();
     group.bench_function("Script::truncated_push (1,000 pushes of 32 bytes)", |b| {
-        b.iter(|| black_box(&pushed).truncated_push());
+        b.iter(|| black_box(&push_script).truncated_push());
     });
 
     // The length-prefixed pushes: 1,000 pushes of 100 bytes in each of the
@@ -114,9 +114,9 @@ fn bench_script_detection(c: &mut Criterion) {
         b.iter(|| black_box(p2pkh_script.as_script()).is_p2pkh());
     });
 
-    let p2pk_script = P2PK::new().lock(&key.public_key().to_compressed()).unwrap();
+    let pay_to_key = P2PK::new().lock(&key.public_key().to_compressed()).unwrap();
     group.bench_function("is_p2pk", |b| {
-        b.iter(|| black_box(p2pk_script.as_script()).is_p2pk());
+        b.iter(|| black_box(pay_to_key.as_script()).is_p2pk());
     });
 
     let keys: Vec<_> = (0..3).map(|_| PrivateKey::random().public_key()).collect();

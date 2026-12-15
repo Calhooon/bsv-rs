@@ -88,7 +88,7 @@ fn field_document(position: usize, value: u64, hex: Option<&str>) -> String {
             "unlockingScript": "51",
             "txid": "11".repeat(32),
             "vout": 0,
-            "sequence": 4294967295u32,
+            "sequence": 4_294_967_295_u32,
         }],
         "outputs": outputs,
         "version": 1,

@@ -618,6 +618,16 @@ fn unread_character(name: &str, text: &str) -> Result<(), String> {
 /// That run is evidence of the lane (`docs/lanes/front-pages-fold.md`, "Fold 6"), not a test of
 /// the tree: a form outside that generator's grammar is not claimed.
 fn steps_of(name: &str, text: &str) -> Result<Vec<Step>, String> {
+    // The value of the line before: the column a line under it passes, and what it is.
+    #[derive(Clone, Copy)]
+    enum Open {
+        /// A `run:`'s plain scalar: a line under it is its continuation.
+        Run,
+        /// Any other plain scalar: a line under it is a continuation this reader does not read.
+        Plain,
+        /// A quoted scalar, a flow collection or a block scalar, ended: nothing may sit under it.
+        Ended,
+    }
     unread_character(name, text)?;
     let lines: Vec<&str> = text.lines().collect();
     let at = |n: usize, what: &str| format!("{name}:{}: {what}: `{}`", n + 1, lines[n].trim());
@@ -631,16 +641,6 @@ fn steps_of(name: &str, text: &str) -> Result<Vec<Step>, String> {
                 "a tab in the indentation, which this reader does not read",
             ));
         }
-    }
-    // The value of the line before: the column a line under it passes, and what it is.
-    #[derive(Clone, Copy)]
-    enum Open {
-        /// A `run:`'s plain scalar: a line under it is its continuation.
-        Run,
-        /// Any other plain scalar: a line under it is a continuation this reader does not read.
-        Plain,
-        /// A quoted scalar, a flow collection or a block scalar, ended: nothing may sit under it.
-        Ended,
     }
     let mut open_plain: Option<(usize, Open)> = None;
     // Each structural line's indentation and index, to find a line's parent; the keys of each
@@ -923,11 +923,10 @@ fn steps_of(name: &str, text: &str) -> Result<Vec<Step>, String> {
             let dash = is_item(line.trim());
             if ind == item && dash {
                 starts.push(m);
-            } else if ind > item {
-                continue;
-            } else if ind > key_col || (ind == item && item > key_col) {
-                return Err(at(m, "a line under `steps:` this reader cannot place"));
-            } else {
+            } else if ind <= item {
+                if ind > key_col || (ind == item && item > key_col) {
+                    return Err(at(m, "a line under `steps:` this reader cannot place"));
+                }
                 end = m;
                 break;
             }
@@ -3460,7 +3459,11 @@ fn without_collector(text: &str) -> String {
 fn json_names(row: &str) -> Vec<String> {
     code_spans(row)
         .into_iter()
-        .filter(|span| span.ends_with(".json"))
+        .filter(|span| {
+            std::path::Path::new(span)
+                .extension()
+                .is_some_and(|ext| ext == "json")
+        })
         .collect()
 }
 

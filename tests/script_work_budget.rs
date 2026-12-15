@@ -365,8 +365,10 @@ fn forkid_charges_missing_midstates_once_and_fixed_preimages_each_check() {
 
 struct Chunk(Option<Vec<u8>>);
 impl bsv_rs::transaction::beef_stream::AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(
+        &mut self,
+    ) -> impl std::future::Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 #[tokio::test]

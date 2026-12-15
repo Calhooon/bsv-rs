@@ -3,6 +3,7 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::future::Future;
 use std::io::Cursor;
 
 use bsv_rs::block::{ActivationHeightsError, ChainParams};
@@ -52,8 +53,8 @@ impl Case {
     }
 }
 
-fn assert_cause(case: Case, cause: NotJudgedCause) {
-    match (case, cause) {
+fn assert_cause(case: Case, found: NotJudgedCause) {
+    match (case, found) {
         (
             Case::Coin,
             NotJudgedCause::PreGenesisCoin {
@@ -104,9 +105,9 @@ fn assert_stream(case: Case, verdict: Verdict, tx: &Transaction) {
     }
 }
 
-fn assert_whole(case: Case, error: Error, tx: &Transaction) {
-    assert_eq!(error, error.clone());
-    match &error {
+fn assert_whole(case: Case, error: &Error, tx: &Transaction) {
+    assert_eq!(*error, error.clone());
+    match error {
         Error::TransactionNotJudged {
             txid,
             input_index,
@@ -220,8 +221,8 @@ fn bytes(tx: &Transaction, deferred: bool) -> Vec<u8> {
 
 struct Chunk(Option<Vec<u8>>);
 impl AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 
@@ -268,7 +269,7 @@ async fn whole_case(case: Case) {
         let tracker = tracker(&tx, tip);
         assert_whole(
             case,
-            tx.verify_with_chain_params(&tracker, None, None, &chain(case))
+            &tx.verify_with_chain_params(&tracker, None, None, &chain(case))
                 .await
                 .unwrap_err(),
             &tx,
@@ -377,7 +378,7 @@ async fn a_not_judged_error_names_the_unproven_ancestor_452() {
         .verify_with_chain_params(&tracker, None, None, &ChainParams::mainnet())
         .await
         .unwrap_err();
-    assert_whole(Case::Coin, error, &ancestor);
+    assert_whole(Case::Coin, &error, &ancestor);
 }
 
 #[tokio::test]
@@ -389,7 +390,7 @@ async fn an_out_of_scope_word_precedes_a_missing_unlocking_script_452() {
         .verify_with_chain_params(&tracker, None, None, &ChainParams::mainnet())
         .await
         .unwrap_err();
-    assert_whole(Case::Coin, error, &tx);
+    assert_whole(Case::Coin, &error, &tx);
 }
 
 struct WideHeightHeaders {

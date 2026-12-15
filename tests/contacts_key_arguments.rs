@@ -66,19 +66,21 @@ async fn get_contact_refuses_a_text_that_is_no_contact_key_in_the_reference_word
         let recorded = &cell["resolve_with_contacts"];
         let (manager, wallet) = fresh();
         let got = manager.get_contact(subject).await;
-        let calls = wallet.calls();
+        let wallet_calls = wallet.calls();
         match (&recorded["refused"], &got) {
             (Value::Object(words), Err(Error::IdentityError(message))) => {
                 refused += 1;
-                if words["message"] != message.as_str() || !calls.is_empty() {
-                    differ.push(format!("{name}: {message:?} after {calls:?}"));
+                if words["message"] != message.as_str() || !wallet_calls.is_empty() {
+                    differ.push(format!("{name}: {message:?} after {wallet_calls:?}"));
                 }
             }
             (Value::Null, Ok(None)) => {
                 accepted += 1;
                 let listed = recorded["calls"]["listOutputs"].as_u64().unwrap_or(0);
-                if calls != vec!["list_outputs"; listed as usize] {
-                    differ.push(format!("{name}: {calls:?}, recorded {listed} listOutputs"));
+                if wallet_calls != vec!["list_outputs"; listed as usize] {
+                    differ.push(format!(
+                        "{name}: {wallet_calls:?}, recorded {listed} listOutputs"
+                    ));
                 }
             }
             (recorded, got) => differ.push(format!("{name}: {got:?}, recorded {recorded}")),

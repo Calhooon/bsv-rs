@@ -47,7 +47,7 @@ use std::collections::HashMap;
 
 /// A tracker's answer naming each host for `service`, in the order given,
 /// SLAP advertisements signed by this crate's writer.
-fn advertising(service: &str, hosts: &[&str]) -> bsv_rs::Result<LookupAnswer> {
+fn advertising(service: &str, hosts: &[&str]) -> LookupAnswer {
     let outputs = hosts
         .iter()
         .map(|host| {
@@ -59,7 +59,7 @@ fn advertising(service: &str, hosts: &[&str]) -> bsv_rs::Result<LookupAnswer> {
             ))
         })
         .collect();
-    Ok(LookupAnswer::OutputList { outputs })
+    LookupAnswer::OutputList { outputs }
 }
 
 fn overriding(service: &str, hosts: &[&str]) -> LookupResolverConfig {
@@ -135,14 +135,14 @@ async fn a_tracker_answer_of_4097_outputs_is_malformed_and_names_no_host_775() {
     const NAMING: &str = "https://naming.tracker.limits-775.invalid";
     const HOST: &str = "https://host.tracker.limits-775.invalid";
     let mut flood = match advertising(SERVICE, &["https://flood.tracker.limits-775.invalid"]) {
-        Ok(LookupAnswer::OutputList { outputs }) => outputs,
+        LookupAnswer::OutputList { outputs } => outputs,
         other => panic!("{other:?}"),
     };
     let one = flood[0].clone();
     flood.resize(4097, one);
     let (facilitator, _asked) = Scripted::new(vec![
         (OVER, Ok(LookupAnswer::OutputList { outputs: flood })),
-        (NAMING, advertising(SERVICE, &[HOST])),
+        (NAMING, Ok(advertising(SERVICE, &[HOST]))),
     ]);
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
@@ -175,8 +175,8 @@ async fn the_discovered_hosts_keep_the_trackers_answer_order_785() {
     const H2: &str = "https://h2.order.limits-785.invalid";
     const H3: &str = "https://h3.order.limits-785.invalid";
     let (facilitator, _asked) = Scripted::new(vec![
-        (A, advertising(SERVICE, &[H2, H1])),
-        (B, advertising(SERVICE, &[H1, H3])),
+        (A, Ok(advertising(SERVICE, &[H2, H1]))),
+        (B, Ok(advertising(SERVICE, &[H1, H3]))),
     ]);
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
@@ -194,18 +194,18 @@ async fn the_discovered_hosts_keep_the_trackers_answer_order_785() {
 
 #[tokio::test]
 async fn a_longer_answer_keeps_its_own_order_and_its_earliest_occurrences_785() {
+    fn borrowed(hosts: &[String]) -> Vec<&str> {
+        hosts.iter().map(String::as_str).collect()
+    }
     const SERVICE: &str = "ls_limits_order_long";
     const A: &str = "https://a.long.limits-785.invalid";
     const B: &str = "https://b.long.limits-785.invalid";
     let name = |n: usize| format!("https://h{n}.long.limits-785.invalid");
     let leading: Vec<String> = [9, 3, 7, 3, 1, 8, 9].map(name).to_vec();
     let trailing: Vec<String> = [1, 6, 9, 2, 6, 4].map(name).to_vec();
-    fn borrowed(hosts: &[String]) -> Vec<&str> {
-        hosts.iter().map(String::as_str).collect()
-    }
     let (facilitator, _asked) = Scripted::new(vec![
-        (A, advertising(SERVICE, &borrowed(&leading))),
-        (B, advertising(SERVICE, &borrowed(&trailing))),
+        (A, Ok(advertising(SERVICE, &borrowed(&leading)))),
+        (B, Ok(advertising(SERVICE, &borrowed(&trailing)))),
     ]);
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()

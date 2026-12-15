@@ -145,7 +145,7 @@ impl Run {
     }
 
     /// The law on `s` at `at`.
-    fn judge(&self, s: &Script, edited: bool, origin: &Origin, at: &str) {
+    fn judge(s: &Script, edited: bool, origin: &Origin, at: &str) {
         let bytes = s.to_binary();
         assert_eq!(
             s.to_hex(),
@@ -226,7 +226,7 @@ impl Run {
                     clones.push((c, s.to_binary(), s.to_hex(), s.chunks().to_vec()));
                 }
             }
-            self.judge(s, edited, origin, &format!("{at}, after read {read}"));
+            Self::judge(s, edited, origin, &format!("{at}, after read {read}"));
         }
     }
 
@@ -371,7 +371,7 @@ fn every_read_of_a_script_agrees_with_its_chunks_through_every_door_843d1() {
                 shadow.to_binary(),
                 "seed {SEED:#x}, script {n}, edit {k} ({door}): the edit kept the chunks it was given"
             );
-            run.judge(&s, true, &origin, &format!("script {n}, edit {k} ({door})"));
+            Run::judge(&s, true, &origin, &format!("script {n}, edit {k} ({door})"));
             run.reads(
                 &s,
                 true,
@@ -433,8 +433,8 @@ fn every_read_of_a_script_agrees_with_its_chunks_through_every_door_843d1() {
 /// door), and its bytes after the edit are its chunks'.
 #[test]
 fn an_edit_of_an_unread_script_keeps_the_chunks_it_was_given_843d1() {
-    let given = [0x76, 0xa9, 0x01, 0x07];
     type Door = (&'static str, fn(&mut Script));
+    let given = [0x76, 0xa9, 0x01, 0x07];
     let doors: [Door; 7] = [
         ("write_script", |s| {
             s.write_script(&Script::from_binary(&[0x87]).unwrap());

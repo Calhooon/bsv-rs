@@ -142,8 +142,10 @@ impl Fixture {
 
 struct Chunk(Option<Vec<u8>>);
 impl AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(
+        &mut self,
+    ) -> impl std::future::Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 
@@ -183,9 +185,9 @@ fn assert_stream(f: &Fixture, verdict: Verdict, input: usize, budget: u64, work_
     }
 }
 
-fn assert_whole(f: &Fixture, error: Error, input: usize, budget: u64, work_done: u64) {
+fn assert_whole(f: &Fixture, error: &Error, input: usize, budget: u64, work_done: u64) {
     assert_eq!(
-        error,
+        *error,
         Error::TransactionNotJudged {
             txid: Box::new(f.tx.txid()),
             input_index: input,
@@ -208,11 +210,11 @@ async fn whole_transaction_work_exhaustion_is_not_judged_378() {
     let f = Fixture::new(true, 2, true);
     for word in [false, true] {
         assert!(f.whole(Some(WORK), word).await.unwrap());
-        assert_whole(&f, f.whole(Some(LOW), word).await.unwrap_err(), 1, LOW, 2);
-        assert_whole(&f, f.whole(Some(0), word).await.unwrap_err(), 0, 0, 0);
+        assert_whole(&f, &f.whole(Some(LOW), word).await.unwrap_err(), 1, LOW, 2);
+        assert_whole(&f, &f.whole(Some(0), word).await.unwrap_err(), 0, 0, 0);
         assert_whole(
             &f,
-            f.whole(Some(WORK - 1), word).await.unwrap_err(),
+            &f.whole(Some(WORK - 1), word).await.unwrap_err(),
             1,
             WORK - 1,
             WORK - 1,
@@ -452,5 +454,5 @@ async fn an_unproven_ancestor_gets_the_same_work_budget_378() {
         .verify_with_work_budget(&f.tracker, None, None, Some(LOW))
         .await
         .unwrap_err();
-    assert_whole(&f, error, 0, LOW, 2);
+    assert_whole(&f, &error, 0, LOW, 2);
 }

@@ -519,7 +519,7 @@ fn tree_reading_order() -> Vec<String> {
         .unwrap_or_else(|faults| panic!("the reading order:\n{}", faults.join("\n")))
 }
 
-fn report(faults: Vec<String>) {
+fn report(faults: &[String]) {
     assert!(faults.is_empty(), "\n{}", faults.join("\n"));
 }
 
@@ -534,7 +534,7 @@ fn every_guide_is_within_its_ceiling_1331() {
             (path, size)
         })
         .collect();
-    report(ceiling_faults(&sizes, LARGER));
+    report(&ceiling_faults(&sizes, LARGER));
 }
 
 /// The pages that hold text the root guide carried under `## Layout` and `## The contracts`:
@@ -621,7 +621,7 @@ fn every_module_has_a_guide_in_the_reading_order_or_a_row_1331() {
     assert!(modules.contains("primitives") && modules.contains("identity"));
     let has_guide = |module: &str| root().join(format!("src/{module}/{GUIDE}")).is_file();
     let order = module_order(&read(MODULE_GRAPH));
-    report(module_faults(
+    report(&module_faults(
         &modules,
         &has_guide,
         &order,
@@ -634,7 +634,7 @@ fn every_module_has_a_guide_in_the_reading_order_or_a_row_1331() {
 fn every_guide_under_the_root_alone_is_in_the_reading_order_1331() {
     let guides = guides();
     assert!(guides.len() > 20, "the walk found {} guides", guides.len());
-    report(naming_faults(&guides, &tree_reading_order()));
+    report(&naming_faults(&guides, &tree_reading_order()));
 }
 
 #[test]

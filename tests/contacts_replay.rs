@@ -1057,7 +1057,7 @@ async fn the_by_key_door_answers_a_failed_cold_listing_with_the_wallets_error_95
     use std::sync::Arc;
     let (wallet, keys) = (Basket::new(), keys());
     let asked = Arc::new(AtomicUsize::new(0));
-    let resolver = Arc::new(
+    let lookup = Arc::new(
         LookupResolver::new(
             LookupResolverConfig::default()
                 .with_facilitator(Some(Arc::new(Counted(asked.clone()))))
@@ -1069,7 +1069,11 @@ async fn the_by_key_door_answers_a_failed_cold_listing_with_the_wallets_error_95
         )
         .expect("a resolver"),
     );
-    let client = IdentityClient::with_resolver(wallet.clone(), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        wallet.clone(),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        lookup,
+    );
     let (forced, _) = calls_of!(wallet, fault("throw"), client.get_contacts(true).await);
     let expected = forced.unwrap_err();
     assert_eq!(expected, Error::WalletError("listOutputs failed".into()));
@@ -1125,7 +1129,11 @@ async fn the_identity_clients_contact_doors_read_and_remove_through_the_manager_
         )
         .expect("a resolver"),
     );
-    let client = IdentityClient::with_resolver(wallet.clone(), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        wallet.clone(),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let mut identity = DisplayableIdentity::from_key(&keys[0]);
     identity.name = "Ada Example".to_string();
     client.save_contact(identity, None).await.unwrap();

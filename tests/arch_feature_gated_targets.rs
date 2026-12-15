@@ -164,7 +164,7 @@ fn names(
     let tokens = scan_tokens_with_attributes(text);
     // (end of the span, the features it guarantees)
     let mut spans: Vec<(usize, BTreeSet<String>)> = Vec::new();
-    let mut head = BTreeSet::new();
+    let mut file_gate = BTreeSet::new();
     let mut at_head = true;
     let mut out = Vec::new();
     let mut i = 0;
@@ -181,7 +181,7 @@ fn names(
                 if cfg {
                     let held = guaranteed(&attr[2..attr.len() - 1], features);
                     if inner && at_head {
-                        head.extend(held);
+                        file_gate.extend(held);
                     } else if !inner {
                         // The item the attribute stands on: to its `;` or
                         // to the end of its first braced group.
@@ -208,7 +208,7 @@ fn names(
         at_head = false;
         let path = tokens[i].text == "bsv_rs" && tokens.get(i + 1).is_some_and(|t| t.text == "::");
         if path {
-            let held: BTreeSet<String> = head
+            let held: BTreeSet<String> = file_gate
                 .iter()
                 .chain(spans.iter().flat_map(|(_, s)| s))
                 .cloned()

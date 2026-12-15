@@ -68,9 +68,9 @@ fn rows(list: &str) -> Vec<String> {
             rows.push(row.to_string());
             open = true;
         } else if open && line.starts_with("  ") {
-            let last = rows.last_mut().expect("a row is open");
-            last.push(' ');
-            last.push_str(line.trim());
+            let open_row = rows.last_mut().expect("a row is open");
+            open_row.push(' ');
+            open_row.push_str(line.trim());
         } else {
             open = false;
         }
@@ -118,9 +118,8 @@ fn opens_with_a_form(rest: &str, repo: &str) -> bool {
         let Some(after) = after.strip_prefix(repo) else {
             return false;
         };
-        let (what, date) = match after.split_once(", ") {
-            Some(pair) => pair,
-            None => return false,
+        let Some((what, date)) = after.split_once(", ") else {
+            return false;
         };
         let commit = what
             .strip_prefix('@')

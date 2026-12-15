@@ -324,6 +324,7 @@ fn the_linkage_types_are_declared_once_and_the_serde_helpers_are_private_843() {
 /// The rule on sample texts: each form read and each refusal.
 #[test]
 fn the_rule_refuses_each_case_on_a_probe_843() {
+    type Case<'a> = (&'a [(&'a str, &'a [&'a str], &'a str)], &'a str);
     let read = |path: &str, text: &str| -> (String, Vec<(String, usize)>) {
         let tokens = arch_support::code_tokens(text, false);
         let names = declared(&tokens)
@@ -366,7 +367,6 @@ fn the_rule_refuses_each_case_on_a_probe_843() {
     let one: (&str, &[&str], &str) = ("One", &["a.rs", "b.rs"], "on purpose: a probe");
     let two: (&str, &[&str], &str) = ("Two", &["a.rs", "b.rs"], "leaves with: a probe");
     assert_eq!(errors(&census, &[one, two]), Vec::<String>::new());
-    type Case<'a> = (&'a [(&'a str, &'a [&'a str], &'a str)], &'a str);
     let cases: [Case<'_>; 5] = [
         (
             &[one],

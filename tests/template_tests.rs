@@ -390,12 +390,12 @@ fn test_p2pk_vs_p2pkh_estimate_length() {
     let private_key = PrivateKey::random();
 
     let p2pk_unlock = P2PK::unlock(&private_key, bsv_rs::script::SignOutputs::All, false);
-    let p2pkh_unlock = P2PKH::unlock(&private_key, bsv_rs::script::SignOutputs::All, false);
+    let key_hash_unlock = P2PKH::unlock(&private_key, bsv_rs::script::SignOutputs::All, false);
 
     // P2PK: sig only (74), P2PKH: sig + pubkey (108)
     assert_eq!(p2pk_unlock.estimate_length(), 74);
-    assert_eq!(p2pkh_unlock.estimate_length(), 108);
-    assert!(p2pk_unlock.estimate_length() < p2pkh_unlock.estimate_length());
+    assert_eq!(key_hash_unlock.estimate_length(), 108);
+    assert!(p2pk_unlock.estimate_length() < key_hash_unlock.estimate_length());
 }
 
 /// Test P2PK rejects invalid public key lengths.

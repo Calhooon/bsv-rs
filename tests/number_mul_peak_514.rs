@@ -204,8 +204,12 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
     };
     let clears =
         |s: usize, floor: u64| (STEP_PEAK_MUL as u64) * ((3 * s - 1) * LIMB) as u64 >= floor;
-    let first = (ntt - 1..).find(|&s| clears(s, 1 << 16)).unwrap();
-    let second = (10 * ntt..).find(|&s| clears(s, 10 << 16)).unwrap();
+    let first = (ntt - 1..=usize::MAX)
+        .find(|&s| clears(s, 1 << 16))
+        .unwrap();
+    let second = (10 * ntt..=usize::MAX)
+        .find(|&s| clears(s, 10 << 16))
+        .unwrap();
     if LIMB == 8 {
         assert_eq!(
             first,

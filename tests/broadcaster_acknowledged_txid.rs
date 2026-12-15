@@ -19,6 +19,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 #![cfg(all(feature = "transaction", feature = "http"))]
 
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use bsv_rs::primitives::{sha256, to_hex};
@@ -98,7 +99,10 @@ impl Rng {
         self.next() % n
     }
     fn hex(&mut self, n: usize) -> String {
-        (0..n).map(|_| format!("{:02x}", self.below(256))).collect()
+        (0..n).fold(String::new(), |mut out, _| {
+            let _ = write!(out, "{:02x}", self.below(256));
+            out
+        })
     }
 }
 
@@ -261,22 +265,6 @@ async fn teranode_answers_the_submitted_id_for_a_body_without_a_status_word() {
 /// `r`: WhatsOnChain the id bare, quoted, padded, upper-case or nothing, or a
 /// refusal; ARC each status word with the id, without it, or a refusal.
 fn honest_answer(r: &mut Rng, txid: &str, arc: bool) -> (u16, String) {
-    let id = if r.below(8) == 0 {
-        txid.to_ascii_uppercase()
-    } else {
-        txid.to_string()
-    };
-    if !arc {
-        return match r.below(7) {
-            0 => (200, id),
-            1 => (200, format!("\"{id}\"")),
-            2 => (200, format!("\"{id}\"\n")),
-            3 => (200, format!(" {id}\r\n")),
-            4 => (200, String::new()),
-            5 => (400, "Missing inputs".to_string()),
-            _ => (500, String::new()),
-        };
-    }
     const WORDS: [&str; 15] = [
         "SUCCESS",
         "RECEIVED",
@@ -294,6 +282,22 @@ fn honest_answer(r: &mut Rng, txid: &str, arc: bool) -> (u16, String) {
         "DOUBLE_SPEND_ATTEMPTED",
         "SEEN_IN_ORPHAN_MEMPOOL",
     ];
+    let id = if r.below(8) == 0 {
+        txid.to_ascii_uppercase()
+    } else {
+        txid.to_string()
+    };
+    if !arc {
+        return match r.below(7) {
+            0 => (200, id),
+            1 => (200, format!("\"{id}\"")),
+            2 => (200, format!("\"{id}\"\n")),
+            3 => (200, format!(" {id}\r\n")),
+            4 => (200, String::new()),
+            5 => (400, "Missing inputs".to_string()),
+            _ => (500, String::new()),
+        };
+    }
     let word = WORDS[r.below(WORDS.len() as u64) as usize];
     match r.below(6) {
         0 => (200, arc_body(None, word)),

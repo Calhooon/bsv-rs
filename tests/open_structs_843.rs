@@ -42,6 +42,10 @@ use std::collections::HashMap;
 /// deprecation withdrawn).
 #[test]
 fn a_chain_tip_is_built_by_new_and_its_three_setters_843() {
+    // A `const` door, as its fields are plain values.
+    const TIP: ChainTip = ChainTip::new(1, 2)
+        .with_genesis_height(1)
+        .with_csv_height(3);
     let tip = ChainTip::new(900_000, 1_700_000_000);
     let ChainTip {
         height,
@@ -75,10 +79,6 @@ fn a_chain_tip_is_built_by_new_and_its_three_setters_843() {
         ),
         (120, 7, 1, 0, Some(9))
     );
-    // A `const` door, as its fields are plain values.
-    const TIP: ChainTip = ChainTip::new(1, 2)
-        .with_genesis_height(1)
-        .with_csv_height(3);
     assert_eq!(
         TIP,
         ChainTip::new(1, 2)
@@ -216,7 +216,7 @@ fn the_overlay_and_auth_records_are_built_by_their_doors_843() {
         ("https://host.invalid", 1.5, 2.5, "failure")
     );
 
-    let ok = HostResponse::success("h".to_string(), Default::default());
+    let ok = HostResponse::success("h".to_string(), HashMap::default());
     assert!(ok.success && ok.steak.is_some() && ok.error.is_none());
     let failed = HostResponse::failure("h".to_string(), "words".to_string());
     assert!(!failed.success && failed.steak.is_none());

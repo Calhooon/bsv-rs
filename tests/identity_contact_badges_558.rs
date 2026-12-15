@@ -81,7 +81,11 @@ fn client(wallet: Counting) -> IdentityClient<Counting> {
         )
         .expect("a resolver"),
     );
-    IdentityClient::with_resolver(wallet, Default::default(), resolver)
+    IdentityClient::with_resolver(
+        wallet,
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    )
 }
 
 /// The vector's identity (the reference's names) as this crate's type.

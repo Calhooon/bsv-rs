@@ -333,18 +333,18 @@ async fn every_recorded_answer_shape_is_the_references_at_the_door_815() {
         let sent = HttpsOverlayBroadcastFacilitator::new(true)
             .send(&uri, &tagged)
             .await;
-        let send = match &sent {
+        let outcome = match &sent {
             Ok(steak) if steak.is_empty() => "Ok(empty)".to_string(),
             Ok(_) => "Ok".to_string(),
             Err(Error::OverlayError(words)) => words.clone(),
             Err(other) => format!("{other:?}"),
         };
         let code = broadcast(n, topic, &uri).await;
-        println!("{name} | {ref_code:?}; {ref_words:?} | {code:?}; {send}");
+        println!("{name} | {ref_code:?}; {ref_words:?} | {code:?}; {outcome}");
 
         if code != ref_code {
             differing.push(format!(
-                "{name}: the broadcast is {code:?} here, {ref_code:?} in the reference (send: {send})"
+                "{name}: the broadcast is {code:?} here, {ref_code:?} in the reference (send: {outcome})"
             ));
         }
         let refused_there = ref_code.as_deref() == Some("ERR_ALL_HOSTS_REJECTED");
@@ -360,9 +360,9 @@ async fn every_recorded_answer_shape_is_the_references_at_the_door_815() {
         } else {
             ref_words.expect("a refused host's words").to_string()
         };
-        if send != expected {
+        if outcome != expected {
             differing.push(format!(
-                "{name}: send is {send:?} here, {expected:?} expected"
+                "{name}: send is {outcome:?} here, {expected:?} expected"
             ));
         }
     }

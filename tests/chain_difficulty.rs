@@ -39,8 +39,8 @@ fn the_chain_params_are_the_node_values() {
         ChainParams::regtest().pow_limit.to_hex(),
         "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     );
-    assert_eq!(main.pow_limit_bits(), 0x1d00ffff);
-    assert_eq!(ChainParams::regtest().pow_limit_bits(), 0x207fffff);
+    assert_eq!(main.pow_limit_bits(), 0x1d00_ffff);
+    assert_eq!(ChainParams::regtest().pow_limit_bits(), 0x207f_ffff);
     for p in [
         ChainParams::main(),
         ChainParams::test(),
@@ -87,10 +87,28 @@ fn the_chain_params_are_the_node_values() {
 fn calculate_next_work_required_matches_the_node_vectors() {
     let main = ChainParams::main();
     let rows: &[(u32, u32, u32, i64, u32)] = &[
-        (32255, 1262152739, 0x1d00ffff, 1261130161, 0x1d00d86a),
-        (2015, 1233061996, 0x1d00ffff, 1231006505, 0x1d00ffff),
-        (68543, 1279297671, 0x1c05a3f4, 1279008237, 0x1c0168fd),
-        (46367, 1269211443, 0x1c387f6f, 1263163443, 0x1d00e1fd),
+        (
+            32255,
+            1_262_152_739,
+            0x1d00_ffff,
+            1_261_130_161,
+            0x1d00_d86a,
+        ),
+        (2015, 1_233_061_996, 0x1d00_ffff, 1_231_006_505, 0x1d00_ffff),
+        (
+            68543,
+            1_279_297_671,
+            0x1c05_a3f4,
+            1_279_008_237,
+            0x1c01_68fd,
+        ),
+        (
+            46367,
+            1_269_211_443,
+            0x1c38_7f6f,
+            1_263_163_443,
+            0x1d00_e1fd,
+        ),
     ];
     for &(height, time, bits, first_time, expected) in rows {
         assert_eq!(
@@ -141,7 +159,7 @@ fn the_emergency_adjustment_matches_retargeting_test() {
     let pow_limit = main.pow_limit;
     let mut current = pow_limit.shr(1);
     let initial_bits = get_compact(&current);
-    let mut c = Chain::new(1269211443, initial_bits);
+    let mut c = Chain::new(1_269_211_443, initial_bits);
     for _ in 1..100 {
         c.add(main.pow_target_spacing, initial_bits);
     }
@@ -179,7 +197,7 @@ fn the_daa_matches_cash_difficulty_test() {
     let pow_limit = main.pow_limit;
     let pow_limit_bits = get_compact(&pow_limit);
     let initial_bits = get_compact(&pow_limit.shr(4));
-    let mut c = Chain::new(1269211443, initial_bits);
+    let mut c = Chain::new(1_269_211_443, initial_bits);
     for _ in 1..2050 {
         c.add(600, initial_bits);
     }
@@ -201,47 +219,47 @@ fn the_daa_matches_cash_difficulty_test() {
     for _ in 0..10 {
         c.add(550, bits);
         let next = c.next_cash_work(&main);
-        let (cur, nxt) = (set_compact(bits), set_compact(next));
-        assert_eq!(nxt.cmp(&cur), Ordering::Less);
-        assert_eq!(cur.wrapping_sub(nxt).cmp(&cur.shr(10)), Ordering::Less);
+        let (cur, new) = (set_compact(bits), set_compact(next));
+        assert_eq!(new.cmp(&cur), Ordering::Less);
+        assert_eq!(cur.wrapping_sub(new).cmp(&cur.shr(10)), Ordering::Less);
         bits = next;
     }
-    assert_eq!(bits, 0x1c0fe7b1);
+    assert_eq!(bits, 0x1c0f_e7b1);
     for _ in 0..20 {
         c.add(10, bits);
         let next = c.next_cash_work(&main);
-        let (cur, nxt) = (set_compact(bits), set_compact(next));
-        assert_eq!(nxt.cmp(&cur), Ordering::Less);
-        assert_eq!(cur.wrapping_sub(nxt).cmp(&cur.shr(4)), Ordering::Less);
+        let (cur, new) = (set_compact(bits), set_compact(next));
+        assert_eq!(new.cmp(&cur), Ordering::Less);
+        assert_eq!(cur.wrapping_sub(new).cmp(&cur.shr(4)), Ordering::Less);
         bits = next;
     }
-    assert_eq!(bits, 0x1c0db19f);
+    assert_eq!(bits, 0x1c0d_b19f);
     c.add(6000, bits);
     bits = c.next_cash_work(&main);
-    assert_eq!(bits, 0x1c0d9222);
+    assert_eq!(bits, 0x1c0d_9222);
     for _ in 0..93 {
         c.add(6000, bits);
         let next = c.next_cash_work(&main);
-        let (cur, nxt) = (set_compact(bits), set_compact(next));
-        assert_ne!(nxt.cmp(&pow_limit), Ordering::Greater);
-        assert_eq!(nxt.cmp(&cur), Ordering::Greater);
-        assert_eq!(nxt.wrapping_sub(cur).cmp(&cur.shr(3)), Ordering::Less);
+        let (cur, new) = (set_compact(bits), set_compact(next));
+        assert_ne!(new.cmp(&pow_limit), Ordering::Greater);
+        assert_eq!(new.cmp(&cur), Ordering::Greater);
+        assert_eq!(new.wrapping_sub(cur).cmp(&cur.shr(3)), Ordering::Less);
         bits = next;
     }
-    assert_eq!(bits, 0x1c2f13b9);
+    assert_eq!(bits, 0x1c2f_13b9);
     c.add(6000, bits);
     bits = c.next_cash_work(&main);
-    assert_eq!(bits, 0x1c2ee9bf);
+    assert_eq!(bits, 0x1c2e_e9bf);
     for _ in 0..192 {
         c.add(6000, bits);
         let next = c.next_cash_work(&main);
-        let (cur, nxt) = (set_compact(bits), set_compact(next));
-        assert_ne!(nxt.cmp(&pow_limit), Ordering::Greater);
-        assert_eq!(nxt.cmp(&cur), Ordering::Greater);
-        assert_eq!(nxt.wrapping_sub(cur).cmp(&cur.shr(3)), Ordering::Less);
+        let (cur, new) = (set_compact(bits), set_compact(next));
+        assert_ne!(new.cmp(&pow_limit), Ordering::Greater);
+        assert_eq!(new.cmp(&cur), Ordering::Greater);
+        assert_eq!(new.wrapping_sub(cur).cmp(&cur.shr(3)), Ordering::Less);
         bits = next;
     }
-    assert_eq!(bits, 0x1d00ffff);
+    assert_eq!(bits, 0x1d00_ffff);
     for _ in 0..5 {
         c.add(6000, bits);
         let next = c.next_cash_work(&main);
@@ -255,16 +273,16 @@ fn the_daa_matches_cash_difficulty_test() {
 #[test]
 fn regtest_keeps_the_parents_bits_and_testnet_grants_the_limit_after_20_minutes() {
     let regtest = ChainParams::regtest();
-    let w = [link(7, 1000, 0x2000ffff)];
+    let w = [link(7, 1000, 0x2000_ffff)];
     assert_eq!(
         next_work_required(&regtest, &w[..], 7, 1_000_000),
-        Ok(0x2000ffff)
+        Ok(0x2000_ffff)
     );
     let test = ChainParams::test();
-    let w = [link(1_600_000, 1000, 0x1a33c833)];
+    let w = [link(1_600_000, 1000, 0x1a33_c833)];
     assert_eq!(
         next_work_required(&test, &w[..], 1_600_000, 1000 + 1201),
-        Ok(0x1d00ffff)
+        Ok(0x1d00_ffff)
     );
     // 20 minutes exactly is not more than 20 minutes: the DAA answers, and it
     // needs the headers this chain does not hold.
@@ -283,7 +301,7 @@ fn testnet_walks_back_past_minimum_difficulty_headers() {
     let limit = test.pow_limit_bits();
     let w = [
         link(4030, 0, limit),
-        link(4031, 0, 0x1c0fffff),
+        link(4031, 0, 0x1c0f_ffff),
         link(4032, 0, limit),
         link(4033, 0, limit),
         link(4034, 0, limit),
@@ -291,11 +309,14 @@ fn testnet_walks_back_past_minimum_difficulty_headers() {
     // 4032 is a boundary: the walk stops there and answers its bits.
     assert_eq!(next_work_required(&test, &w[..], 4034, 600), Ok(limit));
     let w = [
-        link(4033, 0, 0x1c0fffff),
+        link(4033, 0, 0x1c0f_ffff),
         link(4034, 0, limit),
         link(4035, 0, limit),
     ];
-    assert_eq!(next_work_required(&test, &w[..], 4035, 600), Ok(0x1c0fffff));
+    assert_eq!(
+        next_work_required(&test, &w[..], 4035, 600),
+        Ok(0x1c0f_ffff)
+    );
     let w = [link(0, 0, limit), link(1, 0, limit)];
     assert_eq!(next_work_required(&test, &w[..], 1, 600), Ok(limit));
 }
@@ -309,7 +330,7 @@ fn median_time_past_and_chain_work_read_the_held_ancestors() {
             link(
                 h,
                 [5, 1, 9, 3, 7, 2, 8, 4, 6, 0, 10, 11][h as usize],
-                0x207fffff,
+                0x207f_ffff,
             )
         })
         .collect();
@@ -320,7 +341,7 @@ fn median_time_past_and_chain_work_read_the_held_ancestors() {
         median_time_past(&chain[1..], 10),
         Err(DifficultyError::MissingAncestor { height: 0 })
     );
-    let proof = ChainWork::from_bits(0x207fffff);
+    let proof = ChainWork::from_bits(0x207f_ffff);
     assert_eq!(
         chain_work_between(&chain[..], 3, 5),
         Ok(proof.wrapping_add(proof))
@@ -337,7 +358,7 @@ fn median_time_past_and_chain_work_read_the_held_ancestors() {
 #[test]
 fn the_rule_refuses_where_the_node_asserts() {
     let main = ChainParams::main();
-    let short = [link(5, 0, 0x1c0fffff)];
+    let short = [link(5, 0, 0x1c0f_ffff)];
     assert_eq!(
         next_work_required(&main, &short[..], 5, 0),
         Err(DifficultyError::ChainTooShort { prev_height: 5 })
@@ -437,7 +458,7 @@ fn real_testnet_daa_headers_carry_the_rules_bits() {
             l.height
         );
         checked += 1;
-        if l.bits == 0x1d00ffff && l.time > parent.time + 1200 {
+        if l.bits == 0x1d00_ffff && l.time > parent.time + 1200 {
             late += 1;
         }
     }
@@ -445,13 +466,13 @@ fn real_testnet_daa_headers_carry_the_rules_bits() {
 
     let witness = BlockHeader::from_hex(WITNESS_1602683).unwrap();
     assert_eq!(witness.prev_hash, headers[152].hash());
-    assert_eq!(witness.bits, 0x1d00ffff);
+    assert_eq!(witness.bits, 0x1d00_ffff);
     assert!(check_proof_of_work(&witness.hash(), witness.bits, &test.pow_limit).is_ok());
     let expected = next_work_required(&test, &links[..], 1_602_682, witness.time).unwrap();
     assert_ne!(expected, witness.bits, "bad-diffbits");
     assert_eq!(
         next_work_required(&test, &links[..], 1_602_682, links[153].time),
-        Ok(0x1d00ffff),
+        Ok(0x1d00_ffff),
         "the real 1602683 earned the minimum difficulty"
     );
 }

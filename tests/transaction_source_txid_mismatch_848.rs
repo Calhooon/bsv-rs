@@ -64,8 +64,8 @@ fn other() -> String {
     "ab".repeat(32)
 }
 
-fn unlock(bytes: &[u8]) -> Option<UnlockingScript> {
-    Some(UnlockingScript::from_binary(bytes).unwrap())
+fn unlock(bytes: &[u8]) -> UnlockingScript {
+    UnlockingScript::from_binary(bytes).unwrap()
 }
 
 fn one(sats: u64) -> TransactionOutput {
@@ -88,7 +88,7 @@ fn bump(txid: &str) -> MerklePath {
 fn root(fill: &str, sats: u64, outs: usize) -> Transaction {
     let mut t = Transaction::new();
     let mut i = TransactionInput::new(fill.repeat(32).parse().unwrap(), 0);
-    i.unlocking_script = unlock(&[]);
+    i.unlocking_script = Some(unlock(&[]));
     t.add_input(i).unwrap();
     for _ in 0..outs {
         t.add_output(one(sats)).unwrap();
@@ -122,7 +122,7 @@ fn link(
     let named = named.unwrap_or_else(|| src.id());
     let mut i = TransactionInput::with_source_transaction(src, vout);
     i.source_txid = Some(named.parse().unwrap());
-    i.unlocking_script = unlocking.and_then(unlock);
+    i.unlocking_script = unlocking.map(unlock);
     i
 }
 

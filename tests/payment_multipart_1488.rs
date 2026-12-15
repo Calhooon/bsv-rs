@@ -240,11 +240,11 @@ fn what_the_builder_writes_the_reader_reads_over_generated_requests_1488() {
             BOUNDARY,
         );
         let delimiter = format!("--{BOUNDARY}");
-        let collides = contains(payment.as_bytes(), delimiter.as_bytes())
+        let delimiter_inside = contains(payment.as_bytes(), delimiter.as_bytes())
             || payload
                 .as_ref()
                 .is_some_and(|(b, _)| contains(b, delimiter.as_bytes()));
-        if collides {
+        if delimiter_inside {
             assert_eq!(
                 got.unwrap_err().message(),
                 "Multipart boundary collides with payload."

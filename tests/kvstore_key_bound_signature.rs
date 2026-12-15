@@ -58,9 +58,9 @@ fn token(
 ) -> PushDrop {
     let wallet = ProtoWallet::new(Some(controller.clone()));
     let protocol = Protocol::new(SecurityLevel::App, "kvstore");
-    let field0 = if earlier { "kvstore" } else { NAMESPACE };
+    let namespace_field = if earlier { "kvstore" } else { NAMESPACE };
     let mut fields = vec![
-        field0.as_bytes().to_vec(),
+        namespace_field.as_bytes().to_vec(),
         key_text.as_bytes().to_vec(),
         value.as_bytes().to_vec(),
         controller.public_key().to_compressed().to_vec(),

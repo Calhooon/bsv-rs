@@ -7,6 +7,7 @@
 //! longer holds, so a new file or folder at the root, or one removed, lands with its line here.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -59,10 +60,10 @@ fn listing() -> String {
 /// listings start here, so a stray name in the real tree is refused by
 /// `the_top_level_of_the_tree_is_the_pinned_set_1317` alone and by no plant beside it.
 fn pinned_listing() -> String {
-    ROOT_ENTRIES
-        .iter()
-        .map(|name| format!("{name}/f\0"))
-        .collect()
+    ROOT_ENTRIES.iter().fold(String::new(), |mut out, name| {
+        let _ = write!(out, "{name}/f\0");
+        out
+    })
 }
 
 /// The top-level names of a `-z` listing: the first component of each path.
@@ -127,12 +128,14 @@ fn a_name_added_at_the_top_level_is_refused_1317() {
 fn a_pinned_name_gone_from_the_tree_is_refused_1317() {
     let tree = pinned_listing();
     for gone in ["README.md", "tools", "deny.toml", "changelog.d"] {
-        let planted: String = tree
+        let planted = tree
             .split('\0')
             .filter(|path| !path.is_empty())
             .filter(|path| path.split('/').next() != Some(gone))
-            .map(|path| format!("{path}\0"))
-            .collect();
+            .fold(String::new(), |mut out, path| {
+                let _ = write!(out, "{path}\0");
+                out
+            });
         let found = refusals(&top_level(&planted));
         assert_eq!(found.len(), 1, "{gone}: {found:?}");
         assert!(

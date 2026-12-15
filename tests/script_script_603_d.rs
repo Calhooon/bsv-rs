@@ -242,8 +242,8 @@ fn push_pushdata1_length_consumed_flags_v1_minimaldata_push_in_lock_flow_01031()
     assert_verdict(&e, Ok(()));
 }
 
-/// 806:41 (`|` to `&`) and 806:70 (`<<` to `>>`): PUSHDATA2's size is `a + 256
-/// * b` (`Machine.lean:39`).
+/// 806:41 (`|` to `&`) and 806:70 (`<<` to `>>`): PUSHDATA2's size is
+/// `a + 256 * b` (`Machine.lean:39`).
 /// * `cpp/cscript_tests.jsonl:9` (`src/test/cscript_tests.cpp`, GetOp2): `4d0001`,
 ///   a size of 256 with no data, on which the node's `GetOp2` returns false
 ///   (sv-node-unit@v1.2.2); both mutants read a size of 0.

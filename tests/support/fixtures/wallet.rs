@@ -32,7 +32,7 @@ impl Stub {
     fn answer<T: FixtureJson>(
         &self,
         method: &str,
-        args: Value,
+        args: &Value,
         originator: Option<&str>,
     ) -> bsv_rs::Result<T> {
         *self.observed.lock().unwrap() =
@@ -91,16 +91,16 @@ macro_rules! implementations {
         #[async_trait::async_trait]
         impl WalletInterface for Stub {
             $(async fn $method(&self, args: $args, originator: Option<&str>) -> bsv_rs::Result<$result> {
-                self.answer(stringify!($method), args.fixture(), originator)
+                self.answer(stringify!($method), &args.fixture(), originator)
             })*
-            async fn is_authenticated(&self, originator: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> { self.answer("is_authenticated", json!({}), originator) }
-            async fn wait_for_authentication(&self, originator: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> { self.answer("wait_for_authentication", json!({}), originator) }
-            async fn get_height(&self, originator: Option<&str>) -> bsv_rs::Result<GetHeightResult> { self.answer("get_height", json!({}), originator) }
-            async fn get_network(&self, originator: Option<&str>) -> bsv_rs::Result<GetNetworkResult> { self.answer("get_network", json!({}), originator) }
-            async fn get_version(&self, originator: Option<&str>) -> bsv_rs::Result<GetVersionResult> { self.answer("get_version", json!({}), originator) }
-            async fn reveal_counterparty_key_linkage(&self, args: RevealCounterpartyKeyLinkageArgs, originator: Option<&str>) -> bsv_rs::Result<RevealCounterpartyKeyLinkageResult> { self.answer("reveal_counterparty_key_linkage", args.fixture(), originator) }
-            async fn reveal_specific_key_linkage(&self, args: RevealSpecificKeyLinkageArgs, originator: Option<&str>) -> bsv_rs::Result<RevealSpecificKeyLinkageResult> { self.answer("reveal_specific_key_linkage", args.fixture(), originator) }
-            async fn get_header_for_height(&self, args: GetHeaderArgs, originator: Option<&str>) -> bsv_rs::Result<GetHeaderResult> { self.answer("get_header_for_height", args.fixture(), originator) }
+            async fn is_authenticated(&self, originator: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> { self.answer("is_authenticated", &json!({}), originator) }
+            async fn wait_for_authentication(&self, originator: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> { self.answer("wait_for_authentication", &json!({}), originator) }
+            async fn get_height(&self, originator: Option<&str>) -> bsv_rs::Result<GetHeightResult> { self.answer("get_height", &json!({}), originator) }
+            async fn get_network(&self, originator: Option<&str>) -> bsv_rs::Result<GetNetworkResult> { self.answer("get_network", &json!({}), originator) }
+            async fn get_version(&self, originator: Option<&str>) -> bsv_rs::Result<GetVersionResult> { self.answer("get_version", &json!({}), originator) }
+            async fn reveal_counterparty_key_linkage(&self, args: RevealCounterpartyKeyLinkageArgs, originator: Option<&str>) -> bsv_rs::Result<RevealCounterpartyKeyLinkageResult> { self.answer("reveal_counterparty_key_linkage", &args.fixture(), originator) }
+            async fn reveal_specific_key_linkage(&self, args: RevealSpecificKeyLinkageArgs, originator: Option<&str>) -> bsv_rs::Result<RevealSpecificKeyLinkageResult> { self.answer("reveal_specific_key_linkage", &args.fixture(), originator) }
+            async fn get_header_for_height(&self, args: GetHeaderArgs, originator: Option<&str>) -> bsv_rs::Result<GetHeaderResult> { self.answer("get_header_for_height", &args.fixture(), originator) }
         }
 
         #[async_trait::async_trait]

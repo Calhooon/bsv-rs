@@ -169,7 +169,7 @@ fn assert_response_fields(response: &AuthMessage, id: &str) {
 }
 
 async fn assert_general_delivered(sender: &mut End, receiver: &End, recipient: u8) {
-    let (delivered, mut received) = mpsc::unbounded_channel();
+    let (delivered, mut inbox) = mpsc::unbounded_channel();
     receiver
         .peer
         .listen_for_general_messages(move |identity, payload| {
@@ -192,7 +192,7 @@ async fn assert_general_delivered(sender: &mut End, receiver: &End, recipient: u
     )
     .await
     .unwrap();
-    let (identity, payload) = bounded(received.recv()).await.unwrap();
+    let (identity, payload) = bounded(inbox.recv()).await.unwrap();
     assert_eq!(identity, sender.peer.get_identity_key().await.unwrap());
     assert_eq!(payload, b"certificate exchange complete");
 }

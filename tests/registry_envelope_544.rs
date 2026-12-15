@@ -51,13 +51,13 @@ async fn the_registry_reader_already_runs_the_reference_validator_544() {
             ProtoWallet::new(None),
             RegistryClientConfig::new().with_resolver(resolver),
         );
-        let resolved = client
+        let found = client
             .resolve_basket(BasketQuery::default())
             .await
             .unwrap()
             .len();
         let expected = usize::from(case["outcome"] == "resolved");
-        assert_eq!(resolved, expected, "{}", case["name"]);
+        assert_eq!(found, expected, "{}", case["name"]);
     }
 }
 
@@ -82,6 +82,6 @@ async fn a_freeform_host_beside_a_list_resolves_the_definition_at_the_registry_d
         ProtoWallet::new(None),
         RegistryClientConfig::new().with_resolver(resolver),
     );
-    let resolved = client.resolve_basket(BasketQuery::default()).await.unwrap();
-    assert_eq!(resolved.len(), 1);
+    let definitions = client.resolve_basket(BasketQuery::default()).await.unwrap();
+    assert_eq!(definitions.len(), 1);
 }

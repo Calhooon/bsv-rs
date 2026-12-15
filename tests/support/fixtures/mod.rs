@@ -24,7 +24,7 @@ pub(crate) const COUNTS: [(&str, usize, usize); 5] = [
 pub(crate) struct Suite(BTreeMap<String, Value>);
 
 impl Suite {
-    pub(crate) fn add(&mut self, path: &str, references: &[(&str, &str)], cases: Vec<Value>) {
+    pub(crate) fn add(&mut self, path: &str, references: &[(&str, &str)], cases: &[Value]) {
         let citations: Vec<_> = references
             .iter()
             .map(|(document, section)| {

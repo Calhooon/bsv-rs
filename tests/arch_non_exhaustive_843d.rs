@@ -1235,6 +1235,7 @@ fn the_scanner_reads_each_form_and_refuses_what_it_cannot_read_843d8a() {
 /// reference line.
 #[test]
 fn the_rule_refuses_each_case_on_a_probe_843d8a() {
+    type Case<'a> = (&'a [Row<'a>], &'a str);
     let text = r"
         pub struct Planted { pub a: u8 }
         #[non_exhaustive]
@@ -1272,7 +1273,6 @@ fn the_rule_refuses_each_case_on_a_probe_843d8a() {
         ],
     );
     assert!(clean.is_empty(), "{clean:?}");
-    type Case<'a> = (&'a [Row<'a>], &'a str);
     let cases: [Case<'_>; 4] = [
         (
             &[("probe.rs:Listed", Class::Unruled, "a probe")],

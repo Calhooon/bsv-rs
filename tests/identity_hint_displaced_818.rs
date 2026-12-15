@@ -138,8 +138,11 @@ async fn through(door: Door, hosts: &[(&str, Option<String>)]) -> (Vec<String>, 
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver.clone());
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver.clone(),
+    );
     let key = subject_key();
     let mut identities = Vec::new();
     let returned = match door {

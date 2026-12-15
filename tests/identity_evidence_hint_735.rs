@@ -136,7 +136,7 @@ async fn read(response: ResponseTemplate) -> (usize, usize, u64) {
     let server = host(response).await;
     let client = IdentityClient::with_resolver(
         ProtoWallet::new(None),
-        Default::default(),
+        bsv_rs::identity::IdentityClientConfig::default(),
         resolver(&server.uri()),
     );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);

@@ -179,7 +179,7 @@ async fn the_processors_own_refusal_raises_no_event() {
 #[tokio::test]
 async fn a_success_raises_no_event() {
     let (frame, events) = frame_and_events(
-        Stub::new(json!({ "height": 850000 })),
+        Stub::new(json!({ "height": 850_000 })),
         &request(WalletCall::GetHeight),
     )
     .await;

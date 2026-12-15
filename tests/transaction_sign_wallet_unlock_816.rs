@@ -255,10 +255,11 @@ fn sendable<F: std::future::Future + Send>(future: F) -> F {
 
 #[tokio::test]
 async fn the_future_of_sign_over_an_owned_wallet_unlock_is_send_816() {
+    fn send_sync_static<T: Send + Sync + 'static>(_: &T) {}
+
     let case = named("input_1_all");
     let wallet = Counting::of_scalar(9);
     // The template crosses threads and is shared between them.
-    fn send_sync_static<T: Send + Sync + 'static>(_: &T) {}
     send_sync_static(&owned_template(&wallet, &case));
     // A `dyn` wallet behind its `Arc` is taken too.
     let dynamic: Arc<dyn bsv_rs::wallet::WalletInterface> = Arc::new(wallet.clone());

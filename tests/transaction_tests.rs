@@ -796,7 +796,7 @@ mod transaction_tests {
             let mut beef = Beef::new();
 
             // Add bumps at different heights
-            for height in [100u32, 1000, 10000, 100000, 1000000] {
+            for height in [100u32, 1000, 10000, 100_000, 1_000_000] {
                 let bump = MerklePath::from_coinbase_txid(
                     (format!("{height:064x}")).parse().unwrap(),
                     height,
@@ -812,8 +812,8 @@ mod transaction_tests {
                     0 => 100,
                     1 => 1000,
                     2 => 10000,
-                    3 => 100000,
-                    4 => 1000000,
+                    3 => 100_000,
+                    4 => 1_000_000,
                     _ => unreachable!(),
                 };
                 assert_eq!(bump.block_height, expected_height);
@@ -2238,7 +2238,7 @@ mod transaction_tests {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
 
             // Create a mock chain tracker with the correct root
-            let mut tracker = MockChainTracker::new(900000);
+            let mut tracker = MockChainTracker::new(900_000);
             tracker.add_root(BRC74_BLOCK_HEIGHT, BRC74_ROOT.to_string());
 
             // Compute the root and verify against tracker
@@ -2263,7 +2263,7 @@ mod transaction_tests {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
 
             // Create a mock chain tracker with WRONG root
-            let mut tracker = MockChainTracker::new(900000);
+            let mut tracker = MockChainTracker::new(900_000);
             tracker.add_root(BRC74_BLOCK_HEIGHT, "a".repeat(64));
 
             // Compute the root and verify against tracker with wrong root
@@ -2288,7 +2288,7 @@ mod transaction_tests {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
 
             // Create a mock chain tracker with root at wrong height
-            let mut tracker = MockChainTracker::new(900000);
+            let mut tracker = MockChainTracker::new(900_000);
             tracker.add_root(BRC74_BLOCK_HEIGHT + 1, BRC74_ROOT.to_string());
 
             // Compute the root and verify - should fail because root is at wrong height

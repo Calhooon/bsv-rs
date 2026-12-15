@@ -76,8 +76,11 @@ async fn read(beef: Vec<u8>) -> Result<(usize, usize), String> {
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)

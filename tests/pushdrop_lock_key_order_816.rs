@@ -190,7 +190,7 @@ mod sites {
         site: &str,
         wallet: &Counting,
         locks: usize,
-        counterparty: Counterparty,
+        counterparty: &Counterparty,
         for_self: bool,
         key_ids: &[&str],
     ) {
@@ -538,7 +538,7 @@ async fn the_global_kvstore_lock_asks_its_key_before_its_signature_816() {
         "global set",
         &wallet,
         1,
-        Counterparty::Anyone,
+        &Counterparty::Anyone,
         true,
         &["alpha"],
     );
@@ -606,7 +606,7 @@ async fn each_identity_lock_asks_the_references_key_request_under_its_originator
             "reveal" => (Counterparty::Anyone, true),
             _ => (Counterparty::Self_, false),
         };
-        sites::assert_lock_requests(path, &wallet, 1, counterparty, for_self, &[]);
+        sites::assert_lock_requests(path, &wallet, 1, &counterparty, for_self, &[]);
     }
 }
 
@@ -618,7 +618,7 @@ async fn each_registry_lock_asks_the_references_key_request_under_its_originator
     use bsv_rs::wallet::Counterparty;
     for path in registry_paths::PATHS {
         let (wallet, _) = registry_paths::run(path, sites::wallet_answering(str::to_string)).await;
-        sites::assert_lock_requests(path, &wallet, 1, Counterparty::Anyone, true, &[]);
+        sites::assert_lock_requests(path, &wallet, 1, &Counterparty::Anyone, true, &[]);
     }
 }
 
@@ -641,7 +641,7 @@ async fn each_kvstore_lock_asks_the_references_key_request_under_its_originator_
         };
         // The wallet double answers no transaction for the action (nothing
         // is broadcast), so a batch stops after its earliest entry's lock.
-        sites::assert_lock_requests(path, &wallet, 1, counterparty, for_self, &["alpha"]);
+        sites::assert_lock_requests(path, &wallet, 1, &counterparty, for_self, &["alpha"]);
     }
 }
 
@@ -685,7 +685,7 @@ async fn a_local_batch_locks_each_entry_under_its_own_key_816() {
         "local batch_set",
         &wallet,
         2,
-        Counterparty::Self_,
+        &Counterparty::Self_,
         false,
         &["alpha", "beta"],
     );

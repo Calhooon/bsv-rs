@@ -279,7 +279,7 @@ async fn a_keyring_for_a_verifier_names_the_first_non_canonical_field_in_inserti
         &subject.public_key(),
         &fields,
         &[],
-        &Default::default(),
+        &indexmap::IndexMap::default(),
         &[7; 32],
         None,
         None,
@@ -444,8 +444,11 @@ async fn a_published_token_keeps_its_fields_and_keyring_in_the_order_of_its_text
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
 
     let found = client
         .discover_certificates(&cert.subject.to_hex())

@@ -81,8 +81,8 @@ fn test_session_manager_identity_lookup() {
     assert_eq!(found.session_nonce.as_deref(), Some("session-1"));
 
     // Multiple sessions for same identity
-    let sessions = mgr.get_sessions_for_identity(&key1.to_hex());
-    assert_eq!(sessions.len(), 2);
+    let of_identity = mgr.get_sessions_for_identity(&key1.to_hex());
+    assert_eq!(of_identity.len(), 2);
 }
 
 #[test]
@@ -1403,10 +1403,10 @@ async fn test_verifiable_certificate_wrong_key_decryption_fails() {
     let certifier_key = PrivateKey::random();
     let subject_key = PrivateKey::random();
     let verifier_a_key = PrivateKey::random();
-    let verifier_b_key = PrivateKey::random();
+    let other_verifier_key = PrivateKey::random();
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
-    let wrong_wallet = ProtoWallet::new(Some(verifier_b_key.clone()));
+    let wrong_wallet = ProtoWallet::new(Some(other_verifier_key.clone()));
 
     let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());

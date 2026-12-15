@@ -15,8 +15,8 @@ mod shared_beef;
 mod shared_bump;
 
 const README_SEED: &str = "bsv-rs oracle-fixtures README transaction v1";
-const BEEF_V1: u32 = 0xefbe0001;
-const BEEF_V2: u32 = 0xefbe0002;
+const BEEF_V1: u32 = 0xefbe_0001;
+const BEEF_V2: u32 = 0xefbe_0002;
 
 // The README's transaction and beef_spv programs, with their random key
 // replaced by SHA256(README_SEED). Signing is deterministic and offline.
@@ -50,7 +50,7 @@ fn readme_chain() -> (Transaction, Transaction) {
     (funding, spend)
 }
 
-fn tx_entry(name: &str, input: Value, transaction: &Transaction) -> Value {
+fn tx_entry(name: &str, input: &Value, transaction: &Transaction) -> Value {
     let bytes = transaction.to_binary();
     let parsed = Transaction::from_binary(&bytes).unwrap();
     assert_eq!(parsed.to_binary(), bytes, "{name}: transaction round trip");
@@ -58,7 +58,7 @@ fn tx_entry(name: &str, input: Value, transaction: &Transaction) -> Value {
     json!({"name": name, "input": input, "expected": {"hex": hex::encode(bytes), "txid": parsed.id()}})
 }
 
-fn merkle_entry(name: &str, input: Value, merkle: &MerklePath) -> Value {
+fn merkle_entry(name: &str, input: &Value, merkle: &MerklePath) -> Value {
     let bytes = merkle
         .to_binary()
         .expect("the path holds only states a BUMP writes (#817)");
@@ -128,7 +128,7 @@ fn stream(bytes: &[u8], chunk_size: usize) -> Value {
         "bytes_read": stream.offset(), "elements": elements})
 }
 
-fn beef_entry(name: &str, input: Value, mut beef: Beef, atomic: bool) -> Value {
+fn beef_entry(name: &str, input: &Value, mut beef: Beef, atomic: bool) -> Value {
     let bytes = if atomic {
         beef.to_binary_atomic(beef.atomic_txid.unwrap()).unwrap()
     } else {
@@ -213,7 +213,7 @@ pub(crate) fn record(suite: &mut Suite) {
         for (name, tx) in [("funding", &funding), ("spend", &spend)] {
             readme.push(tx_entry(
                 &format!("{source}/{name}"),
-                json!({"source": source,
+                &json!({"source": source,
                 "seed": README_SEED, "transaction": name}),
                 tx,
             ));
@@ -223,18 +223,18 @@ pub(crate) fn record(suite: &mut Suite) {
     // its serialization here; do not execute its lookup or broadcast.
     readme.push(tx_entry(
         "examples/overlay.rs/empty",
-        json!({"source": "examples/overlay.rs",
+        &json!({"source": "examples/overlay.rs",
         "seed": "Transaction::new()"}),
         &Transaction::new(),
     ));
     suite.add(
         "transaction/readme.json",
         &[("transactions/0012.md", "Specification")],
-        readme,
+        &readme,
     );
 
     let sighash: Vec<Value> = serde_json::from_slice(&file("tests/vectors/sighash.json")).unwrap();
-    let entries = sighash
+    let entries: Vec<Value> = sighash
         .iter()
         .enumerate()
         .map(|(index, row)| {
@@ -247,7 +247,7 @@ pub(crate) fn record(suite: &mut Suite) {
             );
             tx_entry(
                 &format!("sighash/{index}"),
-                json!({"source": "tests/vectors/sighash.json", "index": index}),
+                &json!({"source": "tests/vectors/sighash.json", "index": index}),
                 &transaction,
             )
         })
@@ -255,12 +255,12 @@ pub(crate) fn record(suite: &mut Suite) {
     suite.add(
         "transaction/sighash.json",
         &[("transactions/0012.md", "Specification")],
-        entries,
+        &entries,
     );
 
     let mut merkle = vec![merkle_entry(
         "readme",
-        json!({"seed": README_SEED, "height": 800000}),
+        &json!({"seed": README_SEED, "height": 800_000}),
         funding.merkle_path.as_ref().unwrap(),
     )];
     for (name, hex) in [
@@ -283,14 +283,14 @@ pub(crate) fn record(suite: &mut Suite) {
         );
         merkle.push(merkle_entry(
             name,
-            json!({"source": source, "constant": name}),
+            &json!({"source": source, "constant": name}),
             &path,
         ));
     }
     suite.add(
         "merkle_path/paths.json",
         &[("transactions/0074.md", "Binary Encoding")],
-        merkle,
+        &merkle,
     );
 
     for (version, name) in [(BEEF_V1, "v1"), (BEEF_V2, "v2")] {
@@ -308,13 +308,13 @@ pub(crate) fn record(suite: &mut Suite) {
         let entries = vec![
             beef_entry(
                 "readme_chain",
-                json!({"seed": README_SEED, "version": version}),
+                &json!({"seed": README_SEED, "version": version}),
                 beef,
                 false,
             ),
             beef_entry(
                 "shared_vector",
-                json!({"source": "tests/transaction/vectors/beef_cross_sdk.rs",
+                &json!({"source": "tests/transaction/vectors/beef_cross_sdk.rs",
                 "constant": if version == BEEF_V1 {"BRC62_HEX"} else {"BEEF_SET_HEX"}}),
                 Beef::from_hex(source).unwrap(),
                 false,
@@ -326,7 +326,7 @@ pub(crate) fn record(suite: &mut Suite) {
                 ("transactions/0062.md", "Specification"),
                 ("transactions/0096.md", "Specification"),
             ],
-            entries,
+            &entries,
         );
     }
     let mut atomic = Beef::new();
@@ -348,16 +348,16 @@ pub(crate) fn record(suite: &mut Suite) {
             "transactions/0095.md",
             "Header Structure / Transaction Inclusion Rules",
         )],
-        vec![
+        &[
             beef_entry(
                 "readme_chain",
-                json!({"seed": README_SEED, "subject": spend.id()}),
+                &json!({"seed": README_SEED, "subject": spend.id()}),
                 atomic,
                 true,
             ),
             beef_entry(
                 "shared_atomic",
-                json!({"source": "tests/vectors/beef_of_any_size/example_atomic_payment.bin"}),
+                &json!({"source": "tests/vectors/beef_of_any_size/example_atomic_payment.bin"}),
                 existing,
                 true,
             ),
@@ -368,16 +368,16 @@ pub(crate) fn record(suite: &mut Suite) {
     suite.add(
         "beef/txid_only.json",
         &[("transactions/0096.md", "Specification")],
-        vec![
+        &[
             beef_entry(
                 "unproven_stub",
-                json!({"seed": README_SEED, "txid": funding.id()}),
+                &json!({"seed": README_SEED, "txid": funding.id()}),
                 stub,
                 false,
             ),
             beef_entry(
                 "proven_stub",
-                json!({"source": "tests/vectors/beef_of_any_size/stub_proven.bin"}),
+                &json!({"source": "tests/vectors/beef_of_any_size/stub_proven.bin"}),
                 Beef::from_binary(&file("tests/vectors/beef_of_any_size/stub_proven.bin")).unwrap(),
                 false,
             ),

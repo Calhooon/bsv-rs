@@ -138,7 +138,7 @@ fn listed(case: &serde_json::Value) -> Vec<WalletCertificate> {
             certifier,
             revocation_outpoint: format!("{}.0", "00".repeat(32)),
             signature: String::new(),
-            fields: Default::default(),
+            fields: bsv_rs::SeededIndexMap::default(),
         })
         .collect()
 }

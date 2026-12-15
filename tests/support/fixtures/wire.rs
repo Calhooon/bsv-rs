@@ -337,12 +337,12 @@ pub(crate) async fn record(suite: &mut Suite) {
                     call.method_name()
                 ),
             )],
-            entries,
+            &entries,
         );
     }
     suite.add(
         "wire/error_frames.json",
         &[("wallet/0100.md", "ABI Specification / Error Handling")],
-        error_frames().await,
+        &error_frames().await,
     );
 }

@@ -104,20 +104,20 @@ fn the_three_enums_keep_their_value_derives_819() {
     );
 }
 
-fn an_error_value<T: std::error::Error + Clone + Eq + Debug>(value: T) -> T {
+fn an_error_value<T: std::error::Error + Clone + Eq + Debug>(value: &T) -> T {
     let copy = value.clone();
-    assert_eq!(copy, value);
+    assert_eq!(copy, *value);
     assert_ne!(format!("{value:?}"), "");
-    let as_error: &dyn std::error::Error = &value;
+    let as_error: &dyn std::error::Error = value;
     assert!(as_error.source().is_none());
     copy
 }
 
 #[test]
 fn the_two_structs_are_errors_and_keep_their_value_derives_819() {
-    let fault = an_error_value(WalletFault::new(WalletFaultFamily::Storage, "disk"));
+    let fault = an_error_value(&WalletFault::new(WalletFaultFamily::Storage, "disk"));
     assert_eq!(fault.to_string(), "disk");
-    let record = an_error_value(AbortAcceptance::new(
+    let record = an_error_value(&AbortAcceptance::new(
         "ref",
         WalletRefusalClass::InvalidOperation,
         "refused",

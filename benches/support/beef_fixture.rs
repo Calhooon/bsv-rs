@@ -74,7 +74,7 @@ fn push(payload: usize) -> Vec<u8> {
 /// One link: it spends output 0 of `previous`. `grown` is the size of what
 /// the family grows: the unlocking push, or the script of a second output
 /// that nothing spends.
-fn transaction(family: Family, previous: String, grown: usize) -> Transaction {
+fn transaction(family: Family, previous: &str, grown: usize) -> Transaction {
     let mut tx = Transaction::new();
     let mut input = TransactionInput::new(previous.parse().unwrap(), 0);
     // A push-only unlock; the lock consumes the padding, then leaves true.
@@ -124,9 +124,9 @@ pub(crate) fn build_fixture(family: Family, path: &Path, bytes: usize) -> Fixtur
     // A link's bytes: with its format byte, `bytes / count` of the frame.
     let link = bytes / count - 1;
     let guess = link - link / 10;
-    let sample = transaction(family, "aa".repeat(32), guess);
+    let sample = transaction(family, &"aa".repeat(32), guess);
     let grown = link - sample.to_binary().len() + guess;
-    let funding = transaction(family, "aa".repeat(32), grown);
+    let funding = transaction(family, &"aa".repeat(32), grown);
     let mut largest_element = funding.to_binary().len();
     let root = sha256d(&funding.to_binary());
     let mut prev = funding.id();
@@ -140,21 +140,21 @@ pub(crate) fn build_fixture(family: Family, path: &Path, bytes: usize) -> Fixtur
     beef.merge_raw_tx(funding.to_binary(), Some(index))
         .expect("the bytes are one transaction");
     for _ in 1..count - 1 {
-        let tx = transaction(family, prev, grown);
+        let tx = transaction(family, &prev, grown);
         prev = tx.id();
         let raw = tx.to_binary();
         largest_element = largest_element.max(raw.len());
         beef.merge_raw_tx(raw, None)
             .expect("the bytes are one transaction");
     }
-    let tail = transaction(family, prev.clone(), grown);
+    let tail = transaction(family, &prev, grown);
     let sized = beef
         .merge_raw_tx(tail.to_binary(), None)
         .expect("the bytes are one transaction")
         .txid();
     let overhead = beef.to_binary().expect("the BEEF is writable").len() - bytes;
     // The tail again at the size that makes the frame `bytes` long.
-    let tail = transaction(family, prev, grown - overhead);
+    let tail = transaction(family, &prev, grown - overhead);
     beef.retain_txs(|entry| entry.txid() != sized);
     beef.merge_raw_tx(tail.to_binary(), None)
         .expect("the bytes are one transaction");

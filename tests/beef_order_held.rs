@@ -34,6 +34,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::Read;
 
 use bsv_rs::primitives::bsv::sighash::{
@@ -929,14 +930,14 @@ struct Chunks {
 }
 
 impl AsyncByteSource for Chunks {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
         if self.at == self.bytes.len() {
-            return Ok(None);
+            return std::future::ready(Ok(None));
         }
         let end = (self.at + self.size).min(self.bytes.len());
         let chunk = self.bytes[self.at..end].to_vec();
         self.at = end;
-        Ok(Some(chunk))
+        std::future::ready(Ok(Some(chunk)))
     }
 }
 

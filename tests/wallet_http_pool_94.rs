@@ -237,8 +237,8 @@ fn a_runtime_of_several_workers_has_one_pool_94() {
 /// its own.
 #[test]
 fn a_runtime_after_the_one_that_pooled_the_connections_ended_is_answered_94() {
-    let _alone = alone();
     const RUNTIMES: usize = 3;
+    let _alone = alone();
     let stub = WalletStub::height();
     for _ in 0..RUNTIMES {
         runtime().block_on(async {
@@ -260,8 +260,8 @@ fn a_runtime_after_the_one_that_pooled_the_connections_ended_is_answered_94() {
 /// both is answered, each runtime on connections of its own.
 #[test]
 fn two_alive_runtimes_on_one_thread_driven_in_turn_are_both_answered_94() {
-    let _alone = alone();
     const TURNS: usize = 10;
+    let _alone = alone();
     let stub = WalletStub::height();
     let (earlier, later) = (runtime(), runtime());
     for _ in 0..TURNS {
@@ -309,8 +309,8 @@ fn a_substrate_built_under_one_runtime_is_answered_under_another_94() {
 /// take the client of the runtime they run on, as any other's do.
 #[test]
 fn a_substrate_built_with_no_runtime_is_answered_and_shares_its_callers_pool_94() {
-    let _alone = alone();
     const BUILT: usize = 20;
+    let _alone = alone();
     assert!(tokio::runtime::Handle::try_current().is_err());
     let stub = WalletStub::height();
     let built: Vec<HttpWalletJson> = (0..BUILT).map(|_| json_at(&stub.url)).collect();
@@ -329,8 +329,8 @@ fn a_substrate_built_with_no_runtime_is_answered_and_shares_its_callers_pool_94(
 /// answered on connections of its own.
 #[test]
 fn a_runtime_is_not_handed_a_connection_of_a_runtime_on_another_thread_94() {
-    let _alone = alone();
     use std::sync::mpsc::channel;
+    let _alone = alone();
 
     let stub = WalletStub::height();
     let url = stub.url.clone();

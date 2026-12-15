@@ -198,12 +198,12 @@ async fn revoke_across(
     (wallet, verdict, sent)
 }
 
-fn signed(r: &Run) -> bsv_rs::Result<SignActionResult> {
-    Ok(SignActionResult {
+fn signed(r: &Run) -> SignActionResult {
+    SignActionResult {
         txid: None,
         tx: Some(r.signed_tx.clone().unwrap()),
         send_with_results: None,
-    })
+    }
 }
 
 /// The double-spend evidence of the reference's run: one result, the
@@ -449,7 +449,7 @@ async fn of_two_outputs_the_matching_second_is_spent_at_its_index() {
         &v.serial_number,
         answer,
         r.signable_tx.as_deref(),
-        vec![signed(r)],
+        vec![Ok(signed(r))],
     )
     .await;
     assert_eq!(verdict, Ok(()));
@@ -483,7 +483,7 @@ async fn a_freeform_host_beside_a_list_revokes_the_token_at_the_revocation_door_
         &v.serial_number,
         vec![freeform, outputs(&v.lookups.both, &[0, 1])],
         r.signable_tx.as_deref(),
-        vec![signed(r)],
+        vec![Ok(signed(r))],
     )
     .await;
     assert_eq!(verdict, Ok(()));
@@ -524,7 +524,7 @@ async fn a_double_spend_answered_once_is_synchronized_then_retried() {
         &v.serial_number,
         answer,
         r.signable_tx.as_deref(),
-        vec![Err(review(Some(&v.competing))), signed(r)],
+        vec![Err(review(Some(&v.competing))), Ok(signed(r))],
     )
     .await;
     assert_eq!(verdict, Ok(()));
@@ -596,6 +596,9 @@ async fn a_double_spend_on_every_attempt_ends_after_five() {
 /// reached the wallet's signature check.
 #[tokio::test]
 async fn a_revelation_with_a_pathological_ancestry_is_read_through_the_subject_door_749() {
+    fn op_true() -> LockingScript {
+        LockingScript::from_binary(&[0x51]).unwrap()
+    }
     let v = vector();
     // The reference's valid revelation token lives at output 0 of the single
     // lookup's subject; read it through the subject door (links nothing).
@@ -608,9 +611,6 @@ async fn a_revelation_with_a_pathological_ancestry_is_read_through_the_subject_d
     // `tests/beef_link_heap_749c.rs` pins as refused), which the subject door
     // never pays. The token's validity is in the output and its signature, not
     // the spending transaction's inputs, so it authenticates unchanged.
-    fn op_true() -> LockingScript {
-        LockingScript::from_binary(&[0x51]).unwrap()
-    }
     let mut parent = Transaction::new();
     parent
         .add_input(TransactionInput::new("13".repeat(32).parse().unwrap(), 0))
@@ -745,14 +745,14 @@ async fn a_token_off_the_envelope_or_over_a_certificate_that_fails_is_skipped_70
 
 /// The run's signed transaction with one edit: what the wallet's signAction
 /// answers in place of the reference's.
-fn signed_with(r: &Run, edit: impl FnOnce(&mut Transaction)) -> bsv_rs::Result<SignActionResult> {
+fn signed_with(r: &Run, edit: impl FnOnce(&mut Transaction)) -> SignActionResult {
     let mut tx = Transaction::from_atomic_beef(&r.signed_tx.clone().unwrap()).unwrap();
     edit(&mut tx);
-    Ok(SignActionResult {
+    SignActionResult {
         txid: None,
         tx: Some(tx.to_atomic_beef(true).unwrap()),
         send_with_results: None,
-    })
+    }
 }
 
 /// A signed transaction that departs from the signable one in one part alone
@@ -763,13 +763,13 @@ fn signed_with(r: &Run, edit: impl FnOnce(&mut Transaction)) -> bsv_rs::Result<S
 /// (#705, the complete run's survivors at `revoke.rs:498-517`).
 #[tokio::test]
 async fn a_signed_transaction_departing_in_one_part_is_refused_705() {
-    let v = vector();
-    let r = run(&v, "second_output_matches");
     const TEMPLATE: &str = "Signed revelation transaction substituted the authorized template";
     const INPUT: &str = "Signed revelation transaction substituted an authorized input";
     const OUTPUT: &str = "Signed revelation transaction substituted an authorized output";
+    let v = vector();
+    let r = run(&v, "second_output_matches");
     let extra_output = || TransactionOutput::new(5, LockingScript::from_hex("51").unwrap());
-    let cases: Vec<(&str, bsv_rs::Result<SignActionResult>, &str)> = vec![
+    let cases: Vec<(&str, SignActionResult, &str)> = vec![
         (
             "version",
             signed_with(r, |tx| tx.set_version(tx.version() + 1)),
@@ -813,7 +813,7 @@ async fn a_signed_transaction_departing_in_one_part_is_refused_705() {
             &v.serial_number,
             outputs(&v.lookups.both, &[0, 1]),
             r.signable_tx.as_deref(),
-            vec![answer],
+            vec![Ok(answer)],
         )
         .await;
         assert_eq!(

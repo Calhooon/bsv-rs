@@ -91,7 +91,7 @@ fn a_pushdrop_token_locked_with_a_tag_05_key_is_refused_in_both_positions_550() 
 #[test]
 fn a_kvstore_token_whose_controller_field_is_tag_05_reads_no_value_550() {
     assert_eq!(case("kvstore_controller")["words"], "Unknown point format");
-    let controller = (1u8..)
+    let controller = (1u8..=u8::MAX)
         .map(key)
         .find(|k| k.public_key().to_compressed()[0] == 2)
         .unwrap();

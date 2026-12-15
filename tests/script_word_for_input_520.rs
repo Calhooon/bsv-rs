@@ -12,7 +12,7 @@ fn a_public_typed_input_word_accepts_optional_heights_520() {
     let resolve: Resolver = ChainParams::word_for_input;
     assert_eq!(
         resolve(&ChainParams::mainnet(), Word::Standard, None, None).map(ScriptFlags::bits),
-        Ok(0x3d47ff),
+        Ok(0x003d_47ff),
     );
 }
 
@@ -54,16 +54,16 @@ fn cases() -> Vec<Case> {
             (Some(g - 1), Some(g - 1), before_spend),
             (Some(g - 1), Some(g), before_spend),
             (Some(g), Some(g - 1), before_coin),
-            (Some(g), None, Ok((0x0d47ff, 0x0d462f))),
-            (Some(c - 1), Some(g), Ok((0x0d47ff, 0x0d462f))),
-            (Some(c), Some(c - 1), Ok((0x1d47ff, 0x1d462f))),
-            (Some(c), Some(c), Ok((0x3d47ff, 0x3d462f))),
-            (Some(c), None, Ok((0x3d47ff, 0x3d462f))),
-            (Some(u32::MAX), Some(g), Ok((0x1d47ff, 0x1d462f))),
-            (Some(g), Some(c), Ok((0x2d47ff, 0x2d462f))),
-            (None, None, Ok((0x3d47ff, 0x3d462f))),
-            (None, Some(g), Ok((0x1d47ff, 0x1d462f))),
-            (None, Some(c), Ok((0x3d47ff, 0x3d462f))),
+            (Some(g), None, Ok((0x000d_47ff, 0x000d_462f))),
+            (Some(c - 1), Some(g), Ok((0x000d_47ff, 0x000d_462f))),
+            (Some(c), Some(c - 1), Ok((0x001d_47ff, 0x001d_462f))),
+            (Some(c), Some(c), Ok((0x003d_47ff, 0x003d_462f))),
+            (Some(c), None, Ok((0x003d_47ff, 0x003d_462f))),
+            (Some(u32::MAX), Some(g), Ok((0x001d_47ff, 0x001d_462f))),
+            (Some(g), Some(c), Ok((0x002d_47ff, 0x002d_462f))),
+            (None, None, Ok((0x003d_47ff, 0x003d_462f))),
+            (None, Some(g), Ok((0x001d_47ff, 0x001d_462f))),
+            (None, Some(c), Ok((0x003d_47ff, 0x003d_462f))),
             (None, Some(g - 1), before_coin),
         ] {
             cases.push(Case {
@@ -102,7 +102,7 @@ fn cases() -> Vec<Case> {
                 chain: chain.clone(),
                 spend,
                 source: None,
-                expected: Ok((0x3d47ff, 0x3d462f)),
+                expected: Ok((0x003d_47ff, 0x003d_462f)),
             });
         }
     }

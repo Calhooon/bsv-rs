@@ -86,5 +86,5 @@ fn remove_codeseparators_on_a_from_binary_script_keeps_the_rest() {
 }
 
 fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    hex::encode(b)
 }

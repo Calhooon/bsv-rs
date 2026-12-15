@@ -1008,6 +1008,7 @@ async fn test_both_peers_have_sessions_after_handshake() {
 #[tokio::test]
 async fn test_ts_style_server_no_nonce_field() {
     use bsv_rs::auth::create_nonce;
+    use bsv_rs::wallet::{Counterparty, CreateSignatureArgs, Protocol, SecurityLevel};
 
     let alice_key = PrivateKey::random();
     let bob_key = PrivateKey::random();
@@ -1077,7 +1078,6 @@ async fn test_ts_style_server_no_nonce_field() {
     signing_data.extend_from_slice(&responder_bytes);
 
     // Sign using bob's wallet (sync ProtoWallet method)
-    use bsv_rs::wallet::{Counterparty, CreateSignatureArgs, Protocol, SecurityLevel};
     let key_id = format!("{initiator_nonce} {responder_nonce}");
     let sig_result = bob_wallet
         .create_signature(CreateSignatureArgs {

@@ -281,7 +281,7 @@ fn listed(subject: &str, certifier: &str) -> WalletCertificate {
         certifier: certifier.to_string(),
         revocation_outpoint: format!("{}.0", "00".repeat(32)),
         signature: String::new(),
-        fields: Default::default(),
+        fields: bsv_rs::SeededIndexMap::default(),
     }
 }
 

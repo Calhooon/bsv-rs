@@ -69,13 +69,13 @@ pub(crate) async fn record(suite: &mut Suite) {
                 "wallet/0100.md",
                 &format!("The Wallet Interface / {}", call.method_name()),
             )],
-            entries,
+            &entries,
         );
     }
     suite.add(
         "http_json/errors.json",
         &[("wallet/0100.md", "Error Handling and Validation")],
-        errors(&server).await,
+        &errors(&server).await,
     );
 }
 

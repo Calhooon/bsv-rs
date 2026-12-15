@@ -236,7 +236,7 @@ async fn http_wallet_wire_refuses_call_29_unsent_in_the_pin_words_callcode() {
 /// scratch base it wrote `support/wire_call_code_callcode_base_frames.json`;
 /// the recorder drives it on the tip for the live row.
 #[tokio::test]
-#[ignore]
+#[ignore = "writes this crate's answers to CALLCODE_OUT for the recorder; run by hand"]
 async fn this_crates_answers_callcode() {
     let requests: Vec<Vec<u8>> = if let Ok(list) = std::env::var("CALLCODE_REQUESTS") {
         list.split(',').map(|h| hex::decode(h).unwrap()).collect()

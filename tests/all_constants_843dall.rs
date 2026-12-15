@@ -97,6 +97,9 @@ fn kind_all_is_a_static_slice_of_its_twenty_seven_each_once_843dall() {
 /// caller of the array is moved to.
 #[test]
 fn the_migration_forms_compile_and_agree_843dall() {
+    fn takes(kinds: &[Kind]) -> usize {
+        kinds.len()
+    }
     let mut by_pattern = Vec::new();
     for &class in WalletRefusalClass::ALL {
         by_pattern.push(class);
@@ -107,9 +110,6 @@ fn the_migration_forms_compile_and_agree_843dall() {
     }
     assert_eq!(by_pattern, by_copied);
     assert_eq!(by_pattern.len(), WalletRefusalClass::ALL.len());
-    fn takes(kinds: &[Kind]) -> usize {
-        kinds.len()
-    }
     assert_eq!(takes(Kind::ALL), 28);
     assert_eq!(Kind::ALL[0], Kind::BadVersion);
     assert!(matches!(

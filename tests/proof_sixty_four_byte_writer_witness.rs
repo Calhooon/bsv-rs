@@ -91,7 +91,7 @@ fn proof_of(leaf: &str, bh: u32) -> (MerklePath, String) {
 fn prevout_of(parent: &Transaction) -> String {
     let mut wire = hex_bytes(&parent.id());
     wire.reverse();
-    wire.iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(wire)
 }
 
 // A transaction spending `parent`'s output 0 (empty unlocking script) with one
@@ -141,8 +141,8 @@ fn beef_parent_and_child() -> (Beef, MockChainTracker, String, String) {
     tracker.add_root(800_000, froot);
 
     let beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
         ],
@@ -169,8 +169,8 @@ fn beef_ancestor() -> (Beef, MockChainTracker, String, String, String) {
     tracker.add_root(800_000, froot);
 
     let beef = beef_frame::beef_of(
-        vec![pp, fp],
-        vec![
+        &[pp, fp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
             BeefTx::from_tx(child, None),
@@ -425,8 +425,8 @@ fn honest_parent_and_child() -> (Beef, String, String) {
     let s = spender(&parent, "5152535455"); // 65 bytes
     let s_txid = s.id();
     let beef = beef_frame::beef_of(
-        vec![pp],
-        vec![BeefTx::from_tx(parent, Some(0)), BeefTx::from_tx(s, None)],
+        &[pp],
+        &[BeefTx::from_tx(parent, Some(0)), BeefTx::from_tx(s, None)],
     );
     (beef, s_txid, parent_txid)
 }
@@ -440,8 +440,8 @@ fn honest_shared_parent() -> (Beef, String) {
     let b = spender(&parent, "515253545556"); // 66 bytes
     let a_txid = a.id();
     let beef = beef_frame::beef_of(
-        vec![pp],
-        vec![
+        &[pp],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(a, None),
             BeefTx::from_tx(b, None),
@@ -451,7 +451,7 @@ fn honest_shared_parent() -> (Beef, String) {
 }
 
 fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(bytes)
 }
 
 #[test]
@@ -775,11 +775,11 @@ fn a_false_claim_on_a_sixty_four_byte_entry_keeps_the_source_and_the_reader_refu
         let f_txid = f.id();
         let (stranger, _r2) = proof_of(&"cd".repeat(32), 800_000); // carries a stranger
         let beef = beef_frame::beef_of(
-            vec![
+            &[
                 pp,       // bump 0 carries P
                 stranger, // bump 1 carries a stranger, not F
             ],
-            vec![
+            &[
                 BeefTx::from_tx(parent, Some(0)),
                 BeefTx::from_tx(f, Some(1)), // F claims bump 1 (false)
             ],

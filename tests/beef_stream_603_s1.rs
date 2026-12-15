@@ -28,6 +28,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::Read;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -191,7 +192,7 @@ fn a_frame_ends_at_its_last_element_and_a_cut_one_at_its_field_wire_beef_023_031
         match decoder.next(&mut input).unwrap() {
             bsv_rs::transaction::beef_stream::Step::Element(_) => elements += 1,
             bsv_rs::transaction::beef_stream::Step::NeedMore => break,
-            other => panic!("{other:?}"),
+            other @ bsv_rs::transaction::beef_stream::Step::Done => panic!("{other:?}"),
         }
     }
     assert_eq!(elements, 2);
@@ -362,14 +363,14 @@ struct Chunks {
 }
 
 impl AsyncByteSource for Chunks {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
         if self.at == self.bytes.len() {
-            return Ok(None);
+            return std::future::ready(Ok(None));
         }
         let end = (self.at + self.size).min(self.bytes.len());
         let chunk = self.bytes[self.at..end].to_vec();
         self.at = end;
-        Ok(Some(chunk))
+        std::future::ready(Ok(Some(chunk)))
     }
 }
 
@@ -481,7 +482,7 @@ fn funding(n: usize) -> (Vec<u8>, MerklePath, HashMap<u64, Hash32>) {
 /// (`MerklePath::to_writer`, `BeefTx::to_writer`), no sort. Until #843b the
 /// rows were pushed by hand onto the public `bumps` and `txs` and written by
 /// `Beef::to_writer`.
-fn written(bump: MerklePath, raws: &[Vec<u8>]) -> Vec<u8> {
+fn written(bump: &MerklePath, raws: &[Vec<u8>]) -> Vec<u8> {
     let mut writer = Writer::new();
     writer.write_u32_le(BEEF_V1);
     writer.write_var_int(1);
@@ -509,7 +510,7 @@ fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_02
     let a = beef_chain::spend(&sha256d(&funding), 1);
     let b = beef_chain::spend(&sha256d(&a), 1);
     let c = beef_chain::spend(&sha256d(&b), 1);
-    let bytes = written(bump, &[funding, a, c, b]);
+    let bytes = written(&bump, &[funding, a, c, b]);
     let budget = Some(1_000_000_000);
     let one_pass = StreamVerifier::new(&bytes[..], &roots, None)
         .with_work_budget(budget)
@@ -803,7 +804,7 @@ fn three_inputs_with(refused: Option<u32>) -> (Vec<u8>, HashMap<u64, Hash32>, u6
         ))
         .unwrap();
     let raw = spend.to_binary();
-    let bytes = written(bump, &[funding, raw.clone()]);
+    let bytes = written(&bump, &[funding, raw.clone()]);
     // Version 1: the subject's bytes, then its BUMP flag, 0 (BEEF.lean:89-98).
     let at = (bytes.len() - 1 - raw.len()) as u64;
     (bytes, roots, at)
@@ -917,7 +918,7 @@ fn the_earliest_refusal_is_a_transactions_before_a_trailing_byte_lean_no_input_a
     let mut stream = BeefStream::new(&bytes[..]);
     let refused = loop {
         match stream.next_element() {
-            Ok(Some(_)) => continue,
+            Ok(Some(_)) => {}
             Ok(None) => panic!("the row is read"),
             Err(StreamError::Refused(r)) => break r,
             Err(e) => panic!("{e:?}"),

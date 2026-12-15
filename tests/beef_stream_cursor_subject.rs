@@ -233,15 +233,15 @@ fn a_tip_two_proofs_carry_returns_the_claimed_place_not_the_earliest() {
     // read 0.
     let s = cursor_graph::tx(&[(&"33".repeat(32), 0)], &[1_000]);
     let txid = s.id();
-    let bump0 = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 700_000);
-    let bump1 = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 700_050);
+    let bump_early = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 700_000);
+    let bump_late = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 700_050);
     let node = Node {
         name: "S",
         raw: s.to_binary(),
         txid: txid.clone(),
         bump: Some(1),
     };
-    let bumps = vec![bump0, bump1];
+    let bumps = vec![bump_early, bump_late];
     let bytes = write_atomic(&internal(&txid), &bumps, &[node]);
     let roots = cursor_graph::roots_of(&bumps);
     let (verdict, tip, subject) = read_whole(&bytes, &roots);
@@ -267,7 +267,7 @@ fn a_tip_two_proofs_carry_returns_the_claimed_place_not_the_earliest() {
         Some(0),
         "the earliest differs"
     );
-    same_verdict_at_every_door(&bytes, &roots, verdict, TipProof::Vouched { place: 1 });
+    same_verdict_at_every_door(&bytes, &roots, &verdict, TipProof::Vouched { place: 1 });
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn a_raw_entry_with_no_claim_that_a_proof_carries_is_no_proof_vouches() {
         Some(4),
         "but a proof carries it"
     );
-    same_verdict_at_every_door(&bytes, &roots, verdict, TipProof::NoProofVouches);
+    same_verdict_at_every_door(&bytes, &roots, &verdict, TipProof::NoProofVouches);
 }
 
 /// The in-memory form finds `bytes` valid, and a resume at every pause point
@@ -314,7 +314,7 @@ fn a_raw_entry_with_no_claim_that_a_proof_carries_is_no_proof_vouches() {
 fn same_verdict_at_every_door(
     bytes: &[u8],
     roots: &HashMap<u64, Hash32>,
-    verdict: Verdict,
+    verdict: &Verdict,
     proof: TipProof,
 ) {
     assert!(
@@ -331,7 +331,7 @@ fn same_verdict_at_every_door(
                 break v;
             }
         };
-        assert_eq!(again, verdict, "a resume reaches the one-pass verdict");
+        assert_eq!(&again, verdict, "a resume reaches the one-pass verdict");
         assert_eq!(resumed.cursor().tip().map(|t| t.proof()), Some(proof));
         if matches!(reader.step().unwrap(), Progress::Verdict(_)) {
             break;

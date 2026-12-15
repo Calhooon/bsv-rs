@@ -272,10 +272,6 @@ fn a_reference_certificate_response_parses_and_verifies_since_268() {
 
 #[test]
 fn a_received_certificate_response_with_decrypted_fields_verifies_over_its_text() {
-    let sender = PrivateKey::from_hex(&"0b".repeat(32)).unwrap();
-    let receiver = PrivateKey::from_hex(&"0c".repeat(32)).unwrap();
-    let certifier = PrivateKey::from_hex(&"0d".repeat(32)).unwrap();
-
     // Write the reference class order, with a decryptedFields member added,
     // without losing the nested maps' order through a sorted Value (#400).
     #[derive(serde::Serialize)]
@@ -285,6 +281,10 @@ fn a_received_certificate_response_with_decrypted_fields_verifies_over_its_text(
         #[serde(rename = "decryptedFields")]
         decrypted_fields: IndexMap<&'static str, &'static str>,
     }
+    let sender = PrivateKey::from_hex(&"0b".repeat(32)).unwrap();
+    let receiver = PrivateKey::from_hex(&"0c".repeat(32)).unwrap();
+    let certifier = PrivateKey::from_hex(&"0d".repeat(32)).unwrap();
+
     let certificates = serde_json::to_string(&[DecryptedCertificate {
         certificate: certificate(&sender.public_key(), &certifier),
         decrypted_fields: IndexMap::from([("name", "Alice"), ("email", "a@b.c")]),
@@ -430,7 +430,7 @@ fn this_crates_texts_carry_the_reference_peers_verdicts() {
 /// (`AUTH_280_REFERENCE`: the script's `record` output; `AUTH_280_CRATE_OUT`:
 /// the file to write)
 #[test]
-#[ignore]
+#[ignore = "writes texts for the reference script from a recorded file, run by hand"]
 fn record_this_crates_texts_for_the_reference() {
     let reference: Value = serde_json::from_str(
         &std::fs::read_to_string(std::env::var("AUTH_280_REFERENCE").unwrap()).unwrap(),

@@ -47,7 +47,7 @@ type Asked = Arc<Mutex<Vec<(String, String)>>>;
 /// question; past its script it answers an empty output list.
 struct Recording {
     asked: Asked,
-    script: Mutex<VecDeque<bsv_rs::Result<LookupAnswer>>>,
+    script: Mutex<VecDeque<LookupAnswer>>,
 }
 
 #[async_trait::async_trait]
@@ -62,19 +62,17 @@ impl OverlayLookupFacilitator for Recording {
             .lock()
             .unwrap()
             .push((url.to_string(), question.service.clone()));
-        self.script
+        Ok(self
+            .script
             .lock()
             .unwrap()
             .pop_front()
-            .unwrap_or(Ok(LookupAnswer::OutputList { outputs: vec![] }))
+            .unwrap_or(LookupAnswer::OutputList { outputs: vec![] }))
     }
 }
 
 /// A resolver whose one SLAP tracker is `tracker`, no host overrides.
-fn tracker_resolver(
-    tracker: &str,
-    script: Vec<bsv_rs::Result<LookupAnswer>>,
-) -> (LookupResolver, Asked) {
+fn tracker_resolver(tracker: &str, script: Vec<LookupAnswer>) -> (LookupResolver, Asked) {
     with_additional_host(tracker, None, script)
 }
 
@@ -83,7 +81,7 @@ fn tracker_resolver(
 fn with_additional_host(
     tracker: &str,
     additional: Option<&str>,
-    script: Vec<bsv_rs::Result<LookupAnswer>>,
+    script: Vec<LookupAnswer>,
 ) -> (LookupResolver, Asked) {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let resolver = LookupResolver::new(
@@ -102,18 +100,18 @@ fn with_additional_host(
     (resolver, asked)
 }
 
-fn formula() -> bsv_rs::Result<LookupAnswer> {
-    Ok(LookupAnswer::Formula { formulas: vec![] })
+fn formula() -> LookupAnswer {
+    LookupAnswer::Formula { formulas: vec![] }
 }
 
 /// A tracker's answer naming `host` for the service, a SLAP advertisement
 /// signed by this crate's writer.
-fn advertising(host: &str) -> bsv_rs::Result<LookupAnswer> {
+fn advertising(host: &str) -> LookupAnswer {
     let lock =
         create_signed_overlay_admin_token(&PrivateKey::random(), Protocol::Slap, host, SERVICE);
-    Ok(LookupAnswer::OutputList {
+    LookupAnswer::OutputList {
         outputs: vec![lock_position::output_of(lock)],
-    })
+    }
 }
 
 fn question() -> LookupQuestion {
