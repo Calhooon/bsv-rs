@@ -22,7 +22,10 @@ const MESSAGE_BOUND: usize = 64 << 20;
 const READ_DEADLINE_SECS: u64 = 24 * 60 * 60;
 /// How long a test waits for a dispatch or a dropped connection before it
 /// fails as an answer that never came: it bounds a hang and decides no verdict.
-const NO_ANSWER_GUARD: std::time::Duration = std::time::Duration::from_secs(600);
+/// A message the transport cannot read (an identity key whose hex text does
+/// not parse among them) is passed over and the server stays silent, so only
+/// this guard ends the wait.
+const NO_ANSWER_GUARD: std::time::Duration = crate::util::TEST_HANG_GUARD;
 
 #[test]
 fn the_connection_is_opened_with_the_figures_it_always_had_1338() {
@@ -129,7 +132,7 @@ async fn dispatched(frames: Vec<Frame>) -> bool {
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    panic!("neither a dispatch nor a dropped connection");
+    panic!("neither a dispatch nor a dropped connection within {NO_ANSWER_GUARD:?}");
 }
 
 #[tokio::test]
