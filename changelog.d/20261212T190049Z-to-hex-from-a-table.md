@@ -1,0 +1,6 @@
+### Performance: `to_hex` writes each byte's two digits from a table (#90)
+
+- **What changed.** `primitives::to_hex` writes into a `String` sized up front, two digits a byte read from a 256-row table of digit pairs built at compile time, where it called `hex::encode`, which collects the `hex` crate's character iterator one `char` at a time. The text is the same, byte for byte, at every length; one allocation, as before. No public item moves; `hex` stays a dependency (`from_hex` and the direct `hex::encode` calls keep it).
+- **Why.** The interpreter's opening profile (`docs/a8/census-2026-12-05-script-spend.md`) put the `hex` iterator, with the `String` collected from it, at 1.90% of the seed's samples under `Spend::error`, which writes a refusal's source txid as hex. It is #90's S4, entered in `docs/speed-loop.d/2026-12-12-90-to-hex-from-a-table.md` with the rows it claims, `Encoding/to_hex (1KB)` and `script_spend/seed_block`; its counts, A against B, are read by `speed-stage1.yml` and the entry carries them.
+- **Pinned by.** `to_hex_writes_what_the_hex_crate_writes_at_every_length_and_byte` in `src/primitives/encoding/text_tests.rs`: every byte value alone and in one run, and every length from 0 to 1,024, against `hex::encode`. It is red on a table that writes upper case and on a loop that drops the last byte.
+- **Migration.** None.

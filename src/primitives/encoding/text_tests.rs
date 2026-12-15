@@ -22,6 +22,27 @@ mod tests {
         assert_eq!(to_hex(&[]), "");
     }
 
+    /// The table writes what the `hex` crate writes (the dependency
+    /// `from_hex` keeps): every byte value at every position, and every
+    /// length from 0 to 1,024 over a pattern that walks all 256 values.
+    #[test]
+    fn to_hex_writes_what_the_hex_crate_writes_at_every_length_and_byte() {
+        let every_byte: Vec<u8> = (0..=u8::MAX).collect();
+        assert_eq!(to_hex(&every_byte), hex::encode(&every_byte));
+        for byte in 0..=u8::MAX {
+            assert_eq!(to_hex(&[byte]), hex::encode([byte]), "byte {byte:#04x}");
+        }
+        let pattern: Vec<u8> = (0..1_024_usize)
+            .map(|i| u8::try_from((i * 167 + 13) % 256).unwrap())
+            .collect();
+        for len in 0..=pattern.len() {
+            let data = &pattern[..len];
+            let text = to_hex(data);
+            assert_eq!(text, hex::encode(data), "length {len}");
+            assert_eq!(text.len(), 2 * len, "length {len}");
+        }
+    }
+
     #[test]
     fn test_from_hex_basic() {
         assert_eq!(from_hex("deadbeef").unwrap(), vec![0xde, 0xad, 0xbe, 0xef]);

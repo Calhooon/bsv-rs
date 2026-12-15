@@ -1,0 +1,3 @@
+| Date | Change | Rows claimed | A | B | Figures | Verdict | Raw runs |
+|---|---|---|---|---|---|---|---|
+| 2026-12-12 | #90's S4: `primitives::to_hex` writes into a `String` sized up front, each byte's two digits read from a 256-row table of digit pairs, where it collected `hex::encode`'s character iterator one `char` at a time; the text is the same at every length (`to_hex_writes_what_the_hex_crate_writes_at_every_length_and_byte`) | `Encoding/to_hex (1KB)`; `script_spend/seed_block` (a refusal writes its source txid as hex, `Spend::error`) | `d93f2f52` | not measured | not measured | `OPEN` | not measured |
