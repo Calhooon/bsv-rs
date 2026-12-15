@@ -23,18 +23,15 @@ fn slot(metrics: &mut Metrics, index: usize) -> &mut usize {
     }
 }
 
-/// The modules `auth` and `wallet`, each counter at 10 in each (the hard limits at 0), then
+/// The modules `auth` and `wallet`, each counter at 10 in each (those of `HARD_LIMITS` at 0), then
 /// `edit` applied; and the details that agree with it, a site per count.
 fn measured(edit: impl FnOnce(&mut Record)) -> (Record, Details) {
     let mut record = Record::default();
     for module in ["auth", "wallet"] {
         let metrics = &mut record.module(module).metrics;
-        for index in 0..7 {
-            *slot(metrics, index) = 10;
+        for (index, (name, _)) in Metrics::default().counters().into_iter().enumerate() {
+            *slot(metrics, index) = if HARD_LIMITS.contains(&name) { 0 } else { 10 };
         }
-        metrics.files_over_800 = 0;
-        metrics.cognitive_complexity_over_25 = 0;
-        metrics.missing_docs = 0;
     }
     edit(&mut record);
     let totals = record.totals().metrics;
@@ -56,6 +53,14 @@ fn measured(edit: impl FnOnce(&mut Record)) -> (Record, Details) {
             .map(|index| crate::model::LargeFile {
                 path: format!("src/auth/big{index}.rs"),
                 lines: 801,
+            })
+            .collect(),
+        functions_over_60: (1..=totals.functions_over_60)
+            .map(|line| crate::details::Function {
+                path: "src/auth/planted.rs".into(),
+                name: format!("long{line}"),
+                line,
+                lines: 61,
             })
             .collect(),
         ..Details::default()
@@ -278,5 +283,67 @@ fn with_no_base_the_hard_limits_and_the_floors_are_judged() -> Result<()> {
     let words = refused.err().map(|e| e.to_string()).unwrap_or_default();
     assert!(words.contains("unknown field"), "{words}");
     std::fs::remove_dir_all(&root)?;
+    Ok(())
+}
+
+/// A tree whose `src/lib.rs` holds one function of `lines` lines, braces included, measured by
+/// the source walk: `--check` with no base, then against a base that holds the same function.
+/// Whether each passes, and the words of the second.
+fn a_function_of(lines: usize) -> Result<(bool, bool, String)> {
+    let fixture = crate::test_support::fixture()?;
+    let body = "\n".repeat(lines - 2);
+    std::fs::write(
+        fixture.path.join("src/lib.rs"),
+        format!("pub fn planted() {{\n{body}}}\n"),
+    )?;
+    let measure = |root: &Path, _: Option<&str>| {
+        let mut details = Details::default();
+        let record = crate::source::measure_with_details(root, &mut details)?;
+        Ok((record, details))
+    };
+    let mut verdicts = Vec::new();
+    let summary = crate::test_support::folder("ratchet-summary")?.join("summary.md");
+    for base in [None, Some("BASE".to_string())] {
+        let arguments = Arguments {
+            mode: Mode::Check,
+            revision: None,
+            base,
+            details: None,
+            summary: Some(summary.clone()),
+        };
+        verdicts.push(run_in(
+            arguments,
+            &fixture.path,
+            &fixture.path,
+            measure,
+            |_, _| Ok(Floors::new()),
+        )?);
+    }
+    let words = std::fs::read_to_string(&summary)?;
+    std::fs::remove_dir_all(&fixture.path)?;
+    std::fs::remove_dir_all(summary.parent().ok_or("no folder")?)?;
+    Ok((verdicts[0], verdicts[1], words))
+}
+
+/// A function of 61 lines, counted by the source walk over a real tree, fails with no base and
+/// under a base that holds it, named by its path, name, line and length; one of 60 passes both.
+#[test]
+fn a_61_line_function_fails_whatever_the_base_holds() -> Result<()> {
+    let (alone, by_base, words) = a_function_of(61)?;
+    assert!(!alone, "{words}");
+    assert!(!by_base, "{words}");
+    assert!(
+        words.contains(
+            "functions_over_60: 1 > 0 (+1); a hard limit, held at 0 whatever the base holds"
+        ),
+        "{words}"
+    );
+    assert!(
+        words.contains("functions_over_60: src/lib.rs:1: planted: 61 lines > 60"),
+        "{words}"
+    );
+    let (alone, by_base, words) = a_function_of(60)?;
+    assert!(alone && by_base, "{words}");
+    assert!(!words.contains("functions_over_60:"), "{words}");
     Ok(())
 }

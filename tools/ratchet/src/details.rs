@@ -188,6 +188,16 @@ impl Details {
                 .iter()
                 .map(|file| format!("{}: {} lines > 800", file.path, file.lines))
                 .collect(),
+            "functions_over_60" => self
+                .functions_over_60
+                .iter()
+                .map(|function| {
+                    format!(
+                        "{}:{}: {}: {} lines > 60",
+                        function.path, function.line, function.name, function.lines
+                    )
+                })
+                .collect(),
             "cognitive_complexity_over_25" => diagnostics(&self.cognitive_complexity_over_25),
             "missing_docs" => diagnostics(&self.missing_docs),
             _ => Vec::new(),
