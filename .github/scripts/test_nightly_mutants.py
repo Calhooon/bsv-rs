@@ -1,6 +1,7 @@
 """Exercise score math and rejection of incomplete or inconsistent evidence."""
 
 import argparse
+import ast
 from datetime import datetime, timezone
 
 from collections import Counter
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import nightly_mutants as nightly
@@ -646,6 +648,81 @@ class TimeoutReRun781(unittest.TestCase):
         def other(metadata, _):
             metadata["timeout_rerun"] = 2
         self.assertIn("('wire', '0/1'): unknown timeout method 2", self.errors_with(other))
+
+    # What a pass's file may be and give no verdict (#1639): `null`, a text that does not
+    # parse, an empty file, a list, an object whose `outcomes` is no list, no file.
+    NOT_WHOLE = ("null", '{"outcomes": [', "", "[]", '{"outcomes": null}', None)
+
+    def test_the_score_refuses_a_one_pass_file_that_does_not_read_whole_in_words_1639(self):
+        path = self.shard("CaughtMutant")
+        for text in self.NOT_WHOLE[:5]:
+            with self.subTest(text=text):
+                (path / "outcomes.json").write_text(text)
+                self.assertIn(
+                    "('wire', '0/1'): its outcomes.json does not read whole: the pass gives no "
+                    "verdict, and no mutant of it is read as judged",
+                    nightly.collect(self.root, None, {})["errors"])
+
+    def test_the_score_refuses_a_lone_re_run_s_file_that_does_not_read_whole_in_words_1639(self):
+        path = self.shard("CaughtMutant")
+        for text in self.NOT_WHOLE[:5]:
+            with self.subTest(text=text):
+                (path / "rerun" / "0" / "outcomes.json").write_text(text)
+                errors = nightly.collect(self.root, None, {})["errors"]
+                self.assertIn(
+                    f"('wire', '0/1'): lone re-run of {self.NAME}: its outcomes.json does not "
+                    f"read whole: the pass gives no verdict, and no mutant of it is read as "
+                    f"judged", errors)
+                # No verdict of the re-run: its timeout stands without one, never a kill.
+                self.assertIn(f"('wire', '0/1'): timeout without its lone re-run: {self.NAME}",
+                              errors)
+
+    def test_a_one_pass_shard_fails_on_a_file_it_cannot_read_and_re_runs_nothing_1639(self):
+        root = Path(self.temp.name) / "run"
+        (root / "mutants.out").mkdir(parents=True)
+        for text in self.NOT_WHOLE:
+            with self.subTest(text=text):
+                if text is None:
+                    (root / "mutants.out" / "outcomes.json").unlink()
+                else:
+                    (root / "mutants.out" / "outcomes.json").write_text(text)
+                with patch("subprocess.run", side_effect=AssertionError("a re-run")), \
+                        patch("sys.stdout", new=io.StringIO()) as printed:
+                    found = nightly.lone_reruns(root, ["cargo", "mutants", "--shard", "0/1"],
+                                                nightly.timeout_args("wire"), {})
+                self.assertEqual(found, ([], 1))
+                self.assertIn("::error::the shard's pass: its outcomes.json "
+                              + ("is missing" if text is None else "does not read whole"),
+                              printed.getvalue())
+
+    def test_a_re_run_whose_file_cannot_be_read_fails_the_shard_with_no_outcome_1639(self):
+        source = Path(self.temp.name) / "src.rs"
+        source.write_text("fn f() -> usize {\n    0\n}\n")
+        hung = self.mutant(f"{source}:2:5: replace f -> usize with 1", file=str(source))
+        for index, text in enumerate(self.NOT_WHOLE):
+            with self.subTest(text=text):
+                root = Path(self.temp.name) / f"run{index}"
+                (root / "mutants.out").mkdir(parents=True)
+                nightly.write_json(root / "mutants.out" / "outcomes.json",
+                                   self.outcomes([(hung, "Timeout")]))
+
+                def cargo_mutants(command, text=text, **_):
+                    out = Path(command[command.index("--output") + 1]) / "mutants.out"
+                    out.mkdir(parents=True)
+                    if text is not None:
+                        (out / "outcomes.json").write_text(text)
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch("subprocess.run", side_effect=cargo_mutants), \
+                        patch("sys.stdout", new=io.StringIO()) as printed:
+                    reruns, status = nightly.lone_reruns(
+                        root, ["cargo", "mutants", "--shard", "0/1"],
+                        nightly.timeout_args("wire"), {})
+                self.assertEqual(status, 1)
+                self.assertEqual([r["rerun"]["outcome"] for r in reruns], [None])
+                self.assertIn("::error::re-run 0: its outcomes.json "
+                              + ("is missing" if text is None else "does not read whole"),
+                              printed.getvalue())
 
     def run_shard(self, pass_code=3, rerun_code=3):
         """`run` on one shard whose pass times one mutant out, cargo and git faked: the
@@ -2546,10 +2623,13 @@ class TwoStageConfirmation705(unittest.TestCase):
         return TimeoutReRun781.outcomes([(self.mutants[k], s) for k, s in entries])
 
     def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None, listing=None,
-                  deadline=None, bound_at=None):
+                  deadline=None, bound_at=None, written=None, cut=None):
         """`run` on the witness's shard, cargo faked: its calls, status and `run.json`;
         `exit_of(stage, code)` the fake's exit code for a pass of that stage; `listing` the
-        listing's text, else the witness's mutants as JSON."""
+        listing's text, else the witness's mutants as JSON; `written`, the outcomes the
+        tool wrote in the pass of stage `bound_at` before the deadline stopped it (#1639),
+        and `cut` what the stop left of that file: `torn` (its first half), `empty` or
+        `missing`."""
         plan = plan or dict(self.PLAN)
         night = Path(self.temp.name) / "plan.json"
         nightly.write_json(night, night_plan or {"mode": "incremental",
@@ -2566,10 +2646,25 @@ class TwoStageConfirmation705(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0)
             where = command[command.index("--output") + 1]
             stage = 1 if "/stage/1/" in where else 2 if "/stage/2/" in where else 3
-            if timeout is not None and stage == bound_at:
-                raise subprocess.TimeoutExpired(command, timeout)
             given = [self.key[n] for n in self.key
                      if nightly.exact_name(n) in command]
+            if timeout is not None and stage == bound_at:
+                if written is not None:
+                    # The tool's file as it stands after `written` mutants: no end time.
+                    out = Path(where) / "mutants.out"
+                    out.mkdir(parents=True)
+                    done = self.outcomes([(k, plan[k][stage - 1]) for k in given[:written]])
+                    nightly.write_json(out / "outcomes.json", {**done, "end_time": None})
+                    whole = (out / "outcomes.json").read_text()
+                    if cut == "torn":
+                        (out / "outcomes.json").write_text(whole[:len(whole) // 2])
+                    elif cut == "empty":
+                        (out / "outcomes.json").write_text("")
+                    elif cut == "missing":
+                        (out / "outcomes.json").unlink()
+                    elif cut is not None:
+                        (out / "outcomes.json").write_text(cut[1])  # ("text", its content)
+                raise subprocess.TimeoutExpired(command, timeout)
             entries = [(k, plan[k][stage - 1]) for k in given]
             out = Path(where) / "mutants.out"
             out.mkdir(parents=True)
@@ -2616,10 +2711,11 @@ class TwoStageConfirmation705(unittest.TestCase):
                 patch.object(nightly, "mutation_args",
                              side_effect=args_of or (lambda *_, **__: list(self.SHARD))), \
                 patch.object(nightly, "test_skips", return_value=[]), \
-                patch("sys.stdout", new=io.StringIO()):
+                patch("sys.stdout", new=io.StringIO()) as printed:
             status = nightly.run(argparse.Namespace(
                 output=output, file=[], plan=night, surface="wire", shard="0/1",
                 commit=None, deadline_minutes=deadline))
+        self.printed = printed.getvalue()  # what the shard printed, for a test that reads it
         return status, calls, json.loads((output / "run.json").read_text())
 
     def packaged(self):
@@ -5622,6 +5718,768 @@ class ProbeShardsByTheSurfaceMinutes(unittest.TestCase):
         self.assertEqual(sorted(left), ["rest"])
 
 
+class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
+    """#1639: run 49318443917 judged none of the 16 mutants of `src/primitives/encoding.rs`.
+    Its stage one ran `--lib` and the 303 rows that reach the file a mutant, and the stop
+    dropped the verdicts its passes had written. A probe's stage one of a file past
+    PROBE_STAGE_ONE_ROWS_MOST rows is `--lib` and the rows that name the file; stage two is the
+    shard's whole set, unchanged; and a pass the stop reaches keeps what the tool wrote."""
+
+    FILE = "src/transaction/broadcaster.rs"
+
+    def setUp(self):
+        self.diff = ProbeOfADiff705("test_705_a_diff_of_two_files_plans_their_mutants_in_one_shard")
+        self.diff.setUp()
+        self.addCleanup(self.diff.doCleanups)
+        self.fixture, self.repo = self.diff.fixture, self.diff.repo
+
+    def reached_by(self, count):
+        """`count` binaries that reach the file by naming its item, none by its path; the
+        fixture's `unrelated_tests` names its path. A diff of the file on a branch."""
+        for i in range(count):
+            (self.repo / f"tests/reach_{i}.rs").write_text(
+                "use bsv_rs::transaction::broadcaster::sent;\n#[test] fn t() { sent(); }\n")
+            (self.repo / f"tests/rows/reach_{i}.md").write_text(
+                f"| `reach_{i}.rs` | 1 | default | the broadcaster's answer |\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "the rows")
+        self.fixture.git("checkout", "-q", "-b", "change")
+        self.diff.edit(self.FILE, "pub fn sent() -> bool { true }\n")
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+        return self.diff.plan("beta")
+
+    def test_a_file_past_the_bound_runs_lib_and_its_own_rows_and_stage_two_the_whole_set_1639(self):
+        planned = self.reached_by(302)
+        whole = sorted(["transaction_tests", "unrelated_tests", *(f"reach_{i}" for i in range(302))])
+        # Stage one: `--lib` and the one row naming the file; 303 rows reach it.
+        self.assertEqual(planned["stage_one"][self.FILE], ["unrelated_tests"])
+        self.assertEqual(planned["stage_one_capped"],
+                         {self.FILE: {"reaching": 303, "stage_one": 1}})
+        # Stage two: the shard's whole set, every row that reaches the file.
+        self.assertEqual(planned["surface_tests"]["rest"], whole)
+        self.assertEqual(planned["selection"][self.FILE], whole)
+        self.assertIn("A probed file past 21 reaching rows runs --lib and the rows that name it "
+                      "in stage one, 21 of them at most, every survivor on the whole set "
+                      f"(#1639): `{self.FILE}` 303 to 1.", self.diff.printed.getvalue())
+
+    def test_a_file_under_the_bound_is_planned_as_before_1639(self):
+        planned = self.reached_by(4)
+        self.assertEqual(planned["stage_one"][self.FILE],
+                         ["reach_0", "reach_1", "reach_2", "reach_3", "unrelated_tests"])
+        self.assertNotIn("stage_one_capped", planned)
+        [row] = planned["matrix"]
+        self.assertEqual(row["estimated_minutes"],
+                         math.ceil(nightly.probe_stage_one_seconds("rest", 1, 1) / 60))
+
+    def test_the_bound_is_the_largest_stage_one_the_recorded_costs_measured_1639(self):
+        self.assertEqual(nightly.PROBE_STAGE_ONE_ROWS_MOST, 21)
+        tree = SimpleNamespace(rows={"own": "| `own.rs` | 1 | default | `src/x/y.rs` |"})
+        at_most = {"src/x/y.rs": [f"r{i}" for i in range(21)]}
+        self.assertEqual(nightly.capped_stage_one(at_most, tree, {"src/x/y.rs"}), (at_most, {}))
+        past = {"src/x/y.rs": ["own", *(f"r{i}" for i in range(21))]}
+        self.assertEqual(nightly.capped_stage_one(past, tree, {"src/x/y.rs"}),
+                         ({"src/x/y.rs": ["own"]},
+                          {"src/x/y.rs": {"reaching": 22, "stage_one": 1}}))
+        # A file the probe does not measure keeps its set: only a probed file's is capped.
+        self.assertEqual(nightly.capped_stage_one(past, tree, set()), (past, {}))
+
+    def test_a_capped_stage_one_holds_the_bound_s_count_of_its_own_rows_at_most_1639(self):
+        # 26 rows that all name the file: the capped stage one keeps 21, the first by name,
+        # whatever order the set comes in, so the charge's regime holds for every file.
+        names = [f"n{i:02}" for i in range(26)]
+        tree = SimpleNamespace(rows={n: "| `x.rs` | 1 | default | `src/x/y.rs` |" for n in names})
+        want = ({"src/x/y.rs": names[:21]}, {"src/x/y.rs": {"reaching": 26, "stage_one": 21}})
+        for given in (names, names[::-1], names[13:] + names[:13]):
+            self.assertEqual(nightly.capped_stage_one({"src/x/y.rs": given}, tree,
+                                                      {"src/x/y.rs"}), want)
+        # 21 own rows among 22 reaching: every own row kept, in the set's order.
+        tree.rows["other"] = "| `other.rs` | 1 | default | another file |"
+        self.assertEqual(nightly.capped_stage_one({"src/x/y.rs": [*names[:21], "other"]}, tree,
+                                                  {"src/x/y.rs"}),
+                         ({"src/x/y.rs": names[:21]},
+                          {"src/x/y.rs": {"reaching": 22, "stage_one": 21}}))
+
+    def test_a_planned_file_whose_rows_all_name_it_keeps_21_of_them_1639(self):
+        # The plan itself: 25 binaries whose rows name the file by its path, and the
+        # fixture's own. Stage one keeps the first 21 by name; stage two is every one.
+        for i in range(25):
+            (self.repo / f"tests/named_{i:02}.rs").write_text(
+                "use bsv_rs::transaction::broadcaster::sent;\n#[test] fn t() { sent(); }\n")
+            (self.repo / f"tests/rows/named_{i:02}.md").write_text(
+                f"| `named_{i:02}.rs` | 1 | default | `{self.FILE}` |\n")
+        planned = self.reached_by(0)
+        own = sorted([*(f"named_{i:02}" for i in range(25)), "unrelated_tests"])
+        self.assertEqual(planned["stage_one"][self.FILE], own[:21])
+        self.assertEqual(planned["stage_one_capped"],
+                         {self.FILE: {"reaching": 26, "stage_one": 21}})
+        self.assertEqual(planned["selection"][self.FILE], sorted([*own, "transaction_tests"]))
+        self.assertTrue(all(len(rows) <= nightly.PROBE_STAGE_ONE_ROWS_MOST
+                            for file, rows in planned["stage_one"].items()
+                            if file in planned["stage_one_capped"]))
+        self.assertIn(f"21 of them at most, every survivor on the whole set (#1639): "
+                      f"`{self.FILE}` 26 to 21.", self.diff.printed.getvalue())
+
+    def test_a_surface_holding_a_capped_file_is_charged_as_a_capped_stage_one_1639(self):
+        rest = nightly.PROBE_RECORDED_SECONDS["rest"]
+        self.assertEqual(nightly.probe_stage_one_seconds("beef", 8, 1, True),
+                         nightly.PROBE_LISTING_SECONDS + rest["baseline"] + 8 * rest["stage_one"]
+                         + 1 * (rest["timeout"] - rest["stage_one"]))
+        # A surface without a capped file is charged as before.
+        self.assertEqual(nightly.probe_stage_one_seconds("beef", 8, 1),
+                         nightly.probe_stage_one_seconds("beef", 8, 1, False))
+        files = {"beef": ["src/transaction/beef.rs"]}
+        plain = nightly.shard_matrix(files, "probe", None, {}, None, {"beef": 40})
+        capped = nightly.shard_matrix(files, "probe", None, {}, None, {"beef": 40},
+                                      probe_capped={"beef"})
+        self.assertLess(len(plain), len(capped))
+        bound = nightly.probe_stage_one_bound() / 60
+        self.assertTrue(all(row["estimated_minutes"] <= bound for row in capped), capped)
+
+    def test_the_measured_case_s_16_mutants_fit_the_stop_1639(self):
+        # #1639's 16 mutants, one file, one stage-one set: 2 shards of 8, each charged its
+        # stage one inside the bound.
+        matrix = nightly.shard_matrix({"rest": ["src/primitives/encoding.rs"]}, "probe", None,
+                                      {}, None, {"rest": 16},
+                                      probe_listing={"rest": nightly.uniform_slots(16, 1)},
+                                      probe_capped={"rest"})
+        self.assertEqual([(r["shard"], r["mutants"], r["estimated_minutes"]) for r in matrix],
+                         [("0/2", 8, 18), ("1/2", 8, 18)])
+        self.assertLessEqual(18 * 60, nightly.probe_stage_one_bound())
+
+
+class AStoppedPassKeepsItsVerdicts1639(unittest.TestCase):
+    """#1639: the tool writes `outcomes.json` after each mutant it finishes; a probe's pass the
+    stop reaches keeps those verdicts, the mutants without one stay NOT JUDGED, and the probe
+    stays red."""
+
+    def setUp(self):
+        self.shard = ProbeOfADiffShard705("test_705_the_package_keeps_the_tool_s_missed_txt")
+        self.shard.setUp()
+        self.addCleanup(self.shard.doCleanups)
+        self.w = self.shard.w
+        # Eight mutants of one file, one stage-one pass: a1 to a8.
+        self.w.PLAN = {f"a{i}": ("CaughtMutant", None, None) for i in range(1, 9)}
+        self.w.PLAN["a2"] = ("MissedMutant", "CaughtMutant", None)
+        self.w.PLAN["a4"] = ("MissedMutant", "MissedMutant", None)
+        self.w.mutants = {key: {"file": self.w.A, "name": f"{self.w.A}:{key[1]}:5: replace f with {key}",
+                                "span": {"start": {"line": int(key[1]), "column": 5}},
+                                "genre": "FnValue", "replacement": "1",
+                                "function": {"function_name": "f"}} for key in self.w.PLAN}
+        self.w.key = {m["name"]: k for k, m in self.w.mutants.items()}
+        Path(self.w.A).write_text("".join(f"fn f{i}() -> usize {{ 0 }}\n" for i in range(1, 9)))
+
+    def plan(self):
+        planned = self.shard.diff_plan()
+        planned["files"] = {"wire": [self.w.A]}
+        planned["stage_one"] = {self.w.A: ["t_a"]}
+        return planned
+
+    def report(self):
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        return self.shard.report(artifact)
+
+    def name(self, key):
+        return self.w.mutants[key]["name"]
+
+    def test_a_stopped_stage_one_pass_counts_what_it_wrote_and_the_rest_is_not_judged_1639(self):
+        status, calls, metadata = self.w.run_night(night_plan=self.plan(), deadline=50,
+                                                   bound_at=1, written=5)
+        self.assertEqual(status, nightly.INCOMPLETE_BY_TIME)
+        [stopped] = metadata["stages"]
+        self.assertEqual((stopped["stage"], stopped["stopped"], stopped["exit_code"]),
+                         (1, True, None))
+        self.assertEqual(metadata["not_judged"], sorted(self.name(k) for k in ("a6", "a7", "a8")))
+        status, summary, markdown = self.report()
+        self.assertEqual((status, summary["passed"]), (1, False))
+        # Five verdicts: a1, a3 and a5 caught; a2 and a4 survivors the stop left without
+        # their stage two, each named NOT CONFIRMED, never MISSED.
+        self.assertIn("Judged at stage one 5; missed (confirmed) 0; not confirmed 2; timeouts "
+                      "not re-run 0; not judged 3.", markdown)
+        self.assertIn("Caught 3, missed 0, timeout 0, unviable 0.", markdown)
+        self.assertEqual(summary["survivors"], [])
+        self.assertEqual([(r["why"], r["not_judged_count"]) for r in summary["unfinished"]],
+                         [(nightly.DEADLINE_WHY, 3)])
+        for key in ("a6", "a7", "a8"):
+            self.assertIn(f"  - `{self.name(key)}`", markdown)
+        # The stopped pass is no fault of its own: the errors are the stop's and what it left.
+        self.assertEqual(summary["errors"], [
+            "('wire', '0/1'): incomplete by time: the shard reached its 50-minute deadline in "
+            "stage 1 pass 0; a complete run needs more shards of wire (`derived_shards`)",
+            "wire: incomplete or inconsistent shards [(0, 1)]",
+            "wire 0/1: did not finish (it reached its deadline); 3 mutants of it named below "
+            "have no stage-one verdict",
+            "2 mutants SURVIVED STAGE ONE, NOT CONFIRMED"])
+
+    def test_a_stop_before_any_outcome_judges_none_and_is_red_1639(self):
+        status, _, metadata = self.w.run_night(night_plan=self.plan(), deadline=50, bound_at=1,
+                                               written=0)
+        self.assertEqual(status, nightly.INCOMPLETE_BY_TIME)
+        self.assertEqual(len(metadata["not_judged"]), 8)
+        status, summary, markdown = self.report()
+        self.assertEqual(status, 1)
+        self.assertIn("Judged at stage one 0;", markdown)
+        self.assertIn("not judged 8.", markdown)
+
+    def test_a_stopped_stage_two_pass_keeps_what_it_confirmed_1639(self):
+        # Stage two on a2 and a4 stopped after a2: a2 caught by the whole set, a4 not confirmed.
+        status, calls, metadata = self.w.run_night(night_plan=self.plan(), deadline=50,
+                                                   bound_at=2, written=1)
+        two = [s for s in metadata["stages"] if s["stage"] == 2]
+        self.assertEqual([s.get("stopped") for s in two], [True])
+        self.assertEqual(metadata["not_confirmed"], [self.name("a4")])
+        status, summary, markdown = self.report()
+        self.assertEqual(status, 1)
+        self.assertIn("Caught 7, missed 0, timeout 0, unviable 0.", markdown)
+        self.assertIn("not confirmed 1;", markdown)
+        self.assertEqual([k["stage"] for k in summary["stage_kills"]
+                          if k["mutant"] == self.name("a2")], ["two"])
+
+    def test_a_survivor_of_stage_one_the_whole_set_catches_is_caught_1639(self):
+        self.w.run_night(night_plan=self.plan())
+        status, summary, markdown = self.report()
+        result = nightly.collect(Path(self.w.temp.name) / "artifact", None, {},
+                                 floors_judged=False)
+        kills = {self.w.key[k["mutant"]]: k["stage"] for k in result["stage_kills"]}
+        self.assertEqual(kills["a2"], "two")
+        # The survivor the whole set also leaves alive is MISSED.
+        self.assertEqual([(self.w.key[r["mutant"]], r["stage"]) for r in result["survivors"]],
+                         [("a4", "two")])
+        self.assertEqual(status, 1)
+
+    def cut_stage_one(self, cut):
+        """A stage-one pass stopped with five outcomes written and its file left `cut`: no
+        verdict is read from it, by the shard or by the score, and its file is not kept."""
+        status, _, metadata = self.w.run_night(night_plan=self.plan(), deadline=50, bound_at=1,
+                                               written=5, cut=cut)
+        self.assertEqual(status, nightly.INCOMPLETE_BY_TIME)
+        [stopped] = metadata["stages"]
+        self.assertEqual((stopped["stopped"], stopped["caught_by"]), (True, {}))
+        self.assertEqual(metadata["not_judged"], sorted(self.name(f"a{i}") for i in range(1, 9)))
+        status, summary, markdown = self.report()
+        self.assertEqual((status, summary["passed"]), (1, False))
+        self.assertIn("Judged at stage one 0; missed (confirmed) 0; not confirmed 0; timeouts "
+                      "not re-run 0; not judged 8.", markdown)
+        self.assertIn("Caught 0, missed 0, timeout 0, unviable 0.", markdown)
+        self.assertEqual(summary["survivors"], [])
+        kept = Path(self.w.temp.name) / "artifact" / "run" / "stage" / "1" / "0"
+        self.assertTrue((kept / "lines.diff").exists())
+        self.assertFalse((kept / "outcomes.json").exists())
+
+    def test_a_file_the_stop_cut_in_its_writing_holds_no_verdict_1639(self):
+        self.cut_stage_one("torn")
+
+    def test_an_empty_file_at_the_stop_holds_no_verdict_1639(self):
+        self.cut_stage_one("empty")
+
+    def test_a_missing_file_at_the_stop_holds_no_verdict_1639(self):
+        self.cut_stage_one("missing")
+
+    def test_a_stage_two_file_the_stop_cut_confirms_nothing_1639(self):
+        # Stage two on a2 and a4, stopped after a2 with its file torn: neither is confirmed,
+        # neither caught nor missed by the whole set.
+        status, _, metadata = self.w.run_night(night_plan=self.plan(), deadline=50, bound_at=2,
+                                               written=1, cut="torn")
+        self.assertEqual(metadata["not_confirmed"], sorted([self.name("a2"), self.name("a4")]))
+        status, summary, markdown = self.report()
+        self.assertEqual(status, 1)
+        self.assertIn("Caught 6, missed 0, timeout 0, unviable 0.", markdown)
+        self.assertIn("missed (confirmed) 0; not confirmed 2;", markdown)
+        self.assertEqual(summary["survivors"], [])
+        self.assertEqual([k for k in summary["stage_kills"] if k["stage"] == "two"], [])
+
+    def test_a_file_of_another_shape_holds_no_verdict_1639(self):
+        # What a stopped pass's file must be to be read: one object, its `outcomes` a list,
+        # each entry the baseline's or a named mutant's with a summary. Anything else is no
+        # verdict and no crash, in the shard's reading and in the score's, and never an empty
+        # pass: the shard's reading is `Unread` and the score's an error naming pass and file.
+        out = Path(self.w.temp.name) / "stage" / "1" / "0"
+        out.mkdir(parents=True)
+        path = out / "outcomes.json"
+        good = {"scenario": {"Mutant": {"name": "m"}}, "summary": "CaughtMutant"}
+        stage = {"stage": 1, "index": 0, "mutants": ["m"], "exit_code": None, "stopped": True}
+        whole = {"cargo_mutants_version": "27.1.0", "outcomes": [good]}
+        path.write_text(json.dumps(whole))
+        self.assertEqual(nightly.pass_record(path, "a pass"), whole)
+        self.assertEqual(nightly.stage_entries(out, {"m"}, True), {"m": good})
+        self.assertEqual(nightly.stage_outcome(out.parents[2], stage, "x", [], True), {"m": good})
+        for text in ("", "null", "[]", "3", '{"outcomes": 3}', '{"outcomes": [3]}', '{}',
+                     json.dumps({"outcomes": [good, {"summary": "CaughtMutant"}]}),
+                     json.dumps({"outcomes": [good, {"scenario": {"Mutant": {}},
+                                                     "summary": "CaughtMutant"}]}),
+                     json.dumps({"outcomes": [good, {"scenario": {"Mutant": {"name": "n"}}}]}),
+                     json.dumps(whole)[:-9], "\xff"):
+            with self.subTest(text=text):
+                path.write_bytes(text.encode("latin-1"))
+                unread = nightly.pass_record(path, "a pass")
+                self.assertIsInstance(unread, nightly.Unread)
+                self.assertFalse(unread)
+                self.assertEqual((unread.where, unread.path), ("a pass", path))
+                for record in (stage, {**stage, "stopped": False, "exit_code": 0}):
+                    self.assertIsInstance(
+                        nightly.stage_entries(out, {"m"}, record["stopped"]), nightly.Unread)
+                    errors = []
+                    self.assertIsNone(
+                        nightly.stage_outcome(out.parents[2], record, "x", errors, True))
+                    self.assertEqual(errors, [
+                        "x: stage 1 pass 0: its outcomes.json does not read whole: the pass "
+                        "gives no verdict, and no mutant of it is read as judged"])
+
+    def test_a_kept_file_that_lost_entries_after_the_stop_is_red_never_a_guess_1639(self):
+        # The shard read five verdicts at the stop; the file the score is handed holds fewer
+        # (two entries gone), or is torn. The score counts no verdict it cannot read and
+        # calls none of the lost mutants caught or missed: the probe is red.
+        self.w.run_night(night_plan=self.plan(), deadline=50, bound_at=1, written=5)
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        kept = artifact / "run" / "stage" / "1" / "0" / "outcomes.json"
+        whole = json.loads(kept.read_text())
+        fewer = {**whole, "outcomes": whole["outcomes"][:-2]}
+        for text, judged in ((json.dumps(fewer), 3), (kept.read_text()[:200], 0)):
+            with self.subTest(judged=judged):
+                kept.write_text(text)
+                status, summary, markdown = self.shard.report(artifact)
+                self.assertEqual((status, summary["passed"]), (1, False))
+                self.assertIn(f"Judged at stage one {judged};", markdown)
+                self.assertIn("missed (confirmed) 0;", markdown)
+                if not judged:
+                    # The torn file gives no verdict: all eight are not judged, by name.
+                    self.assertIn("not judged 8.", markdown)
+                    self.assertEqual([len(r["not_judged"]) for r in summary["unfinished"]], [8])
+                self.assertEqual(summary["survivors"], [])
+                self.assertLessEqual(
+                    {k["mutant"] for k in summary["stage_kills"]},
+                    {self.name(k) for k in ("a1", "a3")} if judged else set())
+
+    def short_at_the_score(self, written, dropped):
+        """A stage-one pass its shard's stop reached with `written` outcomes in its file; the
+        file the score is handed reads whole and holds no entry for `dropped`. The score's
+        totals and its rows of unfinished shards."""
+        shutil.rmtree(Path(self.w.temp.name) / "run", ignore_errors=True)
+        shutil.rmtree(Path(self.w.temp.name) / "artifact", ignore_errors=True)
+        _, _, metadata = self.w.run_night(night_plan=self.plan(), deadline=50, bound_at=1,
+                                          written=written)
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        kept = artifact / "run" / "stage" / "1" / "0" / "outcomes.json"
+        whole = json.loads(kept.read_text())
+        gone = {self.name(key) for key in dropped}
+        nightly.write_json(kept, {**whole, "outcomes": [
+            e for e in whole["outcomes"]
+            if e["scenario"] == "Baseline" or e["scenario"]["Mutant"]["name"] not in gone]})
+        status, summary, markdown = self.shard.report(artifact)
+        self.assertEqual((status, summary["passed"]), (1, False))
+        return metadata, summary, markdown
+
+    def test_a_stopped_pass_s_kept_file_that_reads_whole_and_is_short_names_every_mutant_1639(self):
+        # The file reads whole, so no line says it does not; the list the pass was given is
+        # the authority, never the file's own length. Five of eight written and the two
+        # survivors' entries gone: three judged, and five not judged by name, the stop's
+        # three and the two that lost their entries.
+        metadata, summary, markdown = self.short_at_the_score(5, ("a2", "a4"))
+        self.assertEqual(metadata["not_judged"], sorted(self.name(k) for k in ("a6", "a7", "a8")))
+        self.assertEqual(summary["probe_totals"], {"stage_one": 3, "missed": 0, "not_confirmed": 0,
+                                                   "not_rerun": 0, "not_judged": 5})
+        self.assertEqual(summary["unfinished"], [{
+            "surface": "wire", "shard": "0/1", "mutants": 4,
+            "why": f"{nightly.DEADLINE_WHY}; and {nightly.NO_ENTRY_WHY}", "not_judged_count": 5,
+            "not_judged": sorted(self.name(k) for k in ("a2", "a4", "a6", "a7", "a8"))}])
+        self.assertIn("wire 0/1: did not finish (it reached its deadline; and a stage-one pass "
+                      "of it holds no entry for a mutant it was given: its outcomes.json is "
+                      "missing, does not read whole, or is short); 5 mutants of it named below "
+                      "have no stage-one verdict", summary["errors"])
+        self.assertEqual([e for e in summary["errors"] if "outcomes.json" in e
+                          and "did not finish" not in e], [])
+        # All eight written, the stop after the last: the shard's own list is empty. Five
+        # entries gone: five not judged by name, and no line says every mutant has its verdict.
+        metadata, summary, markdown = self.short_at_the_score(8, ("a1", "a3", "a5", "a7", "a8"))
+        self.assertEqual(metadata["not_judged"], [])
+        self.assertEqual(summary["probe_totals"], {"stage_one": 3, "missed": 0, "not_confirmed": 2,
+                                                   "not_rerun": 0, "not_judged": 5})
+        self.assertEqual(summary["unfinished"], [{
+            "surface": "wire", "shard": "0/1", "mutants": 4,
+            "why": f"{nightly.DEADLINE_WHY}; and {nightly.NO_ENTRY_WHY}", "not_judged_count": 5,
+            "not_judged": sorted(self.name(k) for k in ("a1", "a3", "a5", "a7", "a8"))}])
+        self.assertNotIn("every mutant of it has its stage-one verdict",
+                         markdown + " ".join(summary["errors"]))
+        for key in ("a1", "a3", "a5", "a7", "a8"):
+            self.assertIn(f"  - `{self.name(key)}`", markdown)
+        # The same eight written and none gone: nothing is added to the stop's own row.
+        metadata, summary, markdown = self.short_at_the_score(8, ())
+        self.assertEqual([(r["why"], r["not_judged_count"], r["not_judged"])
+                          for r in summary["unfinished"]], [(nightly.DEADLINE_WHY, 0, [])])
+        self.assertEqual(summary["probe_totals"]["stage_one"], 8)
+
+    def test_a_stop_inside_a_pass_s_baseline_leaves_no_file_and_no_verdict_1639(self):
+        # The tool writes a pass's first `outcomes.json` when its unmutated baseline ends, so
+        # a pass the stop reaches inside its baseline leaves no file. It is read as any pass
+        # whose file is missing: the shard says the pass and the file and fails, each mutant
+        # of the pass is named, and the score is red with every one counted.
+        every = sorted(self.name(f"a{i}") for i in range(1, 9))
+        for stage in (1, 2):
+            with self.subTest(stage=stage):
+                shutil.rmtree(Path(self.w.temp.name) / "run", ignore_errors=True)
+                shutil.rmtree(Path(self.w.temp.name) / "artifact", ignore_errors=True)
+                status, _, metadata = self.w.run_night(night_plan=self.plan(), deadline=50,
+                                                       bound_at=stage)
+                self.assertFalse((Path(self.w.temp.name) / "run" / "stage" / str(stage) / "0"
+                                  / "mutants.out" / "outcomes.json").exists())
+                self.assertNotIn(status, (0, 2, 3))
+                self.assertIn(f"::error::stage {stage} pass 0: its outcomes.json is missing",
+                              self.w.printed)
+                status, summary, markdown = self.report()
+                self.assertEqual((status, summary["passed"]), (1, False))
+                self.assertIn(f"('wire', '0/1'): stage {stage} pass 0: its outcomes.json is "
+                              "missing: the pass gives no verdict, and no mutant of it is read "
+                              "as judged", summary["errors"])
+                if stage == 1:
+                    self.assertEqual(metadata["not_judged"], every)
+                    self.assertEqual(summary["probe_totals"], {
+                        "stage_one": 0, "missed": 0, "not_confirmed": 0, "not_rerun": 0,
+                        "not_judged": 8})
+                    self.assertEqual([r["not_judged"] for r in summary["unfinished"]], [every])
+                else:
+                    survivors = sorted([self.name("a2"), self.name("a4")])
+                    self.assertEqual(metadata["not_confirmed"], survivors)
+                    self.assertEqual(summary["probe_totals"], {
+                        "stage_one": 8, "missed": 0, "not_confirmed": 2, "not_rerun": 0,
+                        "not_judged": 0})
+                    self.assertEqual([r["mutant"] for r in summary["not_confirmed"]], survivors)
+
+    def test_a_stopped_shard_s_kept_file_the_score_cannot_read_is_not_judged_by_name_1639(self):
+        # The record a stopped shard writes: incomplete by time, its own `not_judged` the
+        # three the stop left. It read five verdicts; the file the score is handed cannot be
+        # read, so all eight are not judged, each by name, the totals hold all eight, and
+        # both reasons are said: the deadline, and the pass that gave no verdict.
+        self.w.run_night(night_plan=self.plan(), deadline=50, bound_at=1, written=5)
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        kept = artifact / "run" / "stage" / "1" / "0" / "outcomes.json"
+        every = sorted(self.name(f"a{i}") for i in range(1, 9))
+        for kind, text in self.UNREADABLE.items():
+            with self.subTest(kind=kind):
+                kept.write_text("{}")
+                self.spoil(kept, text)
+                status, summary, markdown = self.shard.report(artifact)
+                self.assertEqual((status, summary["passed"]), (1, False))
+                self.assertIn("Judged at stage one 0; missed (confirmed) 0; not confirmed 0; "
+                              "timeouts not re-run 0; not judged 8.", markdown)
+                self.assertEqual(
+                    [(r["why"], r["not_judged"]) for r in summary["unfinished"]],
+                    [(f"{nightly.DEADLINE_WHY}; and {nightly.NO_ENTRY_WHY}", every)])
+                self.assertIn("('wire', '0/1'): stage 1 pass 0: its outcomes.json "
+                              + ("is missing" if text is None else "does not read whole")
+                              + ": the pass gives no verdict, and no mutant of it is read as "
+                              "judged", summary["errors"])
+
+    def unreadable_at_the_stop(self, stage):
+        """A probe's pass of `stage` its shard's deadline stopped, the file the stop left one
+        that cannot be read: the shard's job fails, the pass and the file are named in its
+        log, and each mutant of the pass is named (not judged, not confirmed)."""
+        for kind, text in self.UNREADABLE.items():
+            with self.subTest(kind=kind, stage=stage):
+                shutil.rmtree(Path(self.w.temp.name) / "run", ignore_errors=True)
+                status, _, metadata = self.w.run_night(
+                    night_plan=self.plan(), deadline=50, bound_at=stage, written=1,
+                    cut="missing" if text is None else ("text", text))
+                self.assertNotIn(status, (0, 2, 3))
+                self.assertIn(f"::error::stage {stage} pass 0: its outcomes.json "
+                              + ("is missing" if text is None else "does not read whole"),
+                              self.w.printed)
+                if stage == 1:
+                    self.assertEqual(status, nightly.INCOMPLETE_BY_TIME)
+                    self.assertEqual(metadata["not_judged"],
+                                     sorted(self.name(f"a{i}") for i in range(1, 9)))
+                else:
+                    self.assertEqual(metadata["not_confirmed"],
+                                     sorted([self.name("a2"), self.name("a4")]))
+                    self.assertNotIn(metadata["exit_code"], (0, 2, 3))
+
+    def test_a_probe_s_shard_fails_on_a_stopped_stage_one_file_it_cannot_read_1639(self):
+        self.unreadable_at_the_stop(1)
+
+    def test_a_probe_s_shard_fails_on_a_stopped_stage_two_file_it_cannot_read_1639(self):
+        self.unreadable_at_the_stop(2)
+
+    def test_a_failed_baseline_s_file_that_cannot_be_read_names_no_test_and_says_so_1639(self):
+        out = Path(self.w.temp.name) / "stage" / "2" / "0" / "mutants.out"
+        out.mkdir(parents=True)
+        for kind, text in self.UNREADABLE.items():
+            with self.subTest(kind=kind):
+                (out / "outcomes.json").write_text("{}")
+                self.spoil(out / "outcomes.json", text)
+                with patch("sys.stdout", new=io.StringIO()) as printed:
+                    self.assertEqual(nightly.baseline_failures(out),
+                                     {"tests": [], "binary": None})
+                self.assertEqual(
+                    printed.getvalue(), "stage 2 pass 0: its outcomes.json "
+                    + ("is missing" if text is None else "does not read whole")
+                    + ": no test its baseline failed is named\n")
+
+    def test_the_package_says_the_stopped_file_it_leaves_and_keeps_an_ended_one_1639(self):
+        # A stopped pass's file that cannot be read is left behind, the pass and the file
+        # said; an ended pass's is kept as it is, for the score to refuse by name.
+        self.w.run_night(night_plan=self.plan())
+        run = Path(self.w.temp.name) / "run"
+        source = run / "stage" / "1" / "0" / "mutants.out" / "outcomes.json"
+        record = json.loads((run / "run.json").read_text())
+        for stopped in (True, False):
+            for held in record["stages"]:
+                if held["stage"] == 1 and stopped:
+                    held.update(stopped=True, exit_code=None)
+                elif held["stage"] == 1:
+                    held.pop("stopped", None)
+            nightly.write_json(run / "run.json", record)
+            for kind, text in self.UNREADABLE.items():
+                if text is None:
+                    continue  # no file: nothing to keep and nothing to leave
+                with self.subTest(kind=kind, stopped=stopped):
+                    artifact = Path(self.w.temp.name) / f"artifact-{stopped}-{len(text)}"
+                    source.write_text(text)
+                    with patch("sys.stdout", new=io.StringIO()) as printed:
+                        nightly.package(argparse.Namespace(run=run, output=artifact))
+                    kept = artifact / "run" / "stage" / "1" / "0" / "outcomes.json"
+                    self.assertEqual(kept.exists(), not stopped)
+                    self.assertEqual(
+                        printed.getvalue(),
+                        "stage 1 pass 0: its outcomes.json does not read whole: the stop cut "
+                        "it, and it is not kept\n" if stopped else "")
+
+    def test_a_night_s_score_is_red_on_a_stage_file_it_cannot_read_and_judges_no_floor_1639(self):
+        # A night with no probe: a pass that ended and whose kept file cannot be read is no
+        # pass that judged nothing. No survivor is called missed on complete evidence: the
+        # score is red, the pass and the file named, and no floor of the surface is judged.
+        night = {"mode": "incremental", "files": {"wire": [self.w.A]},
+                 "surface_tests": {"wire": self.w.WHOLE}, "stage_one": {self.w.A: ["t_a"]}}
+        self.w.run_night(night_plan=night)
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        read = nightly.collect(artifact, None, {}, planned={("wire", "0/1")})
+        self.assertEqual((read["complete"], read["errors"]), (True, []))
+        for stage in (1, 2):
+            kept = artifact / "run" / "stage" / str(stage) / "0" / "outcomes.json"
+            whole = kept.read_text()
+            for kind, text in self.UNREADABLE.items():
+                with self.subTest(kind=kind, stage=stage):
+                    kept.write_text(whole)
+                    self.spoil(kept, text)
+                    result = nightly.collect(artifact, None, {}, planned={("wire", "0/1")})
+                    self.assertEqual((result["complete"], result["passed"]), (False, False))
+                    self.assertEqual(
+                        [e for e in result["errors"] if "outcomes.json" in e],
+                        [f"('wire', '0/1'): stage {stage} pass 0: its outcomes.json "
+                         + ("is missing" if text is None else "does not read whole")
+                         + ": the pass gives no verdict, and no mutant of it is read as judged"])
+                    self.assertEqual([(row["passed"], row["scope_complete"])
+                                      for row in result["files"]], [(None, False)])
+            kept.write_text(whole)
+
+    def test_a_stopped_pass_is_read_only_in_a_probe_s_record_1639(self):
+        errors = []
+        stage = {"stage": 1, "index": 0, "mutants": ["m"], "exit_code": None, "stopped": True}
+        self.assertIsNone(nightly.stage_outcome(Path(self.w.temp.name), stage, "x", errors))
+        self.assertEqual(errors, ["x: stage 1 pass 0: a stopped pass in a record that is no "
+                                  "probe's",
+                                  "x: stage 1 pass 0: its outcomes.json is missing: the pass "
+                                  "gives no verdict, and no mutant of it is read as judged"])
+
+    # What a pass's file may be and give no verdict: `null`, a text that does not parse, an
+    # empty file, no file, a list, and an object whose `outcomes` is no list.
+    UNREADABLE = {"null": "null", "no parse": '{"outcomes": [', "empty": "", "missing": None,
+                  "a list": "[]", "outcomes null": '{"outcomes": null}'}
+
+    def spoil(self, path, text):
+        if text is None:
+            path.unlink()
+        else:
+            path.write_text(text)
+
+    def unreadable_at_the_score(self, stage, stopped):
+        """A night that ran whole and is packaged, then its pass of `stage` left with a file
+        that cannot be read (`stopped`: its record a stopped pass's): the score reads no
+        verdict from it, names the pass and the file, and is red; no mutant of the pass is
+        caught or missed by it."""
+        self.w.run_night(night_plan=self.plan())
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        kept = artifact / "run" / "stage" / str(stage) / "0" / "outcomes.json"
+        whole = kept.read_text()
+        if stopped:
+            record = json.loads((artifact / "run" / "run.json").read_text())
+            for held in record["stages"]:
+                if held["stage"] == stage:
+                    held.update(stopped=True, exit_code=None)
+            nightly.write_json(artifact / "run" / "run.json", record)
+        every = sorted(self.name(f"a{i}") for i in range(1, 9))
+        for kind, text in self.UNREADABLE.items():
+            with self.subTest(kind=kind, stage=stage, stopped=stopped):
+                kept.write_text(whole)
+                self.spoil(kept, text)
+                status, summary, markdown = self.shard.report(artifact)
+                self.assertEqual((status, summary["passed"], summary["complete"]),
+                                 (1, False, False))
+                named = [e for e in summary["errors"]
+                         if f"stage {stage} pass 0" in e and "outcomes.json" in e]
+                self.assertEqual(len(named), 1, summary["errors"])
+                self.assertEqual(summary["survivors"], [])
+                self.assertIn("missed (confirmed) 0;", markdown)
+                if stage == 1:
+                    self.assertEqual(summary["stage_kills"], [])
+                    self.assertIn("Judged at stage one 0; missed (confirmed) 0; not confirmed "
+                                  "0; timeouts not re-run 0; not judged 8.", markdown)
+                    self.assertEqual([r["not_judged"] for r in summary["unfinished"]], [every])
+                    for name in every:
+                        self.assertIn(f"  - `{name}`", markdown)
+                else:
+                    self.assertEqual([k for k in summary["stage_kills"] if k["stage"] == "two"],
+                                     [])
+                    self.assertIn("Judged at stage one 8; missed (confirmed) 0; not confirmed "
+                                  "2; timeouts not re-run 0; not judged 0.", markdown)
+                    self.assertIn("2 mutants SURVIVED STAGE ONE, NOT CONFIRMED",
+                                  summary["errors"])
+
+    def test_a_stage_one_pass_that_ended_with_an_unreadable_file_is_not_judged_and_red_1639(self):
+        self.unreadable_at_the_score(1, False)
+
+    def test_a_stopped_stage_one_pass_with_an_unreadable_file_is_not_judged_and_red_1639(self):
+        self.unreadable_at_the_score(1, True)
+
+    def test_a_stage_two_pass_that_ended_with_an_unreadable_file_confirms_nothing_1639(self):
+        self.unreadable_at_the_score(2, False)
+
+    def test_a_stopped_stage_two_pass_with_an_unreadable_file_confirms_nothing_1639(self):
+        self.unreadable_at_the_score(2, True)
+
+    def test_the_page_names_the_state_an_unreadable_file_leaves_in_each_stage_1639(self):
+        # The page's sentence and the scoreboard's labels are one: not judged in stage one,
+        # not confirmed in stage two (the two tests above hold the score to the same labels).
+        page = " ".join((Path(__file__).resolve().parents[2] / "docs" / "NIGHTLY.md").read_text().split())
+        self.assertIn("every mutant of that pass stays as it stood before the pass (`NOT "
+                      "JUDGED` in stage one, `SURVIVED STAGE ONE, NOT CONFIRMED` in stage two)",
+                      page)
+        self.assertNotIn("every mutant of that pass stays `NOT JUDGED`", page)
+
+    def unreadable_in_the_shard(self, stage, probe):
+        """The shard's own reading of a pass of `stage` that ended (its exit code the tool's)
+        and left a file that cannot be read: the shard fails, and a probe's names each mutant
+        of the pass; no pass is read as one that judged nothing."""
+        for kind, text in self.UNREADABLE.items():
+            with self.subTest(kind=kind, stage=stage, probe=probe):
+                shutil.rmtree(Path(self.w.temp.name) / "run", ignore_errors=True)
+
+                def spoiled(ran, code, text=text):
+                    if ran == stage:
+                        self.spoil(Path(self.w.temp.name) / "run" / "stage" / str(stage) / "0"
+                                   / "mutants.out" / "outcomes.json", text)
+                    return code
+                planned = self.plan() if probe else {
+                    "mode": "incremental", "files": {"wire": [self.w.A]},
+                    "surface_tests": {"wire": self.w.WHOLE}, "stage_one": {self.w.A: ["t_a"]}}
+                status, _, metadata = self.w.run_night(night_plan=planned, exit_of=spoiled)
+                # Every cell fails the shard: the run step lets 0, 2 and 3 alone pass.
+                self.assertNotIn(status, (0, 2, 3))
+                self.assertIn(f"::error::stage {stage} pass 0: its outcomes.json "
+                              + ("is missing" if text is None else "does not read whole"),
+                              self.w.printed)
+                if not probe:
+                    self.assertNotIn(metadata.get("exit_code"), (0, 2, 3))
+                if probe and stage == 1:
+                    self.assertEqual(metadata["not_judged"],
+                                     sorted(self.name(f"a{i}") for i in range(1, 9)))
+                    self.assertEqual([s["stage"] for s in metadata["stages"]], [1])
+                elif probe:
+                    self.assertEqual(metadata["not_confirmed"],
+                                     sorted([self.name("a2"), self.name("a4")]))
+                else:
+                    self.assertEqual([s["stage"] for s in metadata["stages"]],
+                                     list(range(1, stage + 1)))
+
+    def test_a_pass_that_ended_with_no_entry_for_a_mutant_of_its_own_fails_the_shard_1639(self):
+        # The pass ended on the tool's own code and its file reads whole, with no entry for
+        # one mutant it was given (a8 in stage one, a4 in stage two), or for none of them. It
+        # is no clean pass: the shard ends on a code the run step does not let pass, in a
+        # probe and in a night, its log names each mutant, and a probe's record and score
+        # name and count each (not judged, not confirmed). The file read whole, so no line
+        # says it did not.
+        every = [f"a{i}" for i in range(1, 9)]
+        for stage, probe, lacks in ((1, True, "one"), (1, True, "all"), (1, False, "one"),
+                                    (1, False, "all"), (2, True, "one"), (2, True, "all"),
+                                    (2, False, "one"), (2, False, "all")):
+            with self.subTest(stage=stage, probe=probe, lacks=lacks):
+                shutil.rmtree(Path(self.w.temp.name) / "run", ignore_errors=True)
+                shutil.rmtree(Path(self.w.temp.name) / "artifact", ignore_errors=True)
+                given = every if stage == 1 else ["a2", "a4"]
+                lost = given[-1:] if lacks == "one" else given
+                names = sorted(self.name(k) for k in lost)
+
+                def short(ran, code, stage=stage, given=given, lost=lost):
+                    if ran == stage:
+                        nightly.write_json(
+                            Path(self.w.temp.name) / "run" / "stage" / str(stage) / "0"
+                            / "mutants.out" / "outcomes.json", self.w.outcomes(
+                                [(k, self.w.PLAN[k][stage - 1]) for k in given if k not in lost]))
+                    return code
+                planned = self.plan() if probe else {
+                    "mode": "incremental", "files": {"wire": [self.w.A]},
+                    "surface_tests": {"wire": self.w.WHOLE}, "stage_one": {self.w.A: ["t_a"]}}
+                status, _, metadata = self.w.run_night(night_plan=planned, exit_of=short)
+                self.assertNotIn(status, (0, 2, 3))
+                self.assertNotIn("its outcomes.json", self.w.printed)
+                self.assertIn(f"::error::stage {stage} pass 0 ended with no entry for "
+                              f"{len(lost)} of the {len(given)} mutants it was given, and each "
+                              f"has no verdict: {'; '.join(names)}\n", self.w.printed)
+                if not probe or stage == 2:
+                    self.assertNotIn(metadata["exit_code"], (0, 2, 3))
+                if not probe:
+                    self.assertEqual([s["stage"] for s in metadata["stages"]],
+                                     list(range(1, stage + 1)))
+                    continue
+                status, summary, markdown = self.report()
+                self.assertEqual((status, summary["passed"]), (1, False))
+                if stage == 1:
+                    self.assertEqual(metadata["not_judged"], names)
+                    self.assertEqual(
+                        [(r["why"], r["not_judged_count"], r["not_judged"])
+                         for r in summary["unfinished"]],
+                        [(nightly.NO_ENTRY_WHY, len(names), names)])
+                    self.assertEqual((summary["probe_totals"]["stage_one"],
+                                      summary["probe_totals"]["not_judged"]),
+                                     (8 - len(names), len(names)))
+                else:
+                    self.assertEqual(metadata["not_confirmed"], names)
+                    self.assertEqual([r["mutant"] for r in summary["not_confirmed"]], names)
+                    self.assertEqual(summary["probe_totals"], {
+                        "stage_one": 8, "missed": 0, "not_confirmed": len(names),
+                        "not_rerun": 0, "not_judged": 0})
+                    self.assertIn(f"{len(names)} mutant{'s' if len(names) > 1 else ''} SURVIVED "
+                                  "STAGE ONE, NOT CONFIRMED", summary["errors"])
+                for name in names:
+                    self.assertIn(f"`{name}`", markdown)
+
+    def test_the_mutants_without_an_entry_are_the_planned_list_less_the_entries_1639(self):
+        # One function says which mutants a pass left without a verdict: an unread file, an
+        # empty one and a short one are one path, and the planned list decides.
+        unread = nightly.Unread("a pass", Path("outcomes.json"))
+        self.assertEqual(nightly.without_entry(["b", "a", "c"], unread), ["a", "b", "c"])
+        self.assertEqual(nightly.without_entry(["b", "a", "c"], None), ["a", "b", "c"])
+        self.assertEqual(nightly.without_entry(["b", "a", "c"], {}), ["a", "b", "c"])
+        self.assertEqual(nightly.without_entry(["b", "a", "c"], {"a": {}, "x": {}}), ["b", "c"])
+        self.assertEqual(nightly.without_entry(["b", "a"], {"a", "b", "x"}), [])
+        self.assertEqual(nightly.without_entry([], {"a": {}}), [])
+
+    def test_a_probe_s_shard_fails_on_a_stage_one_file_it_cannot_read_1639(self):
+        self.unreadable_in_the_shard(1, True)
+
+    def test_a_probe_s_shard_fails_on_a_stage_two_file_it_cannot_read_1639(self):
+        self.unreadable_in_the_shard(2, True)
+
+    def test_a_night_s_shard_fails_on_a_stage_one_file_it_cannot_read_1639(self):
+        self.unreadable_in_the_shard(1, False)
+
+    def test_a_night_s_shard_fails_on_a_stage_two_file_it_cannot_read_1639(self):
+        self.unreadable_in_the_shard(2, False)
+
+
 class ProbeReplayOfThreeRuns1183(unittest.TestCase):
     """#1183: the three probes of 2026-12-09 lost most of their shards at the job's hour, in
     their confirmations: stage one had run in every shard. Their recorded seconds, replayed
@@ -7409,6 +8267,197 @@ class AProbesOwnRulesHeld(unittest.TestCase):
         self.assertEqual((status, summary["errors"]),
                          (1, ["3 mutants NOT JUDGED: left out by the bound"]))
         self.assertIn("-f probe_shards=wire-2-3`", markdown)
+
+
+class OneReaderOfAPassSRecord1639(unittest.TestCase):
+    """#1639: one function of the script reads a pass's record file (`pass_record`), and it
+    answers the whole content or `Unread`, which carries the pass and the file. The script's
+    own source is held to it: every other function that reads a file's content or parses JSON
+    is a row of READERS, with what it reads and how many such calls it holds."""
+
+    SOURCE = Path(nightly.__file__)
+    CALLS = ("loads", "load", "read_text", "read_bytes", "open")
+    # Each other function of the script that reads a file or parses JSON: how many such calls
+    # it holds, and what they read, none of it a pass's record file.
+    READERS = {
+        "test_skips": (1, "a module's source, for its child modules"),
+        "load_floors": (2, "the floors' file"),
+        "own_items": (1, "a source file, for its own items"),
+        "pin": (1, "the step's output file, written"),
+        "run": (6, "the plan, the shard's own `run.json`, its `candidates.json`"),
+        "run_shard": (7, "the plan, its diff's bytes, the tool's listing"),
+        "drop_twins": (1, "the tool's listing, from its standard output"),
+        "line_diff": (1, "a source file, for a mutant's line"),
+        "test_timeout": (1, "the tool's `debug.log`"),
+        "log_names": (1, "the tool's log of a mutant"),
+        "lines_diff": (1, "a source file, for the mutants' lines"),
+        "caught_by": (1, "the tool's log of a mutant"),
+        "baseline_failures": (1, "the tool's log of the baseline"),
+        "package": (2, "the shard's `run.json`"),
+        "collect": (4, "a shard's `run.json` and `candidates.json`"),
+        "recorded_shard_minutes": (2, "a measurement of shards in the tree"),
+        "is_test_only": (1, "a source file"),
+        "tested_by": (1, "a source file"),
+        "folder_rows": (1, "a rows file's first line"),
+        "mutants_exclusions": (1, "the assembled exclusions"),
+        "reach": (1, "the test sources"),
+        "measured_sources": (4, "the measurements of shards in the tree"),
+        "timing": (6, "the jobs' file, a shard's `run.json` and `candidates.json`"),
+        "probe_measures": (2, "a probe's measure in the tree"),
+        "probe_entries": (1, "the tool's listing, from its standard output"),
+        "probe_diff_step": (2, "the step's output and summary files, written"),
+        "plan": (3, "the base's record; the step's output file, written"),
+        "newest_record": (1, "a record's file from the host's answer"),
+        "latest_record": (1, "the host's answer"),
+        "lockfile_digest": (1, "the lockfile's bytes"),
+        "report": (7, "the plan, a shard's `run.json`, the base's record; the summary, written"),
+        "unfinished_shards": (2, "a shard's `run.json`"),
+        "join": (2, "the scores it joins"),
+    }
+
+    def readers(self, source):
+        """Each top-level function of `source` (`<module>` for a line outside one) with its
+        count of calls that read a file's content or parse JSON, nested functions with it."""
+        found = Counter()
+        for node in ast.parse(source).body:
+            for call in ast.walk(node):
+                if not isinstance(call, ast.Call):
+                    continue
+                name = (call.func.attr if isinstance(call.func, ast.Attribute)
+                        else call.func.id if isinstance(call.func, ast.Name) else None)
+                if name in self.CALLS:
+                    found[getattr(node, "name", "<module>")] += 1
+        return dict(found)
+
+    def test_no_function_reads_a_file_but_the_one_reader_and_the_listed_ones_1639(self):
+        found = self.readers(self.SOURCE.read_text())
+        self.assertEqual(found.pop("pass_record"), 2)  # the file's text, and its JSON
+        self.assertEqual(found, {name: count for name, (count, _) in self.READERS.items()})
+        self.assertEqual(len(self.READERS), 33)
+        self.assertTrue(all(why for _, why in self.READERS.values()))
+
+    def test_a_reader_that_passes_by_the_one_function_is_found_1639(self):
+        source = self.SOURCE.read_text()
+        listed = {**{name: count for name, (count, _) in self.READERS.items()}, "pass_record": 2}
+        # A new function that parses a pass's file itself.
+        self.assertEqual(
+            self.readers(source + "\n\ndef bypass(path):\n"
+                         "    return json.loads(Path(path).read_text())\n"),
+            {**listed, "bypass": 2})
+        # A raw read added inside a listed function, in a function nested in it.
+        planted = source.replace(
+            "    def took(entry):\n",
+            "    def raw(path):\n        return json.load(open(path))\n    def took(entry):\n", 1)
+        self.assertEqual(self.readers(planted), {**listed, "timing": 8})
+
+    KINDS = AStoppedPassKeepsItsVerdicts1639.UNREADABLE
+
+    def spoil(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+        if text is None:
+            path.unlink()
+        else:
+            path.write_text(text)
+
+    def test_the_one_reader_answers_unread_with_the_pass_and_the_file_1639(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "outcomes.json"
+            for kind, text in self.KINDS.items():
+                with self.subTest(kind=kind):
+                    self.spoil(path, text)
+                    unread = nightly.pass_record(path, "stage 1 pass 0")
+                    self.assertIsInstance(unread, nightly.Unread)
+                    self.assertFalse(unread)
+                    self.assertEqual((unread.where, unread.path, unread.missing),
+                                     ("stage 1 pass 0", path, text is None))
+                    self.assertEqual(
+                        str(unread), "stage 1 pass 0: its outcomes.json "
+                        + ("is missing" if text is None else "does not read whole")
+                        + ": the pass gives no verdict, and no mutant of it is read as judged")
+            # The tool's lists of names are a pass's record too: their lines, or `Unread`.
+            for name in nightly.PASS_LISTS:
+                (Path(scratch) / name).write_text("a\nb\n")
+                self.assertEqual(nightly.pass_record(Path(scratch) / name, "p"), ["a", "b"])
+                (Path(scratch) / name).unlink()
+                gone = nightly.pass_record(Path(scratch) / name, "p")
+                self.assertEqual((type(gone), gone.missing, gone.file_words()),
+                                 (nightly.Unread, True, f"its {name} is missing"))
+            (Path(scratch) / "missed.txt").write_bytes(b"\xff")
+            self.assertIsInstance(nightly.pass_record(Path(scratch) / "missed.txt", "p"),
+                                  nightly.Unread)
+            with self.assertRaises(ValueError):
+                nightly.pass_record(Path(scratch) / "mutants.json", "p")
+
+    def test_a_re_run_s_cost_from_a_file_it_cannot_read_is_the_recorded_worst_and_said_1639(self):
+        entry = {"phase_results": [{"phase": "Build", "duration": 10}]}
+        with tempfile.TemporaryDirectory() as scratch:
+            for folder, where in (("stage/1/3/mutants.out", "stage 1 pass 3"),
+                                  ("stage/2/0/mutants.out", "stage 2 pass 0")):
+                out = Path(scratch) / folder
+                for kind, text in self.KINDS.items():
+                    with self.subTest(kind=kind, where=where):
+                        self.spoil(out / "outcomes.json", text)
+                        with patch("sys.stdout", new=io.StringIO()) as printed:
+                            self.assertIsNone(nightly.measured_rerun_seconds(out, entry, "beef"))
+                        self.assertEqual(
+                            printed.getvalue(), f"{where}: its outcomes.json "
+                            + ("is missing" if text is None else "does not read whole")
+                            + ": no baseline of it is read, and a lone re-run of its timeout "
+                            "is costed by the recorded worst\n")
+                        # The fallback the line states: the caller's bound is the recorded one.
+                        self.assertTrue(nightly.rerun_fits(
+                            nightly.probe_rerun_seconds("beef"), "beef", None))
+
+    def timed(self, root, text, stopped, folder="stage/1/0", listed=True):
+        """`timing` on one shard whose pass at `folder` holds `text` (None: no file)."""
+        where = root / "art" / "mutants-beef-0-1" / "run"
+        stage, index = (int(folder.split("/")[1]), int(folder.split("/")[2])) \
+            if folder.startswith("stage") else (None, int(folder.split("/")[1]))
+        record = {"surface": "beef", "shard": "0/1", "confirmation": 2}
+        if listed and stage is not None:
+            record["stages"] = [{"stage": stage, "index": index,
+                                 **({"stopped": True, "exit_code": None} if stopped else {})}]
+        elif listed:
+            record["reruns"] = [{"index": index}]
+        nightly.write_json(where / "run.json", record)
+        nightly.write_json(where / "candidates.json", [{"name": "m0"}])
+        self.spoil(where / folder / "outcomes.json", text)
+        nightly.write_json(root / "jobs.json", {"jobs": [
+            {"name": "Mutants (beef, 0/1)", "conclusion": "cancelled" if stopped else "success",
+             "startedAt": "2026-12-02T01:00:00Z", "completedAt": "2026-12-02T02:00:00Z"}]})
+        with patch("sys.stdout", new=io.StringIO()) as printed:
+            nightly.timing(argparse.Namespace(artifacts=root / "art", jobs=root / "jobs.json",
+                                              run_id="1", commit="c" * 40,
+                                              output=root / "timing.json"))
+        return printed.getvalue(), json.loads((root / "timing.json").read_text())["shards"]
+
+    def test_timing_refuses_an_ended_pass_s_file_it_cannot_read_by_name_1639(self):
+        for folder, where in (("stage/1/0", "stage 1 pass 0"), ("stage/2/0", "stage 2 pass 0"),
+                              ("rerun/0", "re-run 0")):
+            for kind, text in self.KINDS.items():
+                with self.subTest(kind=kind, where=where), \
+                        tempfile.TemporaryDirectory() as scratch:
+                    with self.assertRaises(SystemExit) as refused:
+                        self.timed(Path(scratch), text, False, folder)
+                    self.assertEqual(
+                        str(refused.exception), f"beef 0/1: {where}: its outcomes.json "
+                        + ("is missing" if text is None else "does not read whole")
+                        + ": its minutes cannot be read, and no timing is written")
+                    self.assertFalse((Path(scratch) / "timing.json").exists())
+
+    def test_timing_says_a_stopped_pass_s_file_it_cannot_read_and_reads_no_minutes_1639(self):
+        for stage in (1, 2):
+            for kind, text in self.KINDS.items():
+                with self.subTest(kind=kind, stage=stage), \
+                        tempfile.TemporaryDirectory() as scratch:
+                    printed, [row] = self.timed(Path(scratch), text, True, f"stage/{stage}/0")
+                    self.assertEqual(
+                        printed, f"beef 0/1: stage {stage} pass 0: its outcomes.json "
+                        + ("is missing" if text is None else "does not read whole")
+                        + ": a pass its shard's stop reached, its minutes are not read\n")
+                    self.assertEqual((row["ended"], row["stage_one_mutants"],
+                                      row["stage_one_minutes"]), ("cancelled", 0, 0.0))
 
 
 if __name__ == "__main__":
