@@ -456,6 +456,13 @@ code that feature gates is narrowed to no target; an engine behind its flag is
 recorded on these rows by the run of the next section, and judged on them at
 the switch of the default.
 
+`numbers/{add,mul,sqr,divrem}/{oracle,engine}/{32,64,128,256,512}` (#514) are
+the number rows between the small rows' 16 bytes and 1 KiB: the sum, the
+product, the square of two equal operands and the quotient of `2n` by `n`
+bytes at 32, 64, 128, 256 and 512 bytes, the sizes most numbers a wallet or a
+script meets ([benches/README.md](../benches/README.md), "The number rows").
+They are read and judged as the rows above.
+
 ## The large sizes of an engine behind its flag
 
 The counts read a number engine on the rows above: `numbers` and `numbers_mib`,

@@ -101,7 +101,8 @@ fn a_matching_entry_passes_and_a_skipped_bench_is_named_not_passed() {
 const HOSTED_SKIP: &str = "numbers_large";
 
 /// The rows `numbers` gained after its opening rows (#514), as `NUMBER_BENCHES_HELD` names
-/// them: the product, the square and the quotient at 4 KiB, 64 KiB and 1 MiB.
+/// them: the product, the square and the quotient at 4 KiB, 64 KiB and 1 MiB, and the sum,
+/// the product, the square and the quotient at 32 to 512 bytes.
 const COUNT_ROWS: &str = "numbers at the counts' sizes";
 
 /// Every entry holds the rows the entry that sorts ahead holds, less the rows of
@@ -304,7 +305,7 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
             "{key}: {stdout}"
         );
         // An entry that holds `numbers` without the rows it gained later names them.
-        let named = "NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}: recorded before the rows";
+        let named = "NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576} and numbers/{add,mul,sqr,divrem}/{oracle,engine}/{32,64,128,256,512}: recorded before the rows";
         assert_eq!(
             stdout.contains(named),
             pinned.contains(&"numbers") && !pinned.contains(&COUNT_ROWS),
@@ -323,6 +324,13 @@ fn number_rows(bench: &str) -> Vec<String> {
         for op in ["mul", "sqr", "divrem"] {
             for side in ["oracle", "engine"] {
                 for n in [4096, 65_536, MIB] {
+                    ids.push(format!("numbers/{op}/{side}/{n}"));
+                }
+            }
+        }
+        for op in ["add", "mul", "sqr", "divrem"] {
+            for side in ["oracle", "engine"] {
+                for n in [32, 64, 128, 256, 512] {
                     ids.push(format!("numbers/{op}/{side}/{n}"));
                 }
             }
@@ -498,7 +506,7 @@ fn an_entry_recorded_before_the_rows_of_the_counts_stands_beside_a_whole_one_514
     let platforms = json!({ key_of(&before): before.clone(), key_of(&whole): whole.clone() });
     same_rows(platforms.as_object().unwrap()).unwrap();
     // Each passes against the file whole; the older one is named, the whole one is not.
-    let named = "NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}: recorded before the rows";
+    let named = "NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576} and numbers/{add,mul,sqr,divrem}/{oracle,engine}/{32,64,128,256,512}: recorded before the rows";
     for (run, says) in [(&before, true), (&whole, false)] {
         let out = compare("count-rows", run, platforms.clone());
         let stdout = String::from_utf8(out.stdout).unwrap();

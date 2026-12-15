@@ -1,8 +1,10 @@
 //! The number rows of #514, small and medium sizes: what one script number operation costs from
 //! its operands' bytes to its result's (`ScriptNum` and `BigNumber`), a loop of opcodes through
-//! `Spend`, and the large operations
+//! `Spend`, and the larger operations
 //! side by side through `num-bigint` called directly (`oracle`) and through `BigNumber`
 //! (`engine`), so one run holds both. A measurement: no row claims a speed (docs/SPEED-LOOP.md).
+//! The sum, the product, the square and the quotient are read at 32 to 512 bytes, the sizes
+//! most numbers a wallet or a script meets, between the small rows and 1 KiB.
 //! The product, the square and the quotient are also read at 4 KiB and 64 KiB, two of the three
 //! sizes the hosted counts judge a number engine on; the third, 1 MiB, is the same three groups'
 //! rows in `numbers_mib.rs`, a target of its own (benches/README.md, "The number rows").
@@ -31,6 +33,9 @@ const SMALL: [usize; 4] = [4, 8, 9, 16];
 const LOOP: [usize; 2] = [8, 9];
 /// How many times the loop runs its opcode.
 const LOOP_STEPS: usize = 1_000;
+/// The short sizes of the oracle and engine pairs, between the small rows' 16 bytes and
+/// 1 KiB: 32, 64, 128, 256 and 512 bytes.
+const SHORT: [usize; 5] = [32, 64, 128, 256, 512];
 /// The medium sizes of the oracle and engine pairs: 1 KiB, 16 KiB, 256 KiB.
 const MEDIUM: [usize; 3] = [1024, 16_384, 262_144];
 /// The sizes the hosted counts read beside them: 4 KiB and 64 KiB, one each side of a
@@ -38,9 +43,10 @@ const MEDIUM: [usize; 3] = [1024, 16_384, 262_144];
 /// (docs/a8/design-514-large-form.md, section 3.6). The rows at 1 MiB are `numbers_mib.rs`'s.
 const COUNTED: [usize; 2] = [4096, 65_536];
 
-/// The sizes of the product's and the quotient's rows, ascending: [`MEDIUM`] and [`COUNTED`].
+/// The sizes of the product's and the quotient's rows, ascending: [`SHORT`], [`MEDIUM`] and
+/// [`COUNTED`].
 fn pair_sizes() -> Vec<usize> {
-    let mut sizes = [&MEDIUM[..], &COUNTED[..]].concat();
+    let mut sizes = [&SHORT[..], &MEDIUM[..], &COUNTED[..]].concat();
     sizes.sort_unstable();
     sizes
 }
@@ -132,9 +138,26 @@ fn spend(lock: &LockingScript, unlock: &UnlockingScript, memory_limit: Option<us
     })
 }
 
+/// `a + b`, `n` by `n` bytes at the short sizes, through `num-bigint` and through `BigNumber`.
+fn sums(c: &mut Criterion) {
+    let mut group = flat(c, "numbers/add");
+    for n in SHORT {
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
+        group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            bench.iter(|| black_box(black_box(&a) + black_box(&b)));
+        });
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
+        group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            bench.iter(|| black_box(black_box(&a).add(black_box(&b))));
+        });
+    }
+    group.finish();
+}
+
 /// `a * b`, `n` by `n` bytes; `a * a` of two equal operands held apart, as `OP_DUP OP_MUL`
-/// leaves them; the quotient of `2n` by `n` bytes; the truncated remainder (the `OP_MOD` rule)
-/// of `2n` by 16 KiB: each through `num-bigint` and through `BigNumber`.
+/// leaves them, at the short sizes and the counted ones; the quotient of `2n` by `n` bytes;
+/// the truncated remainder (the `OP_MOD` rule) of `2n` by 16 KiB: each through `num-bigint`
+/// and through `BigNumber`.
 fn pairs(c: &mut Criterion) {
     let mut group = flat(c, "numbers/mul");
     for n in pair_sizes() {
@@ -150,7 +173,7 @@ fn pairs(c: &mut Criterion) {
     group.finish();
 
     let mut group = flat(c, "numbers/sqr");
-    for n in COUNTED {
+    for n in SHORT.into_iter().chain(COUNTED) {
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
             bench.iter(|| black_box(black_box(&a) * black_box(&b)));
@@ -188,5 +211,5 @@ fn pairs(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, small, spend_loop, pairs);
+criterion_group!(benches, small, spend_loop, sums, pairs);
 criterion_main!(benches);
