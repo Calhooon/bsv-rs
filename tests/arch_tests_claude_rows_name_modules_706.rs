@@ -373,7 +373,11 @@ fn row_names(line: &str) -> Vec<String> {
     let file_cell = cells(line).into_iter().next().unwrap_or_default();
     ticked(&file_cell)
         .into_iter()
-        .filter(|n| n.ends_with(".rs"))
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext == "rs")
+        })
         .map(str::to_string)
         .collect()
 }
@@ -575,15 +579,27 @@ fn form_refusals(root: &Path) -> Vec<String> {
 /// A shared row's Modules cell, file by file (`` `a.rs`: `m`, `n`; `b.rs`: none ``): each
 /// file's stem to its modules' names; `None` when the cell names no file.
 fn shared_cell(cell: &str) -> Option<BTreeMap<String, Vec<String>>> {
-    if !ticked(cell).iter().any(|n| n.ends_with(".rs")) {
+    if !ticked(cell).iter().any(|n| {
+        std::path::Path::new(n)
+            .extension()
+            .is_some_and(|ext| ext == "rs")
+    }) {
         return None;
     }
     let mut parts = BTreeMap::new();
     for part in cell.split(';') {
         let names = ticked(part);
-        if let Some(file) = names.first().filter(|n| n.ends_with(".rs")) {
+        if let Some(file) = names.first().filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext == "rs")
+        }) {
             let stem = stem(file);
-            let own = names[1..].iter().filter(|n| !n.ends_with(".rs"));
+            let own = names[1..].iter().filter(|n| {
+                std::path::Path::new(n)
+                    .extension()
+                    .is_none_or(|ext| ext != "rs")
+            });
             parts.insert(
                 stem.to_string(),
                 own.map(std::string::ToString::to_string).collect(),
@@ -615,7 +631,11 @@ fn row_files(row: &str) -> Vec<String> {
     let file = cells.first().map_or("", String::as_str);
     ticked(file)
         .into_iter()
-        .filter(|n| n.ends_with(".rs"))
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext == "rs")
+        })
         .map(str::to_string)
         .collect()
 }
@@ -1166,9 +1186,10 @@ fn a_row_is_read_from_its_file_and_the_folder_s_form_is_held() {
     // the rows are read from the `.md` files alone
     let rows = folder_rows(&tree.0);
     assert_eq!(rows.len(), 14);
-    assert!(rows
-        .iter()
-        .all(|(place, _, _)| place.ends_with(".md") && place != "tests/rows/dir.md"));
+    assert!(rows.iter().all(|(place, _, _)| std::path::Path::new(place)
+        .extension()
+        .is_some_and(|ext| ext == "md")
+        && place != "tests/rows/dir.md"));
     // a second file naming a stem is two rows of it
     let doubled = "tests/a.rs: 5 rows of the stem `a` in tests/rows/, in a.md and cr.md and \
                    open.md and sep.md and two.md; one row per stem (the readers key the rows by \

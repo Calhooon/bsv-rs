@@ -463,10 +463,10 @@ fn holds(text: &str, number: &str) -> bool {
         let mut rest = text[at + number.len()..].chars();
         let next = rest.next();
         let then = rest.next();
-        !before.is_some_and(|c| numeric(c) || c == '^')
-            && !next.is_some_and(|c| c.is_ascii_digit())
-            && !(next.is_some_and(|c| c == '.' || c == ',')
-                && then.is_some_and(|c| c.is_ascii_digit()))
+        !(before.is_some_and(|c| numeric(c) || c == '^')
+            || next.is_some_and(|c| c.is_ascii_digit())
+            || (next.is_some_and(|c| c == '.' || c == ',')
+                && then.is_some_and(|c| c.is_ascii_digit())))
     })
 }
 

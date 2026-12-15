@@ -127,7 +127,7 @@ fn short_proof(leaf: &str, bh: u32) -> (MerklePath, MockChainTracker) {
 fn child_spending(parent: &Transaction) -> Transaction {
     let mut wire = hex_bytes(&parent.id()); // display (big-endian) order
     wire.reverse(); // the wire carries the prevout in internal order
-    let prevout: String = wire.iter().map(|b| format!("{b:02x}")).collect();
+    let prevout: String = hex::encode(wire);
     let f_hex = format!(
         "{}{}{}{}{}{}{}{}{}{}{}",
         "01000000",
@@ -155,10 +155,10 @@ fn a_sixty_four_byte_transaction_id_equals_a_merkle_inner_node() {
     assert_eq!(bytes.len(), 64);
     let mut a = bytes[0..32].to_vec();
     a.reverse();
-    let a = a.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let a = hex::encode(a);
     let mut b = bytes[32..64].to_vec();
     b.reverse();
-    let b = b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let b = hex::encode(b);
     // The merkle parent of the two halves, computed with no named subject:
     // computing the root of a named transaction's own path now reads that
     // path's steps (BRC-240 section 3.2) and refuses one that decodes as a
@@ -192,7 +192,7 @@ async fn a_forged_sixty_four_byte_proven_leaf_is_refused_at_transaction_verify()
 fn a_forged_sixty_four_byte_proven_leaf_is_refused_at_beef_verify_valid() {
     let f = tx_from_hex(SIXTYFOUR_BYTE_TX);
     let (p, _tracker) = short_proof(&f.id(), 800_000);
-    let mut beef = beef_frame::beef_of(vec![p], vec![BeefTx::from_tx(f, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[p], &[BeefTx::from_tx(f, Some(0))]);
     assert!(
         !beef.verify_valid(false).valid,
         "the in-memory BEEF verdict door must refuse a forged 64-byte proven leaf"
@@ -205,7 +205,7 @@ fn a_forged_sixty_four_byte_proven_leaf_is_refused_at_beef_verify_valid() {
 fn a_forged_sixty_four_byte_proven_leaf_is_refused_by_the_streaming_reader() {
     let f = tx_from_hex(SIXTYFOUR_BYTE_TX);
     let (p, tracker) = short_proof(&f.id(), 800_000);
-    let mut beef = beef_frame::beef_of(vec![p], vec![BeefTx::from_tx(f, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[p], &[BeefTx::from_tx(f, Some(0))]);
     let bytes = beef.to_binary().expect("beef bytes");
     let verdict = verify_stream(&bytes[..], &tracker, None).expect("a slice never fails to read");
     assert!(
@@ -218,7 +218,7 @@ fn a_forged_sixty_four_byte_proven_leaf_is_refused_by_the_streaming_reader() {
 fn a_forged_sixty_four_byte_proven_leaf_is_refused_by_the_structure_reader() {
     let f = tx_from_hex(SIXTYFOUR_BYTE_TX);
     let (p, _tracker) = short_proof(&f.id(), 800_000);
-    let mut beef = beef_frame::beef_of(vec![p], vec![BeefTx::from_tx(f, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[p], &[BeefTx::from_tx(f, Some(0))]);
     assert!(
         beef.verify_structure().is_err(),
         "the in-memory structure reader must refuse a forged 64-byte proven leaf"
@@ -275,8 +275,8 @@ async fn an_honest_proof_of_a_non_sixty_four_byte_transaction_still_verifies() {
     );
 
     let mut beef = beef_frame::beef_of(
-        vec![p],
-        vec![BeefTx::from_tx(tx_from_hex(SIXTYFIVE_BYTE_TX), Some(0))],
+        &[p],
+        &[BeefTx::from_tx(tx_from_hex(SIXTYFIVE_BYTE_TX), Some(0))],
     );
     let bytes = beef.to_binary().expect("beef bytes");
     assert!(
@@ -305,8 +305,8 @@ fn a_forged_sixty_four_byte_raw_only_entry_is_refused_at_beef_verify_valid() {
     let txid = tx_from_hex(SIXTYFOUR_BYTE_TX).id();
     let (p, _tracker) = short_proof(&txid, 800_000);
     let mut beef = beef_frame::beef_of(
-        vec![p],
-        vec![BeefTx::from_raw_tx(raw, Some(0)).expect("framed as one transaction")],
+        &[p],
+        &[BeefTx::from_raw_tx(raw, Some(0)).expect("framed as one transaction")],
     );
     assert!(
         !beef.verify_valid(false).valid,

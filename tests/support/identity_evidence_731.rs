@@ -57,7 +57,7 @@ fn token() -> LockingScript {
 }
 
 /// One input spending `txid:0` with `unlocking`, one 1-satoshi output.
-fn spending(txid: String, unlocking: &str, lock: LockingScript) -> Transaction {
+fn spending(txid: &str, unlocking: &str, lock: LockingScript) -> Transaction {
     let mut input = TransactionInput::new(txid.parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::from_hex(unlocking).unwrap());
     let mut tx = Transaction::new();
@@ -80,13 +80,13 @@ fn lone_leaf(txid: &str, height: u32) -> MerklePath {
 
 /// #725's `alone`: `11..11:0` spent with `OP_TRUE`, locked by the token.
 pub(crate) fn alone() -> Transaction {
-    spending("11".repeat(32), "51", token())
+    spending(&"11".repeat(32), "51", token())
 }
 
 /// #725's `parent`: `11..11:0` spent with `OP_TRUE`, locked by `OP_TRUE`.
 pub(crate) fn parent() -> Transaction {
     spending(
-        "11".repeat(32),
+        &"11".repeat(32),
         "51",
         LockingScript::from_hex("51").unwrap(),
     )
@@ -95,7 +95,7 @@ pub(crate) fn parent() -> Transaction {
 /// #725's `subject`: `parent:0` spent with an empty script, locked by the
 /// token.
 pub(crate) fn subject() -> Transaction {
-    spending(parent().id(), "", token())
+    spending(&parent().id(), "", token())
 }
 
 /// A shape's BEEF and subject.

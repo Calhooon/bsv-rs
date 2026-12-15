@@ -48,11 +48,11 @@ fn controller() -> PrivateKey {
 /// protocol, the key, the value, the controller, the tags, the controller's
 /// signature over them for `anyone`, locked with its key for `anyone`.
 fn token() -> LockingScript {
-    token_of(controller())
+    token_of(&controller())
 }
 
 /// The same token under another controller's key.
-fn token_of(controller: PrivateKey) -> LockingScript {
+fn token_of(controller: &PrivateKey) -> LockingScript {
     let wallet = ProtoWallet::new(Some(controller.clone()));
     let protocol = Protocol::new(SecurityLevel::App, "kvstore");
     let mut fields = vec![
@@ -234,7 +234,7 @@ impl OverlayLookupFacilitator for Recording {
         let asked = (url.to_owned(), question.service.clone());
         self.0.lock().unwrap().push(asked);
         let outputs = if question.service == KVStoreConfig::default().service_name {
-            vec![proven_output(token_of(writers_key())).0]
+            vec![proven_output(token_of(&writers_key())).0]
         } else {
             vec![]
         };

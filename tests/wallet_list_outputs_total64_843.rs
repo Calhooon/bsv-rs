@@ -491,7 +491,7 @@ mod http_json {
                 if EXACT_HERE.contains(&name) {
                     assert_ne!(u128::from(here), there, "{at}");
                     #[allow(clippy::cast_precision_loss)] // the one double both name
-                    let one_double = here as f64 == there as f64;
+                    let one_double = (here as f64).to_bits() == (there as f64).to_bits();
                     assert!(one_double, "{at}: {here} and {there}");
                     stated += 1;
                 } else {

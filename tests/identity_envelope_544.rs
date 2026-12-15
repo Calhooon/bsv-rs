@@ -27,8 +27,11 @@ fn vector() -> Value {
 /// How many identities and certificates the two parsers return for `script`.
 async fn read(script: LockingScript, subject: &str) -> (usize, usize) {
     let resolver = lock_position::answering("ls_identity", script);
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)
@@ -77,8 +80,11 @@ async fn a_freeform_host_beside_a_list_reads_the_token_at_the_identity_door_815(
     assert_eq!(case["outcome"], "authenticated");
     let script = LockingScript::from_hex(case["locking_script"].as_str().unwrap()).unwrap();
     let resolver = lock_position::answering_beside_freeform("ls_identity", script, "identity");
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)

@@ -33,7 +33,7 @@ async fn test_woc_tracker_valid_root_success() {
             "hash": "00000000000000000000abc123",
             "height": TEST_HEIGHT,
             "merkleroot": TEST_MERKLE_ROOT,
-            "time": 1234567890,
+            "time": 1_234_567_890,
             "nonce": 0
         })))
         .expect(1)

@@ -177,7 +177,7 @@ impl Basket {
         &self,
         call: &str,
         protocol: Option<&Protocol>,
-        counterparty: &Option<Counterparty>,
+        counterparty: Option<&Counterparty>,
         for_self: Option<bool>,
     ) {
         self.world.lock().unwrap().key_calls.push(json!({
@@ -214,7 +214,7 @@ fn protocol_json(protocol: &Protocol) -> Value {
 }
 
 /// A counterparty as the reference's text, `null` when the request names none.
-fn counterparty_json(counterparty: &Option<Counterparty>) -> Value {
+fn counterparty_json(counterparty: Option<&Counterparty>) -> Value {
     match counterparty {
         None => Value::Null,
         Some(Counterparty::Self_) => json!("self"),
@@ -256,7 +256,7 @@ macro_rules! basket {
                     "call": "createHmac",
                     "protocol_id": protocol_json(&args.protocol_id),
                     "key_id": args.key_id,
-                    "counterparty": counterparty_json(&args.counterparty),
+                    "counterparty": counterparty_json(args.counterparty.as_ref()),
                     "data": bsv_rs::primitives::to_hex(&args.data),
                 }));
                 WalletInterface::create_hmac(&*self.inner, args, o).await
@@ -268,7 +268,7 @@ macro_rules! basket {
                 o: Option<&str>,
             ) -> bsv_rs::Result<GetPublicKeyResult> {
                 self.enter("getPublicKey")?;
-                self.note_key("getPublicKey", args.protocol_id.as_ref(), &args.counterparty, args.for_self);
+                self.note_key("getPublicKey", args.protocol_id.as_ref(), args.counterparty.as_ref(), args.for_self);
                 WalletInterface::get_public_key(&*self.inner, args, o).await
             }
 
@@ -278,7 +278,7 @@ macro_rules! basket {
                 o: Option<&str>,
             ) -> bsv_rs::Result<DecryptResult> {
                 self.enter("decrypt")?;
-                self.note_key("decrypt", Some(&args.protocol_id), &args.counterparty, None);
+                self.note_key("decrypt", Some(&args.protocol_id), args.counterparty.as_ref(), None);
                 WalletInterface::decrypt(&*self.inner, args, o).await
             }
 
@@ -291,7 +291,7 @@ macro_rules! basket {
                 self.note(json!({
                     "call": "encrypt",
                     "protocol_id": protocol_json(&args.protocol_id),
-                    "counterparty": counterparty_json(&args.counterparty),
+                    "counterparty": counterparty_json(args.counterparty.as_ref()),
                 }));
                 WalletInterface::encrypt(&*self.inner, args, o).await
             }

@@ -144,7 +144,7 @@ fn the_folds_count_the_leans_cost_two_bumps_combined_and_a_txid_only_entry_beef_
     assert_eq!(
         reference["bumps"],
         serde_json::json!([
-            {"height": 500000, "levels": 8, "leaves": 10, "txids": 2},
+            {"height": 500_000, "levels": 8, "leaves": 10, "txids": 2},
             {"height": 9, "levels": 1, "leaves": 1, "txids": 1}
         ])
     );

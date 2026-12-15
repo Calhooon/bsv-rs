@@ -245,14 +245,14 @@ impl Chunks {
     }
 }
 impl AsyncByteSource for Chunks {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
         // The empty chunk, once, exactly at its offset (between two elements).
         if self.empty_at == Some(self.at) {
             self.empty_at = None;
-            return Ok(Some(Vec::new()));
+            return std::future::ready(Ok(Some(Vec::new())));
         }
         if self.at == self.bytes.len() {
-            return Ok(None);
+            return std::future::ready(Ok(None));
         }
         let hard_end = (self.at + self.size).min(self.bytes.len());
         // Stop a chunk at the split so the next call yields the empty there.
@@ -262,7 +262,7 @@ impl AsyncByteSource for Chunks {
         };
         let chunk = self.bytes[self.at..end].to_vec();
         self.at = end;
-        Ok(Some(chunk))
+        std::future::ready(Ok(Some(chunk)))
     }
 }
 

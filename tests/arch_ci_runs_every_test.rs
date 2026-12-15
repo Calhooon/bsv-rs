@@ -1883,7 +1883,7 @@ fn first_differing_rules_row(rules: &str) -> Option<String> {
     let listed: Vec<String> = rules::rows(section)
         .iter()
         .map(|cells| {
-            let stem = cells[0]
+            let file_stem = cells[0]
                 .trim_start_matches("tests/")
                 .trim_end_matches(".rs");
             let names: Vec<&str> = cells
@@ -1896,7 +1896,7 @@ fn first_differing_rules_row(rules: &str) -> Option<String> {
             // The step's `--test` name that is the file's, else the step's first.
             let step = names
                 .iter()
-                .find(|name| **name == stem)
+                .find(|name| **name == file_stem)
                 .or_else(|| names.first())
                 .unwrap_or(&"none");
             format!("{} --test {step}", cells[0])

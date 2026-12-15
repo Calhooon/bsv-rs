@@ -12,6 +12,8 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
+use std::future::Future;
+
 use bsv_rs::primitives::sha256d;
 use bsv_rs::transaction::beef_stream::{
     display_hex, AsyncByteSource, BeefStream, Element, Hash32, SpendRefusal, StreamError,
@@ -183,14 +185,14 @@ struct Chunks {
 }
 
 impl AsyncByteSource for Chunks {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
         if self.at == self.bytes.len() {
-            return Ok(None);
+            return std::future::ready(Ok(None));
         }
         let end = (self.at + self.size).min(self.bytes.len());
         let chunk = self.bytes[self.at..end].to_vec();
         self.at = end;
-        Ok(Some(chunk))
+        std::future::ready(Ok(Some(chunk)))
     }
 }
 

@@ -176,7 +176,11 @@ fn client(outputs: Vec<OutputListItem>) -> IdentityClient<ProtoWallet> {
         )
         .expect("a resolver"),
     );
-    IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver)
+    IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    )
 }
 
 /// Each certificate `query` keeps on `outputs`: its subject, type and

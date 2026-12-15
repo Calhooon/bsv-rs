@@ -40,8 +40,8 @@ fn seed(mode: u8, figure: u8, beef: &[u8]) -> Vec<u8> {
     seed_with(mode, figure, 0, beef)
 }
 
-fn seed_with(mode: u8, figure: u8, more: u8, beef: &[u8]) -> Vec<u8> {
-    let mut out = vec![mode, figure, more];
+fn seed_with(mode: u8, figure: u8, extra: u8, beef: &[u8]) -> Vec<u8> {
+    let mut out = vec![mode, figure, extra];
     out.extend_from_slice(beef);
     out
 }

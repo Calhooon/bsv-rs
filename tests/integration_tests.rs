@@ -463,7 +463,7 @@ fn test_sighash_with_signature() {
         txid: [0u8; 32],
         output_index: 0,
         script: vec![],
-        sequence: 0xffffffff,
+        sequence: 0xffff_ffff,
     }];
 
     let outputs = vec![TxOutput {
@@ -480,7 +480,7 @@ fn test_sighash_with_signature() {
         locktime: 0,
         input_index: 0,
         subscript: &subscript,
-        satoshis: 100000,
+        satoshis: 100_000,
         scope: SIGHASH_ALL | SIGHASH_FORKID,
     };
 

@@ -127,8 +127,8 @@ async fn remove(store: &LocalKVStore<FreshWallet>) -> bsv_rs::Result<Vec<bsv_rs:
         .expect("RED #483: remove timed out after 1 s on fresh authenticated outputs")
 }
 
-fn assert_refusal(error: Error, message: String, rounds: usize, wallet: &Counting) {
-    assert_eq!(error, Error::KvStoreLocalError(message.clone()));
+fn assert_refusal(error: &Error, message: &str, rounds: usize, wallet: &Counting) {
+    assert_eq!(*error, Error::KvStoreLocalError(message.to_string()));
     assert_eq!(error.to_string(), message);
     assert_eq!(wallet.list_args.lock().unwrap().len(), rounds + 1);
     assert_eq!(wallet.creates.lock().unwrap().len(), rounds);
@@ -142,19 +142,19 @@ fn assert_refusal(error: Error, message: String, rounds: usize, wallet: &Countin
     assert_eq!(outpoints.len(), rounds);
 }
 
-fn assert_cap_refusal(error: Error, current_total: u32, wallet: &Counting) {
+fn assert_cap_refusal(error: &Error, current_total: u32, wallet: &Counting) {
     assert_refusal(
         error,
-        format!("Wallet returned an inconsistent KVStore output list: after 2 removal rounds, first totalOutputs was 7, previous totalOutputs was 6 and current totalOutputs is {current_total} for key alpha"),
+        &format!("Wallet returned an inconsistent KVStore output list: after 2 removal rounds, first totalOutputs was 7, previous totalOutputs was 6 and current totalOutputs is {current_total} for key alpha"),
         2,
         wallet,
     );
 }
 
-fn assert_shrinking_refusal(error: Error, current_total: u32, wallet: &Counting) {
+fn assert_shrinking_refusal(error: &Error, current_total: u32, wallet: &Counting) {
     assert_refusal(
         error,
-        format!("Wallet returned an inconsistent KVStore output list: after 1 removal round, previous totalOutputs was 7 and current totalOutputs is {current_total} for key alpha"),
+        &format!("Wallet returned an inconsistent KVStore output list: after 1 removal round, previous totalOutputs was 7 and current totalOutputs is {current_total} for key alpha"),
         1,
         wallet,
     );
@@ -163,27 +163,27 @@ fn assert_shrinking_refusal(error: Error, current_total: u32, wallet: &Counting)
 #[tokio::test]
 async fn remove_refuses_fresh_outputs_under_unchanged_total_483() {
     let (store, wallet) = store(&[7, 7], None).await;
-    assert_shrinking_refusal(remove(&store).await.unwrap_err(), 7, &wallet);
+    assert_shrinking_refusal(&remove(&store).await.unwrap_err(), 7, &wallet);
 
     // The refusal releases the per-key lock for a subsequent operation.
     wallet.list_args.lock().unwrap().clear();
     wallet.creates.lock().unwrap().clear();
     wallet.signs.lock().unwrap().clear();
     wallet.signature_args.lock().unwrap().clear();
-    assert_shrinking_refusal(remove(&store).await.unwrap_err(), 7, &wallet);
+    assert_shrinking_refusal(&remove(&store).await.unwrap_err(), 7, &wallet);
 }
 
 #[tokio::test]
 async fn remove_refuses_fresh_outputs_under_growing_total_483() {
     let (store, wallet) = store(&[7, 8, 9], None).await;
-    assert_shrinking_refusal(remove(&store).await.unwrap_err(), 8, &wallet);
+    assert_shrinking_refusal(&remove(&store).await.unwrap_err(), 8, &wallet);
 }
 
 #[tokio::test]
 async fn remove_refuses_fresh_outputs_when_total_drops_once_then_holds_483() {
     let (store, wallet) = store(&[7, 6, 6], None).await;
     // The cap refuses this third listing before the shrinking guard.
-    assert_cap_refusal(remove(&store).await.unwrap_err(), 6, &wallet);
+    assert_cap_refusal(&remove(&store).await.unwrap_err(), 6, &wallet);
 }
 
 #[tokio::test]
@@ -213,7 +213,7 @@ async fn remove_refuses_third_round_even_when_totals_shrink_by_one_483() {
     let result = remove(&store).await;
     assert_eq!(wallet.list_args.lock().unwrap().len(), 3);
     assert_eq!(wallet.signs.lock().unwrap().len(), 2);
-    assert_cap_refusal(result.unwrap_err(), 5, &wallet);
+    assert_cap_refusal(&result.unwrap_err(), 5, &wallet);
 }
 
 #[tokio::test]

@@ -257,7 +257,7 @@ fn test_displayable_identity_json_deserialization() {
 fn test_contact_creation() {
     let contact = Contact::new("Alice", "02abc123")
         .with_avatar_url("https://example.com/avatar.png")
-        .with_added_at(1700000000000)
+        .with_added_at(1_700_000_000_000)
         .with_notes("Met at conference")
         .with_tags(["work", "friend"])
         .with_metadata(serde_json::json!({"source": "import"}));
@@ -303,7 +303,7 @@ fn test_contact_to_displayable_identity() {
         "02abc123def456789012345678901234567890123456789012345678901234567890",
     )
     .with_avatar_url("https://example.com/avatar.png")
-    .with_added_at(1700000000000);
+    .with_added_at(1_700_000_000_000);
 
     let identity = contact.to_displayable_identity();
 
@@ -326,7 +326,7 @@ fn test_contact_to_displayable_identity_no_avatar() {
 fn test_contact_json_serialization() {
     let contact = Contact::new("Bob", "02abc123")
         .with_avatar_url("https://example.com/avatar.png")
-        .with_added_at(1700000000000)
+        .with_added_at(1_700_000_000_000)
         .with_notes("Friend")
         .with_tags(["work"]);
 
@@ -656,7 +656,7 @@ mod contacts_manager_tests {
     fn create_test_contact(key: &str, name: &str) -> Contact {
         Contact::new(name, key)
             .with_avatar_url("https://example.com/avatar.png")
-            .with_added_at(1700000000000)
+            .with_added_at(1_700_000_000_000)
     }
 
     #[tokio::test]
@@ -916,8 +916,8 @@ mod contacts_manager_tests {
         let contact2 = Contact::new("Alice V2", ALICE).with_notes("Updated");
         manager.add_contact(contact2).await.unwrap();
 
-        let contacts = manager.list_contacts().await.unwrap();
-        assert_eq!(contacts.len(), 1);
+        let listed = manager.list_contacts().await.unwrap();
+        assert_eq!(listed.len(), 1);
 
         let retrieved = manager.get_contact(ALICE).await.unwrap().unwrap();
         assert_eq!(retrieved.name, "Alice V2");

@@ -381,8 +381,8 @@ fn der_by_hand(r: &[u8; 32], s: &[u8; 32]) -> Vec<u8> {
 }
 
 /// The signature's high-S twin: `(r, n - s)`, DER.
-fn high_s(der: Vec<u8>) -> Vec<u8> {
-    let signature = bsv_rs::primitives::Signature::from_der(&der).unwrap();
+fn high_s(der: &[u8]) -> Vec<u8> {
+    let signature = bsv_rs::primitives::Signature::from_der(der).unwrap();
     let der = der_by_hand(signature.r(), &order_minus(signature.s()));
     assert!(!bsv_rs::primitives::Signature::from_der(&der)
         .unwrap()
@@ -402,8 +402,8 @@ const S_UNDER_TWO_TO_THE_255: [u8; 32] = {
 /// high S of 32 DER bytes lies between `n / 2` and 2^255, a range 2^127
 /// wide that no signer reaches by chance, so the S is chosen, not signed:
 /// the signature verifies under no key, which the door does not ask.
-fn high_s_of_equal_der_length(der: Vec<u8>) -> Vec<u8> {
-    let signature = bsv_rs::primitives::Signature::from_der(&der).unwrap();
+fn high_s_of_equal_der_length(der: &[u8]) -> Vec<u8> {
+    let signature = bsv_rs::primitives::Signature::from_der(der).unwrap();
     let der = der_by_hand(signature.r(), &S_UNDER_TWO_TO_THE_255);
     assert!(!bsv_rs::primitives::Signature::from_der(&der)
         .unwrap()
@@ -421,7 +421,7 @@ async fn a_high_s_answer_as_long_as_its_low_s_form_is_written_low_803() {
     let case = named("fold2", 1, "answer_high_s_of_equal_der_length");
     assert_eq!(case["accepted"], true);
     let wallet = Counting::of_scalar(9);
-    *wallet.signature_form.lock().unwrap() = Some(high_s_of_equal_der_length);
+    *wallet.signature_form.lock().unwrap() = Some(|der| high_s_of_equal_der_length(&der));
     let (_, script) = unlock_over(&wallet, &case).await;
     assert_eq!(wallet.calls(), ["create_signature"]);
     let script = script.unwrap().to_binary();
@@ -458,7 +458,7 @@ async fn a_wallet_answer_no_der_is_refused_and_a_high_s_one_is_written_low_803()
             der.push(0);
             der
         }),
-        ("answer_high_s", high_s),
+        ("answer_high_s", |der| high_s(&der)),
     ];
     for (name, form) in forms {
         let case = named("answers", 4, name);
@@ -520,8 +520,8 @@ async fn both_faults_at_once_are_refused_for_the_index_before_the_amount_803() {
 
 /// The signature with its R one byte longer: `01` ahead of the 32 bytes,
 /// the value 2^256 + r, DER written by hand.
-fn r_past_32_bytes(der: Vec<u8>) -> Vec<u8> {
-    let signature = bsv_rs::primitives::Signature::from_der(&der).unwrap();
+fn r_past_32_bytes(der: &[u8]) -> Vec<u8> {
+    let signature = bsv_rs::primitives::Signature::from_der(der).unwrap();
     let integer = |bytes: &[u8]| {
         let mut v: Vec<u8> = bytes.iter().copied().skip_while(|b| *b == 0).collect();
         if v.is_empty() || v[0] & 0x80 != 0 {
@@ -549,7 +549,7 @@ async fn a_wallet_answer_with_r_past_32_bytes_is_refused_where_the_reference_pus
     let case = named("fold", 2, "answer_r_past_32_bytes");
     assert_eq!(case["accepted"], true, "the reference pushes it");
     let wallet = Counting::of_scalar(9);
-    *wallet.signature_form.lock().unwrap() = Some(r_past_32_bytes);
+    *wallet.signature_form.lock().unwrap() = Some(|der| r_past_32_bytes(&der));
     let (_, script) = unlock_over(&wallet, &case).await;
     assert_eq!(wallet.calls(), ["create_signature"]);
     assert_eq!(
@@ -559,7 +559,7 @@ async fn a_wallet_answer_with_r_past_32_bytes_is_refused_where_the_reference_pus
     // The answer the door refused is the one the reference pushed: its
     // script is one push of that DER and the scope byte.
     let plain = from_hex(text(&named("cases", 23, "input_0_all")["unlocking_script"])).unwrap();
-    let answered = r_past_32_bytes(plain[1..plain.len() - 1].to_vec());
+    let answered = r_past_32_bytes(&plain[1..plain.len() - 1]);
     let recorded = from_hex(text(&case["unlocking_script"])).unwrap();
     assert_eq!(recorded[0] as usize, recorded.len() - 1);
     assert_eq!(recorded[1..recorded.len() - 1], answered[..]);
@@ -695,6 +695,7 @@ async fn made(wallet: &Counting, raw_tx: &[u8], lock: Script) -> bsv_rs::Result<
 
 #[tokio::test]
 async fn the_future_sign_returns_is_send_in_each_caller_form_803() {
+    fn send_and_sync<T: Send + Sync>(_: &T) {}
     // The design read's finding: with `sign(&self, &SigningContext)` as an
     // `async fn` the future kept the context, which borrows a `Script` (its
     // caches were `RefCell`s until #843d1, so it was not `Sync`), and no
@@ -708,7 +709,6 @@ async fn the_future_sign_returns_is_send_in_each_caller_form_803() {
     let lock = Script::from_hex(text(&case["locking_script"])).unwrap();
     let wallet = Counting::of_scalar(9);
     // The template itself crosses threads.
-    fn send_and_sync<T: Send + Sync>(_: &T) {}
     send_and_sync(&template_over(&wallet));
     let scripts = [
         sendable(inline(&wallet, &raw_tx, lock.clone())).await,

@@ -114,7 +114,7 @@ async fn exchange(case: &Case) -> (bsv_rs::Result<()>, Vec<AuthMessage>, String)
             "{{\"certifiers\":[],\"types\":{{{}}}}}",
             " ".repeat(padding)
         );
-        assert_eq!(value.len(), 262145);
+        assert_eq!(value.len(), 262_145);
         answer = answer.insert_header("x-bsv-auth-requested-certificates", value);
     }
     if case.redirect {

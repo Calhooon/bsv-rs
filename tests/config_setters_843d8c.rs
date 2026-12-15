@@ -24,8 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The address an `Arc` holds.
-fn address<T>(held: &Option<Arc<T>>) -> Option<*const T> {
-    held.as_ref().map(Arc::as_ptr)
+fn address<T>(held: Option<&Arc<T>>) -> Option<*const T> {
+    held.map(Arc::as_ptr)
 }
 
 /// One setter of `C` and the text its field reads after it.
@@ -37,7 +37,7 @@ fn each_sets_its_field_alone<C>(
     name: &str,
     base: &dyn Fn() -> C,
     fields: &dyn Fn(&C) -> Vec<String>,
-    setters: Vec<Setter<'_, C>>,
+    setters: &[Setter<'_, C>],
 ) -> usize {
     let before = fields(&base());
     assert_eq!(
@@ -84,7 +84,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.success_bonus_ms),
             ]
         },
-        vec![
+        &[
             (Box::new(|c| c.with_latency_smoothing(0.5)), "0.5"),
             (Box::new(|c| c.with_grace_failures(7)), "7"),
             (Box::new(|c| c.with_backoff_base_ms(11)), "11"),
@@ -102,11 +102,11 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
         &|c| {
             vec![
                 format!("{:?}", c.network_preset),
-                format!("{:?}", address(&c.resolver)),
+                format!("{:?}", address(c.resolver.as_ref())),
                 format!("{:?}", c.timeout_ms),
             ]
         },
-        vec![
+        &[
             (
                 Box::new(|c| c.with_network_preset(NetworkPreset::Local)),
                 "Local",
@@ -123,7 +123,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
         "CacheConfig",
         &CacheConfig::default,
         &|c| vec![format!("{:?}", c.max_size)],
-        vec![(Box::new(|c| c.with_max_size(3)), "3")],
+        &[(Box::new(|c| c.with_max_size(3)), "3")],
     );
     setters += each_sets_its_field_alone::<TotpOptions>(
         "TotpOptions",
@@ -136,7 +136,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.timestamp),
             ]
         },
-        vec![
+        &[
             (Box::new(|c| c.with_digits(8)), "8"),
             (Box::new(|c| c.with_algorithm(Algorithm::Sha512)), "Sha512"),
             (Box::new(|c| c.with_period(60)), "60"),
@@ -148,7 +148,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
         "TotpValidateOptions",
         &TotpValidateOptions::default,
         &|c| vec![format!("{:?}", c.options), format!("{:?}", c.skew)],
-        vec![
+        &[
             (
                 Box::new(|c| c.with_options(TotpOptions::default().with_digits(8))),
                 &eight,
@@ -169,7 +169,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.ctx_key_fn.as_ref().map(|key| key(Some(&9)))),
             ]
         },
-        vec![
+        &[
             (Box::new(|c| c.with_debug(true)), "true"),
             (
                 Box::new(move |c| c.with_history_cache(Some(cache.clone()))),
@@ -191,7 +191,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
         "TeranodeConfig",
         &|| TeranodeConfig::new("https://teranode.invalid"),
         &teranode,
-        vec![
+        &[
             (
                 Box::new(|c| c.with_api_key(Some("k".into()))),
                 "Some(\"k\")",
@@ -210,7 +210,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.base_url),
             ]
         },
-        vec![
+        &[
             (
                 Box::new(|c| c.with_network(WocBroadcastNetwork::Testnet)),
                 "Testnet",
@@ -236,7 +236,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.timeout_ms),
             ]
         },
-        vec![
+        &[
             (
                 Box::new(|c| c.with_base_url("https://headers.invalid".into())),
                 "\"https://headers.invalid\"",
@@ -260,7 +260,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.timeout_ms),
             ]
         },
-        vec![
+        &[
             (
                 Box::new(|c| c.with_policy_url("https://policy.invalid".into())),
                 "\"https://policy.invalid\"",
@@ -290,7 +290,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.originator),
             ]
         },
-        vec![
+        &[
             (
                 Box::new(|c| c.with_protocol_id((2, "other".into()))),
                 "(2, \"other\")",
@@ -318,7 +318,7 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 format!("{:?}", c.originator),
             ]
         },
-        vec![
+        &[
             (
                 Box::new(|c| c.with_protocol_id((1, "other".into()))),
                 "(1, \"other\")",

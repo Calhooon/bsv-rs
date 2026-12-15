@@ -91,7 +91,7 @@ fn the_lock_writes_the_same_bytes_at_both_positions_with_and_without_a_signature
 const KEY_9_COMPRESSED: &str = "03acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe";
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(bytes)
 }
 
 /// One `lock` of the benchmark's three fields: the chunk list is one block,

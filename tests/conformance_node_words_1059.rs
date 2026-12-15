@@ -428,8 +428,7 @@ fn governing_flags_of_refusal(message: &str) -> &'static [&'static str] {
     table
         .iter()
         .find(|(needle, _)| message.contains(needle))
-        .map(|(_, flags)| *flags)
-        .unwrap_or(&[])
+        .map_or(&[], |(_, flags)| *flags)
 }
 
 // ============================================================================
@@ -1127,11 +1126,11 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
     assert_eq!(
         node_block(ProtocolEra::PostChronicle)
             | node_input(ProtocolEra::PostChronicle, ProtocolEra::PostChronicle),
-        0x3D462F
+        0x003D_462F
     );
     assert_eq!(
         node_standard(ProtocolEra::PostChronicle)
             | node_input(ProtocolEra::PostChronicle, ProtocolEra::PostChronicle),
-        0x3D47FF
+        0x003D_47FF
     );
 }

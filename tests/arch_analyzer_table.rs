@@ -28,6 +28,7 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 /// The analyzers the reading finds, by the command that runs each.
 #[derive(Clone, Copy)]
@@ -180,7 +181,14 @@ fn workflows() -> Vec<(String, String)> {
                 .into_string()
                 .expect("a UTF-8 name")
         })
-        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "yml")
+                || std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext == "yaml")
+        })
         .collect();
     names.sort();
     names
@@ -904,11 +912,13 @@ fn a_typos_pin_moved_loosened_or_unhashed_is_refused_1341() {
         &typos_pin(&loose, &doc, &ci),
         &["is not the one exact version of typos"],
     );
-    let unhashed: String = requirements
+    let unhashed = requirements
         .lines()
         .filter(|l| !l.trim_start().starts_with("--hash"))
-        .map(|l| format!("{}\n", l.trim_end_matches(" \\")))
-        .collect();
+        .fold(String::new(), |mut out, l| {
+            let _ = writeln!(out, "{}", l.trim_end_matches(" \\"));
+            out
+        });
     refused_with(
         &typos_pin(&unhashed, &doc, &ci),
         &["is not the one exact version of typos"],
@@ -966,11 +976,13 @@ fn a_taplo_pin_moved_loosened_or_unhashed_is_refused_1341() {
         &taplo_pin(&loose, &doc, &ci),
         &["is not the one exact version of taplo"],
     );
-    let unhashed: String = requirements
+    let unhashed = requirements
         .lines()
         .filter(|l| !l.trim_start().starts_with("--hash"))
-        .map(|l| format!("{}\n", l.trim_end_matches(" \\")))
-        .collect();
+        .fold(String::new(), |mut out, l| {
+            let _ = writeln!(out, "{}", l.trim_end_matches(" \\"));
+            out
+        });
     refused_with(
         &taplo_pin(&unhashed, &doc, &ci),
         &["is not the one exact version of taplo"],

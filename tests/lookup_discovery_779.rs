@@ -96,7 +96,7 @@ fn trackers(urls: &[&str]) -> LookupResolverConfig {
 
 /// A tracker's answer naming each host for `service`, SLAP advertisements
 /// signed by this crate's writer.
-fn advertising(service: &str, hosts: &[&str]) -> bsv_rs::Result<LookupAnswer> {
+fn advertising(service: &str, hosts: &[&str]) -> LookupAnswer {
     let outputs = hosts
         .iter()
         .map(|host| {
@@ -108,7 +108,7 @@ fn advertising(service: &str, hosts: &[&str]) -> bsv_rs::Result<LookupAnswer> {
             ))
         })
         .collect();
-    Ok(LookupAnswer::OutputList { outputs })
+    LookupAnswer::OutputList { outputs }
 }
 
 fn slap(url: &str, service: &str) -> (String, String, serde_json::Value) {
@@ -128,13 +128,13 @@ async fn find_competent_hosts_answers_the_hosts_a_scripted_tracker_names() {
         vec![
             (
                 NAMING,
-                advertising(
+                Ok(advertising(
                     "ls_test_service",
                     &[
                         "https://one.discovery-779.invalid",
                         "https://two.discovery-779.invalid",
                     ],
-                ),
+                )),
             ),
             (
                 REFUSING,
@@ -173,7 +173,10 @@ async fn find_competent_hosts_sends_an_empty_service_as_given() {
         trackers(&[TRACKER]),
         vec![(
             TRACKER,
-            advertising("ls_test_service", &["https://other.discovery-779.invalid"]),
+            Ok(advertising(
+                "ls_test_service",
+                &["https://other.discovery-779.invalid"],
+            )),
         )],
     );
 
@@ -193,7 +196,10 @@ async fn find_competent_hosts_on_the_local_preset_asks_its_tracker() {
         LookupResolverConfig::default().with_network_preset(NetworkPreset::Local),
         vec![(
             LOCAL,
-            advertising("ls_test", &["https://found.discovery-779.invalid"]),
+            Ok(advertising(
+                "ls_test",
+                &["https://found.discovery-779.invalid"],
+            )),
         )],
     );
 
@@ -214,7 +220,10 @@ async fn find_competent_hosts_does_not_apply_a_host_override() {
             vec!["https://override.host".to_string()],
         )]))),
         vec![
-            (TRACKER, advertising(SERVICE, &["https://discovered.host"])),
+            (
+                TRACKER,
+                Ok(advertising(SERVICE, &["https://discovered.host"])),
+            ),
             (
                 "https://override.host",
                 Ok(LookupAnswer::OutputList { outputs: vec![] }),
@@ -276,7 +285,7 @@ async fn discovery_on_the_default_config_asks_the_four_mainnet_trackers_with_the
     let (resolver, asked, waits) = resolver_with_waits(
         config,
         vec![
-            (US, advertising(SERVICE, &[FOUND])),
+            (US, Ok(advertising(SERVICE, &[FOUND]))),
             (EU, empty()),
             (AP, empty()),
             (BAPP, empty()),

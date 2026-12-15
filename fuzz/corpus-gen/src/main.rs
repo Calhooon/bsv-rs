@@ -189,7 +189,11 @@ fn vector_files() -> Vec<(String, Value)> {
     let mut names: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.ends_with(".json"))
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext == "json")
+        })
         .collect();
     names.sort();
     for name in names {
@@ -457,7 +461,7 @@ fn beef_corpora(base: &Path) {
             let mut i = TransactionInput::with_source_transaction(src.clone(), 0);
             i.source_txid = Some(src.txid());
             i.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
-            i.sequence = 0xffffffff;
+            i.sequence = 0xffff_ffff;
             i
         };
         let mid = |src: &Transaction, salt: u64| {
@@ -576,6 +580,10 @@ fn beef_corpora(base: &Path) {
 }
 
 fn wallet_corpora(base: &Path) {
+    // The wire substrate's door and getHeight's call code above the `Retry-After` bit,
+    // read by the door's seeds below.
+    const WIRE_DOOR: u8 = 28;
+    const GET_HEIGHT: u8 = 25 << 1;
     let mut wire = Corpus::new(base, "fuzz_wire_decoders");
     let mut http = Corpus::new(base, "fuzz_http_json_responses");
     for (name, value) in vector_files() {
@@ -620,8 +628,6 @@ fn wallet_corpora(base: &Path) {
     // above it. A 503 that names a wait in seconds, as a date and in
     // neither form, a bare 503, a 429 with its wait, a bare 502, an error
     // body at 400 and an answer's bytes at 200.
-    const WIRE_DOOR: u8 = 28;
-    const GET_HEIGHT: u8 = 25 << 1;
     for (name, status, retry_after, rest) in [
         ("503-seconds", 10u8, 1u8, &b"5\n"[..]),
         ("503-date", 10, 1, b"Wed, 21 Oct 2015 07:28:00 GMT\n"),
@@ -1382,7 +1388,7 @@ fn parser_corpora(base: &Path) {
     let genesis = "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c";
     chain.add("genesis-header", &from_hex(genesis).unwrap());
     chain.add("genesis-header-hex", genesis.as_bytes());
-    chain.add("bits", &0x1d00ffffu32.to_le_bytes());
+    chain.add("bits", &0x1d00_ffff_u32.to_le_bytes());
     chain.add("varint", &[0xfd, 0x00, 0x01]);
     chain.report("fuzz_chain_primitives");
 }

@@ -90,7 +90,7 @@ fn link(src: &Transaction, idx: u32) -> TransactionInput {
     let mut i = TransactionInput::with_source_transaction(src.clone(), idx);
     i.source_txid = Some(src.txid());
     i.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
-    i.sequence = 0xffffffff;
+    i.sequence = 0xffff_ffff;
     i
 }
 
@@ -544,7 +544,7 @@ fn generated_link(r: &mut R, src: &Transaction) -> TransactionInput {
     i.source_txid = Some(src.txid());
     i.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     i.sequence = if r.b(2) == 0 {
-        0xffffffff
+        0xffff_ffff
     } else {
         r.b(1 << 32) as u32
     };

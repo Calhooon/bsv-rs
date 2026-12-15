@@ -432,6 +432,9 @@ fn legacy_backup(key: &PrivateKey, threshold: usize, total: usize) -> Vec<String
 // ============================================================================
 
 fn bench_sighash(c: &mut Criterion) {
+    /// The inputs of the midstate-reuse transaction below.
+    const N: usize = 50;
+
     let mut group = c.benchmark_group("Sighash");
 
     // Create a transaction with multiple inputs/outputs
@@ -443,7 +446,7 @@ fn bench_sighash(c: &mut Criterion) {
                 0x76, 0xa9, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x88, 0xac,
             ], // 25-byte P2PKH script
-            sequence: 0xffffffff,
+            sequence: 0xffff_ffff,
         })
         .collect();
 
@@ -469,7 +472,7 @@ fn bench_sighash(c: &mut Criterion) {
         locktime: 0,
         input_index: 0,
         subscript: &subscript,
-        satoshis: 100000,
+        satoshis: 100_000,
         scope: SIGHASH_ALL | SIGHASH_FORKID,
     };
 
@@ -483,7 +486,6 @@ fn bench_sighash(c: &mut Criterion) {
     // (midstates once). This reproduces the kill-test's 9.4×-at-n=50 delta
     // through the public API.
     // ------------------------------------------------------------------
-    const N: usize = 50;
     let big_inputs: Vec<TxInput> = (0..N)
         .map(|i| {
             let mut txid = [0u8; 32];
@@ -493,7 +495,7 @@ fn bench_sighash(c: &mut Criterion) {
                 txid,
                 output_index: i as u32,
                 script: vec![],
-                sequence: 0xffffffff,
+                sequence: 0xffff_ffff,
             }
         })
         .collect();

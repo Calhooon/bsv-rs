@@ -38,8 +38,8 @@ fn input(op: u8, la: u16, lb: u16, kinds: u8, seed: u8) -> Vec<u8> {
 }
 
 pub(crate) fn number_engine_corpus(base: &Path) {
-    let mut corpus = Corpus::new(base, "fuzz_number_engine");
     const ALL_ONES: u8 = 0x11;
+    let mut corpus = Corpus::new(base, "fuzz_number_engine");
     for d in [-1i32, 0, 1] {
         let t = (i32::from(THRESHOLD) + d) as u16;
         corpus.add(

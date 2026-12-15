@@ -841,7 +841,7 @@ fn an_acquire_certificate_args_prints_no_credential_in_its_certifier_url() {
         certificate_type: "dHlwZQ==".into(),
         certifier: "02aa".into(),
         acquisition_protocol: AcquisitionProtocol::Issuance,
-        fields: Default::default(),
+        fields: bsv_rs::SeededIndexMap::default(),
         serial_number: None,
         revocation_outpoint: None,
         signature: None,

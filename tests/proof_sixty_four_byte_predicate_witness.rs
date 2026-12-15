@@ -61,7 +61,7 @@ fn proof_of(leaf: &str, bh: u32) -> MerklePath {
 fn child_spending(parent: &Transaction) -> Transaction {
     let mut wire = hex_bytes(&parent.id());
     wire.reverse();
-    let prevout: String = wire.iter().map(|b| format!("{b:02x}")).collect();
+    let prevout: String = hex::encode(wire);
     let f_hex = format!(
         "{}{}{}{}{}{}{}{}{}{}{}",
         "01000000",
@@ -91,8 +91,8 @@ fn proof_vouches_is_true_for_proven_false_for_set_aside_and_for_no_proof() {
     let parent_txid = parent.id();
 
     let mut beef = beef_frame::beef_of(
-        vec![proof_of(&parent_txid, 700_000), proof_of(&f_txid, 800_000)],
-        vec![
+        &[proof_of(&parent_txid, 700_000), proof_of(&f_txid, 800_000)],
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
         ],
@@ -143,11 +143,11 @@ fn a_genuine_proof_of_the_ambiguous_length_still_vouches_for_nothing() {
     let f = child_spending(&parent);
     let f_txid = f.id();
     let mut beef = beef_frame::beef_of(
-        vec![
+        &[
             proof_of(&parent.id(), 700_000),
             proof_of(&f_txid, 800_000), // carries F
         ],
-        vec![
+        &[
             BeefTx::from_tx(parent, Some(0)),
             BeefTx::from_tx(f, Some(1)),
         ],

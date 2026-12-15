@@ -140,7 +140,11 @@ fn steps(job: &[&str]) -> Vec<String> {
             {
                 lines.pop();
             }
-            lines.iter().map(|l| format!("{l}\n")).collect()
+            lines.iter().fold(String::new(), |mut text, l| {
+                text.push_str(l);
+                text.push('\n');
+                text
+            })
         })
         .collect()
 }

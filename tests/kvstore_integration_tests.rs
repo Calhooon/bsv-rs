@@ -99,7 +99,7 @@ impl std::fmt::Debug for MockWallet {
                 "create_action_count",
                 &self.create_action_count.load(Ordering::SeqCst),
             )
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -118,7 +118,7 @@ impl MockWallet {
             list_outputs_count: AtomicU32::new(0),
             outputs: Arc::default(),
             sign_action_count: Arc::default(),
-            actions: Default::default(),
+            actions: mock_actions::Actions::default(),
         }
     }
 
@@ -457,7 +457,7 @@ impl WalletInterface for MockWallet {
     }
 
     async fn get_height(&self, _originator: Option<&str>) -> Result<GetHeightResult> {
-        Ok(GetHeightResult { height: 800000 })
+        Ok(GetHeightResult { height: 800_000 })
     }
 
     async fn get_header_for_height(

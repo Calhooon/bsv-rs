@@ -1038,7 +1038,7 @@ mod cross_sdk_tests {
 
         // TypeScript: counterpartyPublicKey.deriveChild(rootPrivateKey, invoiceNumber)
         // Where invoiceNumber = "0-testprotocol-12345"
-        let derived = deriver
+        let public = deriver
             .derive_public_key(
                 &protocol,
                 key_id,
@@ -1048,7 +1048,7 @@ mod cross_sdk_tests {
             .unwrap();
 
         // Verify the derivation produces a valid public key
-        assert_ne!(derived.to_hex(), "");
+        assert_ne!(public.to_hex(), "");
 
         // Direct verification: use BRC-42 deriveChild
         let expected = counterparty_key
@@ -1056,7 +1056,7 @@ mod cross_sdk_tests {
             .derive_child(&root_key, "0-testprotocol-12345")
             .unwrap();
 
-        assert_eq!(derived.to_hex(), expected.to_hex());
+        assert_eq!(public.to_hex(), expected.to_hex());
     }
 }
 

@@ -88,7 +88,7 @@ struct Suite {
 }
 
 impl Suite {
-    fn check(&mut self, id: &str, cond: bool, detail: String) {
+    fn check(&mut self, id: &str, cond: bool, detail: &str) {
         self.run += 1;
         if cond {
             self.passed += 1;
@@ -230,7 +230,7 @@ fn conformance_merkle_path() {
                     i64::from(mp.block_height) == n(expected, "block_height")
                         && mp.path.len() as i64 == n(expected, "path_levels")
                         && mp.path[0].len() as i64 == n(expected, "path_level0_length"),
-                    format!(
+                    &format!(
                         "height={} levels={} level0={}",
                         mp.block_height,
                         mp.path.len(),
@@ -243,7 +243,7 @@ fn conformance_merkle_path() {
                 let got = mp
                     .to_hex()
                     .expect("the path holds only states a BUMP writes (#817)");
-                suite.check(id, got == s(expected, "toHex"), format!("to_hex={got}"));
+                suite.check(id, got == s(expected, "toHex"), &format!("to_hex={got}"));
             }
             "mp-computeroot-001" | "mp-computeroot-002" | "mp-computeroot-003"
             | "mp-single-tx-001" => {
@@ -256,7 +256,7 @@ fn conformance_merkle_path() {
                 suite.check(
                     id,
                     root == s(expected, "merkle_root") && height_ok,
-                    format!("root={} height={}", root, mp.block_height),
+                    &format!("root={} height={}", root, mp.block_height),
                 );
             }
             "mp-compound-001" => {
@@ -320,7 +320,7 @@ fn conformance_merkle_path() {
                         == s(expected, "bump_hex")
                         && i64::from(mp.block_height) == n(expected, "block_height")
                         && root == s(expected, "merkle_root"),
-                    format!(
+                    &format!(
                         "hex={} height={} root={}",
                         mp.to_hex()
                             .expect("the path holds only states a BUMP writes (#817)"),
@@ -351,7 +351,7 @@ fn conformance_merkle_path() {
                 suite.check(
                     id,
                     root == s(expected, "merkle_root") && txids.len() >= 2,
-                    format!("root={root}"),
+                    &format!("root={root}"),
                 );
             }
             "mp-block125632-002" => {
@@ -408,7 +408,7 @@ fn conformance_merkle_path() {
                             .expect("the path holds only states a BUMP writes (#817)")
                     );
                 }
-                suite.check(id, ok, detail);
+                suite.check(id, ok, &detail);
             }
             "mp-findleaf-001" => {
                 // leaf1.duplicate=true overrides leaf1.hash: parent =
@@ -421,7 +421,7 @@ fn conformance_merkle_path() {
                 suite.check(
                     id,
                     to_hex(&parent) == s(expected, "computed_hash"),
-                    format!("parent={}", to_hex(&parent)),
+                    &format!("parent={}", to_hex(&parent)),
                 );
             }
             "mp-extract-002" | "mp-extract-003" => {
@@ -490,7 +490,7 @@ fn conformance_serialization() {
                 suite.check(
                     id,
                     ok,
-                    format!(
+                    &format!(
                         "version={} txid={} roundtrip={}",
                         tx.version(),
                         tx.id(),
@@ -506,7 +506,7 @@ fn conformance_serialization() {
                 suite.check(
                     id,
                     root == s(expected, "merkle_root") && valid,
-                    format!("root={root} valid={valid}"),
+                    &format!("root={root} valid={valid}"),
                 );
             }
             "tx-004" => {
@@ -515,7 +515,7 @@ fn conformance_serialization() {
                     id,
                     tx.inputs().len() as i64 == n(expected, "inputs_count")
                         && tx.outputs().len() as i64 == n(expected, "outputs_count"),
-                    format!(
+                    &format!(
                         "inputs={} outputs={}",
                         tx.inputs().len(),
                         tx.outputs().len()
@@ -530,18 +530,14 @@ fn conformance_serialization() {
                         && tx.inputs().is_empty()
                         && tx.outputs().is_empty()
                         && i64::from(tx.lock_time()) == n(expected, "locktime"),
-                    format!("version={} locktime={}", tx.version(), tx.lock_time()),
+                    &format!("version={} locktime={}", tx.version(), tx.lock_time()),
                 );
             }
             "tx-006" => {
                 // Non-atomic BEEF V1 into from_atomic_beef must error.
                 // (Assert throws-ness only — never error-string parity.)
                 let result = Transaction::from_atomic_beef(&from_hex(s(input, "beef_hex")));
-                suite.check(
-                    id,
-                    result.is_err(),
-                    "expected Err for non-atomic BEEF".to_string(),
-                );
+                suite.check(id, result.is_err(), "expected Err for non-atomic BEEF");
             }
             "tx-007" | "tx-009" | "tx-010" => {
                 suite.unsupported(
@@ -559,7 +555,7 @@ fn conformance_serialization() {
                 suite.check(
                     id,
                     i64::from(input_default.sequence) == n(expected, "sequence"),
-                    format!("sequence={}", input_default.sequence),
+                    &format!("sequence={}", input_default.sequence),
                 );
             }
             "tx-011" => {
@@ -567,7 +563,7 @@ fn conformance_serialization() {
                 suite.check(
                     id,
                     hash_hex.len() as i64 == n(expected, "hash_length_chars"),
-                    format!("len={}", hash_hex.len()),
+                    &format!("len={}", hash_hex.len()),
                 );
             }
             "tx-012" => {
@@ -575,7 +571,7 @@ fn conformance_serialization() {
                 suite.check(
                     id,
                     hash.len() as i64 == n(expected, "id_length_bytes"),
-                    format!("len={}", hash.len()),
+                    &format!("len={}", hash.len()),
                 );
             }
             "tx-013" => {
@@ -584,7 +580,7 @@ fn conformance_serialization() {
                     id,
                     i64::from(mp.block_height) == n(expected, "block_height")
                         && mp.path[0].len() as i64 == n(expected, "path_leaf_count"),
-                    format!("height={} leaves={}", mp.block_height, mp.path[0].len()),
+                    &format!("height={} leaves={}", mp.block_height, mp.path[0].len()),
                 );
             }
             "tx-014" => {
@@ -596,7 +592,7 @@ fn conformance_serialization() {
                 suite.check(
                     id,
                     tx.get_fee().is_err(),
-                    "expected Err from get_fee without source data".to_string(),
+                    "expected Err from get_fee without source data",
                 );
             }
             "tx-015" => {
@@ -606,7 +602,7 @@ fn conformance_serialization() {
                     id,
                     offsets.inputs.len() as i64 == n(expected, "inputs_count")
                         && offsets.outputs.len() as i64 == n(expected, "outputs_count"),
-                    format!(
+                    &format!(
                         "inputs={} outputs={}",
                         offsets.inputs.len(),
                         offsets.outputs.len()
@@ -696,7 +692,7 @@ fn conformance_transactions_regressions() {
         cat.extend_from_slice(&from_hex(s(input, "right_hex")));
         let parent = to_hex(&sha256d(&cat));
         let want = s(&vector["expected"], "parent_hex");
-        suite.check(id, parent == want, format!("parent={parent} want={want}"));
+        suite.check(id, parent == want, &format!("parent={parent} want={want}"));
         parents.push((id.to_string(), parent));
     }
     // End-to-end: the same 5-leaf tree via MerklePath::compute_root must
@@ -719,7 +715,7 @@ fn conformance_transactions_regressions() {
         suite.check(
             "regression.merkle-path.odd-node (5-leaf end-to-end)",
             to_hex(&root) == *want,
-            format!("root={} want={}", to_hex(&root), want),
+            &format!("root={} want={}", to_hex(&root), want),
         );
     }
 
@@ -742,9 +738,9 @@ fn conformance_transactions_regressions() {
             Ok(beef) => suite.check(
                 id,
                 want_parse && beef.txs().is_empty() != want_txid,
-                format!("parsed, txs={}", beef.txs().len()),
+                &format!("parsed, txs={}", beef.txs().len()),
             ),
-            Err(e) => suite.check(id, !want_parse, format!("parse err: {e}")),
+            Err(e) => suite.check(id, !want_parse, &format!("parse err: {e}")),
         }
     }
 
@@ -762,7 +758,7 @@ fn conformance_transactions_regressions() {
                 suite.check(
                     id,
                     valid == expected["is_valid"].as_bool().unwrap(),
-                    format!("is_valid={valid}"),
+                    &format!("is_valid={valid}"),
                 );
             }
             "NewTransactionFromBEEFHex_TxID" => {
@@ -775,7 +771,7 @@ fn conformance_transactions_regressions() {
                 suite.check(
                     id,
                     (has_tx && txid_ok) == expected["txid_non_null"].as_bool().unwrap(),
-                    format!("has_tx={has_tx} txid_ok={txid_ok}"),
+                    &format!("has_tx={has_tx} txid_ok={txid_ok}"),
                 );
             }
             other => panic!("{id}: unknown operation {other}"),
@@ -815,7 +811,7 @@ fn conformance_transactions_regressions() {
                 suite.check(
                     id,
                     got == s(expected, "preimage_sequence_field_hex"),
-                    format!("sequence field={got}"),
+                    &format!("sequence field={got}"),
                 );
             }
             "serialise_input_sequence" => {
@@ -834,7 +830,7 @@ fn conformance_transactions_regressions() {
                 suite.check(
                     id,
                     to_hex(seq_field) == s(expected, "serialised_sequence_hex"),
-                    format!("serialized sequence={}", to_hex(seq_field)),
+                    &format!("serialized sequence={}", to_hex(seq_field)),
                 );
             }
             other => panic!("{id}: unknown operation {other}"),
@@ -1008,7 +1004,7 @@ fn conformance_atomic_beef() {
         suite.check(
             id,
             got == (want, want, want, want.is_ok(), true) && roots_carried && names_as_pinned,
-            format!("expected {want:?}, got (stream, structure, whole, valid, subject) {got:?}"),
+            &format!("expected {want:?}, got (stream, structure, whole, valid, subject) {got:?}"),
         );
     }
     assert_eq!(named.len(), 2);

@@ -29,6 +29,6 @@ pub(crate) fn frame(version: u32, bumps: &[MerklePath], entries: &[BeefTx]) -> V
 }
 
 /// A V2 BEEF holding `bumps` and `entries` as given, read from their frame.
-pub(crate) fn beef_of(bumps: Vec<MerklePath>, entries: Vec<BeefTx>) -> Beef {
-    Beef::from_binary(&frame(BEEF_V2, &bumps, &entries)).expect("the frame reads back")
+pub(crate) fn beef_of(bumps: &[MerklePath], entries: &[BeefTx]) -> Beef {
+    Beef::from_binary(&frame(BEEF_V2, bumps, entries)).expect("the frame reads back")
 }

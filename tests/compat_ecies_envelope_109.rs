@@ -270,7 +270,7 @@ fn the_references_refusals_and_the_uncompressed_key_read_here_as_there() {
 
 /// Writes this crate's envelopes for `verify` in the script (the module docs)
 #[test]
-#[ignore]
+#[ignore = "recorder: run by hand with ECIES_109_REFERENCE set"]
 fn record_this_crates_envelopes_for_the_reference() {
     let reference: Value = serde_json::from_str(
         &std::fs::read_to_string(std::env::var("ECIES_109_REFERENCE").unwrap()).unwrap(),

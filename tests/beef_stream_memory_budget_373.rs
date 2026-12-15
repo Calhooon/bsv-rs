@@ -15,6 +15,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::collections::HashMap;
+use std::future::Future;
 
 use bsv_rs::script::{LockingScript, Script, ScriptResource, ScriptResourceLimit, UnlockingScript};
 use bsv_rs::transaction::beef_stream::{AsyncByteSource, Hash32, SpendRefusal};
@@ -178,8 +179,8 @@ fn a_resumed_reader_keeps_a_memory_budget_set_after_resumption() {
 
 struct Chunk(Option<Vec<u8>>);
 impl AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 

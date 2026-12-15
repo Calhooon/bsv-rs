@@ -491,7 +491,7 @@ async fn issue_here(
 /// reads (`tests/support/certificate_json_268.mjs`). Run by hand:
 /// `cargo test --features auth --test auth_certificate_json_268 -- --ignored --nocapture`
 #[tokio::test]
-#[ignore]
+#[ignore = "prints the certificates for the reference script; run by hand"]
 async fn print_the_certificates_issued_here_for_the_reference() {
     let keys = Keys {
         certifier: 43,

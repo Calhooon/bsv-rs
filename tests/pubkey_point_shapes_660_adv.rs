@@ -278,7 +278,7 @@ fn a_non_point_key_in_every_spend_form_reads_as_the_node_660_adv() {
                 let nf = null_fail(mode, version);
                 let at = |form: &str| format!("{name} | {form} | {mode} v{version}");
                 let csv = "OP_CHECKSIGVERIFY requires that a valid signature is provided.";
-                let cmsv = "OP_CHECKMULTISIGVERIFY requires that a sufficient number of valid signatures are provided.";
+                let cmsv_refusal = "OP_CHECKMULTISIGVERIFY requires that a sufficient number of valid signatures are provided.";
                 let want: [(&str, &str, &str, Result<bool, String>); 8] = [
                     ("checksig-not-empty", &empty, &checksig_not, Ok(true)),
                     (
@@ -322,7 +322,7 @@ fn a_non_point_key_in_every_spend_form_reads_as_the_node_660_adv() {
                         "multisigverify-empty",
                         &dummy_empty,
                         &multisigverify,
-                        Err(cmsv.into()),
+                        Err(cmsv_refusal.into()),
                     ),
                     (
                         "multisigverify-der",
@@ -331,7 +331,7 @@ fn a_non_point_key_in_every_spend_form_reads_as_the_node_660_adv() {
                         Err(if nf {
                             "OP_CHECKMULTISIGVERIFY requires failing signatures to be empty.".into()
                         } else {
-                            cmsv.into()
+                            cmsv_refusal.into()
                         }),
                     ),
                 ];
@@ -522,5 +522,5 @@ fn both_parities_of_an_on_curve_x_are_points_and_verify_their_own_key_660_adv() 
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(bytes)
 }

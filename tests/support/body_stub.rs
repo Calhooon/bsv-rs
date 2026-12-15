@@ -165,7 +165,7 @@ impl BodyStub {
             let before = self.settled().await;
             let answer = bounded(what, call()).await;
             match self.settled().await - before {
-                0 => continue,
+                0 => {}
                 1 => return answer,
                 n => panic!("{what}: {n} requests for one call"),
             }

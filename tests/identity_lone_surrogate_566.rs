@@ -40,7 +40,11 @@ fn vector() -> Value {
 
 fn client(script: LockingScript) -> IdentityClient<ProtoWallet> {
     let resolver = lock_position::answering("ls_identity", script);
-    IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver)
+    IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    )
 }
 
 /// How many identities and certificates the two parsers return for `script`.

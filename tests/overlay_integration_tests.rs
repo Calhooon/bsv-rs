@@ -66,7 +66,7 @@ fn test_network_preset_allow_http() {
 
 #[test]
 fn test_network_preset_default_is_mainnet() {
-    let preset: NetworkPreset = Default::default();
+    let preset: NetworkPreset = NetworkPreset::default();
     assert_eq!(preset, NetworkPreset::Mainnet);
 }
 
@@ -391,7 +391,7 @@ fn test_require_ack_variants() {
 
 #[test]
 fn test_require_ack_default_is_none() {
-    let default: RequireAck = Default::default();
+    let default: RequireAck = RequireAck::default();
     assert!(matches!(default, RequireAck::None));
 }
 
@@ -1087,11 +1087,16 @@ fn test_overlay_constants() {
 #[test]
 fn test_ship_broadcaster_alias() {
     // SHIPBroadcaster and SHIPCast are aliases for TopicBroadcaster
-    let result =
-        bsv_rs::overlay::SHIPBroadcaster::new(vec!["tm_test".to_string()], Default::default());
+    let result = bsv_rs::overlay::SHIPBroadcaster::new(
+        vec!["tm_test".to_string()],
+        TopicBroadcasterConfig::default(),
+    );
     assert!(result.is_ok());
 
-    let result = bsv_rs::overlay::SHIPCast::new(vec!["tm_test".to_string()], Default::default());
+    let result = bsv_rs::overlay::SHIPCast::new(
+        vec!["tm_test".to_string()],
+        TopicBroadcasterConfig::default(),
+    );
     assert!(result.is_ok());
 }
 

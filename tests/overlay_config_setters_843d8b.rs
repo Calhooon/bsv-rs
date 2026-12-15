@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The address an `Arc` holds, whatever it points at.
-fn address<T: ?Sized>(held: &Option<Arc<T>>) -> Option<*const ()> {
-    held.as_ref().map(|arc| Arc::as_ptr(arc).cast::<()>())
+fn address<T: ?Sized>(held: Option<&Arc<T>>) -> Option<*const ()> {
+    held.map(|arc| Arc::as_ptr(arc).cast::<()>())
 }
 
 /// The ten fields of a lookup config, each as a text that tells two values
@@ -25,7 +25,7 @@ fn address<T: ?Sized>(held: &Option<Arc<T>>) -> Option<*const ()> {
 fn lookup_fields(config: &LookupResolverConfig) -> [String; 10] {
     [
         format!("{:?}", config.network_preset),
-        format!("{:?}", address(&config.facilitator)),
+        format!("{:?}", address(config.facilitator.as_ref())),
         format!("{:?}", config.slap_trackers),
         format!("{:?}", config.host_overrides),
         format!("{:?}", config.additional_hosts),
@@ -41,8 +41,8 @@ fn lookup_fields(config: &LookupResolverConfig) -> [String; 10] {
 fn broadcaster_fields(config: &TopicBroadcasterConfig) -> [String; 6] {
     [
         format!("{:?}", config.network_preset),
-        format!("{:?}", address(&config.facilitator)),
-        format!("{:?}", address(&config.resolver)),
+        format!("{:?}", address(config.facilitator.as_ref())),
+        format!("{:?}", address(config.resolver.as_ref())),
         format!("{:?}", config.require_ack_from_all_hosts),
         format!("{:?}", config.require_ack_from_any_host),
         format!("{:?}", config.require_ack_from_specific_hosts),
@@ -84,7 +84,7 @@ fn each_setter_of_the_two_overlay_configs_sets_its_field_alone_843d8b() {
         ),
         (
             default().with_facilitator(Some(facilitator.clone())),
-            format!("{:?}", address(&Some(facilitator.clone()))),
+            format!("{:?}", address(Some(&facilitator))),
         ),
         (
             default().with_slap_trackers(Some(vec!["https://tracker.example".to_string()])),
@@ -125,11 +125,11 @@ fn each_setter_of_the_two_overlay_configs_sets_its_field_alone_843d8b() {
         ),
         (
             default().with_facilitator(Some(facilitator.clone())),
-            format!("{:?}", address(&Some(facilitator.clone()))),
+            format!("{:?}", address(Some(&facilitator))),
         ),
         (
             default().with_resolver(Some(resolver.clone())),
-            format!("{:?}", address(&Some(resolver))),
+            format!("{:?}", address(Some(&resolver))),
         ),
         (
             default().with_require_ack_from_all_hosts(RequireAck::Any),
@@ -391,7 +391,7 @@ fn a_set_over_a_held_value_replaces_it_815() {
         .with_limits(LookupLimits::default());
     let set = lookup_fields(&again);
     assert_eq!(set[0], "Local");
-    assert_eq!(set[1], format!("{:?}", address(&Some(two.clone()))));
+    assert_eq!(set[1], format!("{:?}", address(Some(&two))));
     assert_ne!(set[1], base[1]);
     assert_eq!(set[2], r#"Some(["https://two.example"])"#);
     assert_eq!(set[3], r#"Some({"ls_c": ["https://c.example"]})"#);
@@ -452,9 +452,9 @@ fn a_set_over_a_held_value_replaces_it_815() {
     let set = broadcaster_fields(&again);
     assert_eq!(set[0], "Local");
     assert_ne!(set[0], base[0]);
-    assert_eq!(set[1], format!("{:?}", address(&Some(two.clone()))));
+    assert_eq!(set[1], format!("{:?}", address(Some(&two))));
     assert_ne!(set[1], base[1]);
-    assert_eq!(set[2], format!("{:?}", address(&Some(resolver_two))));
+    assert_eq!(set[2], format!("{:?}", address(Some(&resolver_two))));
     assert_ne!(set[2], base[2]);
     assert_eq!(set[3], "All");
     assert_eq!(set[4], r#"Some(["tm_b"])"#);

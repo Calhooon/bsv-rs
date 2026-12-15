@@ -18,6 +18,7 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::future::Future;
 use std::io::Cursor;
 
 use bsv_rs::block::ChainParams;
@@ -173,8 +174,8 @@ fn tracker(tx: &Transaction) -> MockChainTracker {
 
 struct Chunk(Option<Vec<u8>>);
 impl AsyncByteSource for Chunk {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-        Ok(self.0.take())
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.take()))
     }
 }
 

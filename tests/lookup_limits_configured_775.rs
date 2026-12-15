@@ -30,7 +30,7 @@ use limits::{output_list, record, Scripted};
 use serde_json::json;
 use std::collections::HashMap;
 
-fn advertising(service: &str, hosts: &[&str]) -> bsv_rs::Result<LookupAnswer> {
+fn advertising(service: &str, hosts: &[&str]) -> LookupAnswer {
     let outputs = hosts
         .iter()
         .map(|host| {
@@ -42,7 +42,7 @@ fn advertising(service: &str, hosts: &[&str]) -> bsv_rs::Result<LookupAnswer> {
             ))
         })
         .collect();
-    Ok(LookupAnswer::OutputList { outputs })
+    LookupAnswer::OutputList { outputs }
 }
 
 fn limits(set: impl FnOnce(&mut LookupLimits)) -> LookupLimits {
@@ -183,10 +183,11 @@ async fn a_discovery_charges_its_trackers_to_one_total_775() {
     const HB: &str = "https://hb.dtotal.limits-775.invalid";
     let one = advertising(SERVICE, &[HA]);
     let bytes = match &one {
-        Ok(LookupAnswer::OutputList { outputs }) => outputs[0].beef.len(),
+        LookupAnswer::OutputList { outputs } => outputs[0].beef.len(),
         other => panic!("{other:?}"),
     };
-    let (facilitator, _asked) = Scripted::new(vec![(A, one), (B, advertising(SERVICE, &[HB]))]);
+    let (facilitator, _asked) =
+        Scripted::new(vec![(A, Ok(one)), (B, Ok(advertising(SERVICE, &[HB])))]);
     // Room for one tracker's answer and not for two.
     let resolver = LookupResolver::new(
         tracking(&[A, B], limits(|l| l.max_total_bytes = bytes + bytes / 2))
@@ -208,10 +209,10 @@ async fn a_tracker_answer_is_cut_to_its_share_785() {
     let names = |ns: &[usize]| ns.iter().map(|n| name(*n)).collect::<Vec<_>>();
     let script = |ns: &[usize]| {
         let hosts = names(ns);
-        advertising(
+        Ok(advertising(
             SERVICE,
             &hosts.iter().map(String::as_str).collect::<Vec<_>>(),
-        )
+        ))
     };
     let build = |limits| {
         let (facilitator, _asked) =
@@ -253,7 +254,7 @@ async fn the_discovered_hosts_are_cut_to_max_hosts_785() {
     let script = trackers
         .iter()
         .zip(&hosts)
-        .map(|(tracker, host)| (tracker.as_str(), advertising(SERVICE, &[host.as_str()])))
+        .map(|(tracker, host)| (tracker.as_str(), Ok(advertising(SERVICE, &[host.as_str()]))))
         .collect();
     let (facilitator, _asked) = Scripted::new(script);
     // Three trackers of one host each against two hosts: a share of one
@@ -337,8 +338,8 @@ async fn the_discovered_hosts_follow_the_trackers_arrival_order_785() {
     const HA: &str = "https://ha.arrival.limits-785.invalid";
     const HB: &str = "https://hb.arrival.limits-785.invalid";
     let (inner, _asked) = Scripted::new(vec![
-        (A, advertising(SERVICE, &[HA])),
-        (B, advertising(SERVICE, &[HB])),
+        (A, Ok(advertising(SERVICE, &[HA]))),
+        (B, Ok(advertising(SERVICE, &[HB]))),
     ]);
     let resolver = LookupResolver::new(
         tracking(&[A, B], LookupLimits::default()).with_facilitator(Some(std::sync::Arc::new(

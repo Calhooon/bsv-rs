@@ -155,12 +155,12 @@ fn bump(txid: Txid, height: u32, index: usize) -> (MerklePath, [u8; 32]) {
     let offset = u64::from(draw("offset", index)[0]) * 13 + 7;
     let sibling = |level: usize| MerkleHash::from_wire_bytes(draw("sibling", index * 64 + level));
     let mut levels = Vec::with_capacity(TREE_HEIGHT);
-    let mut level0 = vec![
+    let mut bottom = vec![
         MerklePathLeaf::new_txid(offset, txid),
         MerklePathLeaf::new(offset ^ 1, sibling(0)),
     ];
-    level0.sort_by_key(|leaf| leaf.offset);
-    levels.push(level0);
+    bottom.sort_by_key(|leaf| leaf.offset);
+    levels.push(bottom);
     for level in 1..TREE_HEIGHT {
         levels.push(vec![MerklePathLeaf::new(
             (offset >> level) ^ 1,

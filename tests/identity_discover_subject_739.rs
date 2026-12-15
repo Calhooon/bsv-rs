@@ -154,7 +154,11 @@ fn client(outputs: Vec<(Vec<u8>, u32)>) -> IdentityClient<ProtoWallet> {
         )
         .expect("a resolver"),
     );
-    IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver)
+    IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    )
 }
 
 /// The shape `name`'s outputs, rebuilt to the recorded bytes at their

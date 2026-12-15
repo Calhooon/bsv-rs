@@ -67,10 +67,10 @@ fn recording() -> Option<String> {
     std::env::var("BSV_SHAPES_105_RECORD").ok()
 }
 
-fn record(test: &str, patches: Vec<Value>) {
+fn record(test: &str, patches: &[Value]) {
     let dir = recording().unwrap();
-    let text = serde_json::to_string(&patches).unwrap();
-    std::fs::write(format!("{dir}/{test}.json"), text).unwrap();
+    let body = serde_json::to_string(patches).unwrap();
+    std::fs::write(format!("{dir}/{test}.json"), body).unwrap();
 }
 
 /// The action cases' transactions, written by this crate: a parent of one
@@ -195,7 +195,7 @@ fn the_action_witnesses_are_this_crates_bytes() {
         }
     }
     if recording().is_some() {
-        record("witnesses", patches);
+        record("witnesses", &patches);
     }
 }
 
@@ -385,7 +385,7 @@ async fn the_bodies_are_the_references() {
         );
     }
     if recording().is_some() {
-        record("bodies", patches);
+        record("bodies", &patches);
     }
 }
 

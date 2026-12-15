@@ -180,28 +180,25 @@ fn the_push_writer_is_push_data_at_each_edge_bytes_00076_arith_00011_seed_000785
         let Some(entry) = scripts.iter().find(|e| e["id"] == id) else {
             continue;
         };
-        match entry["script"]["hex"].as_str() {
-            Some(hex) => {
-                let corpus = from_hex(hex).unwrap();
-                assert_eq!(
-                    corpus[..written.len()],
-                    written[..],
-                    "{id}: the corpus's push"
-                );
-            }
+        if let Some(hex) = entry["script"]["hex"].as_str() {
+            let corpus = from_hex(hex).unwrap();
+            assert_eq!(
+                corpus[..written.len()],
+                written[..],
+                "{id}: the corpus's push"
+            );
+        } else {
             // seed-000785's scriptSig is this one push.
-            None => {
-                assert_eq!(
-                    entry["script"]["len"],
-                    written.len() as u64,
-                    "{id}: one push"
-                );
-                assert_eq!(
-                    shape(&written),
-                    entry["script"],
-                    "{id}: the corpus's script"
-                );
-            }
+            assert_eq!(
+                entry["script"]["len"],
+                written.len() as u64,
+                "{id}: one push"
+            );
+            assert_eq!(
+                shape(&written),
+                entry["script"],
+                "{id}: the corpus's script"
+            );
         }
     }
 }

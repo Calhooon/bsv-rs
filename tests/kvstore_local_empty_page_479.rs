@@ -97,9 +97,9 @@ async fn remove(store: &LocalKVStore<PagedWallet>) -> bsv_rs::Result<Vec<bsv_rs:
         .expect("RED #479: remove timed out after 1 s on an empty page with totalOutputs=7")
 }
 
-fn assert_inconsistent_page(error: Error) {
+fn assert_inconsistent_page(error: &Error) {
     let message = "Wallet returned an inconsistent KVStore output list: totalOutputs is 7, but page at offset 0 is empty for key alpha";
-    assert_eq!(error, Error::KvStoreLocalError(message.into()));
+    assert_eq!(*error, Error::KvStoreLocalError(message.into()));
     assert_eq!(error.to_string(), message);
 }
 
@@ -108,7 +108,7 @@ async fn remove_refuses_first_empty_page_with_positive_total_479() {
     let wallet = Counting::of_scalar(9);
     *wallet.listed.lock().unwrap() = Some(empty_page(7));
     let store = store(&wallet);
-    assert_inconsistent_page(remove(&store).await.unwrap_err());
+    assert_inconsistent_page(&remove(&store).await.unwrap_err());
     assert_eq!(wallet.list_args.lock().unwrap().len(), 1);
     assert!(wallet.creates.lock().unwrap().is_empty());
     assert!(wallet.signs.lock().unwrap().is_empty());
@@ -130,7 +130,7 @@ async fn remove_refuses_empty_page_after_partial_removal_479() {
     let store = store(&h.wallet);
 
     // One page has already been spent, but the result must be Err, not its txid.
-    assert_inconsistent_page(remove(&store).await.unwrap_err());
+    assert_inconsistent_page(&remove(&store).await.unwrap_err());
     assert_eq!(h.wallet.list_args.lock().unwrap().len(), 2);
     assert_eq!(h.wallet.creates.lock().unwrap().len(), 1);
     assert_eq!(h.wallet.signs.lock().unwrap().len(), 1);

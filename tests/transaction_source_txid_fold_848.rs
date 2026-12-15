@@ -48,8 +48,8 @@ fn other() -> String {
     "ab".repeat(32)
 }
 
-fn empty() -> Option<UnlockingScript> {
-    Some(UnlockingScript::from_binary(&[]).unwrap())
+fn empty() -> UnlockingScript {
+    UnlockingScript::from_binary(&[]).unwrap()
 }
 
 fn one(sats: u64) -> TransactionOutput {
@@ -72,7 +72,7 @@ fn bump(txid: &str) -> MerklePath {
 fn root(fill: &str, sats: u64, outs: usize) -> Transaction {
     let mut t = Transaction::new();
     let mut i = TransactionInput::new(fill.repeat(32).parse().unwrap(), 0);
-    i.unlocking_script = empty();
+    i.unlocking_script = Some(empty());
     t.add_input(i).unwrap();
     for _ in 0..outs {
         t.add_output(one(sats)).unwrap();
@@ -86,7 +86,7 @@ fn link(src: Transaction, named: Option<String>, vout: u32) -> TransactionInput 
     let named = named.unwrap_or_else(|| src.id());
     let mut i = TransactionInput::with_source_transaction(src, vout);
     i.source_txid = Some(named.parse().unwrap());
-    i.unlocking_script = empty();
+    i.unlocking_script = Some(empty());
     i
 }
 
@@ -206,12 +206,12 @@ fn build_template_cell(cell: &Value) -> Transaction {
         }
         "named_alone" => {
             let mut i = TransactionInput::new(other().parse().unwrap(), 1);
-            i.unlocking_script = empty();
+            i.unlocking_script = Some(empty());
             child(vec![i])
         }
         other => panic!("cell {other} recorded"),
     };
-    t.inputs_mut()[0].unlocking_script = empty();
+    t.inputs_mut()[0].unlocking_script = Some(empty());
     t.inputs_mut()[0].unlocking_script_template = None;
     t
 }
@@ -355,12 +355,12 @@ fn build_verify_cell(cell: &str) -> Transaction {
         "unlinked_named_reachable" => {
             let b = root("22", 1000, 2);
             let mut unlinked = TransactionInput::new(b.txid(), 0);
-            unlinked.unlocking_script = empty();
+            unlinked.unlocking_script = Some(empty());
             child(vec![unlinked, link(b, None, 1)])
         }
         "unlinked_unreachable" => {
             let mut unlinked = TransactionInput::new(other().parse().unwrap(), 0);
-            unlinked.unlocking_script = empty();
+            unlinked.unlocking_script = Some(empty());
             child(vec![unlinked])
         }
         "absent_source_amount" => {

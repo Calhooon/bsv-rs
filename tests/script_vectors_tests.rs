@@ -86,7 +86,7 @@ fn run_spend_vector(index: usize, vector: &SpendVector) -> Result<bool, String> 
         outputs: vec![],
         input_index: 0,
         unlocking_script,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -376,7 +376,7 @@ fn test_script_valid_vectors_execution() {
             outputs: vec![],
             input_index: 0,
             unlocking_script,
-            input_sequence: 0xffffffff,
+            input_sequence: 0xffff_ffff,
             lock_time: 0,
             memory_limit: None,
             work_limit: None,
@@ -473,14 +473,11 @@ fn test_script_invalid_vectors() {
         };
 
         // If parsing fails, that's expected for invalid vectors
-        let (unlocking_script, locking_script) =
-            if let (Ok(u), Ok(l)) = (unlocking_result, locking_result) {
-                (u, l)
-            } else {
-                // Parse failure is valid for invalid vectors
-                passed += 1;
-                continue;
-            };
+        let (Ok(unlocking_script), Ok(locking_script)) = (unlocking_result, locking_result) else {
+            // Parse failure is valid for invalid vectors
+            passed += 1;
+            continue;
+        };
 
         // If parsing succeeded, execution should fail
         let mut spend = Spend::new(SpendParams {
@@ -493,7 +490,7 @@ fn test_script_invalid_vectors() {
             outputs: vec![],
             input_index: 0,
             unlocking_script,
-            input_sequence: 0xffffffff,
+            input_sequence: 0xffff_ffff,
             lock_time: 0,
             memory_limit: None,
             work_limit: None,
@@ -548,7 +545,7 @@ fn test_arithmetic_script() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -575,7 +572,7 @@ fn test_op_depth() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -602,7 +599,7 @@ fn test_conditional() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -628,7 +625,7 @@ fn test_op_cat() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -656,7 +653,7 @@ fn test_op_split() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -682,7 +679,7 @@ fn test_op_mul() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -708,7 +705,7 @@ fn test_op_div() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -747,7 +744,7 @@ fn test_hash_operations() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,
@@ -795,7 +792,7 @@ fn test_first_spend_vector_detailed() {
         outputs: vec![],
         input_index: 0,
         unlocking_script: unlocking,
-        input_sequence: 0xffffffff,
+        input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: None,
         work_limit: None,

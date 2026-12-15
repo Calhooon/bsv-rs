@@ -57,7 +57,7 @@ fn token_and_subject() -> (LockingScript, String) {
 }
 
 /// One input spending `txid:0` with `unlocking`, one 1-satoshi output.
-fn spending(txid: String, unlocking: &str, output: LockingScript) -> Transaction {
+fn spending(txid: &str, unlocking: &str, output: LockingScript) -> Transaction {
     let mut input = TransactionInput::new(txid.parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::from_hex(unlocking).unwrap());
     let mut tx = Transaction::new();
@@ -91,11 +91,11 @@ struct Txs {
 
 fn txs(v: &Value, token: &LockingScript) -> Txs {
     let op_true = LockingScript::from_hex("51").unwrap();
-    let alone = spending("11".repeat(32), "51", token.clone());
-    let parent = spending("11".repeat(32), "51", op_true.clone());
-    let subject = spending(parent.id(), "", token.clone());
-    let middle = spending(parent.id(), "", op_true);
-    let tip = spending(middle.id(), "", token.clone());
+    let alone = spending(&"11".repeat(32), "51", token.clone());
+    let parent = spending(&"11".repeat(32), "51", op_true.clone());
+    let subject = spending(&parent.id(), "", token.clone());
+    let middle = spending(&parent.id(), "", op_true);
+    let tip = spending(&middle.id(), "", token.clone());
     for (tx, key) in [
         (&alone, "alone_txid"),
         (&parent, "parent_txid"),
@@ -198,8 +198,11 @@ async fn read(beef: Vec<u8>, output_index: u32, subject: &str) -> (usize, usize)
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)

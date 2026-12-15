@@ -176,13 +176,13 @@ fn the_vector_records_both_references_1079() {
 
 /// `n` bytes counting up from 0, in hex.
 fn counting(n: u8) -> String {
-    (0..n).map(|b| format!("{b:02x}")).collect()
+    hex::encode((0..n).collect::<Vec<u8>>())
 }
 
 /// A lock that runs `opcode` and compares its result with bytes `from..to`
 /// of [`counting`]'s data.
 fn expecting(opcode: &str, from: u8, to: u8) -> String {
-    let want: String = (from..to).map(|b| format!("{b:02x}")).collect();
+    let want: String = hex::encode((from..to).collect::<Vec<u8>>());
     format!("{opcode}{}87", push(&want))
 }
 

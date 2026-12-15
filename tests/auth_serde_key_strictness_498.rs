@@ -150,7 +150,7 @@ fn a_certificate_subject_or_certifier_in_a_lenient_form_is_refused_498() {
 
 /// Each `member` of `json` in every lenient form: refused by `T`'s reading,
 /// the control `json` read.
-fn refuses_each_member<T: serde::de::DeserializeOwned>(json: Value, members: &[&str], what: &str) {
+fn refuses_each_member<T: serde::de::DeserializeOwned>(json: &Value, members: &[&str], what: &str) {
     serde_json::from_value::<T>(json.clone()).unwrap();
     for (name, input) in lenient_forms() {
         for member in members {
@@ -176,7 +176,7 @@ fn a_key_linkage_result_key_in_a_lenient_form_is_refused_498() {
     })
     .unwrap();
     refuses_each_member::<KeyLinkageResult>(
-        json,
+        &json,
         &["prover", "verifier", "counterparty"],
         "KeyLinkageResult",
     );
@@ -187,5 +187,5 @@ fn a_peer_session_identity_key_in_a_lenient_form_is_refused_498() {
     let mut session = PeerSession::with_nonce("bm9uY2U=".into());
     session.peer_identity_key = Some(PrivateKey::random().public_key());
     let json = serde_json::to_value(session).unwrap();
-    refuses_each_member::<PeerSession>(json, &["peerIdentityKey"], "PeerSession");
+    refuses_each_member::<PeerSession>(&json, &["peerIdentityKey"], "PeerSession");
 }

@@ -399,7 +399,7 @@ async fn assert_response_length_site(site: &str) {
                     .public_key()
                     .to_hex(),
                 revocation_outpoint: format!("{}.0", "00".repeat(32)),
-                fields: Default::default(),
+                fields: bsv_rs::SeededIndexMap::default(),
                 signature: String::new(),
             };
             let mut encoded = WireWriter::new();

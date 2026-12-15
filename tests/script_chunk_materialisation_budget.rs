@@ -136,16 +136,16 @@ fn a_budgeted_spend_of_a_parsed_many_opcode_locking_script_declines_before_copyi
     // a 64-bit host, past `PEAK_BOUND`): the set budget refuses that copy
     // before it allocates. The test above reaches whichever program reads a
     // never-parsed script; this one reaches the chunk program in every build.
-    const N: usize = 3_000_000;
-    let locking = LockingScript::from_binary(&many_opcode_script(N)).unwrap();
+    let n: usize = 3_000_000;
+    let locking = LockingScript::from_binary(&many_opcode_script(n)).unwrap();
     let parsed = locking.as_script().chunks().len();
-    assert_eq!(parsed, N, "the locking script is parsed before the spend");
+    assert_eq!(parsed, n, "the locking script is parsed before the spend");
     let (verdict, peak): (Result<bool, ScriptEvaluationError>, usize) = measure(&serial, || {
         spend_of_script(locking, Some(BUDGET)).validate()
     });
     assert!(
         peak < PEAK_BOUND,
-        "{peak} bytes live copying a {N}-chunk script under a {BUDGET}-byte budget"
+        "{peak} bytes live copying a {n}-chunk script under a {BUDGET}-byte budget"
     );
     let err = verdict.unwrap_err();
     assert_eq!(
@@ -216,14 +216,14 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     // reads by default (a never-parsed one may be read in place from its
     // bytes, which builds no chunk list and leaves this pin nothing to hold),
     // so the pin reaches the chunk program with `a8-read-in-place` on or off.
-    const N: usize = 100_000;
-    let unlocking = many_opcode_script(N);
+    let n: usize = 100_000;
+    let unlocking = many_opcode_script(n);
     let locking = many_opcode_script(2_000_000);
     let unit = core::mem::size_of::<bsv_rs::script::ScriptChunk>();
     let (spend, spend_live) = live_after(&serial, || {
         let unlocking_script = UnlockingScript::from_binary(&unlocking).unwrap();
         let parsed = unlocking_script.as_script().chunks().len();
-        assert_eq!(parsed, N, "the unlocking script is parsed before the spend");
+        assert_eq!(parsed, n, "the unlocking script is parsed before the spend");
         Spend::new(SpendParams {
             source_txid: [0x11; 32],
             source_output_index: 0,
@@ -247,7 +247,7 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
         let u = UnlockingScript::from_binary(&unlocking).unwrap();
         let l = LockingScript::from_binary(&locking).unwrap();
         let _ = u.as_script().chunks_bounded(Some(BUDGET));
-        let _ = l.as_script().chunks_bounded(Some(BUDGET - N * unit));
+        let _ = l.as_script().chunks_bounded(Some(BUDGET - n * unit));
         (u, l)
     });
     let mut spend = spend;
@@ -263,12 +263,12 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     // do: a spend that read the unlocking script in place, or dropped its
     // chunks, would hold a chunk list fewer, and this pin would hold nothing.
     assert!(
-        spend_live + N * unit / 2 > scripts_live,
+        spend_live + n * unit / 2 > scripts_live,
         "a declined spend holds {spend_live} bytes live where its two scripts hold {scripts_live}: the unlocking script's chunk list is gone, so the spend did not run the chunk program"
     );
     assert!(
-        spend_live < scripts_live + N * unit / 2,
+        spend_live < scripts_live + n * unit / 2,
         "a declined spend holds {spend_live} bytes live where its two scripts hold {scripts_live}: a chunk list of the unlocking script ({} bytes) is kept",
-        N * unit
+        n * unit
     );
 }

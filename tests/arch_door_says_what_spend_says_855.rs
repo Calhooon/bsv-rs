@@ -177,7 +177,12 @@ fn spend_knobs() -> Vec<String> {
                 .to_string_lossy()
                 .replace('\\', "/")
         })
-        .filter(|p| p.ends_with(".rs") && !is_test_file(p))
+        .filter(|p| {
+            std::path::Path::new(p)
+                .extension()
+                .is_some_and(|ext| ext == "rs")
+                && !is_test_file(p)
+        })
         .collect();
     paths.sort();
     for path in &paths {

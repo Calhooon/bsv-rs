@@ -87,19 +87,17 @@ fn item_lines(snapshot: &str) -> usize {
 
 /// The count held to the budget, refused above it and below it.
 fn judge_budget(count: usize, budget: usize) -> Result<(), String> {
-    if count > budget {
-        Err(format!(
+    match count.cmp(&budget) {
+        std::cmp::Ordering::Greater => Err(format!(
             "{SNAPSHOT} holds {count} public items, over the budget of {budget} in {THIS}: \
              a new public item is reviewed, and its commit raises PUBLIC_ITEMS to {count} \
              beside the line it adds"
-        ))
-    } else if count < budget {
-        Err(format!(
+        )),
+        std::cmp::Ordering::Less => Err(format!(
             "{SNAPSHOT} holds {count} public items, under the budget of {budget} in {THIS}: \
              the commit that removes an item lowers PUBLIC_ITEMS to {count}"
-        ))
-    } else {
-        Ok(())
+        )),
+        std::cmp::Ordering::Equal => Ok(()),
     }
 }
 

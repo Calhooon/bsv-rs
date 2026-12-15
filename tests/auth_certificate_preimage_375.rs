@@ -232,6 +232,13 @@ struct RecordedCase {
 #[tokio::test]
 #[ignore = "recorder input: capture the marked JSON line, then run the Node and Go recorders"]
 async fn print_certificate_preimage_inputs_375() {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        input_writer: &'static str,
+        deterministic_test_keys: Value,
+        cases: Vec<RecordedCase>,
+    }
     let mut recorded = Vec::new();
     for (name, names) in cases() {
         let message = response(&names).await;
@@ -243,13 +250,6 @@ async fn print_certificate_preimage_inputs_375() {
             signature_hex: hex::encode(message.signature.as_ref().unwrap()),
             rust: serde_json::json!({"verify": true}),
         });
-    }
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Input {
-        input_writer: &'static str,
-        deterministic_test_keys: Value,
-        cases: Vec<RecordedCase>,
     }
     let input = Input {
         input_writer: "bsv-rs Certificate::sign, SymmetricKey::encrypt_with_iv and Peer::send_certificate_response (#400 signing site)",

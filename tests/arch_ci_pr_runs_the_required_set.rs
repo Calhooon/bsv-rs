@@ -67,6 +67,7 @@ mod grown;
 mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -904,16 +905,16 @@ fn full_refusals(ci: &str, excuses: &[(&str, &str, &str)]) -> Vec<String> {
         let ran = runs(&all, &event);
         for job in &all {
             let skipped = ran.get(&job.id) == Some(&Some(false));
-            let mut excused = false;
+            let mut pardoned = false;
             for (i, (id, l, _)) in excuses.iter().enumerate() {
                 if *id == job.id && (*l == label || *l == "*") {
-                    excused = true;
+                    pardoned = true;
                     if !skipped && ran_anyway[i].is_none() {
                         ran_anyway[i] = Some(label);
                     }
                 }
             }
-            if skipped && !excused {
+            if skipped && !pardoned {
                 errors.push(format!(
                     "job `{}` does not run on {} ({label})",
                     job.id, event.name
@@ -2906,7 +2907,10 @@ fn first_difference(
     pinned: &str,
     line: usize,
 ) -> Option<String> {
-    let text: String = found.iter().map(|l| format!("{l}\n")).collect();
+    let text = found.iter().fold(String::new(), |mut out, l| {
+        let _ = writeln!(out, "{l}");
+        out
+    });
     if text == pinned {
         return None;
     }
@@ -3427,7 +3431,12 @@ fn other_workflows() -> Vec<(String, String)> {
                 .to_string_lossy()
                 .into_owned()
         })
-        .filter(|n| n.ends_with(".yml") && n != "ci.yml")
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext == "yml")
+                && n != "ci.yml"
+        })
         .map(|n| {
             let text = read(&format!(".github/workflows/{n}"));
             (n, text)
@@ -3812,7 +3821,12 @@ fn scripts_test_files() -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(&root)
         .expect("read .github/scripts")
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with("test_") && name.ends_with(".py"))
+        .filter(|name| {
+            name.starts_with("test_")
+                && std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext == "py")
+        })
         .collect();
     found.sort();
     found

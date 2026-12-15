@@ -903,7 +903,7 @@ fn doors(surface: &str) -> (Vec<Door>, usize) {
             || has_word(&plain.replace("&str", " BORROWED_TEXT "), "BORROWED_TEXT")
             || plain.contains("&mut Reader")
             || plain.contains("&mut WireReader");
-        let owned = plain.contains("Vec<u8>") || has_word(&plain, "String");
+        let taken = plain.contains("Vec<u8>") || has_word(&plain, "String");
         let own_type =
             has_word(&returns, "Self") || owner.as_deref().is_some_and(|o| has_word(&returns, o));
         let stem_method = ["parse_", "decode", "read_"]
@@ -929,7 +929,7 @@ fn doors(surface: &str) -> (Vec<Door>, usize) {
                     });
                 }
             }
-        } else if (borrowed && (own_type || reader_name(&name))) || (owned && reader_name(&name)) {
+        } else if (borrowed && (own_type || reader_name(&name))) || (taken && reader_name(&name)) {
             found.push(Door {
                 file: file.to_string(),
                 name: full,

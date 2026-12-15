@@ -115,6 +115,7 @@
 mod arch_support;
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 const MACRO_FILE: &str = "src/util/non_exhaustive.rs";
 
@@ -532,7 +533,7 @@ fn judge(path: &str, text: &str) -> (Vec<Found>, Vec<String>) {
                     for (offset, field) in body.iter().enumerate() {
                         let field = field.trim();
                         let skipped = field.is_empty() || is_comment(field) || is_attribute(field);
-                        if !skipped && !(field.starts_with("pub ") && field.ends_with(',')) {
+                        if !(skipped || (field.starts_with("pub ") && field.ends_with(','))) {
                             refuse(
                                 item + 1 + offset,
                                 "a pinned struct's field that is not `pub`",
@@ -952,7 +953,8 @@ fn doc_line(line: &str) -> Option<DocLine> {
 /// the suite's result line `ok`.
 fn doc_log_refusals(log: &str, wanted: &[(String, usize, usize)]) -> Vec<String> {
     let mut refusals = Vec::new();
-    let mut counts: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+    let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::default();
     for line in log.lines() {
         if let Some(rest) = doc_test_text(line).filter(|rest| rest.ends_with(" ... FAILED")) {
             refusals.push(format!("a doc test failed: {rest}"));
@@ -1319,11 +1321,13 @@ fn a_doc_log_missing_a_pin_line_is_refused_naming_it_819() {
     );
     // A fence or a `cfg_attr` hides an enum's two blocks: both lines absent.
     let kind = "src/transaction/beef_stream/reason.rs - transaction::beef_stream::reason::Kind";
-    let hidden: String = log
-        .lines()
-        .filter(|line| !line.contains(kind))
-        .map(|line| format!("{line}\n"))
-        .collect();
+    let hidden =
+        log.lines()
+            .filter(|line| !line.contains(kind))
+            .fold(String::new(), |mut out, line| {
+                let _ = writeln!(out, "{line}");
+                out
+            });
     let refusals = doc_log_refusals(&format!("{hidden}{result}"), &wanted);
     assert_eq!(refusals.len(), 2, "{refusals:?}");
     assert!(refusals.iter().all(|r| r.starts_with(kind)), "{refusals:?}");

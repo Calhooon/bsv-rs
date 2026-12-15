@@ -63,7 +63,7 @@ fn bounded<T: Send + 'static>(name: &str, f: impl FnOnce() -> T + Send + 'static
             (value, elapsed)
         }
         Ok(Err(_)) => panic!("{name} panicked"),
-        Err(_) => panic!("{name} did not return within {BOUND:?}"),
+        Err(error) => panic!("{name} did not return within {BOUND:?}: {error:?}"),
     }
 }
 
@@ -187,8 +187,8 @@ fn kind(v: Verdict) -> Option<Kind> {
 }
 
 /// Every reader on `bytes`, each under the bound.
-fn read_all(label: &str, bytes: Vec<u8>, bumps: Vec<MerklePath>) -> Answers {
-    let headers = roots(&bumps);
+fn read_all(label: &str, bytes: Vec<u8>, bumps: &[MerklePath]) -> Answers {
+    let headers = roots(bumps);
     let (parsed, _) = bounded(&format!("{label}: from_binary"), {
         let bytes = bytes.clone();
         move || Beef::from_binary(&bytes).is_ok()
@@ -250,7 +250,7 @@ fn a_ring_written_by_its_txid_fields_is_refused_by_every_reader_in_bounded_time(
                 let entries: Vec<&[u8]> = order.iter().map(|&i| ring[i].as_slice()).collect();
                 let label = format!("ring of {n}, {} BUMP, order {order:?}", bumps.len());
                 let bytes = write(None, &bumps, &entries);
-                assert_eq!(read_all(&label, bytes, bumps.clone()), REFUSED, "{label}");
+                assert_eq!(read_all(&label, bytes, &bumps), REFUSED, "{label}");
             }
         }
     }
@@ -263,7 +263,7 @@ fn a_pair_with_one_real_link_and_one_named_link_is_refused_in_both_orders() {
         for order in [[0, 1], [1, 0]] {
             let label = format!("half-real pair, {} BUMP, order {order:?}", bumps.len());
             let bytes = write(None, &bumps, &[&pair[order[0]], &pair[order[1]]]);
-            assert_eq!(read_all(&label, bytes, bumps.clone()), REFUSED, "{label}");
+            assert_eq!(read_all(&label, bytes, &bumps), REFUSED, "{label}");
         }
     }
 }
@@ -286,11 +286,7 @@ fn the_atomic_form_of_a_ring_is_refused_by_the_readers_and_from_atomic_beef_stop
                 let subject = txid_of(entries[n - 1]);
                 let label = format!("atomic {label}, {} BUMP, order {order:?}", bumps.len());
                 let bytes = write(Some(&subject), &bumps, &entries);
-                assert_eq!(
-                    read_all(&label, bytes.clone(), bumps.clone()),
-                    REFUSED,
-                    "{label}"
-                );
+                assert_eq!(read_all(&label, bytes.clone(), &bumps), REFUSED, "{label}");
                 let (verified, _) = bounded(&format!("{label}: from_atomic_beef"), move || {
                     let tx = Transaction::from_atomic_beef(&bytes).unwrap();
                     assert_eq!(tx.id(), subject);
@@ -477,5 +473,5 @@ fn the_v2_form_of_a_ring_is_refused_as_the_v1_form_is() {
         w.write_u8(0);
         w.write_bytes(raw);
     }
-    assert_eq!(read_all("V2 ring of 3", w.into_bytes(), vec![]), REFUSED);
+    assert_eq!(read_all("V2 ring of 3", w.into_bytes(), &[]), REFUSED);
 }

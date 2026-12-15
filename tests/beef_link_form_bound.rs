@@ -153,6 +153,15 @@ fn a_further_spend_on_top_of_a_deep_chain_is_refused_under_the_form_ceiling() {
 
 #[test]
 fn with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged() {
+    fn depth(t: &Transaction) -> usize {
+        1 + t
+            .inputs()
+            .iter()
+            .filter_map(|i| i.source_transaction.as_deref())
+            .map(depth)
+            .sum::<usize>()
+    }
+
     let (bytes, subject) = chain_beef(60);
 
     // The plain door links the deep chain (the form bound is off by default).
@@ -167,14 +176,6 @@ fn with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged() {
     )
     .expect("links under default limits");
 
-    fn depth(t: &Transaction) -> usize {
-        1 + t
-            .inputs()
-            .iter()
-            .filter_map(|i| i.source_transaction.as_deref())
-            .map(depth)
-            .sum::<usize>()
-    }
     assert_eq!(plain.id(), defaulted.id(), "the linked subject is the same");
     assert_eq!(
         depth(&plain),

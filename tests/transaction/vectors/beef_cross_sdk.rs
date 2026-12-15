@@ -40,7 +40,7 @@ pub(crate) const BRC74_TXID3: &str =
     "98c9c5dd79a18f40837061d5e0395ffb52e700a2689e641d19f053fc9619445e";
 
 /// Expected block height from BRC74
-pub(crate) const BRC74_BLOCK_HEIGHT: u32 = 813706;
+pub(crate) const BRC74_BLOCK_HEIGHT: u32 = 813_706;
 
 /// Single-tx block `MerklePath`
 pub(crate) const SINGLE_TX_BUMP_HEX: &str =

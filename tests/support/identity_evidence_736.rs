@@ -43,14 +43,14 @@ pub(crate) fn token() -> LockingScript {
 }
 
 /// One input spending `txid:vout` with `unlocking`.
-fn input(txid: String, vout: u32, unlocking: &str) -> TransactionInput {
+fn input(txid: &str, vout: u32, unlocking: &str) -> TransactionInput {
     let mut input = TransactionInput::new(txid.parse().unwrap(), vout);
     input.set_unlocking_script(UnlockingScript::from_hex(unlocking).unwrap());
     input
 }
 
 /// One input spending `txid:0` with `unlocking`, one 1-satoshi output.
-fn spending(txid: String, unlocking: &str, lock: LockingScript) -> Transaction {
+fn spending(txid: &str, unlocking: &str, lock: LockingScript) -> Transaction {
     let mut tx = Transaction::new();
     tx.add_input(input(txid, 0, unlocking)).unwrap();
     tx.add_output(TransactionOutput::new(1, lock)).unwrap();
@@ -91,7 +91,7 @@ fn padding(n: usize) -> LockingScript {
 
 /// The recorder's grandparent, `22..22:0` spent with `OP_TRUE`.
 pub(crate) fn grandparent() -> Transaction {
-    spending("22".repeat(32), "51", op_true())
+    spending(&"22".repeat(32), "51", op_true())
 }
 
 /// A shape's BEEF and subject.
@@ -151,9 +151,7 @@ fn graph_inputs(subject_inputs: usize, parent_inputs: usize) -> (Vec<u8>, String
     let mut parent = Transaction::new();
     let g_txid = g.id();
     for i in 0..parent_inputs {
-        parent
-            .add_input(input(g_txid.clone(), i as u32, ""))
-            .unwrap();
+        parent.add_input(input(&g_txid, i as u32, "")).unwrap();
     }
     for _ in 0..subject_inputs {
         parent
@@ -164,7 +162,7 @@ fn graph_inputs(subject_inputs: usize, parent_inputs: usize) -> (Vec<u8>, String
     let mut subject = Transaction::new();
     for i in 0..subject_inputs {
         subject
-            .add_input(input(parent_txid.clone(), i as u32, ""))
+            .add_input(input(&parent_txid, i as u32, ""))
             .unwrap();
     }
     subject
@@ -186,11 +184,11 @@ fn graph_inputs(subject_inputs: usize, parent_inputs: usize) -> (Vec<u8>, String
 /// pushed; its proven parent's the unlocking `51`, the locking `51` and
 /// `n` bytes pushed.
 fn graph_script_bytes(subject_padding: usize, n: usize) -> (Vec<u8>, String) {
-    let mut parent = spending("22".repeat(32), "51", op_true());
+    let mut parent = spending(&"22".repeat(32), "51", op_true());
     parent
         .add_output(TransactionOutput::new(0, padding(n)))
         .unwrap();
-    let mut subject = spending(parent.id(), "", token());
+    let mut subject = spending(&parent.id(), "", token());
     subject
         .add_output(TransactionOutput::new(0, padding(subject_padding)))
         .unwrap();
@@ -229,8 +227,8 @@ fn frame(writer: &mut Writer, bumps: &[MerklePath], entries: &[BeefTx]) {
 /// order, unsorted.
 fn parent_twice(raw_before: bool) -> (Vec<u8>, String) {
     let g = grandparent();
-    let parent = spending(g.id(), "", op_true());
-    let subject = spending(parent.id(), "", token());
+    let parent = spending(&g.id(), "", op_true());
+    let subject = spending(&parent.id(), "", token());
     let bump = lone_leaf(&g.id(), 900);
     let raw = BeefTx::from_raw_tx(parent.to_binary(), None).expect("the bytes are one transaction");
     let txid_only = BeefTx::from_txid(parent.txid());

@@ -1,6 +1,6 @@
 //! The README's code blocks ARE the `examples/` files, byte for byte.
 //!
-//! Every ```rust block in `README.md` that opens with a `// examples/<name>.rs`
+//! Every `` ```rust `` block in `README.md` that opens with a `// examples/<name>.rs`
 //! line must equal the body of that file (its doc block and lint attribute stripped),
 //! and every example file is either shown so or linked from the README
 //! (`](examples/<name>.rs)`). The quick start of the first screen is
@@ -11,6 +11,7 @@
 //! marker line; this test names the first divergent line.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -55,7 +56,10 @@ fn example_body(path: &Path) -> String {
     while matches!(lines.peek(), Some(l) if l.trim().is_empty()) {
         lines.next();
     }
-    let mut body: String = lines.map(|l| format!("{l}\n")).collect();
+    let mut body = lines.fold(String::new(), |mut out, l| {
+        let _ = writeln!(out, "{l}");
+        out
+    });
     while body.ends_with("\n\n") {
         body.pop();
     }
@@ -76,7 +80,11 @@ fn every_readme_snippet_is_an_example_file_and_every_example_is_in_the_readme() 
         .unwrap()
         .filter_map(std::result::Result::ok)
         .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| n.ends_with(".rs"))
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext == "rs")
+        })
         .map(|n| n.trim_end_matches(".rs").to_string())
         .collect();
     example_files.sort();

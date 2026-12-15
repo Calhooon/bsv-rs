@@ -150,7 +150,7 @@ async fn the_reference_verifies_the_issued_certificate_and_decrypts_both_keyring
 /// The only writer of the Rust-issued input consumed by `hmac_key_379.mjs`.
 /// Run with `BSV_HMAC_ISSUED_OUTPUT` set to a path outside the checkout.
 #[tokio::test]
-#[ignore]
+#[ignore = "recorder: run by hand with BSV_HMAC_ISSUED_OUTPUT set, before hmac_key_379.mjs"]
 async fn record_a_certificate_issued_here_for_the_reference() {
     let (master, keyring, plaintexts) = issue().await;
     let data = master.to_binary(true).unwrap();

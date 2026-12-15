@@ -21,6 +21,7 @@
 mod grown;
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -100,8 +101,10 @@ fn fuzz_job() -> String {
         .skip_while(|line| *line != "  fuzz:")
         .enumerate()
         .take_while(|(i, line)| *i == 0 || !line.starts_with("  ") || line.starts_with("   "))
-        .map(|(_, line)| format!("{line}\n"))
-        .collect()
+        .fold(String::new(), |mut out, (_, line)| {
+            let _ = writeln!(out, "{line}");
+            out
+        })
 }
 
 #[test]

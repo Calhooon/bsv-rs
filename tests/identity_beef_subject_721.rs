@@ -48,7 +48,7 @@ fn token_and_subject() -> (LockingScript, String) {
 }
 
 /// One input spending `txid:0` with `unlocking`, one 1-satoshi output.
-fn spending(txid: String, unlocking: &str, output: LockingScript) -> Transaction {
+fn spending(txid: &str, unlocking: &str, output: LockingScript) -> Transaction {
     let mut input = TransactionInput::new(txid.parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::from_hex(unlocking).unwrap());
     let mut tx = Transaction::new();
@@ -85,9 +85,9 @@ fn write(bump: MerklePath, entries: &[(&Transaction, bool)], atomic: Option<&str
 /// The five shapes, by the recorder's names.
 fn shapes(v: &Value, token: &LockingScript) -> Vec<(&'static str, Vec<u8>)> {
     let op_true = LockingScript::from_hex("51").unwrap();
-    let parent = spending("11".repeat(32), "51", op_true);
-    let subject = spending(parent.id(), "", token.clone());
-    let alone = spending("11".repeat(32), "51", token.clone());
+    let parent = spending(&"11".repeat(32), "51", op_true);
+    let subject = spending(&parent.id(), "", token.clone());
+    let alone = spending(&"11".repeat(32), "51", token.clone());
     assert_eq!(parent.id(), v["parent_txid"].as_str().unwrap());
     assert_eq!(subject.id(), v["subject_txid"].as_str().unwrap());
     assert_eq!(alone.id(), v["single_txid"].as_str().unwrap());
@@ -161,8 +161,11 @@ async fn read(beef: Vec<u8>, subject: &str) -> (usize, usize) {
         )
         .expect("a resolver"),
     );
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)

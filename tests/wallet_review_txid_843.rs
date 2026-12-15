@@ -174,7 +174,7 @@ mod http {
         wallet.create_action(args, None).await.unwrap_err()
     }
 
-    fn review(extra: Value) -> Value {
+    fn review(extra: &Value) -> Value {
         let mut body = json!({
             "isError": true,
             "code": 5,
@@ -207,7 +207,7 @@ mod http {
                     "unlockingScriptLength": 73,
                 }],
             }),
-            review(json!({})),
+            review(&json!({})),
         )
         .await;
         assert_eq!(
@@ -226,7 +226,7 @@ mod http {
                 "description": "a payment with no named input",
                 "options": { "returnTXIDOnly": true },
             }),
-            review(json!({ "txid": TXID })),
+            review(&json!({ "txid": TXID })),
         )
         .await;
         assert_eq!(

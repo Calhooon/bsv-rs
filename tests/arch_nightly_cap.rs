@@ -114,7 +114,14 @@ fn workflows() -> Vec<(String, String)> {
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|entry| entry.expect("workflow entry").file_name())
         .map(|name| name.to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "yml")
+                || std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext == "yaml")
+        })
         .collect();
     names.sort();
     names

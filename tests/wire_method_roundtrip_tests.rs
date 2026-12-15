@@ -1242,7 +1242,7 @@ mod action_tests {
                         input_description: "test input description".to_string(),
                         unlocking_script: Some(vec![0x00, 0x14, 0xab]),
                         unlocking_script_length: None,
-                        sequence_number: Some(0xFFFFFFFF),
+                        sequence_number: Some(0xFFFF_FFFF),
                     }]),
                     outputs: Some(vec![CreateActionOutput {
                         locking_script: vec![0x76, 0xa9, 0x14],
@@ -1252,7 +1252,7 @@ mod action_tests {
                         custom_instructions: Some("custom-inst".to_string()),
                         tags: Some(vec!["tag1".to_string(), "tag2".to_string()]),
                     }]),
-                    lock_time: Some(500000),
+                    lock_time: Some(500_000),
                     version: Some(1),
                     labels: Some(vec!["label1".to_string()]),
                     options: Some(CreateActionOptions {
@@ -1311,7 +1311,7 @@ mod action_tests {
             0,
             SignActionSpend {
                 unlocking_script: vec![0x48, 0x30, 0x45],
-                sequence_number: Some(0xFFFFFFFF),
+                sequence_number: Some(0xFFFF_FFFF),
             },
         );
         spends.insert(
@@ -2026,11 +2026,11 @@ mod complex_type_roundtrips {
     fn test_wallet_action_input_roundtrip() {
         let input = WalletActionInput {
             source_outpoint: Outpoint::new(sample_id(), 2),
-            source_satoshis: 100000,
+            source_satoshis: 100_000,
             source_locking_script: Some(vec![0x76, 0xa9, 0x14, 0xab]),
             unlocking_script: Some(vec![0x48, 0x30, 0x45, 0x02, 0x21]),
             input_description: "spending previous output".to_string(),
-            sequence_number: 0xFFFFFFFE,
+            sequence_number: 0xFFFF_FFFE,
         };
 
         let mut writer = WireWriter::new();
@@ -2041,11 +2041,11 @@ mod complex_type_roundtrips {
 
         assert_eq!(read.source_outpoint.txid, input.source_outpoint.txid);
         assert_eq!(read.source_outpoint.vout, 2);
-        assert_eq!(read.source_satoshis, 100000);
+        assert_eq!(read.source_satoshis, 100_000);
         assert_eq!(read.source_locking_script, input.source_locking_script);
         assert_eq!(read.unlocking_script, input.unlocking_script);
         assert_eq!(read.input_description, "spending previous output");
-        assert_eq!(read.sequence_number, 0xFFFFFFFE);
+        assert_eq!(read.sequence_number, 0xFFFF_FFFE);
     }
 
     /// Tests `WalletActionInput` with None optional fields.
@@ -2060,7 +2060,7 @@ mod complex_type_roundtrips {
             source_locking_script: None,
             unlocking_script: None,
             input_description: "empty input".to_string(),
-            sequence_number: 0xFFFFFFFF,
+            sequence_number: 0xFFFF_FFFF,
         };
 
         let mut writer = WireWriter::new();
@@ -2071,7 +2071,7 @@ mod complex_type_roundtrips {
 
         assert_eq!(read.source_locking_script, None);
         assert_eq!(read.unlocking_script, None);
-        assert_eq!(read.sequence_number, 0xFFFFFFFF);
+        assert_eq!(read.sequence_number, 0xFFFF_FFFF);
     }
 
     /// Tests `WalletActionOutput` write/read roundtrip.
@@ -2118,11 +2118,11 @@ mod complex_type_roundtrips {
             lock_time: 0,
             inputs: Some(vec![WalletActionInput {
                 source_outpoint: Outpoint::new(sample_id(), 0),
-                source_satoshis: 100000,
+                source_satoshis: 100_000,
                 source_locking_script: Some(vec![0x76, 0xa9]),
                 unlocking_script: Some(vec![0x48, 0x30]),
                 input_description: "input from wallet".to_string(),
-                sequence_number: 0xFFFFFFFF,
+                sequence_number: 0xFFFF_FFFF,
             }]),
             outputs: Some(vec![WalletActionOutput {
                 satoshis: 50000,
@@ -2170,7 +2170,7 @@ mod complex_type_roundtrips {
             description: "empty action".to_string(),
             labels: None,
             version: 2,
-            lock_time: 500000,
+            lock_time: 500_000,
             inputs: None,
             outputs: None,
         };
@@ -2187,7 +2187,7 @@ mod complex_type_roundtrips {
         assert!(!read.is_outgoing);
         assert_eq!(read.labels, None);
         assert_eq!(read.version, 2);
-        assert_eq!(read.lock_time, 500000);
+        assert_eq!(read.lock_time, 500_000);
         assert!(read.inputs.is_none());
         assert!(read.outputs.is_none());
     }
@@ -2337,7 +2337,7 @@ mod complex_type_roundtrips {
             0,
             SignActionSpend {
                 unlocking_script: vec![0x48, 0x30, 0x45, 0x02],
-                sequence_number: Some(0xFFFFFFFF),
+                sequence_number: Some(0xFFFF_FFFF),
             },
         );
         spends.insert(
@@ -2358,7 +2358,7 @@ mod complex_type_roundtrips {
         assert!(read.contains_key(&0));
         assert!(read.contains_key(&3));
         assert_eq!(read[&0].unlocking_script, vec![0x48, 0x30, 0x45, 0x02]);
-        assert_eq!(read[&0].sequence_number, Some(0xFFFFFFFF));
+        assert_eq!(read[&0].sequence_number, Some(0xFFFF_FFFF));
         assert_eq!(read[&3].unlocking_script, vec![0x47, 0x30, 0x44]);
         assert_eq!(read[&3].sequence_number, None);
     }
@@ -3042,9 +3042,9 @@ mod index_bounds_tests {
         out
     }
 
-    fn assert_index_refused(err: Error, field: &str) {
+    fn assert_index_refused(err: &Error, field: &str) {
         assert_eq!(
-            err,
+            *err,
             Error::WalletError(format!(
                 "Invalid {field}: expected an integer from 0 to 4294967295, received 4294967296"
             ))
@@ -3071,7 +3071,7 @@ mod index_bounds_tests {
 
         let over = widen_index_past_u32(&frame, 32);
         let err = WireReader::new(&over).read_outpoint().unwrap_err();
-        assert_index_refused(err, "outpoint index");
+        assert_index_refused(&err, "outpoint index");
     }
 
     #[test]
@@ -3097,7 +3097,7 @@ mod index_bounds_tests {
         let err = WireReader::new(&over)
             .read_sign_action_spends()
             .unwrap_err();
-        assert_index_refused(err, "sign action spend input index");
+        assert_index_refused(&err, "sign action spend input index");
     }
 
     #[test]
@@ -3120,7 +3120,7 @@ mod index_bounds_tests {
         let err = WireReader::new(&over)
             .read_internalize_output()
             .unwrap_err();
-        assert_index_refused(err, "internalize output index");
+        assert_index_refused(&err, "internalize output index");
     }
 
     #[test]
@@ -3147,7 +3147,7 @@ mod index_bounds_tests {
         let err = WireReader::new(&over)
             .read_wallet_action_output()
             .unwrap_err();
-        assert_index_refused(err, "listActions output outputIndex");
+        assert_index_refused(&err, "listActions output outputIndex");
     }
 }
 

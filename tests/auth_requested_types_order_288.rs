@@ -111,8 +111,8 @@ fn three_requested_types_encode_in_the_order_given_and_re_encode_identically() {
         // A message built here sends and signs that text
         let mut message = AuthMessage::new(MessageType::CertificateRequest, certifier.clone());
         message.set_requested_certificates(set);
-        let sent = serde_json::to_string(&message).unwrap();
-        assert_eq!(member_text(&sent), text);
+        let wire = serde_json::to_string(&message).unwrap();
+        assert_eq!(member_text(&wire), text);
         assert_eq!(message.signing_data(), text.as_bytes());
     }
 }
@@ -197,7 +197,7 @@ fn the_reference_peer_verifies_this_crates_certificate_request_over_its_text() {
 /// `requested_types_order_288.mjs verify` (`AUTH_288_REFERENCE`: the script's
 /// `record` output; `AUTH_288_CRATE_OUT`: the file to write)
 #[test]
-#[ignore]
+#[ignore = "recorder: run by hand with AUTH_288_REFERENCE and AUTH_288_CRATE_OUT set"]
 fn record_this_crates_request_for_the_reference() {
     let reference: Value = serde_json::from_str(
         &std::fs::read_to_string(std::env::var("AUTH_288_REFERENCE").unwrap()).unwrap(),

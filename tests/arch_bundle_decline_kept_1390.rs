@@ -964,7 +964,10 @@ fn sites(files: &[(String, String)]) -> Vec<Site> {
                 }
                 found.push(Site {
                     file: rel.clone(),
-                    line: b[..at].iter().filter(|&&c| c == b'\n').count() + 1,
+                    line: b[..at]
+                        .iter()
+                        .fold(0usize, |n, &c| n + usize::from(c == b'\n'))
+                        + 1,
                     function: f.name.clone(),
                     callee: name.clone(),
                     handling,

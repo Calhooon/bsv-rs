@@ -80,7 +80,7 @@ fn witnesses() -> (Vec<u8>, String, Vec<u8>) {
     )
 }
 
-fn internalize_args(tx: Vec<u8>) -> InternalizeActionArgs {
+fn internalize_args(tx: &[u8]) -> InternalizeActionArgs {
     serde_json::from_value(json!({
         "tx": tx,
         "outputs": [{ "outputIndex": 0, "protocol": "basket insertion",
@@ -120,7 +120,7 @@ async fn served(call: &str, status: u16, body: &Value) -> (MockServer, HttpWalle
 /// internalizeAction asked with `tx`, the body served at `status`.
 async fn internalize(tx: Vec<u8>, status: u16, body: &Value) -> Result<bool, Error> {
     let (_server, wallet) = served("internalizeAction", status, body).await;
-    (wallet.internalize_action(internalize_args(tx), None).await).map(|r| r.accepted)
+    (wallet.internalize_action(internalize_args(&tx), None).await).map(|r| r.accepted)
 }
 
 /// An outcome as the vector writes the reference's.

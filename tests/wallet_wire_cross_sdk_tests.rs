@@ -1879,7 +1879,7 @@ async fn the_transceiver_writes_the_seven_key_related_go_requests_whole() {
         let (_, reply) = load_vector(&format!("{call}-simple-result.json"));
         let client = WalletWireTransceiver::new(RequestWire {
             reply,
-            sent: Default::default(),
+            sent: std::sync::Mutex::default(),
         });
         let sent = match call {
             "getPublicKey" => client

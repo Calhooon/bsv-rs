@@ -809,10 +809,7 @@ fn brc_140s_coordinates_are_the_references_under_the_same_draws_854() {
     let counting = v["fold2_854"]["coordinates"].as_array().unwrap();
     assert_eq!(counting.len(), 1);
     let seed0 = counting[0]["seed"].as_str().unwrap();
-    assert_eq!(
-        seed0,
-        (0u8..64).map(|b| format!("{b:02x}")).collect::<String>()
-    );
+    assert_eq!(seed0, hex::encode((0u8..64).collect::<Vec<u8>>()));
     for c in repeated.iter().chain(counting) {
         let (t, n) = (
             c["threshold"].as_u64().unwrap() as usize,
@@ -884,7 +881,7 @@ fn the_share_types_print_what_their_documentation_says_854() {
 /// Writes this crate's deterministic shares and the 0.8.5 constant for the
 /// recorder (`SHAMIR_854_OUT`, the path).
 #[test]
-#[ignore]
+#[ignore = "writes the shares for the recorder to SHAMIR_854_OUT; run by hand"]
 fn records_this_crates_shares_for_the_recorder_854() {
     let out = std::env::var("SHAMIR_854_OUT").expect("SHAMIR_854_OUT");
     let legacy: Value = serde_json::from_str(LEGACY_085).unwrap();

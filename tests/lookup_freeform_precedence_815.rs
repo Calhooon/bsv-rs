@@ -117,7 +117,7 @@ fn shapes() -> Value {
 /// Prints the recorder's input: the two BEEFs and txids and the shapes.
 /// `cargo test --features overlay --test lookup_freeform_precedence_815 emit -- --ignored --nocapture`
 #[test]
-#[ignore]
+#[ignore = "prints the recorder's input, run by hand"]
 fn emit_the_recorders_input_815() {
     let (a, a_txid) = beef_of("A");
     let (b, b_txid) = beef_of("B");

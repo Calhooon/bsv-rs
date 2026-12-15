@@ -113,10 +113,10 @@ async fn fallback_refuses_one_byte_over_its_limit_without_content_length_423() {
 
 #[tokio::test]
 async fn recorded_fallback_handshake_refusal_is_not_a_plain_fetch_423() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let row = support::row("fallback");
     // The recorder's `new Response('{}', { status: 404 })` has no statusText.
     // Wiremock supplies "Not Found", so serve the recorded empty reason phrase.
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();

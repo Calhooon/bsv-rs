@@ -90,8 +90,11 @@ async fn the_revocation_skips_every_shape_as_the_reference_does_718() {
     let v = vector();
     for case in cases(&v) {
         let resolver = lock_position::answering("ls_identity", token(&v, &case));
-        let client =
-            IdentityClient::with_resolver(Counting::of_scalar(9), Default::default(), resolver);
+        let client = IdentityClient::with_resolver(
+            Counting::of_scalar(9),
+            bsv_rs::identity::IdentityClientConfig::default(),
+            resolver,
+        );
         let words = case["revocation_words"].as_str().unwrap();
         assert_eq!(
             client
@@ -110,8 +113,11 @@ async fn the_identity_parsers_skip_every_shape_as_the_reference_discovery_does_7
     let subject = v["key"].as_str().unwrap();
     for case in cases(&v) {
         let resolver = lock_position::answering("ls_identity", token(&v, &case));
-        let client =
-            IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+        let client = IdentityClient::with_resolver(
+            ProtoWallet::new(None),
+            bsv_rs::identity::IdentityClientConfig::default(),
+            resolver,
+        );
         let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
         let identities = client
             .resolve_by_attributes(attributes, false)

@@ -463,7 +463,11 @@ fn witnessed(source: &Source) -> Result<BTreeMap<String, BTreeSet<String>>, Stri
         let trimmed = line.trim();
         if let Some(comment) = trimmed.strip_prefix("//") {
             let comment = comment.trim();
-            if trimmed.starts_with("// src/") && comment.ends_with(".rs") && !comment.contains(' ')
+            if trimmed.starts_with("// src/")
+                && std::path::Path::new(comment)
+                    .extension()
+                    .is_some_and(|ext| ext == "rs")
+                && !comment.contains(' ')
             {
                 flush(&heading, &mut code, &mut out)?;
                 heading = Some(comment.to_string());

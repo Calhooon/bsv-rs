@@ -56,9 +56,8 @@ impl Wallet {
         }
     }
 
-    fn called(&self) -> bsv_rs::Result<()> {
+    fn called(&self) {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(())
     }
 }
 
@@ -77,7 +76,7 @@ macro_rules! wallet {
                 args: GetPublicKeyArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<GetPublicKeyResult> {
-                self.called()?;
+                self.called();
                 let mut result = WalletInterface::get_public_key(&self.inner, args, o).await?;
                 let held = self.answers.lock().unwrap().public_key.clone();
                 if let Some(key) = held {
@@ -86,11 +85,11 @@ macro_rules! wallet {
                 Ok(result)
             }
             async fn encrypt(&self, args: EncryptArgs, o: Option<&str>) -> bsv_rs::Result<EncryptResult> {
-                self.called()?;
+                self.called();
                 WalletInterface::encrypt(&self.inner, args, o).await
             }
             async fn decrypt(&self, args: DecryptArgs, o: Option<&str>) -> bsv_rs::Result<DecryptResult> {
-                self.called()?;
+                self.called();
                 WalletInterface::decrypt(&self.inner, args, o).await
             }
             async fn create_hmac(
@@ -98,7 +97,7 @@ macro_rules! wallet {
                 args: CreateHmacArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<CreateHmacResult> {
-                self.called()?;
+                self.called();
                 WalletInterface::create_hmac(&self.inner, args, o).await
             }
             async fn verify_hmac(
@@ -106,7 +105,7 @@ macro_rules! wallet {
                 args: VerifyHmacArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<VerifyHmacResult> {
-                self.called()?;
+                self.called();
                 WalletInterface::verify_hmac(&self.inner, args, o).await
             }
             async fn create_signature(
@@ -114,7 +113,7 @@ macro_rules! wallet {
                 args: CreateSignatureArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<CreateSignatureResult> {
-                self.called()?;
+                self.called();
                 let mut result = WalletInterface::create_signature(&self.inner, args, o).await?;
                 let held = self.answers.lock().unwrap().signature.clone();
                 if let Some(signature) = held {
@@ -127,7 +126,7 @@ macro_rules! wallet {
                 args: VerifySignatureArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<VerifySignatureResult> {
-                self.called()?;
+                self.called();
                 WalletInterface::verify_signature(&self.inner, args, o).await
             }
             async fn reveal_counterparty_key_linkage(
@@ -135,7 +134,7 @@ macro_rules! wallet {
                 args: WalletRevealCounterpartyArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<RevealCounterpartyKeyLinkageResult> {
-                self.called()?;
+                self.called();
                 let mut result =
                     WalletInterface::reveal_counterparty_key_linkage(&self.inner, args, o).await?;
                 let answers = self.answers.lock().unwrap();
@@ -155,7 +154,7 @@ macro_rules! wallet {
                 args: WalletRevealSpecificArgs,
                 o: Option<&str>,
             ) -> bsv_rs::Result<RevealSpecificKeyLinkageResult> {
-                self.called()?;
+                self.called();
                 let mut result =
                     WalletInterface::reveal_specific_key_linkage(&self.inner, args, o).await?;
                 let answers = self.answers.lock().unwrap();
@@ -174,15 +173,15 @@ macro_rules! wallet {
                 Ok(result)
             }
             async fn is_authenticated(&self, _: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> {
-                self.called()?;
+                self.called();
                 Ok(AuthenticatedResult { authenticated: true })
             }
             async fn wait_for_authentication(&self, _: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> {
-                self.called()?;
+                self.called();
                 Ok(AuthenticatedResult { authenticated: true })
             }
             async fn get_height(&self, _: Option<&str>) -> bsv_rs::Result<GetHeightResult> {
-                self.called()?;
+                self.called();
                 let height = self.answers.lock().unwrap().height.unwrap_or(800_000);
                 Ok(GetHeightResult { height })
             }
@@ -191,11 +190,11 @@ macro_rules! wallet {
                 _: GetHeaderArgs,
                 _: Option<&str>,
             ) -> bsv_rs::Result<GetHeaderResult> {
-                self.called()?;
+                self.called();
                 Ok(GetHeaderResult { header: "00".repeat(80) })
             }
             async fn get_network(&self, o: Option<&str>) -> bsv_rs::Result<GetNetworkResult> {
-                self.called()?;
+                self.called();
                 let mut result = WalletInterface::get_network(&self.inner, o).await?;
                 let held = self.answers.lock().unwrap().network;
                 if let Some(network) = held {
@@ -204,7 +203,7 @@ macro_rules! wallet {
                 Ok(result)
             }
             async fn get_version(&self, o: Option<&str>) -> bsv_rs::Result<GetVersionResult> {
-                self.called()?;
+                self.called();
                 let mut result = WalletInterface::get_version(&self.inner, o).await?;
                 let held = self.answers.lock().unwrap().version.clone();
                 if let Some(version) = held {
@@ -287,7 +286,7 @@ impl Default for Key {
     }
 }
 
-fn privileged(writer: &mut WireWriter, flag: i8, reason: &Option<String>) {
+fn privileged(writer: &mut WireWriter, flag: i8, reason: Option<&str>) {
     writer.write_i8(flag);
     match reason {
         None => {
@@ -308,7 +307,7 @@ impl Key {
         writer.write_var_int(self.key_id.len() as u64);
         writer.write_bytes(self.key_id.as_bytes());
         writer.write_bytes(&self.counterparty);
-        privileged(writer, self.privileged, &self.reason);
+        privileged(writer, self.privileged, self.reason.as_deref());
     }
 }
 
@@ -372,7 +371,7 @@ fn get_public_key_request(key: &Key) -> Vec<u8> {
     writer.into_bytes()
 }
 
-fn identity_key_request(flag: i8, reason: &Option<String>) -> Vec<u8> {
+fn identity_key_request(flag: i8, reason: Option<&str>) -> Vec<u8> {
     let mut writer = head(WalletCall::GetPublicKey);
     writer.write_i8(1);
     privileged(&mut writer, flag, reason);
@@ -388,7 +387,7 @@ fn counterparty_key() -> PublicKey {
     PrivateKey::from_bytes(&[5; 32]).unwrap().public_key()
 }
 
-fn reveal_counterparty_request(flag: i8, reason: &Option<String>) -> Vec<u8> {
+fn reveal_counterparty_request(flag: i8, reason: Option<&str>) -> Vec<u8> {
     let mut writer = head(WalletCall::RevealCounterpartyKeyLinkage);
     privileged(&mut writer, flag, reason);
     writer.write_bytes(&counterparty_key().to_compressed());
@@ -539,11 +538,11 @@ async fn a_privileged_reason_outside_5_to_50_bytes_is_refused_with_code_6() {
         let mut requests = every_key_request(&key);
         requests.push((
             "getPublicKey identityKey",
-            identity_key_request(1, &Some(reason.clone())),
+            identity_key_request(1, Some(reason.as_str())),
         ));
         requests.push((
             "revealCounterpartyKeyLinkage",
-            reveal_counterparty_request(1, &Some(reason.clone())),
+            reveal_counterparty_request(1, Some(reason.as_str())),
         ));
         for (call, request) in requests {
             let (answer, calls) = answer(&request).await;
@@ -561,10 +560,10 @@ async fn privileged_without_a_reason_is_refused_with_code_6() {
         ..Key::default()
     };
     let mut requests = every_key_request(&key);
-    requests.push(("getPublicKey identityKey", identity_key_request(1, &None)));
+    requests.push(("getPublicKey identityKey", identity_key_request(1, None)));
     requests.push((
         "revealCounterpartyKeyLinkage",
-        reveal_counterparty_request(1, &None),
+        reveal_counterparty_request(1, None),
     ));
     for (call, request) in requests {
         let (answer, calls) = answer(&request).await;
@@ -684,8 +683,8 @@ async fn valid_arguments_at_the_bounds_reach_the_wallet() {
         }
     }
     for request in [
-        identity_key_request(1, &Some("fives".into())),
-        reveal_counterparty_request(1, &Some("fives".into())),
+        identity_key_request(1, Some("fives")),
+        reveal_counterparty_request(1, Some("fives")),
         header_request(1),
         header_request(u64::from(u32::MAX)),
         bare_request(WalletCall::GetHeight),
@@ -719,7 +718,7 @@ fn non_points() -> Vec<[u8; 33]> {
 
 fn reveal_counterparty_keys(counterparty: &[u8], verifier: &[u8]) -> Vec<u8> {
     let mut writer = head(WalletCall::RevealCounterpartyKeyLinkage);
-    privileged(&mut writer, -1, &None);
+    privileged(&mut writer, -1, None);
     writer.write_bytes(counterparty);
     writer.write_bytes(verifier);
     writer.into_bytes()
@@ -758,7 +757,7 @@ async fn a_counterparty_linkage_key_that_is_no_point_is_refused_with_code_6() {
         )
         .await;
         let mut writer = head(WalletCall::RevealCounterpartyKeyLinkage);
-        privileged(&mut writer, 1, &None);
+        privileged(&mut writer, 1, None);
         writer.write_bytes(&good);
         writer.write_bytes(&bad);
         refused(&writer.into_bytes(), &invalid("verifier", must_be)).await;
@@ -996,7 +995,7 @@ async fn a_height_result_of_0_is_refused_with_code_1() {
 #[tokio::test]
 async fn a_counterparty_linkage_result_the_reference_refuses_is_refused_with_code_1() {
     const CALL: &str = "revealCounterpartyKeyLinkage";
-    let request = reveal_counterparty_request(-1, &None);
+    let request = reveal_counterparty_request(-1, None);
     for (time, expected) in [
         (String::new(), "1\u{2013}64 UTF-8 bytes"),
         (
@@ -1156,7 +1155,7 @@ async fn the_proto_wallet_linkages_pass_the_result_checks() {
         assert_eq!(answer[0], 0, "{:?}", String::from_utf8_lossy(&answer));
         assert_eq!(calls, 1);
     }
-    let (answer, _) = answer(&reveal_counterparty_request(-1, &None)).await;
+    let (answer, _) = answer(&reveal_counterparty_request(-1, None)).await;
     assert_eq!(answer[0], 0, "{:?}", String::from_utf8_lossy(&answer));
 }
 

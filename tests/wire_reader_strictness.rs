@@ -1467,7 +1467,7 @@ fn a_certificate_key_of_no_bytes_is_refused_by_the_writer_in_the_key_words_705()
             certifier: certifier.into(),
             revocation_outpoint: format!("{}.0", "11".repeat(32)),
             signature: hex::encode(SIGNATURE),
-            fields: IndexMap::default(),
+            fields: bsv_rs::SeededIndexMap::default(),
         };
         let mut writer = WireWriter::new();
         let refusal = writer

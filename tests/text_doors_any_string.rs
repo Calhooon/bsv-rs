@@ -336,6 +336,7 @@ fn family_strings() -> Vec<String> {
 fn every_public_text_door_answers_every_string_of_the_family() {
     use bsv_rs::*;
     use std::panic::{catch_unwind, AssertUnwindSafe};
+    type Door<'a> = (&'static str, Box<dyn Fn(&str) + 'a>);
 
     let strings = family_strings();
     assert_eq!(strings.len(), 79_374);
@@ -347,7 +348,6 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     let key = &key;
     let public = key.public_key();
     let public = &public;
-    type Door<'a> = (&'static str, Box<dyn Fn(&str) + 'a>);
     macro_rules! door {
         ($name:expr, $f:expr) => {
             (

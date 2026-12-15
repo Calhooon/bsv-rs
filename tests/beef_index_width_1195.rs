@@ -66,7 +66,7 @@ fn a_streaming_proof_index_above_the_platform_range_names_no_proof_1195() {
     let raw_len = tx.to_binary().len();
     let (proof, root) = proof_of(&tx.id(), 700_000);
     tx.merkle_path = Some(proof.clone());
-    let mut beef = beef_frame::beef_of(vec![proof], vec![BeefTx::from_tx(tx, Some(0))]);
+    let mut beef = beef_frame::beef_of(&[proof], &[BeefTx::from_tx(tx, Some(0))]);
 
     let bytes = beef.to_binary().expect("beef bytes");
     let mut tracker = MockChainTracker::new(900_000);

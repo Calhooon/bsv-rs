@@ -33,12 +33,12 @@ pub(crate) fn cases(call: WalletCall) -> Vec<Case> {
 /// Keep an accepting action in the wire corpus when result validation changes.
 /// The minimal request asks for remix change; these writers supply its BEEF.
 pub(crate) fn accepting_wire_action(call: WalletCall, mut case: Case) -> Case {
+    use bsv_rs::script::{LockingScript, UnlockingScript};
+    use bsv_rs::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
     if case.name != "minimal" || !matches!(call, WalletCall::CreateAction | WalletCall::SignAction)
     {
         return case;
     }
-    use bsv_rs::script::{LockingScript, UnlockingScript};
-    use bsv_rs::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
     let mut parent = Transaction::new();
     let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     input.unlocking_script = Some(UnlockingScript::new());
@@ -71,7 +71,7 @@ fn certificate(full: bool) -> Value {
 
 /// A list or discovery entry: the certificate's fields flat beside the
 /// entry's own, as BRC-100 has them (#105).
-fn with_certificate(certificate: &Value, entry: Value) -> Value {
+fn with_certificate(certificate: &Value, entry: &Value) -> Value {
     let mut flat = certificate.clone();
     flat.as_object_mut()
         .unwrap()
@@ -96,10 +96,10 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
             if full {
                 let input = json!({"description": "fixture action", "inputBEEF": beef,
                     "inputs": [{"outpoint": outpoint, "inputDescription": "fixture input", "unlockingScript": "51",
-                        "unlockingScriptLength": 1, "sequenceNumber": 4294967294u32}],
+                        "unlockingScriptLength": 1, "sequenceNumber": 4_294_967_294_u32}],
                     "outputs": [{"lockingScript": "51", "satoshis": 1234, "outputDescription": "fixture output",
                         "basket": "fixtures", "customInstructions": "keep", "tags": ["alpha", "omega"]}],
-                    "lockTime": 800000, "version": 2, "labels": ["alpha", "omega"],
+                    "lockTime": 800_000, "version": 2, "labels": ["alpha", "omega"],
                     "options": {"signAndProcess": false, "acceptDelayedBroadcast": false, "trustSelf": "known",
                         "knownTxids": [txid_hex], "returnTXIDOnly": false, "noSend": true,
                         "noSendChange": [outpoint], "sendWith": ["32".repeat(32)], "randomizeOutputs": false}});
@@ -115,7 +115,7 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
         }
         SignAction => (
             if full {
-                json!({"reference": "Zml4dHVyZQ==", "spends": {"2": {"unlockingScript": "51", "sequenceNumber": 4294967294u32}},
+                json!({"reference": "Zml4dHVyZQ==", "spends": {"2": {"unlockingScript": "51", "sequenceNumber": 4_294_967_294_u32}},
                 "options": {"acceptDelayedBroadcast": false, "returnTXIDOnly": true, "noSend": true, "sendWith": [txid_hex]}})
             } else {
                 json!({"reference": "Zml4dHVyZQ==", "spends": {}})
@@ -140,9 +140,9 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
             },
             if full {
                 json!({"totalActions": 1, "actions": [{"txid": txid_hex, "satoshis": -1234, "status": "nosend",
-                "isOutgoing": true, "description": "fixture action", "labels": ["alpha", "omega"], "version": 2, "lockTime": 800000,
+                "isOutgoing": true, "description": "fixture action", "labels": ["alpha", "omega"], "version": 2, "lockTime": 800_000,
                 "inputs": [{"sourceOutpoint": outpoint, "sourceSatoshis": 2234, "sourceLockingScript": "51", "unlockingScript": "51",
-                    "inputDescription": "fixture input", "sequenceNumber": 4294967294u32}],
+                    "inputDescription": "fixture input", "sequenceNumber": 4_294_967_294_u32}],
                 "outputs": [{"satoshis": 1000, "lockingScript": "51", "spendable": false, "customInstructions": "keep",
                     "tags": ["alpha", "omega"], "outputIndex": 2, "outputDescription": "fixture output", "basket": "fixtures"}]}]})
             } else {
@@ -277,7 +277,7 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
             },
             if full {
                 json!({"totalCertificates": 1, "certificates": [with_certificate(&certificate,
-                json!({"keyring": {"name": "Zml4dHVyZQ==", "role": "cmVhZGVy"}, "verifier": PUBLIC_KEY}))]})
+                &json!({"keyring": {"name": "Zml4dHVyZQ==", "role": "cmVhZGVy"}, "verifier": PUBLIC_KEY}))]})
             } else {
                 json!({"totalCertificates": 0, "certificates": []})
             },
@@ -310,7 +310,7 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
                 input["seekPermission"] = json!(false);
             }
             let result = if full {
-                json!({"totalCertificates": 1, "certificates": [with_certificate(&certificate, json!({
+                json!({"totalCertificates": 1, "certificates": [with_certificate(&certificate, &json!({
                 "certifierInfo": {"name": "Fixture Certifier", "iconUrl": "https://certifier.invalid/icon", "description": "fixture only", "trust": 5},
                 "publiclyRevealedKeyring": {"name": "Zml4dHVyZQ==", "role": "cmVhZGVy"}, "decryptedFields": {"name": "Fixture", "role": "reader"}}))]})
             } else {
@@ -320,9 +320,9 @@ fn sample(call: WalletCall, full: bool) -> (Value, Value) {
         }
         IsAuthenticated => (json!({}), json!({"authenticated": full})),
         WaitForAuthentication => (json!({}), json!({"authenticated": true})),
-        GetHeight => (json!({}), json!({"height": if full {800000} else {1}})),
+        GetHeight => (json!({}), json!({"height": if full {800_000} else {1}})),
         GetHeaderForHeight => (
-            json!({"height": if full {800000} else {1}}),
+            json!({"height": if full {800_000} else {1}}),
             json!({"header": if full {"ab".repeat(80)} else {"00".repeat(80)}}),
         ),
         GetNetwork => (

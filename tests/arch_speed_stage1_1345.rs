@@ -1008,7 +1008,11 @@ fn map_refusals(readme: &str, manifest: &str, src: &std::path::Path) -> Vec<Stri
         if token.contains(' ') || token.contains('<') || token.contains(':') {
             continue;
         }
-        if (token.starts_with("src/") || (!token.contains('/') && token.ends_with(".rs")))
+        if (token.starts_with("src/")
+            || (!token.contains('/')
+                && std::path::Path::new(token)
+                    .extension()
+                    .is_some_and(|ext| ext == "rs")))
             && !exists(as_module(token))
         {
             errors.push(format!("the map names `{token}`, which src/ does not hold"));

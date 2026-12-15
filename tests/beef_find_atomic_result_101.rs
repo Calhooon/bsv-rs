@@ -154,6 +154,9 @@ fn the_migration_forms_compile_and_answer_as_written_101() {
     fn propagated(beef: &Beef, txid: Txid) -> Result<Option<String>> {
         Ok(beef.find_atomic_transaction(txid)?.map(|tx| tx.id()))
     }
+    fn signing(beef: &Beef, txid: Txid) -> Result<Option<String>> {
+        Ok(beef.find_transaction_for_signing(txid)?.map(|tx| tx.id()))
+    }
     let (small, child, _) = shared_parent(2, 1);
     assert_eq!(propagated(&small, child).unwrap(), Some(child.to_string()));
 
@@ -181,9 +184,6 @@ fn the_migration_forms_compile_and_answer_as_written_101() {
 
     // The signing door takes the same two forms: 160 clones of a parent of
     // about 330 KB pass its 16 MiB wire bound.
-    fn signing(beef: &Beef, txid: Txid) -> Result<Option<String>> {
-        Ok(beef.find_transaction_for_signing(txid)?.map(|tx| tx.id()))
-    }
     assert_eq!(signing(&small, child).unwrap(), Some(child.to_string()));
     assert!(matches!(
         signing(&large, refused),

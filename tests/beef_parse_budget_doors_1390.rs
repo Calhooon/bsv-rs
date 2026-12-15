@@ -406,7 +406,6 @@ async fn the_resolver_reads_an_output_under_a_default_budget_1390() {
 #[tokio::test]
 async fn the_resolver_memo_reads_an_output_under_its_configured_budget_1390() {
     use bsv_rs::overlay::LookupQuestion;
-    let service = "ls_memo1390";
     fn resolver_for_query(budget: BeefParseBudget) -> LookupResolver {
         let answer = LookupAnswer::OutputList {
             outputs: vec![OutputListItem::new(tx_beef(1, 4000), 0)],
@@ -428,6 +427,7 @@ async fn the_resolver_memo_reads_an_output_under_its_configured_budget_1390() {
         )
         .expect("a resolver")
     }
+    let service = "ls_memo1390";
     let answered = |budget| async move {
         let question = LookupQuestion::new(service, serde_json::json!({}));
         match resolver_for_query(budget)
@@ -490,10 +490,7 @@ async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_139
         Error::BeefResourceLimit("beefParseBudget".to_string()),
         Error::BeefElementResourceLimit("beefParseBudget".to_string()),
     ] {
-        let suffix: String = PrivateKey::random().public_key().to_compressed().to_vec()[..8]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let suffix = hex::encode(&PrivateKey::random().public_key().to_compressed()[..8]);
 
         // The query path: a single configured host, the facilitator declines.
         let host = format!("https://arm-q-{suffix}.example:8080");

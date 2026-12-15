@@ -160,6 +160,7 @@ async fn a_timeout_is_a_transport_fault_that_may_have_been_received() {
 /// stall runs past the ceiling and the outer bound trips.
 #[tokio::test]
 async fn the_whatsonchain_door_bounds_a_stalled_response_98() {
+    const CEILING: Duration = Duration::from_secs(5);
     let server = MockServer::start().await;
     // A response stalled far past the client's own bound stands in for a body
     // that never ends (wiremock cannot truly hang). The margin, stall (30 s)
@@ -172,8 +173,6 @@ async fn the_whatsonchain_door_bounds_a_stalled_response_98() {
 
     let tracker =
         WhatsOnChainTracker::with_base_url(&server.uri(), WocNetwork::Mainnet).with_timeout_ms(500);
-
-    const CEILING: Duration = Duration::from_secs(5);
 
     let root = tokio::time::timeout(CEILING, tracker.is_valid_root_for_height(ROOT, 700_000))
         .await
@@ -259,6 +258,7 @@ async fn the_whatsonchain_door_bounds_a_body_that_never_ends_98() {
 /// value is taken without a panic and both questions are answered.
 #[tokio::test]
 async fn a_whatsonchain_timeout_of_zero_is_a_fault_and_the_largest_is_no_bound_98() {
+    const CEILING: Duration = Duration::from_secs(5);
     let late = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(30)))
@@ -279,7 +279,6 @@ async fn a_whatsonchain_timeout_of_zero_is_a_fault_and_the_largest_is_no_bound_9
         WhatsOnChainTracker::with_base_url(&server.uri(), WocNetwork::Mainnet)
             .with_timeout_ms(timeout_ms)
     };
-    const CEILING: Duration = Duration::from_secs(5);
     let is_the_fault = |name: &str, err: &ChainTrackerError| {
         assert_fault(name, err, TransportFault::MayHaveBeenReceived, None);
     };

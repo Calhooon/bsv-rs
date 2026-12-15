@@ -129,7 +129,10 @@ fn every_after_form_the_page_names_is_a_test_that_exists_910() {
         let mut file: Option<String> = None;
         let mut named = 0;
         for span in spans(&cell) {
-            if span.ends_with(".rs") {
+            if std::path::Path::new(&span)
+                .extension()
+                .is_some_and(|ext| ext == "rs")
+            {
                 let path = Path::new("tests").join(&span);
                 if !root().join(&path).is_file() {
                     failures.push(format!("{PAGE}:{line}: no file {}", path.display()));
@@ -349,7 +352,7 @@ fn every_item_the_appendix_names_has_a_row_910() {
                 let last = segments.last().copied().unwrap_or("");
                 let container = segments.iter().rev().nth(1).copied().unwrap_or("");
                 let in_module = container.starts_with(|c: char| c.is_ascii_lowercase());
-                if !named.contains(last) && !(in_module && named.contains(container)) {
+                if !(named.contains(last) || (in_module && named.contains(container))) {
                     missing.push(format!("{lint}: {path}"));
                 }
             }

@@ -27,6 +27,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use std::collections::HashMap;
+use std::future::Future;
 
 use bsv_rs::primitives::{sha256d, to_hex, Writer};
 use bsv_rs::transaction::beef_stream::Cursor;
@@ -313,14 +314,14 @@ fn stream(bytes: &[u8], roots: &HashMap<u64, Hash32>, spends: bool) -> Option<La
 struct Chunks(Vec<u8>, usize);
 
 impl AsyncByteSource for Chunks {
-    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
         if self.1 == self.0.len() {
-            return Ok(None);
+            return std::future::ready(Ok(None));
         }
         let end = (self.1 + 5).min(self.0.len());
         let chunk = self.0[self.1..end].to_vec();
         self.1 = end;
-        Ok(Some(chunk))
+        std::future::ready(Ok(Some(chunk)))
     }
 }
 

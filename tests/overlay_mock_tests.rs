@@ -289,7 +289,7 @@ async fn test_lookup_resolver_with_mock() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
 
@@ -333,7 +333,7 @@ async fn test_lookup_resolver_empty_result() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
 
@@ -376,7 +376,7 @@ async fn test_lookup_resolver_find_competent_hosts_cached() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
 
@@ -428,7 +428,7 @@ async fn test_topic_broadcaster_with_mock_local() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
     let resolver = Arc::new(LookupResolver::new(resolver_config).expect("a resolver"));
 
     let config = TopicBroadcasterConfig::default()
@@ -484,7 +484,7 @@ async fn test_topic_broadcaster_all_reject() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
     let resolver = Arc::new(LookupResolver::new(resolver_config).expect("a resolver"));
 
     let config = TopicBroadcasterConfig::default()
@@ -546,7 +546,7 @@ async fn test_request_coalescing() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
 
@@ -611,7 +611,7 @@ async fn test_lookup_resolver_multiple_hosts() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
     let q = LookupQuestion::new("ls_multi_host", serde_json::json!({}));
@@ -661,7 +661,7 @@ async fn test_lookup_resolver_records_reputation() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
 
@@ -700,7 +700,7 @@ async fn test_lookup_resolver_all_hosts_fail() {
         .with_hosts_cache_max_entries(128)
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
-        .with_limits(Default::default());
+        .with_limits(LookupLimits::default());
 
     let resolver = LookupResolver::new(config).expect("a resolver");
 

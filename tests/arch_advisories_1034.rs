@@ -30,6 +30,8 @@
 //! deliberate change of the workflow moves the pin in the same commit.
 #![allow(clippy::expect_used, clippy::panic)]
 
+use std::fmt::Write as _;
+
 #[path = "support/action_pins.rs"]
 mod action_pins;
 
@@ -1278,6 +1280,7 @@ fn deny_pin_errors(text: &str, present: &[&str]) -> Vec<String> {
 
 #[test]
 fn deny_toml_is_pinned_whole_and_is_cargo_denys_one_configuration_1034() {
+    const PIN: &str = "deny.toml is not DENY_PINNED byte for byte";
     let deny = read(DENY_TOML);
     let root = env!("CARGO_MANIFEST_DIR");
     let present: Vec<&str> = OTHER_DENY_FILES
@@ -1286,7 +1289,6 @@ fn deny_toml_is_pinned_whole_and_is_cargo_denys_one_configuration_1034() {
         .filter(|file| std::path::Path::new(&format!("{root}/{file}")).exists())
         .collect();
     assert_none(&deny_pin_errors(&deny, &present));
-    const PIN: &str = "deny.toml is not DENY_PINNED byte for byte";
     // the re-read's three, each silencing the daily alarm and the tag's gate
     for (old, new, line) in [
         (
@@ -1488,10 +1490,10 @@ fn silencing_plants(daily: &str, release: &str) -> Vec<(String, &'static Site, S
             site.after,
             site.file
         );
-        let planted: String = line
-            .split('\n')
-            .map(|l| format!("{}{l}\n", site.indent))
-            .collect();
+        let planted = line.split('\n').fold(String::new(), |mut out, l| {
+            let _ = writeln!(out, "{}{l}", site.indent);
+            out
+        });
         plants.push((
             format!("{name}: {line:?}"),
             site,

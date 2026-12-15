@@ -296,7 +296,7 @@ fn test_signing_allocations() {
 fn test_hashing_allocations() {
     let _serial = serial();
     let data_1kb = vec![0u8; 1024];
-    let data_16kb = vec![0u8; 16384];
+    let data_sixteen_kb = vec![0u8; 16384];
 
     // SHA-256 on 1KB
     {
@@ -318,7 +318,7 @@ fn test_hashing_allocations() {
         let _profiler = heap_profile();
 
         for _ in 0..100 {
-            let _ = hash::sha256(&data_16kb);
+            let _ = hash::sha256(&data_sixteen_kb);
         }
 
         let stats = dhat::HeapStats::get();
@@ -378,8 +378,6 @@ fn test_beef_stream_memory_is_flat_per_element() {
     use bsv_rs::transaction::{verify_stream, verify_stream_structure, BeefStream};
     use std::collections::HashMap;
 
-    let _serial = serial();
-
     /// The peak heap of `f`, in bytes, counted from an empty profile.
     fn peak(f: impl FnOnce()) -> u64 {
         let _profiler = dhat::Profiler::builder().testing().build();
@@ -418,6 +416,7 @@ fn test_beef_stream_memory_is_flat_per_element() {
     // than three windows (one depth alone) passes it.
     const STREAM_SAMPLES: usize = 3;
     const MAX_HIGH_WINDOWS: usize = 2;
+    let _serial = serial();
     let stream_peak = |n: usize| {
         let source = ChainSource::new(n);
         peak(|| {
@@ -537,14 +536,14 @@ fn test_beef_stream_memory_is_flat_per_element() {
     // depth shows in it undiluted by the shallower elements).
     let (_, _, at_1_000, full_1_000) = rows[0];
     let (_, _, at_4_000, full_4_000) = rows[1];
-    let (_, _, at_16_000, full_16_000) = rows[2];
+    let (_, _, at_16k, full_16k) = rows[2];
     assert!(
-        at_16_000 <= at_1_000 * 1.25,
-        "the bytes per element grew with the depth: {at_1_000} then {at_16_000}"
+        at_16k <= at_1_000 * 1.25,
+        "the bytes per element grew with the depth: {at_1_000} then {at_16k}"
     );
     for (what, a, b, c) in [
-        ("structure", at_1_000, at_4_000, at_16_000),
-        ("scripts", full_1_000, full_4_000, full_16_000),
+        ("structure", at_1_000, at_4_000, at_16k),
+        ("scripts", full_1_000, full_4_000, full_16k),
     ] {
         let early = (b * 4_000.0 - a * 1_000.0) / 3_000.0;
         let late = (c * 16_000.0 - b * 4_000.0) / 12_000.0;
@@ -575,8 +574,6 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
     };
     use std::collections::HashMap;
 
-    let _serial = serial();
-
     fn peak(f: impl FnOnce()) -> u64 {
         let _profiler = dhat::Profiler::builder().testing().build();
         f();
@@ -590,6 +587,7 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
 
     const TXS: usize = 100;
     const INPUTS: usize = 1_000;
+    let _serial = serial();
     // TXS proven transactions of INPUTS inputs each, every parent distinct
     // and outside the BEEF; one BUMP (its own block) per transaction.
     let mut bumps = Vec::new();
@@ -703,8 +701,6 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
     use std::io::Read;
     use std::time::Instant;
 
-    let _serial = serial();
-
     fn peak(f: impl FnOnce()) -> u64 {
         let _profiler = dhat::Profiler::builder().testing().build();
         f();
@@ -735,6 +731,7 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
         bytes
     }
 
+    let _serial = serial();
     let depths: Vec<usize> = std::env::var("BEEF_REVERSED_DEPTHS").map_or_else(
         |_| vec![10_000],
         |v| v.split(',').map(|d| d.trim().parse().unwrap()).collect(),
@@ -1049,11 +1046,11 @@ fn the_error_path_reading_of_a_code_5_byte_member_array_costs_a_small_multiple_o
 /// one 8,000,000-byte copy, not two.
 #[test]
 fn test_an_executed_push_copies_its_bytes_once() {
-    let _serial = serial();
     use bsv_rs::script::op::{OP_1, OP_DROP};
     use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
 
     const ELEMENT: usize = 8_000_000;
+    let _serial = serial();
     let mut unlock = Script::new();
     unlock.write_bin(&vec![0x01; ELEMENT]);
     let mut lock = Script::new();
@@ -1140,8 +1137,8 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
 /// pointers, #514, the design's step L6; the cases here reach no tables),
 /// 2 for the rest.
 fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
-    let limb_bytes = || std::mem::size_of::<usize>();
     use bsv_rs::script::op::{OP_DIV, OP_MOD, OP_MUL};
+    let limb_bytes = || std::mem::size_of::<usize>();
     let operands = lens.iter().sum::<usize>() as u64;
     let flag = cfg!(feature = "a8-numbers");
     match opcode {
@@ -1278,10 +1275,10 @@ fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
 /// this size gives at a twelfth.
 #[test]
 fn test_issue_382_a_minimal_splice_operand_is_not_decoded_1079() {
-    let _serial = serial();
     use bsv_rs::script::{LockingScript, Spend, SpendParams, UnlockingScript};
 
     const OPERAND: usize = 64 << 20;
+    let _serial = serial();
     // `aabbcc`, then an OP_PUSHDATA4 of the operand
     let mut unlock = vec![0x03, 0xaa, 0xbb, 0xcc, 0x4e];
     unlock.extend_from_slice(&(OPERAND as u32).to_le_bytes());
@@ -1334,7 +1331,6 @@ fn test_issue_382_a_minimal_splice_operand_is_not_decoded_1079() {
 #[cfg(feature = "transaction")]
 #[test]
 fn test_beef_link_bound_refuses_before_the_allocation() {
-    let _serial = serial();
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, BeefLinkLimits, MerklePath, Transaction, TransactionInput, TransactionOutput,
@@ -1356,6 +1352,7 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
         dhat::HeapStats::get().max_bytes as u64
     }
 
+    let _serial = serial();
     // Build the BEEF, then drop every temporary but its bytes, so the measured
     // peak is the link's own — not the writers'.
     let bytes = {
@@ -1416,7 +1413,6 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
 #[cfg(feature = "transaction")]
 #[test]
 fn test_749_shared_budget_caps_concurrent_peak() {
-    let _serial = serial();
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, BeefLinkBudget, MerklePath, Transaction, TransactionInput, TransactionOutput,
@@ -1425,6 +1421,13 @@ fn test_749_shared_budget_caps_concurrent_peak() {
     const STUB: usize = 1024 * 1024; // one 1 MiB output per parent
     const INPUTS: usize = 9; // one full link + 8 repeats => ~8 MiB re-materialized per link
     const POOL: u64 = 24 * 1024 * 1024; // shared pool: room for ~two links' worth
+
+    fn peak(f: impl FnOnce()) -> u64 {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        f();
+        dhat::HeapStats::get().max_bytes as u64
+    }
+    let _serial = serial();
 
     // One BEEF: a 1 MiB parent spent by INPUTS inputs of one child.
     let bytes = {
@@ -1456,12 +1459,6 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         beef.merge_raw_tx(child.to_binary(), None).unwrap();
         beef.to_binary().unwrap()
     };
-
-    fn peak(f: impl FnOnce()) -> u64 {
-        let _profiler = dhat::Profiler::builder().testing().build();
-        f();
-        dhat::HeapStats::get().max_bytes as u64
-    }
 
     let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
 
@@ -1546,9 +1543,9 @@ fn a_lookup_answers_object_form_beef_reads_at_the_cost_of_its_bytes_1457() {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let _serial = serial();
     // A 1 MiB beef in the historical object form `{"0":7,..}`.
     const BEEF: usize = 1024 * 1024;
+    let _serial = serial();
     let mut members = String::with_capacity(BEEF * 9);
     for i in 0..BEEF {
         if i != 0 {

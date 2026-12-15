@@ -356,7 +356,7 @@ fn assert_recorded(name: &str) {
 /// names (the vector unchanged, asserted here so the statement cannot
 /// drift), this crate's answer is `here` on the same keys, every other key
 /// the recording's, and this crate's bytes read back to its own entries.
-fn assert_stated(name: &str, reference: Value, here: Value) {
+fn assert_stated(name: &str, reference: &Value, here: &Value) {
     let (ours, case) = run(name);
     let (reference, here) = (reference.as_object().unwrap(), here.as_object().unwrap());
     for key in ["answers", "beef", "bumps", "entries"] {
@@ -484,12 +484,12 @@ fn an_edit_of_an_input_then_find_txid_reads_the_new_input_list_817() {
 fn an_edit_then_make_txid_only_of_the_old_txid_is_stated_817() {
     assert_stated(
         "an_edit_then_make_txid_only_of_the_old_txid",
-        json!({
+        &json!({
             "answers": [{ "step": "make:u", "answer": "u" }],
             "entries": [entry("u", None, "txid")],
             "beef": "0200beef000102f0a7e65a7a9de349d6ba4377de2076e0e1f729bd682c93ecd5992136661c05ba",
         }),
-        json!({
+        &json!({
             "answers": [{ "step": "make:u", "answer": null }],
             "entries": [entry("v", None, "raw")],
             "beef": run("an_edit_then_merge_raw_tx_finds_the_edited_entry_held").1["beef"],
@@ -511,12 +511,12 @@ fn an_edit_then_make_txid_only_of_the_new_txid_is_stated_817() {
     );
     assert_stated(
         "an_edit_then_make_txid_only_of_the_new_txid",
-        json!({
+        &json!({
             "answers": [{ "step": "make:v", "answer": null }],
             "entries": [entry("v", None, "raw")],
             "beef": run("an_edit_then_merge_raw_tx_finds_the_edited_entry_held").1["beef"],
         }),
-        json!({
+        &json!({
             "answers": [{ "step": "make:v", "answer": "v" }],
             "entries": [entry("v", None, "txid")],
             "beef": "0200beef00010280b28256fbf81e8daf80d3f1a6eb9d9b4ca5001db528a0746ff39d55e810e6b4",
@@ -671,12 +671,12 @@ fn an_edit_then_merge_beef_finds_the_edited_entry_held_817() {
 fn an_edit_onto_a_txid_another_entry_holds_is_refused_stated_817() {
     assert_stated(
         "an_edit_onto_a_txid_another_entry_holds",
-        json!({
+        &json!({
             "answers": [{ "step": "find:v", "answer": "v" }],
             "entries": [entry("v", None, "raw"), entry("v", None, "raw")],
             "beef": run("an_edit_onto_a_txid_another_entry_holds").1["beef"],
         }),
-        json!({
+        &json!({
             "answers": [
                 { "step": "edit:u_to_v", "answer": "refused" },
                 { "step": "find:v", "answer": "v" },
@@ -707,7 +707,7 @@ fn a_retain_then_the_lookups_and_merge_raw_tx_stated_843b() {
     let name = "a_hand_drop_then_the_lookups_and_merge_raw_tx";
     assert_stated(
         name,
-        json!({
+        &json!({
             "answers": [
                 { "step": "find:w", "answer": "w" },
                 { "step": "find:u", "answer": "u" },
@@ -717,7 +717,7 @@ fn a_retain_then_the_lookups_and_merge_raw_tx_stated_843b() {
             "beef": run(name).1["beef"],
         }),
         // Stated: the dropped X names nothing and W is held once (#843b).
-        json!({
+        &json!({
             "answers": [
                 { "step": "find:w", "answer": "w" },
                 { "step": "find:u", "answer": "u" },
@@ -740,14 +740,14 @@ fn an_append_then_find_txid_and_merge_raw_tx_stated_843b() {
     let name = "a_hand_push_then_find_txid_and_merge_raw_tx";
     assert_stated(
         name,
-        json!({
+        &json!({
             "answers": [{ "step": "find:w", "answer": null }],
             "entries": [entry("x", None, "raw"), entry("w", None, "raw"), entry("w", None, "raw")],
             "beef": run(name).1["beef"],
         }),
         // Stated: an entry is keyed as it is appended, so W is found and
         // held once (#843b).
-        json!({
+        &json!({
             "answers": [{ "step": "find:w", "answer": "w" }],
             "entries": [entry("x", None, "raw"), entry("w", None, "raw")],
             "beef": written(&["x", "w"]),
@@ -767,12 +767,12 @@ fn a_swapped_order_then_find_each_and_merge_raw_tx_stated_843b() {
     let name = "a_hand_swap_then_find_each_and_merge_raw_tx";
     assert_stated(
         name,
-        json!({
+        &json!({
             "entries": [entry("x", None, "raw"), entry("x", None, "raw")],
             "beef": run(name).1["beef"],
         }),
         // Stated: X is merged where it is held, U kept (#843b).
-        json!({
+        &json!({
             "entries": [entry("u", None, "raw"), entry("x", None, "raw")],
             "beef": written(&["u", "x"]),
         }),
@@ -794,14 +794,14 @@ fn a_replacement_keeping_the_count_is_found_at_once_stated_843b() {
     let name = "a_hand_replace_keeping_the_count_then_find_and_merge_raw_tx";
     assert_stated(
         name,
-        json!({
+        &json!({
             "answers": [{ "step": "find:w", "answer": null }, { "step": "find:x", "answer": "x" }],
             "entries": [entry("w", None, "raw"), entry("u", None, "raw"), entry("w", None, "raw")],
             "beef": run(name).1["beef"],
         }),
         // Stated: W is found where it is held and held once; X, which no
         // entry holds, names nothing (#843b).
-        json!({
+        &json!({
             "answers": [{ "step": "find:w", "answer": "w" }, { "step": "find:x", "answer": null }],
             "entries": [entry("w", None, "raw"), entry("u", None, "raw")],
             "beef": written(&["w", "u"]),
@@ -832,8 +832,8 @@ fn a_combine_into_the_earlier_bump_names_the_last_bump_stated_817() {
     let name = "a_combine_into_the_earlier_bump_gives_its_txids_that_index";
     assert_stated(
         name,
-        json!({ "entries": [entry("x", Some(0), "raw")], "beef": run(name).1["beef"] }),
-        json!({ "entries": [entry("x", Some(1), "raw")], "beef": with_index_one(name, &raw_x(&v)) }),
+        &json!({ "entries": [entry("x", Some(0), "raw")], "beef": run(name).1["beef"] }),
+        &json!({ "entries": [entry("x", Some(1), "raw")], "beef": with_index_one(name, &raw_x(&v)) }),
     );
 }
 
@@ -841,8 +841,8 @@ fn a_combine_into_the_earlier_bump_names_the_last_bump_stated_817() {
 fn a_combine_gives_a_txid_only_entry_the_last_bump_stated_817() {
     assert_stated(
         "a_combine_gives_a_txid_only_entry_that_index",
-        json!({ "entries": [entry("x", Some(0), "txid")] }),
-        json!({ "entries": [entry("x", Some(1), "txid")] }),
+        &json!({ "entries": [entry("x", Some(0), "txid")] }),
+        &json!({ "entries": [entry("x", Some(1), "txid")] }),
     );
 }
 
@@ -852,8 +852,8 @@ fn a_combine_through_merge_bump_then_merge_raw_tx_names_the_last_bump_stated_817
     let name = "a_combine_through_merge_bump_survives_merge_raw_tx";
     assert_stated(
         name,
-        json!({ "entries": [entry("x", Some(0), "raw")], "beef": run(name).1["beef"] }),
-        json!({ "entries": [entry("x", Some(1), "raw")], "beef": with_index_one(name, &raw_x(&v)) }),
+        &json!({ "entries": [entry("x", Some(0), "raw")], "beef": run(name).1["beef"] }),
+        &json!({ "entries": [entry("x", Some(1), "raw")], "beef": with_index_one(name, &raw_x(&v)) }),
     );
 }
 
@@ -861,11 +861,11 @@ fn a_combine_through_merge_bump_then_merge_raw_tx_names_the_last_bump_stated_817
 fn a_combine_before_any_bump_sync_names_the_last_bump_stated_817() {
     assert_stated(
         "a_combine_before_any_bump_sync_survives_the_first",
-        json!({
+        &json!({
             "answers": [{ "step": "findbump:x", "answer": 0 }, { "step": "make:x", "answer": "x" }],
             "entries": [entry("x", Some(0), "txid"), entry("w", Some(0), "raw")],
         }),
-        json!({
+        &json!({
             "answers": [{ "step": "findbump:x", "answer": 1 }, { "step": "make:x", "answer": "x" }],
             "entries": [entry("x", Some(1), "txid"), entry("w", Some(0), "raw")],
         }),
@@ -878,12 +878,12 @@ fn a_combine_before_any_bump_sync_then_a_sort_names_the_last_bump_stated_817() {
     let name = "a_combine_before_any_bump_sync_survives_a_sort";
     assert_stated(
         name,
-        json!({
+        &json!({
             "answers": [{ "step": "findbump:x", "answer": 0 }],
             "entries": [entry("x", Some(0), "raw"), entry("w", Some(0), "raw")],
             "beef": run(name).1["beef"],
         }),
-        json!({
+        &json!({
             "answers": [{ "step": "findbump:x", "answer": 1 }],
             "entries": [entry("x", Some(1), "raw"), entry("w", Some(0), "raw")],
             "beef": with_index_one(name, &raw_x(&v)),
@@ -895,8 +895,8 @@ fn a_combine_before_any_bump_sync_then_a_sort_names_the_last_bump_stated_817() {
 fn an_unsynced_combine_and_the_atomic_path_name_the_last_bump_stated_817() {
     assert_stated(
         "an_unsynced_combine_is_the_atomic_paths_index",
-        json!({ "answers": [{ "step": "atomicpath:x", "answer": 900000 }] }),
-        json!({ "answers": [{ "step": "atomicpath:x", "answer": 900001 }] }),
+        &json!({ "answers": [{ "step": "atomicpath:x", "answer": 900_000 }] }),
+        &json!({ "answers": [{ "step": "atomicpath:x", "answer": 900_001 }] }),
     );
 }
 
@@ -906,12 +906,12 @@ fn a_combine_on_a_clone_of_an_unread_beef_names_the_last_bump_stated_817() {
     let name = "a_combine_on_a_clone_of_an_unread_beef_survives_find_bump";
     assert_stated(
         name,
-        json!({
+        &json!({
             "answers": [{ "step": "findbump:x", "answer": 0 }],
             "entries": [entry("w", Some(0), "raw"), entry("x", Some(0), "raw")],
             "beef": run(name).1["beef"],
         }),
-        json!({
+        &json!({
             "answers": [{ "step": "findbump:x", "answer": 1 }],
             "entries": [entry("w", Some(0), "raw"), entry("x", Some(1), "raw")],
             "beef": with_index_one(name, &raw_x(&v)),

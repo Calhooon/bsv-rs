@@ -32,8 +32,8 @@ const HTTP_ORIGIN: &str = "Overlay host must be a credential-free HTTP(S) origin
 const NO_URL: &str = "Overlay host must be a valid absolute URL.";
 const UNBOUNDED: &str = "Overlay host must be a bounded absolute URL.";
 
-fn overlay(words: &str) -> Option<Error> {
-    Some(Error::OverlayError(words.to_string()))
+fn overlay(words: &str) -> Error {
+    Error::OverlayError(words.to_string())
 }
 
 fn trackers(hosts: &[&str], preset: NetworkPreset) -> Option<Error> {
@@ -74,26 +74,35 @@ fn a_slap_tracker_the_reference_refuses_is_refused_in_its_words_1066() {
         "https://tracker.example/?q=1",
         "https://tracker.example/#f",
     ] {
-        assert_eq!(trackers(&[host], mainnet), overlay(HTTPS_ORIGIN), "{host}");
+        assert_eq!(
+            trackers(&[host], mainnet),
+            Some(overlay(HTTPS_ORIGIN)),
+            "{host}"
+        );
     }
     assert_eq!(
         trackers(&["wss://tracker.example"], NetworkPreset::Local),
-        overlay(HTTP_ORIGIN)
+        Some(overlay(HTTP_ORIGIN))
     );
-    assert_eq!(trackers(&["tracker.example"], mainnet), overlay(NO_URL));
-    assert_eq!(trackers(&[""], mainnet), overlay(UNBOUNDED));
+    assert_eq!(
+        trackers(&["tracker.example"], mainnet),
+        Some(overlay(NO_URL))
+    );
+    assert_eq!(trackers(&[""], mainnet), Some(overlay(UNBOUNDED)));
     let long = format!("https://t.example/?{}", "a".repeat(2048));
-    assert_eq!(trackers(&[&long], mainnet), overlay(UNBOUNDED));
+    assert_eq!(trackers(&[&long], mainnet), Some(overlay(UNBOUNDED)));
     let hosts: Vec<String> = (0..33).map(|n| format!("https://t{n}.example")).collect();
     let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
     assert_eq!(
         trackers(&hosts, mainnet),
-        overlay("SLAP trackers must be an array of at most 32 hosts.")
+        Some(overlay(
+            "SLAP trackers must be an array of at most 32 hosts."
+        ))
     );
     assert_eq!(trackers(&hosts[..32], mainnet), None);
     assert_eq!(
         trackers(&["https://t.example", "https://T.EXAMPLE:443/"], mainnet),
-        overlay("SLAP trackers contains a duplicate host.")
+        Some(overlay("SLAP trackers contains a duplicate host."))
     );
     assert_eq!(
         trackers(&["http://localhost:8080"], NetworkPreset::Local),
@@ -105,40 +114,48 @@ fn a_slap_tracker_the_reference_refuses_is_refused_in_its_words_1066() {
 fn a_host_map_the_reference_refuses_is_refused_in_its_words_1066() {
     assert_eq!(
         overrides(map("invalid_service", &["https://h.example"])),
-        overlay("Host overrides service names must be bounded ls_ identifiers: invalid_service")
+        Some(overlay(
+            "Host overrides service names must be bounded ls_ identifiers: invalid_service"
+        ))
     );
     assert_eq!(
         additional(map("ls_", &["https://h.example"])),
-        overlay("Additional hosts service names must be bounded ls_ identifiers: ls_")
+        Some(overlay(
+            "Additional hosts service names must be bounded ls_ identifiers: ls_"
+        ))
     );
     let long = format!("ls_{}", "a".repeat(125));
     assert_eq!(
         overrides(map(&long, &["https://h.example"])),
-        overlay(&format!(
+        Some(overlay(&format!(
             "Host overrides service names must be bounded ls_ identifiers: {long}"
-        ))
+        )))
     );
     assert_eq!(overrides(map(&long[..127], &["https://h.example"])), None);
     assert_eq!(
         overrides(map("ls_x", &["http://h.example"])),
-        overlay(HTTPS_ORIGIN)
+        Some(overlay(HTTPS_ORIGIN))
     );
     assert_eq!(
         additional(map("ls_x", &["https://h.example", "https://h.example/"])),
-        overlay("Additional hosts for ls_x contains a duplicate host.")
+        Some(overlay(
+            "Additional hosts for ls_x contains a duplicate host."
+        ))
     );
     let hosts: Vec<String> = (0..33).map(|n| format!("https://h{n}.example")).collect();
     let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
     assert_eq!(
         overrides(map("ls_x", &hosts)),
-        overlay("Host overrides for ls_x must be an array of at most 32 hosts.")
+        Some(overlay(
+            "Host overrides for ls_x must be an array of at most 32 hosts."
+        ))
     );
     let many: HashMap<String, Vec<String>> = (0..257)
         .map(|n| (format!("ls_s{n}"), vec!["https://h.example".to_string()]))
         .collect();
     assert_eq!(
         overrides(many.clone()),
-        overlay("Host overrides contains too many services.")
+        Some(overlay("Host overrides contains too many services."))
     );
     let at: HashMap<String, Vec<String>> = many.into_iter().take(256).collect();
     assert_eq!(additional(at), None);
@@ -152,12 +169,14 @@ fn the_trackers_are_judged_before_the_overrides_and_the_overrides_before_the_add
         .with_additional_hosts(Some(map("also_bad", &["https://h.example"])));
     assert_eq!(
         LookupResolver::new(config.clone()).err(),
-        overlay(HTTPS_ORIGIN)
+        Some(overlay(HTTPS_ORIGIN))
     );
     let config = config.with_slap_trackers(None);
     assert_eq!(
         LookupResolver::new(config).err(),
-        overlay("Host overrides service names must be bounded ls_ identifiers: bad")
+        Some(overlay(
+            "Host overrides service names must be bounded ls_ identifiers: bad"
+        ))
     );
 }
 
@@ -171,7 +190,9 @@ fn of_several_refused_services_the_earliest_in_byte_order_is_named_1066() {
         two.extend(map("aa_bad", &["https://h.example"]));
         assert_eq!(
             overrides(two),
-            overlay("Host overrides service names must be bounded ls_ identifiers: aa_bad")
+            Some(overlay(
+                "Host overrides service names must be bounded ls_ identifiers: aa_bad"
+            ))
         );
     }
 }

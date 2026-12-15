@@ -45,8 +45,8 @@ fn reference(state: &str) -> Value {
         .unwrap_or_else(|| panic!("state {state} recorded"))
 }
 
-fn empty_unlock() -> Option<UnlockingScript> {
-    Some(UnlockingScript::from_binary(&[]).unwrap())
+fn empty_unlock() -> UnlockingScript {
+    UnlockingScript::from_binary(&[]).unwrap()
 }
 
 fn one(sats: u64) -> TransactionOutput {
@@ -57,7 +57,7 @@ fn one(sats: u64) -> TransactionOutput {
 fn root(fill: &str, sats: u64) -> Transaction {
     let mut t = Transaction::new();
     let mut i = TransactionInput::new(fill.repeat(32).parse().unwrap(), 0);
-    i.unlocking_script = empty_unlock();
+    i.unlocking_script = Some(empty_unlock());
     t.inputs_mut().push(i);
     t.outputs_mut().push(one(sats));
     t
@@ -67,14 +67,14 @@ fn root(fill: &str, sats: u64) -> Transaction {
 fn spend(src: Transaction, sats: u64) -> Transaction {
     let mut t = Transaction::new();
     let mut i = TransactionInput::with_source_transaction(src, 0);
-    i.unlocking_script = empty_unlock();
+    i.unlocking_script = Some(empty_unlock());
     assert!(i.source_txid.is_none(), "the input names no txid");
     t.inputs_mut().push(i);
     t.outputs_mut().push(one(sats));
     t
 }
 
-fn bump(txid: String) -> MerklePath {
+fn bump(txid: &str) -> MerklePath {
     MerklePath::new(
         100,
         vec![vec![MerklePathLeaf::new_txid(0, txid.parse().unwrap())]],
@@ -164,7 +164,7 @@ fn linked(
 fn an_input_naming_no_txid_over_a_proven_source_is_linked_with_the_beefs_path_869() {
     let s = root("11", 1000);
     let mut beef = Beef::new();
-    beef.merge_bump(bump(s.id()));
+    beef.merge_bump(bump(&s.id()));
     let (ours, theirs, stated) = linked("a", beef, spend(s, 5), |_| {});
     assert_eq!(theirs["inputs"][0]["source"]["path"], json!(true));
     assert_eq!(ours, theirs, "state a: the source and its path");
@@ -187,7 +187,7 @@ fn an_input_naming_no_txid_over_unproven_sources_two_deep_is_descended_869() {
 
     let s0 = root("22", 1000);
     let mut beef = Beef::new();
-    beef.merge_bump(bump(s0.id()));
+    beef.merge_bump(bump(&s0.id()));
     let (ours, theirs, stated) = linked("b2", beef, spend(spend(s0, 900), 5), |_| {});
     let deepest = &theirs["inputs"][0]["source"]["inputs"][0]["source"];
     assert_eq!(deepest["path"], json!(true));
@@ -224,7 +224,7 @@ fn an_input_linking_nothing_and_naming_nothing_is_left_as_it_is_stated_869() {
     let i = TransactionInput {
         source_txid: None,
         source_transaction: None,
-        unlocking_script: empty_unlock(),
+        unlocking_script: Some(empty_unlock()),
         ..Default::default()
     };
     c.inputs_mut().push(i);
@@ -248,7 +248,7 @@ fn the_reference_writes_the_sources_id_into_the_input_at_the_merge_stated_869() 
     assert_eq!(input["sourceTXID"], input["source"]["id"]);
     let s = root("11", 1000);
     let mut beef = Beef::new();
-    beef.merge_bump(bump(s.id()));
+    beef.merge_bump(bump(&s.id()));
     let c = spend(s, 5);
     let cid = c.id();
     beef.merge_transaction(c);

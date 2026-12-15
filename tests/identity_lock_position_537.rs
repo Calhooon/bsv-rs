@@ -41,8 +41,11 @@ const KEY_ONLY_ASKED: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d9
 /// `script`, `discover_certificates` asked for `asked`.
 async fn read(script: LockingScript, asked: &str) -> (usize, usize) {
     let resolver = lock_position::answering("ls_identity", script);
-    let client =
-        IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+    let client = IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        bsv_rs::identity::IdentityClientConfig::default(),
+        resolver,
+    );
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)
@@ -107,8 +110,11 @@ async fn a_key_only_and_a_no_checksig_identity_token_are_skipped_as_the_referenc
         };
         assert_eq!(read_here, (0, 0), "{name}");
         let resolver = lock_position::answering("ls_identity", script);
-        let client =
-            IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
+        let client = IdentityClient::with_resolver(
+            ProtoWallet::new(None),
+            bsv_rs::identity::IdentityClientConfig::default(),
+            resolver,
+        );
         let serial =
             serde_json::from_str::<Value>(include_str!("vectors/certificate_field_value_261.json"))
                 .unwrap()["reference_issued"]["certificate"]["serialNumber"]
