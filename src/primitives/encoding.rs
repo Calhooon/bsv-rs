@@ -98,7 +98,41 @@ use crate::primitives::hash::sha256d;
 /// ```
 #[must_use]
 pub fn to_hex(data: &[u8]) -> String {
-    hex::encode(data)
+    let mut text = String::with_capacity(data.len().saturating_mul(2));
+    for &byte in data {
+        // Every `u8` indexes a 256-row table, so the default is never taken.
+        let [high, low] = DIGIT_PAIRS
+            .get(usize::from(byte))
+            .copied()
+            .unwrap_or_default();
+        text.push(char::from(high));
+        text.push(char::from(low));
+    }
+    text
+}
+
+/// Each byte's two lowercase hex digits, high nibble first, one row a byte:
+/// `to_hex` reads a row a byte in place of two nibble lookups and an
+/// iterator's state, the bytes it writes the ones `hex::encode` writes.
+const DIGIT_PAIRS: [[u8; 2]; 256] = {
+    let mut pairs = [[0u8; 2]; 256];
+    let mut rest: &mut [[u8; 2]] = &mut pairs;
+    let mut byte: u8 = 0;
+    while let [row, tail @ ..] = rest {
+        *row = [hex_digit(byte >> 4), hex_digit(byte & 0x0f)];
+        rest = tail;
+        byte = byte.wrapping_add(1);
+    }
+    pairs
+};
+
+/// The lowercase hex digit of a nibble (`0..=15`).
+const fn hex_digit(nibble: u8) -> u8 {
+    if nibble < 10 {
+        b'0' + nibble
+    } else {
+        b'a' + (nibble - 10)
+    }
 }
 
 /// Decodes a hexadecimal string to bytes.
