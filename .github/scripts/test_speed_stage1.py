@@ -666,7 +666,7 @@ class RunRow(StandInValgrind):
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(speed_stage1.main(argv), 0)
-        build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT)
+        build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT, speed_stage1.FEATURES)
         shim.assert_called_once_with(self.root / "scratch")
         got = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual((got["bench"], got["side"], got["sha"], got["repeats"]), ("script_bench", "head", B, 3))
@@ -731,7 +731,7 @@ class ReleaseNewRows(StandInValgrind):
         }
         cells = self.root / "cells"
         with (
-            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units, layout: exes[(tree, bench)]),
+            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units, layout, features: exes[(tree, bench)]),
             mock.patch.object(speed_stage1, "build_shim"),
             mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
             mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
@@ -778,7 +778,7 @@ class ReleaseNewRows(StandInValgrind):
         }
         cells = self.root / "cells"
         with (
-            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units, layout: exes[(tree, bench)]),
+            mock.patch.object(speed_stage1, "build", side_effect=lambda tree, bench, units, layout, features: exes[(tree, bench)]),
             mock.patch.object(speed_stage1, "build_shim"),
             mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
             mock.patch.dict(os.environ, {"PATH": os.environ["PATH"], "BSV_SCRIPT_CORPUS": "/corpus/seed"}, clear=True),
@@ -2203,7 +2203,7 @@ class CodegenUnits(unittest.TestCase):
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(speed_stage1.main(argv), 0)
-            build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT)
+            build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT, speed_stage1.FEATURES)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], 1)
 
     def test_measure_builds_with_one_unit_unless_asked_otherwise(self) -> None:
@@ -2224,7 +2224,7 @@ class CodegenUnits(unittest.TestCase):
                     redirect_stdout(io.StringIO()),
                 ):
                     self.assertEqual(speed_stage1.main(argv), 0)
-                build.assert_called_once_with(tree, "script_bench", expected, speed_stage1.DEFAULT_LINK_LAYOUT)
+                build.assert_called_once_with(tree, "script_bench", expected, speed_stage1.DEFAULT_LINK_LAYOUT, speed_stage1.FEATURES)
                 self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["codegen_units"], expected)
 
     def test_the_workflow_builds_with_one_unit_by_default(self) -> None:
@@ -2358,7 +2358,7 @@ class LinkLayout(unittest.TestCase):
                     redirect_stdout(io.StringIO()),
                 ):
                     self.assertEqual(speed_stage1.main(argv), 0)
-                build.assert_called_once_with(tree, "script_bench", 1, expected)
+                build.assert_called_once_with(tree, "script_bench", 1, expected, speed_stage1.FEATURES)
                 self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["link_layout"], expected)
 
     def test_measure_refuses_a_setting_it_does_not_know(self) -> None:
@@ -2422,6 +2422,201 @@ class LinkLayout(unittest.TestCase):
         self.assertEqual(options, list(speed_stage1.LINK_LAYOUTS))
         self.assertIn("      LINK_LAYOUT: ${{ inputs.link_layout }}\n", workflow)
         self.assertIn('--link-layout "$LINK_LAYOUT"', workflow)
+
+
+FLAGGED_MANIFEST = MANIFEST + """
+[features]
+default = ["primitives"]
+primitives = []
+script = ["primitives"]
+wallet = ["script"]
+a8-numbers = ["script"]
+"""
+FLAG = "a8-numbers"
+
+
+class EngineBehindItsFlag(unittest.TestCase):
+    """#1519: the inputs `base_features` and `head_features` build each side with the features it
+    names beside `FEATURES`, a default dispatch planning and building as before, and a run whose
+    two sides were built with different features read as a record of rows that judges no entry."""
+
+    def plan(self, *extra: str, manifest: str = FLAGGED_MANIFEST) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "Cargo.toml").write_text(manifest, encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), mock.patch.object(sys, "stderr", err):
+                code = speed_stage1.main(["benches", "--tree", folder, "--only=", *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_default_dispatch_plans_the_same_jobs_byte_for_byte_1519(self) -> None:
+        # the plan's four outputs before #1519, whole, then the two sides' features, each the
+        # build of every run before them; the workflow's default inputs, every one sent
+        before = (
+            'matrix={"bench":["hash_bench","beef_stream","merkle_path"]}\n'
+            'benches=["hash_bench","beef_stream","merkle_path"]\n'
+            "not_run=[]\n"
+            "count=3\n"
+        )
+        for manifest in (MANIFEST, FLAGGED_MANIFEST):
+            for extra in ((), ("--base-features=", "--head-features=", "--narrow=false")):
+                code, out, err = self.plan(*extra, manifest=manifest)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out, before + "features_base=wallet\nfeatures_head=wallet\n")
+        self.assertEqual(speed_stage1.FEATURES, "wallet")
+        self.assertEqual(speed_stage1.side_features("", FLAGGED_MANIFEST), speed_stage1.FEATURES)
+
+    def built(self, *features: str) -> list[str]:
+        """The command `build` runs, with a stand-in for cargo that reports one executable."""
+        artifact = {"reason": "compiler-artifact", "target": {"name": "numbers", "kind": ["bench"]}, "executable": "/x/numbers"}
+        done = subprocess.CompletedProcess([], 0, stdout=json.dumps(artifact) + "\n")
+        with mock.patch.object(speed_stage1.subprocess, "run", return_value=done) as run:
+            self.assertEqual(speed_stage1.build(Path("."), "numbers", 1, "system-linker", *features), Path("/x/numbers"))
+        return list(run.call_args.args[0])
+
+    def test_the_build_takes_the_side_s_features_and_wallet_alone_by_default_1519(self) -> None:
+        self.assertEqual(self.built(), ["cargo", "bench", "--no-run", "--features", "wallet", "--bench", "numbers", "--message-format=json-render-diagnostics"])
+        self.assertEqual(self.built("wallet,a8-numbers")[3:5], ["--features", "wallet,a8-numbers"])
+        # `measure`'s own default is the same build
+        args = mock.Mock()
+        with mock.patch.object(speed_stage1, "cmd_measure", args):
+            speed_stage1.main(["measure", "--tree", ".", "--bench", "numbers", "--side", "base", "--sha", A, "--output", "cell.json"])
+        self.assertEqual(args.call_args.args[0].features, "wallet")
+
+    def test_a_side_s_features_reach_that_side_alone_1519(self) -> None:
+        code, out, _ = self.plan(f"--head-features={FLAG}")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("features_base=wallet\nfeatures_head=wallet,a8-numbers\n"), out)
+        code, out, _ = self.plan(f"--base-features={FLAG}")
+        self.assertTrue(out.endswith("features_base=wallet,a8-numbers\nfeatures_head=wallet\n"), out)
+        # each name once, `wallet` named again not doubled, any separator the input may hold
+        self.assertEqual(speed_stage1.side_features(f" {FLAG} ; wallet,{FLAG}", FLAGGED_MANIFEST), "wallet,a8-numbers")
+        # the workflow hands B's set to B alone, A's to A and A', and the set to the build
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            "FEATURES: ${{ matrix.side == 'head' && needs.plan.outputs.features_head || needs.plan.outputs.features_base }}",
+            workflow,
+        )
+        self.assertIn('--features "$FEATURES"', workflow)
+        self.assertIn('--base-features="$BASE_FEATURES" --head-features="$HEAD_FEATURES" --narrow="$NARROWED"', workflow)
+
+    def test_a_feature_the_manifest_does_not_declare_is_refused_1519(self) -> None:
+        for flag in ("--head-features=a8-number", "--base-features=a8-numbers,nope"):
+            code, out, err = self.plan(flag)
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("names no feature of the manifest", err)
+        with self.assertRaises(ValueError):
+            speed_stage1.side_features(FLAG, MANIFEST)
+
+    def test_the_narrowing_with_another_feature_is_refused_1519(self) -> None:
+        code, out, err = self.plan(f"--head-features={FLAG}", "--narrow=true")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("::error::narrow reads the build with the features `wallet` alone", err)
+        code, _, _ = self.plan("--narrow=true")
+        self.assertEqual(code, 0)
+
+    def narrowing(self, only: str, narrow: str) -> tuple[str, str]:
+        """The plan step's own lines, from `NARROWED=false` to the end of its narrowing, run under
+        bash with a stand-in for `affected`: the benches and the narrowing the script is handed."""
+        lines = [line.strip() for line in WORKFLOW.read_text(encoding="utf-8").splitlines()]
+        opening = lines.index("NARROWED=false")
+        closing = lines.index("fi", opening)
+        shell = "python3() { echo hash_bench; }\n" + "\n".join(lines[opening : closing + 1]) + '\nprintf "%s\\n%s" "$ONLY" "$NARROWED"'
+        ran = subprocess.run(
+            ["bash", "-c", "set -euo pipefail\n" + shell],
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "ONLY": only, "NARROW": narrow, "BASE": A, "HEAD": B, "GITHUB_STEP_SUMMARY": os.devnull},
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        planned_only, narrowed = ran.stdout.split("\n")[-2:]
+        return planned_only, narrowed
+
+    def test_named_benches_with_a_feature_are_planned_whatever_narrow_says_1519(self) -> None:
+        # benches named by hand use no narrowing, so `narrow` set beside them refuses nothing
+        for narrow in ("true", "false"):
+            only, narrowed = self.narrowing("beef_stream", narrow)
+            self.assertEqual((only, narrowed), ("beef_stream", "false"), narrow)
+            code, out, err = self.plan(f"--only={only}", f"--head-features={FLAG}", f"--narrow={narrowed}")
+            self.assertEqual((code, err), (0, ""))
+            self.assertTrue(out.startswith('matrix={"bench":["beef_stream"]}\n'), out)
+            self.assertTrue(out.endswith("features_base=wallet\nfeatures_head=wallet,a8-numbers\n"), out)
+        # the narrowing the run uses, with a feature named, is refused in its words
+        only, narrowed = self.narrowing("", "true")
+        self.assertEqual((only, narrowed), ("hash_bench", "true"))
+        code, out, err = self.plan(f"--only={only}", f"--head-features={FLAG}", f"--narrow={narrowed}")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("::error::narrow reads the build with the features `wallet` alone: name the benches of a run with other features", err)
+        # neither benches nor the narrowing: every bench, planned
+        self.assertEqual(self.narrowing("", "false"), ("", "false"))
+
+    def test_measure_builds_a_side_with_its_features_and_records_them_1519(self) -> None:
+        for side, features in (("head", "wallet,a8-numbers"), ("base", "wallet")):
+            with self.subTest(side=side), tempfile.TemporaryDirectory() as folder:
+                tree = Path(folder)
+                (tree / "Cargo.toml").write_text('[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n', encoding="utf-8")
+                exe = tree / "script_bench"
+                exe.write_text("#!/bin/sh\n", encoding="utf-8")
+                exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+                output = tree / "cell.json"
+                argv = ["measure", "--tree", str(tree), "--bench", "script_bench", "--side", side, "--sha", B if side == "head" else A]
+                argv += ["--features", features, "--scratch", str(tree / "scratch"), "--output", str(output)]
+                with (
+                    mock.patch.object(speed_stage1, "build", return_value=exe) as build,
+                    mock.patch.object(speed_stage1, "build_shim"),
+                    mock.patch.object(speed_stage1, "version", side_effect=lambda command: f"{command[0]} 1"),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(speed_stage1.main(argv), 0)
+                build.assert_called_once_with(tree, "script_bench", 1, speed_stage1.DEFAULT_LINK_LAYOUT, features)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["features"], features)
+
+    def compared(self, base: str | None, head: str | None, again: str | None) -> dict:
+        found = []
+        for side, features in (("base", base), ("head", head), ("again", again)):
+            found.append(cell(side, UNCHANGED, **({} if features is None else {"features": features})))
+        return speed_stage1.compare(found, A, B, ["script_bench"], [])
+
+    def test_a_run_with_different_features_a_side_is_a_record_and_no_verdict_1519(self) -> None:
+        result = self.compared("wallet", "wallet,a8-numbers", "wallet")
+        self.assertEqual(result["refused"], [])
+        self.assertTrue(result["record_only"])
+        self.assertEqual(result["verdict"], "record")
+        self.assertEqual(result["features"], {"base": ["wallet"], "head": ["wallet,a8-numbers"], "again": ["wallet"]})
+        record = speed_stage1.RECORD_ONLY.format(base="wallet", head="wallet,a8-numbers")
+        self.assertEqual(speed_stage1.verdict_lines(result)[-1], record)
+        with tempfile.TemporaryDirectory() as folder:
+            cells = Path(folder) / "cells"
+            cells.mkdir()
+            for side, features in (("base", "wallet"), ("head", "wallet,a8-numbers"), ("again", "wallet")):
+                (cells / f"{side}.json").write_text(json.dumps(cell(side, UNCHANGED, features=features)), encoding="utf-8")
+            output = Path(folder) / "stage1.json"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                # the record is the run's purpose: the comparison is green
+                self.assertEqual(speed_stage1.main(["compare", "--cells", str(cells), "--base", A, "--head", B, "--benches", '["script_bench"]', "--output", str(output)]), 0)
+            self.assertIn(record, out.getvalue())
+            out = io.StringIO()
+            with redirect_stdout(out):
+                # and it is no entry's judging run
+                self.assertEqual(speed_stage1.main(["verdict", str(output)]), 1)
+            self.assertIn(record, out.getvalue())
+
+    def test_the_same_features_on_both_sides_are_read_as_any_run_1519(self) -> None:
+        for features in ((None, None, None), ("wallet", "wallet", "wallet"), (None, "wallet", "wallet"), ("wallet,a8-numbers",) * 3):
+            result = self.compared(*features)
+            self.assertEqual((result["refused"], result["verdict"], result["record_only"]), ([], "read", False), features)
+            self.assertNotIn("RECORD ONLY", "\n".join(speed_stage1.verdict_lines(result)))
+
+    def test_an_a_prime_built_with_other_features_than_a_is_refused_1519(self) -> None:
+        result = self.compared("wallet", "wallet", "wallet,a8-numbers")
+        self.assertEqual(result["verdict"], "refused")
+        self.assertIn("A' was built with the features ['wallet,a8-numbers'], not A's ['wallet']", result["refused"])
+        # two sets on one side, of two benches' cells
+        found = [cell(side, UNCHANGED, features="wallet") for side in speed_stage1.SIDES]
+        found += [cell("head", {"other": counts(1, 1, 1)}, bench="hash_bench", features="wallet,a8-numbers")]
+        found += [cell(side, {"other": counts(1, 1, 1)}, bench="hash_bench", features="wallet") for side in ("base", "again")]
+        result = speed_stage1.compare(found, A, B, ["script_bench", "hash_bench"], [])
+        self.assertIn("the cells of head were built with more than one feature set: ['wallet', 'wallet,a8-numbers']", result["refused"])
 
 
 if __name__ == "__main__":

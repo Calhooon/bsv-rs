@@ -64,7 +64,17 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # alone and the other no side (`benches/README.md`). Each acts on the link alone, never on an object file of the measured code; the comparison names the layout it
 # read, and cells of two layouts are refused.
 #
-#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>'] [-f narrow=true] [-f codegen_units=<n>|manifest] [-f diagnose=true] [-f link_layout=system-linker|unchanged]
+# An engine behind its flag (#1519; docs/SPEED-LOOP.md, "The large sizes of an engine behind its
+# flag"): the inputs `base_features` and `head_features` (empty by default, the build of every run
+# before them) name the features A and A', and B, are built with beside the script's `FEATURES`,
+# each side's own, so one commit given to both sides is read with the engine as shipped against
+# the engine behind its flag. A run whose two sides are built with different
+# features is a record of rows and judges no entry: the comparison names it `RECORD ONLY` and
+# `verdict` exits 1 on it. The plan refuses a feature the manifest does not declare, and a
+# narrowing it would use with any other feature, as it reads the build with `FEATURES` alone (a
+# run whose benches are named by hand uses no narrowing, so `narrow` is then no refusal).
+#
+#   gh workflow run speed-stage1.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>'] [-f benches='<bench>; <bench>'] [-f narrow=true] [-f codegen_units=<n>|manifest] [-f diagnose=true] [-f link_layout=system-linker|unchanged] [-f base_features=<f>,<f>] [-f head_features=<f>,<f>]
 on:
   workflow_dispatch:
     inputs:
@@ -104,6 +114,14 @@ on:
           - system-linker
           - unchanged
         default: system-linker
+      base_features:
+        description: The features A, and A' its second count, are built with beside wallet, separated by commas; empty builds with wallet alone. A run whose two sides are built with different features records rows and judges no entry
+        required: false
+        default: ''
+      head_features:
+        description: The features B is built with beside wallet, separated by commas; empty builds with wallet alone. A run whose two sides are built with different features records rows and judges no entry
+        required: false
+        default: ''
 
 # Every job names its own permissions, each `contents: read` alone.
 permissions: {}
@@ -136,6 +154,8 @@ jobs:
       not_run: ${{ steps.plan.outputs.not_run }}
       count: ${{ steps.plan.outputs.count }}
       corpus: ${{ steps.plan.outputs.corpus }}
+      features_base: ${{ steps.plan.outputs.features_base }}
+      features_head: ${{ steps.plan.outputs.features_head }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,16 +191,22 @@ jobs:
           ONLY: ${{ inputs.benches }}
           NARROW: ${{ inputs.narrow }}
           CODEGEN_UNITS: ${{ inputs.codegen_units }}
+          BASE_FEATURES: ${{ inputs.base_features }}
+          HEAD_FEATURES: ${{ inputs.head_features }}
         run: |
           set -euo pipefail
           [[ "$CODEGEN_UNITS" == manifest || ( "$CODEGEN_UNITS" =~ ^[1-9][0-9]{0,2}$ && "$CODEGEN_UNITS" -le 256 ) ]] \
             || { echo "::error::codegen_units \`$CODEGEN_UNITS\` is neither a whole number from 1 to 256 nor the word \`manifest\`" >&2; exit 1; }
           git worktree add --detach "$RUNNER_TEMP/b" "$HEAD"
+          # the narrowing the run uses: never when the benches are named by hand
+          NARROWED=false
           if [[ -z "$ONLY" && "$NARROW" == "true" ]]; then
+            NARROWED=true
             ONLY="$(python3 -I -B .github/scripts/speed_stage1.py affected --repo . "$BASE" "$HEAD")"
             echo "The change reaches: $ONLY" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          python3 -I -B .github/scripts/speed_stage1.py benches --tree "$RUNNER_TEMP/b" --only="$ONLY" | tee -a "$GITHUB_OUTPUT"
+          python3 -I -B .github/scripts/speed_stage1.py benches --tree "$RUNNER_TEMP/b" --only="$ONLY" \
+            --base-features="$BASE_FEATURES" --head-features="$HEAD_FEATURES" --narrow="$NARROWED" | tee -a "$GITHUB_OUTPUT"
           pin="$(cat "$RUNNER_TEMP/b/tests/sibling/PIN")"
           [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
           echo "corpus=$pin" | tee -a "$GITHUB_OUTPUT"
@@ -213,6 +239,8 @@ jobs:
         side: [base, head, again]
     env:
       SHA: ${{ matrix.side == 'head' && needs.plan.outputs.head || needs.plan.outputs.base }}
+      # B's features on B, A's on A and A' (each holds `FEATURES`, so it is never empty)
+      FEATURES: ${{ matrix.side == 'head' && needs.plan.outputs.features_head || needs.plan.outputs.features_base }}
       BENCH: ${{ matrix.bench }}
       SIDE: ${{ matrix.side }}
       CODEGEN_UNITS: ${{ inputs.codegen_units }}
@@ -305,7 +333,7 @@ jobs:
           units="$CODEGEN_UNITS"
           if [[ "$units" == manifest ]]; then units=""; fi
           python3 -I -B ../guards/.github/scripts/speed_stage1.py measure --tree . --bench "$BENCH" \
-            --side "$SIDE" --sha "$SHA" --codegen-units "$units" --diagnose "$DIAGNOSE" --link-layout "$LINK_LAYOUT" --scratch "$RUNNER_TEMP/scratch" \
+            --side "$SIDE" --sha "$SHA" --features "$FEATURES" --codegen-units "$units" --diagnose "$DIAGNOSE" --link-layout "$LINK_LAYOUT" --scratch "$RUNNER_TEMP/scratch" \
             --output "$RUNNER_TEMP/cell/$BENCH-$SIDE.json"
 
       - name: Upload the cell
