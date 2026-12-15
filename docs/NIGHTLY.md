@@ -509,6 +509,106 @@ survivor an unfinished shard did not confirm is never counted as missed. The tot
 says the mutants judged at stage one, missed (confirmed), not confirmed,
 timeouts not re-run and not judged.
 
+**A file nearly every test reaches (#1639).** When a probed file's reaching
+rows number more than 21 (`PROBE_STAGE_ONE_ROWS_MOST`), stage one runs the
+library's unit tests (`--lib`) and the rows that name the file, and of those
+at most 21: where more name it, the first 21 by their binaries' names in byte
+order, the same on every run of one tree. So no capped stage one holds more
+than `--lib` and 21 rows, for any file. Every mutant stage one does not catch
+still runs against the shard's whole set in stage two before it is called
+missed, so a row left out of stage one can only move a catch from stage one to
+stage two. `caught` still means a test failed on the mutant, and `missed` still
+means it survived every row that reaches the file. The plan says each capped
+file and its rows before and after (`stage_one_capped`); a night's and a
+complete run's sets are never capped. Run
+49318443917 (the diff of `src/primitives/encoding.rs`, 16 mutants) judged none:
+its stage one ran `--lib` and 303 rows a mutant, the unmutated baseline alone
+took 9 to 12 minutes of the 50-minute stop, and `--lib` alone catches each of
+three of the 16 in about 22 seconds. No row names that file, so its capped
+stage one is `--lib` alone. A surface holding a capped file is charged no less
+than `rest`'s recorded stage-one figures (`probe_seconds`): 171 seconds a
+pass's baseline, 73 a mutant, 314 a timeout. Those figures and the bound live
+in `nightly_mutants.py` (`PROBE_RECORDED_SECONDS`, `PROBE_STAGE_ONE_ROWS_MOST`),
+drawn from `.github/scripts/fixtures/nightly_mutants/probe_replay.json`, the
+three probes of 2026-12-09, not from `docs/census/`. Every `rest` mutant those
+probes timed sits in a file whose stage one holds at most 21 rows on the tree
+of bd3a3d4a (`src/primitives/bignum.rs`), and a capped stage one holds no
+more, so it is charged by figures measured on stage ones no smaller than it.
+No figure a row is recorded, which is why the set is bounded and the charge
+does not grow with it. Nothing re-measures them on its own: a
+capped probe's shard artifacts hold each pass's `outcomes.json`, with its
+baseline's and each mutant's build and test seconds, and a new figure is those
+read into the fixture as the three runs were.
+
+**A pass the stop reaches keeps its verdicts (#1639).** The tool writes a
+pass's `outcomes.json` first when the pass's unmutated baseline ends, rewrites
+it after each mutant it finishes and writes nothing for the one it is
+interrupted in (27.1.0, `lab.rs`, `output.rs` and `cargo.rs`). A pass the stop
+reaches inside its baseline therefore leaves no file, and is read as any pass
+whose file is missing (below): the shard prints the pass and the file and its
+job fails, and every mutant of the pass is named. A probe's pass
+the shard's stop reaches is recorded `stopped`: the verdicts it wrote are read
+and counted, in stage one and in stage two alike, and the score refuses a
+`stopped` pass in a record that is no probe's. A stopped pass's file is read
+only when it reads whole (`pass_record`): one JSON object whose `outcomes`
+is a list of entries, each the baseline's or a named mutant's with its
+summary. A file that is missing, empty, cut in its writing or of any other
+shape holds no verdict: no part of it is counted, every mutant of that pass
+stays as it stood before the pass (`NOT JUDGED` in stage one, `SURVIVED STAGE
+ONE, NOT CONFIRMED` in stage two), and the file is not kept in the shard's
+artifact. A stage-one survivor of a
+stopped shard is `SURVIVED STAGE ONE, NOT CONFIRMED`, each mutant without a
+verdict is `NOT JUDGED` by name, and the probe stays red while any is.
+
+**A pass whose file cannot be read is never an empty pass (#1639).** One
+function of the script (`pass_record`) reads a pass's record file: its
+`outcomes.json`, stopped or not, in a probe and in the nightly's runs, in the
+shard, in the score and in `timing`, and the tool's lists of names beside it.
+It answers the whole content, or `Unread`, a value that carries the pass and
+the file and holds nothing; every caller says what it does with that answer.
+A test of the script's own source (`OneReaderOfAPassSRecord1639`) lists every
+other function that reads a file or parses JSON, with what it reads and how
+many such calls it holds, so a new reader cannot pass by the one function.
+
+A reader of a verdict gives none for such a pass, and it is an error that
+names the pass and the file. The shard prints it and its job fails, whether
+the pass had ended or the stop had reached it, in stage one and in stage two:
+the script ends on a code other than 0, 2 and 3, the three the run step lets
+pass. The score is red. The pass's mutants stay as they stood before it, each
+by name and counted: `NOT JUDGED` in stage one, `SURVIVED STAGE ONE, NOT
+CONFIRMED` in a probe's stage two; a night's stage-two pass that cannot be
+read leaves its score red and no floor judged. Where a shard is named for
+another reason too (its deadline, a failed baseline), the scoreboard says both
+reasons and the names are joined: a shard that read five verdicts before its
+stop and whose kept file the score cannot read has all its mutants not judged,
+not the stop's alone.
+
+**A mutant with no entry has no verdict (#1639).** The list a pass was given
+is the authority, never the length of its file: a mutant of that list with no
+entry in the pass's record is `NOT JUDGED` (stage one) or `SURVIVED STAGE ONE,
+NOT CONFIRMED` (a probe's stage two), by name and counted, whether the file is
+missing, does not read whole, or reads whole and is short, and whether the
+pass ended or the stop reached it. One function says which mutants those are
+(`without_entry`: the list given less the entries read), in the shard and in
+the score. A pass that ended and whose file reads whole, with no entry for a
+mutant it was given, is no clean pass either: the shard prints the pass and
+each such mutant and ends on a code other than 0, 2 and 3, in stage one and in
+stage two, of a probe and of a night, and a probe's shard and score name the
+mutant. A stopped pass's kept file that reads whole and holds fewer entries
+than the shard read is counted the same way by the score: the mutants that
+lost their entries join the names the stop left, with both reasons said, and
+no line says every mutant of a shard has its stage-one verdict while one lacks
+its entry.
+
+A reader of a cost says so and never reads a zero. `timing` refuses an ended
+pass's or an ended re-run's file it cannot read, by the shard, the pass and
+the file, and writes nothing; a stopped pass's it says in a line and reads no
+minutes from (the shard did not end, and no mean reads its rows). A lone
+re-run's bound by its own pass's baseline (`measured_rerun_seconds`) falls
+back to the recorded worst of a whole-set re-run and prints the pass and the
+file. The package says the stopped file it leaves behind, and a failed
+baseline whose file cannot be read names no test and says that too.
+
 The job's limit is 60 minutes and the shard's stop 50, derived in one place
 (`PROBE_JOB_TIMEOUT_MINUTES`, `PROBE_SHARD_DEADLINE_MINUTES`): the job's limit
 less the setup before the run step, the grace a stopped pass is given and the

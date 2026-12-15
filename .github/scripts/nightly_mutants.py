@@ -456,6 +456,45 @@ def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
     return result
 
 
+# A probe's stage one of a file that nearly every test reaches is capped: past
+# PROBE_STAGE_ONE_ROWS_MOST reaching rows, stage one runs `--lib` and the rows that name the
+# file (`row_names_file`, its path or its file name), and of those at most
+# PROBE_STAGE_ONE_ROWS_MOST: the first by their binaries' names in byte order, the same on
+# every run of one tree. Stage two is unchanged, the shard's whole set on every survivor of
+# stage one, so a mutant is MISSED only when it survives every row that reaches its file, and
+# a row left out of stage one can only move a catch from stage one to stage two. Why: run
+# 49318443917 (#1639, the diff of `src/primitives/encoding.rs`, 16 mutants) ran `--lib` and
+# 303 rows a mutant in stage one; the baseline alone took 9 to 12 minutes of the 50-minute
+# stop, every mutant rebuilt the 303, and the stop judged none of the 16, while `--lib` alone
+# catches each of three of them in about 22 seconds. The bound is the regime of the recorded
+# stage-one costs (PROBE_RECORDED_SECONDS): every `rest` mutant the three probes of 2026-12-09
+# timed sits in a file whose stage one holds at most 21 rows (`src/primitives/bignum.rs`, by
+# the tree of bd3a3d4a), and no capped stage one holds more, so each is charged by figures
+# measured on stage ones no smaller than it. No figure a row is recorded, which is why the
+# set is bounded and the charge does not grow with it.
+# The nightly's complete and incremental runs are not capped: their sets are their records'.
+PROBE_STAGE_ONE_ROWS_MOST = 21
+
+
+def capped_stage_one(stage_sets, tree, probed):
+    """A probe's stage one (#1639): each file's set as `stage_one` gives it, except a file of
+    `probed` (the files the probe measures) whose set holds more than PROBE_STAGE_ONE_ROWS_MOST
+    rows, which keeps the rows that name the file, the first PROBE_STAGE_ONE_ROWS_MOST of
+    them by name where they number more; and each such file to the rows it reached before
+    and keeps."""
+    kept, capped = {}, {}
+    for file, rows in stage_sets.items():
+        if file not in probed or len(rows) <= PROBE_STAGE_ONE_ROWS_MOST:
+            kept[file] = rows
+            continue
+        own = [b for b in rows if row_names_file(tree.rows.get(b, ""), file)]
+        if len(own) > PROBE_STAGE_ONE_ROWS_MOST:
+            own = sorted(own)[:PROBE_STAGE_ONE_ROWS_MOST]
+        kept[file] = own
+        capped[file] = {"reaching": len(rows), "stage_one": len(own)}
+    return kept, capped
+
+
 def mutation_args(surface, shard, files=(), tests=None):
     """The shard's cargo-mutants command; `tests` the plan's union for it, else the union
     of the selections of the surface's measured files that `files` (paths or globs) name."""
@@ -871,8 +910,8 @@ def run(args):
         listed = args.output.resolve() / "candidates.json"
         if probe and listed.exists():
             # #1183: what the shard did not judge, by name, so the score names each.
-            metadata["not_judged"] = sorted(
-                {m["name"] for m in json.loads(listed.read_text())} - JUDGED)
+            metadata["not_judged"] = without_entry(
+                [m["name"] for m in json.loads(listed.read_text())], JUDGED)
         write_json(args.output.resolve() / "run.json", metadata)
         print(f"::error::{args.surface} {args.shard}: the shard reached its {minutes}-minute "
               f"deadline in {bound.where}; its record is incomplete by time", flush=True)
@@ -1112,9 +1151,12 @@ def log_names(path):
 def lone_reruns(root, command, limits, environment):
     """Every mutant the shard's pass timed out, re-run once alone under `rerun/<n>/`."""
     out = root / "mutants.out"
-    if not (out / "outcomes.json").exists():
-        return [], 0
-    timed_out = [(entry, out) for entry in json.loads((out / "outcomes.json").read_text())["outcomes"]
+    outcome = pass_record(out / "outcomes.json", "the shard's pass")
+    if isinstance(outcome, Unread):
+        # No verdict and no empty set of timeouts: the shard fails, in words.
+        print(f"::error::{outcome}", flush=True)
+        return [], 1
+    timed_out = [(entry, out) for entry in outcome["outcomes"]
                  if entry["scenario"] != "Baseline" and entry["summary"] == "Timeout"]
     return reruns_of(root, timed_out, command, limits, environment)
 
@@ -1163,10 +1205,14 @@ def reruns_of(root, timed_out, command, limits, environment, not_run=None, twin_
         if result.returncode not in (0, 2, 3):
             status = status or result.returncode
         again = None
-        if (where / "mutants.out" / "outcomes.json").exists():
-            again = [e for e in json.loads(
-                (where / "mutants.out" / "outcomes.json").read_text())["outcomes"]
-                if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] == mutant["name"]]
+        outcome = pass_record(where / "mutants.out" / "outcomes.json", f"re-run {index}")
+        if isinstance(outcome, Unread):
+            # The re-run gives no verdict: its record holds none and the shard fails.
+            print(f"::error::{outcome}", flush=True)
+            status = status or 1
+        else:
+            again = [e for e in outcome["outcomes"]
+                     if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] == mutant["name"]]
         second = again[0] if again and len(again) == 1 else None
         kind = OUTCOMES.get(second["summary"]) if second else None
         # A probe's re-run that caught its mutant names the tests that did (`caught_by`).
@@ -1250,32 +1296,149 @@ HALVES = ("--sharding", "slice", "--shard", "0/2")
 BASELINE_FAILED_EXIT = 4
 
 
-def stage_entries(out, names):
+# A pass's record files: the tool's `outcomes.json` and its four lists of names.
+PASS_LISTS = ("caught.txt", "missed.txt", "timeout.txt", "unviable.txt")
+
+
+class Unread:
+    """What `pass_record` answers for a record file it cannot give whole (#1639): the pass
+    (`where`, as its reader names it) and the file (`path`), `missing` or not whole. It holds
+    no content and is false, so no reader takes it for an empty pass; as text it is the line
+    a reader of a verdict prints or records."""
+
+    def __init__(self, where, path, missing=False):
+        self.where, self.path, self.missing = where, Path(path), missing
+
+    def __bool__(self):
+        return False
+
+    def file_words(self):
+        """The file by its name and what it is: missing, or not whole."""
+        return f"its {self.path.name} " + ("is missing" if self.missing else "does not read whole")
+
+    def __str__(self):
+        return (f"{self.where}: {self.file_words()}: the pass gives no verdict, and no mutant "
+                f"of it is read as judged")
+
+
+def pass_record(path, where):
+    """A pass's record file, whole, or `Unread` (#1639): the one place of this script that
+    reads one (`test_nightly_mutants.py` holds every other reader of a file to a list).
+    `outcomes.json` is whole as one JSON object whose `outcomes` is a list of entries, each
+    the baseline's or a named mutant's with its summary; a list of names (PASS_LISTS) as its
+    lines. A file that is missing, empty, cut in its writing or of any other shape holds no
+    verdict and no part of it is read as one: the answer is `Unread`, which carries `where`
+    (the pass) and the file, and every caller says what it does with it."""
+    path = Path(path)
+    if path.name != "outcomes.json" and path.name not in PASS_LISTS:
+        raise ValueError(f"{path.name} is no record file of a pass")
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return Unread(where, path, missing=True)
+    except (OSError, ValueError):
+        return Unread(where, path)
+    if path.name in PASS_LISTS:
+        return text.splitlines()
+    try:
+        outcome = json.loads(text)
+    except ValueError:
+        return Unread(where, path)
+    entries = outcome.get("outcomes") if isinstance(outcome, dict) else None
+    if not isinstance(entries, list):
+        return Unread(where, path)
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("summary"), str):
+            return Unread(where, path)
+        scenario = entry.get("scenario")
+        if scenario != "Baseline" and not (
+                isinstance(scenario, dict) and isinstance(scenario.get("Mutant"), dict)
+                and isinstance(scenario["Mutant"].get("name"), str)):
+            return Unread(where, path)
+    return outcome
+
+
+def without_entry(planned, entries):
+    """The mutants a pass was planned to judge that its record holds no entry for, by name
+    and sorted: the one place of this script that says which mutants a pass left without a
+    verdict (#1639). `planned` is the list the pass was given (its command's, or its record's
+    `mutants`) and is the authority, never the file's own length; `entries` is what was read
+    of its file, by name, and `Unread` or None (a file that gave no verdict) holds none. So a
+    file that is missing, one that does not read whole and one that reads whole and is short
+    are one path, for a pass that ended and for one the deadline stopped: such a mutant is
+    not judged (stage one) or not confirmed (stage two), named and counted."""
+    held = entries or ()
+    return sorted(name for name in set(planned) if name not in held)
+
+
+def pass_name(out):
+    """A pass by the folder of its output, as the shard names it: `stage <s> pass <n>`,
+    `re-run <n>`, or the shard's one pass."""
+    folder = Path(out).parent if Path(out).name == "mutants.out" else Path(out)
+    if folder.parent.parent.name == "stage":
+        return f"stage {folder.parent.name} pass {folder.name}"
+    if folder.parent.name == "rerun":
+        return f"re-run {folder.name}"
+    return "the shard's pass"
+
+
+def stage_entries(out, names, stopped=False):
     """A stage's outcomes for the mutants it was given, by name; another shard's mutant on
-    one of its lines (a `StructField` mutant `--re` does not filter) left out."""
-    path = out / "outcomes.json"
-    if not path.exists():
-        return {}
-    return {e["scenario"]["Mutant"]["name"]: e for e in json.loads(path.read_text())["outcomes"]
-            if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] in names}
+    one of its lines (a `StructField` mutant `--re` does not filter) left out. `stopped`, a
+    pass the deadline stopped: the tool writes the file after each mutant it finishes and
+    none for the one it is interrupted in (27.1.0 `output.rs` `add_scenario_outcome`,
+    `cargo.rs`'s `check_interrupted`), so what it holds is the pass's verdicts so far; a file
+    the stop cut in its writing holds none (`pass_record`). A stop inside the pass's
+    baseline leaves no file (the first is written when the baseline ends, `lab.rs`
+    `test_mutants`). `Unread`, never an empty pass,
+    for a pass, stopped or not, whose file is missing or does not read whole."""
+    outcome = pass_record(out / "outcomes.json", pass_name(out))
+    if isinstance(outcome, Unread):
+        return outcome
+    return {e["scenario"]["Mutant"]["name"]: e for e in outcome["outcomes"]
+            if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] in names
+            and (not stopped or e.get("summary") in OUTCOMES)}
 
 
 def run_stage(where, surface, mutants, tests, environment, name="a stage pass", halves=False,
               catchers=False):
     """One stage pass run and its record; with `catchers` (a probe's shard) the record names
-    the tests that caught each mutant the pass caught (`caught_by`)."""
+    the tests that caught each mutant the pass caught (`caught_by`), and a pass the deadline
+    stops is no loss (#1639): its record says `stopped` and keeps the verdicts the tool wrote
+    before the stop (`stage_entries`), the caller stopping the shard or naming the rest.
+    Returns the record, the entries, `Unread` where the pass's file gave no verdict (None
+    where it read whole), and the mutants of the pass with no entry (`without_entry`): the
+    caller names each (not judged in stage one, not confirmed in stage two) and fails the
+    shard on an unread file, and on a pass that ended and left a mutant without its entry."""
     where.mkdir(parents=True)
     (where / "lines.diff").write_text(lines_diff(mutants))
     command = stage_command(surface, mutants, tests, where / "lines.diff", halves=halves) + [
         "--output", str(where)]
     print(shlex.join(command), flush=True)
-    result = bounded_run(command, environment, name)
-    entries = stage_entries(where / "mutants.out", {m["name"] for m in mutants})
+    try:
+        code = bounded_run(command, environment, name).returncode
+    except TimeBound:
+        if not catchers:
+            raise
+        code = None
+    entries = stage_entries(where / "mutants.out", {m["name"] for m in mutants}, code is None)
+    lost = entries if isinstance(entries, Unread) else None
+    if lost is not None:
+        # A pass whose file cannot be read whole gives no verdict and is named.
+        print(f"::error::{lost}", flush=True)
+        entries = {}
+    lacking = without_entry([m["name"] for m in mutants], entries)
+    if lacking and lost is None and code is not None:
+        # The pass ended, its file reads whole and is short: said here, by name.
+        print(f"::error::{pass_name(where / 'mutants.out')} ended with no entry for "
+              f"{len(lacking)} of the {plural(len(mutants), 'mutant')} it was given, and each "
+              f"has no verdict: {'; '.join(lacking)}", flush=True)
     return {"files": sorted({m["file"] for m in mutants}), "tests": list(tests),
             "mutants": sorted(m["name"] for m in mutants), "command": command,
-            "exit_code": result.returncode, **({"halves": True} if halves else {}),
+            "exit_code": code, **({"stopped": True} if code is None else {}),
+            **({"halves": True} if halves else {}),
             **({"caught_by": catchers_of(where / "mutants.out", entries)} if catchers
-               else {})}, entries
+               else {})}, entries, lost, lacking
 
 
 # libtest's line for a test that failed. It writes a `#[should_panic]` test's line with
@@ -1349,10 +1512,13 @@ def read_catcher(value):
 def baseline_failures(out):
     """The tests a pass's unmutated baseline failed and the binary it ran last, read from its
     log (the log itself is not kept, #781)."""
-    path = out / "outcomes.json"
-    if not path.exists():
+    outcome = pass_record(out / "outcomes.json", pass_name(out))
+    if isinstance(outcome, Unread):
+        # Names alone are lost, and said: the pass is failed by its code whatever this reads.
+        print(f"{outcome.where}: {outcome.file_words()}: no test its baseline failed is "
+              f"named", flush=True)
         return {"tests": [], "binary": None}
-    base = [e for e in json.loads(path.read_text())["outcomes"] if e["scenario"] == "Baseline"]
+    base = [e for e in outcome["outcomes"] if e["scenario"] == "Baseline"]
     log = out / base[0]["log_path"] if base and base[0].get("log_path") else None
     if log is None or not log.is_file():
         return {"tests": [], "binary": None}
@@ -1382,11 +1548,16 @@ def staged_run(root, surface, metadata, candidates, environment):
     for index, (key, mutants) in enumerate(sorted(groups.items())):
         tests, halves = key[0], len(key) > 1
         where = root / "stage" / "1" / str(index)
-        record, entries = run_stage(where, surface, mutants, tests, environment,
-                                    f"stage 1 pass {index}", halves, catchers=probe)
+        record, entries, lost, lacking = run_stage(
+            where, surface, mutants, tests, environment, f"stage 1 pass {index}", halves,
+            catchers=probe)
         stages.append({"stage": 1, "index": index, **record})
-        if record["exit_code"] not in (0, 2, 3):
-            status = status or record["exit_code"]
+        failed = not record.get("stopped") and record["exit_code"] not in (0, 2, 3)
+        # A pass whose file gave no verdict (`lost`), or one that ended and left a mutant of
+        # its own without an entry, is no empty pass: the shard fails and names each.
+        unread = lost is not None or (not record.get("stopped") and bool(lacking))
+        if failed or unread:
+            status = status or (record["exit_code"] if failed else 1)
             if probe:
                 # #1183: a pass that failed judges none of its mutants it did not reach; the
                 # shard names them and goes on. One whose unmutated baseline failed (the
@@ -1394,8 +1565,7 @@ def staged_run(root, surface, metadata, candidates, environment):
                 if record["exit_code"] == BASELINE_FAILED_EXIT:
                     metadata.setdefault("baseline_failed", []).append(
                         {"stage": 1, "index": index, **baseline_failures(where / "mutants.out")})
-                metadata.setdefault("not_judged", []).extend(
-                    m["name"] for m in mutants if m["name"] not in entries)
+                metadata.setdefault("not_judged", []).extend(lacking)
         for mutant in mutants:
             entry = entries.get(mutant["name"])
             if entry:
@@ -1404,6 +1574,10 @@ def staged_run(root, surface, metadata, candidates, environment):
                 survivors.append(mutant)
             elif entry and entry["summary"] == "Timeout":
                 timed_out.append((entry, where / "mutants.out"))
+        if record.get("stopped"):
+            # #1639: the deadline stopped this pass; the verdicts it wrote are the shard's,
+            # and `run` names every mutant without one.
+            raise TimeBound(f"stage 1 pass {index}")
     metadata["stages"] = stages
     if probe:
         # #1183: stage one is whole and recorded before any confirmation starts.
@@ -1421,11 +1595,13 @@ def staged_run(root, surface, metadata, candidates, environment):
         return status
     if survivors:
         where = root / "stage" / "2" / "0"
-        record, entries = run_stage(where, surface, survivors, whole, environment,
-                                    "stage 2 pass 0")
+        record, entries, lost, lacking = run_stage(where, surface, survivors, whole,
+                                                   environment, "stage 2 pass 0")
         stages.append({"stage": 2, "index": 0, **record})
         if record["exit_code"] not in (0, 2, 3):
             status = record["exit_code"]
+        elif lost is not None or lacking:
+            status = 1  # a survivor without stage two's entry is no survivor caught
         timed_out += [(entries[m["name"]], where / "mutants.out") for m in survivors
                       if m["name"] in entries and entries[m["name"]]["summary"] == "Timeout"]
         missed = any(m["name"] in entries and entries[m["name"]]["summary"] == "MissedMutant"
@@ -1497,33 +1673,42 @@ def probe_confirmations(root, surface, metadata, survivors, timed_out, environme
     for index, part in enumerate(parts):
         halves = part[0]["name"] in twin_names
         where = root / "stage" / "2" / str(index)
-        try:
-            record, entries = run_stage(where, surface, part, whole, environment,
-                                        f"stage 2 pass {index}", halves, catchers=True)
-        except TimeBound:
-            not_confirmed += [m for later in parts[index:] for m in later]
-            break
+        record, entries, lost, lacking = run_stage(
+            where, surface, part, whole, environment, f"stage 2 pass {index}", halves,
+            catchers=True)
         metadata["stages"].append({"stage": 2, "index": index, **record})
-        if record["exit_code"] not in (0, 2, 3):
+        if record.get("stopped"):
+            # #1639: the stop reached this pass; what it judged stands, the rest of it and
+            # every later pass are not confirmed.
+            not_confirmed += [m for later in parts[index + 1:] for m in later]
+        elif record["exit_code"] not in (0, 2, 3):
             status = status or record["exit_code"]
             if record["exit_code"] == BASELINE_FAILED_EXIT:
                 metadata.setdefault("baseline_failed", []).append(
                     {"stage": 2, "index": index, **baseline_failures(where / "mutants.out")})
+        if lost is not None or (not record.get("stopped") and lacking):
+            # A pass whose file gave no verdict, or one that ended and left a survivor of its
+            # own without an entry, confirmed nothing and is no empty pass: the shard fails,
+            # as in stage one, and each such survivor is named not confirmed below.
+            status = status or 1
+        not_confirmed += [m for m in part if m["name"] in lacking]
         for mutant in part:
             entry = entries.get(mutant["name"])
             if entry is None:
-                not_confirmed.append(mutant)
-            elif entry["summary"] == "Timeout" and mutant["name"] in once:
+                continue  # no entry: not confirmed, above (`without_entry`)
+            if entry["summary"] == "Timeout" and mutant["name"] in once:
                 # Re-run once already, in its own set: it is not re-run a second time.
                 not_run.append(mutant["name"])
             elif entry["summary"] == "Timeout":
                 second.append((entry, where / "mutants.out"))
             elif entry["summary"] == "MissedMutant":
                 missed = True
+        if record.get("stopped"):
+            break
     if not_confirmed:
         metadata["not_confirmed"] = sorted(m["name"] for m in not_confirmed)
         print(f"{len(not_confirmed)} survivors of stage one not confirmed: stage two did not "
-              f"fit before the shard's stop", flush=True)
+              f"fit before the shard's stop, or its pass gave no verdict", flush=True)
     write_json(root / "run.json", metadata)
     try:
         more, more_status = reruns_of(
@@ -1565,8 +1750,17 @@ def package(args):
         # #705: the tool's own `missed.txt` beside its `outcomes.json`, for a probe's reader.
         for source in (where / "mutants.out" / "outcomes.json",
                        where / "mutants.out" / "missed.txt", where / "lines.diff"):
-            if source.exists():
-                shutil.copyfile(source, kept / source.name)
+            if not source.exists():
+                continue
+            if stage.get("stopped") and source.name == "outcomes.json":
+                # #1639: a stopped pass's file is kept where it reads whole; one the stop cut
+                # in its writing holds no verdict and is left behind, and said.
+                cut = pass_record(source, f"stage {stage['stage']} pass {stage['index']}")
+                if isinstance(cut, Unread):
+                    print(f"{cut.where}: {cut.file_words()}: the stop cut it, and it is not "
+                          f"kept", flush=True)
+                    continue
+            shutil.copyfile(source, kept / source.name)
         if (where / "mutants.out" / "diff").exists():
             shutil.copytree(where / "mutants.out" / "diff", kept / "diff", dirs_exist_ok=True)
     for rerun in metadata.get("reruns", []):
@@ -1609,7 +1803,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
     invalid_surfaces = set()
     commands, methods, timeouts = {}, set(), []
     confirmations, kills, survivors, not_run = set(), [], [], []
-    not_confirmed, stage_one_by_shard = [], {}
+    not_confirmed, stage_one_by_shard, no_entry_by_shard = [], {}, {}
     runs = sorted(root.rglob("run.json"))
     for manifest in runs:
         run_error_count = len(errors)
@@ -1669,9 +1863,11 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                 errors.append(f"{label}: two stages without the lone re-run (#705, #781)")
                 invalid_surfaces.add(label[0])
                 continue
-            own_missed = set()
+            own_missed, lacking = set(), set()
             results = staged_results(directory, metadata, candidates, label, errors,
-                                     own_missed)
+                                     own_missed, lacking)
+            if probe_record and lacking:
+                no_entry_by_shard[f"{label[0]} {label[1]}"] = sorted(lacking)
             if probe_record:
                 stage_one_by_shard[f"{label[0]} {label[1]}"] = len(results)
             # A probe's record names the tests that caught each mutant, by the stage that
@@ -1761,7 +1957,11 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
             errors.append(f"{label}: missing outcomes.json")
             invalid_surfaces.add(label[0])
             continue
-        outcome = json.loads(outcome_path.read_text())
+        outcome = pass_record(outcome_path, f"{label}")
+        if isinstance(outcome, Unread):
+            errors.append(str(outcome))
+            invalid_surfaces.add(label[0])
+            continue
         if outcome.get("cargo_mutants_version") != "27.1.0":
             errors.append(f"{label}: unexpected cargo-mutants version")
         if not outcome.get("end_time"):
@@ -1915,25 +2115,39 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                                         key=lambda r: (r["file"], r["line"], r["mutant"]))}
                if not_confirmed else {}),
             **({"stage_one_by_shard": stage_one_by_shard} if stage_one_by_shard else {}),
+            **({"no_entry_by_shard": no_entry_by_shard} if no_entry_by_shard else {}),
             "files": files, "errors": errors, "passed": not errors}
 
 
-def stage_outcome(directory, stage, label, errors):
-    """A stage's entries by mutant name, its run checked: None when it cannot be read."""
+def stage_outcome(directory, stage, label, errors, probe=False):
+    """A stage's entries by mutant name, its run checked: None when it cannot be read. In a
+    probe's record (`probe`) a pass the deadline stopped (`stopped`, #1639) gives the
+    verdicts the tool wrote before the stop; its file without an end time and its mutants
+    without an entry are no fault of the pass (the shard names them). A pass, stopped or not,
+    whose file is missing or does not read whole (`pass_record`) gives no verdict and is
+    an error that names the pass and the file, never a pass that judged nothing: its mutants
+    stay as they stood before it (not judged in stage one, not confirmed in stage two)."""
     where = directory / "stage" / str(stage["stage"]) / str(stage["index"])
     name = f"{label}: stage {stage['stage']} pass {stage['index']}"
     path = where / "outcomes.json"
     if not path.exists():
         path = where / "mutants.out" / "outcomes.json"
-    if stage.get("exit_code") not in (0, 2, 3):
+    stopped = bool(stage.get("stopped"))
+    if stopped and not probe:
+        errors.append(f"{name}: a stopped pass in a record that is no probe's")
+    if stopped and stage.get("exit_code") is not None:
+        errors.append(f"{name}: a stopped pass with an exit code ({stage.get('exit_code')})")
+    if not stopped and stage.get("exit_code") not in (0, 2, 3):
         errors.append(f"{name} failed ({stage.get('exit_code')})")
-    if not path.exists():
-        errors.append(f"{name} has no outcomes.json")
+    outcome = pass_record(path, name)
+    if isinstance(outcome, Unread):
+        errors.append(str(outcome))
         return None
-    outcome = json.loads(path.read_text())
-    if outcome.get("cargo_mutants_version") != "27.1.0" or not outcome.get("end_time"):
+    if outcome.get("cargo_mutants_version") != "27.1.0" or not (stopped or outcome.get("end_time")):
         errors.append(f"{name} unfinished or another tool")
-    if [e["summary"] for e in outcome["outcomes"] if e["scenario"] == "Baseline"] != ["Success"]:
+    baselines = [e["summary"] for e in outcome["outcomes"] if e["scenario"] == "Baseline"]
+    if baselines != ["Success"] and not (stopped and baselines == []
+                                         and len(outcome["outcomes"]) == 0):
         errors.append(f"{name}: expected one successful baseline")
     given, found = set(stage["mutants"]), {}
     for entry in outcome["outcomes"]:
@@ -1944,8 +2158,10 @@ def stage_outcome(directory, stage, label, errors):
             continue  # another shard's mutant on one of its lines (`stage_entries`)
         if mutant["name"] in found:
             errors.append(f"{name} ran {mutant['name']} twice")
+        if stopped and entry.get("summary") not in OUTCOMES:
+            continue
         found[mutant["name"]] = entry
-    if set(found) != given:
+    if set(found) != given and not stopped:
         errors.append(f"{name}: {len(given)} given, {len(found)} tested")
     return found
 
@@ -1957,12 +2173,16 @@ NOT_CONFIRMED = "unconfirmed"
 MISSED_WORDS = "MISSED (confirmed)"
 
 
-def staged_results(directory, metadata, candidates, label, errors, own_missed=None):
+def staged_results(directory, metadata, candidates, label, errors, own_missed=None,
+                   lacking=None):
     """#705: each candidate's (mutant, outcome, stage) from a staged shard's evidence:
     stage one's verdict, or for a mutant stage one did not catch stage two's, its set the
     shard's whole set; a timeout of either is the lone re-run's (`collect`). In a probe's
     shard `own_missed`, where given, receives the stage-one timeouts whose re-run in their own
-    set missed them (`missed_in_own_set` of those that timed out in stage one)."""
+    set missed them (`missed_in_own_set` of those that timed out in stage one); `lacking`,
+    where given, the shard's mutants each stage-one pass was given and holds no entry for
+    (`without_entry`: its record's `mutants` less what `stage_outcome` read, the file unread
+    or short, the pass stopped or ended): not judged, by name."""
     by_name = {m["name"]: m for m in candidates}
     whole = sorted({*shard_test_set(metadata["command"]),
                     *SURFACE_TESTS.get(metadata["surface"], ())})
@@ -1994,7 +2214,9 @@ def staged_results(directory, metadata, candidates, label, errors, own_missed=No
             if mutant in by_name and sorted(sets.get(by_name[mutant]["file"], [])) != sorted(
                     stage["tests"]):
                 errors.append(f"{name} ran {mutant} by another file's reaching rows")
-        found = stage_outcome(directory, stage, label, errors)
+        found = stage_outcome(directory, stage, label, errors, bool(metadata.get("probe")))
+        if lacking is not None:
+            lacking.update(without_entry([m for m in stage["mutants"] if m in by_name], found))
         for mutant, entry in (found or {}).items():
             results[mutant] = (entry, "one")
     for mutant, count in sorted(given.items()):
@@ -2043,14 +2265,16 @@ def staged_results(directory, metadata, candidates, label, errors, own_missed=No
         if sorted(stage["tests"]) != whole:
             errors.append(f"{label}: stage two runs {len(stage['tests'])} binaries, not the "
                           f"shard's whole set of {len(whole)}")
-        found = stage_outcome(directory, stage, label, errors)
+        found = stage_outcome(directory, stage, label, errors, probe)
         for mutant, entry in (found or {}).items():
             if mutant in survivors:
                 results[mutant] = (entry, "two")
     if probe:
-        for mutant in survivors:
-            if results[mutant][1] == "one":
-                results[mutant] = (results[mutant][0], NOT_CONFIRMED)
+        # A survivor with no entry of stage two (no pass ran it, or its pass's file is unread
+        # or short) is not confirmed.
+        confirmed = {m for m in survivors if results[m][1] == "two"}
+        for mutant in without_entry(survivors, confirmed):
+            results[mutant] = (results[mutant][0], NOT_CONFIRMED)
     return {m: (by_name[m], entry, stage) for m, (entry, stage) in results.items()
             if m in by_name}
 
@@ -2089,7 +2313,10 @@ def rerun_evidence(directory, metadata, label, errors):
         if not path.exists():
             errors.append(f"{label}: lone re-run of {rerun['mutant']} has no outcomes.json")
             continue
-        outcome = json.loads(path.read_text())
+        outcome = pass_record(path, f"{label}: lone re-run of {rerun['mutant']}")
+        if isinstance(outcome, Unread):
+            errors.append(str(outcome))
+            continue
         if outcome.get("cargo_mutants_version") != "27.1.0" or not outcome.get("end_time"):
             errors.append(f"{label}: lone re-run of {rerun['mutant']} unfinished or another tool")
         baselines = [e for e in outcome["outcomes"] if e["scenario"] == "Baseline"]
@@ -3173,9 +3400,32 @@ def timing(args):
         passes = {1: [0.0, 0], 2: [0.0, 0]}
         survivors = 0
         whole_set = None
+        shard_name = f"{data['surface']} {data['shard']}"
+
+        def entries_of(folder, where, stopped=False):
+            """A pass's entries for its minutes. A file that cannot be read whole: a stopped
+            pass's is said and gives no minutes (its shard did not end, and no mean reads
+            its rows); any other is an error that names the pass and the file, never
+            minutes read as none."""
+            record = pass_record(folder / "outcomes.json", f"{shard_name}: {where}")
+            if not isinstance(record, Unread):
+                return record["outcomes"]
+            if not stopped:
+                raise SystemExit(f"{record.where}: {record.file_words()}: its minutes cannot "
+                                 f"be read, and no timing is written")
+            print(f"{record.where}: {record.file_words()}: a pass its shard's stop reached, "
+                  f"its minutes are not read", flush=True)
+            return []
+        # Every pass the record names and every pass whose file is kept: a pass the record
+        # names whose file is gone is read too, and refused.
+        named = {(s.get("stage"), str(s.get("index"))): s for s in data.get("stages") or ()}
         for stage in (1, 2):
-            for outcomes in sorted((manifest.parent / "stage" / str(stage)).glob("*/outcomes.json")):
-                for entry in json.loads(outcomes.read_text())["outcomes"]:
+            kept = {p.parent.name
+                    for p in (manifest.parent / "stage" / str(stage)).glob("*/outcomes.json")}
+            for index in sorted(kept | {i for s, i in named if s == stage}):
+                for entry in entries_of(manifest.parent / "stage" / str(stage) / index,
+                                        f"stage {stage} pass {index}",
+                                        bool(named.get((stage, index), {}).get("stopped"))):
                     if entry["scenario"] == "Baseline" and stage == 2:
                         # Stage two's baseline is the shard's whole set, the one a lone
                         # re-run times again.
@@ -3187,8 +3437,12 @@ def timing(args):
                     passes[stage][1] += 1
                     survivors += stage == 1 and entry["summary"] == "MissedMutant"
         # The lone re-runs that ended (#781): each its re-timed baseline and its mutant.
-        reruns = [sum(took(entry) for entry in json.loads(outcomes.read_text())["outcomes"])
-                  for outcomes in sorted((manifest.parent / "rerun").glob("*/outcomes.json"))]
+        # A re-run the record names ended; one with a folder and no file was cut, no minutes.
+        again = ({p.parent.name for p in (manifest.parent / "rerun").glob("*/outcomes.json")}
+                 | {str(r.get("index")) for r in data.get("reruns") or ()})
+        reruns = [sum(took(entry) for entry in entries_of(manifest.parent / "rerun" / index,
+                                                          f"re-run {index}"))
+                  for index in sorted(again)]
         ended = "complete" if job["conclusion"] == "success" else job["conclusion"]
         shards.append({"surface": data["surface"], "shard": data["shard"], "ended": ended,
                        "reruns": len(reruns), "rerun_minutes": round(sum(reruns), 1),
@@ -3246,7 +3500,8 @@ def surface_minutes(surface, files, mode, base_files=None, targets=None):
 
 
 def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, derived=None,
-                 probe_mutants=None, probe_passes=None, probe_listing=None, probe_measured=None):
+                 probe_mutants=None, probe_passes=None, probe_listing=None, probe_measured=None,
+                 probe_capped=()):
     """The matrix: a complete run's counts `derived` from the measured minutes in the tree
     (`derived_shards`, each row's estimate its surface's expected longest shard), else
     `complete_shards` over the sets as they stand; the night's by its estimated minutes,
@@ -3257,7 +3512,9 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
     else by its count and its distinct stage-one sets (`probe_passes`). A surface with none
     is given no shard; each row's estimate is its shard's stage one in minutes, and its
     budget what the runner bound charges it (`probe_budget_minutes`, by `probe_measured`,
-    each surface's measured minutes; its job's limit for a surface with none)."""
+    each surface's measured minutes; its job's limit for a surface with none). A surface in
+    `probe_capped` holds a file whose stage one is capped and is charged as one
+    (`probe_seconds`)."""
     matrix = []
     if probe_mutants is not None:
         for surface in [*SURFACES, PROBE_REST]:
@@ -3267,13 +3524,15 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
             if slots is None:
                 slots = uniform_slots(probe_mutants.get(surface, 0),
                                       (probe_passes or {}).get(surface))
-            count = probe_count(surface, slots)
+            capped = surface in probe_capped
+            count = probe_count(surface, slots, capped)
             for i in range(count):
                 mutants, passes = shard_load(slots, i, count)
                 matrix.append({"surface": surface, "shard": f"{i}/{count}",
                                "label": f"{surface}-{i}-{count}", "mutants": mutants,
                                "estimated_minutes": math.ceil(
-                                   probe_stage_one_seconds(surface, mutants, passes) / 60),
+                                   probe_stage_one_seconds(surface, mutants, passes,
+                                                           capped) / 60),
                                "budget_minutes": probe_budget_minutes(surface, mutants,
                                                                       probe_measured)})
         return matrix
@@ -3377,13 +3636,20 @@ def probe_diff_text(found):
             + ", ".join(f"`{f}`" for f in found["files"]) + ".")
 
 
-def probe_seconds(surface, fate):
+def probe_seconds(surface, fate, capped=False):
     """The worst recorded seconds of `fate` on a probe's surface (PROBE_RECORDED_SECONDS); a
-    surface with no record of it takes the dearest recorded."""
+    surface with no record of it takes the dearest recorded. A `capped` stage one (#1639,
+    `capped_stage_one`: `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST of the file's own rows)
+    is charged no less than `rest`'s figures, recorded on stage ones of `--lib` and at most
+    PROBE_STAGE_ONE_ROWS_MOST rows."""
     recorded = PROBE_RECORDED_SECONDS.get(surface, {})
     if fate in recorded:
-        return recorded[fate]
-    return max(row[fate] for row in PROBE_RECORDED_SECONDS.values() if fate in row)
+        seconds = recorded[fate]
+    else:
+        seconds = max(row[fate] for row in PROBE_RECORDED_SECONDS.values() if fate in row)
+    if capped and fate in PROBE_RECORDED_SECONDS[PROBE_REST]:
+        seconds = max(seconds, PROBE_RECORDED_SECONDS[PROBE_REST][fate])
+    return seconds
 
 
 def share_of(mutants, share):
@@ -3439,14 +3705,15 @@ def measured_rerun_seconds(out, entry, surface):
     (RERUN_BASELINE_MARGIN times the measured build and tests), the mutant's build (the margin
     times its own build in the pass), then its tests to their limit, the surface's floor or
     TEST_TIMEOUT_MULTIPLIER times the re-timed tests, whichever is more. None where the pass's
-    baseline cannot be read."""
-    path = Path(out) / "outcomes.json"
-    if not path.is_file():
+    baseline cannot be read: a file `pass_record` cannot give whole is said in a line that
+    names the pass and the file, and the caller costs the re-run by the recorded worst of a
+    whole-set re-run (`rerun_fits`)."""
+    record = pass_record(Path(out) / "outcomes.json", pass_name(out))
+    if isinstance(record, Unread):
+        print(f"{record.where}: {record.file_words()}: no baseline of it is read, and a lone "
+              f"re-run of its timeout is costed by the recorded worst", flush=True)
         return None
-    try:
-        outcomes = json.loads(path.read_text())["outcomes"]
-    except (ValueError, KeyError):
-        return None
+    outcomes = record["outcomes"]
     base = [e for e in outcomes if e.get("scenario") == "Baseline" and e.get("summary") == "Success"]
     if not base:
         return None
@@ -3472,19 +3739,21 @@ def rerun_fits(seconds_left, surface, cost=None):
     return seconds_left >= (probe_rerun_seconds(surface) if cost is None else cost)
 
 
-def probe_stage_one_seconds(surface, mutants, passes=None):
+def probe_stage_one_seconds(surface, mutants, passes=None, capped=False):
     """The most a probe's shard of `mutants` of the surface's can take from its run step's
     start to the end of its stage one, by the worst recorded stage-one costs: its listings,
     a stage-one baseline for each of its `passes` (its mutants' distinct stage-one sets, a
     set's duplicated mutants a pass of their own; one a mutant when not given), every
-    mutant's stage one, and the recorded worst share timing out at the timeout's cost."""
+    mutant's stage one, and the recorded worst share timing out at the timeout's cost;
+    `capped`, a surface holding a capped file, charged as one (`probe_seconds`)."""
     if mutants <= 0:
         return 0
     passes = mutants if passes is None else max(1, min(mutants, passes))
-    one = probe_seconds(surface, "stage_one")
-    return (PROBE_LISTING_SECONDS + passes * probe_seconds(surface, "baseline")
+    one = probe_seconds(surface, "stage_one", capped)
+    return (PROBE_LISTING_SECONDS + passes * probe_seconds(surface, "baseline", capped)
             + mutants * one
-            + share_of(mutants, PROBE_TIMEOUT_SHARE) * max(0, probe_seconds(surface, "timeout") - one))
+            + share_of(mutants, PROBE_TIMEOUT_SHARE)
+            * max(0, probe_seconds(surface, "timeout", capped) - one))
 
 
 def probe_stage_one_bound():
@@ -3525,7 +3794,7 @@ def shard_load(slots, index, count):
     return len(mine), len({(key, twin) for key, twin in mine})
 
 
-def probe_count(surface, slots):
+def probe_count(surface, slots, capped=False):
     """A surface's shards in a probe: none for no mutant, else the fewest round-robin shards
     whose stage one each ends inside `probe_stage_one_bound` by the worst recorded costs
     (`probe_stage_one_seconds`), one a listed mutant at most."""
@@ -3533,7 +3802,7 @@ def probe_count(surface, slots):
         return 0
     bound = probe_stage_one_bound()
     for count in range(1, len(slots) + 1):
-        if all(probe_stage_one_seconds(surface, *shard_load(slots, i, count)) <= bound
+        if all(probe_stage_one_seconds(surface, *shard_load(slots, i, count), capped) <= bound
                for i in range(count)):
             return count
     return len(slots)
@@ -4160,6 +4429,14 @@ def plan(args):
     result["confirmation"] = CONFIRMATION_STAGES
     result["stage_one"] = {**stage_one({f: s for f, s in chosen.items() if f in measured},
                                        repo, tree, measured), **rest_stages}
+    capped_surfaces = set()
+    if probe is not None or probe_base is not None:
+        # #1639: a probe's stage one of a file past the bound is `--lib` and its own rows,
+        # the bound's count of them at most.
+        result["stage_one"], capped = capped_stage_one(result["stage_one"], tree, files)
+        if capped:
+            result["stage_one_capped"] = capped
+            capped_surfaces = {measured.get(f, PROBE_REST) for f in capped}
     result["surface_tests"] = {s: shard_tests(chosen, f) for s, f in by_surface.items()}
     result["lib_only"] = sorted(f for f in measured if not chosen[f])
     # #705's six-hour finding: a complete run's counts from the measured minutes in the tree.
@@ -4190,7 +4467,7 @@ def plan(args):
                                     base_record["files"] if base_record else None,
                                     {s: len(t) for s, t in result["surface_tests"].items()},
                                     derived, probe_mutants, None, probe_slots_by,
-                                    probe_measured)
+                                    probe_measured, capped_surfaces)
     if probe_mutants is not None:
         # #1183: the probe's cost said before any shard starts, and bounded: past
         # PROBE_RUNNER_MINUTES of budgeted minutes its matrix keeps every shard of the money
@@ -4305,9 +4582,15 @@ def stage_line(the_plan):
               for s, files in the_plan["files"].items()}
     passes = ", ".join(f"{s} {n}" for s, n in groups.items())
     median = sizes[len(sizes) // 2] if sizes else 0
+    capped = the_plan.get("stage_one_capped") or {}
     return (f"Stage one per measured file (#705): {sizes[0] if sizes else 0} to "
             f"{sizes[-1] if sizes else 0} reaching rows beside --lib, median {median}; "
-            f"stage-one passes a shard tonight: {passes or 'none'}; stage two the shard's set.")
+            f"stage-one passes a shard tonight: {passes or 'none'}; stage two the shard's set."
+            + (f" A probed file past {PROBE_STAGE_ONE_ROWS_MOST} reaching rows runs --lib and "
+               f"the rows that name it in stage one, {PROBE_STAGE_ONE_ROWS_MOST} of them at "
+               f"most, every survivor on the whole set (#1639): "
+               + ", ".join(f"`{f}` {c['reaching']} to {c['stage_one']}"
+                           for f, c in sorted(capped.items())) + "." if capped else ""))
 
 
 def stage_text(result):
@@ -4508,7 +4791,8 @@ def report(args):
                 # #1183: a shard of any probe that did not run to its end is named, and the
                 # probe is red: what it did not judge is never read as nothing missed.
                 result["unfinished"] = unfinished_shards(args.input, the_plan["matrix"],
-                                                         result.get("stage_one_by_shard"))
+                                                         result.get("stage_one_by_shard"),
+                                                         result.get("no_entry_by_shard"))
                 for row in result["unfinished"]:
                     result["errors"].append(
                         f"{row['surface']} {row['shard']}: did not finish ({row['why']}); "
@@ -4754,13 +5038,26 @@ DEADLINE_WHY = "it reached its deadline"
 BASELINE_WHY = "its unmutated baseline failed"
 
 
-def unfinished_shards(root, matrix, stage_one=None):
+# Why a shard that ran to its end is named all the same: a stage-one pass of it holds no
+# entry for a mutant it was given (its file missing, not whole, or short), and such a mutant
+# has no verdict.
+NO_ENTRY_WHY = ("a stage-one pass of it holds no entry for a mutant it was given: its "
+                "outcomes.json is missing, does not read whole, or is short")
+
+
+def unfinished_shards(root, matrix, stage_one=None, no_entry=None):
     """Each shard of a probe's plan that did not run to its end: no `run.json` (the job was
     cancelled, timed out or failed before its upload), a record stopped by its deadline, one
     with no `finished` mark (the job was cancelled or timed out while it ran), or one a pass
     of which failed its unmutated baseline (#1183, the tests it failed named). Each row says
     how many of its mutants have no stage-one verdict (`not_judged_count`): the names its
-    record gives, else its mutants less those `stage_one` (the judge's count a shard) holds."""
+    record gives, else its mutants less those `stage_one` (the judge's count a shard) holds.
+    A shard that did run to its end is named too where a stage-one pass holds no entry for a
+    mutant it was given (`no_entry`, the judge's names a shard, `without_entry`): those
+    mutants are not judged, and they join the names of a shard that did not end, with the
+    second reason said where the record did not name them itself. So no row counts fewer
+    than its passes left without an entry, and none says every mutant has its verdict while
+    one lacks its entry."""
     records = {}
     for manifest in sorted(Path(root).rglob("run.json")):
         metadata = json.loads(manifest.read_text())
@@ -4781,10 +5078,22 @@ def unfinished_shards(root, matrix, stage_one=None):
         elif not metadata.get("finished"):
             why = ("it stopped before its end: its job was cancelled, timed out or failed "
                    "while it ran")
+        elif (no_entry or {}).get(f"{entry['surface']} {entry['shard']}"):
+            why = NO_ENTRY_WHY
         else:
             continue
         judged = (stage_one or {}).get(f"{entry['surface']} {entry['shard']}")
         names = (metadata or {}).get("not_judged")
+        lost = (no_entry or {}).get(f"{entry['surface']} {entry['shard']}")
+        if why is not NO_ENTRY_WHY and without_entry(lost or (), names):
+            # Two reasons, both said: what ended the shard, and the pass that holds no entry
+            # for a mutant the shard's own record does not name.
+            why = f"{why}; and {NO_ENTRY_WHY}"
+        if lost and (why is NO_ENTRY_WHY or names is not None
+                     or (metadata or {}).get("stage_one_done")):
+            # The score's names join the shard's own, whatever ended the shard: an entry the
+            # shard read and the score is not handed gives the score no verdict either.
+            names = sorted({*(names or ()), *lost})
         if names is not None:
             count = len(names)
         elif metadata is not None and metadata.get("stage_one_done"):
