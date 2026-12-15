@@ -661,12 +661,11 @@ has a test that sends it an array.
 `.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
 guide says against the tree: every file and item a `CLAUDE.md`,
 `docs/DIVERGENCES.md`, `docs/LAYOUT.md`, `docs/CONTRACTS.md`, `docs/RULES.md` or `docs/GLOSSARY.md` names exists, and no table states a line count.
-A guide below the root that opens with the line `# Rules` is in the rules form (#1330): its
-`## ` headings, its numbered rules and one `Reference:` line alone, no table, fenced block,
-issue number or line count, each rule naming in a code span a file of the tree that holds a
-test, or saying `no test:` and why, and at most 6,144 bytes (`RULES_CEILING`). A guide in the
-older form keeps the older checks until every guide has taken the rules form; until then an
-entry of `ELSEWHERE` no guide names is not refused.
+Every guide below the root opens with the line `# Rules` and is in the rules form (#1330),
+and one that does not is refused: its `## ` headings, its numbered rules and one `Reference:`
+line alone, no table, fenced block, issue number or line count, each rule naming in a code span
+a file of the tree that holds a test, or saying `no test:` and why, and at most 6,144 bytes
+(`RULES_CEILING`). An entry of `ELSEWHERE` no guide names is refused.
 `tests/arch_guides_1331.rs` holds the guides as a set, read by the script's
 rule: the files git lists for the checkout (a host's own ignore file not read,
 so every host lists one set), or where git does not list them a walk that
@@ -674,10 +673,10 @@ leaves out a folder holding its own `.git` entry, so a second repository a job
 checks out inside the tree is no part of it. Every `CLAUDE.md` of the
 repository, `docs/ARCHITECTURE.md`, `docs/DIVERGENCES.md`, `docs/LAYOUT.md`,
 `docs/CONTRACTS.md`, `docs/RULES.md` and `docs/GLOSSARY.md` is within its ceiling in bytes: `ROOT_CEILING`
-(16,384) for the root guide, `RULES_CEILING` (the script's, held equal) for a guide in the
-rules form, whose row of `LARGER` is not read, and `GUIDE_CEILING` or the ceiling of its row in `LARGER` for the others; a
-commit that takes a document past it moves history to the changelog or raises
-the row beside the text that needs it. The pages the script reads as guides
+(16,384) for the root guide, `RULES_CEILING` (the script's, held equal) for every guide below
+the root, and `PAGE_CEILING` or the ceiling of its row in `LARGER` for a page; a commit that
+takes a guide past its ceiling cuts it to its rules, and one that takes a page past it moves
+history to the changelog or raises the row beside the text that needs it. The pages the script reads as guides
 are `PAGES` of the test less `docs/ARCHITECTURE.md`, so one list does not gain
 or lose a page the other keeps. The root guide opens with `## Reading
 order`, a list numbered from 1 with no gap, each item opening with a code span
@@ -688,10 +687,8 @@ row of `NO_GUIDE`. Every guide whose nearest guide above it is the root's
 stands in the reading order; a deeper guide is found by its folder. The root
 guide names `docs/LAYOUT.md` and `docs/CONTRACTS.md` and holds no row of either.
 **Allowlist:** `LARGER`, each `(path, ceiling, reason)`: the list of
-cross-SDK divergences `docs/DIVERGENCES.md`, the
-transaction module's guide `src/transaction/CLAUDE.md` and the integration
-tests' guide `tests/CLAUDE.md`; a row whose file is within `GUIDE_CEILING`,
-names no document, or stands more than `SLACK` above its file fails.
+cross-SDK divergences `docs/DIVERGENCES.md`; a row that names a guide, whose file is within
+`PAGE_CEILING`, that names no document, or that stands more than `SLACK` above its file fails.
 `NO_GUIDE`, each `(module, reason)`: `error`, `util`,
 `send_rule`, `outward_client` and `public_address`, each described by
 `src/CLAUDE.md` (the crate root's guide) or, for `util`, by `docs/LAYOUT.md`; a row for a
