@@ -12,8 +12,20 @@
 //! `serde_json`'s own words (`invalid type: sequence, expected struct ..`);
 //! every other request (a sequence, a tuple, a value of any shape) is passed
 //! through unchanged, and every nested value is read through the same
-//! wrapper. A type that buffers its input first (`#[serde(untagged)]`, a
-//! `#[serde(flatten)]` member) reads its buffered members outside the wrapper.
+//! wrapper. A type that buffers its input first, in any of four forms
+//! (`#[serde(untagged)]`, a `#[serde(flatten)]` member, `#[serde(tag =
+//! ..)]` internally tagged, `#[serde(tag = .., content = ..)]` adjacently
+//! tagged), reads its buffered members outside the wrapper. That limit is
+//! closed: no type under `src/` that reads a derived struct buffers its
+//! input. The three written in such a form (the registry's `DefinitionData`
+//! and `RegistryRecord`, the overlay's `LookupAnswer`) are each read through
+//! a plain struct that names every member (`#[serde(try_from = ..)]`), which
+//! this reader holds as it holds every other struct; every other such type
+//! holds no derived struct an array can stand in, or reads nothing.
+//! `tests/arch_json_reader.rs` holds it: every such type is a row of its
+//! `BUFFERING`, every helper a `#[serde(..)]` names a row of its
+//! `SERDE_HELPERS`, and what it cannot read (a `cfg_attr`, a macro's body,
+//! included code, a renamed derive, a generic buffering type) it refuses.
 //!
 //! A struct variant is asked of the inner access as a struct variant, so a
 //! bare name or content of another form is answered in `serde_json`'s own

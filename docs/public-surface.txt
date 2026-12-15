@@ -1501,6 +1501,7 @@ overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub resolver: Option<Arc<LookupResolver>>
 overlay/topic_broadcaster/requirements.rs			impl fmt::Debug for TopicBroadcaster
 overlay/topic_broadcaster/requirements.rs			impl fmt::Debug for TopicBroadcasterConfig
+overlay/types.rs			impl TryFrom<AnswerWire> for LookupAnswer
 overlay/types.rs			impl fmt::Display for Protocol
 overlay/types.rs			impl std::fmt::Debug for HostResponse
 overlay/types.rs			pub const DEFAULT_HOSTS_CACHE_MAX_ENTRIES: usize
@@ -1551,6 +1552,7 @@ overlay/types.rs	impl Protocol		pub fn as_str(&self) -> &'static str
 overlay/types.rs	impl Protocol		pub fn parse(s: &str) -> Option<Self>
 overlay/types.rs	impl TaggedBEEF		pub fn new(beef: Vec<u8>, topics: Vec<String>) -> Self
 overlay/types.rs	impl TaggedBEEF		pub fn with_off_chain_values(beef: Vec<u8>, topics: Vec<String>, off_chain: Vec<u8>) -> Self
+overlay/types.rs	impl TryFrom<AnswerWire> for LookupAnswer		type Error = serde_json::Error
 overlay/types.rs	struct AdmittanceInstructions		pub coins_removed: Option<Vec<u32>>
 overlay/types.rs	struct AdmittanceInstructions		pub coins_to_retain: Vec<u32>
 overlay/types.rs	struct AdmittanceInstructions		pub outputs_to_admit: Vec<u32>
@@ -2228,6 +2230,10 @@ registry/types/queries.rs	struct CertificateQuery		pub registry_operators: Optio
 registry/types/queries.rs	struct ProtocolQuery		pub name: Option<String>
 registry/types/queries.rs	struct ProtocolQuery		pub protocol_id: Option<WalletProtocol>
 registry/types/queries.rs	struct ProtocolQuery		pub registry_operators: Option<Vec<String>>
+registry/types/wire.rs			impl TryFrom<DefinitionWire> for DefinitionData
+registry/types/wire.rs			impl TryFrom<RecordWire> for RegistryRecord
+registry/types/wire.rs	impl TryFrom<DefinitionWire> for DefinitionData		type Error = serde_json::Error
+registry/types/wire.rs	impl TryFrom<RecordWire> for RegistryRecord		type Error = serde_json::Error
 script/address.rs			impl FromStr for Address
 script/address.rs			impl fmt::Display for Address
 script/address.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct Address

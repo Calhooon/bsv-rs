@@ -1,4 +1,5 @@
 //! The unit tests of `hash.rs`: SHA-1, SHA-256, SHA-512, RIPEMD-160, sha256d, the incremental hashers, hash160, HMAC-SHA256 and PBKDF2.
+#![cfg(test)]
 
 use super::*;
 

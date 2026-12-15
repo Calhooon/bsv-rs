@@ -1,4 +1,5 @@
 //! The unit tests of `symmetric.rs`: the key's constructors, the AES-256-GCM round trip and its refusals, the cross-SDK vectors and the JSON vectors.
+#![cfg(test)]
 
 use super::*;
 

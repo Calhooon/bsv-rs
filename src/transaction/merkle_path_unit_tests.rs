@@ -1,4 +1,5 @@
 //! The unit tests of `merkle_path.rs`: the BUMP reader and writer on the reference vectors, `compute_root`, `combine` and the txid flags.
+#![cfg(test)]
 
 use super::*;
 

@@ -1,4 +1,5 @@
 //! The unit tests of `hash.rs` for UTF-8 input to SHA-256, HMAC-SHA1 and HKDF.
+#![cfg(test)]
 
 use super::*;
 

@@ -1,5 +1,6 @@
 //! The optional-bytes helper read by deserializers other than JSON's, which
 //! reach the visitor's refusal, the none value and, through an untagged reader's buffer, the unit value.
+#![cfg(test)]
 
 use super::byte_array_option;
 use serde::de::value::{Error, U32Deserializer, UnitDeserializer};

@@ -4,6 +4,7 @@
 //! bytes and each answer read as a `BigInt` alone (this file is built with
 //! `a8-numbers` alone, where `BigNumber` is on `Int`, so no `BigNumber` and no
 //! `Int` sits on today's side).
+#![cfg(test)]
 
 use super::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use super::Int;

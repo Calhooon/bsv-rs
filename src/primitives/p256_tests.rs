@@ -1,4 +1,5 @@
 //! The unit tests of `p256.rs`: the P-256 keys, signing and verification, the DER and compact signature forms, low-S and the convenience functions.
+#![cfg(test)]
 
 use super::*;
 

@@ -1,4 +1,5 @@
 //! The unit tests of `bip32.rs`: test vectors 1 and 2, parsing, path forms and the helpers.
+#![cfg(test)]
 
 use super::*;
 

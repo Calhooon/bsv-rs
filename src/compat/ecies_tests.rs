@@ -1,4 +1,5 @@
 //! The unit tests of `ecies.rs`: the Electrum and Bitcore round trips and refusals, the base64 forms, the AES-CBC helpers and the cross-SDK vectors.
+#![cfg(test)]
 
 use super::*;
 

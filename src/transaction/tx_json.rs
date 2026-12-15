@@ -329,7 +329,7 @@ mod tests {
         // Empty transaction should serialize and deserialize
         let tx = Transaction::new();
         let json = tx.to_json().unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = crate::util::json::from_str(&json).unwrap();
 
         assert_eq!(parsed["version"], 1);
         assert_eq!(parsed["lockTime"], 0);
@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(tx.outputs().len(), 2);
 
         // Verify JSON structure
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = crate::util::json::from_str(&json).unwrap();
         let inputs = parsed["inputs"].as_array().unwrap();
         assert_eq!(inputs.len(), 2);
         assert_eq!(inputs[0]["vout"], 0);
@@ -479,7 +479,7 @@ mod tests {
         // Verify exact field names match Go SDK
         let tx = Transaction::from_hex(GO_SDK_TX_HEX).unwrap();
         let json = tx.to_json().unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = crate::util::json::from_str(&json).unwrap();
 
         // Top-level fields
         assert!(parsed.get("txid").is_some(), "missing 'txid' field");
@@ -534,7 +534,7 @@ mod tests {
 
         let tx = Transaction::from_hex(multi_input_hex).unwrap();
         let json = tx.to_json().unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = crate::util::json::from_str(&json).unwrap();
 
         // Verify the transaction structure matches Go SDK expectations
         assert_eq!(

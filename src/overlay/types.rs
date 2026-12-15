@@ -225,8 +225,14 @@ pub struct LookupFormula {
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::overlay::LookupAnswer;
 /// Answer from a lookup service.
+///
+/// Written with its variant's name as `type` beside the variant's members.
+/// Read through a plain struct that names every member (`AnswerWire`): the
+/// variant its `type` names, whose members are written. This crate's own
+/// JSON reader reads that struct from an object alone; a reader a caller
+/// brings reads it by that reader's own rule for a plain struct.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "kebab-case")]
+#[serde(tag = "type", rename_all = "kebab-case", try_from = "AnswerWire")]
 #[non_exhaustive]
 pub enum LookupAnswer {
     /// List of transaction outputs.
@@ -248,6 +254,62 @@ pub enum LookupAnswer {
         formulas: Vec<LookupFormula>,
     },
 }
+}
+
+/// Every member a lookup answer of any variant is written with (#1673): a
+/// plain struct, which the crate's one JSON reader holds as it holds every
+/// other: read from an object alone, by its members' names, at every depth,
+/// a member written twice refused. The rule: every member that belongs to
+/// one of the answer's variants is read as its type, whichever variant
+/// `type` names, so a known member in a shape this crate does not read
+/// refuses the answer (a freeform answer whose `outputs` is a number). `null`
+/// stands for `outputs` or `formulas` not written. A member of no variant is
+/// passed over in any shape.
+#[derive(Deserialize)]
+struct AnswerWire {
+    #[serde(rename = "type")]
+    kind: String,
+    outputs: Option<Vec<OutputListItem>>,
+    #[serde(default, deserialize_with = "written")]
+    result: Option<serde_json::Value>,
+    formulas: Option<Vec<LookupFormula>>,
+}
+
+/// A freeform answer's `result` as written, `null` too: only a `result` not
+/// written is none.
+fn written<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+impl TryFrom<AnswerWire> for LookupAnswer {
+    type Error = serde_json::Error;
+
+    /// The variant `type` names, with that variant's member; one not
+    /// written is refused as a missing member.
+    fn try_from(wire: AnswerWire) -> Result<Self, Self::Error> {
+        use serde::de::Error as _;
+        let missing = serde_json::Error::missing_field;
+        match wire.kind.as_str() {
+            "output-list" => wire
+                .outputs
+                .map(|outputs| Self::OutputList { outputs })
+                .ok_or_else(|| missing("outputs")),
+            "freeform" => wire
+                .result
+                .map(|result| Self::Freeform { result })
+                .ok_or_else(|| missing("result")),
+            "formula" => wire
+                .formulas
+                .map(|formulas| Self::Formula { formulas })
+                .ok_or_else(|| missing("formulas")),
+            other => Err(serde_json::Error::unknown_variant(
+                other,
+                &["output-list", "freeform", "formula"],
+            )),
+        }
+    }
 }
 
 impl LookupAnswer {
@@ -581,3 +643,11 @@ mod tests {
         assert!(failure.error.is_some());
     }
 }
+
+#[cfg(test)]
+#[path = "answer_wire_tests.rs"]
+mod answer_wire_tests;
+
+#[cfg(test)]
+#[path = "answer_differential_tests.rs"]
+mod answer_differential_tests;

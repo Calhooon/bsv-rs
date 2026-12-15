@@ -319,7 +319,21 @@ pub(crate) fn scan_tokens_with_attributes(source: &str) -> Vec<Token<'_>> {
     scan_tokens(source, false, true)
 }
 
+/// Every code token of a text, its attributes kept or not, and nothing under
+/// any `cfg` skipped: each `#[cfg(..)]` is read as any other attribute, so
+/// no guess of where a gated thing ends hides code (the JSON guard's
+/// reading, #1673).
+pub(crate) fn every_code_token(source: &str, keep_attributes: bool) -> Vec<Token<'_>> {
+    scan(source, false, keep_attributes, false)
+}
+
 fn scan_tokens(source: &str, wasm: bool, keep_attributes: bool) -> Vec<Token<'_>> {
+    scan(source, wasm, keep_attributes, true)
+}
+
+/// The scan; `skip` off reads every token, no item under a false `cfg`
+/// sought or skipped.
+fn scan(source: &str, wasm: bool, keep_attributes: bool, skip: bool) -> Vec<Token<'_>> {
     let tokens = lex(source);
     let mut out = Vec::new();
     let mut i = 0;
@@ -330,7 +344,8 @@ fn scan_tokens(source: &str, wasm: bool, keep_attributes: bool) -> Vec<Token<'_>
             if tokens.get(bracket).is_some_and(|t| t.text == "[") {
                 let end = after_group(&tokens, bracket);
                 let attr = &tokens[bracket + 1..end - 1];
-                if attr.first().is_some_and(|t| t.text == "cfg")
+                if skip
+                    && attr.first().is_some_and(|t| t.text == "cfg")
                     && attr.get(1).is_some_and(|t| t.text == "(")
                     && cfg_value(&attr[2..attr.len() - 1], wasm) == Truth::No
                 {

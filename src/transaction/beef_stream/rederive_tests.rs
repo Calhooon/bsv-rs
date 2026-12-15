@@ -2,6 +2,7 @@
 //! trusted path, so no reading works a root, a txid or a body out twice; the
 //! public doors do, once an element. The count is this thread's
 //! (`rederive.rs`' `REDERIVED`), read before and after each reading.
+#![cfg(test)]
 #![cfg(test)] // Test-only, file-wide: the lexical architecture guards read it so.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 

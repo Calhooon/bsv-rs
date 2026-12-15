@@ -6,6 +6,7 @@
 //! --no-default-features --features transaction` here). The tests stand in a
 //! module of their own under `not(feature = "http")`: with `http` on, a
 //! broadcaster asks its service, which the broadcasters' HTTP tests hold.
+#![cfg(test)]
 
 #[cfg(not(feature = "http"))]
 mod answers {

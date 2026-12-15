@@ -241,17 +241,6 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         "let canonical = declared == b\"0\"",
         1,
     ),
-    // A recorded vector's cell selectors in the unit tests.
-    (
-        "src/overlay/facilitators/answer_body_tests.rs",
-        "let binary = cell[\"path\"] == \"binary\";",
-        1,
-    ),
-    (
-        "src/overlay/facilitators/answer_body_tests.rs",
-        "let read = cell[\"length\"] == \"read\";",
-        1,
-    ),
     // #98, the storage doors' and AuthFetch's fallback's homes: protocol
     // comparisons, none an error's text. The fallback's claimed-authentication
     // header names (`AuthFetch.ts:680-705`).

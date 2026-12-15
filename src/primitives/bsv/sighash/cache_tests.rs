@@ -1,4 +1,5 @@
 //! Unit tests of [`SighashCache`] and [`TxSighashCache`]: every scope class against the free functions, and the work reservation.
+#![cfg(test)]
 
 use super::super::dispatch::{output_size, SIGHASH_ONE};
 use super::super::*;

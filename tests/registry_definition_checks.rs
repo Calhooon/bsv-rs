@@ -602,3 +602,49 @@ async fn a_certificate_whose_fields_write_a_member_twice_resolves_with_its_last_
         Some("Later")
     );
 }
+
+/// A certificate token whose fields JSON writes a field descriptor as an
+/// array, a value for each member in order (#1673): the parse refuses it as
+/// `InvalidDefinitionData` in the reader's words, and `resolve_certificate`
+/// leaves the token out, as it leaves out any token that does not read. The
+/// object form resolves. The reader reads each descriptor into a JSON object
+/// before the typed struct (#1600), so this door refused the array before
+/// the registry's types were read through plain structs, and refuses it now.
+#[tokio::test]
+async fn a_certificate_whose_field_descriptor_is_an_array_is_left_out_1673() {
+    for (fields, resolves, words) in [
+        (
+            r#"{"name":["Name","","text",""]}"#,
+            0,
+            Some("Invalid fields JSON: invalid type: sequence, expected a map"),
+        ),
+        (
+            r#"{"name":{"friendlyName":"Name","description":"","type":"text","fieldIcon":""}}"#,
+            1,
+            None,
+        ),
+    ] {
+        let data = [
+            "dGVzdA==",
+            "Test Certificate",
+            "https://icon.example/i.png",
+            "A test certificate type",
+            "https://docs.example/d",
+            fields,
+        ];
+        let script = written(DefinitionType::Certificate, &data).await;
+        let token = decode_and_verify_registry_token(DefinitionType::Certificate, &script).unwrap();
+        let token: Vec<Vec<u8>> = token.into_iter().map(String::into_bytes).collect();
+        let refused = match CertificateDefinitionData::from_pushdrop_fields(&token) {
+            Err(bsv_rs::Error::InvalidDefinitionData(said)) => Some(said),
+            Ok(_) => None,
+            Err(other) => panic!("{fields}: {other:?}"),
+        };
+        assert_eq!(refused.as_deref(), words, "{fields}");
+        let resolved = client(DefinitionType::Certificate, &[script])
+            .resolve_certificate(CertificateQuery::new())
+            .await
+            .unwrap();
+        assert_eq!(resolved.len(), resolves, "{fields}");
+    }
+}

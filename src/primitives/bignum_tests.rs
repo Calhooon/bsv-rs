@@ -1,4 +1,5 @@
 //! The unit tests of `BigNumber`: each method and trait, one test or more apiece.
+#![cfg(test)]
 
 use super::*;
 

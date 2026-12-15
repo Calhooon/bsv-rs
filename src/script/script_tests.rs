@@ -1,4 +1,5 @@
 //! The unit tests of `script.rs`: `Script`'s constructors, readers, writers and builders, and its script type predicates.
+#![cfg(test)]
 
 use super::*;
 

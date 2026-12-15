@@ -1,4 +1,5 @@
 //! The unit tests of `host_reputation_tracker.rs`: recording, backoff, ranking, the JSON form, persistence and the rank change events.
+#![cfg(test)]
 
 use super::*;
 

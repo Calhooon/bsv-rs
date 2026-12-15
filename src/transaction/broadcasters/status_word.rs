@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_status_is_kept_as_the_reference_keeps_a_safe_integer() {
-        let read = |text: &str| safe_integer(&serde_json::from_str::<Value>(text).unwrap());
+        let read = |text: &str| safe_integer(&crate::util::json::from_str::<Value>(text).unwrap());
         assert_eq!(read("200"), Some(200));
         assert_eq!(read("200.0"), Some(200));
         assert_eq!(read("2e2"), Some(200));
@@ -158,7 +158,7 @@ mod tests {
     /// Teranode body's `status`.
     #[test]
     fn a_double_status_at_the_safe_integer_edge_is_kept_and_one_past_refused_1367() {
-        let read = |text: &str| safe_integer(&serde_json::from_str::<Value>(text).unwrap());
+        let read = |text: &str| safe_integer(&crate::util::json::from_str::<Value>(text).unwrap());
         assert_eq!(read("9007199254740991.0"), Some(9_007_199_254_740_991));
         assert_eq!(read("-9007199254740991.0"), Some(-9_007_199_254_740_991));
         assert_eq!(read("9007199254740992.0"), None);

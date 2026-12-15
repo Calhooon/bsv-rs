@@ -210,7 +210,7 @@ mod upload_info_debug_tests {
             status: "success".into(),
             upload_url: "https://bucket.invalid/obj?X-Amz-Signature=sig0123&X-Amz-Credential=cred"
                 .into(),
-            required_headers: serde_json::from_str(
+            required_headers: crate::util::json::from_str(
                 r#"{"x-amz-security-token":"tok4567","Content-Type":"application/octet-stream"}"#,
             )
             .unwrap(),

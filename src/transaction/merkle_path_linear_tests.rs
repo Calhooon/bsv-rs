@@ -1,4 +1,5 @@
 //! The equivalence of the linear root check and `compute_root` of `merkle_path.rs` with their 0.3.34 forms, on seeded random paths.
+#![cfg(test)]
 
 use super::*;
 

@@ -1,4 +1,5 @@
 //! The unit tests of `arc.rs`: the configuration's defaults, the constructors, and the 2xx verdict, the recorded ARC bodies replayed through it.
+#![cfg(test)]
 
 use super::*;
 

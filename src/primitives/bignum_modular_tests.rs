@@ -5,6 +5,7 @@
 //! `tests/bignum_modular_reference_1679.rs`: the TypeScript SDK's
 //! `BigNumber.invm` refuses what is `None` here and answers every `Some` here
 //! but `(-1, 7)` and `(-8, 7)`, where it answers 1 and this crate 6.
+#![cfg(test)]
 
 use super::*;
 

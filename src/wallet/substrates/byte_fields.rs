@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn the_historical_object_form_is_read_by_its_indexes_in_any_text_order() {
-        let read = |text: &str| byte_array(&serde_json::from_str(text).unwrap());
+        let read = |text: &str| byte_array(&crate::util::json::from_str(text).unwrap());
         assert_eq!(read(r#"{"0":1,"1":2,"2":255}"#), Some(vec![1, 2, 255]));
         assert_eq!(read(r#"{"2":255,"0":1,"1":2}"#), Some(vec![1, 2, 255]));
         // a repeated key is its last value, as JSON.parse keeps it
@@ -294,7 +294,7 @@ mod tests {
             r#"{"0":1.5}"#,
         ] {
             assert_eq!(
-                byte_array(&serde_json::from_str(text).unwrap()),
+                byte_array(&crate::util::json::from_str(text).unwrap()),
                 None,
                 "{text}"
             );
@@ -310,13 +310,13 @@ mod tests {
     /// The oracle: [`byte_array`] off a materialized `Value`, the plainest
     /// reading, sharing no code with the streaming seed.
     fn oracle(text: &str) -> Option<Vec<u8>> {
-        byte_array(&serde_json::from_str(text).unwrap())
+        byte_array(&crate::util::json::from_str(text).unwrap())
     }
 
     /// The oracle for the lookup field: an empty object is the empty byte array,
     /// else [`byte_array`].
     fn lookup_oracle(text: &str) -> Option<Vec<u8>> {
-        let value: Value = serde_json::from_str(text).unwrap();
+        let value: Value = crate::util::json::from_str(text).unwrap();
         match value.as_object() {
             Some(object) if object.is_empty() => Some(Vec::new()),
             _ => byte_array(&value),
@@ -443,7 +443,7 @@ mod tests {
     /// `Value`, sharing no byte decoder with the streaming reader ([`byte`]
     /// reads a `Value`, the reader a `RawValue`).
     fn oracle_bounded(text: &str, max: usize, empty_object_bytes: bool) -> Option<Vec<u8>> {
-        let value: Value = serde_json::from_str(text).unwrap();
+        let value: Value = crate::util::json::from_str(text).unwrap();
         match &value {
             Value::Array(items) => {
                 if items.len() > max {
