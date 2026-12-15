@@ -375,6 +375,13 @@ name = "merkle_verify_block"
 harness = false
 required-features = ["transaction"]
 
+# A windowed chain tracker answering 10,000 roots its header window holds (#93):
+# outside tools/bench-compare's inventory, counted by speed-stage1.yml (benches/README.md).
+[[bench]]
+name = "chain_tracker"
+harness = false
+required-features = ["transaction"]
+
 [[bench]]
 name = "transaction_sign_verify"
 harness = false

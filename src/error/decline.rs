@@ -58,7 +58,7 @@ impl Error {
                 | InvalidOpcode | DisabledOpcode | StackUnderflow | StackOverflow | Bip276Error
                 | InvalidAddress | InvalidAddressLength | UnsupportedAddress;
             #[cfg(feature = "transaction")] false: TransactionError | MerklePathError | BeefError
-                | FeeModelError | TransportFault;
+                | FeeModelError | TransportFault | HeaderRefused;
             #[cfg(feature = "wallet")] false: WalletError | WalletFault | AbortAccepted
                 | WalletRefusal | WalletReviewActions | WalletBusy | WalletTransport
                 | WalletDeadlineExceeded | HmacLegacyKey | KeyDerivationError

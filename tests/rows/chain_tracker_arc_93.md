@@ -1,0 +1,1 @@
+| `chain_tracker_arc_93.rs` | 1 | `transaction` | `transaction` | A shared tracker is a tracker (#93): `Arc<dyn ChainTracker>` and `Arc<T>` forward all three methods, `mining_tip` included, through a door generic over `ChainTracker`. Fails to compile on the tree before the impl |

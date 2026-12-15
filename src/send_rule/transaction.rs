@@ -3,7 +3,7 @@
 use super::{send, Values};
 use crate::transaction::{
     verify_stream_async, AsyncByteSource, AsyncStreamVerifier, Broadcaster, ChainTracker,
-    LivePolicy, MerklePath, Transaction,
+    HeaderWindow, LivePolicy, MerklePath, Transaction, WindowedChainTracker,
 };
 use core::future::Future;
 
@@ -20,6 +20,15 @@ fn chain_tracker<V: Values, C: ChainTracker + ?Sized>(v: &V) {
     send(tracker.is_valid_root_for_height(v.any(), v.any()));
     send(tracker.current_height());
     send(tracker.mining_tip());
+}
+
+/// The header window is shared across tasks by `Arc`, and a wrapped shared
+/// tracker is a tracker (#93): both compile only while they hold.
+fn header_window() {
+    fn shared<T: Send + Sync>() {}
+    fn tracker<T: ChainTracker>() {}
+    shared::<HeaderWindow>();
+    tracker::<WindowedChainTracker<std::sync::Arc<dyn ChainTracker>>>();
 }
 
 // src/transaction/transaction.rs

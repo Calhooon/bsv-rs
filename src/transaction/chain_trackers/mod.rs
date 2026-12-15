@@ -7,6 +7,7 @@
 //!
 //! - [`WhatsOnChainTracker`] - Verifies via WhatsOnChain API
 //! - [`BlockHeadersServiceTracker`] - Verifies via Block Headers Service API
+//! - [`WindowedChainTracker`] - Confirms a root from a [`HeaderWindow`] a host feeds, else asks the tracker it wraps (needs no `http`)
 //!
 //! # Feature Requirements
 //!
@@ -33,6 +34,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod block_headers_service;
+mod header_window;
 #[cfg(feature = "http")]
 mod request;
 mod whatsonchain;
@@ -42,6 +44,7 @@ mod without_http_tests;
 pub use block_headers_service::{
     BlockHeadersServiceConfig, BlockHeadersServiceTracker, DEFAULT_HEADERS_URL,
 };
+pub use header_window::{HeaderRefusal, HeaderWindow, WindowedChainTracker};
 pub use whatsonchain::{WhatsOnChainTracker, WocNetwork, DEFAULT_WOC_TIMEOUT_MS};
 
 /// A tracker's answer to a question asked in a build without the `http`

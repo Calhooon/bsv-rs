@@ -150,8 +150,9 @@ pub use chain_tracker::{
     AlwaysValidChainTracker, ChainTracker, ChainTrackerError, MockChainTracker,
 };
 pub use chain_trackers::{
-    BlockHeadersServiceConfig, BlockHeadersServiceTracker, WhatsOnChainTracker, WocNetwork,
-    DEFAULT_HEADERS_URL, DEFAULT_WOC_TIMEOUT_MS,
+    BlockHeadersServiceConfig, BlockHeadersServiceTracker, HeaderRefusal, HeaderWindow,
+    WhatsOnChainTracker, WindowedChainTracker, WocNetwork, DEFAULT_HEADERS_URL,
+    DEFAULT_WOC_TIMEOUT_MS,
 };
 pub use fee_model::{FeeModel, FixedFee};
 #[allow(deprecated)] // the ARC items re-exported for the callers who name them (#350)

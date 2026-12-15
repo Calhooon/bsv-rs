@@ -35,7 +35,7 @@ broadcasters, trackers and fee policy); the table does not name it, so
 | `hash_bench`, `primitives_bench`, `memory_bench` | `primitives` | |
 | `script_bench`, `numbers`, `numbers_large` | `script`, `primitives` | |
 | `numbers_mib` | `src/primitives/bignum*.rs`, `src/primitives/number/` | |
-| `beef_stream`, `beef_stream_memory`, `beef_payment`, `beef_link`, `merkle_path`, `merkle_verify_block`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
+| `beef_stream`, `beef_stream_memory`, `beef_payment`, `beef_link`, `merkle_path`, `merkle_verify_block`, `chain_tracker`, `transaction_sign_verify`, `script_spend` | `transaction`, `script`, `block`, `primitives` | |
 | `wire_codec` | `wallet`, `transaction`, `script`, `block`, `primitives` | `tests/fixtures/wire/` |
 | `sign_paths` | `wallet`, `transaction`, `script`, `block`, `primitives` | |
 | `wallet_http` | `wallet`, `transaction`, `script`, `block`, `primitives`, and the HTTP client the wallet's substrates use | |
@@ -218,6 +218,7 @@ comparison prints the layout it read under its heading.
 | `beef_link` | Read one BEEF of 500 small transactions in a chain through `Transaction::from_beef`, the whole-buffer reader and the input linking it drives, each transaction's source attached (#1607); outside the comparison |
 | `merkle_path` | Compute and check 10,000 distinct depth-20 paths against one synthetic block root |
 | `merkle_verify_block` | `Transaction::verify` of one transaction spending output 0 of many proven parents of one synthetic depth-20 block: 10,000 parents each holding its own path, or 256 read from one BEEF under one compound BUMP ("The rows of many proofs of one block" below); outside the comparison |
+| `chain_tracker` | Ask a `WindowedChainTracker` the 10,000 roots its `HeaderWindow` holds, the tracker it wraps failing every question ("The header window's row" below); outside the comparison |
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
 | `sign_paths` | `Transaction::sign` or `Transaction::verify` for 100 P2PKH inputs each under a key of its own; `public_key()` of a key just read from bytes; `derive_private_key` of a `CachedKeyDeriver` asked again (a hit) or with a new key ID for a counterparty it has met; `ProtoWallet::create_signature` of a given digest with a new key ID; 100 key IDs derived for one counterparty by `KeyDeriver` (#92); outside the comparison |
@@ -805,6 +806,22 @@ bench stands outside `tools/bench-compare`'s inventory and is counted by
 
 ```sh
 cargo bench --features transaction --bench merkle_verify_block
+```
+
+## The header window's row (#93)
+
+`chain_tracker/window_hit_10000` times a `WindowedChainTracker` answering
+10,000 roots from the `HeaderWindow` it reads: 10,000 linked headers at
+`min_depth` 0, each root asked once as display hex through
+`ChainTracker::is_valid_root_for_height`, in one future on a current-thread
+runtime. The tracker it wraps fails every question, so a row that finishes
+asked no network. The window is built and every answer asserted `true` at
+set-up, outside the timed routine. Like `merkle_verify_block`, the bench
+stands outside `tools/bench-compare`'s inventory and is counted by
+`speed-stage1.yml`. It claims no speed.
+
+```sh
+cargo bench --features transaction --bench chain_tracker
 ```
 
 ## The number rows (#514)
