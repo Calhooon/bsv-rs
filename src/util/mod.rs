@@ -48,6 +48,33 @@ pub(crate) mod time;
 #[cfg(test)]
 pub(crate) mod wall_paced_clock_tests;
 
+/// How long a unit test waits for an answer a fault could keep from coming (a
+/// dispatch, a dropped connection, the end of a call over a loopback socket)
+/// before it fails, saying what it waited for. It bounds a hang and decides no
+/// verdict: each answer it guards comes within six seconds on a clean tree.
+/// It stays well under the shortest test timeout of a mutation run (120 s,
+/// `MINIMUM_TEST_TIMEOUT` in `.github/scripts/nightly_mutants.py`), even for a
+/// test that waits on it twice, so a fault that keeps an answer away is read
+/// as a failing test and not as a run that never ends. A wrong hex text was
+/// one: the transport passes over a message whose identity key does not
+/// parse, so a test that waited ten minutes for its dispatch outlasted the
+/// run's timeout and no fault of the hex encoder could be judged.
+/// `tests/arch_test_hang_guard_1689.rs` holds twice the guard under that floor.
+///
+/// Compiled into the test builds that use it alone: its users are the
+/// WebSocket transport's tests (`websocket`), the Socket.IO transport's
+/// (`socketio`) and the uploader's time-bound tests (`storage` with `http`), so
+/// a test build of any other feature set has no unused constant to refuse.
+#[cfg(all(
+    test,
+    any(
+        feature = "websocket",
+        feature = "socketio",
+        all(feature = "storage", feature = "http")
+    )
+))]
+pub(crate) const TEST_HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// JavaScript's `String.prototype.trim` white space: `WhiteSpace` and
 /// `LineTerminator` (ECMA-262), Unicode's `White_Space` with U+FEFF and without
 /// U+0085. Rust's `char::is_whitespace` differs on those two code points alone:

@@ -366,10 +366,10 @@ async fn a_silent_frame_source_releases_the_dispatch_at_the_idle_bound_1162() {
     // observed, not hung; the inner timer never fires early. On a copy that
     // carries no idle bound the loop is not released and the outer guard
     // elapses. The guard polls the dispatch before its own timer and bounds a
-    // hang alone, ten minutes against a 1 s idle bound, so a slow host does
+    // hang alone, 30 seconds against a 1 s idle bound, so a slow host does
     // not decide the verdict.
     let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(600),
+        crate::util::TEST_HANG_GUARD,
         run_dispatch_with_idle_timeout_secs(frames, NoopSink, callback, 1),
     )
     .await;
@@ -400,11 +400,11 @@ async fn a_zero_idle_bound_releases_the_dispatch_at_the_next_tick_1162() {
     );
 
     // idle bound 0: the next tick. The guard polls the dispatch before its
-    // own timer and bounds a hang alone, ten minutes against the next tick,
+    // own timer and bounds a hang alone, 30 seconds against the next tick,
     // so a slow host does not decide the verdict; on a copy that reads 0 as
     // "no bound" the dispatch is not released and the guard elapses.
     let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(600),
+        crate::util::TEST_HANG_GUARD,
         run_dispatch_with_idle_timeout_secs(frames, NoopSink, callback, 0),
     )
     .await;

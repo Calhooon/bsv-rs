@@ -353,7 +353,7 @@ fn spawn_ws_stall_server() -> String {
 
 // With the bound removed from `connect` the call runs past the ceiling and
 // the `tokio::time::timeout` guard trips. The guard polls the connect before
-// its own timer and bounds a hang alone, ten minutes against a 300 ms connect
+// its own timer and bounds a hang alone, 30 seconds against a 300 ms connect
 // bound, so a slow host does not decide the verdict.
 #[tokio::test]
 async fn the_websocket_connect_bounds_a_stalled_handshake_1162() {
@@ -406,14 +406,14 @@ fn spawn_ws_silent_after_handshake_server() -> String {
 
 /// How long a test waits for a connection to be dropped before it fails as
 /// an answer that never came: it bounds a hang and decides no verdict.
-const NO_ANSWER_GUARD: std::time::Duration = std::time::Duration::from_secs(600);
+const NO_ANSWER_GUARD: std::time::Duration = crate::util::TEST_HANG_GUARD;
 
 /// The connect bound of a test whose verdict is the connection's, not the
 /// connect's: a day, so the host's pace does not decide it.
 const NO_CONNECT_BOUND_MS: u64 = 24 * 60 * 60 * 1_000;
 
 // On a copy of the tree with the read bound removed from `receive_loop`, the
-// loop is not released and the ten-minute guard below trips. With the bound
+// loop is not released and the 30-second guard below trips. With the bound
 // the loop drops the connection at the read deadline.
 #[tokio::test]
 async fn a_silent_server_releases_the_receive_task_at_the_read_deadline_1162() {

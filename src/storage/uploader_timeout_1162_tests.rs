@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const SMALL_TIMEOUT_MS: u64 = 300;
 /// How long a call is waited for before it fails as one that does not end:
 /// it bounds a hang and decides no verdict on a slow host.
-const CEILING: Duration = Duration::from_secs(600);
+const CEILING: Duration = crate::util::TEST_HANG_GUARD;
 /// The idle gap an honest answer is given: a day, so the host's pace does not
 /// decide its verdict.
 const HONEST_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1_000;
