@@ -62,15 +62,16 @@ row the run cannot judge, and the run says so of it by name.
 
 A row that B alone holds is new and a row that A and A' alone hold is removed (`docs/SPEED-LOOP.md`,
 case (a); `RELEASING.md` step 4): neither is compared, each is named (`NEW <row>`, `REMOVED
-<row>`, and in `stage1.json` under `new` and `removed`), and neither is a refusal, so a run whose
-only finding is such rows exits 0. A row is so named only where every cell of its bench was
+<row>`, and in `stage1.json` under `new` and `removed`), and neither is a refusal, so `compare` exits 0
+on a run whose only finding is such rows. A row is so named only where every cell of its bench was
 found, one a side: a row that one read of a side holds and the other does not (A without A', or
 A' without A) is a missing cell, not a new row, and is refused, as is a row id that two benches
 of one side both read, a bench whose cell is missing, doubled or read at another commit (A' at
 A's), and cells read with another toolchain, another valgrind or another recipe: the run is then
 red and `stage1.json` names why. A claimed row that is new or removed cannot be compared, and the
-run says so of it by name. A moved row is information, never a failure: the workflow gates
-nothing.
+run says so of it by name, and the run's verdict is then `UNJUDGED`. A moved row is information
+to `compare`, which exits by its refusals alone; the run's verdict (`verdict`) is red for a
+`SLOWER` row or a claimed row not `FASTER`, and the workflow gates nothing.
 
     python3 -B .github/scripts/speed_stage1.py benches --tree <B's tree> [--only '<bench>; <bench>']
     python3 -B .github/scripts/speed_stage1.py measure --tree <tree> --bench <name>
@@ -163,15 +164,17 @@ the deletion and the addition. Every other doubt reads as measured, so the list 
 those five and for a target whose row names paths, whose bound is those paths: a target it
 leaves out cannot move.
 
-`verdict` reads a `stage1.json` and prints one line, `rows <n> moved <n> faster <n> slower <n>
-new <n> removed <n>`, then `SLOWER <row>: ...` for each slower row, `NOT EXACT <row>` for each
-row the run could not judge, `NO TARGET COUNTED: ...` when the run counted no bench target and
+`verdict` reads a `stage1.json` and prints the run's verdict line first (`VERDICT: ...`,
+`run_verdict`; `docs/SPEED-LOOP.md`, "The run's verdict"), then one line, `rows <n> moved <n>
+faster <n> slower <n> new <n> removed <n>`, then `SLOWER <row>: ...` for each slower row,
+`NOT EXACT <row>` for each row the run could not judge, `NO TARGET COUNTED: ...` when the run counted no bench target and
 `REFUSED <reason>` for each refusal, by the rule of `docs/SPEED-LOOP.md` ("Each row's reading", the one
 form of it in code is `row_reading`): a row is slower when its instructions rise by more than
 `SLOWER_PERCENT` percent and by more than `SLOWER_INSTRUCTIONS`, or its heap blocks or bytes rise
 at all; faster when it is not slower and its instructions fall by both bounds or its heap blocks
 or bytes fall; level otherwise. Rows whose counts are not exact on the run are read by neither.
-It exits 1 when the comparison was refused (a refused record holds no verdict), 0 otherwise.
+It exits 0 for `KEEP`, `LEVEL` and `RECORD ONLY` and 1 for every other verdict, a `stage1.json`
+it cannot read included.
 `compare` prints the same line (and the `NO TARGET COUNTED` line) after its summary.
 
 `measure --codegen-units <n>` builds the bench with the bench profile's codegen units set to `n`
@@ -210,7 +213,8 @@ the side's set and records it in the cell. `compare` refuses cells of one side b
 sets and an A' built with other features than A's; a run whose A and B were built with
 different features compares two builds of the code, not a change, so `stage1.json` names it
 `record_only` with the verdict `record`, `compare` and `verdict` print `RECORD ONLY` with both
-sets, and `verdict` exits 1 on it, as on a refusal: such a run records rows and judges no entry.
+sets, and the run's verdict is `VERDICT: RECORD ONLY`, green (`verdict` exits 0): such a run
+records rows and judges no entry.
 """
 
 from __future__ import annotations
@@ -1780,12 +1784,63 @@ def verdict_lines(result: dict[str, Any]) -> list[str]:
     return lines
 
 
+def named(rows: list[str]) -> str:
+    """Rows named in a verdict's parenthesis, each in backticks: a Criterion id holds spaces and
+    commas, so a bare list could not be read back."""
+    return ", ".join(f"`{row}`" for row in rows) or "none"
+
+
+def run_verdict(result: dict[str, Any]) -> tuple[str, bool]:
+    """The run's one verdict line and whether it is green, by the rule of `docs/SPEED-LOOP.md`
+    ("The run's verdict"), each row read by `row_reading`. A refusal, or any row the run cannot
+    read (a count not exact, a claimed row not read or read on one side alone), is `UNJUDGED`;
+    a run of two feature sets is `RECORD ONLY` and judges nothing; a run that claims rows is
+    `KEEP` when every claimed row reads faster and no row slower, else `DROP`; a run that claims
+    none is `LEVEL` when no row reads slower, else `SLOWER`. Green for `KEEP`, `LEVEL` and
+    `RECORD ONLY` alone."""
+    refused = result.get("refused") or []
+    if refused:
+        return f"VERDICT: UNJUDGED (refused: {'; '.join(refused)})", False
+    if result.get("verdict") == "record" or result.get("record_only"):
+        return "VERDICT: RECORD ONLY", True
+    readings = {row: row_reading(entry) for row, entry in result["rows"].items()}
+    claimed = result.get("claimed") or []
+    why = []
+    not_exact = sorted(row for row, reading in readings.items() if reading == "not exact")
+    if not_exact:
+        why.append(f"not exact: {named(not_exact)}")
+    if result.get("claimed_not_read"):
+        why.append(f"claimed and not read: {named(result['claimed_not_read'])}")
+    if result.get("claimed_one_side"):
+        why.append(f"claimed and read on one side alone: {named(result['claimed_one_side'])}")
+    unread = [row for row in claimed if row not in readings and row not in result.get("claimed_not_read", [])
+              and row not in result.get("claimed_one_side", [])]
+    if unread:
+        why.append(f"claimed and not compared: {named(unread)}")
+    if why:
+        return f"VERDICT: UNJUDGED ({'; '.join(why)})", False
+    slower = sorted(row for row, reading in readings.items() if reading == "slower")
+    if not claimed:
+        return ("VERDICT: LEVEL", True) if not slower else (f"VERDICT: SLOWER ({named(slower)})", False)
+    not_faster = [row for row in claimed if readings[row] != "faster"]
+    if not not_faster and not slower:
+        return "VERDICT: KEEP", True
+    return f"VERDICT: DROP (claimed not faster: {named(not_faster)}; slower: {named(slower)})", False
+
+
 def cmd_verdict(args: argparse.Namespace) -> int:
-    result = json.loads(Path(args.result).read_text(encoding="utf-8"))
-    for line in verdict_lines(result):
-        print(line)
-    # a refused record holds no verdict, and a record of two builds' rows judges no entry
-    return 1 if result.get("refused") or result.get("verdict") == "record" else 0
+    """The run's verdict line, then the lines that name its rows; exit 0 on a green verdict
+    alone. A `stage1.json` that cannot be read is a run that cannot judge."""
+    try:
+        result = json.loads(Path(args.result).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"VERDICT: UNJUDGED (no stage1.json to read: {error})")
+        return 1
+    line, green = run_verdict(result)
+    print(line)
+    for row in verdict_lines(result):
+        print(row)
+    return 0 if green else 1
 
 
 def build_heading(result: dict[str, Any]) -> str:

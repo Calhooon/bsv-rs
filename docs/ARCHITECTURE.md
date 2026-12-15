@@ -173,7 +173,9 @@ instructions, blocks and bytes on both commits compared, A counted a second time
 beside them, and the moved rows named; the input `benches` narrows the run to the
 bench targets it names, the record naming the targets it did not run and the
 claimed rows no counted bench holds; a count that A's two counts disagree on is
-unstable, never moved. It gates nothing: no pull request, push or
+unstable, never moved. The run ends by one line, its verdict, printed after
+the record is uploaded (`docs/SPEED-LOOP.md`, "The run's verdict"). It gates
+nothing: no pull request, push or
 tag starts it and no required check is one of its jobs
 (`tests/arch_speed_stage1_1345.rs`). Its counts are the judge of a speed
 change, of a function cut on a measured path and of a release (#1348): the

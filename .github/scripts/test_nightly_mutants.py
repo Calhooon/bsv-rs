@@ -1480,6 +1480,48 @@ class ReachRuleFixture(unittest.TestCase):
                          "no record of a complete run on the line to carry from")
         self.assertEqual(self.plan(mode="complete")["mode"], "complete")
 
+    def test_1183_a_complete_plan_refuses_a_shard_estimated_past_its_bound(self):
+        # The plan's own estimate of each shard (`shard_matrix`), planted one minute past
+        # SHARD_BOUND_MINUTES on one surface: refused before any shard starts, naming the
+        # shard, its minutes and the bound; at the bound and one minute under, planned.
+        bound = nightly.SHARD_BOUND_MINUTES
+        def derived(longest):
+            return {s: {"shards": 2, "longest": bound - 1, "basis": "planted"} for s in nightly.SURFACES} | {
+                "beef": {"shards": 2, "longest": longest, "basis": "planted"}}
+        with patch.object(nightly, "derived_shards", return_value=derived(bound + 1)):
+            with self.assertRaises(SystemExit) as refused:
+                self.plan(mode="complete")
+        self.assertEqual(str(refused.exception),
+                         f"the complete run's shard beef 0/2 is estimated at {bound + 1} minutes, "
+                         f"past the bound of {bound} minutes a shard is planned under: no shard starts")
+        self.assertFalse((self.repo / "plan.json").exists())
+        for longest in (bound, bound - 1):
+            with patch.object(nightly, "derived_shards", return_value=derived(longest)):
+                planned = self.plan(mode="complete")
+            self.assertEqual(max(row["estimated_minutes"] for row in planned["matrix"]), longest)
+
+    def test_1183_a_complete_plan_with_no_measurement_is_held_to_the_same_bound(self):
+        # With no measurement in the tree the counts come from `complete_shards`, raised only
+        # past SHARD_CEILING_MINUTES (300): a surface estimated at 290 minutes a shard over its
+        # floor of shards would run past the bound, and is refused the same way.
+        floor = nightly.COMPLETE_SHARDS["script"]
+        with patch.object(nightly, "derived_shards", return_value=None), \
+                patch.object(nightly, "surface_minutes",
+                             side_effect=lambda surface, *rest: 290 * floor if surface == "script" else 10):
+            with self.assertRaises(SystemExit) as refused:
+                self.plan(mode="complete")
+        self.assertIn(f"the complete run's shard script 0/{floor} is estimated at 290 minutes",
+                      str(refused.exception))
+
+    def test_1183_run_49339916726_s_plan_was_within_the_bound(self):
+        # The numbers surface's fourteen shards of 2026-12-14 were each planned at 224.9 minutes
+        # (its plan artifact's matrix): inside the bound, so the refusal admits that plan; two
+        # of its shards ran to the run step's stop in their lone re-runs, which the plan's
+        # reserve has counted since (RERUN_RESERVE).
+        matrix = [{"surface": "numbers", "shard": f"{i}/14", "estimated_minutes": 224.9}
+                  for i in range(14)]
+        self.assertIsNone(nightly.refuse_shard_past_bound(matrix))
+
     def test_the_complete_run_is_twenty_seven_shards_under_the_cap(self):
         # The method's twenty and the ceiling's three more (#703's second fold), the
         # identity surface's one (#907 line 4), which moves no other surface's count, and

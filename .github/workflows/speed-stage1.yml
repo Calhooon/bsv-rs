@@ -28,12 +28,14 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # own runs disagree, or A and A' do), named apart with every reading, never moved and never
 # same; a claimed row among them is named as one the run cannot judge. It lists too the rows B
 # alone holds (`new`) and the rows A and A' alone hold (`removed`), each named, neither compared
-# nor a refusal; a claimed row among them is named as one that cannot be compared. A moved row
-# is information, never a failure; the run is red when the comparison is refused (a row one
-# read of a side holds and the other does not, A without A' or A' without A, a row two benches
-# of one side read, a bench's cell missing, doubled or read at another commit, the cells read
-# with more than one toolchain, valgrind, recipe or codegen-unit setting), never for a new or
-# removed row.
+# nor a refusal; a claimed row among them is named as one that cannot be compared. The comparison
+# is refused (a row one read of a side holds and the other does not, A without A' or A' without
+# A, a row two benches of one side read, a bench's cell missing, doubled or read at another
+# commit, the cells read with more than one toolchain, valgrind, recipe or codegen-unit
+# setting), never for a new or removed row. The last step prints the run's verdict, one line
+# (`speed_stage1.py verdict`; docs/SPEED-LOOP.md, "The run's verdict"), after stage1.json is
+# uploaded, and the run ends by it: `KEEP`, `LEVEL` and `RECORD ONLY` green, `DROP`, `SLOWER`
+# and `UNJUDGED` red.
 #
 # The input `benches` narrows the run to the bench targets it names (empty, every one): the plan
 # refuses a name that is no target it reads, before any job starts, naming the targets; the
@@ -69,8 +71,8 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # before them) name the features A and A', and B, are built with beside the script's `FEATURES`,
 # each side's own, so one commit given to both sides is read with the engine as shipped against
 # the engine behind its flag. A run whose two sides are built with different
-# features is a record of rows and judges no entry: the comparison names it `RECORD ONLY` and
-# `verdict` exits 1 on it. The plan refuses a feature the manifest does not declare, and a
+# features is a record of rows and judges no entry: the comparison names it `RECORD ONLY`, and
+# so does the verdict, green. The plan refuses a feature the manifest does not declare, and a
 # narrowing it would use with any other feature, as it reads the build with `FEATURES` alone (a
 # run whose benches are named by hand uses no narrowing, so `narrow` is then no refusal).
 #
@@ -390,3 +392,13 @@ jobs:
           path: ${{ runner.temp }}/stage1/stage1.json
           if-no-files-found: error
           retention-days: 90
+
+      # The run's verdict, one line (docs/SPEED-LOOP.md, "The run's verdict"), read from
+      # stage1.json after it is uploaded, so the record is kept whatever the line says; the step
+      # ends by the line, so the run's colour is its verdict: green for KEEP, LEVEL and RECORD
+      # ONLY, red for DROP, SLOWER and UNJUDGED (a comparison refused or not written among them).
+      - name: Say the verdict
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 -I -B guards/.github/scripts/speed_stage1.py verdict "$RUNNER_TEMP/stage1/stage1.json" | tee -a "$GITHUB_STEP_SUMMARY"

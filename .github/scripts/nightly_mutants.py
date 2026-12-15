@@ -3302,6 +3302,19 @@ def shards_within(mutants, per_mutant, fixed, bound=SHARD_BOUND_MINUTES):
     return count, round(math.ceil(mutants / count) * per_mutant + fixed, 1)
 
 
+def refuse_shard_past_bound(matrix, bound=SHARD_BOUND_MINUTES):
+    """A complete run's matrix refused (`SystemExit`) before any shard starts when its longest
+    estimated shard passes `bound`, SHARD_BOUND_MINUTES: the bound the plan counts a shard
+    under, two thirds of the runner's limit, which the job's `timeout-minutes`
+    (JOB_TIMEOUT_MINUTES) and the run step's stop (SHARD_DEADLINE_MINUTES) stand above. Each
+    row's estimate is the plan's own (`shard_matrix`'s `estimated_minutes`)."""
+    longest = max(matrix, key=lambda row: row["estimated_minutes"], default=None)
+    if longest is not None and longest["estimated_minutes"] > bound:
+        raise SystemExit(f"the complete run's shard {longest['surface']} {longest['shard']} is "
+                         f"estimated at {longest['estimated_minutes']} minutes, past the bound of "
+                         f"{bound} minutes a shard is planned under: no shard starts")
+
+
 def derived_shards(repo=Path("."), sources=None, listed=None):
     """Each surface's count for a complete run from the measurement in the tree (#705's
     six-hour finding), with its expected longest shard and the measurement it reads; None
@@ -4304,7 +4317,9 @@ def plan(args):
     measured file, a diff's base that names no commit, a `rest` file no test reaches
     (`no_test_set`), a bound that is no figure the input allows (`probe_runner_bound`), a
     `probe_shards` that names no shard of the plan (`named_shards`), and a probe whose money
-    groups do not fit its bound or whose bound holds no shard (`probe_cut`)."""
+    groups do not fit its bound or whose bound holds no shard (`probe_cut`), and a complete
+    run whose longest estimated shard passes SHARD_BOUND_MINUTES (`refuse_shard_past_bound`),
+    beside the refusals of the measurement it plans from (`derived_shards`, `shards_within`)."""
     repo, commit = args.repo, args.commit
     probe = getattr(args, "probe", None) or None
     probe_base = getattr(args, "probe_base", None) or None
@@ -4476,6 +4491,8 @@ def plan(args):
                                     {s: len(t) for s, t in result["surface_tests"].items()},
                                     derived, probe_mutants, None, probe_slots_by,
                                     probe_measured, capped_surfaces)
+    if result["mode"] == "complete":
+        refuse_shard_past_bound(result["matrix"])
     if probe_mutants is not None:
         # #1183: the probe's cost said before any shard starts, and bounded: past
         # PROBE_RUNNER_MINUTES of budgeted minutes its matrix keeps every shard of the money

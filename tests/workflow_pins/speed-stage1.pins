@@ -83,5 +83,6 @@ EXPRESSIONS "jobs/stage1/steps/[2]/env/NOT_RUN" "${{ needs.plan.outputs.not_run 
 EXPRESSIONS "jobs/stage1/steps/[2]/env/ROWS" "${{ inputs.rows }}"
 EXPRESSIONS "jobs/stage1/steps/[3]/if" "always()"
 EXPRESSIONS "jobs/stage1/steps/[3]/with/path" "${{ runner.temp }}"
+EXPRESSIONS "jobs/stage1/steps/[4]/if" "always()"
 EXPRESSIONS "run-name" "${{ inputs.base }}"
 EXPRESSIONS "run-name" "${{ inputs.head }}"
