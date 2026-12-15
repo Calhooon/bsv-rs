@@ -333,7 +333,8 @@ it is made for (of the pull request that built it, for an entry made for no
 issue) and a few words, so two entries never share a name and the folder
 lists them oldest first. The file holds the table's header, its rule line and
 the entry's one row, then, where the entry has them, its paragraphs under
-`## Measured beside the entry`. A change that enters a speed entry adds its
+`## Measured beside the entry` (a table of figures may stand among them; a
+row shaped as an entry's may not). A change that enters a speed entry adds its
 file and a change that settles one edits that file alone: no line of this
 page moves for either, so two pull requests that each enter or settle an
 entry never meet in one file. The table whole is printed, oldest at the top,

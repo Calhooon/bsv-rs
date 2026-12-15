@@ -417,7 +417,14 @@ fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
     // One file an entry: its header, its rule line and one row, the name dated by the row.
     let mut owned: Vec<Vec<String>> = Vec::new();
     for (name, text) in files {
-        let lines = table(text);
+        // The entry's table is what stands above its paragraphs; a table under them is figures.
+        let (above, beside) = text.split_once(BESIDE).unwrap_or((text, ""));
+        let lines = table(above);
+        if table(beside).iter().any(|row| is_entry_line(row)) {
+            out.push(format!(
+                "{name}: under `{BESIDE}` stands a row shaped as an entry's"
+            ));
+        }
         if lines.first().map(Vec::as_slice) != Some(&COLUMNS.map(String::from)[..]) {
             out.push(format!("{name}: the table's header is not {COLUMNS:?}"));
         }
@@ -1143,15 +1150,33 @@ fn a_record_out_of_form_is_refused_1183() {
             "`{words}` not among {found:?}"
         );
     }
-    // The form's control: a row, a blank line and its paragraphs are taken.
+    // The form's control: a row, a blank line and its paragraphs, a table of figures among
+    // them, are taken.
+    let figures = "| row | instructions A | instructions B |\n|---|---|---|\n| `r` | 1 | 2 |\n";
     let beside = refusals(
         &doc,
         &with(&format!(
-            "{entry}\n## Measured beside the entry\n\nA paragraph.\n"
+            "{entry}\n## Measured beside the entry\n\nA paragraph.\n\n{figures}"
         )),
         &tool,
     );
     assert!(beside.is_empty(), "{beside:?}");
+    // A row shaped as an entry's under the paragraphs' heading is refused, the page's header too.
+    for under in [row, format!("{header}\n")] {
+        let found = refusals(
+            &doc,
+            &with(&format!(
+                "{entry}\n## Measured beside the entry\n\nA paragraph.\n\n{under}"
+            )),
+            &tool,
+        );
+        assert!(
+            found
+                .iter()
+                .any(|r| r.contains("a row shaped as an entry's")),
+            "{found:?}"
+        );
+    }
 
     // The tool without its option for layouts, the record's words left as they are.
     let without = tool.replace("\"--layouts\" =>", "\"--layout-count\" =>");
