@@ -158,9 +158,10 @@ mod tests {
     /// Node v22.18.0.
     #[test]
     fn the_reader_gives_the_reference_verdict_in_its_words_544() {
-        let v: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/vectors/token_envelope_544.json"))
-                .unwrap();
+        let v: serde_json::Value = crate::util::json::from_str(include_str!(
+            "../../tests/vectors/token_envelope_544.json"
+        ))
+        .unwrap();
         let cases = v["storage"]["cases"].as_array().unwrap();
         assert_eq!(cases.len(), 8);
         for case in cases {
@@ -208,9 +209,10 @@ mod tests {
     /// invalid, one of 8 or 80 bytes passes to the canonical DER read.
     #[test]
     fn a_signature_of_eight_or_eighty_bytes_passes_the_length_bound() {
-        let v: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/vectors/token_envelope_544.json"))
-                .unwrap();
+        let v: serde_json::Value = crate::util::json::from_str(include_str!(
+            "../../tests/vectors/token_envelope_544.json"
+        ))
+        .unwrap();
         let reference =
             LockingScript::from_hex(v["storage"]["cases"][0]["locking_script"].as_str().unwrap())
                 .unwrap();
@@ -234,9 +236,10 @@ mod tests {
     /// neither, each in the same words, before any point is read.
     #[test]
     fn a_host_key_of_the_wrong_length_or_prefix_is_refused_as_invalid() {
-        let v: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/vectors/token_envelope_544.json"))
-                .unwrap();
+        let v: serde_json::Value = crate::util::json::from_str(include_str!(
+            "../../tests/vectors/token_envelope_544.json"
+        ))
+        .unwrap();
         let reference =
             LockingScript::from_hex(v["storage"]["cases"][0]["locking_script"].as_str().unwrap())
                 .unwrap();

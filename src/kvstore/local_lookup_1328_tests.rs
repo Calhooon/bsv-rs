@@ -1,6 +1,7 @@
 //! The local store's token decode (`decode_token`) over the tokens at and
 //! past each edge of its canonical envelope (#1328): a test child of
 //! `local_lookup.rs`.
+#![cfg(test)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{decode_token, MAX_LOCAL_TOKEN_BYTES};

@@ -6,6 +6,7 @@
 //! here). The tests stand in a module of their own under
 //! `not(feature = "http")`: with `http` on, a tracker asks its service, which
 //! `tests/chain_tracker_request_1328.rs` and the trackers' HTTP tests hold.
+#![cfg(test)]
 
 #[cfg(not(feature = "http"))]
 mod answers {

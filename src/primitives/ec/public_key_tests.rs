@@ -1,4 +1,5 @@
 //! The unit tests of `public_key.rs`: parsing, compression and coordinates, addresses, point arithmetic, validity and off-curve keys.
+#![cfg(test)]
 
 use super::*;
 

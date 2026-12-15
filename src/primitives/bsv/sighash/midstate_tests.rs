@@ -1,4 +1,5 @@
 //! Unit tests of the transaction parser, the constants and the three BIP-143 midstate functions.
+#![cfg(test)]
 
 use super::*;
 

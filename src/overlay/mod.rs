@@ -160,3 +160,8 @@ mod steak_door_1166_tests {
         assert!(steak_answer_for_test(UNSENT, &sent).is_err());
     }
 }
+
+/// The harness of the differential tests of the types read through a plain
+/// wire struct (#1673), the registry's among them.
+#[cfg(test)]
+pub(crate) mod differential_tests;

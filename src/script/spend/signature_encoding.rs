@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn issue_417_default_checks_hash_type_before_low_s_even_when_both_fail() {
-        let recording: serde_json::Value = serde_json::from_str(include_str!(
+        let recording: serde_json::Value = crate::util::json::from_str(include_str!(
             "../../../tests/vectors/script_signature_words_417.json"
         ))
         .unwrap();

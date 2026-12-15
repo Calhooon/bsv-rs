@@ -1,4 +1,5 @@
 //! The unit tests of `pushdrop.rs`: the lock-before and lock-after scripts and their decoding, the minimal push encoding, the drop count, the unlocking length estimate and signing with a sighash.
+#![cfg(test)]
 
 use super::*;
 

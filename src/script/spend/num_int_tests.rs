@@ -6,6 +6,7 @@
 //! as a `BigInt` alone, on small, large and mixed operands, so a fault in one
 //! arm of the flag's table fails a library unit test; and the opcode that pushes
 //! the stack's depth makes its number through the flag's engine.
+#![cfg(test)]
 
 use super::super::num::Number;
 use super::super::{Spend, SpendParams};

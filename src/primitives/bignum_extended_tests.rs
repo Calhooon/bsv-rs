@@ -1,4 +1,5 @@
 //! The unit tests of `BigNumber`'s edge cases, method group by method group.
+#![cfg(test)]
 
 use super::*;
 

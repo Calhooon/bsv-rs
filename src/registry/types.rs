@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 mod definitions;
 mod queries;
+mod wire;
 
 pub use definitions::{
     deserialize_wallet_protocol, BasketDefinitionData, CertificateDefinitionData,
@@ -222,8 +223,13 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 /// Union type for all definition data types.
 ///
 /// This enum allows treating all definition types uniformly in the client.
+/// Written as the variant's own object. Read through a plain struct that
+/// names every member (`types/wire.rs`): the first variant, in declaration
+/// order, whose own members are written. This crate's own JSON reader reads
+/// that struct from an object alone; a reader a caller brings reads it by
+/// that reader's own rule for a plain struct.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, try_from = "wire::DefinitionWire")]
 #[non_exhaustive]
 pub enum DefinitionData {
     /// Basket definition.
@@ -347,8 +353,13 @@ impl From<CertificateDefinitionData> for DefinitionData {
 /// A registry record combining definition data with on-chain token data.
 ///
 /// This represents a complete registry entry including both the definition
-/// information and the UTXO details.
+/// information and the UTXO details. Written as one object, the definition's
+/// members beside the token's, and read through a plain struct that names
+/// every member of both (`types/wire.rs`). This crate's own JSON reader
+/// reads that struct from an object alone; a reader a caller brings reads it
+/// by that reader's own rule for a plain struct.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "wire::RecordWire")]
 pub struct RegistryRecord {
     /// The definition data.
     #[serde(flatten)]
@@ -448,3 +459,11 @@ impl RegistryRecord {
 #[cfg(test)]
 #[path = "types_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "wire_read_tests.rs"]
+mod wire_read_tests;
+
+#[cfg(test)]
+#[path = "wire_differential_tests.rs"]
+mod wire_differential_tests;

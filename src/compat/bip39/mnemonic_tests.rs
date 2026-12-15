@@ -1,4 +1,5 @@
 //! The unit tests of `mnemonic.rs`: word counts, entropy and phrase round trips, the TREZOR seed, the binary form and the nine languages.
+#![cfg(test)]
 
 use super::*;
 

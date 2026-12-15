@@ -1,4 +1,5 @@
 //! #815: the body readers, pure.
+#![cfg(test)]
 
 use super::*;
 

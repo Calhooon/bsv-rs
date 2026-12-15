@@ -1,6 +1,7 @@
 //! The lenient reading's units (#566): what a lone surrogate becomes, the
 //! names compared unit for unit, and the ill-formed texts a fuzzer would
 //! find, each refused without a panic.
+#![cfg(test)]
 
 use super::*;
 

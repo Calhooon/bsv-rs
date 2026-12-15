@@ -552,7 +552,7 @@ mod tests {
         assert!(json.contains(&format!("\"txid\":\"{id}\"")));
         assert!(json.contains("outputIndex"));
 
-        let decoded: KVStoreToken = serde_json::from_str(&json).unwrap();
+        let decoded: KVStoreToken = crate::util::json::from_str(&json).unwrap();
         assert_eq!(decoded.txid, id);
         assert_eq!(decoded.output_index, 0);
         assert_eq!(decoded.satoshis, 1);
@@ -577,7 +577,7 @@ mod tests {
             .with_tags(vec!["tag1".to_string()]);
 
         let json = serde_json::to_string(&entry).unwrap();
-        let decoded: KVStoreEntry = serde_json::from_str(&json).unwrap();
+        let decoded: KVStoreEntry = crate::util::json::from_str(&json).unwrap();
 
         assert_eq!(decoded.key, "test_key");
         assert_eq!(decoded.value, "test_value");
@@ -603,7 +603,7 @@ mod tests {
         assert!(json.contains("history"));
         assert!(json.contains("old_value"));
 
-        let decoded: KVStoreEntry = serde_json::from_str(&json).unwrap();
+        let decoded: KVStoreEntry = crate::util::json::from_str(&json).unwrap();
         assert_eq!(decoded.history, Some(history));
     }
 

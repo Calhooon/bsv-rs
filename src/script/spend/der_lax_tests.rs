@@ -1,6 +1,7 @@
 //! `der_lax::parse` branch by branch against `ecdsa_signature_parse_der_lax`
 //! (bitcoin-sv v1.2.2 `src/pubkey.cpp:32-175`), the expected values read from
 //! the node's code at each cited line.
+#![cfg(test)]
 
 use super::{parse, ORDER};
 

@@ -1,5 +1,6 @@
 //! Bypass HTTP framing with constructed Responses to exercise the SDK
 //! Content-Length guard itself, using the recorded fake-fetch vectors.
+#![cfg(test)]
 
 use super::read;
 use crate::Error;

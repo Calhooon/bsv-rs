@@ -72,7 +72,7 @@ mod tests {
         use wiremock::matchers::{body_bytes, header, method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
-        let vector: Value = serde_json::from_str(include_str!(
+        let vector: Value = crate::util::json::from_str(include_str!(
             "../../../tests/vectors/wallet_wire/linkage_calls_406.json"
         ))
         .unwrap();

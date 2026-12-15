@@ -11,6 +11,7 @@
 //! every length from 0 to 17 bytes, the limb and form boundaries around them
 //! and the edges the node's rules turn on, the reach of each operation and
 //! each length class counted with a floor.
+#![cfg(test)]
 
 // The door is built with `internal-test-doors` alone.
 #[cfg(feature = "internal-test-doors")]

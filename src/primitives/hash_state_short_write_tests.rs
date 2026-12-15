@@ -2,6 +2,7 @@
 //! against `write` of the integer's native-endian bytes, the definition the
 //! default methods follow, and the zero key against the standard default
 //! hasher.
+#![cfg(test)]
 
 use super::*;
 use std::cell::Cell;

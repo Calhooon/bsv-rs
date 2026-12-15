@@ -515,7 +515,7 @@ mod tests {
     /// answering `true` and its `&&` read as `||`.
     #[test]
     fn an_origin_header_takes_the_scheme_only_where_the_reference_does_705() {
-        let vector: serde_json::Value = serde_json::from_str(include_str!(
+        let vector: serde_json::Value = crate::util::json::from_str(include_str!(
             "../../../tests/vectors/http_json_kill_705.json"
         ))
         .expect("the vector");

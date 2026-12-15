@@ -1,4 +1,5 @@
 //! The AES-GCM security unit tests of `symmetric.rs`: edge cases and tampering detection.
+#![cfg(test)]
 
 use super::*;
 

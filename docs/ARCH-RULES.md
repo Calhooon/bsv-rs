@@ -141,7 +141,7 @@ equality on either side, `Some(literal)` comparisons, and equality involving
 `to_string`/`to_owned`. It intentionally checks more than variables named
 `error`: renaming an error to `message` must not bypass the guard.
 
-The conservative scan needs **53 protocol comparisons in 25 files** allowed
+The conservative scan needs **51 protocol comparisons in 24 files** allowed
 as whole source lines, with duplicate-count ceilings. An entry that matches no
 line, or a ceiling above its line's copies, is red (#347): delete the entry
 with its line. Each file's comparisons, in the order `ALLOWED` names them:
@@ -167,7 +167,6 @@ with its line. Each file's comparisons, in the order `ALLOWED` names them:
 | `src/overlay/facilitators.rs` | 2 | The caller's own URL scheme at both HTTPS facilitators (`allow_http`, #98) |
 | `src/overlay/facilitators/answer_body.rs` | 2 | The answer's `Content-Type` base (#815) and the lookup answer's JSON `type` member (#768) |
 | `src/overlay/facilitators/steak_body.rs` | 1 | The STEAK answer's declared `Content-Length` text (#815) |
-| `src/overlay/facilitators/answer_body_tests.rs` | 2 | A recorded vector's cell selectors in the unit tests |
 | `src/auth/clients/fallback.rs` | 1 | The fallback's claimed-authentication header names (#98) |
 | `src/storage/storage_host.rs` | 1 | The caller's storage URL path (#1066) |
 | `src/storage/types.rs` | 1 | A storage answer's `status` member |
@@ -649,11 +648,56 @@ JSON has one reader: `tests/arch_json_reader.rs` refuses, in every file under
 readers and a response's own `.json()`. The reader reads a struct from a JSON
 object alone, by its members' names, at every depth (#1670). Clippy's
 `disallowed_methods` (`clippy.toml`) refuses the same readers by the item a
-call resolves to, in every build the lint job lints, wasm32 among them.
+call resolves to, in every build the lint job lints, wasm32 among them,
+denied for the library as shipped alone: in a test module inside a library
+file, where the lint is off, the guard claims no reader called through a
+module of the JSON crate imported by `self` in a list
+(`use serde_json::value::{self, RawValue};` then `value::from_value(v)`).
 Neither sees a read reached through an indirection (an alias, a trait object
 or function pointer, a generic helper handed the JSON crate's deserializer, a
 macro, generated or included code), and not every door that reads a struct
-has a test that sends it an array.
+has a test that sends it an array. Every hand-written `Deserialize` and every
+visitor's `visit_seq` under `src/` is a row of its pinned list (`SEQ_READERS`):
+one that appears or goes fails. A type written in a form that
+is read from a buffer (`#[serde(untagged)]`, on the enum or on a
+variant, a `#[serde(flatten)]` member, `#[serde(tag = ..)]` internally or,
+with `content`, adjacently tagged) would read what it buffered outside the
+reader's wrapper; every such type under `src/` is a row of a second pinned
+list (`BUFFERING`, #1673), and none reads a derived struct from a buffer: a
+row names the plain struct the type is read through (`#[serde(try_from =
+..)]`, which must derive `Deserialize` and carry no buffering form and no
+conversion of its own) with its tests, the field types (pinned, of every
+variant, tuple and struct alike) that hold no derived struct, or
+serialize-only. A third (`SERDE_HELPERS`) names every `with`,
+`deserialize_with`, `from` and `try_from` a `#[serde(..)]` names, with its
+tests or the reason it reads no derived struct. What the scanner cannot read
+(a `cfg_attr` that carries `serde(` or derives `Deserialize`; a
+`macro_rules!` named by a raw identifier or whose body writes `serde(` or
+`Deserialize`; a `macro_rules!` whose body holds an attribute, `#[..]` or
+`#![..]`, whose brackets hold a metavariable, `$name` or a `$( .. )`
+repetition; a
+`struct` or `enum` header not read to its body; an impl of `Deserialize` or
+of a `Visitor` whose body is not found; an `include!`; a `#[path =
+..]` that names a file outside the files read; `Deserialize` or `Serialize`
+imported under another name; a type that flattens or tags a type parameter)
+fails unless a row of `UNREAD_SITES` with its reason (four today). One with
+no row, a test gone or a pin a field no longer matches fails. The contract of
+these lists, as the guard's header states it: the guard holds what a
+contributor writes by habit or by mistake (a helper a `with` or a
+`deserialize_with` names is read to its body, and one that calls
+`deserialize` more than once is a row of `SECOND_READS` with its reason, two
+today; a file named `*_tests.rs` or `tests.rs` is skipped only when its own
+opening inner attributes hold a test-only `cfg`, no `mod` line of another
+file deciding it, a `cfg` being test-only when it is `test` or an `all(..)` with
+`test` as one of its own terms, never an `any(..)`, a `not(..)` or a
+feature; nothing under a `cfg` is skipped, so a member under one is read as
+any member and a test inside a library file reads JSON through the one
+reader like the code beside it); it refuses what it cannot
+read (a `cfg_attr` that carries `path`, a macro that writes any attribute
+from a fragment it is handed and `include` imported under another name among
+them); and
+it is no proof against a spelling written to hide a reader, which the review
+of the change that writes it holds.
 **Allowlist:** none.
 
 ## 15. The guides have a ceiling and a reading order

@@ -3,6 +3,7 @@
 //! writers build, takes the cursor this crate's writer writes, changes ONE
 //! field of the state the writer serializes, writes it again with the same
 //! writer (so the field is found by the writer's own layout) and reads it.
+#![cfg(test)]
 #![cfg(test)] // Test-only, file-wide: the lexical architecture guards read it so.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 

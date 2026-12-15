@@ -57,49 +57,50 @@ fn headers_service(url: &str) -> BlockHeadersServiceTracker {
     .unwrap()
 }
 
+/// The answer is `InvalidResponse` in the reader's words for an array in
+/// the place of the answer's struct.
 fn assert_invalid_response(cell: &str, result: Result<impl std::fmt::Debug, ChainTrackerError>) {
     match result {
-        Err(ChainTrackerError::InvalidResponse(_)) => {}
+        Err(ChainTrackerError::InvalidResponse(words))
+            if words.starts_with("invalid type: sequence, expected struct") => {}
         other => panic!("{cell}: {other:?}"),
     }
 }
 
-/// Both trackers' height question: an array holding the height in the place
-/// of the object is no answer, the same refusal as any other body that is not
-/// the question's JSON.
+/// Both trackers' height question: an array holding a value for every member
+/// of the answer, in order (WhatsOnChain's `blocks`; the headers service's
+/// `height`, `blockHeight`, `blocks`), is no answer, the same refusal as any
+/// other body that is not the question's JSON.
 #[tokio::test]
 async fn a_trackers_height_is_read_from_its_named_member_alone_1670() {
-    let server = serving(&["/chain/info", "/api/v1/chain/tip"], "[700000]").await;
+    let server = serving(&["/chain/info"], "[700000]").await;
     assert_invalid_response(
         "WhatsOnChain height",
         woc(&server.uri()).current_height().await,
     );
-    assert_invalid_response(
-        "BlockHeadersService height",
-        headers_service(&server.uri()).current_height().await,
-    );
-    let server = serving(&["/api/v1/chain/tip"], "[null, null, 700000]").await;
-    assert_invalid_response(
-        "BlockHeadersService height, third member",
-        headers_service(&server.uri()).current_height().await,
-    );
+    for body in ["[700000,null,null]", "[null,null,700000]"] {
+        let server = serving(&["/api/v1/chain/tip"], body).await;
+        assert_invalid_response(
+            &format!("BlockHeadersService height {body}"),
+            headers_service(&server.uri()).current_height().await,
+        );
+    }
 }
 
-/// Both trackers' root question: an array holding the root is no answer.
+/// Both trackers' root question: an array holding a value for every member
+/// of the answer, in order (WhatsOnChain's `merkleroot`; the headers
+/// service's `merkleroot`, `merkleRoot`), is no answer.
 #[tokio::test]
 async fn a_trackers_root_is_read_from_its_named_member_alone_1670() {
-    let body = format!("[\"{ROOT}\"]");
-    let server = serving(
-        &["/block/700000/header", "/api/v1/chain/header/700000"],
-        &body,
-    )
-    .await;
+    let server = serving(&["/block/700000/header"], &format!("[\"{ROOT}\"]")).await;
     assert_invalid_response(
         "WhatsOnChain root",
         woc(&server.uri())
             .is_valid_root_for_height(ROOT, 700_000)
             .await,
     );
+    let body = format!("[\"{ROOT}\",null]");
+    let server = serving(&["/api/v1/chain/header/700000"], &body).await;
     assert_invalid_response(
         "BlockHeadersService root",
         headers_service(&server.uri())
@@ -709,6 +710,51 @@ async fn a_lookup_formula_is_read_from_its_named_members_alone_1670() {
                 ("ab.0", "f")
             );
         }
+    }
+}
+
+/// A lookup answer of the output-list form (#1673): an item whose members
+/// stand in an array, a value for each in order, is no item, and the answer
+/// is refused as an overlay error in the facilitator's words; the object
+/// form is read. The facilitator reads an item's members by name into a map
+/// of its own (`src/overlay/facilitators/lookup_answer.rs`), so this door
+/// refused the array before the answer's type was read through a plain
+/// struct, and refuses it now.
+#[cfg(feature = "overlay")]
+#[tokio::test]
+async fn a_lookup_output_item_is_read_from_its_named_members_alone_1673() {
+    use bsv_rs::overlay::{
+        HttpsOverlayLookupFacilitator, LookupAnswer, LookupQuestion, OverlayLookupFacilitator,
+    };
+    for (body, read) in [
+        (
+            r#"{"type":"output-list","outputs":[[[1,2],0,null,null]]}"#,
+            Err("Malformed lookup response: output 0 is not a JSON object"),
+        ),
+        (
+            r#"{"type":"output-list","outputs":[{"beef":[1,2],"outputIndex":0}]}"#,
+            Ok(1),
+        ),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/lookup"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&server)
+            .await;
+        let answer = HttpsOverlayLookupFacilitator::new(true)
+            .lookup(
+                &server.uri(),
+                &LookupQuestion::new("ls_test", serde_json::json!({})),
+                None,
+            )
+            .await;
+        let said = match &answer {
+            Ok(LookupAnswer::OutputList { outputs }) => Ok(outputs.len()),
+            Err(bsv_rs::Error::OverlayError(words)) => Err(words.as_str()),
+            other => panic!("{body}: {other:?}"),
+        };
+        assert_eq!(said, read, "{body}");
     }
 }
 

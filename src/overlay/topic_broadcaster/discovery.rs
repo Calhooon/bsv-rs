@@ -229,7 +229,7 @@ mod tests {
     /// refusal is reached through no resolver of this crate.
     #[test]
     fn a_freeform_answer_handed_to_the_reader_is_refused_815() {
-        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        let recorded: serde_json::Value = crate::util::json::from_str(include_str!(
             "../../../tests/vectors/ship_discovery_admission_804.json"
         ))
         .unwrap();

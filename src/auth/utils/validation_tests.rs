@@ -1,4 +1,5 @@
 //! The unit tests of `validation.rs`: matching a requested set, the certificate encoding checks and the requested set checks.
+#![cfg(test)]
 
 use super::*;
 
