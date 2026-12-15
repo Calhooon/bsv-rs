@@ -1672,6 +1672,28 @@ its surface has no complete figure: a missing or unfinished shard fails closed a
 before. Each complete run whose record lands in `docs/census/` refreshes the
 measurement, so the counts follow the suite.
 
+### The plan refuses a shard past its bound (#1183)
+
+A complete run's plan refuses itself, before any shard starts, when the longest
+shard of its matrix is estimated past `SHARD_BOUND_MINUTES`, 240: `plan` exits
+non-zero with one sentence naming the shard, its estimated minutes and the bound
+(`refuse_shard_past_bound`), so no runner is spent on a shard the plan itself
+expects to reach the run step's stop. Each shard's estimate is the plan's own,
+`estimated_minutes` in `plan.json`'s matrix: the derived count's longest shard
+(above), or, on a tree with no two-stage measurement, the surface's minutes over
+the count `complete_shards` gives, which is raised only past
+`SHARD_CEILING_MINUTES`, 300, and so could plan a shard of up to 300 minutes. The
+bound is the one the counts are derived under, not the job's 345 nor the step's
+315: those stand above it for a slower runner, and a shard planned past 240 has
+spent that margin before it starts. A night and a probe are no complete run and
+are planned by their own caps. The refusal reads the estimate and nothing else:
+the complete run of 2026-12-14 (run 49339916726, the numbers surface alone in
+fourteen shards) planned each shard at 224.9 minutes and would have been
+admitted; two of its shards (2 and 12 of 14) ran to the step's stop, their jobs
+at 316.9 and 316.8 minutes, in lone re-runs past the two the plan reserved, which
+the reserve has counted since (`RERUN_RESERVE`, the most re-runs a measured shard
+ended), and the same surface in twenty-six shards passed (run 49446869930).
+
 ### The BEEF surface's shards from that run's own minutes (run 46886154726)
 
 The complete run of 2026-12-02 on `beta` at `6d0e5577` (run 46886154726, the

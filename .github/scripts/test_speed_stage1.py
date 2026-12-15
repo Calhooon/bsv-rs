@@ -22,6 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+import speed_guards  # noqa: E402
 import speed_stage1  # noqa: E402
 
 # The workflow the script's counts are run by, and the word its `codegen_units` input takes for
@@ -2087,15 +2088,15 @@ class Verdict(unittest.TestCase):
         )
         self.assertIn(phrase, doc)
 
-    def test_the_command_prints_the_line_and_exits_by_the_refusals(self) -> None:
+    def test_the_command_prints_the_line_and_exits_by_the_verdict(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "stage1.json"
             result = speed_stage1.compare([cell("base", UNCHANGED), cell("head", PLANTED), cell("again", UNCHANGED)], A, B, ["script_bench"], [])
             path.write_text(json.dumps(result), encoding="utf-8")
             out = io.StringIO()
             with redirect_stdout(out):
-                self.assertEqual(speed_stage1.main(["verdict", str(path)]), 0)
-            self.assertEqual(out.getvalue().splitlines()[0], "rows 2 moved 1 faster 0 slower 1 new 0 removed 0")
+                self.assertEqual(speed_stage1.main(["verdict", str(path)]), 1)
+            self.assertEqual(out.getvalue().splitlines()[:2], [f"VERDICT: SLOWER (`{ROW}`)", "rows 2 moved 1 faster 0 slower 1 new 0 removed 0"])
             result = speed_stage1.compare([cell("base", UNCHANGED), cell("head", PLANTED)], A, B, ["script_bench"], [])
             self.assertTrue(result["refused"])
             path.write_text(json.dumps(result), encoding="utf-8")
@@ -2130,6 +2131,147 @@ class Verdict(unittest.TestCase):
                 self.assertEqual(lines[0], heading)
                 self.assertEqual(lines[-1], "rows 2 moved 1 faster 0 slower 1 new 0 removed 0")
 
+
+
+# A row read faster by its counts: its instructions fall past both bounds.
+FASTER = {ROW: counts(1700, 2, 50), OTHER: counts(4021, 3, 120)}
+# The other row one heap byte dearer at B, its instructions unmoved.
+HEAP_ALONE = {ROW: counts(1700, 2, 50), OTHER: counts(4021, 3, 121)}
+
+
+class RunVerdict(unittest.TestCase):
+    """The run's one verdict line (#1183; docs/SPEED-LOOP.md, "The run's verdict"), read by
+    `run_verdict`, the function the `verdict` command prints and exits by and the workflow's
+    last step runs: each word, and each planted fault that must not read green."""
+
+    def judged(self, head: dict, claimed: list[str], again: dict | None = None, features: str | None = None) -> tuple[str, int, list[str]]:
+        found = [cell("base", UNCHANGED), cell("head", head, **({} if features is None else {"features": features})), cell("again", again or UNCHANGED)]
+        result = speed_stage1.compare(found, A, B, ["script_bench"], claimed)
+        line, green = speed_stage1.run_verdict(result)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stage1.json"
+            path.write_text(json.dumps(result), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = speed_stage1.main(["verdict", str(path)])
+        printed = out.getvalue().splitlines()
+        # the command prints the function's line first and exits by its colour
+        self.assertEqual((printed[0], code), (line, 0 if green else 1))
+        return line, code, printed
+
+    def test_every_claimed_row_faster_and_none_slower_is_keep(self) -> None:
+        self.assertEqual(self.judged(FASTER, [ROW])[:2], ("VERDICT: KEEP", 0))
+
+    def test_a_claimed_row_level_is_drop(self) -> None:
+        self.assertEqual(self.judged(UNCHANGED, [ROW])[:2], (f"VERDICT: DROP (claimed not faster: `{ROW}`; slower: none)", 1))
+
+    def test_a_claimed_row_slower_is_drop(self) -> None:
+        self.assertEqual(self.judged(PLANTED, [ROW])[:2], (f"VERDICT: DROP (claimed not faster: `{ROW}`; slower: `{ROW}`)", 1))
+
+    def test_an_unclaimed_row_slower_by_its_heap_alone_is_drop(self) -> None:
+        line, code, printed = self.judged(HEAP_ALONE, [ROW])
+        self.assertEqual((line, code), (f"VERDICT: DROP (claimed not faster: none; slower: `{OTHER}`)", 1))
+        # the summary names the row and its counts beside the line
+        self.assertIn(f"SLOWER {OTHER}: bytes 120 to 121", printed)
+
+    def test_a_run_that_claims_no_row_is_level_or_slower(self) -> None:
+        self.assertEqual(self.judged(UNCHANGED, [])[:2], ("VERDICT: LEVEL", 0))
+        # a faster row claims nothing: still level
+        self.assertEqual(self.judged(FASTER, [])[:2], ("VERDICT: LEVEL", 0))
+        self.assertEqual(self.judged(HEAP_ALONE, [])[:2], (f"VERDICT: SLOWER (`{OTHER}`)", 1))
+        self.assertEqual(self.judged(PLANTED, [])[:2], (f"VERDICT: SLOWER (`{ROW}`)", 1))
+
+    def test_a_record_run_with_a_slower_row_is_still_green(self) -> None:
+        line, code, printed = self.judged(PLANTED, [ROW], features="wallet,a8-numbers")
+        self.assertEqual((line, code), ("VERDICT: RECORD ONLY", 0))
+        self.assertIn(f"SLOWER {ROW}: instructions 1873 to 1960, blocks 2 to 3, bytes 50 to 66", printed)
+
+    def test_a_record_run_with_a_row_not_exact_is_record_only(self) -> None:
+        # a record judges no row, so a row not exact hides no verdict: `RECORD ONLY` is read first
+        shaken = {ROW: counts(1874, 2, 50), OTHER: counts(4021, 3, 120)}
+        line, code, printed = self.judged(FASTER, [ROW], again=shaken, features="wallet,a8-numbers")
+        self.assertEqual((line, code), ("VERDICT: RECORD ONLY", 0))
+        self.assertTrue(any(row.startswith(f"NOT EXACT {ROW}:") for row in printed))
+
+    def test_a_row_not_exact_is_unjudged_claimed_or_not(self) -> None:
+        shaken = {ROW: counts(1874, 2, 50), OTHER: counts(4021, 3, 120)}
+        for claimed in ([ROW], [], [OTHER]):
+            with self.subTest(claimed=claimed):
+                # B faster on every row it claims, A' read apart from A on ROW
+                self.assertEqual(self.judged(FASTER if claimed != [OTHER] else UNCHANGED, claimed, again=shaken)[:2],
+                                 (f"VERDICT: UNJUDGED (not exact: `{ROW}`)", 1))
+
+    def test_a_claimed_row_not_read_or_read_on_one_side_is_unjudged(self) -> None:
+        self.assertEqual(self.judged(FASTER, [ROW, "Script Parsing/absent"])[:2],
+                         ("VERDICT: UNJUDGED (claimed and not read: `Script Parsing/absent`)", 1))
+        one_side = {**FASTER, "Script Parsing/new": counts(10, 1, 1)}
+        self.assertEqual(self.judged(one_side, [ROW, "Script Parsing/new"])[:2],
+                         ("VERDICT: UNJUDGED (claimed and read on one side alone: `Script Parsing/new`)", 1))
+
+    def test_a_refusal_or_no_record_is_unjudged(self) -> None:
+        result = speed_stage1.compare([cell("base", UNCHANGED), cell("head", FASTER)], A, B, ["script_bench"], [ROW])
+        line, green = speed_stage1.run_verdict(result)
+        self.assertFalse(green)
+        self.assertTrue(line.startswith("VERDICT: UNJUDGED (refused: "), line)
+        # a refused record of two builds is no record: refused first
+        result["verdict"], result["record_only"] = "record", True
+        self.assertFalse(speed_stage1.run_verdict(result)[1])
+        with tempfile.TemporaryDirectory() as folder:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = speed_stage1.main(["verdict", str(Path(folder) / "stage1.json")])
+            self.assertEqual(code, 1)
+            self.assertTrue(out.getvalue().startswith("VERDICT: UNJUDGED (no stage1.json to read: "))
+
+    def test_the_verdict_step_runs_after_the_upload_and_whatever_came_before(self) -> None:
+        self.assertEqual(verdict_step_refusals(WORKFLOW.read_text(encoding="utf-8")), [])
+
+    def test_a_verdict_step_moved_or_dropped_is_refused(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        verdict = text[text.index("      # The run's verdict, one line"):]
+        upload = text[text.index("      - name: Upload stage1.json"):text.index("      # The run's verdict, one line")]
+        moved = text.replace(upload, "").replace(verdict, verdict + "\n" + upload.rstrip("\n") + "\n")
+        self.assertIn("the verdict step comes before the upload of stage1.json", verdict_step_refusals(moved))
+        no_always = text.replace("      - name: Say the verdict\n        if: always()\n", "      - name: Say the verdict\n")
+        self.assertIn("the verdict step does not run under `always()`", verdict_step_refusals(no_always))
+        upload_cut = text.replace("      - name: Upload stage1.json\n        if: always()\n", "      - name: Upload stage1.json\n")
+        self.assertIn("the upload of stage1.json does not run under `always()`", verdict_step_refusals(upload_cut))
+        not_ending = text.replace('verdict "$RUNNER_TEMP/stage1/stage1.json" | tee', 'verdict "$RUNNER_TEMP/stage1/stage1.json" || true | tee')
+        self.assertIn("the verdict step does not end by the verdict command", verdict_step_refusals(not_ending))
+        self.assertIn("no verdict step", verdict_step_refusals(text.replace(verdict, "")))
+        for at in ("      - name: Say the verdict\n", "    timeout-minutes: 10\n"):
+            going_on = text.replace(at, at + ("        continue-on-error: true\n" if at.startswith("      -") else "    continue-on-error: true\n"))
+            self.assertNotEqual(going_on, text)
+            self.assertIn("the job `stage1` or a step of it continues on an error", verdict_step_refusals(going_on))
+
+
+def verdict_step_refusals(workflow: str) -> list[str]:
+    """What the job `stage1` must hold of its verdict: the step that runs `verdict` comes after
+    the upload of stage1.json, both under `always()`, and the step's command is the verdict's
+    own, piped to the summary alone (`pipefail` keeps its exit)."""
+    job = speed_guards.job_text(workflow, "stage1")
+    steps = job.split("\n      - ")[1:]
+    upload = next((i for i, step in enumerate(steps) if step.startswith("name: Upload stage1.json")), None)
+    verdict = next((i for i, step in enumerate(steps) if "speed_stage1.py verdict" in step), None)
+    if verdict is None:
+        return ["no verdict step"]
+    refusals = []
+    if upload is None or upload > verdict:
+        refusals.append("the verdict step comes before the upload of stage1.json")
+    if upload is not None and "\n        if: always()\n" not in steps[upload]:
+        refusals.append("the upload of stage1.json does not run under `always()`")
+    if "\n        if: always()\n" not in steps[verdict]:
+        refusals.append("the verdict step does not run under `always()`")
+    command = 'python3 -I -B guards/.github/scripts/speed_stage1.py verdict "$RUNNER_TEMP/stage1/stage1.json" | tee -a "$GITHUB_STEP_SUMMARY"'
+    lines = [line.strip() for line in steps[verdict].splitlines()]
+    if "set -euo pipefail" not in lines or command not in lines:
+        refusals.append("the verdict step does not end by the verdict command")
+    if verdict != len(steps) - 1:
+        refusals.append("a step follows the verdict step")
+    # a step or a job that goes on past its error ends green whatever the line said
+    if "continue-on-error" in job:
+        refusals.append("the job `stage1` or a step of it continues on an error")
+    return refusals
 
 class CodegenUnits(unittest.TestCase):
     def test_the_setting_is_read_and_refused_out_of_form(self) -> None:
@@ -2576,7 +2718,7 @@ class EngineBehindItsFlag(unittest.TestCase):
             found.append(cell(side, UNCHANGED, **({} if features is None else {"features": features})))
         return speed_stage1.compare(found, A, B, ["script_bench"], [])
 
-    def test_a_run_with_different_features_a_side_is_a_record_and_no_verdict_1519(self) -> None:
+    def test_a_run_with_different_features_a_side_is_a_record_judging_no_entry_1519(self) -> None:
         result = self.compared("wallet", "wallet,a8-numbers", "wallet")
         self.assertEqual(result["refused"], [])
         self.assertTrue(result["record_only"])
@@ -2597,8 +2739,9 @@ class EngineBehindItsFlag(unittest.TestCase):
             self.assertIn(record, out.getvalue())
             out = io.StringIO()
             with redirect_stdout(out):
-                # and it is no entry's judging run
-                self.assertEqual(speed_stage1.main(["verdict", str(output)]), 1)
+                # and it judges no entry, so its verdict is the record's alone, green
+                self.assertEqual(speed_stage1.main(["verdict", str(output)]), 0)
+            self.assertEqual(out.getvalue().splitlines()[0], "VERDICT: RECORD ONLY")
             self.assertIn(record, out.getvalue())
 
     def test_the_same_features_on_both_sides_are_read_as_any_run_1519(self) -> None:

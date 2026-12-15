@@ -21,8 +21,10 @@
 //!   script runs both tools (`--tool=callgrind` and `--tool=dhat`) by one recipe on every side
 //!   (the counted process under `setarch -R`, in an environment it writes whole, with its
 //!   entropy library preloaded) and reads A' beside A; the last job, `stage1`,
-//!   needs the plan and the counts, runs under `always()` and writes the comparison
-//!   (`speed_stage1.py compare`) into the artifact `stage1`;
+//!   needs the plan and the counts, runs under `always()`, writes the comparison
+//!   (`speed_stage1.py compare`) into the artifact `stage1` and ends by the run's verdict
+//!   (`speed_stage1.py verdict`, #1183; the step's order and `if:` held by the script's own
+//!   test, `test_speed_stage1.py`'s `RunVerdict`);
 //! - the scripts that judge: every job but the plan runs the dispatched commit's copy of the
 //!   script (`guards/.github/scripts/...`), never the copy of a commit under test;
 //! - that it gates nothing: no other workflow names it on a line of code.
@@ -88,6 +90,10 @@ const DECIDING: &[(&str, &str)] = &[
     ("counts", "side: [base, head, again]"),
     ("stage1", "guards/.github/scripts/speed_stage1.py compare"),
     ("stage1", "--not-run \"$NOT_RUN\""),
+    (
+        "stage1",
+        "python3 -I -B guards/.github/scripts/speed_stage1.py verdict \"$RUNNER_TEMP/stage1/stage1.json\"",
+    ),
 ];
 
 /// The tools the script runs each row under.

@@ -100,10 +100,11 @@ of three cases, so that no row holds a change or a release for ever:
   tag. The script names each such row, `NEW <row>` or `REMOVED <row>` in its
   output and under `new` and `removed` in `stage1.json`, never as a refusal (a
   target on one side alone among them, beside its empty cell), so a run whose
-  only finding is such rows is green and is read for every other row; a row
-  that one read of a side holds and the other does not (A without A', or the
-  reverse) is a missing cell, still refused, and a claimed row that is new or
-  removed is named `CANNOT COMPARE`. A bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list. A
+  only finding is such rows and claims none of them is green and is read for
+  every other row; a row that one read of a side holds and the other does not
+  (A without A', or the reverse) is a missing cell, still refused, and a
+  claimed row that is new or removed is named `CANNOT COMPARE` and makes the
+  run's verdict `UNJUDGED`. A bench target that B's manifest no longer declares is not counted at all (the plan reads B's manifest), so the script names none of its rows: its rows are the removed list, named by the reader from A's run or A's bench list. A
   release's changelog entry names both lists when they are not empty; a
   change's own text names them the same way.
 - (b) A row whose counts are not exact on the run is read once more by the
@@ -325,6 +326,43 @@ decision, made by the independent reads of rule 13 of the root
 here its verdict is `DECLINE` and its figures cell opens with
 `not a speed change`.
 
+## The run's verdict
+
+A run of `speed-stage1.yml` ends by one line, printed in its last step after
+`stage1.json` is uploaded (so the record is kept whatever the line says) and
+written to the run's summary with the rows it names: the run's colour is that
+line, by `speed_stage1.py verdict`, which reads each row by "Each row's
+reading" above with the script's own bounds (#1183).
+
+| Line | When | Colour |
+|---|---|---|
+| `VERDICT: KEEP` | rows claimed; every claimed row reads `FASTER` and no row reads `SLOWER` | green |
+| `VERDICT: DROP (claimed not faster: <rows>; slower: <rows>)` | rows claimed; a claimed row is not `FASTER`, or a row reads `SLOWER` | red |
+| `VERDICT: LEVEL` | no row claimed; no row reads `SLOWER` | green |
+| `VERDICT: SLOWER (<rows>)` | no row claimed; a row reads `SLOWER` | red |
+| `VERDICT: RECORD ONLY` | the two sides built with different features: a record that judges nothing | green |
+| `VERDICT: UNJUDGED (<why>)` | the comparison refused or not written; a row not exact on the run, claimed or not; a claimed row not read, or read on one side alone | red |
+
+A run that cannot judge its rows is never green, but a `RECORD ONLY` run,
+which judges none: a row not exact could hide a `SLOWER` reading, so
+`UNJUDGED` comes before every other word, save that a refusal is read first
+(itself `UNJUDGED`) and `RECORD ONLY` next, before any row not exact; the case
+(b) above says how such a row is read again. A run that claims no row is
+the reading of "A change that claims no speed": it is `LEVEL` or `SLOWER`, and
+a `FASTER` row of it claims nothing. A row is named in backticks, as an id
+holds spaces and commas.
+
+What a reader of a run's colour must know: green says the run's own rows meet
+the line, and red says they do not or could not be read; neither is an entry's
+verdict by itself. An entry is still `KEEP` on a `DROP` run whose only `SLOWER`
+rows a revert's counts acquit ("A revert is counted", above), since that is a
+reading of two runs; a claim of a kind the counts do not read (an allocation
+pin or a sampled memory observation, "A memory row") is not given to the
+`rows` input, which would read it as a claimed row not read; and a release's
+run (`RELEASING.md` step 4) that is red `SLOWER` holds the tag only for a
+`SLOWER` row its changelog entry does not state. No run is read as a verdict
+by its colour before the line is read.
+
 ## The table
 
 Each entry is a file of its own under [speed-loop.d/](speed-loop.d/), named
@@ -443,7 +481,8 @@ with `wallet` alone compiles; a run whose benches are named by hand uses no
 narrowing, so `narrow` is then no refusal. A run whose two sides are built with different features
 compares two builds, not a change: `stage1.json` names it `record_only`, with
 the verdict `record` and each side's features; the summary and `verdict` print
-`RECORD ONLY` with both sets, and `verdict` exits 1 on it as on a refusal. Its
+`RECORD ONLY` with both sets, and the run's verdict is `RECORD ONLY`, green
+("The run's verdict"). Its
 rows are a record and decide no entry: no `KEEP`, `REVERT` or `DECLINE` cites
 such a run. Its rows are written as figures measured beside the open entry
 they bear on, in that entry's own file under `docs/speed-loop.d/` under its
