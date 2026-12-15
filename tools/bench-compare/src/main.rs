@@ -103,15 +103,27 @@ const COUNT_SIZES: [usize; 3] = [4096, 65_536, COUNT_MIB];
 /// The largest of [`COUNT_SIZES`]: a row of it holds [`LARGE_SAMPLES`], set in its group.
 const COUNT_MIB: usize = 1 << 20;
 
+/// The sizes of the rows `numbers` gained below 1 KiB (#514): 32 to 512 bytes, between the
+/// small rows' 16 bytes and the medium rows' 1 KiB.
+const SHORT_SIZES: [usize; 5] = [32, 64, 128, 256, 512];
+
 /// The rows `numbers` gained after its opening rows (#514): the product, the square and the
 /// quotient at [`COUNT_SIZES`], those at [`COUNT_MIB`] measured by [`NUMBERS_MIB_BENCH`] under
-/// the same ids. A run holds all of them or none ([`validate_run`]); an entry recorded before
-/// them holds none and is named so ([`before_count_rows`]).
+/// the same ids, then the sum, the product, the square and the quotient at [`SHORT_SIZES`].
+/// A run holds all of them or none ([`validate_run`]); an entry recorded before them holds
+/// none and is named so ([`before_count_rows`]).
 fn count_ids() -> Vec<String> {
     let mut ids = Vec::new();
     for op in ["mul", "sqr", "divrem"] {
         for side in ["oracle", "engine"] {
             for n in COUNT_SIZES {
+                ids.push(format!("numbers/{op}/{side}/{n}"));
+            }
+        }
+    }
+    for op in ["add", "mul", "sqr", "divrem"] {
+        for side in ["oracle", "engine"] {
+            for n in SHORT_SIZES {
                 ids.push(format!("numbers/{op}/{side}/{n}"));
             }
         }
@@ -170,7 +182,7 @@ fn number_ids(bench: &str) -> Vec<String> {
 }
 
 /// [`count_ids`] as the summary names them.
-const COUNT_ROWS: &str = "numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}";
+const COUNT_ROWS: &str = "numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576} and numbers/{add,mul,sqr,divrem}/{oracle,engine}/{32,64,128,256,512}";
 
 /// The two number benches.
 const NUMBER_BENCHES: [&str; 2] = ["numbers", HOSTED_SKIP];

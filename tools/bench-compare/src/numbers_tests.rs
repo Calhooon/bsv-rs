@@ -26,8 +26,8 @@ pub(super) fn with_numbers(mut run: Run, large: bool) -> Run {
 
 #[test]
 fn the_number_benches_name_the_rows_the_design_lists_514() {
-    assert_eq!(number_ids("numbers").len(), 54);
-    assert_eq!(count_ids().len(), 18);
+    assert_eq!(number_ids("numbers").len(), 94);
+    assert_eq!(count_ids().len(), 58);
     assert!(count_ids()
         .iter()
         .all(|id| number_ids("numbers").contains(id)));
@@ -82,11 +82,18 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
         .iter()
         .map(|id| id.split('/').nth(1).unwrap().to_owned())
         .collect();
+    ops.sort_unstable();
     ops.dedup();
-    assert_eq!(ops, ["mul", "sqr", "divrem"]);
+    assert_eq!(ops, ["add", "divrem", "mul", "sqr"]);
     for op in ops {
         once(&format!("flat(c, \"numbers/{op}\");"));
-        once_mib(&format!("flat(c, \"numbers/{op}\");"));
+        // the sum is read at the short sizes alone, none of them 1 MiB
+        let in_mib = usize::from(op != "add");
+        assert_eq!(
+            mib.matches(&format!("flat(c, \"numbers/{op}\");")).count(),
+            in_mib,
+            "{op}"
+        );
     }
     // The bench of the 1 MiB rows holds those three groups and no other.
     assert_eq!(mib.matches("flat(c, \"").count(), 3);
@@ -94,25 +101,28 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
     // `numbers` reads the two sizes below 1 MiB at the tool's samples: it names no 1 MiB and
     // sets no sample count.
     once("const COUNTED: [usize; 2] = [4096, 65_536];");
+    assert_eq!(SHORT_SIZES, [32, 64, 128, 256, 512]);
+    once("const SHORT: [usize; 5] = [32, 64, 128, 256, 512];");
     assert!(!bench.contains("1 << 20") && !bench.contains("sample_size"));
     // The bench of its own reads 1 MiB alone, ten samples a row, set in each group.
     once_mib("const MIB: usize = 1 << 20;");
     once_mib(&format!("const MIB_SAMPLES: usize = {LARGE_SAMPLES};"));
     once_mib("    group.sample_size(MIB_SAMPLES);");
     once_mib("    let n = MIB;");
-    // The square reads the counts' sizes alone; the product and the quotient those and the
-    // medium ones.
-    once("    for n in COUNTED {\n");
+    // The sum reads the short sizes alone; the square those and the counts' sizes; the
+    // product and the quotient those and the medium ones.
+    once("    for n in SHORT {\n");
+    once("    for n in SHORT.into_iter().chain(COUNTED) {\n");
     assert_eq!(bench.matches("    for n in pair_sizes() {\n").count(), 2);
-    once("    let mut sizes = [&MEDIUM[..], &COUNTED[..]].concat();");
+    once("    let mut sizes = [&SHORT[..], &MEDIUM[..], &COUNTED[..]].concat();");
     once("const MEDIUM: [usize; 3] = [1024, 16_384, 262_144];");
-    // Each of the three groups names an `oracle` and an `engine` row, and so does `mod`.
+    // Each of the four groups names an `oracle` and an `engine` row, and so does `mod`.
     for side in ["oracle", "engine"] {
         assert_eq!(
             bench
                 .matches(&format!("BenchmarkId::new(\"{side}\", n)"))
                 .count(),
-            4,
+            5,
             "{side}"
         );
         assert_eq!(
@@ -130,7 +140,7 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
 /// hands one allocation as both, or copies an operand inside the timing changes what the row
 /// measures, and fails here.
 const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
-    for n in COUNTED {
+    for n in SHORT.into_iter().chain(COUNTED) {
         let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
             bench.iter(|| black_box(black_box(&a) * black_box(&b)));
@@ -178,6 +188,66 @@ fn the_square_row_times_two_buffers_of_one_value_514() {
     }
 }
 
+/// The `add` group of the bench, exactly as it stands: at each short size, each side's
+/// operands are the two seeds' values of that size, built outside the timing, and each timed
+/// closure adds `&a` and `&b`. An edit that times another operation, takes another seed or
+/// size, or copies an operand inside the timing changes what the row measures, and fails here.
+const SUM_GROUP: &str = r#"    let mut group = flat(c, "numbers/add");
+    for n in SHORT {
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
+        group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            bench.iter(|| black_box(black_box(&a) + black_box(&b)));
+        });
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
+        group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            bench.iter(|| black_box(black_box(&a).add(black_box(&b))));
+        });
+    }
+    group.finish();
+"#;
+
+/// The sum row times a sum of two operands of the size it names: [`SUM_GROUP`] is the `add`
+/// group of `numbers`, from its opening line to its `group.finish();`, its function is one the
+/// bench registers, and the tool lists its rows at each short size for both sides.
+#[test]
+fn the_sum_row_times_a_sum_of_two_operands_of_its_size_514() {
+    let bench = include_str!("../../../benches/numbers.rs");
+    let open = "    let mut group = flat(c, \"numbers/add\");\n";
+    assert_eq!(bench.matches(open).count(), 1);
+    let start = bench.find(open).unwrap();
+    let close = "    group.finish();\n";
+    let end = start + bench[start..].find(close).unwrap() + close.len();
+    assert_eq!(&bench[start..end], SUM_GROUP);
+    // The group is the body of `sums`, and `sums` is registered with the bench's other groups.
+    assert!(bench[..start].ends_with("fn sums(c: &mut Criterion) {\n"));
+    assert_eq!(
+        bench.matches("criterion_group!(").count(),
+        1,
+        "one registration"
+    );
+    let registered = bench
+        .split("criterion_group!(")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .unwrap();
+    assert_eq!(
+        registered.split(", ").collect::<Vec<_>>(),
+        ["benches", "small", "spend_loop", "sums", "pairs"]
+    );
+    // Its rows, by size, for both sides: the short sizes, and no other.
+    let mut got: Vec<String> = number_ids("numbers")
+        .into_iter()
+        .filter(|id| id.starts_with("numbers/add/"))
+        .collect();
+    let mut want: Vec<String> = SHORT_SIZES
+        .iter()
+        .flat_map(|n| ["oracle", "engine"].map(|side| format!("numbers/add/{side}/{n}")))
+        .collect();
+    want.sort_unstable();
+    got.sort_unstable();
+    assert_eq!(got, want);
+}
+
 /// `run` less the rows `numbers` gained after its opening rows: an entry recorded before them.
 pub(super) fn before_count(mut run: Run) -> Run {
     let later = count_ids();
@@ -189,7 +259,7 @@ pub(super) fn before_count(mut run: Run) -> Run {
 fn an_entry_recorded_before_the_rows_of_the_counts_holds_none_of_them_514() {
     let whole = with_numbers(fixture(), true);
     let before = before_count(whole.clone());
-    assert_eq!(before.benchmarks.len() + 18, whole.benchmarks.len());
+    assert_eq!(before.benchmarks.len() + 58, whole.benchmarks.len());
     // Such an entry is a sound run, named in the summary; a fresh run of this tree is not.
     validate_run(&before).unwrap();
     assert!(before_count_rows(&before) && !before_count_rows(&whole));

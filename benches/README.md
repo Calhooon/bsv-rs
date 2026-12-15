@@ -835,9 +835,10 @@ decided there, A against B by the counts of `speed-stage1.yml`.
 |---|---|
 | `numbers/small/{add,mul,div,numequal}/{4,8,9,16}` | `ScriptNum::from_bytes` of both operands, the `BigNumber` operation, `ScriptNum::to_bytes` of the result; operands of 4, 8, 9 and 16 bytes |
 | `numbers/spend_loop/{OP_ADD,OP_MUL,OP_DIV}/{8,9}` | One `Spend::validate` in the default mode at version 2 of `<a> <b>`, then `OP_2DUP <op> OP_DROP` 1,000 times, then `OP_2DROP OP_1`; the `Spend` is built outside the timing. Three opcodes by choice: `OP_SUB` and `OP_MOD` share `OP_ADD`'s and `OP_DIV`'s path |
-| `numbers/mul/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | `a * b`, `n` by `n` bytes; the rows at 1048576 are the target `numbers_mib`'s |
-| `numbers/sqr/{oracle,engine}/{4096,65536,1048576}` | `a * a`, `n` bytes, the two operands equal and held apart, as `OP_DUP OP_MUL` leaves them (`BigNumber::mul`); the rows at 1048576 are the target `numbers_mib`'s |
-| `numbers/divrem/{oracle,engine}/{1024,4096,16384,65536,262144,1048576}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone; the rows at 1048576 are the target `numbers_mib`'s |
+| `numbers/add/{oracle,engine}/{32,64,128,256,512}` | `a + b`, `n` by `n` bytes (`BigNumber::add`) |
+| `numbers/mul/{oracle,engine}/{32,64,128,256,512,1024,4096,16384,65536,262144,1048576}` | `a * b`, `n` by `n` bytes; the rows at 1048576 are the target `numbers_mib`'s |
+| `numbers/sqr/{oracle,engine}/{32,64,128,256,512,4096,65536,1048576}` | `a * a`, `n` bytes, the two operands equal and held apart, as `OP_DUP OP_MUL` leaves them (`BigNumber::mul`); the rows at 1048576 are the target `numbers_mib`'s |
+| `numbers/divrem/{oracle,engine}/{32,64,128,256,512,1024,4096,16384,65536,262144,1048576}` | The quotient of `2n` by `n` bytes (`BigNumber::div`); `divrem` names the division, the row times the quotient alone; the rows at 1048576 are the target `numbers_mib`'s |
 | `numbers/mod/{oracle,engine}/16384` | The truncated remainder of `2n` by `n` bytes (`BigNumber::mod_floor`, the `OP_MOD` rule) |
 | `numbers_large/mul/{oracle,engine}/{1048576,4194304,16777216}` | `a * b` at 1, 4 and 16 MiB |
 | `numbers_large/divrem/{oracle,engine}/{1048576,4194304,8388608}` | The quotient of `2n` by `n` bytes, `n` of 1, 4 and 8 MiB |
@@ -873,8 +874,8 @@ says, on a whole run and on a change to `BigNumber`'s files. A `sqr` row's two o
 values in two buffers, so an engine that takes its square for equal operands
 is read on it and one that does not is read on a product.
 
-The rows of 1 KiB and more sample flat (one or more iterations a sample, each
-timed alone). The `numbers` rows keep the tool's settings. The
+The rows of `add`, `mul`, `sqr`, `divrem` and `mod` sample flat (one or more
+iterations a sample, each timed alone). The `numbers` rows keep the tool's settings. The
 `numbers_mib` rows take ten samples of one or two iterations each, and the
 `numbers_large` rows ten samples of one iteration each, set in the benches'
 groups (a group's setting takes precedence over the command line's); the tool
@@ -887,12 +888,21 @@ comparison with such an entry compares the rows both runs measured.
 A run holds every row of a number bench or none: a run with some of them is
 refused, and a fresh run of this tree that reports none of a bench it did not
 skip is a setup error. An entry recorded before the benches holds none of
-their rows and names them `NOT IN THE RUN` (the entries above). The eighteen
-rows `numbers` gained after its opening rows (`mul`, `sqr` and `divrem` at
-4096, 65536 and 1048576) are held the same way: a run holds all of them or
-none, a fresh run of this tree all, and an entry recorded before them is read
-with one more line,
-`NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576}: recorded before the rows, neither a pass nor a regression`.
+their rows and names them `NOT IN THE RUN` (the entries above). The
+fifty-eight rows `numbers` gained after its opening rows (`mul`, `sqr` and
+`divrem` at 4096, 65536 and 1048576, and `add`, `mul`, `sqr` and `divrem` at
+32, 64, 128, 256 and 512) are held the same way, as one set: a run holds all
+of them or none, a fresh run of this tree all, and an entry recorded before
+them is read with one more line,
+`NOT IN THE RUN numbers/{mul,sqr,divrem}/{oracle,engine}/{4096,65536,1048576} and numbers/{add,mul,sqr,divrem}/{oracle,engine}/{32,64,128,256,512}: recorded before the rows, neither a pass nor a regression`.
+
+The rows at 32 to 512 bytes read the sizes between the small rows' 16 bytes
+and the pairs' opening 1 KiB, the sizes most numbers a wallet or a script
+meets: a sum, a product, a square and a quotient of `2n` by `n` bytes, each
+through `num-bigint` and through `BigNumber`, with the operands of every
+other pair. A number engine's fixed costs (its reservations, its copies of
+the operands, its normalisation of the result) weigh most there, and no row
+read them before.
 
 A feature's A/B on one tree. `--measure --extra-features <name>` builds the
 benches with that feature beside `wallet` and records it in `run.json`'s
