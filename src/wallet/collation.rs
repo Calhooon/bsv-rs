@@ -106,13 +106,13 @@ const fn weight(line: &[u8], at: usize) -> (u8, usize) {
 )]
 const fn elements(line: &[u8], mut at: usize) -> Row {
     let mut row = [(0, 0, 0); 3];
-    let mut n = 0;
+    let mut count = 0;
     while at < line.len() {
         assert!(
             line[at] == b' ',
             "collation elements are not space-separated"
         );
-        assert!(n < 3, "a collation line has more than three elements");
+        assert!(count < 3, "a collation line has more than three elements");
         let (p, i) = weight(line, at + 1);
         assert!(
             i < line.len() && line[i] == b'.',
@@ -124,11 +124,11 @@ const fn elements(line: &[u8], mut at: usize) -> Row {
             "a collation element lacks its dots"
         );
         let (t, i) = weight(line, i + 1);
-        row[n] = (p, s, t);
-        n += 1;
+        row[count] = (p, s, t);
+        count += 1;
         at = i;
     }
-    assert!(n > 0, "a collation line has no element");
+    assert!(count > 0, "a collation line has no element");
     row
 }
 
