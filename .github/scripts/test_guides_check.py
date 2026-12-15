@@ -4,7 +4,8 @@ line count (#1329).
 Each check is held red on a fault planted in a guide: a `Lines` column, a count of lines in a
 cell, a missing file and a missing name on a guide's text read against the real tree (and on
 each page read as a guide, the glossary among them), and every
-rule on a small tree of its own, the rules form's (#1330) among them. The tree as it stands is
+rule on a small tree of its own, the rules form's (#1330) among them, a guide below the root
+that is not in that form refused. The tree as it stands is
 held green, and the script is held to write nothing.
 """
 
@@ -21,8 +22,8 @@ import guides_check as guides
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parent / "guides_check.py"
-# A guide's text in the older form, read as the primitives module's guide against the real tree
-# (its `mod.rs` is that folder's), so a cut of the real guide moves no plant.
+# A table, read by the checks every guide and page takes as the primitives module's guide against
+# the real tree (its `mod.rs` is that folder's), so a cut of the real guide moves no plant.
 PRIMITIVES = Path("src/primitives/CLAUDE.md")
 ROW = "| `mod.rs` | Module declarations and re-exports |"
 HEADER = "| File | Purpose |\n|------|---------|\n"
@@ -134,6 +135,11 @@ RULES_GUIDE = ("# Rules\n\n## Keys\n\n"
                "Reference: the reference's `Keys.ts`, read at its pin.\n")
 
 
+# The refusal of `src/m/CLAUDE.md` when it is not in the rules form.
+FORM_FAULT = ("src/m/CLAUDE.md:1: a guide below the root opens with the line `# Rules` and holds "
+              "its rules alone")
+
+
 class ASmallTree(unittest.TestCase):
     """Each rule on a tree of its own, so a fault is the one planted."""
 
@@ -157,8 +163,15 @@ class ASmallTree(unittest.TestCase):
         shutil.rmtree(self.dir)
 
     def check(self, guide, elsewhere=None):
+        """The faults of the tree with `guide` as `src/m/CLAUDE.md`. A text that is not in the
+        rules form plants a check every guide and page takes: its one refusal for the form is
+        asserted here and left out of what is returned."""
         write(self.root, {"src/m/CLAUDE.md": guide})
-        return guides.run(self.root, elsewhere=elsewhere or {})
+        faults = guides.run(self.root, elsewhere=elsewhere or {})
+        if not guides.is_rules_form(Path("src/m/CLAUDE.md"), guide):
+            self.assertIn(FORM_FAULT, faults)
+            faults.remove(FORM_FAULT)
+        return faults
 
     def test_true_paths_and_names_are_green(self):
         guide = (
@@ -258,23 +271,13 @@ class ASmallTree(unittest.TestCase):
         faults = self.check(RULES_GUIDE, elsewhere={"NewThing": "go-sdk's"})
         self.assertEqual(faults, ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
 
-    def test_an_unused_entry_waits_while_a_guide_is_in_the_older_form(self):
-        """While one guide below the root keeps the older form, an entry named only by a guide
-        that took the rules form is not refused (#1330)."""
-        write(self.root, {"src/n/CLAUDE.md": "An older guide, no rule.\n"})
-        self.assertEqual(self.check(RULES_GUIDE, elsewhere={"NewThing": "go-sdk's"}), [])
-        # the root guide's form is no part of the count
-        (self.root / "src/n/CLAUDE.md").unlink()
-        write(self.root, {"CLAUDE.md": "# The root\n\nAny form.\n"})
+    def test_an_unused_entry_is_red_beside_a_guide_that_is_not_in_the_rules_form(self):
+        """An entry no guide names is refused whatever form another guide is in (#1330)."""
+        write(self.root, {"src/n/CLAUDE.md": "A guide, no rule.\n"})
         self.assertEqual(self.check(RULES_GUIDE, elsewhere={"NewThing": "go-sdk's"}),
-                         ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
-
-    def test_an_unused_entry_is_red_while_every_guide_keeps_the_older_form(self):
-        """With no guide in the rules form there is no cut to wait for: an entry no guide
-        names is refused (#1330)."""
-        write(self.root, {"src/n/CLAUDE.md": "An older guide, no rule.\n"})
-        self.assertEqual(self.check("An older guide, no rule.\n", elsewhere={"NewThing": "go-sdk's"}),
-                         ["guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
+                         ["src/n/CLAUDE.md:1: a guide below the root opens with the line `# Rules` "
+                          "and holds its rules alone",
+                          "guides_check.py: ELSEWHERE lists `NewThing`, which no guide names: remove it"])
 
     def test_a_guide_in_the_rules_form_is_green(self):
         self.assertEqual(self.check(RULES_GUIDE), [])
@@ -346,13 +349,30 @@ class ASmallTree(unittest.TestCase):
                                     and "the rules form holds rules alone" in f
                                     for f in faults), faults)
 
-    def test_a_guide_in_the_older_form_and_the_root_keep_the_older_checks(self):
-        """A guide that does not open with `# Rules`, and the root guide, are read as before."""
-        older = "| File | Purpose |\n|---|---|\n| `a.rs` | one, fixed in #843 |\nAny paragraph.\n"
-        self.assertEqual(self.check(older), [])
-        self.assertEqual(self.check(" " + RULES_GUIDE), [])
-        write(self.root, {"CLAUDE.md": "# Rules\n\n| a table |\n"})
-        self.assertEqual(self.check(RULES_GUIDE), [])
+    def test_a_guide_below_the_root_not_in_the_rules_form_is_red(self):
+        """Every guide below the root opens with `# Rules`, at any depth, whatever it holds;
+        the root guide and a page are read by the checks every guide takes alone (#1330)."""
+        refusal = "a guide below the root opens with the line `# Rules` and holds its rules alone"
+        for path in ("src/m/CLAUDE.md", "src/m/sub/CLAUDE.md", "tests/CLAUDE.md"):
+            for text in ("A guide, no rule.\n", " " + RULES_GUIDE, "\n" + RULES_GUIDE,
+                         "# rules\n" + RULES_GUIDE.split("\n", 1)[1],
+                         "## Rules\n" + RULES_GUIDE.split("\n", 1)[1],
+                         "# Notes\n\n" + RULES_GUIDE,
+                         "# Rules of the module\n" + RULES_GUIDE.split("\n", 1)[1], ""):
+                with self.subTest(path=path, text=text[:12]):
+                    clean = {g: RULES_GUIDE for g in ("src/m/CLAUDE.md", "src/m/sub/CLAUDE.md",
+                                                      "tests/CLAUDE.md")}
+                    write(self.root, {**clean, path: text})
+                    self.assertEqual(guides.run(self.root, elsewhere={}),
+                                     [f"{path}:1: {refusal}"])
+        write(self.root, {"src/m/CLAUDE.md": RULES_GUIDE, "tests/CLAUDE.md": RULES_GUIDE,
+                          "src/m/sub/CLAUDE.md": RULES_GUIDE,
+                          "CLAUDE.md": "# The root\n\n| a table, fixed in #843 |\n",
+                          "docs/LAYOUT.md": "| `a.rs` | a table |\n"})
+        self.assertEqual(guides.run(self.root, elsewhere={}), [])
+        # a trailing space after the heading is the form (the removed Rust test held its twin)
+        write(self.root, {"src/m/CLAUDE.md": "# Rules  \n" + RULES_GUIDE.split("\n", 1)[1]})
+        self.assertEqual(guides.run(self.root, elsewhere={}), [])
 
     def test_the_older_checks_run_on_the_rules_form(self):
         guide = RULES_GUIDE.replace("`src/m/sub/b.rs`", "`src/m/sub/gone.rs`", 1)

@@ -8,11 +8,12 @@
 //!   divergences `docs/DIVERGENCES.md`, the pages that hold what the root guide carried,
 //!   `docs/LAYOUT.md`, `docs/CONTRACTS.md` and `docs/RULES.md`, and the glossary of the guides'
 //!   terms, `docs/GLOSSARY.md`) is within its ceiling in bytes: `ROOT_CEILING` for the root
-//!   guide, `RULES_CEILING` for a guide below the root in the rules form (its first line
-//!   `# Rules`, #1330; the script's ceiling of that form, held equal), `GUIDE_CEILING` for each
-//!   other, or the ceiling of its row in `LARGER` with the reason it is larger. A row's ceiling
-//!   stands at most `SLACK` above its file, and a row whose file is within `GUIDE_CEILING`
-//!   fails, so a row falls with its file; a row naming a guide in the rules form is not read;
+//!   guide, `RULES_CEILING` for every guide below the root (the one bound of the rules form,
+//!   #1330, the script's, held equal; the script refuses a guide below the root that is not in
+//!   that form), and for a page `PAGE_CEILING` or the ceiling of its row in `LARGER` with the
+//!   reason it is larger. A row's ceiling stands at most `SLACK` above its file, and a row whose
+//!   file is within `PAGE_CEILING` fails, so a row falls with its file; a row naming a guide
+//!   fails, since no row lifts a guide;
 //! - the pages `.github/scripts/guides_check.py` reads as guides (its `PAGES`) are this test's
 //!   `PAGES` less `docs/ARCHITECTURE.md`, so a page added to or dropped from one list and not
 //!   the other fails, naming it (#1330);
@@ -64,45 +65,29 @@ const LIB: &str = "src/lib.rs";
 const MODULE_GRAPH: &str = "tests/arch_module_graph_1331.rs";
 const READING_ORDER: &str = "## Reading order";
 
-/// The ceiling of every guide and of each document of `PAGES`, in bytes, but a row of
-/// `LARGER`.
-const GUIDE_CEILING: usize = 80 * 1024;
+/// The ceiling of each document of `PAGES`, in bytes, but a row of `LARGER`.
+const PAGE_CEILING: usize = 80 * 1024;
 
 /// The ceiling of the root guide, in bytes: what every task needs (#1330).
 const ROOT_CEILING: usize = 16 * 1024;
 
-/// The first line of a guide below the root in the rules form (#1330).
-const RULES_HEADING: &str = "# Rules";
-
-/// The ceiling of a guide in the rules form, in bytes: the script's `RULES_CEILING`, held
-/// equal by `the_rules_forms_ceiling_is_the_scripts_1330`.
+/// The ceiling of every guide below the root, in bytes, the one bound of the rules form
+/// (#1330): the script's `RULES_CEILING`, held equal by
+/// `the_rules_forms_ceiling_is_the_scripts_1330`.
 const RULES_CEILING: usize = 6 * 1024;
 
 /// How far a row's ceiling may stand above its file, in bytes: a file that shrinks lowers
 /// its row.
 const SLACK: usize = 32 * 1024;
 
-/// The documents larger than `GUIDE_CEILING`, each `(path, ceiling in bytes, reason)`. A
-/// commit that takes one past its ceiling raises the ceiling beside the text it adds.
-const LARGER: &[(&str, usize, &str)] = &[
-    (
-        DIVERGENCES,
-        412_099 + 8_192,
-        "the list of every stated cross-SDK divergence, one row a matter",
-    ),
-    (
-        "src/transaction/CLAUDE.md",
-        176 * 1024,
-        "the transaction module's guide covers the transaction, BEEF, the merkle path and \
-         their readers and writers, the largest module of the crate",
-    ),
-    (
-        "tests/CLAUDE.md",
-        104_646 + 4_096,
-        "the integration tests' guide carries the vector tables and the notes a binary's row \
-         does not hold, beside the rows of `tests/rows/` and `tests/script_rows/`",
-    ),
-];
+/// The pages larger than `PAGE_CEILING`, each `(path, ceiling in bytes, reason)`. A commit
+/// that takes one past its ceiling raises the ceiling beside the text it adds. A guide has no
+/// row: it is held to `RULES_CEILING` or `ROOT_CEILING` alone.
+const LARGER: &[(&str, usize, &str)] = &[(
+    DIVERGENCES,
+    412_099 + 8_192,
+    "the list of every stated cross-SDK divergence, one row a matter",
+)];
 
 /// The top-level modules of `src/lib.rs` with no guide of their own, each `(module, reason)`.
 const NO_GUIDE: &[(&str, &str)] = &[
@@ -239,21 +224,15 @@ fn walked_files(base: &Path) -> Vec<String> {
     out
 }
 
-/// Whether `text`, the text of the guide at `path`, is in the rules form: a guide below the
-/// root whose first line is `# Rules` (#1330), the script's `is_rules_form`.
-fn is_rules_form(path: &str, text: &str) -> bool {
-    path != ROOT_GUIDE
-        && path.rsplit('/').next() == Some(GUIDE)
-        && text.split('\n').next().map(str::trim_end) == Some(RULES_HEADING)
+/// Whether `path` is a guide (a `CLAUDE.md`), the root guide among them.
+fn is_guide(path: &str) -> bool {
+    path.rsplit('/').next() == Some(GUIDE)
 }
 
-/// The faults of the documents' sizes: `sizes` each `(path, bytes)`, `rules_form` the guides
-/// in the rules form (held to `RULES_CEILING`, their rows of `larger` not read).
-fn ceiling_faults(
-    sizes: &[(String, usize)],
-    rules_form: &BTreeSet<String>,
-    larger: &[(&str, usize, &str)],
-) -> Vec<String> {
+/// The faults of the documents' sizes, `sizes` each `(path, bytes)`: the root guide held to
+/// `ROOT_CEILING`, every other guide to `RULES_CEILING`, a page to `PAGE_CEILING` or its row
+/// of `larger`; a row naming a guide fails.
+fn ceiling_faults(sizes: &[(String, usize)], larger: &[(&str, usize, &str)]) -> Vec<String> {
     let mut faults = Vec::new();
     let held: BTreeMap<&str, usize> = sizes.iter().map(|(p, n)| (p.as_str(), *n)).collect();
     for (path, size) in sizes {
@@ -263,11 +242,11 @@ fn ceiling_faults(
                 ROOT_CEILING,
                 "the root guide holds what every task needs; the rest goes to its page",
             )
-        } else if rules_form.contains(path) {
+        } else if is_guide(path) {
             (RULES_CEILING, "a rule a test can hold is that test")
         } else {
             (
-                row.map_or(GUIDE_CEILING, |(_, c, _)| *c),
+                row.map_or(PAGE_CEILING, |(_, c, _)| *c),
                 "move what is history to the changelog, or raise its row of LARGER beside the \
                  text that needs it",
             )
@@ -282,16 +261,19 @@ fn ceiling_faults(
         if reason.trim().is_empty() {
             faults.push(format!("LARGER's row for {path} carries no reason"));
         }
-        if rules_form.contains(*path) {
+        if is_guide(path) {
+            faults.push(format!(
+                "LARGER's row for {path} names a guide, which no row lifts: remove it"
+            ));
             continue;
         }
         match held.get(path) {
             None => faults.push(format!(
-                "LARGER's row for {path} names no guide and no document of PAGES: remove it"
+                "LARGER's row for {path} names no document of PAGES: remove it"
             )),
-            Some(size) if *size <= GUIDE_CEILING => faults.push(format!(
-                "LARGER's row for {path}: {size} bytes, within the ceiling of every guide \
-                 ({GUIDE_CEILING}): remove the row"
+            Some(size) if *size <= PAGE_CEILING => faults.push(format!(
+                "LARGER's row for {path}: {size} bytes, within the ceiling of every page \
+                 ({PAGE_CEILING}): remove the row"
             )),
             Some(size) if *ceiling > size + SLACK => faults.push(format!(
                 "LARGER's row for {path}: a ceiling of {ceiling} stands more than {SLACK} \
@@ -545,18 +527,14 @@ fn report(faults: Vec<String>) {
 fn every_guide_is_within_its_ceiling_1331() {
     let mut documents = guides();
     documents.extend(PAGES.map(str::to_string));
-    let mut rules_form = BTreeSet::new();
     let sizes: Vec<(String, usize)> = documents
         .into_iter()
         .map(|path| {
-            let text = read(&path);
-            if is_rules_form(&path, &text) {
-                rules_form.insert(path.clone());
-            }
-            (path, text.len())
+            let size = read(&path).len();
+            (path, size)
         })
         .collect();
-    report(ceiling_faults(&sizes, &rules_form, LARGER));
+    report(ceiling_faults(&sizes, LARGER));
 }
 
 /// The pages that hold text the root guide carried under `## Layout` and `## The contracts`:
@@ -679,67 +657,57 @@ fn sizes(rows: &[(&str, usize)]) -> Vec<(String, usize)> {
     rows.iter().map(|(p, n)| ((*p).to_string(), *n)).collect()
 }
 
-fn none() -> BTreeSet<String> {
-    BTreeSet::new()
-}
-
 #[test]
-fn a_guide_in_the_rules_form_past_its_ceiling_fails_and_its_row_is_not_read_1330() {
-    let cut = names(&["src/a/CLAUDE.md"]);
-    assert_eq!(
-        ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING)]), &cut, &[]),
-        [] as [std::string::String; 0]
-    );
-    let over = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", RULES_CEILING + 1)]), &cut, &[]);
-    assert_eq!(over.len(), 1, "{over:?}");
-    assert!(
-        over[0].contains("over its ceiling of 6144: a rule a test can hold is that test"),
-        "{over:?}"
-    );
-    // a row of LARGER does not lift a guide in the rules form, and is not refused for its size
-    let row = [("src/a/CLAUDE.md", 200_000, "a reason")];
-    let lifted = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 7_000)]), &cut, &row);
-    assert_eq!(lifted.len(), 1, "{lifted:?}");
-    assert!(lifted[0].contains("over its ceiling of 6144"), "{lifted:?}");
-    assert_eq!(
-        ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &cut, &row),
-        [] as [std::string::String; 0]
-    );
-    // the same row of a guide in the older form is still read
-    let older = ceiling_faults(&sizes(&[("src/a/CLAUDE.md", 3_000)]), &none(), &row);
-    assert!(older[0].contains("remove the row"), "{older:?}");
+fn a_guide_below_the_root_past_the_one_bound_fails_and_no_row_lifts_it_1330() {
+    for guide in ["src/a/CLAUDE.md", "src/a/b/CLAUDE.md", "tests/CLAUDE.md"] {
+        assert_eq!(
+            ceiling_faults(&sizes(&[(guide, RULES_CEILING)]), &[]),
+            [] as [std::string::String; 0]
+        );
+        let over = ceiling_faults(&sizes(&[(guide, RULES_CEILING + 1)]), &[]);
+        assert_eq!(
+            over,
+            [format!(
+                "{guide}: 6145 bytes, over its ceiling of 6144: a rule a test can hold is that test"
+            )]
+        );
+        // a row of LARGER lifts no guide, and is itself refused
+        let row = [(guide, 200_000, "a reason")];
+        let lifted = ceiling_faults(&sizes(&[(guide, 7_000)]), &row);
+        assert_eq!(lifted.len(), 2, "{lifted:?}");
+        assert!(lifted[0].contains("over its ceiling of 6144"), "{lifted:?}");
+        assert_eq!(
+            lifted[1],
+            format!("LARGER's row for {guide} names a guide, which no row lifts: remove it")
+        );
+        let small = ceiling_faults(&sizes(&[(guide, 3_000)]), &row);
+        assert_eq!(small.len(), 1, "{small:?}");
+        assert!(small[0].contains("names a guide"), "{small:?}");
+    }
 }
 
 #[test]
 fn the_root_guide_past_its_ceiling_fails_1330() {
     let root = |n| sizes(&[(ROOT_GUIDE, n)]);
     assert_eq!(
-        ceiling_faults(&root(ROOT_CEILING), &none(), &[]),
+        ceiling_faults(&root(ROOT_CEILING), &[]),
         [] as [std::string::String; 0]
     );
-    let over = ceiling_faults(&root(ROOT_CEILING + 1), &none(), &[]);
+    let over = ceiling_faults(&root(ROOT_CEILING + 1), &[]);
     assert_eq!(over.len(), 1, "{over:?}");
     assert!(
         over[0].starts_with("CLAUDE.md: 16385 bytes, over its ceiling of 16384"),
         "{over:?}"
     );
-    // the root guide is never in the rules form, nor lifted by a row
+    // the root guide is not lifted by a row, and the row is refused
     let row = [(ROOT_GUIDE, 100_000, "a reason")];
-    let lifted = ceiling_faults(&root(ROOT_CEILING + 1), &none(), &row);
+    let lifted = ceiling_faults(&root(ROOT_CEILING + 1), &row);
+    assert_eq!(lifted.len(), 2, "{lifted:?}");
     assert!(
         lifted[0].contains("over its ceiling of 16384"),
         "{lifted:?}"
     );
-}
-
-#[test]
-fn the_rules_form_is_read_from_a_guides_first_line_1330() {
-    assert!(is_rules_form("src/a/CLAUDE.md", "# Rules\n\n1. A rule.\n"));
-    assert!(is_rules_form("src/a/CLAUDE.md", "# Rules  \n"));
-    assert!(!is_rules_form(ROOT_GUIDE, "# Rules\n"));
-    assert!(!is_rules_form("docs/RULES.md", "# Rules\n"));
-    assert!(!is_rules_form("src/a/CLAUDE.md", "# A guide\n\n# Rules\n"));
-    assert!(!is_rules_form("src/a/CLAUDE.md", " # Rules\n"));
+    assert!(lifted[1].contains("names a guide"), "{lifted:?}");
 }
 
 /// The value of the script's `RULES_CEILING = <a> * <b> ...` line, or `None`.
@@ -767,47 +735,40 @@ fn the_rules_forms_ceiling_is_the_scripts_1330() {
 }
 
 #[test]
-fn a_guide_past_its_ceiling_fails_naming_it_1331() {
-    let faults = ceiling_faults(
-        &sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING + 1)]),
-        &none(),
-        &[],
-    );
+fn a_page_past_its_ceiling_fails_naming_it_1331() {
+    let faults = ceiling_faults(&sizes(&[("docs/A.md", PAGE_CEILING + 1)]), &[]);
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].starts_with("src/a/CLAUDE.md: "), "{faults:?}");
+    assert!(faults[0].starts_with("docs/A.md: "), "{faults:?}");
     assert_eq!(
-        ceiling_faults(&sizes(&[("src/a/CLAUDE.md", GUIDE_CEILING)]), &none(), &[]),
+        ceiling_faults(&sizes(&[("docs/A.md", PAGE_CEILING)]), &[]),
         [] as [std::string::String; 0]
     );
-    let row = [("big/CLAUDE.md", 100_000, "a reason")];
+    let row = [("docs/BIG.md", 100_000, "a reason")];
     assert_eq!(
-        ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_000)]), &none(), &row),
+        ceiling_faults(&sizes(&[("docs/BIG.md", 100_000)]), &row),
         [] as [std::string::String; 0]
     );
-    let over = ceiling_faults(&sizes(&[("big/CLAUDE.md", 100_001)]), &none(), &row);
+    let over = ceiling_faults(&sizes(&[("docs/BIG.md", 100_001)]), &row);
     assert!(over[0].contains("over its ceiling of 100000"), "{over:?}");
 }
 
 #[test]
 fn a_stale_or_loose_row_of_larger_fails_1331() {
-    let gone = ceiling_faults(&[], &none(), &[("gone/CLAUDE.md", 100_000, "a reason")]);
-    assert!(gone[0].contains("names no guide"), "{gone:?}");
+    let gone = ceiling_faults(&[], &[("docs/GONE.md", 100_000, "a reason")]);
+    assert!(gone[0].contains("names no document"), "{gone:?}");
     let small = ceiling_faults(
-        &sizes(&[("s/CLAUDE.md", 1_000)]),
-        &none(),
-        &[("s/CLAUDE.md", 100_000, "a reason")],
+        &sizes(&[("docs/S.md", 1_000)]),
+        &[("docs/S.md", 100_000, "a reason")],
     );
     assert!(small[0].contains("remove the row"), "{small:?}");
     let loose = ceiling_faults(
-        &sizes(&[("l/CLAUDE.md", 90_000)]),
-        &none(),
-        &[("l/CLAUDE.md", 90_000 + SLACK + 1, "a reason")],
+        &sizes(&[("docs/L.md", 90_000)]),
+        &[("docs/L.md", 90_000 + SLACK + 1, "a reason")],
     );
     assert!(loose[0].contains("lower it"), "{loose:?}");
     let bare = ceiling_faults(
-        &sizes(&[("b/CLAUDE.md", 90_000)]),
-        &none(),
-        &[("b/CLAUDE.md", 90_000, " ")],
+        &sizes(&[("docs/B.md", 90_000)]),
+        &[("docs/B.md", 90_000, " ")],
     );
     assert!(bare[0].contains("no reason"), "{bare:?}");
 }

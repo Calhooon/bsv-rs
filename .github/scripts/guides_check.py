@@ -35,8 +35,8 @@ this script checks them:
    guide stated would move with every change to the file it names. A figure in a guide's
    prose is outside this check.
 
-4. The rules form (#1330). A guide below the root that opens with the line `# Rules` is its
-   rules alone: beside blank lines it holds `## ` headings that group the rules, numbered
+4. The rules form (#1330). Every guide below the root opens with the line `# Rules` and is
+   its rules alone: beside blank lines it holds `## ` headings that group the rules, numbered
    rules (`1. ...`, with their indented continuation lines) and at most one line opening
    `Reference:` that names the reference files that decide. A table line, a fenced block, an
    issue or pull request number (`#` and digits, `bsv-rs#`, the word `PR`), a count of lines
@@ -44,13 +44,11 @@ this script checks them:
    holds a test (`TEST_FILE`: a test under `tests/`, a `src/**/*_tests.rs` file, a
    `.github/scripts/test_*.py` script, a test under `tools/*/tests/`, a fuzz target), or says
    `no test:` and why. The guide is at most `RULES_CEILING` bytes. The checks above run on it
-   as on any guide. A guide in the older form keeps those checks alone until every guide
-   below the root has taken the rules form.
+   as on any guide. A guide below the root whose first line is not `# Rules` is refused,
+   naming it; the root guide and the pages are read by the checks above alone.
 
 `ELSEWHERE` is held too: an entry no guide names any more is a fault, so the list only holds
-what a guide still says. While a guide in the rules form and a guide in the older form both
-stand, no entry is refused for being unnamed: a cut guide may drop the only span an entry was
-kept for, and the cut that drops it shares no file with the script.
+what a guide still says.
 
 The script writes nothing: it prints every fault it finds and exits 1 if there is one
 (`--check`, the form CI runs, reads the same). `test_guides_check.py` holds each check red on
@@ -439,9 +437,12 @@ def rules_form_faults(tree, guide, text):
     return faults
 
 
-def old_form_guides(tree):
-    """The guides below the root still in the older form."""
-    return [g for g in tree.guides() if g.name == GUIDE and g.as_posix() != GUIDE
+def form_faults(tree):
+    """A fault for each guide below the root that is not in the rules form, as
+    `path:1: message`."""
+    return [f"{g.as_posix()}:1: a guide below the root opens with the line `{RULES_HEADING}` and "
+            f"holds its rules alone"
+            for g in tree.guides() if g.name == GUIDE and g.as_posix() != GUIDE
             and not is_rules_form(g, (tree.root / g).read_text())]
 
 
@@ -454,9 +455,7 @@ def run(root, elsewhere=None):
     for guide in tree.guides():
         found = check_guide(tree, guide, used, elsewhere)
         faults.extend(f"{guide.as_posix()}:{number}: {message}" for number, message in found)
-    if old_form_guides(tree) and any(is_rules_form(g, (tree.root / g).read_text())
-                                     for g in tree.guides()):
-        return faults
+    faults.extend(form_faults(tree))
     for span in sorted(set(elsewhere) - used):
         faults.append(f"guides_check.py: ELSEWHERE lists `{span}`, which no guide names: remove it")
     return faults
