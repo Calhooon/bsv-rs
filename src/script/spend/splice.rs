@@ -2,6 +2,7 @@
 //! `OP_BIN2NUM`, and the Chronicle opcodes at `0xb3`-`0xb7` (`OP_SUBSTR`,
 //! `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM`) with their operand
 //! reads.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
 use crate::script::flags::STACK_ELEMENT_OVERHEAD;
@@ -13,6 +14,9 @@ use super::num::number_text;
 use super::num::{Num, Number};
 use super::reference_read;
 use super::Spend;
+
+/// `OP_NUM2BIN`'s refusal of a size too small for the value.
+const NUM2BIN_TOO_SMALL: &str = "OP_NUM2BIN requires that the size expressed in the top stack item is large enough to hold the value expressed in the second-from-top stack item.";
 
 /// The longest splice operand the checked `int64` read takes: eight magnitude
 /// bytes and a sign byte (bitcoin-sv v1.2.3 `int_serialization.h:61-118`;
@@ -64,9 +68,14 @@ impl Spend {
 
         let pos_bn = self.read_number(&pos_bytes)?;
         let split_idx = self.split_position(&pos_bn, data.len())?;
+        // `split_position` admits no position past the data's size, so the
+        // split is there; a miss is its refusal.
+        let Some((left, right)) = data.split_at_checked(split_idx) else {
+            return Err(self.split_refusal());
+        };
         let in_hand = (data.len() + pos_bytes.len()) as u64;
-        let left = self.copy_element_holding(in_hand, &data[..split_idx])?;
-        let right = self.copy_element_holding(in_hand + split_idx as u64, &data[split_idx..])?;
+        let left = self.copy_element_holding(in_hand, left)?;
+        let right = self.copy_element_holding(in_hand + split_idx as u64, right)?;
         self.push_stack(left)?;
         self.push_stack(right)?;
         Ok(())
@@ -84,9 +93,7 @@ impl Spend {
         let minimal = self.minimally_encode_within(&rawnum)?;
 
         if minimal.len() > size {
-            return Err(self.error(
-                "OP_NUM2BIN requires that the size expressed in the top stack item is large enough to hold the value expressed in the second-from-top stack item.",
-            ));
+            return Err(self.error(NUM2BIN_TOO_SMALL));
         }
 
         // Under a word the growth is charged before the element is
@@ -103,7 +110,9 @@ impl Spend {
             self.push_stack(minimal)?;
         } else {
             let mut result = self.zeroed_element(minimal.len() as u64, size)?;
-            pad_into(&minimal, &mut result);
+            if !pad_into(&minimal, &mut result) {
+                return Err(self.error(NUM2BIN_TOO_SMALL));
+            }
             self.push_stack(result)?;
         }
         Ok(())
@@ -246,18 +255,25 @@ impl Spend {
         let size = i64::try_from(data.len()).unwrap_or(i64::MAX);
         // The range test, then the conversion it makes exact on every target:
         // one refusal for both.
+        let refusal = || {
+            self.error(&format!(
+                "OP_SUBSTR offset ({offset}) must be in range [0, {size}) and length ({len}) must be in range [0, {}]",
+                size - offset
+            ))
+        };
         let (false, Ok(o), Ok(l)) = (
             offset < 0 || offset >= size || len < 0 || len > size - offset,
             usize::try_from(offset),
             usize::try_from(len),
         ) else {
-            return Err(self.error(&format!(
-                "OP_SUBSTR offset ({offset}) must be in range [0, {size}) and length ({len}) must be in range [0, {}]",
-                size - offset
-            )));
+            return Err(refusal());
+        };
+        // Inside the data by the range test; a miss is the same refusal.
+        let Some(part) = o.checked_add(l).and_then(|end| data.get(o..end)) else {
+            return Err(refusal());
         };
         let in_hand = (data.len() + len_bytes.len() + off_bytes.len()) as u64;
-        let out = self.copy_element_holding(in_hand, &data[o..o + l])?;
+        let out = self.copy_element_holding(in_hand, part)?;
         self.push_stack(out)?;
         Ok(())
     }
@@ -274,17 +290,25 @@ impl Spend {
         let size: i64 = data.len().try_into().unwrap_or(i64::MAX);
         // The range test, then the conversion it makes exact on every target:
         // one refusal for both.
-        let (false, Ok(l)) = (len < 0 || len > size, usize::try_from(len)) else {
-            return Err(self.error(&format!(
+        let refusal = || {
+            self.error(&format!(
                 "{name} length ({len}) must be in range [0, {size}]"
-            )));
+            ))
+        };
+        let (false, Ok(l)) = (len < 0 || len > size, usize::try_from(len)) else {
+            return Err(refusal());
+        };
+        // Inside the data by the range test; a miss is the same refusal.
+        let taken = if opcode == OP_NOP5 {
+            data.get(..l)
+        } else {
+            data.get(data.len().saturating_sub(l)..)
+        };
+        let Some(taken) = taken else {
+            return Err(refusal());
         };
         let in_hand = (data.len() + len_bytes.len()) as u64;
-        let out = if opcode == OP_NOP5 {
-            self.copy_element_holding(in_hand, &data[..l])?
-        } else {
-            self.copy_element_holding(in_hand, &data[data.len() - l..])?
-        };
+        let out = self.copy_element_holding(in_hand, taken)?;
         self.push_stack(out)?;
         Ok(())
     }
@@ -468,18 +492,22 @@ impl Spend {
             pos < 0 || pos > i64::from(i32::MAX) || pos > size,
             usize::try_from(pos),
         ) else {
-            // The default mode's sentence is the reference head's, which names
-            // the bound (`ts-stack@57c5f130` `Spend.ts:1921-1931`, bsv-rs#1079;
-            // no element there passes 1 GiB, so the bound moves no verdict);
-            // under a word the sentence stays the one the node oracle's column
-            // records.
-            return Err(self.error(if self.flags.is_none() {
-                "OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
-            } else {
-                "OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
-            }));
+            return Err(self.split_refusal());
         };
         Ok(pos)
+    }
+
+    /// `OP_SPLIT`'s refusal of a position. The default mode's sentence is the
+    /// reference head's, which names the bound (`ts-stack@57c5f130`
+    /// `Spend.ts:1921-1931`, bsv-rs#1079; no element there passes 1 GiB, so
+    /// the bound moves no verdict); under a word the sentence stays the one
+    /// the node oracle's column records.
+    fn split_refusal(&self) -> ScriptEvaluationError {
+        self.error(if self.flags.is_none() {
+            "OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+        } else {
+            "OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+        })
     }
 
     /// The `OP_SUBSTR`, `OP_LEFT` and `OP_RIGHT` length and offset operands.
@@ -520,7 +548,9 @@ impl Spend {
         // Preserve the era-width/minimality ordering and their messages.
         let as_number = self.read_number(bytes)?;
         let decode_error = || self.error("Script number overflow: operand does not fit int64.");
-        if bytes.len() > SPLICE_OPERAND_MAX_BYTES || (bytes.len() == 9 && bytes[8] & 0x7f != 0) {
+        if bytes.len() > SPLICE_OPERAND_MAX_BYTES
+            || (bytes.len() == 9 && bytes.last().is_some_and(|last| last & 0x7f != 0))
+        {
             return Err(decode_error());
         }
         // The sign-magnitude value must fit i64, including i64::MIN, whose
@@ -546,20 +576,25 @@ fn encoded_len_of(x: &Num) -> u64 {
 
 /// `OP_NUM2BIN`'s result: `minimal` written into `result`, zero bytes of the
 /// size asked (allocated by the caller, fallibly), its sign bit moved to the
-/// last byte.
-fn pad_into(minimal: &[u8], result: &mut [u8]) {
-    let size = result.len();
-    let mut signbit = 0u8;
-
-    if let Some(&last) = minimal.last() {
-        signbit = last & 0x80;
-        result[..minimal.len()].copy_from_slice(minimal);
-        result[minimal.len() - 1] &= 0x7f;
+/// last byte; `false`, and `result` left as it was, when `result` is the
+/// shorter.
+fn pad_into(minimal: &[u8], result: &mut [u8]) -> bool {
+    // The caller judged the size no shorter than `minimal`, so `head` is
+    // there; `false` when it is not, the size's own refusal then.
+    let Some(head) = result.get_mut(..minimal.len()) else {
+        return false;
+    };
+    head.copy_from_slice(minimal);
+    if let Some(byte) = head.last_mut() {
+        *byte &= 0x7f;
     }
 
-    if signbit != 0 {
-        result[size - 1] |= 0x80;
+    if minimal.last().is_some_and(|last| last & 0x80 != 0) {
+        if let Some(byte) = result.last_mut() {
+            *byte |= 0x80;
+        }
     }
+    true
 }
 
 #[cfg(test)]

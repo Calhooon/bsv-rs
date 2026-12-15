@@ -36,6 +36,7 @@
 //! a string (`BigNumber.ts:926-933`), so an `OP_MUL` or `OP_2MUL` result past
 //! the figure is pushed there and here (and invalid at its next read); no
 //! other result can pass its operands' magnitude.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// V8's longest string, `String::kMaxLength` on a 64-bit host (Node's
 /// `buffer.constants.MAX_STRING_LENGTH`, v22.18.0).

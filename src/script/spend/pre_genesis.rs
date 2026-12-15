@@ -30,9 +30,12 @@
 //! evaluation gives keeps its words. The second evaluation charges no work:
 //! the rules it adds bound it (each script at most 10,000 bytes, at most 500
 //! opcodes, elements of at most 520 bytes).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::ScriptEvaluationError;
-use crate::script::op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_VERIF, OP_VERNOTIF};
+use crate::script::{
+    evaluation_error::ScriptEvaluationError,
+    op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_VERIF, OP_VERNOTIF},
+};
 
 use super::Spend;
 

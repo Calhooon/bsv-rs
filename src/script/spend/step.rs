@@ -3,6 +3,7 @@
 //! extraction in place into its stages, in the order they run (#1323): the stops, the
 //! switch to the locking script, the work charge, the fetch, the instruction's checks
 //! and its run, the byte position's commit, the step count.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::{
     is_minimal_push, is_opcode_disabled, opcode_to_name, ActiveHandle, ExecutionContext,
     ScriptEvaluationError, ScriptResource, Spend, MAX_SCRIPT_ELEMENT_SIZE, OP_ENDIF, OP_IF,
@@ -132,7 +133,9 @@ impl Spend {
         let mut next_bytes: Option<(usize, i64)> = None;
         let (current_opcode, data, is_truncated): (u8, Option<&[u8]>, bool) = match &handle {
             ActiveHandle::Chunks(chunks, truncated) => {
-                let operation = &chunks[self.program_counter];
+                let Some(operation) = chunks.get(self.program_counter) else {
+                    return Err(self.chunk_unreadable());
+                };
                 (
                     operation.op,
                     operation.data.as_deref(),
@@ -182,6 +185,19 @@ impl Spend {
             }
         }
         Ok(())
+    }
+
+    /// The `Chunks` program's refusal of a chunk index past its list.
+    /// `at_script_end` already confirmed a chunk remains (`program_counter <
+    /// chunks.len()`), so it is unreachable; it fails closed as an invalid
+    /// script, as the `Bytes` program's miss does, never a pass and never a
+    /// panic.
+    #[cold]
+    fn chunk_unreadable(&self) -> ScriptEvaluationError {
+        self.error(&format!(
+            "The script cannot be read at chunk {}.",
+            self.program_counter
+        ))
     }
 
     /// Runs one fetched instruction: the checks made whether it executes or

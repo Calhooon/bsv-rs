@@ -12,6 +12,7 @@
 //! is the one the single `match` gave for every byte; the test
 //! `every_byte_is_refused_as_undefined_exactly_when_it_names_no_opcode` holds
 //! that over all 256 bytes.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Spend;
 use crate::script::evaluation_error::ScriptEvaluationError;

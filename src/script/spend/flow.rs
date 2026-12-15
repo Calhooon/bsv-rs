@@ -1,12 +1,13 @@
 //! The flow opcodes: the NOPs and their discouragement, `OP_VER`, the
 //! conditionals (`OP_IF`, `OP_NOTIF`, `OP_VERIF`, `OP_VERNOTIF`, `OP_ELSE`,
 //! `OP_ENDIF`), `OP_VERIFY` and `OP_RETURN`; the disabled-opcode rule.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::ScriptEvaluationError;
-use crate::script::op::{
-    opcode_to_name, OP_2DIV, OP_2MUL, OP_NOP2, OP_NOP3, OP_NOTIF, OP_VERNOTIF,
+use crate::script::{
+    evaluation_error::ScriptEvaluationError,
+    op::{opcode_to_name, OP_2DIV, OP_2MUL, OP_NOP2, OP_NOP3, OP_NOTIF, OP_VERNOTIF},
+    script_num::ScriptNum,
 };
-use crate::script::script_num::ScriptNum;
 
 use super::Spend;
 

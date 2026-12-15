@@ -12,6 +12,7 @@
 //! `OP_RETURN` until #654). The sibling's Lean states the same rule
 //! (`lean/BsvScript/Ops/Crypto.lean` `scriptCodeOf`, `Sighash.lean`
 //! `findAndDelete`).
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::ExecutionContext;
 use crate::script::op::{OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4};

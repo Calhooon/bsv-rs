@@ -1,5 +1,6 @@
 //! Bitcoin Script interpreter for spend validation.
 //!
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 // ScriptEvaluationError carries execution state for diagnostics.
 #![allow(clippy::result_large_err)]
 //!
@@ -710,13 +711,13 @@ impl Spend {
         }
 
         // Top value must be truthy
-        if self.stack.is_empty() {
+        let Some(top) = self.stack.last() else {
             return Err(self.error(
                 "The top stack element must be truthy after script evaluation (stack is empty).",
             ));
-        }
+        };
 
-        if !ScriptNum::cast_to_bool(&self.stack[self.stack.len() - 1]) {
+        if !ScriptNum::cast_to_bool(top) {
             return Err(self.error("The top stack element must be truthy after script evaluation."));
         }
 

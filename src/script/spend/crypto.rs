@@ -2,9 +2,9 @@
 //! `OP_CHECKMULTISIG`; the signature and public key encoding rules, the
 //! scriptCode a signature commits to, and the sighash dispatch it is verified
 //! against.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::primitives::bsv::sighash::SIGHASH_FORKID;
-use crate::primitives::{hash160, ripemd160, sha1, sha256, sha256d};
+use crate::primitives::{bsv::sighash::SIGHASH_FORKID, hash160, ripemd160, sha1, sha256, sha256d};
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::op::{opcode_to_name, OP_CHECKMULTISIGVERIFY, OP_CHECKSIGVERIFY};
 use crate::script::Script;
@@ -29,33 +29,41 @@ pub(super) fn is_valid_signature_encoding(sig: &[u8]) -> bool {
         return false;
     }
 
+    // Nine bytes or more, so the frame's first four are there.
+    let &[sequence, length, r_tag, r_len, ..] = sig else {
+        return false;
+    };
+
     // Sequence tag
-    if sig[0] != 0x30 {
+    if sequence != 0x30 {
         return false;
     }
 
     // Length check
-    if sig[1] as usize != sig.len() - 3 {
+    if length as usize != sig.len() - 3 {
         return false;
     }
 
     // R value
-    if sig[2] != 0x02 {
+    if r_tag != 0x02 {
         return false;
     }
 
-    let r_len = sig[3] as usize;
+    let r_len = r_len as usize;
     if r_len == 0 || 5 + r_len >= sig.len() {
         return false;
     }
 
-    // S value
+    // S value: its tag and length, both inside `sig` since `5 + r_len` is.
     let s_offset = 4 + r_len;
-    if sig[s_offset] != 0x02 {
+    let Some(&[s_tag, s_len]) = sig.get(s_offset..s_offset + 2) else {
+        return false;
+    };
+    if s_tag != 0x02 {
         return false;
     }
 
-    let s_len = sig[s_offset + 1] as usize;
+    let s_len = s_len as usize;
     if s_len == 0 {
         return false;
     }
@@ -71,33 +79,32 @@ pub(super) fn is_valid_signature_encoding(sig: &[u8]) -> bool {
 /// The last four checks of [`is_valid_signature_encoding`]: R not negative, R
 /// not excessively padded, S not negative, S not excessively padded. Each
 /// refuses with the one answer `false`, so their order is no verdict. Called
-/// once the frame's lengths are judged, so every index is inside `sig`.
+/// once the frame's lengths are judged, so both integers are inside `sig`.
 /// Marked `#[inline]`, as the two ASM reader helpers are, so the crate's code
 /// units are split as before the stretch was lifted out.
 #[inline]
 fn der_integers_are_minimal(sig: &[u8], r_len: usize, s_offset: usize, s_len: usize) -> bool {
-    // Check R not negative
-    if (sig[4] & 0x80) != 0 {
-        return false;
-    }
-
-    // Check R not excessively padded
-    if r_len > 1 && sig[4] == 0x00 && (sig[5] & 0x80) == 0 {
-        return false;
-    }
-
-    // Check S not negative
     let s_value_offset = s_offset + 2;
-    if (sig[s_value_offset] & 0x80) != 0 {
+    let (Some(r), Some(s)) = (
+        sig.get(4..4 + r_len),
+        sig.get(s_value_offset..s_value_offset + s_len),
+    ) else {
         return false;
-    }
+    };
+    der_integer_is_minimal(r) && der_integer_is_minimal(s)
+}
 
-    // Check S not excessively padded
-    if s_len > 1 && sig[s_value_offset] == 0x00 && (sig[s_value_offset + 1] & 0x80) == 0 {
-        return false;
+/// One integer of a DER signature, its bytes alone: not empty, not negative,
+/// and not excessively padded (a leading zero byte only before a byte whose
+/// high bit is set).
+#[inline]
+fn der_integer_is_minimal(integer: &[u8]) -> bool {
+    match integer {
+        [] => false,
+        [first, ..] if first & 0x80 != 0 => false,
+        [0x00, second, ..] if second & 0x80 == 0 => false,
+        _ => true,
     }
-
-    true
 }
 
 impl Spend {
@@ -376,13 +383,14 @@ impl Spend {
         let mut key_idx = 0;
 
         while success && sig_idx < n_sigs {
-            if key_idx >= n_keys {
+            // `sigs` and `pubkeys` hold `n_sigs` and `n_keys` items (each
+            // filled by its count's pops), so the keys running out is the one
+            // way a read misses.
+            let (Some(sig_bytes), Some(pubkey_bytes)) = (sigs.get(sig_idx), pubkeys.get(key_idx))
+            else {
                 success = false;
                 break;
-            }
-
-            let sig_bytes = &sigs[sig_idx];
-            let pubkey_bytes = &pubkeys[key_idx];
+            };
 
             // Validate encodings: each helper's own refusal, as OP_CHECKSIG
             // returns it (Spend.ts:1809-1815, the wrapper unreachable there;
@@ -425,11 +433,12 @@ impl Spend {
             return Err(self.error("The public key is too short, it must be at least 33 bytes."));
         }
 
-        if pubkey[0] == 0x04 {
+        let prefix = pubkey.first().copied();
+        if prefix == Some(0x04) {
             if pubkey.len() != 65 {
                 return Err(self.error("The non-compressed public key must be 65 bytes."));
             }
-        } else if pubkey[0] == 0x02 || pubkey[0] == 0x03 {
+        } else if prefix == Some(0x02) || prefix == Some(0x03) {
             if pubkey.len() != 33 {
                 return Err(self.error("The compressed public key must be 33 bytes."));
             }
@@ -439,7 +448,7 @@ impl Spend {
 
         // COMPRESSED_PUBKEYTYPE (interpreter.cpp:322-327): only compressed
         // keys are accepted under the flag.
-        if self.require_compressed_pubkey && pubkey[0] == 0x04 {
+        if self.require_compressed_pubkey && prefix == Some(0x04) {
             return Err(self.error("The public key must be compressed."));
         }
 

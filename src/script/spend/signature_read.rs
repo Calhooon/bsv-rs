@@ -20,6 +20,7 @@
 //!   `tests/vectors/script_signature_der_842.json`. #14's order exception
 //!   (an S of 32 bytes at or above the order read as low, the node's
 //!   reading, a stated row) is kept for the values a 32-byte slot holds.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::bsv::sighash::SIGHASH_FORKID;
 use crate::primitives::ec::signature_der;

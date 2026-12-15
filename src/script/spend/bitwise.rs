@@ -1,9 +1,12 @@
 //! The bitwise opcodes on byte strings: `OP_INVERT`, `OP_AND`, `OP_OR`,
 //! `OP_XOR`, `OP_EQUAL`/`OP_EQUALVERIFY`, and the width-preserving `OP_LSHIFT`
 //! and `OP_RSHIFT`.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::ScriptEvaluationError;
-use crate::script::op::{opcode_to_name, OP_AND, OP_EQUALVERIFY, OP_LSHIFT, OP_OR};
+use crate::script::{
+    evaluation_error::ScriptEvaluationError,
+    op::{opcode_to_name, OP_AND, OP_EQUALVERIFY, OP_LSHIFT, OP_OR},
+};
 
 use super::Spend;
 
@@ -122,32 +125,33 @@ fn shift_into(buf: &[u8], n: u64, opcode: u8, out: &mut [u8]) {
         // 32-bit target. The bit shift is `0..8`.
         let byte_shift = crate::primitives::saturating_usize(n / 8);
         let bit_shift = crate::primitives::saturating_usize(n % 8);
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..len {
+        for (i, slot) in out.iter_mut().enumerate() {
             if opcode == OP_LSHIFT {
                 let src = i + byte_shift;
-                let hi = if src < len { buf[src] } else { 0 };
-                let lo = if bit_shift > 0 && src + 1 < len {
-                    buf[src + 1]
+                let hi = buf.get(src).copied().unwrap_or(0);
+                let lo = if bit_shift > 0 {
+                    buf.get(src + 1).copied().unwrap_or(0)
                 } else {
                     0
                 };
-                out[i] = if bit_shift == 0 {
+                *slot = if bit_shift == 0 {
                     hi
                 } else {
                     (hi << bit_shift) | (lo >> (8 - bit_shift))
                 };
             } else {
-                // OP_RSHIFT
-                if i >= byte_shift {
-                    let src = i - byte_shift;
-                    let hi = buf[src];
-                    let carry = if bit_shift > 0 && src >= 1 {
-                        buf[src - 1]
+                // OP_RSHIFT: the bytes below `byte_shift` stay zero.
+                if let Some(src) = i.checked_sub(byte_shift) {
+                    let hi = buf.get(src).copied().unwrap_or(0);
+                    let carry = if bit_shift > 0 {
+                        src.checked_sub(1)
+                            .and_then(|below| buf.get(below))
+                            .copied()
+                            .unwrap_or(0)
                     } else {
                         0
                     };
-                    out[i] = if bit_shift == 0 {
+                    *slot = if bit_shift == 0 {
                         hi
                     } else {
                         (hi >> bit_shift) | (carry << (8 - bit_shift))

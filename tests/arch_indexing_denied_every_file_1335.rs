@@ -40,23 +40,16 @@ const MODULES: &[(&str, usize)] = &[
 /// attribute, or that names no library file, fails.
 const WAITING: &[(&str, &str)] = &[
     (
-        "script/spend/",
-        "the interpreter's indexes wait on the cut of its long functions (#1323)",
-    ),
-    (
-        "script/cursor.rs",
-        "the interpreter's script cursor waits with the interpreter (#1323)",
-    ),
-    (
         "script/mod.rs",
-        "the module's root denies the lint in every file under it, the interpreter's among them, \
-         so it waits with the interpreter (#1323)",
+        "its first item is public, and `docs/public-surface.txt`'s writer reads a file's inner \
+         attributes as that item's, so its line would move with no item changed; it indexes \
+         nothing, and every library file under it carries the attribute of its own",
     ),
     (
         "script/templates/mod.rs",
         "its first item is public, and `docs/public-surface.txt`'s writer reads a file's inner \
          attributes as that item's, so its line would move with no item changed; it indexes \
-         nothing, and the script module root's attribute will cover it",
+         nothing, and every library file under it carries the attribute of its own",
     ),
 ];
 
