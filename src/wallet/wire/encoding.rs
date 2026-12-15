@@ -111,7 +111,11 @@ impl WireReader<'_> {
     }
 
     /// Reads `len` bytes as UTF-8 text: a short read, then bytes that are
-    /// not UTF-8, refused.
+    /// not UTF-8, refused. Written once and compiled into each of its two
+    /// callers: kept a call of its own, it cost every text a decode reads
+    /// about eleven instructions (the wire codec bench's `listActions` and
+    /// `listOutputs` results), and a plain `#[inline]` left it a call.
+    #[inline(always)]
     fn read_utf8(&mut self, len: usize) -> Result<String, Error> {
         let bytes = self.read_bytes(len)?;
         String::from_utf8(bytes.to_vec())
