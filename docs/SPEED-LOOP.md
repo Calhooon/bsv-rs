@@ -169,7 +169,7 @@ counted has no verdict.
 |---|---|
 | `KEEP` | The change claims speed; every claimed row reads `FASTER` by its counts; no row of the run reads `SLOWER` but a row a revert's counts acquit ("A revert is counted", below); every claimed row's counts are exact on the run; the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the counts |
 | `REVERT` | The change had landed and its counts do not meet `KEEP`. The entry names the pull request that takes it out |
-| `DECLINE` | The change had not landed and its counts do not meet `KEEP`, or it is not a speed change (below). What was tried and its counts stay in the table |
+| `DECLINE` | The change had not landed and its counts do not meet `KEEP`, or it is not a speed change, or it is an opening count (both below). What was tried and its counts stay in the table |
 | `OPEN` | Entered and not yet decided: not counted, or counted with a claimed row the run cannot judge (its counts not exact), which holds the entry open until a run reads it exact and the entry says how |
 
 There is no appeal to a run chosen after one is read: a count repeats, so a
@@ -330,6 +330,18 @@ decision, made by the independent reads of rule 13 of the root
 here its verdict is `DECLINE` and its figures cell opens with
 `not a speed change`.
 
+**An opening count.** An entry made for an issue's opening step, which
+counts the rows of one tree and changes no line, is settled once a hosted run
+reads its rows exact on A and A': its verdict is `DECLINE`, and its figures
+cell opens with `an opening count`. Its two sides are one commit and one
+build: no feature, flag or recipe differs between A and A'. A side measured
+with a feature, a flag or a recipe the other lacks says so beside its commit
+(`` `d2b38cc1`, the feature on ``), and that entry is no opening count. It
+names no pull request, and it claims no gain on the rows it counts: that gain
+is claimed by the entries that changed the path. The phrase marks the settled
+count alone: an entry still `OPEN`, or under any verdict but `DECLINE`, does
+not open with it.
+
 ## The run's verdict
 
 A run of `speed-stage1.yml` ends by one line, printed in its last step after
@@ -408,8 +420,12 @@ case) in a code span in A and in B, and figures that carry a percent sign. An
 entry kept on an allocation pin alone writes the count's change as a percent
 beside the counts (8 blocks to 5, 37.5% fewer), since the test reads the sign.
 A declined entry carries figures with a percent sign or opens its Figures cell
-with `not a speed change`. The entry made for an issue opens its Change cell
-with the issue's number. A kept entry whose Figures cell names a row
+with `not a speed change`. An entry whose Figures cell opens with
+`an opening count` is `DECLINE`, names in A one commit alone and in B the same
+commit alone or followed by a note in parentheses (one commit and one build),
+and no pull request in its Change cell; a declined entry that names one commit
+and one build so opens its Figures cell so. The entry made for an issue
+opens its Change cell with the issue's number. A kept entry whose Figures cell names a row
 `SLOWER` writes, for each row the revert's counts acquit, one clause:
 ``acquitted: `<row>`, the revert's counts, run <id>, every reading exact: at A
 <n> instructions, <n> blocks, <n> bytes; at B <n> instructions, <n> blocks, <n>

@@ -22,6 +22,11 @@
 //!   alone writes the count's change as a percent beside the counts) and
 //!   where its raw runs live; a declined
 //!   one carries its figures or opens them with `not a speed change`;
+//! - an opening count (figures that open with `an opening count`) is
+//!   `DECLINE`, names one commit and one build on both sides (A the commit
+//!   alone, B the same commit alone or with a note in parentheses) and no pull
+//!   request, and a declined entry of one commit and one build opens its
+//!   figures so; the rule's paragraph on an opening count stands;
 //! - the share and the floor the rule states are the comparison tool's
 //!   constants (`MARGIN`, `FLOOR_NS` of `tools/bench-compare/src/main.rs`);
 //! - the rule names the counts of `speed-stage1.yml` as its judge, defines
@@ -84,6 +89,10 @@ const ABSENT: &str = "not measured";
 
 /// How a figures cell opens for a change the loop does not decide.
 const NOT_SPEED: &str = "not a speed change";
+/// How a figures cell opens for an issue's opening step, counted on one tree.
+const OPENING_COUNT: &str = "an opening count";
+/// The rule's paragraph on an opening count.
+const OPENING_COUNT_RULE: &str = "**An opening count.**";
 /// The judgement over layouts the rule names (#1346).
 const LAYOUTS_AB: &str = "`tools/bench-compare --layouts 3 --ab`";
 
@@ -245,6 +254,29 @@ fn names_a_commit(cell: &str) -> bool {
     })
 }
 
+/// The first commit `cell` names: its first code span of 7 to 40 lower-case hex digits.
+fn first_commit(cell: &str) -> Option<&str> {
+    cell.split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|span| names_a_commit(&format!("`{span}`")))
+}
+
+/// Whether A and B are one commit and one build, so the entry counts one tree: A names its
+/// commit alone, and B the same commit alone or followed by a note in parentheses. A side
+/// measured with a feature, a flag or a recipe the other lacks says so beside its commit
+/// (`` `d2b38cc1`, the feature on ``), and so is not one build.
+fn one_build(a: &str, b: &str) -> bool {
+    first_commit(a).is_some_and(|commit| {
+        let bare = format!("`{commit}`");
+        a == bare
+            && (b == bare
+                || b.strip_prefix(&bare)
+                    .and_then(|rest| rest.strip_prefix(" ("))
+                    .is_some_and(|note| note.ends_with(')')))
+    })
+}
+
 /// Whether `cell` names a pull request: `pull request #<digits>`.
 fn names_a_pull_request(cell: &str) -> bool {
     cell.match_indices("pull request #").any(|(at, needle)| {
@@ -392,6 +424,9 @@ fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
             if !REVERT_COUNTED.iter().all(|phrase| rule.contains(phrase)) {
                 out.push("the rule does not count a revert before it lands".to_string());
             }
+            if !rule.contains(OPENING_COUNT_RULE) {
+                out.push("the rule does not say how an opening count is settled".to_string());
+            }
             if !rule.contains("rule 13") {
                 out.push("the rule does not send a trade of safety to rule 13".to_string());
             }
@@ -537,6 +572,30 @@ fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
                 "entry {n} is `DECLINE` with neither figures nor `{NOT_SPEED}`"
             ));
         }
+        // An opening count: one commit and one build, counted for an issue's opening step and
+        // settled `DECLINE` (the rule's paragraph).
+        let one_tree = one_build(a, b);
+        if figures.starts_with(OPENING_COUNT) {
+            if !one_tree {
+                out.push(format!(
+                    "entry {n} opens with `{OPENING_COUNT}` and does not name one commit and one build on both sides"
+                ));
+            }
+            if word != "DECLINE" {
+                out.push(format!(
+                    "entry {n} opens with `{OPENING_COUNT}` and is `{word}`, not `DECLINE`"
+                ));
+            }
+            if names_a_pull_request(change) {
+                out.push(format!(
+                    "entry {n} opens with `{OPENING_COUNT}` and names a pull request"
+                ));
+            }
+        } else if word == "DECLINE" && one_tree {
+            out.push(format!(
+                "entry {n} is `DECLINE` on one commit and one build and does not open with `{OPENING_COUNT}`"
+            ));
+        }
     }
     for issue in OPENING {
         let entered = rows.iter().any(|row| {
@@ -654,6 +713,97 @@ fn acquittal_refusals(n: usize, figures: &str, claimed: &str, runs: &str) -> Vec
 
 fn tool() -> String {
     read("tools/bench-compare/src/main.rs")
+}
+
+/// An opening count is told from a declined change by its commits, its build and its Change
+/// cell (#92):
+/// each fault planted on the tree's own entries is refused, and the tree is taken.
+#[test]
+fn an_opening_count_is_one_commit_and_one_build_and_such_a_decline_is_an_opening_count_92() {
+    let doc = read(RECORD);
+    let files = entries();
+    let tool = tool();
+    let taken = refusals(&doc, &files, &tool);
+    assert!(taken.is_empty(), "{taken:?}");
+    let opening = format!("| {OPENING_COUNT}: the counts, run 49678969160 ");
+    let cases: [(Record, &str); 5] = [
+        // The phrase on an entry of two different commits.
+        (
+            (
+                doc.clone(),
+                planted_entry(&files, "| `1a11598e` (A', ", "| `5db36ebe` (A', "),
+            ),
+            "does not name one commit and one build on both sides",
+        ),
+        // The phrase on an entry that names a pull request where a landed change does.
+        (
+            (
+                doc.clone(),
+                planted_entry(
+                    &files,
+                    "| #92's opening step ",
+                    "| #92's opening step, pull request #1702 ",
+                ),
+            ),
+            "names a pull request",
+        ),
+        // A one-commit `DECLINE` without the phrase.
+        (
+            (
+                doc.clone(),
+                planted_entry(&files, &opening, "| the counts, run 49678969160 "),
+            ),
+            "is `DECLINE` on one commit and one build and does not open with",
+        ),
+        // The phrase under a verdict other than `DECLINE`.
+        (
+            (
+                doc.clone(),
+                planted_entry(
+                    &files,
+                    "a seventh candidate | `DECLINE` |",
+                    "a seventh candidate | `OPEN` |",
+                ),
+            ),
+            "is `OPEN`, not `DECLINE`",
+        ),
+        // The rule's paragraph taken out.
+        (
+            (
+                planted(&doc, OPENING_COUNT_RULE, "**An opening.**"),
+                files.clone(),
+            ),
+            "the rule does not say how an opening count is settled",
+        ),
+    ];
+    for ((doc, files), words) in &cases {
+        let found = refusals(doc, files, &tool);
+        assert!(
+            found.iter().any(|r| r.contains(words)),
+            "`{words}` not among {found:?}"
+        );
+    }
+    // An entry of one commit whose sides differ by a feature (#601's), settled `DECLINE` without
+    // the phrase, is no opening count and is not refused for lacking it.
+    let feature_declined = planted_entry(
+        &files,
+        "steps 5 to 7 are what is left) | `OPEN` |",
+        "steps 5 to 7 are what is left) | `DECLINE` |",
+    );
+    let found = refusals(&doc, &feature_declined, &tool);
+    assert!(found.is_empty(), "{found:?}");
+    // The same entry carrying the phrase is refused: the phrase is false of it.
+    let feature_phrase = planted_entry(
+        &feature_declined,
+        "the feature on | Measured on 2026-12-05 ",
+        "the feature on | an opening count: measured on 2026-12-05 ",
+    );
+    let found = refusals(&doc, &feature_phrase, &tool);
+    let words = "does not name one commit and one build on both sides";
+    assert!(
+        found.iter().any(|r| r.contains(words)),
+        "`{words}` not among {found:?}"
+    );
 }
 
 #[test]
