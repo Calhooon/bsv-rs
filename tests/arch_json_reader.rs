@@ -587,10 +587,7 @@ fn every_json_read_goes_through_the_one_reader_1670() {
     );
     // The reader itself holds the calls it wraps.
     let reader = arch_support::read(READER);
-    assert_ne!(
-        sites(&code_tokens(&reader), &[]),
-        [] as [std::string::String; 0]
-    );
+    assert_ne!(sites(&code_tokens(&reader), &[]), Vec::<String>::new());
 }
 
 /// The sites of a fixture's text, read as the guard reads a file under
@@ -1646,10 +1643,10 @@ fn buffering_errors(sources: &[(String, String)]) -> Vec<String> {
     errors
 }
 
-/// Is the test `test` a `#[test]` function of the file's `text`?
-fn has_test(text: Option<&str>, test: &str) -> bool {
+/// Is the test `test` a `#[test]` function of the file's `source`?
+fn has_test(source: Option<&str>, test: &str) -> bool {
     let needle = format!("#[test]\nfn {test}() {{");
-    text.is_some_and(|t| t.contains(&needle))
+    source.is_some_and(|t| t.contains(&needle))
 }
 
 /// How a function a `#[serde(..)]` names to read a member or a type is held.
@@ -2388,7 +2385,10 @@ fn the_guard_refuses_each_form_it_does_not_read_1673() {
         with_file("#[path = \"../outside/reader.rs\"]\nmod reader;"),
         [not_classed("path ../outside/reader.rs")]
     );
-    assert!(with_file("#[path = \"util/json.rs\"]\nmod reader;").is_empty());
+    assert_eq!(
+        with_file("#[path = \"util/json.rs\"]\nmod reader;"),
+        Vec::<String>::new()
+    );
     assert_eq!(
         with_file("use serde::Deserialize as Read;\n#[derive(Read)]\nstruct Quiet { a: u8 }"),
         [not_classed("renamed Deserialize as Read")]
@@ -2428,10 +2428,9 @@ fn the_guard_refuses_each_form_it_does_not_read_1673() {
         );
     }
     // `$crate` is no metavariable, and an attribute with none passes.
-    assert!(with_file(
+    assert_eq!(with_file(
         "macro_rules! plain {\n    () => { #[derive(Debug)] #[$crate::marker] struct S { a: $crate::A } };\n}"
-    )
-    .is_empty());
+    ), Vec::<String>::new());
     assert_eq!(
         with_file(
             "#[derive(Deserialize)]\nstruct Wrapper<T> {\n    #[serde(flatten)]\n    inner: T,\n}"

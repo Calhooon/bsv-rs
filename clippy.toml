@@ -69,3 +69,9 @@ doc-valid-idents = [
     "HMACed",
     "AcKnowledgment",
 ]
+
+# The longest function the library may write (#1369): `too_many_lines` is denied in `src/lib.rs`
+# for the library at this bound, and allowed in `Cargo.toml` for the other targets, so it holds
+# the library and not a test's one scenario. Clippy counts the lines of code, its blanks and
+# comments left out.
+too-many-lines-threshold = 60

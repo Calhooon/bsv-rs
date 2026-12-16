@@ -18,7 +18,7 @@ fn refusal(text: &str) -> Result<(), String> {
 
 #[test]
 fn an_output_list_item_as_an_array_is_refused_1673() {
-    let item = r#"[[1,2],3,null,null]"#;
+    let item = r"[[1,2],3,null,null]";
     assert!(serde_json::from_str::<OutputListItem>(item).is_ok());
     let answer = format!(r#"{{"type":"output-list","outputs":[{item}]}}"#);
     assert_eq!(

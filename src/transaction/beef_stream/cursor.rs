@@ -377,6 +377,10 @@ impl Cursor {
     }
 
     /// The transactions held for a parent (bsv-rs#240), where the cursor carries them.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "the cursor's facts its one caller read from the magic and the frame, passed as read"
+    )]
     fn read_held_set(
         r: &mut Reader,
         index: &mut BeefIndex,

@@ -32,6 +32,27 @@ fn a_url_prints_its_scheme_host_port_and_path() {
     assert_eq!(url("http://localhost:/"), "\"http://localhost:/\"");
 }
 
+/// The host test of `redacted_url` (#1369): a host is read when it is plain
+/// (letters, digits and `-._~%`) or a bracketed address of hex digits, `:` and
+/// `.`; an empty host, a character outside both and a bracketed host with one
+/// outside its own set are not a URL here.
+#[test]
+fn a_url_host_is_read_plain_or_bracketed_and_refused_otherwise_1369() {
+    for (text, read) in [
+        ("https://a-b.c_d~e%20/x", true),
+        ("ws://[::1]/x", true),
+        ("ws://[fe80::1.2.3.4]:9", true),
+        ("https:///x", false),
+        ("https://a^b/x", false),
+        ("ws://[::g]/x", false),
+        ("ws://[a-b]/x", false),
+        ("https://[]/x", true),
+        ("https://a]/x", false),
+    ] {
+        assert_eq!(redacted_url(text).is_some(), read, "{text}");
+    }
+}
+
 /// The fixed words that stand for a withheld text of `text`'s length where
 /// the URL given holds a secret part.
 #[cfg(feature = "transaction")]

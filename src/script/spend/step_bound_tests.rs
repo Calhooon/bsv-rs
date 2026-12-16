@@ -140,7 +140,6 @@ impl Seen {
     fn count(&mut self, (steps, bound): (usize, usize)) {
         self.runs += 1;
         if bound > 0 {
-            #[allow(clippy::cast_precision_loss)]
             let ratio = steps as f64 / bound as f64;
             self.largest = self.largest.max(ratio);
         }

@@ -12,13 +12,7 @@
 //! errors every other call, so nothing touches the network or a default port.
 //! Each surviving caller runs under a 500 ms bound; no sleep is longer than it.
 #![cfg(feature = "kvstore")]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unused_async,
-    clippy::too_many_lines
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::kvstore::{GlobalKVStore, KVStoreConfig, LocalKVStore};
 use bsv_rs::wallet::WalletInterface;

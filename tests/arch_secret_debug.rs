@@ -910,7 +910,7 @@ fn the_rule_catches_a_derived_keyring_body_or_payload_1671() {
         );
     }
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub bodyguard: u8,\n    pub payloadish: u32,\n}\n";
-    assert!(findings(unseen).is_empty());
+    assert_eq!(findings(unseen), [] as [(usize, String, Vec<String>); 0]);
 }
 
 /// What habit writes, each planted and caught (#1671): a derive spelled by
@@ -939,7 +939,7 @@ fn the_rule_reads_what_habit_writes_1671() {
     }
     let passed =
         "#[derive(Debug)]\npub struct Plain<X>\nwhere\n    X: Copy,\n{\n    pub count: X,\n}\n";
-    assert!(findings(passed).is_empty());
+    assert_eq!(findings(passed), [] as [(usize, String, Vec<String>); 0]);
     for (label, value) in [
         ("anything", "&self.body"),
         ("n", "&self.raw_payload"),
@@ -952,7 +952,7 @@ fn the_rule_reads_what_habit_writes_1671() {
         "",
         ".field(\"anything\", &crate::util::debug_redact::Bytes(&self.body)).finish()",
     );
-    assert!(raw_names(&routed).is_empty());
+    assert_eq!(raw_names(&routed), Vec::<String>::new());
 }
 
 /// What the readers cannot read, refused unread (#1671): `Debug` bound
@@ -1016,7 +1016,7 @@ fn the_hand_written_rule_catches_raw_custom_instructions_1671() {
         "",
         ".field(\"custom_instructions\", &crate::util::debug_redact::OptBytes(&self.custom_instructions)).finish()",
     );
-    assert!(raw_names(&routed).is_empty());
+    assert_eq!(raw_names(&routed), Vec::<String>::new());
 }
 
 // ---------------------------------------------------------------------------
@@ -1573,7 +1573,7 @@ fn the_hand_written_url_rule_catches_a_raw_field_and_passes_a_redacted_one_1624(
          .field(\"base_url_override\", &OptionUrl(&self.base_url_override))\
          .field(\"timeout_ms\", &self.timeout_ms).finish()",
     );
-    assert_eq!(raw_names(&redacted), [] as [std::string::String; 0]);
+    assert_eq!(raw_names(&redacted), Vec::<String>::new());
     assert_eq!(hand_written_url_fields(&redacted).len(), 2);
 
     let no_url = planted("", ".field(\"network\", &self.network).finish()");
@@ -1607,7 +1607,7 @@ fn the_hand_written_rule_catches_a_raw_host_or_content_field_1669() {
          .field(\"decrypted_fields\", &crate::util::debug_redact::RedactedMap(&self.decrypted_fields))\
          .field(\"valid\", &self.valid).finish()",
     );
-    assert_eq!(raw_names(&redacted), [] as [std::string::String; 0]);
+    assert_eq!(raw_names(&redacted), Vec::<String>::new());
     assert_eq!(hand_written_url_fields(&redacted).len(), 4);
 
     // An optional decrypted-fields map routes through `OptionRedactedMap`.
@@ -1615,7 +1615,7 @@ fn the_hand_written_rule_catches_a_raw_host_or_content_field_1669() {
         "",
         ".field(\"decrypted_fields\", &crate::util::debug_redact::OptionRedactedMap(&self.decrypted_fields)).finish()",
     );
-    assert_eq!(raw_names(&optional), [] as [std::string::String; 0]);
+    assert_eq!(raw_names(&optional), Vec::<String>::new());
     assert_eq!(hand_written_url_fields(&optional).len(), 1);
 
     // `data` outside the key_args! marker, and a name that says nothing, pass.
@@ -1833,12 +1833,12 @@ fn the_hand_written_url_rule_reads_every_shape_of_a_field_call_1624() {
     }
     assert_eq!(
         raw_names(&planted("#[cfg(test)]", non_exhaustive)),
-        [] as [std::string::String; 0]
+        Vec::<String>::new()
     );
 
     let routed = ".field(\n            \"base_url\",\n            &crate::util::debug_redact::Url(&self.base_url),\n        )\n        .field(r\"policy_url\", &crate::util::debug_redact::Url(&self.policy_url))\n        .finish_non_exhaustive()";
     let source = planted("#[cfg_attr(feature = \"x\", allow(dead_code))]", routed);
-    assert_eq!(raw_names(&source), [] as [std::string::String; 0]);
+    assert_eq!(raw_names(&source), Vec::<String>::new());
     assert_eq!(hand_written_url_fields(&source).len(), 2);
 }
 
@@ -2420,7 +2420,7 @@ fn the_form_rule_refuses_each_form_the_url_rule_cannot_read_1624() {
          .field(\"shown\", &shown)\n            \
          .finish_non_exhaustive()",
     );
-    assert_eq!(refused_forms(&builder), [] as [std::string::String; 0]);
+    assert_eq!(refused_forms(&builder), Vec::<String>::new());
     assert_eq!(
         held_debug_impls(
             &builder,
@@ -2429,7 +2429,7 @@ fn the_form_rule_refuses_each_form_the_url_rule_cannot_read_1624() {
         [(5, "T".to_owned())]
     );
     let no_url = planted_type("label", "write!(f, \"T({})\", self.label)");
-    assert_eq!(refused_forms(&no_url), [] as [std::string::String; 0]);
+    assert_eq!(refused_forms(&no_url), Vec::<String>::new());
 
     // The impl's type is read by its name behind a reference, a lifetime,
     // `mut`, `dyn` and a path with generics: held when it holds a URL field,
@@ -2632,7 +2632,7 @@ fn the_form_rule_allowance_holds_its_count_1624() {
     assert_eq!(form_findings(&sources, &[]).len(), 1);
     assert_eq!(
         form_findings(&sources, &[("planted.rs", "T", 1, "reviewed")]),
-        [] as [std::string::String; 0]
+        Vec::<String>::new()
     );
     for count in [0, 2] {
         let found = form_findings(&sources, &[("planted.rs", "T", count, "reviewed")]);
@@ -3395,7 +3395,7 @@ fn the_error_text_rule_catches_each_shape_and_passes_the_routed_one_1671() {
         ),
         (
             "to_string",
-            r#"let _ = response.chunk().await.map_err(|e| e.to_string());"#,
+            r"let _ = response.chunk().await.map_err(|e| e.to_string());",
         ),
         (
             "a positional error",
@@ -3436,8 +3436,8 @@ fn the_error_text_rule_catches_each_shape_and_passes_the_routed_one_1671() {
         r#"let _ = format!("{}/upload", base_url);"#,
         r#"let _ = response.send().await.map_err(|e| format!("failed: {}", HttpError(&e)));"#,
         r#"let _ = response.send().await.map_err(|e| fault::auth_error(&e, "failed"));"#,
-        r#"match r { Failure::Read(e) => wrap(&e), }"#,
-        r#"let _ = crate::util::json::from_slice(m).map_err(|e| e.to_string());"#,
+        r"match r { Failure::Read(e) => wrap(&e), }",
+        r"let _ = crate::util::json::from_slice(m).map_err(|e| e.to_string());",
         r#"let _ = format!("from {} now", crate::util::debug_redact::Url(host));"#,
         r#"let _ = format!("at most {MAX_QUERY_HOSTS} hosts");"#,
     ] {

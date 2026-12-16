@@ -154,6 +154,10 @@ pub(crate) fn next_op_unfolded(bytes: &[u8], pos: usize, depth: &mut i64) -> Opt
 /// is answered here; a single call that read all three and was wrapped once
 /// here cost the walk one instruction for each opcode on `x86_64` (the walk's
 /// ceiling reloaded from the stack).
+#[expect(
+    clippy::inline_always,
+    reason = "measured: the walk's one copy of the read, as the comment above gives (#601)"
+)]
 #[inline(always)]
 fn read_op(bytes: &[u8], pos: usize, depth: &mut i64, fold: bool) -> Option<Op> {
     let length = bytes.len();

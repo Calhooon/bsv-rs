@@ -458,14 +458,14 @@ fn redacted_url(text: &str) -> Option<String> {
     };
     let (host, port) = split_host_port(host_port)?;
     if host.is_empty()
-        || !host
+        || !(host
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~' | '%'))
-            && !(host.starts_with('[')
+            || (host.starts_with('[')
                 && host.ends_with(']')
                 && host[1..host.len() - 1]
                     .chars()
-                    .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.')))
+                    .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))))
     {
         return None;
     }

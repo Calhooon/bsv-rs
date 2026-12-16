@@ -220,14 +220,14 @@ fn least_pool(hi: u64, read: &dyn Fn(&BeefParseBudget) -> bool) -> u64 {
 
 #[test]
 fn the_shared_parse_pool_answers_as_before_its_reservation_was_shared_1328() {
-    let (mut beef, _, parent) = shared_parent_beef(40);
-    let beef_bytes = beef.to_binary().unwrap();
-    let tx_bytes = parent.to_binary();
-    let bump_bytes = parent.merkle_path.as_ref().unwrap().to_binary().unwrap();
     type Reader<'a> = (
         &'a str,
         Box<dyn Fn(&BeefParseBudget) -> Result<String> + 'a>,
     );
+    let (mut beef, _, parent) = shared_parent_beef(40);
+    let beef_bytes = beef.to_binary().unwrap();
+    let tx_bytes = parent.to_binary();
+    let bump_bytes = parent.merkle_path.as_ref().unwrap().to_binary().unwrap();
     let readers: Vec<Reader> = vec![
         (
             "beef",

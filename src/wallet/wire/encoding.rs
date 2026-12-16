@@ -115,6 +115,10 @@ impl WireReader<'_> {
     /// callers: kept a call of its own, it cost every text a decode reads
     /// about eleven instructions (the wire codec bench's `listActions` and
     /// `listOutputs` results), and a plain `#[inline]` left it a call.
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: a plain `#[inline]` left a call each text paid for, as above"
+    )]
     #[inline(always)]
     fn read_utf8(&mut self, len: usize) -> Result<String, Error> {
         let bytes = self.read_bytes(len)?;
