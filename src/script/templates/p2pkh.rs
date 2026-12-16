@@ -39,7 +39,7 @@
 
 use crate::error::Error;
 use crate::primitives::ec::PrivateKey;
-use crate::primitives::encoding::from_base58_check;
+use crate::primitives::encoding::from_base58_check_at_most;
 use crate::script::op::*;
 use crate::script::template::{
     build_p2pkh_unlocking_script, ScriptTemplate, ScriptTemplateUnlock, SignOutputs,
@@ -103,7 +103,9 @@ impl P2PKH {
     /// let locking = P2PKH::lock_from_address("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2")?;
     /// ```
     pub fn lock_from_address(address: &str) -> Result<LockingScript> {
-        let (version, payload) = from_base58_check(address)?;
+        // A P2PKH address decodes to a one-byte version, a 20-byte hash and a
+        // four-byte checksum; a longer Base58 string cannot be one.
+        let (version, payload) = from_base58_check_at_most(address, 1, 1 + 20 + 4)?;
 
         // Check version byte: 0x00 (mainnet) or 0x6f (testnet)
         if !matches!(version.as_slice(), [0x00 | 0x6f]) {

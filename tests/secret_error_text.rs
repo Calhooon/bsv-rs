@@ -718,12 +718,12 @@ fn a_refused_script_or_key_text_is_named_by_its_kind_and_length_1671() {
     use bsv_rs::primitives::PrivateKey;
     use bsv_rs::script::{decode_bip276, Address, Script};
     let wif = PrivateKey::from_bytes(&[7; 32]).unwrap().to_wif();
-    let words = format!(
-        "address not supported: an address text of {} characters with the version byte 0x80",
-        wif.len()
-    );
-    assert_named_not_written(&Address::new_from_string(&wif).unwrap_err(), &wif, &words);
-    assert_named_not_written(&wif.parse::<Address>().unwrap_err(), &wif, &words);
+    // A WIF is longer than any address value's Base58 encoding, so the address
+    // reader refuses it by its length before decoding (#1723); its error names
+    // the length bound, not the WIF, so the secret is still not written.
+    let words = "invalid base58 string: string too long for a 25-byte value";
+    assert_named_not_written(&Address::new_from_string(&wif).unwrap_err(), &wif, words);
+    assert_named_not_written(&wif.parse::<Address>().unwrap_err(), &wif, words);
     let long = to_base58_check(&[9; 21], &[0]);
     assert_named_not_written(
         &Address::new_from_string(&long).unwrap_err(),

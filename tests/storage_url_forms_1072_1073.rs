@@ -12,6 +12,11 @@
 //! TypeScript `getHashFromURL` (`StorageUtils.ts:50-60` at `57c5f13`) require
 //! the exact length; until #1073 a longer one was read by its leading 38 bytes.
 //!
+//! #1723: the reader bounds the Base58 length before decoding, so a string too
+//! long to decode to the 38-byte value is refused as `Error::InvalidBase58`
+//! before its bytes are decoded, where the reference decodes it and then
+//! refuses it by its length.
+//!
 //! Run with: `cargo test --features storage --test storage_url_forms_1072_1073`
 
 #![cfg(feature = "storage")]
@@ -93,12 +98,14 @@ fn an_over_long_uhrp_url_is_refused_1073() {
         decoded.extend_from_slice(extra);
         let longer = to_base58(&decoded);
         for url in [longer.clone(), format!("uhrp://{longer}")] {
+            // Longer than any 38-byte value's Base58 encoding, so the reader
+            // refuses it by its length before decoding (#1723), where it was
+            // previously decoded and refused by its decoded length.
             assert_eq!(
                 get_hash_from_url(&url),
-                Err(Error::InvalidDataLength {
-                    expected: 38,
-                    actual: 38 + extra.len(),
-                }),
+                Err(Error::InvalidBase58(
+                    "string too long for a 38-byte value".to_string()
+                )),
                 "{url}"
             );
             assert!(!is_valid_url(&url), "{url}");

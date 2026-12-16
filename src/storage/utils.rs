@@ -16,7 +16,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::hash::{sha256, sha256d};
-use crate::primitives::{from_base58, to_base58};
+use crate::primitives::{encoding::from_base58_at_most, to_base58};
 use crate::Error;
 use crate::Result;
 
@@ -196,8 +196,9 @@ pub fn get_url_for_file(data: &[u8]) -> Result<String> {
 pub fn get_hash_from_url(url: &str) -> Result<[u8; 32]> {
     let normalized = normalize_url(url);
 
-    // Decode Base58
-    let decoded = from_base58(&normalized)?;
+    // Decode Base58. The payload is exactly URL_PAYLOAD_LENGTH bytes, so a
+    // longer Base58 string cannot be a UHRP URL.
+    let decoded = from_base58_at_most(&normalized, URL_PAYLOAD_LENGTH)?;
 
     // Exact length: 2 (prefix) + 32 (hash) + 4 (checksum) = 38 bytes
     let Ok(&[p0, p1, hash @ .., c0, c1, c2, c3]) =

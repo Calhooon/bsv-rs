@@ -22,7 +22,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::primitives::ec::PublicKey;
-use crate::primitives::encoding::{from_base58_check, to_base58_check};
+use crate::primitives::encoding::{from_base58_check_at_most, to_base58_check};
 use crate::primitives::hash::hash160;
 use crate::{Error, Result};
 
@@ -75,7 +75,7 @@ impl Address {
     /// # Errors
     ///
     /// `Error::InvalidBase58` or `Error::InvalidChecksum` when the text is not
-    /// Base58Check, as [`from_base58_check`] refuses it;
+    /// Base58Check or is too long to be a P2PKH address;
     /// `Error::InvalidAddress` for a version prefix that is not one byte;
     /// `Error::UnsupportedAddress` for a prefix other than mainnet `0x00` or
     /// testnet `0x6f`; and `Error::InvalidAddressLength` for a payload that is
@@ -90,7 +90,9 @@ impl Address {
     /// assert_eq!(addr.to_string(), "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH");
     /// ```
     pub fn new_from_string(address: &str) -> Result<Self> {
-        let (version, payload) = from_base58_check(address)?;
+        // A P2PKH address decodes to a one-byte version, a 20-byte hash and a
+        // four-byte checksum; a longer Base58 string cannot be one.
+        let (version, payload) = from_base58_check_at_most(address, 1, 1 + 20 + 4)?;
 
         let &[prefix] = version.as_slice() else {
             return Err(Error::InvalidAddress(format!(

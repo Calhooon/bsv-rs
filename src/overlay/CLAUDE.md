@@ -6,8 +6,10 @@
    as the reference's constructor does, each refusal in its words; held by
    `tests/endpoint_constructor_class_1066.rs`.
 2. A SLAP answer's host is admitted only from an admin token decoded and authenticated, one
-   that fails skipped; held by `tests/overlay_admin_token_envelope_544.rs` and
-   `tests/lookup_slap_admission_786.rs`.
+   that fails skipped, and the admitted host is read as its canonical origin by `ship_origin`,
+   as the SHIP discovery and the configured hosts read theirs; held by
+   `tests/overlay_admin_token_envelope_544.rs`, `tests/lookup_slap_admission_786.rs`,
+   `tests/lookup_slap_host_origin_1723.rs` and `tests/arch_slap_host_origin_1723.rs`.
 3. The answer is always the merged output list, empty when no host answered one; a freeform
    answer contributes nothing; held by `tests/lookup_freeform_precedence_815.rs`.
 4. Each host's outcome is recorded in the reputation tracker as the reference records it, a

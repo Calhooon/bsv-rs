@@ -5,7 +5,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
-use crate::primitives::encoding::{from_base58_check, from_hex, to_base58_check, to_hex};
+use crate::primitives::encoding::{from_base58_check_at_most, from_hex, to_base58_check, to_hex};
 use crate::primitives::hash::sha256_hmac;
 use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::zeroize::Zeroizing;
@@ -145,7 +145,10 @@ impl PrivateKey {
     /// let key = PrivateKey::from_wif(wif).unwrap();
     /// ```
     pub fn from_wif(wif: &str) -> Result<Self> {
-        let (version, payload) = from_base58_check(wif)?;
+        // A WIF decodes to a one-byte version, the 32-byte key with an optional
+        // one-byte compression flag, and a four-byte checksum; a longer Base58
+        // string cannot be one.
+        let (version, payload) = from_base58_check_at_most(wif, 1, 1 + 33 + 4)?;
 
         // Version should be 0x80 (mainnet) or 0xef (testnet)
         if !matches!(version.as_slice(), [0x80 | 0xef]) {

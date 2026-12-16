@@ -3,6 +3,7 @@
 //! Resolves lookup queries by discovering competent hosts via SLAP trackers
 //! and querying them in parallel with aggregation.
 
+use crate::overlay::topic_broadcaster::discovery::ship_origin;
 #[cfg(test)]
 use crate::overlay::types::{DEFAULT_TX_MEMO_MAX_ENTRIES, DEFAULT_TX_MEMO_TTL_MS};
 use crate::overlay::{
@@ -413,7 +414,7 @@ impl LookupResolver {
         hosts
     }
 
-    /// Parse a SLAP token from an output and extract the domain.
+    /// Parse a SLAP token and read its advertised host as a canonical origin.
     fn parse_slap_token(&self, output: &OutputListItem, expected_service: &str) -> Result<String> {
         // The subject alone (its txid and the output read below): a SLAP
         // advertisement's ancestry is not used, so link nothing and do not meet
@@ -468,7 +469,9 @@ impl LookupResolver {
             )));
         }
 
-        Ok(token.domain)
+        // The advertised domain is the outward-request base, so reduce it to a
+        // canonical origin as the SHIP discovery and the configured hosts do (#786).
+        ship_origin(&token.domain, self.network_preset.allow_http())
     }
 
     /// Generate a cache key from BEEF bytes.
