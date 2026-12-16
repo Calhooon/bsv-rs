@@ -90,7 +90,7 @@ fn strategy(job: &str) -> Option<String> {
         return None;
     };
     let (head, body) = entry.split_first()?;
-    (*head == "    strategy:").then(|| body.iter().map(|l| format!("{l}\n")).collect())
+    (*head == "    strategy:").then(|| body.iter().flat_map(|l| [*l, "\n"]).collect())
 }
 
 /// The gate's job as it must stand, whole.

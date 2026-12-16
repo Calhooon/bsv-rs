@@ -238,6 +238,40 @@ trait_duplication_in_bounds = "deny"
 tuple_array_conversions = "deny"
 unused_peekable = "deny"
 useless_let_if_seq = "deny"
+# The pedantic group is denied whole, in every target (#1369); each lint of it declined is
+# allowed below once, with its reason on the line above, and every other allowance of one of
+# its lints is a site `tests/arch_pedantic_style_denied_1359.rs` lists.
+pedantic = { level = "deny", priority = -1 }
+# The library's records of switches are BRC-100's option objects and `Spend`'s rule flags, an enum in their place would retype a public field; a test's record of flags is one case's facts.
+struct_excessive_bools = "allow"
+# The opcode table is imported whole by the files that name most of it, and a file split from its parent reads the parent's items with `use super::*`.
+wildcard_imports = "allow"
+# `format!` pushed onto a `String` stands where `write!` would return a `Result` to discard: the BEEF log writer, the result tree writer and the tests' text builders.
+format_push_string = "allow"
+# An arm kept apart from an equal one names its own case.
+match_same_arms = "allow"
+# The letters are the mathematics' own: r, s, k, x, y and the points' coordinates.
+many_single_char_names = "allow"
+# A JSON member absent, null or present: three states the reference tells apart.
+option_option = "allow"
+# A field's name is the reference's member name, which can repeat its record's name.
+struct_field_names = "allow"
+# A parameter read under one feature alone, and a value held for its drop.
+no_effect_underscore_binding = "allow"
+# A parameter read under one feature alone, and a value held for its drop.
+used_underscore_binding = "allow"
+# It fires where `unused_async` does, on an `async fn` that awaits nothing; that lint is denied, and each of its sites keeps an allowance with the reason the signature stays `async`.
+unused_async_trait_impl = "allow"
+# Denied for the library by `src/lib.rs` (#1197); outside it a cast narrows a test's or a bench's own figures, never outside bytes.
+cast_possible_truncation = "allow"
+# Denied for the library by `src/lib.rs`; outside it a cast converts a test's or a bench's own figures, never outside bytes.
+cast_sign_loss = "allow"
+# Denied for the library by `src/lib.rs`; outside it a cast converts a test's or a bench's own figures, never outside bytes.
+cast_possible_wrap = "allow"
+# Denied for the library by `src/lib.rs`; outside it a cast reads a test's or a bench's own figures as a float, for a ratio or a rate.
+cast_precision_loss = "allow"
+# Denied for the library by `src/lib.rs` at `clippy.toml`'s bound; outside it a test function reads as one scenario.
+too_many_lines = "allow"
 
 [dev-dependencies]
 rand = "0.10"

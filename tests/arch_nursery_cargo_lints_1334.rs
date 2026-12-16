@@ -16,6 +16,10 @@
 //! again on it.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/lint_attributes.rs"]
+mod lint_attributes;
+
+use lint_attributes::{attributes, lint_table, names, reason_above, rows, rust_files};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -78,48 +82,6 @@ const TOOLCHAIN: &str = "1.100.1";
 
 /// The groups the table never names: each lint of them is taken by name.
 const GROUPS: &[&str] = &["nursery", "cargo"];
-
-/// The text of `[lints.clippy]`: from its heading to the next table.
-fn lint_table(manifest: &str) -> &str {
-    let table = manifest
-        .split("[lints.clippy]")
-        .nth(1)
-        .expect("Cargo.toml carries [lints.clippy]");
-    table.split("\n[").next().unwrap_or(table)
-}
-
-/// Each row of a table text: its line (from 0 in the text), its key and its level.
-fn rows(table: &str) -> Vec<(usize, String, String)> {
-    let mut out = Vec::new();
-    for (i, line) in table.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let value = value.trim();
-        let level = if value.starts_with('{') {
-            value
-                .split("level")
-                .nth(1)
-                .and_then(|rest| rest.split('"').nth(1))
-                .unwrap_or("")
-        } else {
-            value.trim_matches('"')
-        };
-        out.push((i, key.trim().to_string(), level.to_string()));
-    }
-    out
-}
-
-/// The text of the comment on the line above a row, if that line is a comment with words.
-fn reason_above(table: &str, line: usize) -> Option<String> {
-    let above = table.lines().nth(line.checked_sub(1)?)?.trim();
-    let words = above.strip_prefix('#')?.trim();
-    (!words.is_empty()).then(|| words.to_string())
-}
 
 /// The refusals of the declined lints: each `"allow"` exactly once with a reason above it.
 fn declined_refusals(table: &str) -> Vec<String> {
@@ -190,63 +152,6 @@ fn form_refusals(table: &str, toolchain: &str) -> Vec<String> {
         ));
     }
     errors
-}
-
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries {
-        let path = entry.expect("an entry").path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
-/// Every attribute of a text, whitespace collapsed, with its line: a line opening `#[` or `#![`
-/// gathered to the line where its brackets close, each line read up to its line comment.
-fn attributes(text: &str) -> Vec<(usize, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
-        if !(trimmed.starts_with("#[") || trimmed.starts_with("#![")) {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        let mut body = String::new();
-        let mut depth: i64 = 0;
-        loop {
-            let code = lines[i].split("//").next().unwrap_or("");
-            depth += code.matches('[').count() as i64 - code.matches(']').count() as i64;
-            body.push_str(code.trim());
-            body.push(' ');
-            if depth <= 0 || i + 1 >= lines.len() {
-                break;
-            }
-            i += 1;
-        }
-        i += 1;
-        let body: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
-        out.push((start + 1, body));
-    }
-    out
-}
-
-/// Whether an attribute's text names `clippy::<lint>` as a whole name.
-fn names(body: &str, lint: &str) -> bool {
-    let needle = format!("clippy::{lint}");
-    body.match_indices(&needle).any(|(at, _)| {
-        body[at + needle.len()..]
-            .chars()
-            .next()
-            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
-    })
 }
 
 /// The lints the table denies by name that a source may not lower.

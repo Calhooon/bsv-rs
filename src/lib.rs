@@ -55,84 +55,20 @@
 // `tests/arch_allow_reason_denied_1332.rs`. The unit tests (`cfg(test)`) are
 // outside the denial.
 #![cfg_attr(not(test), deny(clippy::allow_attributes_without_reason))]
-// Twelve pedantic style lints, each with a rewrite Clippy applies itself and none of which
-// moves a value or a verdict, are denied in the library (#1359): the format arguments
-// inlined, a lossless widening through `From`, a method path for a closure that only calls it,
-// `map_or` for `map(..).unwrap_or(..)`, `if let` for a two-arm `match`, a loop over the
-// collection itself, the positive branch of an `if` ahead of the negative, a statement's
-// semicolon, `clone` for an implicit clone, elided lifetime names, no `else` after a diverging
-// branch and nested or-patterns. Beside them `doc_markdown` (#1360): a doc comment writes a
-// name of code in backticks, the proper names that are words listed in `clippy.toml`'s
-// `doc-valid-idents`. Beside them sixteen lints of one rewrite each (#1363): separated digits in
-// a long literal, `let .. else` for a `match` that only unwraps, a type's own `default()`, the
-// items of a block ahead of its statements, an associated function where `self` is unused, a
-// small `Copy` receiver by value, a `Result` only where a function can fail (the sites kept
-// with a reason listed in the test), no redundant `continue`, a `for` loop for `for_each`,
-// `clone_from`, `write!` into one `String`, a slice pattern for a fixed index, no `Err(_)` arm that
-// panics, a single variant named where a wildcard stood, binding names that read apart and
-// backticks for a quoted doc text. And `must_use_candidate` and `return_self_not_must_use`
-// (#1361): each public function and builder setter that those two lints name carries
-// `#[must_use]`, so a caller that drops the result is warned (the accessors of a type that holds
-// a cache, which the lint reads as mutable, stay unmarked). And five whose fix a caller or a
-// test can see (#1364): a hand-written `Debug` that leaves a field out says so with `, ..`
-// (`missing_fields_in_debug`), a public function that can panic says when under `# Panics`
-// (`missing_panics_doc`), no local array of more than 16 KiB (`large_stack_arrays`), no open
-// range searched without a bound (`maybe_infinite_iter`) and no `==` between floats
-// (`float_cmp`). And `missing_errors_doc` (#1362): each public function that returns a
-// `Result` says under `# Errors` which errors it returns and when; the lint does not read a
-// method of an `#[async_trait]` trait or one returning `impl Future`, so the test below holds
-// every public trait's. And three that read a signature (#1368): an argument only read is
-// borrowed (`needless_pass_by_value`), a function with nothing to await is not `async`
-// (`unused_async`) and an optional borrow is `Option<&T>` (`ref_option`); a public signature, a
-// serde adapter's, a private constructor the public ones pass their values to, and an `async`
-// function that awaits only under a feature, in the builds without it, keep an allowance with
-// its reason. The unit tests' own code (`cfg(test)`) is outside the denial.
-// The denial and its names are held by `tests/arch_pedantic_style_denied_1359.rs`, which also
-// refuses an allowance of any of them, or of `clippy::pedantic`, under `src/`, but the sites its
-// list names with their reasons.
+// The pedantic lints are denied as a group by `Cargo.toml`'s `[lints.clippy]` in every target,
+// the library among them (#1369). Four of the lints that table allows for the tests, the benches
+// and the examples hold the library: a cast that changes a sign, wraps or loses precision, and a
+// function longer than `clippy.toml`'s `too-many-lines-threshold`; the narrowing cast is the one
+// above (#1197). The unit tests' own code (`cfg(test)`) is outside this denial. Each allowance of
+// a pedantic lint the table does not decline, and each under `src/` of the four above, is a site
+// `tests/arch_pedantic_style_denied_1359.rs` lists, with its reason beside it.
 #![cfg_attr(
     not(test),
     deny(
-        clippy::uninlined_format_args,
-        clippy::cast_lossless,
-        clippy::redundant_closure_for_method_calls,
-        clippy::map_unwrap_or,
-        clippy::single_match_else,
-        clippy::explicit_iter_loop,
-        clippy::if_not_else,
-        clippy::semicolon_if_nothing_returned,
-        clippy::implicit_clone,
-        clippy::elidable_lifetime_names,
-        clippy::redundant_else,
-        clippy::unnested_or_patterns,
-        clippy::doc_markdown,
-        clippy::unreadable_literal,
-        clippy::manual_let_else,
-        clippy::default_trait_access,
-        clippy::items_after_statements,
-        clippy::unused_self,
-        clippy::trivially_copy_pass_by_ref,
-        clippy::unnecessary_wraps,
-        clippy::needless_continue,
-        clippy::needless_for_each,
-        clippy::assigning_clones,
-        clippy::format_collect,
-        clippy::index_refutable_slice,
-        clippy::match_wild_err_arm,
-        clippy::match_wildcard_for_single_variants,
-        clippy::similar_names,
-        clippy::doc_link_with_quotes,
-        clippy::must_use_candidate,
-        clippy::return_self_not_must_use,
-        clippy::missing_fields_in_debug,
-        clippy::missing_panics_doc,
-        clippy::large_stack_arrays,
-        clippy::maybe_infinite_iter,
-        clippy::float_cmp,
-        clippy::missing_errors_doc,
-        clippy::needless_pass_by_value,
-        clippy::unused_async,
-        clippy::ref_option
+        clippy::cast_sign_loss,
+        clippy::cast_possible_wrap,
+        clippy::cast_precision_loss,
+        clippy::too_many_lines
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:

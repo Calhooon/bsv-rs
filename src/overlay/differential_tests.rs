@@ -218,24 +218,21 @@ impl Document {
 /// `members` written as an object, or, `as_array`, their values alone in the
 /// order `names` gives (a member not written as `null`).
 fn write(members: &[(&'static str, String)], as_array: Option<&[&str]>) -> String {
-    match as_array {
-        Some(names) => {
-            let values: Vec<&str> = names
-                .iter()
-                .map(|name| {
-                    let written = members.iter().find(|(n, _)| n == name);
-                    written.map_or("null", |(_, v)| v.as_str())
-                })
-                .collect();
-            format!("[{}]", values.join(","))
-        }
-        None => {
-            let members: Vec<String> = members
-                .iter()
-                .map(|(name, value)| format!("\"{name}\":{value}"))
-                .collect();
-            format!("{{{}}}", members.join(","))
-        }
+    if let Some(names) = as_array {
+        let values: Vec<&str> = names
+            .iter()
+            .map(|name| {
+                let written = members.iter().find(|(n, _)| n == name);
+                written.map_or("null", |(_, v)| v.as_str())
+            })
+            .collect();
+        format!("[{}]", values.join(","))
+    } else {
+        let members: Vec<String> = members
+            .iter()
+            .map(|(name, value)| format!("\"{name}\":{value}"))
+            .collect();
+        format!("{{{}}}", members.join(","))
     }
 }
 

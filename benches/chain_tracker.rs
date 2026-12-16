@@ -81,7 +81,7 @@ fn bench(c: &mut Criterion) {
     group.sample_size(10);
     group.throughput(Throughput::Elements(u64::from(HEADERS)));
     group.bench_function("window_hit_10000", |b| {
-        b.iter(|| black_box(runtime.block_on(ask_all(&tracker, black_box(&roots)))))
+        b.iter(|| black_box(runtime.block_on(ask_all(&tracker, black_box(&roots)))));
     });
     group.finish();
 }
