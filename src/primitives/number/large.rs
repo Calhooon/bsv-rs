@@ -47,7 +47,11 @@ mod ntt;
 #[cfg(any(target_pointer_width = "32", test, feature = "internal-test-doors"))]
 #[cfg_attr(
     all(target_pointer_width = "64", not(test)),
-    allow(dead_code, unused_imports)
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "on a 64-bit target outside the tests the differential door is its one caller"
+    )
 )]
 mod ntt32;
 mod plan;

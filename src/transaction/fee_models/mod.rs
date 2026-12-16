@@ -13,7 +13,7 @@
 mod live_policy;
 mod sats_per_kb;
 
-#[allow(deprecated)] // `DEFAULT_POLICY_URL` re-exported for the callers who name it
+#[allow(deprecated, reason = "re-exported for its callers")]
 pub use live_policy::{
     LivePolicy, LivePolicyConfig, DEFAULT_CACHE_TTL_SECS, DEFAULT_FALLBACK_RATE, DEFAULT_POLICY_URL,
 };

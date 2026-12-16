@@ -184,7 +184,10 @@ impl SimplifiedFetchTransport {
     }
 
     /// Returns the auth endpoint URL.
-    #[cfg_attr(not(feature = "http"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "http"),
+        allow(dead_code, reason = "used with `http` alone")
+    )]
     fn auth_url(&self) -> String {
         format!("{}/.well-known/auth", self.base_url)
     }
@@ -240,7 +243,7 @@ impl SimplifiedFetchTransport {
         &self,
         header_map: &[(String, String)],
     ) -> Result<(Option<String>, Option<String>, Option<Vec<u8>>)> {
-        #![allow(clippy::type_complexity)]
+        #![allow(clippy::type_complexity, reason = "three optional header fields")]
         let mut nonce = None;
         let mut your_nonce = None;
         let mut signature = None;
@@ -264,7 +267,10 @@ impl SimplifiedFetchTransport {
     }
 
     /// Invokes the callback with a message.
-    #[cfg_attr(not(feature = "http"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "http"),
+        allow(dead_code, reason = "used with `http` alone")
+    )]
     async fn invoke_callback(&self, message: AuthMessage) -> Result<()> {
         // Get a future to execute from the callback (while holding lock briefly)
         let future_opt = {

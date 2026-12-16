@@ -514,8 +514,10 @@ pub const HKDF_SHA512_MAX_OKM: usize = 255 * 64;
 /// with zeros (RFC 2104 §2), so the call never fails. hmac 0.13 offers no
 /// infallible constructor from a slice, so the invariant is written here once.
 fn keyed_mac<M: Mac + KeyInit>(key: &[u8]) -> M {
-    #[allow(clippy::expect_used)]
-    // #134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor
+    #[allow(
+        clippy::expect_used,
+        reason = "#134: HMAC takes a key of any length; hmac 0.13 has no infallible slice constructor"
+    )]
     <M as KeyInit>::new_from_slice(key).expect("HMAC can take key of any size")
 }
 

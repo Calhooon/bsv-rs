@@ -77,7 +77,10 @@ impl Beef {
     /// ([`flag_resolved_leaf`](Self::flag_resolved_leaf)). An entry in no
     /// BUMP is stored without an index, as the scan that finds nothing leaves it.
     // Reached only through `merge_beefs`, the key-value store's token merge.
-    #[cfg_attr(not(feature = "kvstore"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "kvstore"),
+        allow(dead_code, reason = "reached by `kvstore` alone")
+    )]
     pub(super) fn merge_beef_entry_indexed(
         &mut self,
         tx: &BeefTx,

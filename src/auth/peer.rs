@@ -260,7 +260,6 @@ pub struct Peer<W: WalletInterface, T: Transport> {
         Arc<RwLock<SeededHashMap<String, Arc<certificate_wait::PendingValidation>>>>,
 
     // Options
-    #[allow(dead_code)]
     auto_persist_last_session: bool,
     originator: Option<String>,
 

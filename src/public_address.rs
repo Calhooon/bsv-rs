@@ -8,7 +8,7 @@
 //! module is that one table, so a later change to the reference's ranges has
 //! one place to land (root `CLAUDE.md` rule 11).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
-#![allow(dead_code)] // Which function is read depends on the feature set.
+#![allow(dead_code, reason = "which is read depends on features")]
 
 use crate::{Error, Result};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

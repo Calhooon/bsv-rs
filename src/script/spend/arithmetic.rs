@@ -8,8 +8,13 @@ use crate::script::{
     script_num::ScriptNum,
 };
 
-// `Number`'s infallible arms are the default build's alone (#514)
-#[cfg_attr(feature = "a8-numbers", allow(unused_imports))]
+#[cfg_attr(
+    feature = "a8-numbers",
+    allow(
+        unused_imports,
+        reason = "`Number`'s infallible arms are the default build's alone (#514)"
+    )
+)]
 use super::num::{Num, Number};
 use super::Spend;
 

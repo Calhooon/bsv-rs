@@ -157,9 +157,7 @@ pub trait OverlayBroadcastFacilitator: Send + Sync {
 pub struct HttpsOverlayLookupFacilitator {
     #[cfg(feature = "http")]
     client: reqwest::Client,
-    #[allow(dead_code)]
     allow_http: bool,
-    #[allow(dead_code)]
     // the binary answer's BEEF parse budget, the resolver's config (bsv-rs#1244)
     beef_parse_budget: crate::transaction::BeefParseBudget,
 }
@@ -425,7 +423,6 @@ async fn read_bounded_body(
 pub struct HttpsOverlayBroadcastFacilitator {
     #[cfg(feature = "http")]
     client: reqwest::Client,
-    #[allow(dead_code)]
     allow_http: bool,
     /// Per-request timeout, in milliseconds, for the `/submit` request.
     timeout_ms: u64,

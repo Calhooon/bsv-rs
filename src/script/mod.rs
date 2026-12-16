@@ -113,7 +113,10 @@ pub mod op;
 #[cfg(feature = "transaction")]
 pub(crate) mod p2sh_redeem;
 mod push_bounds;
-#[allow(clippy::module_inception)]
+#[allow(
+    clippy::module_inception,
+    reason = "`script::script::Script` is a public path"
+)]
 pub mod script;
 #[cfg(test)]
 mod script_length_603_tests;

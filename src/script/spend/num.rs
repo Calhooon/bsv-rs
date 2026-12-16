@@ -58,12 +58,23 @@ pub(crate) trait Number: Sized {
     /// The magnitude's bits (0 for zero).
     fn bits(&self) -> u64;
     /// A unary arithmetic opcode's result.
-    // under `a8-numbers` the interpreter asks `Int`'s fallible form (#514)
-    #[cfg_attr(feature = "a8-numbers", allow(dead_code))]
+    #[cfg_attr(
+        feature = "a8-numbers",
+        allow(
+            dead_code,
+            reason = "under `a8-numbers` the interpreter asks `Int`'s fallible form (#514)"
+        )
+    )]
     fn unary(self, opcode: u8) -> Self;
     /// A binary arithmetic opcode's result, `self` the operand under the top
     /// one; a zero divisor of `OP_DIV` and `OP_MOD` is refused by the caller.
-    #[cfg_attr(feature = "a8-numbers", allow(dead_code))]
+    #[cfg_attr(
+        feature = "a8-numbers",
+        allow(
+            dead_code,
+            reason = "under `a8-numbers` the interpreter asks `Int`'s fallible form (#514)"
+        )
+    )]
     fn binary(self, other: Self, opcode: u8) -> Self;
 }
 

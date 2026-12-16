@@ -56,7 +56,10 @@ use serde_json::Value;
 use std::marker::PhantomData;
 
 /// `serde_json::from_slice`, a struct read from an object alone.
-#[cfg_attr(not(any(feature = "http", feature = "wallet")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "http", feature = "wallet")),
+    allow(dead_code, reason = "used with `http` or `wallet`")
+)]
 pub(crate) fn from_slice<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> serde_json::Result<T> {
     read(serde_json::Deserializer::from_slice(bytes), |d| {
         PhantomData.deserialize(d)
@@ -72,7 +75,10 @@ pub(crate) fn from_str<'a, T: Deserialize<'a>>(text: &'a str) -> serde_json::Res
 
 /// `seed` read from `text` (one JSON value), a struct read from an object
 /// alone.
-#[cfg_attr(not(feature = "wallet"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "wallet"),
+    allow(dead_code, reason = "used with `wallet` alone")
+)]
 pub(crate) fn seed_from_str<'a, S: DeserializeSeed<'a>>(
     seed: S,
     text: &'a str,
@@ -84,7 +90,10 @@ pub(crate) fn seed_from_str<'a, S: DeserializeSeed<'a>>(
 
 /// `visitor` asked for a value of any shape in `text` (one JSON value), a
 /// struct inside it read from an object alone.
-#[cfg_attr(not(feature = "wallet"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "wallet"),
+    allow(dead_code, reason = "used with `wallet` alone")
+)]
 pub(crate) fn any_from_str<'a, V: Visitor<'a>>(
     visitor: V,
     text: &'a str,
@@ -112,7 +121,10 @@ where
 }
 
 /// `serde_json::from_value`, a struct read from an object alone.
-#[cfg_attr(not(feature = "wallet"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "wallet"),
+    allow(dead_code, reason = "used with `wallet` alone")
+)]
 pub(crate) fn from_value<T: DeserializeOwned>(value: Value) -> serde_json::Result<T> {
     T::deserialize(Named(value)).map_err(|refusal| quiet(refusal.0))
 }

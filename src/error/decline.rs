@@ -128,7 +128,13 @@ impl Error {
     /// Its callers are the whole-answer listings of `kvstore` and `registry`,
     /// so it is dead in an `overlay` slice that builds neither.
     #[cfg(feature = "overlay")]
-    #[cfg_attr(not(any(feature = "kvstore", feature = "registry")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "kvstore", feature = "registry")),
+        allow(
+            dead_code,
+            reason = "its callers are `kvstore` and `registry`, which an `overlay` slice may build without"
+        )
+    )]
     pub(crate) fn surface_decline<T>(read: Result<T, Self>) -> Result<Option<T>, Self> {
         match read {
             Ok(value) => Ok(Some(value)),

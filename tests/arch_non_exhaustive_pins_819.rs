@@ -126,8 +126,9 @@ const MACRO_FILE: &str = "src/util/non_exhaustive.rs";
 /// digest the failure prints, in the same diff. Moved by #843's structs
 /// change: `assert_no_drop!` reads its name as a type (`$name:ty`, where an
 /// identifier and type arguments could name no lifetime), so
-/// `SigningContext<'static>` is pinned; one arm still.
-const MACRO_FILE_DIGEST: u64 = 0x018b_6d1b_bd53_69a6;
+/// `SigningContext<'static>` is pinned; one arm still. Moved by #1332: each
+/// allowance of the file states its reason.
+const MACRO_FILE_DIGEST: u64 = 0x2c86_32e0_dfb6_de35;
 
 use arch_support::fnv;
 

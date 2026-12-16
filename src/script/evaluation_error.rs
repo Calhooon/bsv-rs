@@ -214,7 +214,10 @@ crate::util::non_exhaustive::assert_no_drop!(
 
 impl ScriptEvaluationError {
     /// Creates a new script evaluation error with the given context.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each part of the error's context is its own argument"
+    )]
     pub fn new(
         message: impl Into<String>,
         source_txid: impl Into<String>,

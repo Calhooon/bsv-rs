@@ -259,10 +259,8 @@ mod upload_info_debug_tests {
     }
 }
 
-/// API response status constants.
-#[allow(dead_code)]
-pub(crate) const STATUS_SUCCESS: &str = "success";
-#[allow(dead_code)]
+/// The status word of a refused upload's answer.
+#[allow(dead_code, reason = "read by the uploader's `http` code alone")]
 pub(crate) const STATUS_ERROR: &str = "error";
 
 #[cfg(test)]

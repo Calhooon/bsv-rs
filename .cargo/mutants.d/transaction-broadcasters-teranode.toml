@@ -14,5 +14,5 @@ exclude_re = [
   # has no `Default` (E0277), so no build that compiles the body runs it. Planted by hand on
   # 2026-12-11 on a macOS host under that command at 920a90c97e: RED, error[E0277] on the trait
   # bound `Result<BroadcastResponse, BroadcastFailure>: Default`; green without it.
-  '^src/transaction/broadcasters/teranode\.rs:342:9: replace <impl Broadcaster for TeranodeBroadcaster>::broadcast -> BroadcastResult with Default::default\(\)$',
+  '^src/transaction/broadcasters/teranode\.rs:351:9: replace <impl Broadcaster for TeranodeBroadcaster>::broadcast -> BroadcastResult with Default::default\(\)$',
 ]

@@ -80,8 +80,10 @@
 //!
 //! - [ARC Documentation](https://github.com/bitcoin-sv/arc)
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
-// The module defines the deprecated items; its own uses of them are not callers.
-#![allow(deprecated)]
+#![allow(
+    deprecated,
+    reason = "the module defines the deprecated items; its own uses of them are not callers"
+)]
 
 #[cfg(feature = "http")]
 use crate::util::json;
@@ -105,7 +107,10 @@ const BAD_ARC_API_KEY: &str = "ARC API key must be bounded text without control 
 
 /// The verdict on a 2xx answer and its pieces. Only the `http` broadcast path
 /// and the tests use them, so a build without `http` is allowed the dead code.
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 mod verdict {
     use serde::Deserialize;
     use serde_json::Value;

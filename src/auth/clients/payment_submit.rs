@@ -99,7 +99,10 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
     /// whose id is known is handed back ([`Error::PaymentUnresolved`], its
     /// header as it would have been sent, or empty where none was written),
     /// any other action named in the words ([`abort_unconfirmed`]).
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each part of the payment's delivery is its own argument"
+    )]
     pub(super) async fn deliverable(
         &self,
         url: &str,

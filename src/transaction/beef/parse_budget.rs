@@ -742,7 +742,7 @@ mod ratio_tests;
 // job's wasm32 build (its step `wasm32 (combined)`) proves that column's
 // figures by compiling them.
 #[cfg(any(test, target_arch = "wasm32"))]
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(test), allow(dead_code, reason = "the tests read it"))]
 #[path = "../parse_budget_sizes.rs"]
 mod sizes;
 #[cfg(test)]

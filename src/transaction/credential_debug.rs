@@ -5,7 +5,7 @@
 //! (user info, a query and a fragment `<redacted>`; the second fold). A broadcaster, tracker or fee model holding one
 //! prints that configuration and nothing of its HTTP client (#1336). `tests/secret_debug.rs` pins each output.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
-#![allow(deprecated)] // ArcConfig, deprecated since 0.9.0 (#350), keeps its Debug
+#![allow(deprecated, reason = "`ArcConfig` keeps its `Debug` (#350)")]
 
 use std::fmt::{Debug, Formatter, Result};
 

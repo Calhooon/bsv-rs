@@ -25,8 +25,7 @@
 //! bound either way, under `AsyncStreamVerifier::run` and
 //! `verify_stream_async`; the operation of `with_double_spend_retry`).
 
-// Never called: a witness is its own type check.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "never called: a witness is its own type check")]
 
 #[cfg(feature = "auth")]
 mod auth;

@@ -58,7 +58,10 @@ impl PushDrop {
     /// `PublicKey::from_hex`'s words before any signature is asked (the
     /// reference refuses a text that is not hex there in `Invalid hex
     /// string` and pushes a valid-hex one unparsed).
-    #[allow(clippy::too_many_arguments)] // The reference's seven parameters, its wallet and its originator (PushDrop.ts:130-154).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the reference's seven parameters, its wallet and its originator (PushDrop.ts:130-154)"
+    )]
     pub async fn lock_with_wallet<W: WalletInterface + ?Sized>(
         wallet: &W,
         originator: Option<&str>,

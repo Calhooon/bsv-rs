@@ -196,7 +196,10 @@ pub fn decode_and_verify_overlay_admin_token(
 ///     "tm_mytopic",
 /// );
 /// ```
-#[allow(clippy::expect_used)] // #134: an infallible public signature; a Result here is a breaking change
+#[allow(
+    clippy::expect_used,
+    reason = "#134: BRC-42 derivation and ECDSA signing do not fail for a valid key; a Result here is a breaking change"
+)]
 #[must_use]
 pub fn create_signed_overlay_admin_token(
     root_key: &PrivateKey,

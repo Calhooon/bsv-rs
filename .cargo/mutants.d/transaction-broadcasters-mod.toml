@@ -15,5 +15,5 @@ exclude_re = [
   # 920a90c97e: RED, error[E0277] on the trait bound `BroadcastFailure: Default`; green without it.
   # A body that compiles there and answers otherwise is RED by the unit test (ARC's body made
   # `Ok(BroadcastResponse::success(..))`: 1 failed).
-  '^src/transaction/broadcasters/mod\.rs:65:5: replace http_not_enabled -> crate::transaction::BroadcastFailure with Default::default\(\)$',
+  '^src/transaction/broadcasters/mod\.rs:71:5: replace http_not_enabled -> crate::transaction::BroadcastFailure with Default::default\(\)$',
 ]

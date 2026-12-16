@@ -35,7 +35,7 @@ use std::fmt::{Debug, Display, Formatter, Result};
 /// under `auth` holds the eight equal to the transport's constants. Every
 /// other `x-bsv-*` name is a caller's (signed and forwarded by the transport,
 /// its value the caller's) and is redacted.
-#[cfg_attr(not(feature = "auth"), allow(dead_code))] // used by `auth` and `storage` with `http`
+#[cfg_attr(not(feature = "auth"), allow(dead_code, reason = "used with `auth`"))]
 pub(crate) const PUBLIC_HEADERS: &[&str] = &[
     "content-type",
     "content-length",
@@ -51,13 +51,13 @@ pub(crate) const PUBLIC_HEADERS: &[&str] = &[
 ];
 
 /// Whether a header's value may be printed.
-#[cfg_attr(not(feature = "auth"), allow(dead_code))] // used by `auth` and `storage` with `http`
+#[cfg_attr(not(feature = "auth"), allow(dead_code, reason = "used with `auth`"))]
 fn is_public(name: &str) -> bool {
     PUBLIC_HEADERS.iter().any(|p| p.eq_ignore_ascii_case(name))
 }
 
 /// A header's value: its `Debug` under a public name, else `<redacted>`.
-#[cfg_attr(not(feature = "auth"), allow(dead_code))] // used by `auth` and `storage` with `http`
+#[cfg_attr(not(feature = "auth"), allow(dead_code, reason = "used with `auth`"))]
 struct Value<'a>(&'a str, &'a str);
 
 impl Debug for Value<'_> {
@@ -71,7 +71,7 @@ impl Debug for Value<'_> {
 }
 
 /// A header list as `[(name, value), ..]`, the derive's form for a `Vec`.
-#[cfg_attr(not(feature = "auth"), allow(dead_code))] // used by `auth` and `storage` with `http`
+#[cfg_attr(not(feature = "auth"), allow(dead_code, reason = "used with `auth`"))]
 pub(crate) struct HeaderList<'a>(pub(crate) &'a [(String, String)]);
 
 impl Debug for HeaderList<'_> {
@@ -84,7 +84,7 @@ impl Debug for HeaderList<'_> {
 
 /// A header map (`IndexMap`, `HashMap`) as `{name: value, ..}`, the derive's
 /// form for a map.
-#[cfg_attr(not(feature = "auth"), allow(dead_code))] // used by `auth` and `storage` with `http`
+#[cfg_attr(not(feature = "auth"), allow(dead_code, reason = "used with `auth`"))]
 pub(crate) struct HeaderMap<'a, M>(pub(crate) &'a M);
 
 impl<M> Debug for HeaderMap<'_, M>
@@ -124,7 +124,7 @@ impl Display for Url<'_> {
 /// `Display` writes it: every place `url` stands in `text`, replaced. The
 /// one place an HTTP client error's words become text
 /// (`transport_fault::HttpError`, the exchange's `Debug` in `idle_gap`).
-#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+#[cfg_attr(not(feature = "http"), allow(dead_code, reason = "used with `http`"))]
 pub(crate) fn url_redacted_in(text: &str, url: Option<&str>) -> String {
     match url {
         Some(url) => text.replace(url, &Url(url).to_string()),
@@ -167,7 +167,7 @@ pub(crate) const ANSWER_SECRET_MIN_BYTES: usize = 8;
 /// in a build with `transaction`, the feature that brings the parser.
 #[derive(Clone, Copy, Debug)]
 #[cfg(feature = "transaction")]
-#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+#[cfg_attr(not(feature = "http"), allow(dead_code, reason = "used with `http`"))]
 pub(crate) struct AnswerText {
     withheld: Option<Withheld>,
 }
@@ -176,7 +176,7 @@ pub(crate) struct AnswerText {
 /// ([`AnswerText::words`]): where both hold, the first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg(feature = "transaction")]
-#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+#[cfg_attr(not(feature = "http"), allow(dead_code, reason = "used with `http`"))]
 enum Withheld {
     /// The URL given holds a secret part, or does not parse.
     SecretPart,
@@ -186,7 +186,7 @@ enum Withheld {
 }
 
 #[cfg(feature = "transaction")]
-#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+#[cfg_attr(not(feature = "http"), allow(dead_code, reason = "used with `http`"))]
 impl AnswerText {
     /// The decision for an answer to a request given `given` that came from
     /// `answered` (the answer's own `.url()`): withheld where either does
@@ -257,13 +257,13 @@ impl AnswerText {
 
 /// The reason the fixed words state where the URL given holds a secret part.
 #[cfg(feature = "transaction")]
-#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+#[cfg_attr(not(feature = "http"), allow(dead_code, reason = "used with `http`"))]
 const SECRET_PART_WORDS: &str = "the request URL holds a secret part";
 
 /// The reason the fixed words state where the answer came from another URL
 /// than the one given.
 #[cfg(feature = "transaction")]
-#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+#[cfg_attr(not(feature = "http"), allow(dead_code, reason = "used with `http`"))]
 const OTHER_URL_WORDS: &str = "the answer came from another URL than the one given";
 
 /// Whether a parsed `url` holds a secret part: a non-empty user name or any
@@ -297,7 +297,10 @@ impl Debug for OptionUrl<'_> {
 /// A map keyed by a host's URL (the topic broadcaster's per-host
 /// requirements) for `Debug`, as `[(<url>, value), ..]`: each key as [`Url`]
 /// prints it, beside its value.
-#[cfg_attr(not(feature = "overlay"), allow(dead_code))] // used by `overlay`
+#[cfg_attr(
+    not(feature = "overlay"),
+    allow(dead_code, reason = "used by `overlay`")
+)]
 pub(crate) fn host_pairs<'a, M, V: 'a>(map: &'a M) -> Vec<(Url<'a>, &'a V)>
 where
     &'a M: IntoIterator<Item = (&'a String, &'a V)>,
@@ -311,7 +314,7 @@ where
 /// bytes. The caller's cryptographic content (a `plaintext`, a `ciphertext`,
 /// the `data` of an HMAC or a signature) prints its size and nothing of
 /// itself.
-#[allow(dead_code)] // the content types that use it are gated on `wallet`
+#[allow(dead_code, reason = "its users are gated on `wallet`")]
 pub(crate) struct Bytes<'a>(pub(crate) &'a [u8]);
 
 impl Debug for Bytes<'_> {
@@ -324,7 +327,7 @@ impl Debug for Bytes<'_> {
 /// for a value present, as the derive would shape the `Option`. A text
 /// (`Option<String>`: an output's `custom_instructions`, a contact's notes)
 /// prints its length in bytes the same way (#1671).
-#[allow(dead_code)] // the content types that use it are gated on `wallet`
+#[allow(dead_code, reason = "its users are gated on `wallet`")]
 pub(crate) struct OptBytes<'a, T: AsRef<ByteSlice>>(pub(crate) &'a Option<T>);
 
 /// The bytes [`OptBytes`] reads, named so its `impl` header carries no `[`
@@ -344,7 +347,7 @@ impl<T: AsRef<ByteSlice>> Debug for OptBytes<'_, T> {
 /// `<redacted>`, as `{name: <redacted>, ..}`. A certificate's decrypted
 /// fields print their names (public on the certificate) and nothing of their
 /// values. Generic over the map so `util` names no feature-gated map type.
-#[allow(dead_code)] // the content types that use it are gated on `wallet`
+#[allow(dead_code, reason = "its users are gated on `wallet`")]
 pub(crate) struct RedactedMap<'a, M>(pub(crate) &'a M);
 
 impl<'a, M> Debug for RedactedMap<'a, M>
@@ -364,7 +367,7 @@ where
 /// <redacted>, ..})` for a value present, as the derive would shape the
 /// `Option`. A certificate's optional decrypted fields print through one
 /// whole call, every name shown and every value `<redacted>`.
-#[allow(dead_code)] // the content types that use it are gated on `wallet`
+#[allow(dead_code, reason = "its users are gated on `wallet`")]
 pub(crate) struct OptionRedactedMap<'a, M>(pub(crate) &'a Option<M>);
 
 impl<'a, M> Debug for OptionRedactedMap<'a, M>
@@ -383,7 +386,7 @@ where
 /// `<N bytes>`, never the text (#1671). A payload a peer or a caller carries
 /// as JSON (an event's data, a packet's arguments, a lookup's query) prints
 /// its size and nothing of itself.
-#[allow(dead_code)] // the content types that use it are feature-gated
+#[allow(dead_code, reason = "its users are feature-gated")]
 pub(crate) struct JsonBytes<'a, T: ?Sized>(pub(crate) &'a T);
 
 impl<T: serde::Serialize + ?Sized> Debug for JsonBytes<'_, T> {
@@ -398,7 +401,7 @@ impl<T: serde::Serialize + ?Sized> Debug for JsonBytes<'_, T> {
 /// A map's names for `Debug`, each beside `<redacted>`, as
 /// `{name: <redacted>, ..}`, whatever its values' type (#1671): a caller's
 /// metadata prints its names and nothing of its values.
-#[allow(dead_code)] // the content types that use it are feature-gated
+#[allow(dead_code, reason = "its users are feature-gated")]
 pub(crate) struct Names<'a, K, I>(pub(crate) I, pub(crate) std::marker::PhantomData<&'a K>);
 
 impl<'a, K: Debug + 'a, I: Iterator<Item = &'a K> + Clone> Debug for Names<'a, K, I> {
@@ -412,7 +415,7 @@ impl<'a, K: Debug + 'a, I: Iterator<Item = &'a K> + Clone> Debug for Names<'a, K
 }
 
 /// [`Names`] of a map's keys: `names(map.keys())`.
-#[allow(dead_code)] // the content types that use it are feature-gated
+#[allow(dead_code, reason = "its users are feature-gated")]
 pub(crate) fn names<'a, K: Debug + 'a, I: Iterator<Item = &'a K> + Clone>(
     keys: I,
 ) -> Names<'a, K, I> {
@@ -420,7 +423,7 @@ pub(crate) fn names<'a, K: Debug + 'a, I: Iterator<Item = &'a K> + Clone>(
 }
 
 /// A value whose `Debug` is `<redacted>` and nothing else.
-#[allow(dead_code)] // the content types that use it are gated on `wallet`
+#[allow(dead_code, reason = "its users are gated on `wallet`")]
 struct Redacted;
 
 impl Debug for Redacted {

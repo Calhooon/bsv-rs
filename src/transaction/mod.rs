@@ -114,7 +114,10 @@ pub(crate) mod proof_ambiguity;
 mod size;
 mod source_link;
 mod spending;
-#[allow(clippy::module_inception)]
+#[allow(
+    clippy::module_inception,
+    reason = "`transaction::transaction::Transaction` is a public path"
+)]
 pub mod transaction;
 pub mod tx_json;
 mod txid;
@@ -141,7 +144,7 @@ pub use broadcaster::{
     is_broadcast_failure, is_broadcast_success, BroadcastFailure, BroadcastResponse,
     BroadcastResult, BroadcastStatus, Broadcaster,
 };
-#[allow(deprecated)] // the ARC items re-exported for the callers who name them (#350)
+#[allow(deprecated, reason = "re-exported for their callers (#350)")]
 pub use broadcasters::{
     ArcBroadcaster, ArcConfig, TeranodeBroadcaster, TeranodeConfig, WhatsOnChainBroadcaster,
     WocBroadcastConfig, WocBroadcastNetwork,
@@ -155,7 +158,7 @@ pub use chain_trackers::{
     DEFAULT_WOC_TIMEOUT_MS,
 };
 pub use fee_model::{FeeModel, FixedFee};
-#[allow(deprecated)] // the ARC items re-exported for the callers who name them (#350)
+#[allow(deprecated, reason = "re-exported for their callers (#350)")]
 pub use fee_models::{
     LivePolicy, LivePolicyConfig, SatoshisPerKilobyte, DEFAULT_CACHE_TTL_SECS,
     DEFAULT_FALLBACK_RATE, DEFAULT_POLICY_URL,

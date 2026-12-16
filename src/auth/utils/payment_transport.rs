@@ -422,7 +422,10 @@ pub(crate) struct PreparedRequest {
 /// is larger than the header bound, the server does not offer the header, or
 /// the request is itself `multipart/form-data`; then the body and the
 /// aggregate header budget judged.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each part of the payment's transport is its own argument"
+)]
 pub(crate) fn prepare_payment_transport(
     payment_json: &str,
     method: &str,

@@ -65,7 +65,10 @@ use crate::Result;
 pub const DEFAULT_POLICY_URL: &str = "https://arc.gorillapool.io/v1/policy";
 
 /// The refusal of a `refresh` with no policy URL.
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 const NO_POLICY_URL: &str =
     "No policy URL: build the LivePolicy with with_url (ARC is deprecated and no default, bsv-rs#350)";
 
@@ -233,7 +236,7 @@ impl LivePolicy {
     )]
     #[must_use]
     pub fn new() -> Self {
-        #[allow(deprecated)] // the deprecated constructor reads the deprecated URL
+        #[allow(deprecated, reason = "it reads the deprecated URL")]
         Self::holding(LivePolicyConfig {
             policy_url: DEFAULT_POLICY_URL.to_string(),
             ..Default::default()
@@ -538,7 +541,10 @@ const MAX_POLICY_RATE: u64 = 1_000_000_000;
 /// policy no service could hold: `bytes` outside `1..=1_000_000_000`,
 /// `satoshis` above 21 million BSV, or a rate above 1,000,000,000 sat/kB,
 /// judged on the exact ratio.
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 fn policy_rate(satoshis: u64, bytes: u64) -> Result<Rate> {
     let stated = NonZeroU64::new(bytes)
         .filter(|_| bytes <= MAX_POLICY_BYTES && satoshis <= MAX_POLICY_SATOSHIS)

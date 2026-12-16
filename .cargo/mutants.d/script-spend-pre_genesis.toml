@@ -15,7 +15,7 @@ exclude_re = [
   # gives 0, is killed by tests/pre_genesis_coin_rules.rs'
   # `a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705`). Three independent
   # reads accept it as equivalent.
-  '^src/script/spend/pre_genesis\.rs:187:24: delete - in Spend::pre_genesis_lock_time$',
-  '^src/script/spend/pre_genesis\.rs:210:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
-  '^src/script/spend/pre_genesis\.rs:210:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:190:24: delete - in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:213:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:213:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
 ]

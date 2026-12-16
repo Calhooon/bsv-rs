@@ -42,7 +42,10 @@ impl Beef {
     /// What [`merge_beef`](Self::merge_beef) refuses, for the first source it
     /// refuses, the sources before it merged.
     // The key-value store's token merge is its only caller; off without it.
-    #[cfg_attr(not(feature = "kvstore"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "kvstore"),
+        allow(dead_code, reason = "used with `kvstore` alone")
+    )]
     pub(crate) fn merge_beefs(&mut self, sources: &[Beef]) -> Result<()> {
         let mut orders: Vec<Vec<usize>> = Vec::with_capacity(sources.len());
         for (r, src) in sources.iter().enumerate() {

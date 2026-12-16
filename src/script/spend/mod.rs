@@ -1,8 +1,10 @@
 //! Bitcoin Script interpreter for spend validation.
 //!
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
-// ScriptEvaluationError carries execution state for diagnostics.
-#![allow(clippy::result_large_err)]
+#![allow(
+    clippy::result_large_err,
+    reason = "`ScriptEvaluationError` carries execution state for diagnostics"
+)]
 //!
 //! This module implements the full Bitcoin Script interpreter for BSV, enabling
 //! validation of transaction spends by executing unlocking and locking scripts.
@@ -554,7 +556,10 @@ impl Spend {
     ///   `set_flags`, and off in the default mode;
     /// - ts-sdk parity: `isAfterChronicle()` is `isRelaxed()` without explicit
     ///   flags (`utxo_after_chronicle`).
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each part of the spend is its own argument"
+    )]
     fn from_parts(
         transaction: Arc<TxSighashCache>,
         input_index: usize,
