@@ -24,16 +24,7 @@ pub(crate) fn storage_origin(text: &str) -> Result<String> {
     }
     let url = Url::parse(text)
         .map_err(|_| refused("Storage provider must be an absolute HTTPS origin."))?;
-    // JavaScript's `search`, `hash` and `password` are `''` for an empty
-    // query, fragment or password; only a non-empty one is refused.
-    let empty = |part: Option<&str>| part.is_none_or(str::is_empty);
-    if url.scheme() != "https"
-        || !url.username().is_empty()
-        || !empty(url.password())
-        || !empty(url.query())
-        || !empty(url.fragment())
-        || !(url.path().is_empty() || url.path() == "/")
-    {
+    if url.scheme() != "https" || !crate::overlay::topic_broadcaster::discovery::bare_origin(&url) {
         return Err(refused(
             "Storage provider must be a credential-free HTTPS origin.",
         ));

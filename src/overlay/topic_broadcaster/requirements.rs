@@ -129,6 +129,18 @@ impl TopicBroadcaster {
         self.check_specific_hosts_requirement(host_acks)
     }
 
+    /// The topics a requirement asks acknowledged and whether all of them
+    /// (`true`) or one (`false`): `Any` and `All` the broadcast's topics, one
+    /// and all; a list its own topics, all; `None` no check.
+    fn required_topics<'a>(&'a self, requirement: &'a RequireAck) -> Option<(&'a [String], bool)> {
+        match requirement {
+            RequireAck::None => None,
+            RequireAck::Any => Some((&self.topics, false)),
+            RequireAck::All => Some((&self.topics, true)),
+            RequireAck::Some(topics) => Some((topics, true)),
+        }
+    }
+
     /// `checkAllHostsRequirement` through `#resolveAllHostsRequirement`
     /// (`:555-576`): `Any` every topic, one each; `All` every topic, all
     /// each; a list its topics, all each; an empty list (or `None`) no
@@ -137,11 +149,9 @@ impl TopicBroadcaster {
         &self,
         host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
-        let (required, require_all): (&[String], bool) = match &self.require_ack_from_all_hosts {
-            RequireAck::None => return Ok(()),
-            RequireAck::Any => (&self.topics, false),
-            RequireAck::All => (&self.topics, true),
-            RequireAck::Some(topics) => (topics, true),
+        let Some((required, require_all)) = self.required_topics(&self.require_ack_from_all_hosts)
+        else {
+            return Ok(());
         };
         if required.is_empty() {
             return Ok(());
@@ -164,11 +174,9 @@ impl TopicBroadcaster {
         &self,
         host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
-        let (required, require_all): (&[String], bool) = match &self.require_ack_from_any_host {
-            RequireAck::None => return Ok(()),
-            RequireAck::Any => (&self.topics, false),
-            RequireAck::All => (&self.topics, true),
-            RequireAck::Some(topics) => (topics, true),
+        let Some((required, require_all)) = self.required_topics(&self.require_ack_from_any_host)
+        else {
+            return Ok(());
         };
         if required.is_empty() {
             return Ok(());
@@ -197,11 +205,8 @@ impl TopicBroadcaster {
             let Some(acked) = host_acks.get(host) else {
                 return Err(AckFailure::SpecificHosts);
             };
-            let (required, require_all): (&[String], bool) = match requirement {
-                RequireAck::None => continue,
-                RequireAck::All => (&self.topics, true),
-                RequireAck::Any => (&self.topics, false),
-                RequireAck::Some(topics) => (topics, true),
+            let Some((required, require_all)) = self.required_topics(requirement) else {
+                continue;
             };
             if !matches(acked, required, require_all) {
                 return Err(AckFailure::SpecificHosts);

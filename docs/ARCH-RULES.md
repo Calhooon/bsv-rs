@@ -149,7 +149,7 @@ equality on either side, `Some(literal)` comparisons, and equality involving
 `to_string`/`to_owned`. It intentionally checks more than variables named
 `error`: renaming an error to `message` must not bypass the guard.
 
-The conservative scan needs **51 protocol comparisons in 24 files** allowed
+The conservative scan needs **50 protocol comparisons in 23 files** allowed
 as whole source lines, with duplicate-count ceilings. An entry that matches no
 line, or a ceiling above its line's copies, is red (#347): delete the entry
 with its line. Each file's comparisons, in the order `ALLOWED` names them:
@@ -176,7 +176,6 @@ with its line. Each file's comparisons, in the order `ALLOWED` names them:
 | `src/overlay/facilitators/answer_body.rs` | 2 | The answer's `Content-Type` base (#815) and the lookup answer's JSON `type` member (#768) |
 | `src/overlay/facilitators/steak_body.rs` | 1 | The STEAK answer's declared `Content-Length` text (#815) |
 | `src/auth/clients/fallback.rs` | 1 | The fallback's claimed-authentication header names (#98) |
-| `src/storage/storage_host.rs` | 1 | The caller's storage URL path (#1066) |
 | `src/storage/types.rs` | 1 | A storage answer's `status` member |
 | `src/storage/upload_headers.rs` | 3 | The upload route's required header names and the length text (#1068) |
 | `src/storage/uploader_send.rs` | 2 | The upload's `content-type` and `content-length` header names (#1068) |

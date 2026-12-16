@@ -111,3 +111,93 @@ async fn a_cancelled_leader_for_one_service_leaves_another_free_1669() {
         "a different service wedged on an unrelated cancelled leader"
     );
 }
+
+/// A facilitator whose discoveries (every URL but `EXTRA_HOST`) wait until
+/// released and then answer an empty host list; a lookup at `EXTRA_HOST`
+/// answers at once and is counted.
+struct HeldDiscovery {
+    release: tokio::sync::Semaphore,
+    discoveries: AtomicUsize,
+    extra_lookups: AtomicUsize,
+}
+
+const EXTRA_HOST: &str = "https://extra-host-1328.example";
+
+#[async_trait]
+impl OverlayLookupFacilitator for HeldDiscovery {
+    async fn lookup(
+        &self,
+        url: &str,
+        _question: &LookupQuestion,
+        _timeout_ms: Option<u64>,
+    ) -> Result<LookupAnswer> {
+        if url == EXTRA_HOST {
+            self.extra_lookups.fetch_add(1, Ordering::SeqCst);
+            return Ok(LookupAnswer::empty_output_list());
+        }
+        self.discoveries.fetch_add(1, Ordering::SeqCst);
+        let _permit = self.release.acquire().await;
+        Ok(LookupAnswer::empty_output_list())
+    }
+}
+
+#[tokio::test]
+async fn a_caller_waiting_on_another_discovery_gets_the_additional_hosts_too_1328() {
+    let mock = Arc::new(HeldDiscovery {
+        release: tokio::sync::Semaphore::new(0),
+        discoveries: AtomicUsize::new(0),
+        extra_lookups: AtomicUsize::new(0),
+    });
+    let service = "ls_w1328_waiter";
+    let additional =
+        std::collections::HashMap::from([(service.to_string(), vec![EXTRA_HOST.to_string()])]);
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Mainnet)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec!["https://tracker-w1328.example".to_string()]))
+        .with_host_overrides(None)
+        .with_additional_hosts(Some(additional));
+    let resolver = Arc::new(LookupResolver::new(config).expect("a resolver"));
+
+    let leader = {
+        let resolver = Arc::clone(&resolver);
+        tokio::spawn(async move {
+            let question = LookupQuestion::new(service, serde_json::json!({"caller": "leader"}));
+            resolver.query(&question, None).await
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while mock.discoveries.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the leader starts its discovery");
+
+    let waiter = {
+        let resolver = Arc::clone(&resolver);
+        tokio::spawn(async move {
+            let question = LookupQuestion::new(service, serde_json::json!({"caller": "waiter"}));
+            resolver.query(&question, None).await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        mock.discoveries.load(Ordering::SeqCst),
+        1,
+        "the second caller waits on the discovery in flight, it does not lead its own"
+    );
+
+    mock.release.add_permits(16);
+    for task in [leader, waiter] {
+        let answered = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("each query ends once the discovery answers");
+        assert!(answered.is_ok(), "each query's task completes");
+    }
+    assert_eq!(
+        mock.extra_lookups.load(Ordering::SeqCst),
+        2,
+        "the leader and the waiter each ask the service's additional host"
+    );
+}

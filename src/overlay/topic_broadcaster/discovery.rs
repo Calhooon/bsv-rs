@@ -33,17 +33,8 @@ fn refused(words: &str) -> Error {
 pub(crate) fn ship_origin(base: &str, allow_http: bool) -> Result<String> {
     let url =
         url::Url::parse(base).map_err(|_| refused("Overlay host must be a valid absolute URL."))?;
-    // JavaScript's `search`, `hash` and `password` are `''` for an empty
-    // query, fragment or password; only a non-empty one is refused.
-    let empty = |part: Option<&str>| part.is_none_or(str::is_empty);
     let scheme = url.scheme() == "https" || (allow_http && url.scheme() == "http");
-    if !scheme
-        || !url.username().is_empty()
-        || !empty(url.password())
-        || !empty(url.query())
-        || !empty(url.fragment())
-        || !(url.path().is_empty() || url.path() == "/")
-    {
+    if !scheme || !bare_origin(&url) {
         return Err(refused(if allow_http {
             "Overlay host must be a credential-free HTTP(S) origin."
         } else {
@@ -51,6 +42,20 @@ pub(crate) fn ship_origin(base: &str, allow_http: bool) -> Result<String> {
         }));
     }
     Ok(url.origin().ascii_serialization())
+}
+
+/// Whether `url` is an origin and nothing more: no username, password,
+/// query or fragment, and a path empty or `/`. JavaScript's `search`, `hash`
+/// and `password` are `''` for an empty query, fragment or password; only a
+/// non-empty one is refused. The overlay host's and the storage provider's
+/// readings share it, each with its own scheme rule and words.
+pub(crate) fn bare_origin(url: &url::Url) -> bool {
+    let empty = |part: Option<&str>| part.is_none_or(str::is_empty);
+    url.username().is_empty()
+        && empty(url.password())
+        && empty(url.query())
+        && empty(url.fragment())
+        && (url.path().is_empty() || url.path() == "/")
 }
 
 /// The reference's `/^[0-9a-fA-F]{64}$/` (`:762`).

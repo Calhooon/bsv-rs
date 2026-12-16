@@ -249,12 +249,6 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         ".any(|name| name.starts_with(\"x-bsv\"))",
         1,
     ),
-    // The caller's storage URL path (`normalizeStorageHost`, #1066).
-    (
-        "src/storage/storage_host.rs",
-        "|| !(url.path().is_empty() || url.path() == \"/\")",
-        1,
-    ),
     // A storage answer's `status` member.
     (
         "src/storage/types.rs",
